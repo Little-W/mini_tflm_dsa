@@ -803,7 +803,8 @@
             .i_offset(request_p0), .o_equal(demand_coordinate_same[0])
         );
         ia_ordered_coordinate_update #(
-            .p_width(REG_WIDTH), .p_low_width(LOG2_SIZE)
+            .p_width(REG_WIDTH), .p_low_width(LOG2_SIZE),
+            .p_preserve_increment_groups(1'b0)
         ) u_demand_q0_update (
             .i_update(init_cfg), .i_base(q0_base_q), .i_next_base(cfg_q0_base),
             .i_offset(request_q0), .o_equal(demand_coordinate_same[1])

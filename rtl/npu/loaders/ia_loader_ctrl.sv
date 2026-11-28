@@ -715,7 +715,8 @@ module ia_loader_ctrl #(
   // 各组三位的大小关系独立计算，平衡归并后与相应计数完成标志共同形成请求资格。
   for (genvar limit_index = 0; limit_index < 3; limit_index++) begin : g_pending_compare
     parallel_unsigned_compare #(.p_width(LOAD_CNT_W), .p_preserve_groups(1'b1),
-        .p_infer_arithmetic(1'b0)) u_compare (
+        .p_infer_arithmetic(1'b0), .p_preserve_equal_output(1'b0),
+        .p_preserve_partial_less(1'b0)) u_compare (
         .i_a(load_ia_cursor_cnt), .i_b(load_pending_limits[limit_index]),
         .o_less(load_cursor_less[limit_index]), .o_equal(unused_load_cursor_equal[limit_index])
     );

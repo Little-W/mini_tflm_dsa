@@ -4,7 +4,8 @@
 // 两个坐标共用偏移量，高位等式只需要低位进位及相邻高位关系。
 module ia_ordered_coordinate_same #(
     parameter int unsigned p_width = 32,
-    parameter int unsigned p_low_width = 4
+    parameter int unsigned p_low_width = 4,
+    parameter bit p_preserve_increment_groups = 1'b1 // 保留相邻坐标比较的局部归并结果
 ) (
     input  wire logic [p_width-1:0] i_base_a /* 第一组坐标的基值 */,
     input  wire logic [p_width-1:0] i_base_b /* 第二组坐标的基值 */,
@@ -36,14 +37,16 @@ module ia_ordered_coordinate_same #(
         i_base_b[p_width-1:p_low_width];
     // 相邻高位只增加一个单位，分组检查逐位翻转关系和进位连续性。
     increment_equal #(
-        .p_width(p_high_width), .p_preserve_pairs(1'b1), .p_reduce_group_width(6)
+        .p_width(p_high_width), .p_preserve_pairs(p_preserve_increment_groups),
+        .p_reduce_group_width(p_preserve_increment_groups ? 6 : 0)
     ) u_a_advanced (
         .i_a(i_base_a[p_width-1:p_low_width]),
         .i_target(i_base_b[p_width-1:p_low_width]),
         .o_equal(high_equal[1])
     );
     increment_equal #(
-        .p_width(p_high_width), .p_preserve_pairs(1'b1), .p_reduce_group_width(6)
+        .p_width(p_high_width), .p_preserve_pairs(p_preserve_increment_groups),
+        .p_reduce_group_width(p_preserve_increment_groups ? 6 : 0)
     ) u_b_advanced (
         .i_a(i_base_b[p_width-1:p_low_width]),
         .i_target(i_base_a[p_width-1:p_low_width]),

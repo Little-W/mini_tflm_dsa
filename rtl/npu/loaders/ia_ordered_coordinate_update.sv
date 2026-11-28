@@ -4,7 +4,8 @@
 // 比较配置接收前后的分块坐标，配置使能只参与最终相等结果的选择。
 module ia_ordered_coordinate_update #(
     parameter int unsigned p_width = 32,
-    parameter int unsigned p_low_width = 4
+    parameter int unsigned p_low_width = 4,
+    parameter bit p_preserve_increment_groups = 1'b1 // 保留高位相邻坐标比较的分组边界
 ) (
     input  wire logic i_update, // 本周期接收新的坐标基值。
     input  wire logic [p_width-1:0] i_base, // 当前保存的坐标基值。
@@ -19,7 +20,8 @@ module ia_ordered_coordinate_update #(
 
     // 当前坐标和新坐标并行比较，未接收配置时沿用当前分块。
     ia_ordered_coordinate_same #(
-        .p_width(p_width), .p_low_width(p_low_width)
+        .p_width(p_width), .p_low_width(p_low_width),
+        .p_preserve_increment_groups(p_preserve_increment_groups)
     ) u_updated_coordinate (
         .i_base_a(i_base), .i_base_b(i_next_base), .i_offset(i_offset),
         .o_equal(update_equal)
