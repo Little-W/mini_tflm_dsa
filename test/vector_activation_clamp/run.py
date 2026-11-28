@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = "685a48415e1848e108552f1bea5072636fe0b9ad"
-SOURCE = "rtl/npu/conv/vector_activation_clamp.sv"
+SOURCE = "rtl/npu/conv/vector/vector_activation_clamp.sv"
 
 
 def digest(path):

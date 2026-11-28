@@ -12,7 +12,7 @@ import shlex
 import subprocess
 import sys
 
-from run_formal import ROOT, SOURCE, REFERENCE, PARAMETERS, PROFILES, profile_name
+from run_formal import ROOT, SOURCE, CURRENT, REFERENCE, PARAMETERS, PROFILES, profile_name
 from protocol_model import case_conditions, observed_runtime
 
 
@@ -30,7 +30,7 @@ def main():
     production=json.loads(args.production_report.read_text())
     if not production['passed'] or not production['next_state_onehot_preserved']:
         raise RuntimeError('需要已通过的生产连接事件唯一性证明')
-    current=(ROOT/SOURCE).read_text()
+    current=CURRENT.read_text()
     reference=subprocess.check_output(['git','show',args.reference+':'+str(SOURCE)],cwd=ROOT,text=True)
     if case_conditions(current)!=production['runtime_case_conditions'] or case_conditions(reference)!=case_conditions(current):
         raise RuntimeError('综合证明的事件集合与生产前端证明不同')
@@ -39,7 +39,7 @@ def main():
     for label,source in [('reference',reference),('current',current)]:
         path=out/(label+'.sv');path.write_text(observed_runtime(source))
         sources[label]=resolver['with_dependencies']([path],ROOT)
-    files=resolver['input_files']([ROOT/SOURCE,*[p for paths in sources.values() for p in paths]],ROOT)
+    files=resolver['input_files']([CURRENT,*[p for paths in sources.values() for p in paths]],ROOT)
     hashes={str(path):digest(path) for path in files}
     runs=[]
     for mode,flags in [('generic',['-USYNTHESIS','-UXILINX_FPGA']),

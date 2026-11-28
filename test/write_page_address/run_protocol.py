@@ -9,7 +9,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = ROOT / 'rtl/npu/dma/axi_write_page_guard.sv'
+RTL = ROOT / 'rtl/npu/dma/block/axi_write_page_guard.sv'
 DRIVER = Path(__file__).with_name('main.cpp')
 
 

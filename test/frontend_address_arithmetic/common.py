@@ -39,7 +39,9 @@ def prepare(source, out, revision):
     revision = subprocess.check_output(['git', 'rev-parse', revision+'^{commit}'],
                                        cwd=source, text=True).strip()
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    originals = resolve([source/name for name in FILES], source)
+    roots = ('geometry', 'shared', 'prefetch')
+    originals = resolve([source/'rtl/npu/conv/im2col'/folder/Path(name).name
+                         for folder, name in zip(roots, FILES)], source)
     snapshots, hashes = {}, {}
     for label in ('reference', 'current'):
         snapshots[label], hashes[label] = [], {}
@@ -47,7 +49,8 @@ def prepare(source, out, revision):
             relative = original.relative_to(source)
             if label == 'reference' and original.name == 'conv_group_base_address.sv':
                 continue
-            data = (subprocess.check_output(['git', 'show', revision+':'+str(relative)], cwd=source)
+            historical = Path('rtl/npu/conv') / relative.name if relative.is_relative_to('rtl/npu/conv/im2col') else relative
+            data = (subprocess.check_output(['git', 'show', revision+':'+str(historical)], cwd=source)
                     if label == 'reference' else original.read_bytes())
             target = out/'sources'/label/relative.name
             target.parent.mkdir(parents=True, exist_ok=True)

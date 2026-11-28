@@ -38,7 +38,7 @@ def main():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((ROOT / name).read_bytes())
         inputs[name] = path
-    original = subprocess.check_output(["git", "show", args.reference+":"+str(RTL)], cwd=ROOT, text=True)
+    original = subprocess.check_output(["git", "show", args.reference+":rtl/npu/writeback/vec_requant.sv"], cwd=ROOT, text=True)
     report = {"passed": False, "reference": args.reference, "logical_depth": args.depth,
               "logical_bits": args.depth * 7, "scope": "单个 IS 移位量 bank，尾部判断输入为独立端口",
               "dc_synthesis_performed": False, "source_sha256": {name: sha(path) for name, path in inputs.items()},

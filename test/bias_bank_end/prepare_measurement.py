@@ -7,7 +7,7 @@ from prove import ROOT, BUFFER, HELPER, digest, arithmetic_reference
 
 PARAMETERS = {'SIZE': 16, 'BUS_WIDTH': 64, 'DATA_WIDTH': 32, 'REG_WIDTH': 32,
               'COUNT_WIDTH': 29, 'GROUP_BLOCKS_MAX': 32}
-SOURCES = ['rtl/npu/loaders/bias_loader.sv', 'rtl/npu/loaders/bias_loader_ctrl.sv', BUFFER]
+SOURCES = ['rtl/npu/loaders/bias/bias_loader.sv', 'rtl/npu/loaders/bias/bias_loader_ctrl.sv', BUFFER]
 
 
 def main():

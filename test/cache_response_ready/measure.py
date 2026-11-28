@@ -33,17 +33,16 @@ def main():
     if args.dma:
         top='axi_dual_block_dma'
         sources=resolve([ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',
-                         ROOT/'rtl/npu/dma/axi_dual_block_dma.sv'],ROOT)
+                         ROOT/'rtl/npu/dma/block/axi_dual_block_dma.sv'],ROOT)
         parameters=dict(DATA_WIDTH=16,SIZE=64,BUS_WIDTH=64,DATA_LANES=8,REG_WIDTH=32,
             CACHE_BLOCKS=32,DMA_MAX_BYTES=2048,READ_OUTSTANDING=4,WRITE_OUTSTANDING=4,
             RD_CONTEXT_DEPTH=4,RD_TAG_WIDTH=3,IM2COL_SIZE=16,WINDOW_OUTSTANDING=4,
-            WINDOW_LANES=8,CONV_CACHE_SETS=16,CONV_CACHE_WAYS=2,CONV_LINE_BYTES=128,
-            CONV_CACHE_POLICY=3)
+            WINDOW_LANES=8,CONV_CACHE_SETS=16,CONV_CACHE_WAYS=2,CONV_LINE_BYTES=128)
     else:
         top='conv_windowed_cache'
         sources=resolve([ROOT/'rtl/npu/dma/cache/conv_windowed_cache.sv'],ROOT)
         parameters=dict(SETS=16,WAYS=2,LINE_BYTES=128,BUS_WIDTH=64,READ_WIDTH=64,
-                        CACHE_POLICY=3,DEMAND_DEPTH=2,p_preview_request=1)
+                        DEMAND_DEPTH=2,p_preview_request=1)
     options=['-D','SYNTHESIS=1','-D','XILINX_FPGA=1']+[f'-G{k}={v}' for k,v in parameters.items()]
     options+=['-I'+str(ROOT/'include')]
     cases={label:dict(top=top,parameters=parameters,options=options,

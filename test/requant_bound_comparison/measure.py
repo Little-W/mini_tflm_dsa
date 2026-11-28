@@ -33,7 +33,7 @@ def main():
         reference.append(path)
     cases = {}
     for label in ('reference', 'candidate'):
-        helpers = reference if label == 'reference' else [ROOT/name for name in SOURCES]
+        helpers = reference if label == 'reference' else [ROOT/'rtl/npu/writeback/requant'/Path(name).name for name in SOURCES]
         for prefix, top, options in [
             ('lane', 'requant_compute_lane', ['-Gp_delayed_parameters=1']),
             ('vec', 'vec_requant', ['-GBUS_WIDTH=64', '-GVLEN=16', '-GMAX_IA_REUSE=32',

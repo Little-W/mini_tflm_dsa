@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = [
@@ -58,7 +58,7 @@ for depth in (2, 3, 4, 7, 8):
 for lanes in (1, 2, 3, 4):
     CASES[f'frontend_l{lanes}'] = ('conv_im2col_frontend',
         [COMMON[0], 'rtl/npu/conv/conv_im2col_frontend.sv', *COMMON[1:]],
-        {'SIZE': 16, 'LANES': lanes, 'BUS_WIDTH': 64, 'CACHE_SETS': 8, 'CACHE_POLICY': 3})
+        {'SIZE': 16, 'LANES': lanes, 'BUS_WIDTH': 64, 'CACHE_SETS': 8})
 
 
 def sha(data):
@@ -100,7 +100,7 @@ def main():
             hashes[label] = {}
             for source in sources:
                 content = read_rtl_source(args.reference + ':' + source, cwd=ROOT) \
-                    if label == 'reference' else (ROOT / source).read_bytes()
+                    if label == 'reference' else current_rtl_path(source, root=ROOT).read_bytes()
                 target = folder / label / source
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
@@ -176,7 +176,7 @@ def main():
             print(content[-6000:])
             raise SystemExit(1)
         for source in sources:
-            if sha((ROOT / source).read_bytes()) != hashes['current'][source]:
+            if sha(current_rtl_path(source, root=ROOT).read_bytes()) != hashes['current'][source]:
                 raise RuntimeError('验证期间源码发生变化: ' + source)
         with gzip.open(str(log) + '.gz', 'wb') as stream:
             stream.write(log.read_bytes())

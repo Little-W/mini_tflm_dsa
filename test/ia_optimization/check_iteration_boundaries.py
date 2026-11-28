@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = "rtl/npu/loaders/ia_loader_ctrl.sv"
+SOURCE = "rtl/npu/loaders/ia/ia_loader_ctrl.sv"
+REFERENCE_SOURCE = "rtl/npu/loaders/ia_loader_ctrl.sv"
 CASES = ((29, 7, 5), (32, 7, 5), (8, 4, 3), (16, 5, 4))
 
 
@@ -42,7 +43,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference = subprocess.check_output(["git", "show", f"{args.reference}:{SOURCE}"], cwd=ROOT, text=True)
+    reference = subprocess.check_output(["git", "show", f"{args.reference}:{REFERENCE_SOURCE}"], cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
     model = out / "boundaries.sv"
     model.write_text(extract(reference, "reference_boundaries") + extract(current, "current_boundaries") + """

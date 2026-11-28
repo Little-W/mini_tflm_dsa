@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = args.source_root.resolve() / 'rtl/npu/conv/vector_banked_writeback.sv'
+    source = args.source_root.resolve() / 'rtl/npu/conv/vector/vector_banked_writeback.sv'
     original = source.read_text()
     module = re.search(r'^module vector_banked_writeback\b.*?^endmodule', original, re.M | re.S)[0]
     helper = out / 'vector_banked_writeback.sv'

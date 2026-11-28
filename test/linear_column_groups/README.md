@@ -28,7 +28,7 @@ mkdir -p build/linear_column_groups
 git show 07a199ac:rtl/npu/dma/axi_linear_block_dma.sv > build/linear_column_groups/reference.sv
 python test/frontend_depth_timing/linear_check.py \
   --reference build/linear_column_groups/reference.sv \
-  --candidate rtl/npu/dma/axi_linear_block_dma.sv --sizes 16 64 \
+  --candidate rtl/npu/dma/block/axi_linear_block_dma.sv --sizes 16 64 \
   --out build/linear_column_groups/formal
 python test/linear_column_groups/check_four_state.py --out build/linear_column_groups/four_state
 python test/linear_dma_context/run.py --fpga --size 64 --cache-blocks 4 \

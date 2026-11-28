@@ -42,7 +42,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (args.source_root / SOURCE).read_text()
+    current = (args.source_root / 'rtl/npu/loaders/bias' / SOURCE.name).read_text()
     reference = subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'],
                                         cwd=ROOT, text=True)
     def surrounding(text):

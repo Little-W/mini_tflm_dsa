@@ -46,18 +46,12 @@ python3 test/conv_npu/model_shapes.py \
 支持仓库外目录。`run.py --smoke --sizes 4` 只跑一个 3×3 案例；`--skip-build`
 核对 RTL/测试源 SHA 和 SIZE、sets、ways、line、policy，不接受过期 executable。
 
-`run.py` 缺省配置为 **1 KiB 原图主缓存、policy2（几何 next-use + XOR）、
+`run.py` 缺省配置为 **1 KiB 原图主缓存、窗口策略 3、
 2 路、16 B line、4 个 IA tile 槽**，另有 16 B 当前 line transient。
-`--cache-sets` 缺省 32，`--cache-policy` 缺省 2，均进入构建和复用校验。
+`--cache-sets` 缺省 32，并进入构建和复用校验。
 `capacity.py` 固定 SIZE16/2-way/16 B line，显式构建 256/512/1024/2048/4096 B，
 分别运行 75 B 小输入与 2304 B 稠密输入；不同容量可能发生真实重读。
-可以给容量和模型 runner 同时传 `--cache-policy 0` 对照 LRU，不能混用不同
-policy 的 build manifest。
-
-需要同源码 LRU/几何策略隔离比较时，使用
-[`test/conv_replacement/rtl_compare.py`](../conv_replacement/rtl_compare.py)。
-它也现场生成向量，并将逐字节 RTL 读取直方图与明确标记为模型的轨迹回放核对。
-模型推导不能替代真实 RTL 的输出、周期与总线统计。
+复用可执行文件时会核对缓存配置。
 
 ## 真实 CNN 层与公共生成器
 

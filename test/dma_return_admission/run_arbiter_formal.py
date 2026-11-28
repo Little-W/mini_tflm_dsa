@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 TOP = 'axi_block_dma_arbiter'
@@ -75,14 +75,14 @@ def main():
     model.write_text('\n\n'.join(blocks) + '\n')
     snapshots = {}
     sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/conv_im2col_pkg.sv')
-    source_hashes = {name: digest(ROOT / name) for name in sources}
+    source_hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in sources}
     for label in ('reference', 'current'):
         folder = out / label
         folder.mkdir(exist_ok=True)
         snapshots[label] = []
         for relative in sources:
             data = (read_rtl_source(f'{args.reference_rev}:{relative}', cwd=ROOT)
-                    if label == 'reference' else (ROOT / relative).read_bytes())
+                    if label == 'reference' else current_rtl_path(relative, root=ROOT).read_bytes())
             if relative.endswith('/axi_dual_block_dma.sv'):
                 text = data.decode()
                 header_end = re.search(r'^\s*\);', text, re.M).end()
@@ -138,7 +138,7 @@ def main():
         print(json.dumps({key: value for key, value in row.items() if key != 'dma_ports'}), flush=True)
         if not passed:
             raise RuntimeError('Arbiter state comparison did not complete')
-    if source_hashes != {name: digest(ROOT / name) for name in sources}:
+    if source_hashes != {name: digest(current_rtl_path(name, root=ROOT)) for name in sources}:
         raise RuntimeError('RTL sources changed during verification')
 
 

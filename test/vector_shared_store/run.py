@@ -6,10 +6,14 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def digest(path):
@@ -32,10 +36,12 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source_root = args.source_root.resolve()
-    sources = [source_root / "rtl/npu/buffers/vector_shared_store.sv",
-               source_root / "rtl/npu/buffers/ia_ps_shared_ram.sv",
-               source_root / "rtl/common/regfile.v",
-               ROOT / "test/vector_shared_store/tb_vector_shared_store.sv"]
+    sources = [current_rtl_path(path, root=source_root) for path in (
+        "rtl/npu/buffers/vector_shared_store.sv", "rtl/npu/buffers/ia_ps_shared_ram.sv",
+        "rtl/common/regfile.v")]
+    sources.append(ROOT / "test/vector_shared_store/tb_vector_shared_store.sv")
+    resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
+    sources = resolve(sources, source_root)
     tracked = sources + [Path(__file__).resolve()]
     def source_name(path):
         return str(path.relative_to(source_root) if path.is_relative_to(source_root) else path.relative_to(ROOT))

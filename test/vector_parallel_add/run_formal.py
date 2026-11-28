@@ -32,7 +32,7 @@ def main():
     parser.add_argument('--reference-rev',default='2f06471c')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     ref=read_rtl_source(args.reference_rev+':'+SOURCE, cwd=ROOT, text=True)
-    cand=(ROOT/SOURCE).read_text()
+    cand=(ROOT/'rtl/npu/conv/vector'/Path(SOURCE).name).read_text()
     a,b=fragments(ref),fragments(cand)
     packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
     report={'reference_rev':args.reference_rev,'source_sha256':hashlib.sha256(cand.encode()).hexdigest(),

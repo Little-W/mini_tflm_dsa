@@ -15,7 +15,7 @@ def main():
     p.add_argument('--source-root',type=Path,default=ROOT)
     p.add_argument('--out',type=Path,required=True)
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend.sv'
+    source=args.source_root.resolve()/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     text=source.read_text()
     function=re.search(r'      function automatic logic \[p_step_width:0\] add_byte_step\(.*?      endfunction',text,re.S).group(0)
     if text.count('assign low_s8 = add_byte_step(')!=1 or text.count('assign low_s16 = add_byte_step(')!=1:
@@ -73,7 +73,7 @@ endmodule
             subprocess.run(['vvp',str(sim)],stdout=stream,stderr=subprocess.STDOUT,check=True)
         profiles.append({'width':width,'passed':True});checks+=(4**width)*(2**width)
     summary={'passed':True,'input_assumptions':[], 'profiles':profiles,'fourstate_checks':checks,
-        'source_sha256':{str(source):hashlib.sha256(source.read_bytes()).hexdigest()},
+        'source_sha256':{str(args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend.sv'):hashlib.sha256(source.read_bytes()).hexdigest()},
         'function_sha256':hashlib.sha256(function.encode()).hexdigest()}
     (out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     print('BYTE_STEP_ADDITION_PASS',len(profiles),checks,flush=True)

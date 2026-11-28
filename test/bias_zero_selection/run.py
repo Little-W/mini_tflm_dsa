@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 PARENT = ROOT / "rtl/npu/top/npu_matrix_engine.sv"
-HELPER = ROOT / "rtl/npu/top/npu_bias_presence.sv"
+HELPER = ROOT / "rtl/npu/top/bias/npu_bias_presence.sv"
 WIDTHS = (1, 16, 29, 32, 33, 64)
 
 

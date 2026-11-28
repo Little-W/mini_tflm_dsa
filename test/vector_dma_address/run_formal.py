@@ -29,6 +29,13 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def current_path(root, name):
+    path = Path(name)
+    if path.parent == Path('rtl/npu/conv') and path.name.startswith('vector_') and not path.name.endswith('_pkg.sv'):
+        path = path.parent / 'vector' / path.name
+    return root / path
+
+
 def connect_saved_qualifiers(text):
     """按已证明的控制字关系连接新增输入，其余生产源码保持原样。"""
     text = text.replace("parameter bit p_registered_read_phase = 1'b0",
@@ -63,7 +70,7 @@ def main():
     args = parser.parse_args()
     source, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    hashes = {name: digest(source / name) for name in SOURCES}
+    hashes = {name: digest(current_path(source, name)) for name in SOURCES}
     copied = {}
     for label in ('reference', 'current'):
         folder = out / label
@@ -74,7 +81,7 @@ def main():
                 text = subprocess.check_output(['git', 'show', args.reference_rev + ':' + name],
                                                cwd=ROOT, text=True)
             else:
-                text = (source / name).read_text()
+                text = current_path(source, name).read_text()
                 if name.endswith('/vector_engine_address.sv') and not args.direct_inputs:
                     text = connect_saved_qualifiers(text)
             path = folder / Path(name).name
@@ -125,7 +132,7 @@ def main():
                    unbounded_equivalence=True, script_sha256=digest(script), log_sha256=digest(log))
         rows.append(row)
         print(json.dumps(row), flush=True)
-    if hashes != {name: digest(source / name) for name in SOURCES}:
+    if hashes != {name: digest(current_path(source, name)) for name in SOURCES}:
         raise RuntimeError('检查期间源码发生变化')
     (out / 'summary.json').write_text(json.dumps(dict(passed=True, reference_revision=args.reference_rev,
         source_sha256=hashes, input_assumptions=[], runs=rows,

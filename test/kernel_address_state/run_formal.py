@@ -15,7 +15,8 @@ import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = Path('rtl/npu/loaders/kernel_loader_ctrl.sv')
+RTL = Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv')
+REFERENCE_RTL = Path('rtl/npu/loaders/kernel_loader_ctrl.sv')
 
 
 def digest(path: Path) -> str:
@@ -42,11 +43,11 @@ def main() -> None:
     source_sets = {}
     hashes = {}
     for label, folder in [('reference', reference_root), ('current', root)]:
-        source_sets[label] = resolver([folder / RTL], folder)
+        source_sets[label] = resolver([folder / (REFERENCE_RTL if label == 'reference' else RTL)], folder)
         for path in source_sets[label]:
             hashes[f'{label}/{path.relative_to(folder)}'] = digest(path)
     # 数学观察量表示参考状态的模宽和值，不改变参考状态或外部输入。
-    original = (reference_root / RTL).read_text()
+    original = (reference_root / REFERENCE_RTL).read_text()
     marker = '  logic [REG_WIDTH-1:0] dma_address_sum,'
     if original.count(marker) != 1:
         raise ValueError('参考控制器的地址组合表达式不唯一')
@@ -62,7 +63,7 @@ def main() -> None:
         '  (* keep = "true" *) wire rows_positive = 1\'b1;\n')
     observed = out / 'reference_observed.sv'
     observed.write_text(original.replace(marker, observation + marker, 1))
-    source_sets['reference'] = [observed if path == reference_root / RTL else path
+    source_sets['reference'] = [observed if path == reference_root / REFERENCE_RTL else path
                                 for path in source_sets['reference']]
     # 归约行数在复位和配置接收时均保持正值，此状态关系与全部输出一并证明。
     current_observed = out / 'current_observed.sv'
@@ -111,7 +112,7 @@ def main() -> None:
         report['runs'].append(row)
         print(json.dumps(row), flush=True)
     for label, folder in [('reference', reference_root), ('current', root)]:
-        for path in resolver([folder / RTL], folder):
+        for path in resolver([folder / (REFERENCE_RTL if label == 'reference' else RTL)], folder):
             if hashes[f'{label}/{path.relative_to(folder)}'] != digest(path):
                 raise RuntimeError('证明期间 RTL 源码发生变化')
     report['passed'] = True

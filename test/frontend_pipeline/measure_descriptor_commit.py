@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE=ROOT/'rtl/npu/conv/conv_descriptor_commit.sv'
+SOURCE=ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_commit.sv'
 REFERENCE=Path(__file__).with_name('descriptor_commit_reference.sv')
 
 

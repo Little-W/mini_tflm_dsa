@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def digest(path: Path) -> str:
@@ -94,7 +96,7 @@ def main() -> None:
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / "rtl/npu/conv/conv_im2col_stream.sv"
+    source = current_rtl_path("rtl/npu/conv/conv_im2col_stream.sv", root=root)
     package = root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"
     hashes = {str(path): digest(path) for path in (source, package)}
     generated = out / "model.sv"

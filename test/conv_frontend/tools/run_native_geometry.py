@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify native geometry prediction and IA writes for cache policies 1 and 2."""
+"""Verify native geometry prediction and IA writes."""
 from __future__ import annotations
 
 import argparse
@@ -27,7 +27,6 @@ def write_vectors(path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--policies', type=int, choices=(1, 2), nargs='+', default=[1, 2])
     parser.add_argument('--out', type=Path, default=OUTPUT / 'native_geometry')
     args = parser.parse_args()
     out = args.out.resolve()
@@ -37,29 +36,27 @@ def main() -> int:
     sources = [Path(name) if Path(name).is_absolute() else ROOT / name for name in FILES]
     sources += [Path(__file__).resolve(), Path(__file__).with_name('run_rtl.py').resolve()]
     hashes = {str(path.relative_to(ROOT.parents[1])): digest(path) for path in sources}
-    results = []
-    for policy in dict.fromkeys(args.policies):
-        target = out / f'policy{policy}'
-        target.mkdir(exist_ok=True)
-        command = [sys.executable, str(ROOT / 'tools/run_rtl.py'), '--size', '16',
-                   '--cache-policy', str(policy), '--cache-sets', '128', '--cache-ways', '2',
-                   '--line-bytes', '16', '--windowed', '--prefetch',
-                   '--native-sched-r', '1', '--native-sched-groups', '1',
-                   '--expect-geometry-predictions', '1', '--max-cycles', '2000',
-                   '--vectors', str(vectors), '--out', str(target)]
-        with (target / 'driver.log').open('w') as stream:
-            process = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
-        status_path = target / 'rtl_status.json'
-        status = json.loads(status_path.read_text()) if status_path.exists() else {}
-        passed = process.returncode == 0 and status.get('status') == 'PASS'
-        summary = []
-        if status.get('log'):
-            summary = [line for line in Path(status['log']).read_text().splitlines()
-                       if line.startswith(('RTL_NATIVE_GEOMETRY_PASS', 'RTL_FRONTEND_PASS'))]
-        result = {'policy': policy, 'passed': passed, 'command': command,
-                  'status_file': str(status_path), 'summary': summary}
-        results.append(result)
-        print(json.dumps(result), flush=True)
+    target = out / 'native'
+    target.mkdir(exist_ok=True)
+    command = [sys.executable, str(ROOT / 'tools/run_rtl.py'), '--size', '16',
+               '--cache-sets', '128', '--cache-ways', '2',
+               '--line-bytes', '16', '--windowed', '--prefetch',
+               '--native-sched-r', '1', '--native-sched-groups', '1',
+               '--expect-geometry-predictions', '1', '--max-cycles', '2000',
+               '--vectors', str(vectors), '--out', str(target)]
+    with (target / 'driver.log').open('w') as stream:
+        process = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+    status_path = target / 'rtl_status.json'
+    status = json.loads(status_path.read_text()) if status_path.exists() else {}
+    passed = process.returncode == 0 and status.get('status') == 'PASS'
+    summary = []
+    if status.get('log'):
+        summary = [line for line in Path(status['log']).read_text().splitlines()
+                   if line.startswith(('RTL_NATIVE_GEOMETRY_PASS', 'RTL_FRONTEND_PASS'))]
+    result = {'passed': passed, 'command': command,
+              'status_file': str(status_path), 'summary': summary}
+    results = [result]
+    print(json.dumps(result), flush=True)
     unchanged = all(digest(path) == hashes[str(path.relative_to(ROOT.parents[1]))] for path in sources)
     passed = unchanged and all(result['passed'] for result in results)
     report = {'passed': passed, 'scope': 'Production frontend RTL with native scheduler metadata',

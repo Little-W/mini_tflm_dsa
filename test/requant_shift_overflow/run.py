@@ -12,9 +12,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = '548bda54'
-SHIFT = 'rtl/npu/writeback/requant_shift_pipeline.sv'
-LANE = 'rtl/npu/writeback/requant_compute_lane.sv'
-VECTOR = 'rtl/npu/writeback/vec_requant.sv'
+SHIFT = 'rtl/npu/writeback/requant/requant_shift_pipeline.sv'
+LANE = 'rtl/npu/writeback/requant/requant_compute_lane.sv'
+VECTOR = 'rtl/npu/writeback/requant/vec_requant.sv'
 MODES = [('generic', []), ('synthesis', ['-DSYNTHESIS=1']),
          ('fpga', ['-DXILINX_FPGA=1']),
          ('fpga_synthesis', ['-DSYNTHESIS=1', '-DXILINX_FPGA=1'])]
@@ -38,7 +38,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(['git', 'rev-parse', REFERENCE+'^{commit}'], cwd=ROOT, text=True).strip()
-    original = subprocess.check_output(['git', 'show', revision+':'+SHIFT], cwd=ROOT, text=True)
+    original = subprocess.check_output(['git', 'show', revision+':rtl/npu/writeback/'+Path(SHIFT).name], cwd=ROOT, text=True)
     reference = out/'reference.sv'
     reference.write_text(original)
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
@@ -140,7 +140,8 @@ endmodule
         relative = str(source.relative_to(ROOT))
         if relative == SHIFT:
             continue
-        assert subprocess.check_output(['git', 'show', revision+':'+relative], cwd=ROOT) == source.read_bytes(), relative
+        historical = 'rtl/npu/writeback/'+source.name if source.is_relative_to(ROOT/'rtl/npu/writeback') else relative
+        assert subprocess.check_output(['git', 'show', revision+':'+historical], cwd=ROOT) == source.read_bytes(), relative
         unchanged[relative] = sha(source)
     assert hashes == {name: sha(ROOT/name) for name in hashes}
     report = {'passed': True, 'reference_commit': revision, 'formal': proofs,

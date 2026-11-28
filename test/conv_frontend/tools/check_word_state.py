@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def tokens(text):
@@ -23,7 +25,7 @@ def main():
     parser.add_argument('--reference-root',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-    paths=[root/'rtl/npu/conv/conv_im2col_frontend.sv' for root in(args.source_root,args.reference_root)]
+    paths=[current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root), args.reference_root/'rtl/npu/conv/conv_im2col_frontend.sv']
     current,reference=[path.read_text()for path in paths]
     hashes=[hashlib.sha256(path.read_bytes()).hexdigest()for path in paths]
     function=re.search(r'  function automatic logic state_uses_word\(.*?  endfunction',current,re.S).group()

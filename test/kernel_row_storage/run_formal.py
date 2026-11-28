@@ -29,7 +29,7 @@ def main():
     for label,root in [('reference',args.reference_root.resolve()),('current',args.source_root.resolve())]:
         sources[label]=[]
         for relative in [RTL,Path('rtl/common/regfile.v')]:
-            path=root/relative;hashes[str(path)]=digest(path)
+            path=root/(relative.parent/'kernel'/relative.name if label=='current' and relative==RTL else relative);hashes[str(path)]=digest(path)
             copy=out/'inputs'/label/relative;copy.parent.mkdir(parents=True,exist_ok=True);copy.write_bytes(path.read_bytes())
             sources[label].append(copy)
     records=[]

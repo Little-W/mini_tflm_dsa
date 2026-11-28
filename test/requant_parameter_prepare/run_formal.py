@@ -82,7 +82,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     original = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/writeback/requant/vec_requant.sv').read_text()
     units = {'reference': full_module(original), 'current': full_module(current)}
     report = {'passed': True, 'reference': args.reference,
               'source_sha256': hashlib.sha256(current.encode()).hexdigest(),
@@ -120,7 +120,7 @@ def main():
                    'arbitrary_init_and_reset': check == 'configuration', **result}
             report['runs'].append(row)
             print(json.dumps(row), flush=True)
-    if current != (ROOT / SOURCE).read_text():
+    if current != (ROOT / 'rtl/npu/writeback/requant/vec_requant.sv').read_text():
         raise RuntimeError('验证期间 RTL 内容发生变化')
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 

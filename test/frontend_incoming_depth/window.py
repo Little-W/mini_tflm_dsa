@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--reference-model", type=Path)
     args = parser.parse_args()
     proof = json.loads(args.proof.read_text())
-    if not proof["passed"] or digest(ROOT / SOURCE) != proof["source_sha256"]:
+    if not proof["passed"] or digest(ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name) != proof["source_sha256"]:
         raise RuntimeError("The window model must use the proved source")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -69,7 +69,7 @@ def main():
             reference_model_sha256=digest(args.reference_model / "summary.json"))
     if report["tests"] != report["reference"]["tests"]:
         raise RuntimeError("Window transaction and error statistics differ")
-    if digest(ROOT / SOURCE) != proof["source_sha256"]:
+    if digest(ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name) != proof["source_sha256"]:
         raise RuntimeError("Frontend source changed during the window comparison")
     report.update(frontend_source_sha256=proof["source_sha256"],
         reference_frontend_sha256=proof["reference_sha256"],

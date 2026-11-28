@@ -39,7 +39,7 @@ def main():
         path.write_bytes(subprocess.check_output(
             ['git', 'show', f'{args.reference}:rtl/npu/conv/vector_engine_{name}.sv'], cwd=ROOT))
         reference_files.append(path)
-    engine = ROOT / 'rtl/npu/conv/vector_engine.sv'
+    engine = ROOT / 'rtl/npu/conv/vector/vector_engine.sv'
     sources = {'reference': resolve([*reference_files, engine], ROOT),
                'current': resolve([engine], ROOT)}
     hashes = {str(path): digest(path) for paths in sources.values() for path in paths}

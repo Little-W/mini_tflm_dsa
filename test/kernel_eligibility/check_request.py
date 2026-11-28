@@ -18,7 +18,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/loaders/kernel_loader.sv'
+    source = ROOT/'rtl/npu/loaders/kernel/kernel_loader.sv'
     original = source.read_text()
     statements = []
     for name in ('managed_request_eligible', 'managed_request_available',

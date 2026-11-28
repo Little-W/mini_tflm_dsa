@@ -12,8 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-ARBITER = ROOT / 'rtl/npu/dma/axi_block_dma_arbiter.sv'
-DMA = ROOT / 'rtl/npu/dma/axi_dual_block_dma.sv'
+ARBITER = ROOT / 'rtl/npu/dma/block/axi_block_dma_arbiter.sv'
+DMA = ROOT / 'rtl/npu/dma/block/axi_dual_block_dma.sv'
 PROFILES = ((1, 2, 2), (2, 3, 4), (5, 16, 32), (16, 7, 64),
             (32, 2, 2), (32, 3, 4), (32, 7, 16), (32, 16, 64),
             (32, 32, 64), (32, 64, 64), (64, 16, 64), (64, 256, 256))

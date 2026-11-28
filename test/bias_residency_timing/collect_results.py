@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BUFFER = 'rtl/npu/loaders/bias_loader_buffer.sv'
+BUFFER = 'rtl/npu/loaders/bias/bias_loader_buffer.sv'
 
 
 def digest(path):

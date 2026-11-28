@@ -13,7 +13,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
-FRONTEND = Path("rtl/npu/conv/conv_im2col_frontend.sv")
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
+FRONTEND = Path("rtl/npu/conv/im2col/conv_im2col_frontend.sv")
 CACHE = Path("rtl/npu/dma/cache/conv_windowed_cache.sv")
 
 
@@ -130,9 +132,9 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = {str(path): digest(root / path) for path in (FRONTEND, CACHE)}
+    sources = {str(path): digest(current_rtl_path(path, root=root)) for path in (FRONTEND, CACHE)}
     capture, pending_body, active, update = capture_parts(
-        (root / FRONTEND).read_text(), (root / CACHE).read_text())
+        current_rtl_path(FRONTEND, root=root).read_text(), current_rtl_path(CACHE, root=root).read_text())
     results = []
     for registered in (0, 1):
         case = out / f"registered{registered}"
@@ -162,7 +164,7 @@ def main():
                             four_state_cases=10752, proof_sha256=digest(proof),
                             formal_log_sha256=digest(log),
                             four_state_log_sha256=digest(case / "four_state.log")))
-    if sources != {str(path): digest(root / path) for path in (FRONTEND, CACHE)}:
+    if sources != {str(path): digest(current_rtl_path(path, root=root)) for path in (FRONTEND, CACHE)}:
         raise RuntimeError("测试期间生产源码发生变化")
     result = dict(passed=True, source_sha256=sources, actual_capture_block=True,
         actual_pending_update=True, preview_state_uses_checked=True,

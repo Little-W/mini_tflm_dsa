@@ -65,7 +65,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     checked = read(args.validation / 'summary.json')
-    source = args.source_root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    source = args.source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     if not checked['passed'] or digest(source) != checked['source_sha256']['current']:
         raise ValueError('验证结果与当前前端源码不一致')
     mapping = {}

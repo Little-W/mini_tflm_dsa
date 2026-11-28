@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_current_source, read_rtl_source
+from rtl_reference import current_rtl_path, read_current_source, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/rtl'))
@@ -48,19 +48,19 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     paths = (SOURCE, *DEPENDENCIES)
-    hashes = {str(path): digest(ROOT/path) for path in paths}
+    hashes = {str(current_rtl_path(path).relative_to(ROOT)): digest(current_rtl_path(path)) for path in paths}
     source_files = {}
     reuse_sources = args.resume
     for label in ('reference', 'current'):
         path = out/(label+'.sv')
         data = read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT) \
-            if label == 'reference' else read_current_source(ROOT / SOURCE).encode()
+            if label == 'reference' else read_current_source(current_rtl_path(SOURCE)).encode()
         reuse_sources &= path.exists() and path.read_bytes() == data
         path.write_bytes(data)
         source_files[label] = path
     for dependency in DEPENDENCIES:
         original = read_rtl_source(f'{args.reference}:{dependency}', cwd=ROOT)
-        assert original == (ROOT/dependency).read_bytes()
+        assert original == current_rtl_path(dependency).read_bytes()
     proof = out/'selection_proof.sv'
     proof.write_text(PROOF)
     import pyosys
@@ -109,7 +109,7 @@ def main():
         commands = []
         mode = '-D SYNTHESIS=1 -D XILINX_FPGA=1' if fpga else '-D ASIC_SYNTHESIS=1'
         for label, source in source_files.items():
-            inputs = with_dependencies([source, *(ROOT/path for path in DEPENDENCIES), model], ROOT)
+            inputs = with_dependencies([source, *(current_rtl_path(path) for path in DEPENDENCIES), model], ROOT)
             commands += [f'read_slang {mode} --top kernel_loader -GSIZE={size} -GCOUNT_WIDTH={count} '
                          f'-GBUS_WIDTH={bus} -GDATA_WIDTH=16 '+
                          ' '.join(shlex.quote(str(path)) for path in inputs),
@@ -131,7 +131,7 @@ def main():
                'passed': True, 'equivalent_bits': int(match[1]), 'log_sha256': log_hash}
         report['loader'].append(row)
         print(json.dumps(row), flush=True)
-    assert hashes == {str(path): digest(ROOT/path) for path in paths}
+    assert hashes == {str(current_rtl_path(path).relative_to(ROOT)): digest(current_rtl_path(path)) for path in paths}
     report['passed'] = True
     (out/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
 

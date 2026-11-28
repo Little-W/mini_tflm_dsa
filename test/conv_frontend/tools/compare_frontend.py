@@ -156,7 +156,7 @@ def reviewed_warnings(log, register_descriptor=None):
                   and not expected_ram_style_padding(line)
                   and not expected_reference_ready_feedback(line)
                   and not (line.startswith('%Warning-PINMISSING:') and
-                           '/rtl/npu/conv/conv_ia_tile_path.sv:' in line and
+                           '/rtl/npu/conv/tile_path/conv_ia_tile_path.sv:' in line and
                            line.endswith("pin: 'wr_last'"))]
     if unexpected:
         raise AssertionError(f'unreviewed RTL diagnostics: {unexpected}')
@@ -220,7 +220,7 @@ def main():
     results = []
     cases = [(size, width, window, lanes) for lanes in args.lanes for size, width, window in
              [(4, 32, 0), (8, 64, 0), (16, 64, 0), (16, 64, 1)] if size in args.sizes]
-    compile_options = ['--output-groups', '0', '--output-split', '12000', '-CFLAGS', '-std=c++20 -O1',
+    compile_options = [f'-I{candidate_root / "include"}', '--output-groups', '0', '--output-split', '12000', '-CFLAGS', '-std=c++20 -O1',
                        '-MAKEFLAGS', 'OPT_FAST=-O1 OPT_SLOW=-O0 VK_PCH_I_FAST= VK_PCH_I_SLOW= CFG_CXXFLAGS_PCH=-E']
     for size, width, window, lanes in cases:
         case = out / f's{size}_b{width}_l{lanes}_window{window}'

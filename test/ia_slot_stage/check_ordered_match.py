@@ -37,6 +37,8 @@ def main():
     paths, inputs, bodies = {}, [], []
     for label, source_root in (('current', root), ('reference', args.reference_root.resolve())):
         path = source_root / 'rtl/npu/loaders/ia_ordered_coordinate_equal.sv'
+        if (path.parent / 'ia' / path.name).is_file():
+            path = path.parent / 'ia' / path.name
         if not path.is_file():
             path = path.with_name('ia_loader.sv')
         paths[label] = path

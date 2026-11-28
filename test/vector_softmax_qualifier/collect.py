@@ -10,12 +10,12 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/conv/vector_engine.sv'
-SOFTMAX = 'rtl/npu/conv/vector_softmax.sv'
+SOFTMAX = current_rtl_path('rtl/npu/conv/vector/vector_softmax.sv', root=ROOT).relative_to(ROOT)
 SCRIPTS = ('run_formal.py', 'prepare_measurement.py', 'measure_paths.py', 'collect.py')
 
 
@@ -54,8 +54,9 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     build = args.build.resolve()
-    source = (ROOT / SOURCE).read_text()
-    source_sha256 = digest(ROOT / SOURCE)
+    current_source = str(current_rtl_path(SOURCE, root=ROOT).relative_to(ROOT))
+    source = (ROOT / current_source).read_text()
+    source_sha256 = digest(ROOT / current_source)
     formal = load(build / 'formal/summary.json')
     reference = read_rtl_source(formal['reference_commit'] + ':' + SOURCE, cwd=ROOT, text=True)
     helpers = runpy.run_path(str(Path(__file__).with_name('run_formal.py')))
@@ -145,7 +146,7 @@ def main():
     assert run['totals']['cases'] == len(run['cases']) == 592
     model_path = build / 'fpga64/pe8/build.json'
     model = load(model_path)
-    assert model['sha256'][SOURCE] == source_sha256
+    assert model['sha256'][current_source] == source_sha256
     check_sources(model['sha256'])
     assert digest(build / 'fpga64/pe8/obj/Vvector_engine_dma_top') == run['executable_sha256']
     reference_numeric = load(args.numeric_reference)

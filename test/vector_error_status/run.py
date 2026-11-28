@@ -13,8 +13,8 @@ from pyslang.syntax import SyntaxTree
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = '59a1e9f3'
-CONTROL = ROOT / 'rtl/npu/conv/vector_engine_control.sv'
-SELECT = ROOT / 'rtl/npu/conv/vector_engine_error_select.sv'
+CONTROL = ROOT / 'rtl/npu/conv/vector/vector_engine_control.sv'
+SELECT = ROOT / 'rtl/npu/conv/vector/vector_engine_error_select.sv'
 PACKAGES = [ROOT / 'rtl/npu/conv' / name for name in
             ('conv_im2col_pkg.sv', 'vector_engine_pkg.sv', 'vector_engine_control_pkg.sv')]
 

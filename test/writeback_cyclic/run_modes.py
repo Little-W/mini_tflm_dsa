@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -18,16 +19,18 @@ def main():
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--verilator',default='verilator-modern')
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    path=ROOT/'rtl/npu/writeback/vec_s8_to_fifo.sv'
+    path=ROOT/'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'
     old=read_rtl_source('b8b34d5:rtl/npu/writeback/vec_s8_to_fifo.sv', cwd=ROOT, text=True)
     ref=out/'reference.sv'
     ref.write_text(old.replace('vec_s8_to_fifo','vec_s8_to_fifo_ref').replace('vec_s8_fifo_row_ram','vec_s8_fifo_row_ram_ref').replace('fifo_bank_watermark','fifo_bank_watermark_ref'))
+    resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
+    sources=resolve([path,ROOT/'rtl/common/regfile.v'],ROOT)
     summary={'source_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'reference_rev':'b8b34d5','runs':[]}
     for bus in (32,64):
         folder=out/f'bus{bus}';folder.mkdir(exist_ok=True)
         cmd=[args.verilator,'--binary','--timing','--assert','-Wno-fatal','--top-module','tb_fifo_modes',
-            f'-DTB_BUS_WIDTH={bus}','--Mdir',str(folder/'obj'),'-j','2',str(path),str(ref),
-            str(ROOT/'rtl/common/regfile.v'),str(Path(__file__).with_name('tb_fifo_modes.sv'))]
+            f'-DTB_BUS_WIDTH={bus}','--Mdir',str(folder/'obj'),'-j','2',*map(str,sources),str(ref),
+            str(Path(__file__).with_name('tb_fifo_modes.sv'))]
         with (folder/'build.log').open('w') as stream:subprocess.run(cmd,stdout=stream,stderr=subprocess.STDOUT,check=True)
         result=subprocess.run([str(folder/'obj/Vtb_fifo_modes')],capture_output=True,text=True,timeout=120)
         (folder/'run.log').write_text(result.stdout+result.stderr)

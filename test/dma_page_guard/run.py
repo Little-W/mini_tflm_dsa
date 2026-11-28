@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -17,8 +18,9 @@ def command(args,log):
 
 def page_guard(out,verilator):
     out.mkdir(parents=True,exist_ok=True)
-    sources=[ROOT/'rtl/npu/conv/conv_axi_read_guard.sv',ROOT/'rtl/npu/dma/axi_write_page_guard.sv',
+    sources=[ROOT/'rtl/npu/conv/axi_read/conv_axi_read_guard.sv',ROOT/'rtl/npu/dma/block/axi_write_page_guard.sv',
              HERE/'dma_page_guard_top.sv',HERE/'main.cpp']
+    sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies'](sources,ROOT)
     command([verilator,'--cc','--exe','--assert','-Wall','-Wno-fatal','--top-module','dma_page_guard_top',
              '--Mdir',out/'obj','-CFLAGS','-std=c++20 -O1',*sources],out/'compile.log')
     command(['make','-C',out/'obj','-f','Vdma_page_guard_top.mk','-j1','OPT_FAST=-O1','OPT_SLOW=-O0'],out/'make.log')

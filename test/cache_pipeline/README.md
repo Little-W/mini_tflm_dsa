@@ -32,8 +32,7 @@
 
 ```sh
 python3 test/cache_pipeline/run.py --verilator /path/to/verilator --jobs 2
-python3 test/conv_replacement/run_cache_policy.py --verilator /path/to/verilator
-python3 test/windowed_cache/run.py --cache-sets 128 --cache-policy 3
+python3 test/windowed_cache/run.py --cache-sets 128
 python3 test/cache_storage/synthesis.py --out build/cache_response_synthesis
 
 python3 test/cache_pipeline/run.py --bus-width 64 --read-width 32 \

@@ -25,7 +25,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env['MAKEFLAGS'] = 'OPT_FAST=-O1 OPT_SLOW=-O0 VK_PCH_I_FAST= VK_PCH_I_SLOW= CFG_CXXFLAGS_PCH=-E'
-    sources = [ROOT / 'rtl/npu/conv/conv_axi_span_reader.sv',
+    sources = [ROOT / 'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
                ROOT / 'test/conv_span_handoff/main.cpp']
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     command = [args.verilator, '--cc', '--exe', '--build', '--timing', '--assert', '-DNPU_SIM_ASSERT',

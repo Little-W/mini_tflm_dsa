@@ -32,12 +32,12 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = args.source_root / SOURCE
+    source_path = args.source_root / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'
     current = source_path.read_text()
     reference = (args.reference_file.read_text() if args.reference_file else
                  read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
     dependencies = [ROOT / "rtl/common/regfile.v", ROOT / "rtl/common/parallel_prefix_add.sv",
-                    ROOT / "rtl/npu/writeback/vec_s16_to_fifo.sv"]
+                    ROOT / "rtl/npu/writeback/s16/vec_s16_to_fifo.sv"]
     sources = []
     for path in dependencies:
         target = out / path.name

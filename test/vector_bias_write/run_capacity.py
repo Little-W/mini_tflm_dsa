@@ -32,7 +32,7 @@ def main():
     try:
         for label in ('reference', 'bank_write'):
             if label == 'reference':
-                elaboration.source_files = lambda: [reference if path == ROOT / relative else path
+                elaboration.source_files = lambda: [reference if path == ROOT / 'rtl/npu/conv/vector/vector_engine.sv' else path
                                                     for path in source_files()]
             else:
                 elaboration.source_files = source_files

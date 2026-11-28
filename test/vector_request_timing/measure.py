@@ -48,10 +48,10 @@ def main():
                '-GPE_COUNT=8', '-GWINDOW_LANES=8', '-GSHARED_STORAGE_ENABLE=1',
                '-GSHARED_QUANT_ENABLE=0', '-GSHARED_STORAGE_ADDR_WIDTH=12']
     cases = {name: {'top': 'vector_engine',
-                   'sources': [str(ROOT/'rtl/npu/conv/vector_engine.sv'), *files],
+                   'sources': [str(ROOT/'rtl/npu/conv/vector/vector_engine.sv'), *files],
                    'options': options, 'configuration': '16通道、8个PE、64位总线、共享存储、本地量化'}
              for name, files in [('reference', reference),
-                                ('candidate', [str(ROOT/'rtl/npu/conv'/(name+'.sv')) for name in names])]}
+                                 ('candidate', [str(ROOT/'rtl/npu/conv/vector'/(name+'.sv')) for name in names])]}
     configuration = out/'cases.json'
     configuration.write_text(json.dumps(cases, indent=2)+'\n')
     subprocess.run([sys.executable, ROOT/'scripts/fpga/open_fpga_synth.py', '--case-config', configuration,

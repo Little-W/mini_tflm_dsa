@@ -17,9 +17,10 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/common/add_equal.sv"
+    source = ROOT / "rtl/common/compare/add_equal.sv"
     snapshot = out / source.name
     snapshot.write_bytes(source.read_bytes())
+    helpers = [source.parent / "add_equal_bit.sv", source.parent / "add_equal_reduce.sv"]
     bench_source = ROOT / "test/add_equal/tb_four_state.sv"
     bench = out / bench_source.name
     bench.write_bytes(bench_source.read_bytes())
@@ -35,7 +36,7 @@ def main():
         with build_log.open("w") as stream:
             subprocess.run([shutil.which("iverilog") or "iverilog", "-g2012", "-Wall", "-DXILINX_FPGA",
                             "-s", "tb_add_equal_four_state", f"-Ptb_add_equal_four_state.p_width={width}",
-                            "-o", str(executable), str(snapshot), str(bench)],
+                            "-o", str(executable), str(snapshot), *map(str, helpers), str(bench)],
                            stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=60)
         with run_log.open("w") as stream:
             subprocess.run([shutil.which("vvp") or "vvp", str(executable)],

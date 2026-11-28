@@ -30,7 +30,7 @@ def main():
     current = (ROOT/SOURCE).read_text()
     model = module.miter(reference,current)
     model = model.replace(module.MODELS, (ROOT/'rtl/common/regfile.v').read_text()+
-                          (ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv').read_text())
+                          (ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv').read_text())
     model = model.replace('proof_common_memory #(', 'regfile #(')
     model = re.sub(r'^\s*input wire logic \[16:0\]\[127:0\] proof_words,.*\n', '', model, flags=re.M)
     model = model.replace(' input logic [16:0][127:0] proof_words,\n','')
@@ -191,7 +191,7 @@ endmodule
     assert 'ROLE_MEMORY_ALL_PASS' in log and log.count('ROLE_MEMORY_PROFILE_PASS')==len(profiles)
     assert current==(ROOT/SOURCE).read_text()
     report=dict(passed=True,reference=args.reference,cycles_per_profile=args.cycles,
-        profiles=profiles,source_sha256=digest(ROOT/SOURCE),role_sha256=digest(ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv'),
+        profiles=profiles,source_sha256=digest(ROOT/SOURCE),role_sha256=digest(ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv'),
         test_sha256=digest(Path(__file__)),testbench_sha256=digest(source),log_sha256=digest(out/'run.log'),
         checks='每个共享 RAM 字在每拍后比较；当前配置首次有效读取后持续比较返回值；复位、暂停、配置切换、非法访问、四态控制及掩码')
     (out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')

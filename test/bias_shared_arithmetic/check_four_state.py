@@ -37,7 +37,7 @@ def main():
                                        cwd=ROOT, text=True).strip()
     originals = {
         "reference": subprocess.check_output(["git", "show", f"{revision}:{CONTROL}"], cwd=ROOT),
-        "current": (root / CONTROL).read_bytes(),
+        "current": (root / "rtl/npu/loaders/bias" / CONTROL.name).read_bytes(),
     }
     helper = out / HELPER.name
     helper.write_bytes((root / HELPER).read_bytes())
@@ -161,7 +161,7 @@ endmodule
         records.append(record)
         print(json.dumps({key: record[key] for key in ("parameters", "passed", "cycles")}), flush=True)
     hashes = {label: hashlib.sha256(data).hexdigest() for label, data in originals.items()}
-    if digest(root / CONTROL) != hashes["current"] or digest(root / HELPER) != digest(helper):
+    if digest(root / "rtl/npu/loaders/bias" / CONTROL.name) != hashes["current"] or digest(root / HELPER) != digest(helper):
         raise RuntimeError("验证期间 RTL 源文件发生变化")
     report = dict(passed=True, reference_commit=revision, source_sha256=hashes,
                   common_helper_sha256=digest(helper), all_public_outputs_compared=True,

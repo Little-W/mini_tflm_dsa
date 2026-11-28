@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     rtl = with_dependencies([HERE / 'tb_ia_read_pipeline.sv',
-        ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv'], ROOT)
+        ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'], ROOT)
     inputs = input_files([Path(__file__), ROOT / 'scripts/rtl/source_files.py', *rtl], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in inputs}
     results = []

@@ -33,7 +33,7 @@ module registered_error_tb #(parameter int BUS_WIDTH=32);
 
     axi_block_dma_arbiter #(.DATA_WIDTH(16),.KERNEL_WIDTH(16),.SIZE(4),
         .DMA_SIZE(4),.BUS_WIDTH(BUS_WIDTH),.CACHE_BLOCKS(4),
-        .CONV_CACHE_SETS(4),.CONV_CACHE_WAYS(2),.CONV_CACHE_POLICY(3),
+        .CONV_CACHE_SETS(4),.CONV_CACHE_WAYS(2),
         .p_register_bus_error(1'b1)) dut (
         .clk,.rst_n,.abort,
         .ia_req(request[0]),.ia_start(start[0]),.ia_granted(granted[0]),.ia_busy(busy[0]),.ia_done(done[0]),

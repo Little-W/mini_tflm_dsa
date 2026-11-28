@@ -84,7 +84,7 @@ def main():
         for compact in (0, 1):
             cases[f'dma{lanes}_compact{compact}'] = dict(top='ia_loader_cache_mgr',
                 options=common_options + [f'-GDMA_LANES={lanes}', f'-GCOMPACT_S8={compact}'],
-                sources=['rtl/npu/loaders/ia_loader_cache_mgr.sv'],
+                sources=['rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'],
                 configuration=f'IA 16384 bytes, SIZE16 DATA16 BUS64 DMA{lanes} COMPACT{compact}')
     cases['reference_dma16_compact1'] = dict(top='ia_loader_cache_mgr',
         options=common_options + ['-GDMA_LANES=16', '-GCOMPACT_S8=1', '-GEXTERNAL_RAM=1'],

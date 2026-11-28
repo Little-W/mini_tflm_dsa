@@ -10,7 +10,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/loaders/kernel_loader_ctrl.sv')
+SOURCE = Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv')
 HELPER = Path('rtl/common/parallel_prefix_add.sv')
 
 

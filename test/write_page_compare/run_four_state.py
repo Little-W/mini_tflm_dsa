@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/axi_write_page_guard.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_write_page_guard.sv')
+REFERENCE_SOURCE = Path('rtl/npu/dma/axi_write_page_guard.sv')
 sys.path.insert(0, str(ROOT / 'test'))
 from four_state_inputs import packed_width, coverage_declarations, coverage_tasks, parse_coverage
 
@@ -36,7 +37,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     current = (args.source_root / SOURCE).read_text()
     reference_commit = subprocess.check_output(['git','rev-parse',args.reference],cwd=ROOT,text=True).strip()
-    reference = subprocess.check_output(['git', 'show', f'{reference_commit}:{SOURCE}'],
+    reference = subprocess.check_output(['git', 'show', f'{reference_commit}:{REFERENCE_SOURCE}'],
                                         cwd=ROOT, text=True)
     paths = []
     for label, text in [('current', current), ('reference', reference)]:

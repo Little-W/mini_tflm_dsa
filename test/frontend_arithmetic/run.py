@@ -148,7 +148,10 @@ def main():
     overrides = {path.name: path.resolve() for path in args.candidate}
     production = ['conv_descriptor_add.sv', 'conv_descriptor_address_add.sv', 'conv_descriptor_commit.sv',
                   'conv_geometry_movement_add.sv', 'conv_coordinate_step.sv']
-    sources = [overrides.get(name, ROOT/'rtl/npu/conv'/name) for name in production]
+    directories = {'conv_descriptor_add.sv': 'descriptor', 'conv_descriptor_address_add.sv': 'descriptor',
+                   'conv_descriptor_commit.sv': 'descriptor', 'conv_geometry_movement_add.sv': 'shared',
+                   'conv_coordinate_step.sv': 'shared'}
+    sources = [overrides.get(name, ROOT/'rtl/npu/conv/im2col'/directories[name]/name) for name in production]
     dependency = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = dependency(sources, ROOT)
     include = ROOT/'include'
@@ -180,7 +183,7 @@ def main():
                                         cwd=ROOT, text=True)
     reference_path = out/'reference_descriptor_commit.sv'
     reference_path.write_text(re.sub(r'\bconv_descriptor_commit\b', 'reference_descriptor_commit', reference))
-    commit_path = overrides.get('conv_descriptor_commit.sv', ROOT/'rtl/npu/conv/conv_descriptor_commit.sv')
+    commit_path = overrides.get('conv_descriptor_commit.sv', ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_commit.sv')
     model = out/'commit_proof.sv'
     model.write_text(commit_model(commit_path.read_text()))
     sources.append(reference_path)

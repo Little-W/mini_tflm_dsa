@@ -300,7 +300,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_path = root / SOURCE
+    current_path = root / SOURCE.parent / 'block' / SOURCE.name
     current = current_path.read_text()
     reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'],
                                         cwd=ROOT, text=True)

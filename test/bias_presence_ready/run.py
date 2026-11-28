@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT/'rtl/npu/top/npu_bias_presence.sv'
+SOURCE = ROOT/'rtl/npu/top/bias/npu_bias_presence.sv'
 PARENT = ROOT/'rtl/npu/top/npu_matrix_engine.sv'
 REFERENCE_EXPRESSION = '''assign exec_bias_present = o_frame_mode_q ?
     (bias_base_nonzero &&

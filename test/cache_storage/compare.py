@@ -66,8 +66,8 @@ def main():
     template = (ROOT / "test/cache_pipeline/tb_cache_pipeline.sv").read_text()
     template = template.replace("parameter int LINE_BYTES=16,",
                                 "parameter int LINE_BYTES=16,\n    parameter bit DEFER_RETIRE_SHIFT=0,")
-    template = template.replace(".CACHE_POLICY(3),.DEMAND_DEPTH(DEMAND_DEPTH)",
-                                ".p_defer_retire_shift(DEFER_RETIRE_SHIFT),.CACHE_POLICY(3),.DEMAND_DEPTH(DEMAND_DEPTH)")
+    template = template.replace(".DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)",
+                                ".p_defer_retire_shift(DEFER_RETIRE_SHIFT),.DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)")
     # 计数存储同时覆盖测试台的组地址范围和六十四个缓存行的预取访问。
     template = template.replace(".TRACK_BYTES(TRACK_BYTES)",
         ".TRACK_BYTES(TRACK_BYTES > 2048+64*LINE_BYTES ? TRACK_BYTES : 2048+64*LINE_BYTES)")
@@ -173,7 +173,7 @@ def main():
     candidate_root = args.source_root.resolve()
     sources = [candidate_root / "rtl/npu/dma/cache/conv_read_cache.sv",
                candidate_root / "rtl/npu/dma/cache/conv_sdp_ram.sv",
-               candidate_root / "rtl/npu/conv/conv_axi_span_reader.sv", old_file, tb_file, memory_file]
+               candidate_root / "rtl/npu/conv/axi_read/conv_axi_span_reader.sv", old_file, tb_file, memory_file]
     sources += [candidate_root / "rtl/common" / name for name in
                 ("regfile.v", "onehot_check.sv", "add_equal.sv", "parallel_prefix_add.sv", "unsigned_compare.sv")]
     sources = dependency_reader(sources, candidate_root)

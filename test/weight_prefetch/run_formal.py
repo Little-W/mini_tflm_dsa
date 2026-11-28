@@ -46,9 +46,9 @@ def main():
     cell=ROOT/'rtl/npu/compute/ws_systolic_cell.sv'
     array=ROOT/'rtl/npu/compute/ws_systolic_array.sv'
     controller=ROOT/'rtl/npu/control/npu_controller.sv'
-    loader=ROOT/'rtl/npu/loaders/kernel_loader.sv'
-    loader_control=ROOT/'rtl/npu/loaders/kernel_loader_ctrl.sv'
-    loader_buffer=ROOT/'rtl/npu/loaders/kernel_loader_buffer.sv'
+    loader=ROOT/'rtl/npu/loaders/kernel/kernel_loader.sv'
+    loader_control=ROOT/'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'
+    loader_buffer=ROOT/'rtl/npu/loaders/kernel/kernel_loader_buffer.sv'
     helpers=[ROOT/'rtl/common'/p for p in ['add3_equal.sv','add_equal.sv','parallel_prefix_add.sv','regfile.v']]
     models=[TEST/(p+'.sv') for p in ['array_proof','producer_proof','ctrl_gating_proof','bridge_proof']]
     sources=[cell,array,controller,loader,loader_control,loader_buffer,*helpers,*models]

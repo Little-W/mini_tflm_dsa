@@ -33,7 +33,7 @@ def main():
                   'COUNT_WIDTH': 29, 'GROUP_BLOCKS_MAX': 32}
     cases = {}
     for name in ('reference', 'current'):
-        sources = [str(ROOT/'rtl/npu/loaders/bias_loader.sv')]
+        sources = [str(ROOT/'rtl/npu/loaders/bias/bias_loader.sv')]
         if name == 'reference':
             sources = previous_sources + sources
         cases[name] = {'top': 'bias_loader', 'sources': sources, 'parameters': parameters,

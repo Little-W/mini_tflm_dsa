@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = [Path('rtl/npu/loaders/kernel_loader.sv'), Path('rtl/npu/loaders/kernel_loader_ctrl.sv')]
+SOURCES = [Path('rtl/npu/loaders/kernel/kernel_loader.sv'), Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv')]
 PROFILES = [(4, 8, 32), (16, 16, 32), (16, 29, 64)]
 MITER = '''module sum_equal_proof #(parameter int p_width = 32) (
     input logic [p_width-1:0] a, b, c, target,
@@ -38,7 +38,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     common = sorted(path for path in (ROOT / 'rtl/common').glob('*') if path.suffix in ('.v', '.sv'))
-    common.append(ROOT / 'rtl/npu/loaders/kernel_loader_buffer.sv')
+    common.append(ROOT / 'rtl/npu/loaders/kernel/kernel_loader_buffer.sv')
     snapshots = {}
     for label in ('reference', 'current'):
         folder = out / label
@@ -46,7 +46,7 @@ def main():
         snapshots[label] = []
         for source in SOURCES:
             path = folder / source.name
-            text = (read_rtl_source(f'{args.reference_rev}:{source}', cwd=ROOT, text=True)
+            text = (read_rtl_source(f'{args.reference_rev}:rtl/npu/loaders/{source.name}', cwd=ROOT, text=True)
                     if label == 'reference' else (ROOT / source).read_text())
             if source.name == 'kernel_loader_ctrl.sv':
                 # 运行阶段实际使用的步长作为组合观察点，配置阶段不消费该值。

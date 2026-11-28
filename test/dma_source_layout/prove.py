@@ -13,17 +13,17 @@ ROOT = Path(__file__).resolve().parents[2]
 TOP = 'axi_dual_block_dma'
 ACTUAL = (
     'rtl/npu/conv/conv_im2col_pkg.sv',
-    'rtl/npu/dma/axi_dual_block_dma.sv',
-    'rtl/npu/dma/axi_linear_block_dma.sv',
+    'rtl/npu/dma/block/axi_dual_block_dma.sv',
+    'rtl/npu/dma/block/axi_linear_block_dma.sv',
     'rtl/common/regfile.v',
     'rtl/common/add_equal.sv',
 )
 ABSTRACT = (
-    'rtl/npu/conv/conv_im2col_frontend.sv',
-    'rtl/npu/dma/conv_window_queue.sv',
-    'rtl/npu/dma/axi_write_page_guard.sv',
-    'rtl/npu/conv/conv_axi_read_guard.sv',
-    'rtl/npu/conv/conv_axi_read_mux.sv',
+    'rtl/npu/conv/im2col/conv_im2col_frontend.sv',
+    'rtl/npu/dma/window/conv_window_queue.sv',
+    'rtl/npu/dma/block/axi_write_page_guard.sv',
+    'rtl/npu/conv/axi_read/conv_axi_read_guard.sv',
+    'rtl/npu/conv/axi_read/conv_axi_read_mux.sv',
 )
 PROPERTIES = '''
     // 输出无效周期也检查格式与列起点、通道掩码的对应关系。

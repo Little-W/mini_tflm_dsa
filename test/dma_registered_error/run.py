@@ -83,7 +83,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     original = read_rtl_source(f'{args.reference_ref}:{SOURCE}', cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current_source = ROOT / SOURCE.parent / 'block' / SOURCE.name
+    current = current_source.read_text()
     reference = out / 'reference_axi_block_dma_arbiter.sv'
     reference.write_text(original.replace('module axi_block_dma_arbiter',
                                          'module reference_axi_block_dma_arbiter', 1))
@@ -91,15 +92,15 @@ def main():
     text, output_count = instrument(current)
     compared.write_text(text)
     packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
-    sources = packages + [p for p in sorted((ROOT / 'rtl/npu/conv').glob('*.sv')) if p not in packages]
+    sources = packages + [p for p in sorted((ROOT / 'rtl/npu/conv').rglob('*.sv')) if p not in packages]
     sources += sorted((ROOT / 'rtl/npu/dma').rglob('*.sv'))
     sources += sorted((ROOT / 'rtl/common').glob('*.v'))
     sources += [ROOT / 'rtl/common/add_equal.sv', ROOT / 'rtl/common/onehot_check.sv']
-    sources = [compared if p == ROOT / SOURCE else p for p in sources]
+    sources = [compared if p == current_source else p for p in sources]
     sources += [reference, HERE / 'registered_error_tb.sv']
     hashes = {str(p): digest(p) for p in sources}
     report = {'reference_ref': args.reference_ref, 'source_sha256': hashes,
-              'production_arbiter_sha256': digest(ROOT / SOURCE), 'public_outputs': output_count,
+              'production_arbiter_sha256': digest(current_source), 'public_outputs': output_count,
               'reference_composition': 'Original arbiter receives its own immediate bus-error feedback; '
                                        'new arbiter receives the same external abort input',
               'runs': [], 'passed': False}
@@ -135,7 +136,7 @@ def main():
         for path in binary.parent.iterdir():
             if path != binary and path.is_file() and path.suffix in ('.h', '.cpp', '.o', '.a', '.d', '.mk', '.gch'):
                 path.unlink()
-    if hashes != {str(p): digest(p) for p in sources} or current != (ROOT / SOURCE).read_text():
+    if hashes != {str(p): digest(p) for p in sources} or current != current_source.read_text():
         raise RuntimeError('Sources changed during verification')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

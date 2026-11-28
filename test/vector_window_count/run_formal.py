@@ -10,6 +10,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
@@ -73,20 +76,24 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_path = ADDRESS if (ROOT/ADDRESS).exists() else SOURCE
-    current = (ROOT/current_path).read_bytes()
+    try:
+        current_path = current_rtl_path(ADDRESS, root=ROOT)
+    except FileNotFoundError:
+        current_path = current_rtl_path(SOURCE, root=ROOT)
+    current = current_path.read_bytes()
     reference = None
     for path in (ADDRESS, SOURCE):
-        result = subprocess.run(['git', 'show', f'{args.reference}:{path}'], cwd=ROOT,
-                                capture_output=True)
-        if result.returncode == 0:
-            reference = result.stdout
+        try:
+            reference = read_rtl_source(f'{args.reference}:{path}', cwd=ROOT)
+        except subprocess.CalledProcessError:
+            continue
+        else:
             break
     if reference is None:
         raise RuntimeError('参考提交缺少窗口接收计数模块')
     reader = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    helpers = reader['with_dependencies']([ROOT/HELPER,ROOT/'rtl/npu/conv/vector_window_count_add.sv'],ROOT)
-    source_paths = [ROOT/current_path]+helpers
+    helpers = reader['with_dependencies']([current_rtl_path(HELPER, root=ROOT),current_rtl_path('rtl/npu/conv/vector/vector_window_count_add.sv', root=ROOT)],ROOT)
+    source_paths = [current_path]+helpers
     hashes = {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in source_paths}
     report = dict(passed=False, reference=args.reference, source_sha256=hashes,
                   reference_sha256=digest(reference), inputs_constrained=False, runs=[])

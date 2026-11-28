@@ -13,6 +13,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 COMMON = (
     "rtl/npu/conv/conv_im2col_pkg.sv",
@@ -106,9 +108,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     original = subprocess.check_output(["git", "show", args.reference_ref + ":" + str(DESCRIPTOR)],
                                        cwd=ROOT).decode()
-    candidate = (root / DESCRIPTOR).read_text()
+    current_source = current_rtl_path(DESCRIPTOR, root=root)
+    candidate = current_source.read_text()
     dependencies = [root / name for name in COMMON]
-    source_files = [root / DESCRIPTOR, *dependencies, root / "include/conv_im2col_prepared_tile.svh"]
+    source_files = [current_source, *dependencies, root / "include/conv_im2col_prepared_tile.svh"]
     source_hashes = {str(path.relative_to(root)): digest(path) for path in source_files}
 
     # 原寄存器的组合观察值也参与归纳证明，不增加输入约束或改变公开输出。

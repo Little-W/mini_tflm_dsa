@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
 from open_fpga_synth import run_stage
 
@@ -28,7 +30,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/conv/conv_im2col_stream.sv"
+    source = current_rtl_path("rtl/npu/conv/conv_im2col_sample_offsets.sv", root=ROOT)
     source_hash = digest(source)
     text = source.read_text()
     found = re.search(r'\(\* keep_hierarchy = "yes" \*\)\s*'

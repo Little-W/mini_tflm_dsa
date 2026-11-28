@@ -4,7 +4,12 @@ from pathlib import Path
 import argparse
 import hashlib
 import json
+import runpy
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
 
 
 def sha(path):
@@ -20,11 +25,13 @@ def run(command, log):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('source-root','reference-root','out'):parser.add_argument('--'+name,type=Path,required=True)
+    parser.add_argument('--iverilog', default='iverilog')
+    parser.add_argument('--vvp', default='vvp')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     rel=Path('rtl/npu/conv/vector_config_check.sv')
     original=out/'reference.sv';selected=out/'selected.sv'
-    original.write_text((args.reference_root/rel).read_text().replace('module vector_config_check #(', 'module vector_config_reference #(',1))
-    selected.write_text((args.source_root/rel).read_text().replace('module vector_config_check #(', 'module vector_config_selected #(',1))
+    original.write_text(current_rtl_path(rel, root=args.reference_root).read_text().replace('module vector_config_check #(', 'module vector_config_reference #(',1))
+    selected.write_text(current_rtl_path(rel, root=args.source_root).read_text().replace('module vector_config_check #(', 'module vector_config_selected #(',1))
     text='''module profile #(parameter integer TILE=16,MAX_TAPS=49,POOL_MAX_TAPS=256)(
  input logic clk,rst_n,start,i_input_range,
  input vector_engine_pkg::vector_engine_cfg_t cfg,
@@ -105,10 +112,12 @@ endmodule
 '''
     bench=out/'bench.sv';bench.write_text(text);exe=out/'simulation.vvp'
     dependencies=[args.source_root/'rtl/npu/conv'/p for p in('conv_im2col_pkg.sv','vector_engine_pkg.sv')]
-    dependencies.append(args.source_root/'rtl/common/parallel_prefix_add.sv')
-    run(['/home/agent/.local/bin/iverilog','-g2012','-s','tb','-o',exe,*dependencies,original,selected,bench],out/'compile.log')
-    run(['/home/agent/.local/bin/vvp',exe],out/'simulate.log')
-    report={'passed':True,'source_sha256':sha(args.source_root/rel),'reference_sha256':sha(args.reference_root/rel),
+    dependencies.append(current_rtl_path('rtl/common/parallel_prefix_add.sv', root=args.source_root))
+    resolver=runpy.run_path(str(Path(__file__).resolve().parents[2]/'scripts/rtl/source_files.py'))['with_dependencies']
+    dependencies=resolver([*dependencies,original,selected],args.source_root)
+    run([args.iverilog,'-g2012','-s','tb','-o',exe,*dependencies,bench],out/'compile.log')
+    run([args.vvp,exe],out/'simulate.log')
+    report={'passed':True,'source_sha256':sha(current_rtl_path(rel, root=args.source_root)),'reference_sha256':sha(current_rtl_path(rel, root=args.reference_root)),
             'profiles':[{'tile':t,'max_taps':m,'pool_max_taps':p}for t,m,p in profiles],
             'tasks_per_profile':2048,'cycle_comparisons':786438,
             'signals_checked':'All public outputs every cycle, including all four read ends',

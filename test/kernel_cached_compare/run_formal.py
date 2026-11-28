@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/npu/loaders/kernel_loader.sv")
+SOURCE = Path("rtl/npu/loaders/kernel/kernel_loader.sv")
+REFERENCE_SOURCE = Path("rtl/npu/loaders/kernel_loader.sv")
 sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import read_rtl_source
 
@@ -52,9 +53,9 @@ def main():
     source = args.source.resolve()
     reference_path = Path(args.reference)
     reference_text = reference_path.read_text() if reference_path.is_file() else read_rtl_source(
-        f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
+        f"{args.reference}:{REFERENCE_SOURCE}", cwd=ROOT, text=True)
     current_text = source.read_text()
-    dependencies = [ROOT / "rtl/npu/loaders" / name for name in
+    dependencies = [ROOT / "rtl/npu/loaders/kernel" / name for name in
                     ("kernel_loader_ctrl.sv", "kernel_loader_buffer.sv")]
     dependencies += sorted(path for path in (ROOT / "rtl/common").glob("*")
                            if path.suffix in (".sv", ".v"))

@@ -15,6 +15,7 @@ from rtl_reference import read_rtl_source, shared_ia_options
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/loaders/ia_loader_cache_mgr.sv')
+CURRENT_SOURCE = Path('rtl/npu/loaders/ia/ia_loader_cache_mgr.sv')
 from primitives import prepare_models
 
 
@@ -78,7 +79,7 @@ def main():
                 read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT))
     reference = out / 'reference.sv'
     current = out / 'current.sv'
-    current_source = (source_root / SOURCE).read_bytes()
+    current_source = (source_root / CURRENT_SOURCE).read_bytes()
     if args.valid_write_masks:
         reference.write_text(observe_write_masks(original.decode(), 'reference'))
         current.write_text(observe_write_masks(current_source.decode(), 'current'))
@@ -136,7 +137,7 @@ def main():
         print(json.dumps(result), flush=True)
         if not result['passed']:
             raise RuntimeError('IA cache equivalence did not complete: ' + str(log))
-    if hashes != {str(SOURCE): digest(source_root / SOURCE),
+    if hashes != {str(SOURCE): digest(source_root / CURRENT_SOURCE),
                   **{str(path.relative_to(source_root)): digest(path) for path in memories}}:
         raise RuntimeError('Measured source changed during verification')
 

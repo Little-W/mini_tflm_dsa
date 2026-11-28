@@ -16,6 +16,7 @@ from check_frontend_range_comparisons import bench, declarations, mapping_wrappe
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 INPUTS = {"i_last_kernel_col_q": 16, "i_kx0_q": 16, "window_next_kx": 16,
@@ -57,10 +58,10 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    paths = [root/DESCRIPTOR, root/"rtl/common/add_equal.sv", root/"rtl/common/onehot_mux.sv",
+    paths = [current_rtl_path(DESCRIPTOR, root=root), root/"rtl/common/add_equal.sv", root/"rtl/common/onehot_mux.sv",
              Path(__file__).resolve(), Path(__file__).with_name("check_frontend_range_comparisons.py")]
     hashes = {str(path): digest(path) for path in paths}
-    source = (root/DESCRIPTOR).read_text()
+    source = current_rtl_path(DESCRIPTOR, root=root).read_text()
     reference = read_reference_file(root, args.reference_ref, str(DESCRIPTOR), text=True)
     expected_relations = (
         "assign incoming_position_forward_tap = window_forward_allowed_q &&\n      incoming_tap_match_o_equal[1];",

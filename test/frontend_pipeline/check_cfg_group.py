@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT/'rtl/npu/conv/conv_cfg_skip_group.sv'
+SOURCE = ROOT/'rtl/npu/conv/im2col/stream/conv_cfg_skip_group.sv'
 
 
 def digest(path):

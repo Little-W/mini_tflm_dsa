@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
-    source = args.source_root/'rtl/soc/soc_axi_interconnect.sv'
+    source = args.source_root/'rtl/soc/interconnect/soc_axi_interconnect.sv'
     frozen = out/source.name
     frozen.write_text(read_rtl_text(source))
     harness = out/'main.cpp'

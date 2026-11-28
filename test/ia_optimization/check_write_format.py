@@ -10,6 +10,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "rtl/npu/loaders/ia_loader_cache_mgr.sv"
+CURRENT_SOURCE = "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv"
 
 
 def extract(source, name):
@@ -39,7 +40,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(["git", "show", f"{args.reference}:{SOURCE}"], cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / CURRENT_SOURCE).read_text()
     modules = out / "write_format.sv"
     modules.write_text(extract(reference, "reference_format") + extract(current, "current_format"))
     bench = out / "tb.sv"

@@ -2,7 +2,7 @@
 // Exercise the production frontend with independent direct-im2col vectors.
 module tb_frontend_profile;
   parameter int CACHE_BYTES=4096;
-  tb_conv_im2col_frontend #(.SIZE(16),.LANES(4),.CACHE_POLICY(3),
+  tb_conv_im2col_frontend #(.SIZE(16),.LANES(4),
     .CACHE_SETS(CACHE_BYTES/32),.CACHE_WAYS(2),.LINE_BYTES(16),
     .PREFETCH(1),.WINDOWED(1)) u_suite();
   initial begin

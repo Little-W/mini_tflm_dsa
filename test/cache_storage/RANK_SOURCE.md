@@ -47,9 +47,8 @@
 python3 test/cache_storage/rank_banks_equivalence.py --out build/cache_rank_banks/formal
 python3 test/cache_storage/compare.py --reference-commit 24d2fdf6 --out build/cache_rank_banks/interface
 python3 test/cache_storage/compare.py --reference-commit 24d2fdf6 --cache-sets 128 --bus-widths 64 --profiles 4x2 --out build/cache_rank_banks/production_interface
-python3 test/windowed_cache/run.py --cache-sets 128 --cache-policy 3
-python3 test/windowed_cache/run.py --cache-sets 128 --cache-policy 3 --no-prefetch
-python3 test/conv_replacement/run_cache_policy.py --out build/cache_rank_banks/cache_policy
+python3 test/windowed_cache/run.py --cache-sets 128
+python3 test/windowed_cache/run.py --cache-sets 128 --no-prefetch
 python3 test/cache_storage/synthesis.py --out build/cache_rank_banks/synthesis
 ```
 

@@ -36,7 +36,7 @@ def main():
     if compiler is None:
         raise RuntimeError("Cannot locate Verilator")
     vendor_root = subprocess.check_output([compiler, "--getenv", "VERILATOR_ROOT"], text=True).strip()
-    source_path = ROOT / "rtl/npu/loaders/ia_loader.sv"
+    source_path = ROOT / "rtl/npu/loaders/ia/ia_loader.sv"
     source = source_path.read_text()
     header_end = source.index(") (")
     header, body = source[:header_end], source[header_end:]
@@ -90,7 +90,7 @@ def main():
         repr(list(map(str, reference_files))) + "\n" +
         "os.execv(" + repr(compiler) + ",[" + repr(compiler) + "]+args)\n")
     wrapper.chmod(0o755)
-    sources = sorted((ROOT / "rtl/npu/loaders").glob("ia_*.sv"))
+    sources = sorted((ROOT / "rtl/npu/loaders/ia").glob("ia_*.sv"))
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     summary = dict(passed=False, reference_commit=subprocess.check_output(
         ["git", "rev-parse", args.reference], cwd=ROOT, text=True).strip(),

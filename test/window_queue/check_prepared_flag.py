@@ -84,7 +84,8 @@ def main():
     args = parser.parse_args()
     root, reference, out = args.source_root.resolve(), args.reference_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [root / RTL, reference / RTL, root / "rtl/common/regfile.v", reference / "rtl/common/regfile.v"]
+    sources = [root / RTL.parent / 'window' / RTL.name, reference / RTL,
+               root / "rtl/common/regfile.v", reference / "rtl/common/regfile.v"]
     hashes = {str(path): digest(path) for path in sources}
     cases = []
     for depth, lanes, outstanding in ((2, 4, 1), (3, 8, 2), (4, 8, 3), (7, 16, 4)):
@@ -95,7 +96,8 @@ def main():
             options = ["--top", "conv_window_queue", "-DSYNTHESIS=1", f"-GDEPTH={depth}",
                        f"-GWINDOW_LANES={lanes}", f"-Gp_frontend_outstanding={outstanding}"]
             commands += ["read_slang " + shlex.join(options + [str(directory_root / "rtl/common/regfile.v"),
-                                                                 str(directory_root / RTL)]),
+                                                                 str(directory_root / RTL if label == 'gold'
+                                                                     else directory_root / RTL.parent / 'window' / RTL.name)]),
                          "setattr -mod -unset keep_hierarchy", "setattr -unset keep_hierarchy",
                          "prep -top conv_window_queue -flatten", "check -assert", "memory_map",
                          "setundef -undriven -undef", "async2sync", "opt", "check -assert", f"rename conv_window_queue {label}", f"design -stash {label}"]
@@ -111,7 +113,7 @@ def main():
                       "passed": True, "log_sha256": digest(log)})
         print("WINDOW_QUEUE_PUBLIC_PASS", depth, lanes, outstanding, flush=True)
     candidate, original = sources[0].read_text(), sources[1].read_text()
-    helper = re.search(r"(?m)^module conv_window_prepared_flag\b.*?endmodule", candidate, re.S).group()
+    helper = (root / 'rtl/npu/dma/window/conv_window_prepared_flag.sv').read_text()
     text = flag_model("candidate", candidate) + flag_model("reference", original) + helper + "\n"
     text += """module tb;
       logic clk=0;

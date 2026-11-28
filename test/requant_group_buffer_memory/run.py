@@ -33,7 +33,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [
-        source_root / "rtl/npu/writeback/requant_group_buffer.sv",
+        source_root / "rtl/npu/writeback/requant/requant_group_buffer.sv",
         source_root / "rtl/common/regfile.v",
         source_root / "asic/rtl/smic40_sram_1r1w.sv",
         ROOT / "test/requant_group_buffer_memory/sram_functional.sv",

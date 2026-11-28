@@ -11,7 +11,7 @@ FILES=['rtl/conv_im2col_pkg.sv','rtl/conv_sdp_ram.sv','rtl/conv_next_use_predict
        'rtl/conv_ia_write_adapter.sv','rtl/conv_ia_tile_path.sv','tests/tb_conv_im2col_frontend.sv']
 
 RTL=ROOT.parents[1]/'rtl/npu/conv'
-FILES=[str((RTL.parent/'dma/cache'/Path(name).name if Path(name).name in {'conv_read_cache.sv', 'conv_sdp_ram.sv', 'conv_next_use_predictor.sv'} else RTL/Path(name).name)) if name.startswith('rtl/') else name for name in FILES]
+FILES=[str((RTL.parent/'dma/cache'/Path(name).name if Path(name).name in {'conv_read_cache.sv', 'conv_sdp_ram.sv', 'conv_next_use_predictor.sv'} else RTL/'axi_read'/Path(name).name if Path(name).name == 'conv_axi_span_reader.sv' else RTL/'im2col'/Path(name).name if Path(name).name == 'conv_im2col_frontend.sv' else RTL/'tile_path'/Path(name).name if Path(name).name in {'conv_ia_write_adapter.sv', 'conv_ia_tile_path.sv'} else RTL/Path(name).name)) if name.startswith('rtl/') else name for name in FILES]
 
 import runpy
 FILES = [str((ROOT / name).resolve()) if not Path(name).is_absolute() else name for name in FILES]
@@ -24,7 +24,6 @@ def main():
     ap.add_argument('--lanes',type=int,default=2)
     ap.add_argument('--narrow-mode',type=int,choices=[0,1,2],default=0,
                     help='0: full width; 1: bus-byte width; 2: alternate by descriptor')
-    ap.add_argument('--cache-policy',type=int,default=3)
     ap.add_argument('--prefetch',action='store_true')
     ap.add_argument('--windowed',action='store_true')
     ap.add_argument('--cache-sets',type=int)
@@ -65,7 +64,7 @@ def main():
     output=(a.out or OUTPUT).resolve()
     name=f'rtl_s{a.size}_sets{a.cache_sets}_ways{a.cache_ways}_line{a.line_bytes}'
     if a.tile_path: name+='_path'
-    name+=f'_bus{a.bus_width}_lanes{a.lanes}_policy{a.cache_policy}_pf{int(a.prefetch)}_win{int(a.windowed)}'
+    name+=f'_bus{a.bus_width}_lanes{a.lanes}_pf{int(a.prefetch)}_win{int(a.windowed)}'
     if a.narrow_mode: name+=f'_narrow{a.narrow_mode}'
     if a.native_sched_r or a.native_sched_groups or a.expect_geometry_predictions>=0:
         name+=f'_native_r{a.native_sched_r}_groups{a.native_sched_groups}'
@@ -73,7 +72,7 @@ def main():
     status={'scope':'frontend and optional standalone tile adapter RTL; original npu_top not integrated',
             'size':a.size,'cache_sets':a.cache_sets,'cache_ways':a.cache_ways,
             'line_bytes':a.line_bytes,'cache_data_bytes':a.cache_sets*a.cache_ways*a.line_bytes,'tile_path':a.tile_path,
-            'bus_width':a.bus_width,'lanes':a.lanes,'policy':a.cache_policy,'prefetch':a.prefetch,'windowed':a.windowed,
+            'bus_width':a.bus_width,'lanes':a.lanes,'prefetch':a.prefetch,'windowed':a.windowed,
             'narrow_mode':a.narrow_mode,
             'native_sched_r':a.native_sched_r,'native_sched_groups':a.native_sched_groups,
             'expected_geometry_predictions':a.expect_geometry_predictions,'max_cycles':a.max_cycles}
@@ -93,11 +92,11 @@ def main():
     try:
         with log.open('w') as f:
             if verilator:
-                cmd=[verilator,'--binary','--timing','--assert','-Wall','-Wno-fatal',
+                cmd=[verilator,'--binary','--timing','--assert','-Wall','-Wno-fatal',f'-I{ROOT.parents[1]/"include"}',
                      '-DCONV_ASSERT','-DNPU_SIM_ASSERT','--top-module','tb_conv_im2col_frontend',f'-GSIZE={a.size}',f'-GCACHE_SETS={a.cache_sets}',
                      f'-GCACHE_WAYS={a.cache_ways}',f'-GLINE_BYTES={a.line_bytes}',
                      f'-GUSE_TILE_PATH={int(a.tile_path)}',f'-GLANES={a.lanes}',f'-GBUS_WIDTH={a.bus_width}',f'-GNARROW_MODE={a.narrow_mode}',
-                     f'-GCACHE_POLICY={a.cache_policy}',f'-GPREFETCH={int(a.prefetch)}',f'-GWINDOWED={int(a.windowed)}',
+                     f'-GPREFETCH={int(a.prefetch)}',f'-GWINDOWED={int(a.windowed)}',
                      f'-GNATIVE_SCHED_R={a.native_sched_r}',f'-GNATIVE_SCHED_GROUPS={a.native_sched_groups}',
                      f'-GEXPECT_GEOMETRY_PREDICTIONS={a.expect_geometry_predictions}',f'-GMAX_CYCLES={a.max_cycles}',
                      '--Mdir',str(build),'-j','2']+FILES
@@ -105,7 +104,7 @@ def main():
                 binary=build/'Vtb_conv_im2col_frontend'
             else:
                 binary=build/'simv'
-                cmd=[vcs,'-full64','-sverilog','-timescale=1ns/1ps','+define+CONV_ASSERT',
+                cmd=[vcs,'-full64','-sverilog','-timescale=1ns/1ps','+define+CONV_ASSERT',f'+incdir+{ROOT.parents[1]/"include"}',
                      '-top','tb_conv_im2col_frontend',
                      f'-pvalue+tb_conv_im2col_frontend.SIZE={a.size}',
                      f'-pvalue+tb_conv_im2col_frontend.CACHE_SETS={a.cache_sets}',
@@ -115,7 +114,6 @@ def main():
                      f'-pvalue+tb_conv_im2col_frontend.LANES={a.lanes}',
                      f'-pvalue+tb_conv_im2col_frontend.BUS_WIDTH={a.bus_width}',
                      f'-pvalue+tb_conv_im2col_frontend.NARROW_MODE={a.narrow_mode}',
-                     f'-pvalue+tb_conv_im2col_frontend.CACHE_POLICY={a.cache_policy}',
                      f'-pvalue+tb_conv_im2col_frontend.PREFETCH={int(a.prefetch)}',
                      f'-pvalue+tb_conv_im2col_frontend.WINDOWED={int(a.windowed)}',
                      f'-pvalue+tb_conv_im2col_frontend.NATIVE_SCHED_R={a.native_sched_r}',
@@ -138,7 +136,7 @@ def main():
         # output is unused. Every other missing port remains an error.
         def unused_adapter_last(warning):
             return (warning.startswith('%Warning-PINMISSING:') and
-                    str(RTL/'conv_ia_tile_path.sv') in warning and
+                     str(RTL/'tile_path/conv_ia_tile_path.sv') in warning and
                     warning.endswith("Instance has missing pin: 'wr_last'"))
         # 单项需求队列的计数器范围由位宽保证，相关比较在展开后为常量。
         def single_request_counter(warning):

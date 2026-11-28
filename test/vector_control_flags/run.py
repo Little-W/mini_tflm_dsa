@@ -59,7 +59,7 @@ def main():
     parser.add_argument('--vvp', default='vvp')
     args = parser.parse_args()
     ROOT = args.tool_root.resolve()
-    current_path = args.source_root.resolve() / SOURCE
+    current_path = args.source_root.resolve() / SOURCE.parent / 'vector' / SOURCE.name
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.reference_root:

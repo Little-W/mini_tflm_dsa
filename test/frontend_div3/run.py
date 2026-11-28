@@ -31,7 +31,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     start = current.index("  // 五位位置同时查出除三的商和余数，组内通道直接保留高位位置。")
     end = current.index("  always_comb begin", start)

@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_current_source as read_rtl_text
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
+SOURCE = Path('rtl/soc/interconnect/soc_axi_interconnect.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
 REFERENCE = '2297cb12deac56b476f9a2a656da4038a9d8a75c'
 
 
@@ -88,8 +89,8 @@ def main():
     for label in ('reference', 'current'):
         path = out / label / SOURCE.name
         path.parent.mkdir(exist_ok=True)
-        content = (((args.reference_root / SOURCE).read_bytes() if args.reference_root else
-                    subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'], cwd=ROOT))
+        content = (((args.reference_root / REFERENCE_SOURCE).read_bytes() if args.reference_root else
+                    subprocess.check_output(['git', 'show', f'{args.reference_ref}:{REFERENCE_SOURCE}'], cwd=ROOT))
                    if label == 'reference' else read_rtl_text(args.source_root / SOURCE).encode())
         path.write_bytes(content)
         snapshots[label] = path

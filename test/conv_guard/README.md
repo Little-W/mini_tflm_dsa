@@ -6,7 +6,7 @@
 python test/conv_guard/run.py
 ```
 
-测试直接使用 `rtl/npu/conv/conv_axi_read_guard.sv`。AXI 响应器按绝对地址产生确定数据，以便覆盖 4 GiB 附近的地址，逐事务检查所有对外读取字节均属于配置的有效分配区间。地址和返回通道均有随机等待，输入、输出握手保持断言始终启用。
+测试直接使用 `rtl/npu/conv/axi_read/conv_axi_read_guard.sv`。AXI 响应器按绝对地址产生确定数据，以便覆盖 4 GiB 附近的地址，逐事务检查所有对外读取字节均属于配置的有效分配区间。地址和返回通道均有随机等待，输入、输出握手保持断言始终启用。
 
 固定测试检查 10 条逻辑请求、46 个返回 word，包括 2 个 RRESP 错误；对外总计读取 119 字节、32 个 burst。数据由 testbench 即时生成。每次执行的命令、诊断和结果写入 `build/conv_guard/status.json`、`build/conv_guard/guard.log`，不需要归档向量或历史日志。
 

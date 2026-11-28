@@ -109,7 +109,7 @@ conv_descriptor_response_admission #(.p_register_descriptor({registered})) u_can
 """
         yield f"response_connected{registered}", ports, body, ""
         if registered:
-            descriptor = (verification.ROOT / "rtl/npu/conv/conv_im2col_descriptor.sv").read_text()
+            descriptor = (verification.ROOT / "rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv").read_text()
             commit_logic = re.search(r"assign o_tile_commit =.*?;", descriptor, re.S).group(0)
             commit_logic = commit_logic.replace("o_tile_commit", "actual").replace("i_state", "operation_state")
             commit_body = "logic unused_ready,unused_expected;\n" + body.replace(

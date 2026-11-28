@@ -183,16 +183,16 @@ def main():
     parser.add_argument('--vvp',default='vvp')
     args=parser.parse_args();source=args.source_root.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     old=subprocess.check_output(['git','show',args.reference+':'+SOURCE],cwd=source,text=True)
-    current=(source/SOURCE).read_text();models=[]
+    current=(source/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv').read_text();models=[]
     for label,text in (('reference',old),('current',current)):
         model=out/(label+'.sv')
         model.write_text(observed_source(text).replace('vec_s16_to_fifo','fifo_'+label).replace('always_comb','always @*'))
         models.append(model)
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    common=resolve([source/'rtl/npu/writeback/fifo_bank_watermark.sv',
-                    source/'rtl/npu/writeback/fifo_s16_issue_full.sv'],source)
+    common=resolve([source/'rtl/npu/writeback/common/fifo_bank_watermark.sv',
+                    source/'rtl/npu/writeback/s16/fifo_s16_issue_full.sv'],source)
     bench=out/'tb.sv';bench.write_text(bench_source(args.cycles))
-    checked=[source/SOURCE,*common,Path(__file__),ROOT/'test/fifo_s16_pressure/run_formal.py']
+    checked=[source/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv',*common,Path(__file__),ROOT/'test/fifo_s16_pressure/run_formal.py']
     hashes={str(path):digest(path) for path in checked}
     commands=[[args.iverilog,'-g2012','-s','tb','-o',str(out/'simulation'),*map(str,models+common+[bench])],
               [args.vvp,str(out/'simulation')]]

@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SOURCE = Path('rtl/npu/conv/conv_im2col_frontend.sv')
 
 
@@ -108,7 +110,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source, package = root/SOURCE, root/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
+    source, package = current_rtl_path(SOURCE, root=root), root/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
     text = source.read_text()
     normalize_stream_control(text)
     generated = out/'stream_admission.sv'

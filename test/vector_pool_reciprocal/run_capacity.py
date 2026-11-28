@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    production = ROOT/"rtl/npu/conv/vector_engine.sv"
+    production = ROOT/"rtl/npu/conv/vector/vector_engine.sv"
     runs = []
     for maximum in (1, 3, 49, 255, 256, 257):
         bits, address_bits = 9+maximum.bit_length(), maximum.bit_length()

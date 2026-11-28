@@ -33,7 +33,7 @@ def region(text, start=START, end=END):
 
 
 def sources(reference):
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()
     previous = read_rtl_source(reference + ":" + SOURCE, cwd=ROOT, text=True)
     old_delta = re.search(r"  assign incoming_delta\s*=.*?;\n", previous, re.S)[0]
     old_carry = re.search(r"  assign incoming_word_i_carry_in\s*=.*?;\n", previous, re.S)[0]
@@ -112,7 +112,7 @@ def main():
         expected = int(not (equal_low and equal_high)) & (wrap_bit if wrap else step_bit)
         assert ((init >> bits) & 1) == expected
         assert ((carry_init >> bits) & 1) == expected
-    assert current == (ROOT / SOURCE).read_text()
+    assert current == (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()
     report = dict(passed=True, reference_commit=args.reference, source_sha256=sha(current.encode()),
                   reference_sha256=sha(reference.encode()), actual_source_expressions=True,
                   unchanged_outside_compare_and_delta=True, inputs_constrained=False,

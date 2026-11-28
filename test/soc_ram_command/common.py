@@ -9,14 +9,15 @@ sys.path.insert(0,str(ROOT/'test'))
 from rtl_reference import read_rtl_source
 
 SOURCES=['rtl/soc/soc_axi_ram.sv','test/models/soc_axi_ram.sv']
+CURRENT_SOURCES=['rtl/soc/memory/soc_axi_ram.sv','test/models/soc_axi_ram.sv']
 FUNCTION=re.compile(r'    function automatic logic axi_command_bad\(.*?    endfunction',re.S)
 
 
 def snapshot(out,reference):
     out.mkdir(parents=True,exist_ok=True)
     rows=[];functions=[]
-    for source in SOURCES:
-        current=(ROOT/source).read_text()
+    for source,current_source in zip(SOURCES,CURRENT_SOURCES):
+        current=(ROOT/current_source).read_text()
         original=read_rtl_source(f'{reference}:{source}',cwd=ROOT,text=True)
         assert len(FUNCTION.findall(current))==len(FUNCTION.findall(original))==1
         old_function=FUNCTION.search(original)[0];new_function=FUNCTION.search(current)[0]

@@ -60,7 +60,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     paths = {'reference': args.reference_root.resolve() / RTL,
-             'current': args.source_root.resolve() / RTL}
+             'current': args.source_root.resolve() / 'rtl/npu/writeback/requant/vec_requant.sv'}
+    if not paths['reference'].is_file():
+        paths['reference'] = args.reference_root.resolve() / 'rtl/npu/writeback/requant/vec_requant.sv'
     hashes = {label: digest(path) for label, path in paths.items()}
     units = []
     for label, path in paths.items():

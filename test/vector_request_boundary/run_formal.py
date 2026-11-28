@@ -11,7 +11,8 @@ import shlex
 import subprocess
 import sys
 
-ENGINE = Path('rtl/npu/conv/vector_engine.sv')
+ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+REFERENCE_ENGINE = Path('rtl/npu/conv/vector_engine.sv')
 KEPT = ('tap', 'taps', 'tap_last_modulo')
 PROFILES = (
     ('production', True, dict(TILE=16, BUS_WIDTH=64, PE_COUNT=8, WINDOW_LANES=8,
@@ -392,11 +393,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     source_text = (source / ENGINE).read_text()
     if args.reference_root:
-        reference = args.reference_root.resolve() / ENGINE
+        reference = args.reference_root.resolve() / REFERENCE_ENGINE
     else:
         reference = out / 'reference_engine.sv'
         reference.write_bytes(subprocess.check_output(
-            ['git', 'show', args.reference_revision + ':' + str(ENGINE)], cwd=tools))
+            ['git', 'show', args.reference_revision + ':' + str(REFERENCE_ENGINE)], cwd=tools))
     report = dict(passed=False, source_sha256=sha(source / ENGINE), reference_sha256=sha(reference),
                   source_audit=source_audit(reference.read_text(), source_text), profiles=[],
                   abstraction='Only tap, taps, tap_last_modulo and weight_prefetch_q remain sequential; every other state and memory output is free',

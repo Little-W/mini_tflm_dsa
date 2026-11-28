@@ -22,7 +22,7 @@ def main():
     out = args.out.resolve()
     source_root = args.source_root.resolve()
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    sources = resolve([source_root / "rtl/npu/dma/conv_window_queue.sv"], source_root)
+    sources = resolve([source_root / "rtl/npu/dma/window/conv_window_queue.sv"], source_root)
     sources.append(Path(__file__).with_name("main.cpp"))
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     cases = []

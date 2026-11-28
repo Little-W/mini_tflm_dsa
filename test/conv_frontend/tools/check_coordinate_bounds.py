@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'test'))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 def coordinate_block(text):
@@ -47,7 +47,7 @@ def main():
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     relative = 'rtl/npu/conv/conv_im2col_frontend.sv'
-    source = (root / relative).read_text()
+    source = current_rtl_path(relative, root=root).read_text()
     reference = read_rtl_source(args.reference_ref + ':' + relative, cwd=ROOT, text=True)
     proof = out / 'bounds.sv'
     proof.write_text(wrapper('candidate_bounds', coordinate_block(source)) +

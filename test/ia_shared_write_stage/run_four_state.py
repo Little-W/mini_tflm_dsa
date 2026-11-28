@@ -16,20 +16,21 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = args.source_root.resolve() / 'rtl/npu/loaders/ia_loader_cache_mgr.sv'
+    source_path = args.source_root.resolve() / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
     source = source_path.read_text()
     start = source.index('    always_ff @(posedge clk) begin', source.index('    // 写命令'))
     end = source.index('    wire [RAM_WORD_ADDR_WIDTH-1:0] write_row_word', start)
     tb = out / 'tb_four_state.sv'
     tb.write_text('''module tb_four_state;
     localparam int SIZE=16, DATA_WIDTH=16, RAM_WORD_ADDR_WIDTH=12, DMA_LANES=8;
-    localparam bit p_shared_write_stage=1;
+    localparam bit p_shared_write_stage=1, p_zero_masked_write_data=1;
     logic clk=0, rst_n;
     logic [1:0] write_en, ram_port_wr_en;
     logic [11:0] write_addr [2], ram_port_wr_addr [2];
     logic [127:0] write_data [2], ram_port_wr_data [2], ram_shared_wr_data;
     logic [15:0] write_mask [2], ram_port_wr_mask [2];
     logic compact_mode, second_port_valid;
+    wire compact_active = compact_mode;
     logic signed [15:0] compact_offset;
     logic [3:0] wr_col_base;
     logic signed [15:0] wr_data [DMA_LANES];

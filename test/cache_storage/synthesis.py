@@ -57,7 +57,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     sources = [ROOT / "rtl/npu/dma/cache/conv_read_cache.sv",
                ROOT / "rtl/npu/dma/cache/conv_sdp_ram.sv",
-               ROOT / "rtl/npu/conv/conv_axi_span_reader.sv",
+               ROOT / "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
                ROOT / "rtl/common/regfile.v"]
     if args.reference:
         sources = [args.reference.resolve() / path.name for path in sources[:3]]

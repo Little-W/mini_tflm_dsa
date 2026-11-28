@@ -11,6 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/conv_axi_span_reader.sv')
+CURRENT_SOURCE = ROOT / SOURCE.parent / 'axi_read' / SOURCE.name
 REFERENCE = '51c390c51884c686bc1a08e1b32f40f9047b7b1b'
 
 
@@ -30,7 +31,7 @@ def main():
         path = out / label / SOURCE.name
         path.parent.mkdir(exist_ok=True)
         content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'], cwd=ROOT)
-                   if label == 'reference' else (ROOT / SOURCE).read_bytes())
+                   if label == 'reference' else CURRENT_SOURCE.read_bytes())
         path.write_bytes(content)
         snapshots[label] = path
     shared = ['rtl/npu/dma/cache/conv_read_cache.sv',
@@ -42,7 +43,7 @@ def main():
     for kind, top, parameters in [
             ('span', 'conv_axi_span_reader', dict(BUS_WIDTH=64, MAX_REQUEST_BYTES=16, DMA_MAX_BYTES=2048)),
             ('cache', 'conv_windowed_cache', dict(SETS=128, WAYS=2, LINE_BYTES=16, BUS_WIDTH=64,
-                                                CACHE_POLICY=3, DEMAND_DEPTH=4))]:
+                                                DEMAND_DEPTH=4))]:
         for label, source in snapshots.items():
             cases[f'{kind}_{label}'] = dict(top=top, parameters=parameters,
                     configuration='Production 64-bit bus, 16-byte cache line; ordinary RTL inference',
@@ -79,7 +80,7 @@ def main():
                             'distributed_ram_lut_sites_nominal')},
                 combinational_levels=[before['longest_combinational_path_cells'],
                                       after['longest_combinational_path_cells']])
-    if digest(ROOT / SOURCE) != report['source_sha256']['current'] or any(
+    if digest(CURRENT_SOURCE) != report['source_sha256']['current'] or any(
             digest(ROOT / name) != value for name, value in report['common_sha256'].items()):
         raise RuntimeError('Source changed during synthesis')
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

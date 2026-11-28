@@ -31,7 +31,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     source = out / "source"
     (source / "include").mkdir(parents=True, exist_ok=True)
-    paths = [ROOT / "rtl/npu/loaders" / name for name in LOADERS]
+    paths = [ROOT / "rtl/npu/loaders/kernel" / name for name in LOADERS]
     paths += sorted((ROOT / "rtl/common").glob("*.sv"))
     paths += sorted((ROOT / "rtl/common").glob("*.v"))
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in paths}
@@ -49,7 +49,7 @@ def main():
         for name in LOADERS:
             relative = "rtl/npu/loaders/" + name
             content = (read_rtl_source(f"{args.reference}:{relative}", cwd=ROOT)
-                       if label == "reference" else (ROOT / relative).read_bytes())
+                       if label == "reference" else (ROOT / "rtl/npu/loaders/kernel" / name).read_bytes())
             (folder / name).write_bytes(content)
             if label == "reference":
                 reference_hashes[relative] = hashlib.sha256(content).hexdigest()

@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/npu/dma/axi_dual_block_dma.sv")
+SOURCE = Path("rtl/npu/dma/block/axi_dual_block_dma.sv")
+REFERENCE_SOURCE = Path("rtl/npu/dma/axi_dual_block_dma.sv")
 
 
 def comparison_source(current):
@@ -83,7 +84,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    original = read_rtl_source(f"{args.reference_ref}:{SOURCE}", cwd=ROOT, text=True)
+    original = read_rtl_source(f"{args.reference_ref}:{REFERENCE_SOURCE}", cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
     reference = out / "reference_dual.sv"
     reference.write_text(original.replace("module axi_dual_block_dma", "module reference_axi_dual_block_dma", 1))

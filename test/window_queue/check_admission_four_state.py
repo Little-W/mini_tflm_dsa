@@ -108,7 +108,8 @@ def main() -> None:
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (root / RTL).read_bytes()
+    current_path = root / 'rtl/npu/dma/window' / Path(RTL).name
+    current = current_path.read_bytes()
     reference = read_reference_file(root, args.reference_ref, RTL)
     current_path, reference_path = out / "current.sv", out / "reference.sv"
     current_path.write_text(simulator_source(current.decode()))
@@ -133,7 +134,7 @@ def main() -> None:
             raise RuntimeError("窗口发送资格四态检查没有完成")
         report["cases"].append(dict(depth=depth, outstanding=outstanding, checks=args.samples,
                                     passed=True, log_sha256=hashlib.sha256(log.read_bytes()).hexdigest()))
-    report["sources_unchanged"] = current == (root / RTL).read_bytes()
+    report["sources_unchanged"] = current == current_path.read_bytes()
     if not report["sources_unchanged"]:
         raise RuntimeError("检查期间窗口队列源码发生变化")
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")

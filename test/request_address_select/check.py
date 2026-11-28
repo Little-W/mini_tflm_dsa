@@ -12,8 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/conv_request_address_select.sv'
-REFERENCE = ROOT / 'rtl/npu/conv/conv_group_range_select.sv'
+SOURCE = ROOT / 'rtl/npu/conv/im2col/request/context/conv_request_address_select.sv'
+REFERENCE = ROOT / 'rtl/npu/conv/im2col/shared/conv_group_range_select.sv'
 
 
 def digest(path):

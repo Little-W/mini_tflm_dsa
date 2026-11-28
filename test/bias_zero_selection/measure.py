@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = Path("rtl/npu/top/npu_matrix_engine.sv")
-HELPER = Path("rtl/npu/top/npu_bias_presence.sv")
+HELPER = Path("rtl/npu/top/bias/npu_bias_presence.sv")
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
 from netlist_metrics import connected_paths, register_origins
 

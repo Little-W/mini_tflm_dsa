@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def digest(path):
@@ -25,7 +27,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     runner = ROOT / "test/vector_extremum/run.py"
-    source = root / "rtl/npu/conv/vector_pe.sv"
+    source = current_rtl_path("rtl/npu/conv/vector/vector_pe.sv", root=root)
     summary = args.arithmetic_summary.resolve() if args.arithmetic_summary else out / "arithmetic/summary.json"
     if not args.arithmetic_summary:
         subprocess.run([sys.executable, str(runner), "--source-root", str(root),

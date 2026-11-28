@@ -30,8 +30,8 @@ def main():
         sources = []
         hashes[label] = {}
         for name in ('bias_loader.sv', 'bias_loader_ctrl.sv', 'bias_loader_buffer.sv'):
-            relative = Path('rtl/npu/loaders')/name
-            data = (read_rtl_source(f'{args.reference_rev}:{relative}', cwd=ROOT)
+            relative = Path('rtl/npu/loaders/bias')/name
+            data = (read_rtl_source(f'{args.reference_rev}:rtl/npu/loaders/{name}', cwd=ROOT)
                     if label == 'reference' else (args.source_root/relative).read_bytes())
             path = folder/name
             path.write_bytes(data)

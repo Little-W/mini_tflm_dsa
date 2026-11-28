@@ -43,9 +43,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = resolve([ROOT/SOURCE], ROOT)
+    sources = resolve([ROOT/'rtl/npu/loaders/kernel/kernel_loader.sv'], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
-    text = (ROOT/SOURCE).read_text()
+    text = (ROOT/'rtl/npu/loaders/kernel/kernel_loader.sv').read_text()
     names = ('ctrl_load_req', 'managed_demand_available', 'unmanaged_demand_available',
              'demand_data_available', 'prefetch_available', 'managed_prefetch_available',
              'managed_request_eligible', 'managed_request_available', 'request_permitted', 'demand_issue')
@@ -92,7 +92,7 @@ endmodule
     current = out/'current.sv'
     reference.write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+SOURCE], cwd=ROOT))
     reference_control.write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+CONTROL], cwd=ROOT))
-    current.write_bytes((ROOT/SOURCE).read_bytes())
+    current.write_bytes((ROOT/'rtl/npu/loaders/kernel/kernel_loader.sv').read_bytes())
 
     def prove(profile):
         size, count, bus, fpga = profile

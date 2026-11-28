@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = ROOT / 'rtl/npu/conv'
+BASE = ROOT / 'rtl/npu/conv/vector'
 REFERENCE = '9e3e5d6a6f47befe6c86aceacad7999923206458'
 MODES = (
     ('generic', []),

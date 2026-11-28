@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_writeback.sv')
@@ -38,7 +38,8 @@ def main():
     primitive = re.search(r'^module LUT6_2\b.*?^endmodule', library.read_text(), re.M | re.S).group(0)
     model.write_text(re.sub(r'\bspecify\b.*?\bendspecify\b', '', primitive, flags=re.S) + '\n')
     old = read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current_path = current_rtl_path(SOURCE, root=ROOT)
+    current = current_path.read_text()
     registers = ['state', 'base_address', 'total_bytes', 'written_bytes',
                  'lane_offset', 'byte_output', 'burst_length']
     sources = {}
@@ -134,7 +135,7 @@ def main():
                         test_sha256=digest(main_cpp), compile_command=command)
             report['numeric'].append(item)
             print(json.dumps({key: value for key, value in item.items() if key != 'compile_command'}), flush=True)
-    if report['source_sha256'] != digest(ROOT / SOURCE):
+    if report['source_sha256'] != digest(current_path):
         raise RuntimeError('Production source changed during verification')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

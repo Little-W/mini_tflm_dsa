@@ -87,7 +87,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/writeback/writer/oa_writer.sv').read_text()
     reference_registers = set(re.findall(r'\b(\w+)\s*<=', reference))
     current_registers = set(re.findall(r'\b(\w+)\s*<=', current))
     registers = sorted(reference_registers & current_registers)
@@ -125,7 +125,7 @@ def main():
                'passed': True, 'common_state_signals': len(registers), **result}
         report['profiles'].append(row)
         print(json.dumps(row), flush=True)
-    if current != (ROOT / SOURCE).read_text():
+    if current != (ROOT / 'rtl/npu/writeback/writer/oa_writer.sv').read_text():
         raise RuntimeError('验证期间 RTL 内容发生变化')
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 

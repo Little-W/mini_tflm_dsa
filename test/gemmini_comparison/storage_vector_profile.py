@@ -14,7 +14,7 @@ def resolve_vector_configuration(repo, *, pe_count, bank_count, bus_width=64, sh
     """仅接受可明确解释的生产参数表达式；未知表达式要求更新解析规则。"""
     repo = Path(repo)
     top = (repo / "rtl/npu/top/npu_top.sv").read_text()
-    engine = (repo / "rtl/npu/conv/vector_engine.sv").read_text()
+    engine = (repo / "rtl/npu/conv/vector/vector_engine.sv").read_text()
     top = re.sub(r"//[^\n]*|/\*.*?\*/", "", top, flags=re.S)
     engine = re.sub(r"//[^\n]*|/\*.*?\*/", "", engine, flags=re.S)
     window = expression(top, "WINDOW_LANES")

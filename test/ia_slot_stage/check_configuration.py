@@ -24,6 +24,8 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.source_root/'rtl/npu/loaders/ia_loader.sv'
+    if (path.parent / 'ia' / path.name).is_file():
+        path = path.parent / 'ia' / path.name
     text = path.read_text()
     source_sha = hashlib.sha256(path.read_bytes()).hexdigest()
     capacity = between(text, '    logic compact_offset_valid;', '    wire [CACHE_SLOT_W-1:0] incoming_slot_mask =')

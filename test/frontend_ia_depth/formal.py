@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = "rtl/npu/conv/conv_im2col_frontend.sv"
@@ -82,7 +82,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     originals = {name: read_rtl_source(args.reference + ":" + name, cwd=ROOT, text=True) for name in (FRONTEND, PREDICTOR)}
-    current = (ROOT / FRONTEND).read_text()
+    current = current_rtl_path(FRONTEND, root=ROOT).read_text()
     block, reference_block = group_block(current), group_block(originals[FRONTEND])
     group_end = current[current.index("  logic [16:0] group_end_i_a"):
                         current.index("  if (LANES <= 4) begin : g_short_group_lane")]
@@ -184,7 +184,7 @@ endmodule
         raise RuntimeError("Predictor temporal equivalence is incomplete")
     report = dict(passed=True, reference_commit=subprocess.check_output(
         ["git", "rev-parse", args.reference], cwd=ROOT, text=True).strip(), inputs_constrained=False,
-        source_sha256={name: digest(ROOT / name) for name in (FRONTEND, PREDICTOR)},
+        source_sha256={name: digest(current_rtl_path(name, root=ROOT)) for name in (FRONTEND, PREDICTOR)},
         reference_sha256={name: hashlib.sha256(text.encode()).hexdigest() for name, text in originals.items()},
         group_range_cases=cases, wide_group_end_cases=wide_cases, unchanged_frontend_outside_group_range=True,
         predictor_full_module_equivalent=True, predictor_log_sha256=digest(log),

@@ -52,7 +52,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
-    current = read_rtl_text(ROOT / SOURCE)
+    current = read_rtl_text(ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv')
     source_hash = hashlib.sha256(current.encode()).hexdigest()
     generated = out / "selection.sv"
     body = selector(original, "selection_reference") + selector(current, "selection_current")
@@ -79,7 +79,7 @@ def main():
                             "--worker", str(script)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
         profiles.append(dict(vlen=size, bus_width=bus, cyclic_storage=cyclic, passed=True))
         print(json.dumps(profiles[-1]), flush=True)
-    if source_hash != hashlib.sha256((ROOT / SOURCE).read_bytes()).hexdigest():
+    if source_hash != hashlib.sha256((ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv').read_bytes()).hexdigest():
         raise RuntimeError("Source changed during verification")
     (out / "summary.json").write_text(json.dumps(dict(passed=True, profiles=profiles,
         source_sha256=source_hash, reference=args.reference,

@@ -20,10 +20,11 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = 'rtl/npu/dma/axi_linear_block_dma.sv'
+    source = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
+    reference_source = 'rtl/npu/dma/axi_linear_block_dma.sv'
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
-        data = (read_rtl_source(f'{args.reference_ref}:{source}', cwd=ROOT)
+        data = (read_rtl_source(f'{args.reference_ref}:{reference_source}', cwd=ROOT)
                 if label == 'reference' else (ROOT/source).read_bytes())
         path = out/(label+'.sv')
         path.write_bytes(data)

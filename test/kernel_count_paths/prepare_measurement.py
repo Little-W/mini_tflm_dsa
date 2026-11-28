@@ -13,9 +13,9 @@ from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = (
-    'rtl/npu/loaders/kernel_loader_ctrl.sv',
-    'rtl/npu/loaders/kernel_loader.sv',
-    'rtl/npu/loaders/kernel_loader_buffer.sv',
+    'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv',
+    'rtl/npu/loaders/kernel/kernel_loader.sv',
+    'rtl/npu/loaders/kernel/kernel_loader_buffer.sv',
 )
 
 
@@ -30,7 +30,7 @@ def main():
     for label in ('reference', 'current'):
         paths = []
         for source in SOURCES:
-            data = (read_rtl_source(f'{args.reference}:{source}', cwd=ROOT)
+            data = (read_rtl_source(f'{args.reference}:rtl/npu/loaders/{Path(source).name}', cwd=ROOT)
                     if label == 'reference' else (ROOT / source).read_bytes())
             path = out / label / Path(source).name
             path.parent.mkdir(parents=True, exist_ok=True)

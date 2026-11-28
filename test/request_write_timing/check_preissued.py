@@ -21,8 +21,8 @@ def run(command,path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--row-source',type=Path,default=ROOT/'rtl/npu/conv/conv_im2col_row_lookahead.sv')
-    parser.add_argument('--helper-source',type=Path,default=ROOT/'rtl/npu/conv/conv_im2col_request_preissued.sv')
+    parser.add_argument('--row-source',type=Path,default=ROOT/'rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_row_lookahead.sv')
+    parser.add_argument('--helper-source',type=Path,default=ROOT/'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_preissued.sv')
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     reference=HERE/'reference/conv_im2col_row_lookahead_reference.sv'

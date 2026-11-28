@@ -19,7 +19,7 @@ status={'scope':'production conv_axi_read_guard standalone RTL',
 log=RESULTS/'guard.log'
 with tempfile.TemporaryDirectory(prefix='conv_guard_',dir=os.environ.get('TMPDIR','/tmp')) as temporary:
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies'](
-        [ROOT/'rtl/npu/conv/conv_axi_read_guard.sv',HERE/'tb_conv_axi_read_guard.sv'],ROOT)
+        [ROOT/'rtl/npu/conv/axi_read/conv_axi_read_guard.sv',HERE/'tb_conv_axi_read_guard.sv'],ROOT)
     command=[sim,'--binary','--timing','--assert','-DNPU_SIM_ASSERT','-Wall','-Wno-fatal',
              '--top-module','tb_conv_axi_read_guard','--Mdir',temporary,'-j','2',
              *map(str,sources)]

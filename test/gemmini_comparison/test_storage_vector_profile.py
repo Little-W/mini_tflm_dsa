@@ -13,7 +13,7 @@ class StorageVectorProfileChecks(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.top = self.root / "rtl/npu/top/npu_top.sv"
-        self.engine = self.root / "rtl/npu/conv/vector_engine.sv"
+        self.engine = self.root / "rtl/npu/conv/vector/vector_engine.sv"
         self.top.parent.mkdir(parents=True)
         self.engine.parent.mkdir(parents=True)
         self.top.write_text('''module npu_top #(

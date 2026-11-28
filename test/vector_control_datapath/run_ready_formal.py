@@ -32,12 +32,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     root = args.source_root.resolve()
     reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT)
-    current = (root / SOURCE).read_bytes()
+    current_source = root / 'rtl/npu/conv/vector/vector_engine.sv'
+    current = current_source.read_bytes()
     packages = [root / 'rtl/npu/conv/conv_im2col_pkg.sv', root / 'rtl/npu/conv/vector_engine_pkg.sv']
-    dependencies = packages + [p for p in sorted((root / 'rtl/npu/conv').glob('*.sv'))
-                               if p not in packages and p != root / SOURCE]
+    dependencies = packages + [p for p in sorted((root / 'rtl/npu/conv').rglob('*.sv'))
+                               if p not in packages and p != current_source]
     dependencies += [p for p in sorted((root / 'rtl/common').iterdir()) if p.suffix in ('.v', '.sv')]
-    hashes = {str(p.relative_to(root)): digest(p) for p in [root / SOURCE, *dependencies]}
+    hashes = {str(p.relative_to(root)): digest(p) for p in [current_source, *dependencies]}
     registered_relation = None
     if b'compute_group_last_q' in current:
         proof_folder = out / 'group_consumption'
@@ -99,7 +100,7 @@ def main():
         print(json.dumps(row), flush=True)
         if not row['passed']:
             raise RuntimeError(f'输入槽就绪更新检查未完成：{log}')
-    if hashes != {str(p.relative_to(root)): digest(p) for p in [root / SOURCE, *dependencies]}:
+    if hashes != {str(p.relative_to(root)): digest(p) for p in [current_source, *dependencies]}:
         raise RuntimeError('验证期间源码发生变化')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

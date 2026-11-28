@@ -12,6 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT/'test'))
+from rtl_reference import current_rtl_path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--source-root', type=Path, default=ROOT)
 parser.add_argument('--reference-source', type=Path)
@@ -42,7 +44,9 @@ for name, source in sources:
     script = OUT / (name + '.ys')
     log = OUT / (name + '.log')
     netlist = OUT / (name + '.json')
-    resolved = resolve_sources([source/path for path in relative_sources], source)
+    resolved = resolve_sources([source/path if name == 'reference' and (source/path).is_file()
+                                else current_rtl_path(path, root=source)
+                                for path in relative_sources], source)
     prepared_sources[name] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                              for path in source_tools['input_files'](resolved, source)}
     script.write_text('read_slang --top conv_im2col_frontend -D ASIC_SYNTHESIS=1 -D SYNTHESIS=1 '
@@ -93,7 +97,7 @@ for name, source in sources:
                 if names:
                     register_names[min(names, key=lambda name: (len(name), name))] += 1
     results[name] = {'source_sha256': hashlib.sha256(
-        (source/'rtl/npu/conv/conv_im2col_frontend.sv').read_bytes()).hexdigest(),
+        current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=source).read_bytes()).hexdigest(),
         'multipliers': multipliers, 'multiplier_count': len(multipliers),
         'register_bits': register_bits, 'register_bits_by_type': dict(registers),
         'register_families': dict(register_names)}

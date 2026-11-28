@@ -30,8 +30,8 @@ def main():
     parser.add_argument('--bus-width',type=int,choices=(32,64),required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources=resolver([ROOT/'rtl/npu/writeback/vec_s8_to_fifo.sv',
-                      ROOT/'rtl/npu/writeback/vec_s16_to_fifo.sv'],ROOT)
+    sources=resolver([ROOT/'rtl/npu/writeback/s8/vec_s8_to_fifo.sv',
+                      ROOT/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv'],ROOT)
     hashes={str(p):digest(p) for p in sources}
     reference_hashes={}
     pattern=re.compile(r'\b('+'|'.join(sorted(FAMILY,key=len,reverse=True))+r')\b')

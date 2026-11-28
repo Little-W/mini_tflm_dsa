@@ -15,6 +15,7 @@ from check_frontend_range_comparisons import bench, declarations, mapping_wrappe
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 STREAM = Path("rtl/npu/conv/conv_im2col_stream.sv")
 
@@ -58,10 +59,10 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    paths = [root/STREAM, root/"rtl/common/onehot_mux.sv", Path(__file__).resolve(),
+    paths = [current_rtl_path(STREAM, root=root), root/"rtl/common/onehot_mux.sv", Path(__file__).resolve(),
              Path(__file__).with_name("check_frontend_range_comparisons.py")]
     hashes = {str(path): digest(path) for path in paths}
-    source = (root/STREAM).read_text()
+    source = current_rtl_path(STREAM, root=root).read_text()
     reference = read_reference_file(root, args.reference_ref, str(STREAM), text=True)
     helper = out/"chunk_end_helpers.sv"
     helper.write_text("\n".join(module(source, name) for name in

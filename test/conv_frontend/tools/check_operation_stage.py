@@ -3,6 +3,8 @@
 import argparse,hashlib,json,shlex,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 PORTS='''input logic incoming_next_position_fast,incoming_next_tile_fast,incoming_skip_tap,incoming_q_equal,incoming_tap_wrap,
 input logic incoming_position_previous_row,incoming_position_forward_tap,incoming_position_backward_tap,incoming_position_same_tap,row_wrap,
 input logic [31:0] tap0,window_next_tap,row_base_pixel,next_row_pixel,window_next_pixel,tap_pair_pixels,
@@ -87,7 +89,7 @@ def build(text,label,old):
  return '\n'.join(lines)
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--source-root',type=Path,required=True);ap.add_argument('--reference-root',type=Path,required=True);ap.add_argument('--out',type=Path,required=True);a=ap.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
- current=a.source_root/'rtl/npu/conv/conv_im2col_frontend.sv';reference=a.reference_root/'rtl/npu/conv/conv_im2col_frontend.sv'
+ current=current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv',root=a.source_root);reference=a.reference_root/'rtl/npu/conv/conv_im2col_frontend.sv'
  hashes={'current':digest(current),'reference':digest(reference)}
  source=out/'operation.sv';source.write_text(build(reference.read_text(),'reference',True)+'\n'+build(current.read_text(),'current',False)+f'''\nmodule proof #(parameter int COORD_W=35)(
 {PORTS}output logic equivalent);

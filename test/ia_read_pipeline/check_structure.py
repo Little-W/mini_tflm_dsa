@@ -49,7 +49,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    rtl = with_dependencies([ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv'], ROOT)
+    rtl = with_dependencies([ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'], ROOT)
     sources = input_files([Path(__file__), ROOT / 'scripts/rtl/source_files.py', *rtl], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     cases = []

@@ -16,8 +16,8 @@ from rtl_reference import read_rtl_source
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/loaders/kernel_loader.sv")
 COMMON = tuple(Path(name) for name in (
-    "rtl/npu/loaders/kernel_loader_ctrl.sv",
-    "rtl/npu/loaders/kernel_loader_buffer.sv",
+    "rtl/npu/loaders/kernel/kernel_loader_ctrl.sv",
+    "rtl/npu/loaders/kernel/kernel_loader_buffer.sv",
     "rtl/common/regfile.v", "rtl/common/add_equal.sv", "rtl/common/add3_equal.sv", "rtl/common/parallel_prefix_add.sv", "rtl/common/unsigned_compare.sv"))
 ARITHMETIC = ((4, 8, 8), (4, 8, 24), (4, 8, 32), (6, 16, 64),
               (16, 16, 32), (16, 16, 64), (16, 16, 128))
@@ -60,7 +60,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'kernel' / SOURCE.name).read_text()
     reference_parts, current_parts = section(original, False), section(current, True)
     if reference_parts[0] != current_parts[0] or reference_parts[2] != current_parts[2]:
         raise RuntimeError("Source outside row assembly differs")
@@ -70,7 +70,7 @@ def main():
         snapshots[label].write_text(source)
         arithmetic[label] = out / (label + "_arithmetic.sv")
         arithmetic[label].write_text(HEADER + parts[1] + "\nendmodule\n")
-    report = dict(reference_ref=args.reference, source_sha256=digest(ROOT / SOURCE),
+    report = dict(reference_ref=args.reference, source_sha256=digest(ROOT / SOURCE.parent / 'kernel' / SOURCE.name),
                   reference_sha256=digest(snapshots["reference"]), inputs_constrained=False,
                   unchanged_outside_row_assembly=True,
                   dependency_sha256={str(path): digest(ROOT / path) for path in COMMON},
@@ -138,7 +138,7 @@ def main():
             item.update(SIZE=size, DATA_WIDTH=data_width, BUS_WIDTH=bus_width, COUNT_WIDTH=count_width, fpga=True)
             report["complete"].append(item)
             print(json.dumps(item), flush=True)
-    if report["source_sha256"] != digest(ROOT / SOURCE):
+    if report["source_sha256"] != digest(ROOT / SOURCE.parent / 'kernel' / SOURCE.name):
         raise RuntimeError("Source changed during verification")
     for path in COMMON:
         if report["dependency_sha256"][str(path)] != digest(ROOT / path):

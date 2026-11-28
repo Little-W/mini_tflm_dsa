@@ -34,7 +34,7 @@ def main() -> None:
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / 'summary.json').unlink(missing_ok=True)
-    rtl_path = ROOT / 'rtl/npu/loaders/bias_loader_buffer.sv'
+    rtl_path = ROOT / 'rtl/npu/loaders/bias/bias_loader_buffer.sv'
     sources = with_dependencies([rtl_path], ROOT)
     sources += [ROOT / 'asic/rtl/smic40_sram_1r1w.sv',
                 ROOT / 'test/asic_regfile/sram_model.sv', HERE / 'tb_storage.sv']

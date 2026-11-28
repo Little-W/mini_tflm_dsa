@@ -24,8 +24,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    control_path = ROOT / "rtl/npu/conv/vector_engine_control.sv"
-    checker_path = ROOT / "rtl/npu/conv/vector_config_check.sv"
+    control_path = ROOT / "rtl/npu/conv/vector/vector_engine_control.sv"
+    checker_path = ROOT / "rtl/npu/conv/vector/vector_config_check.sv"
     originals = {str(path): digest(path) for path in (control_path, checker_path)}
 
     control = control_path.read_text()

@@ -19,7 +19,7 @@ from check_word_match import ROOT, bench, digest, run
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--source',type=Path,default=ROOT/'rtl/npu/conv/conv_history_row_increment.sv')
+    parser.add_argument('--source',type=Path,default=ROOT/'rtl/npu/conv/im2col/geometry/conv_history_row_increment.sv')
     parser.add_argument('--reference',default='54a96b45')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     original=subprocess.check_output(['git','show',args.reference+':rtl/npu/conv/conv_im2col_geometry.sv'],cwd=ROOT,text=True)

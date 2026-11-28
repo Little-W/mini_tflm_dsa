@@ -26,8 +26,8 @@ def replace_once(text, old, new):
 
 def preview_bench(source):
     text = source.read_text()
-    text = replace_once(text, ".CACHE_POLICY(3),.DEMAND_DEPTH(DEMAND_DEPTH)",
-                        ".CACHE_POLICY(3),.p_preview_request(1'b1),.DEMAND_DEPTH(DEMAND_DEPTH)")
+    text = replace_once(text, ".DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)",
+                        ".p_preview_request(1'b1),.DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)")
     text = replace_once(text, "@(negedge clk);rst_n=0;req_valid=0;prefetch_valid=0;cfg_valid=0;rsp_ready=0;",
         "@(negedge clk);rst_n=0;req_valid=0;preview_valid=0;prefetch_valid=0;cfg_valid=0;rsp_ready=0;")
     start = text.index("    task automatic stream(")
@@ -137,6 +137,29 @@ def preview_bench(source):
         stream(2,0);drain();
         report("preview_reset_cancel");
         if(preview_direct<64) $fatal(1,"prepared hit responses were not exercised");
+        configure(15);rsp_ready=1;
+        // The preview and request share a cache line but address different words.
+        @(negedge clk);preview_valid=1;preview_addr=32'h1004;req_valid=0;
+        @(posedge clk);
+        @(negedge clk);preview_valid=0;req_addr=32'h1008;req_valid=1;
+        #1;
+        if(dut.g_window.u_window.preview_active || !dut.g_window.u_window.request_push)
+            $fatal(1,"different preview address was not queued");
+        do @(posedge clk);while(!req_ready);
+        @(negedge clk);req_valid=0;
+        drain();
+        // A matching preview of the resident word still takes the direct path.
+        @(negedge clk);preview_valid=1;preview_addr=32'h1008;
+        @(posedge clk);
+        @(negedge clk);preview_valid=0;req_addr=32'h1008;req_valid=1;
+        #1;
+        if(!dut.g_window.u_window.preview_active || !dut.g_window.u_window.req_fire ||
+           dut.g_window.u_window.request_push)
+            $fatal(1,"matching preview did not take the direct path");
+        do @(posedge clk);while(!req_ready);
+        @(negedge clk);req_valid=0;
+        drain();
+        $display("CACHE_PREVIEW_IDENTITY_PASS");
         $display("CACHE_PREVIEW_CONTEXT direct=%0d conflicts=%0d fallbacks=%0d overlaps=%0d",
             preview_direct,preview_conflicts,preview_fallbacks,preview_overlaps);
         if(pending!=0 || accepted!=completed || peak!=DEMAND_DEPTH)''')
@@ -161,7 +184,7 @@ def main():
     bench.write_text(preview_bench(bench_source))
     files = [ROOT / "rtl/npu/dma/cache/conv_read_cache.sv",
              ROOT / "rtl/npu/dma/cache/conv_sdp_ram.sv",
-             ROOT / "rtl/npu/conv/conv_axi_span_reader.sv",
+             ROOT / "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
              ROOT / "test/conv_reuse/axi_counted_memory.sv", bench]
     files = runpy.run_path(str(ROOT / "test/monitors/sources.py"))["with_observers"](files)
     files = [root / path.relative_to(ROOT) if path.is_relative_to(ROOT / "rtl") else path
@@ -193,7 +216,7 @@ def main():
         log = (out / "run.log").read_text()
         cases = [dict(re.findall(r"(\w+)=([^ ]+)", line)) for line in log.splitlines()
                  if line.startswith("CACHE_PIPELINE_CASE ")]
-        if len(cases) != 20 or "CACHE_PIPELINE_PASS " not in log:
+        if len(cases) != 20 or "CACHE_PIPELINE_PASS " not in log or "CACHE_PREVIEW_IDENTITY_PASS" not in log:
             raise RuntimeError("缓存预读检查未完成全部二十项场景")
         context = re.search(r"CACHE_PREVIEW_CONTEXT direct=(\d+) conflicts=(\d+) fallbacks=(\d+) overlaps=(\d+)", log)
         if context is None or not all(int(value) > 0 for value in context.groups()):

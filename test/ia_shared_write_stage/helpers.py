@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test/ia_timing'))
 from run_interface import port_declarations
 
-SOURCES = ['rtl/npu/loaders/ia_loader_cache_mgr.sv',
+SOURCES = ['rtl/npu/loaders/ia/ia_loader_cache_mgr.sv',
            'rtl/npu/buffers/ia_ps_channel_ram.sv', 'rtl/npu/compute/select_add.sv']
 PARAMETERS = dict(DATA_WIDTH=16, SIZE=16, BUS_WIDTH=64, DMA_LANES=8, REG_WIDTH=32,
                   CACHE_BLOCKS=32, COMPACT_S8=1,

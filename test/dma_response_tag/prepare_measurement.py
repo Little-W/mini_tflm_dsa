@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT=Path(__file__).resolve().parents[2]
 SOURCE='rtl/npu/dma/axi_dual_block_dma.sv'
@@ -23,7 +23,7 @@ def assignment(text,name):
 
 
 def model(source,label,helpers):
-    frontend=(ROOT/SUPPORT[0]).read_text();arbiter=(ROOT/SUPPORT[1]).read_text();cache=(ROOT/SUPPORT[2]).read_text()
+    frontend=current_rtl_path(SUPPORT[0],root=ROOT).read_text();arbiter=current_rtl_path(SUPPORT[1],root=ROOT).read_text();cache=current_rtl_path(SUPPORT[2],root=ROOT).read_text()
     front_enum=re.search(r'typedef enum logic \[4:0\].*?} st_t;',frontend,re.S)[0]
     client_enum=re.search(r'typedef enum logic \[2:0\].*?} client_e;',arbiter,re.S)[0]
     wr_valid=assignment(frontend,'wr_valid').replace('wr_valid =','fe_wr_valid =')
@@ -84,10 +84,10 @@ def main():
                        'model_sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
     for name in SUPPORT:
         expected=read_rtl_source(a.reference+':'+name, cwd=ROOT)
-        assert expected==(ROOT/name).read_bytes(), name
+        assert expected==current_rtl_path(name,root=ROOT).read_bytes(), name
     (out/'cases.json').write_text(json.dumps(cases,indent=2)+'\n')
     (out/'source.json').write_text(json.dumps({'reference_commit':a.reference,'cases':record,
-        'support_sha256':{name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in SUPPORT},
+        'support_sha256':{name:hashlib.sha256(current_rtl_path(name,root=ROOT).read_bytes()).hexdigest() for name in SUPPORT},
         'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest()},indent=2)+'\n')
     print(out/'cases.json')
 

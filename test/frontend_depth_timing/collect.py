@@ -18,6 +18,10 @@ DMA_FILES = (
     "rtl/npu/dma/conv_window_queue.sv",
 )
 HELPER = "rtl/common/parallel_prefix_add.sv"
+CURRENT_PATHS = {DMA_FILES[0]: 'rtl/npu/conv/im2col/conv_im2col_frontend.sv',
+                 DMA_FILES[3]: 'rtl/npu/dma/block/axi_dual_block_dma.sv',
+                 DMA_FILES[4]: 'rtl/npu/dma/block/axi_linear_block_dma.sv',
+                 DMA_FILES[5]: 'rtl/npu/dma/window/conv_window_queue.sv'}
 PROOFS = ("check", "stream_check", "stream_select_check", "address_check",
           "offset_check", "range_write_check", "range_four_state",
           "descriptor_pipeline_check", "prepared_address_check", "word_limit_check",
@@ -34,8 +38,9 @@ def digest(path):
 
 def verify_hashes(recorded, expected, required):
     for name in required:
+        candidates = (name, CURRENT_PATHS.get(name, name))
         found = {value for path, value in recorded.items()
-                 if path == name or path.endswith("/" + name)}
+                 if any(path == candidate or path.endswith("/" + candidate) for candidate in candidates)}
         if found != {expected[name]}:
             raise RuntimeError("源码摘要不一致: " + name)
 
@@ -68,7 +73,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path(__file__).with_name("measurement.json"))
     args = parser.parse_args()
     source_root = args.source_root.resolve()
-    expected = {name: digest(source_root / name) for name in (*DMA_FILES, HELPER)}
+    expected = {name: digest(source_root / CURRENT_PATHS.get(name, name)) for name in (*DMA_FILES, HELPER)}
     synthesis = read(args.synthesis / "summary.json")
     report = {"scope": "完整 axi_dual_block_dma，含图像前端、缓存、队列和线性 DMA",
               "source_sha256": expected, "maximum_register_cells": 14,
@@ -143,7 +148,7 @@ def main():
     if not cache["passed"] or cache["inputs"]["source_sha256"] != expected[DMA_FILES[2]]:
         raise RuntimeError("完整缓存证明与当前源码不一致")
     for path, value in cache["inputs"]["helper_sha256"].items():
-        if digest(source_root / path) != value:
+        if digest(source_root / CURRENT_PATHS.get(path, path)) != value:
             raise RuntimeError("缓存证明依赖源码不一致: " + path)
     report["cache_formal"] = {key: cache[key] for key in (
         "passed", "input_assumptions", "response_profiles", "complete_cache_profiles", "relation")}

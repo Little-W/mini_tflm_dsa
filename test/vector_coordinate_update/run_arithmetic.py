@@ -66,7 +66,7 @@ def main() -> None:
         hashes[label] = {}
         for relative in (ADDRESS, PACKAGE):
             data = (subprocess.check_output(['git', 'show', revision + ':' + str(relative)], cwd=ROOT)
-                    if label == 'reference' else (ROOT / relative).read_bytes())
+                     if label == 'reference' else (ROOT / (relative.parent / 'vector' / relative.name if relative == ADDRESS else relative)).read_bytes())
             text[relative] = data.decode()
             hashes[label][str(relative)] = hashlib.sha256(data).hexdigest()
         sources[label] = out / (label + '.sv')
@@ -108,7 +108,7 @@ def main() -> None:
         'rename -hide w:*', 'design -stash current',
     ] + comparison())
     assert mapped_bits == 272
-    assert hashes['current'] == {str(relative): digest(ROOT / relative) for relative in (ADDRESS, PACKAGE)}
+    assert hashes['current'] == {str(relative): digest(ROOT / (relative.parent / 'vector' / relative.name if relative == ADDRESS else relative)) for relative in (ADDRESS, PACKAGE)}
     summary = dict(passed=True, reference_revision=revision, source_sha256=hashes,
                    rtl_equivalent_bits=equivalent_bits, four_state_comparisons=160000,
                    mapped_output_bits=mapped_bits, mapped_device_model='xilinx/cells_sim.v',

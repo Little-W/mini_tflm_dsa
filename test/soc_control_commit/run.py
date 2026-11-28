@@ -10,7 +10,8 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axil_ctrl.sv')
+SOURCE = Path('rtl/soc/peripherals/soc_axil_ctrl.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axil_ctrl.sv')
 REFERENCE = 'fe0ed2325743c9b353b74377fbe7b4a1e9d19d64'
 
 
@@ -30,7 +31,7 @@ def main():
     for label in ('reference', 'current'):
         path = out / label / SOURCE.name
         path.parent.mkdir(exist_ok=True)
-        content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'], cwd=ROOT)
+        content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{REFERENCE_SOURCE}'], cwd=ROOT)
                    if label == 'reference' else (args.source_root / SOURCE).read_bytes())
         path.write_bytes(content)
         snapshots[label] = path

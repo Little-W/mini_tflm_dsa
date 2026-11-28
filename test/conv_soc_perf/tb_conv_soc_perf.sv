@@ -45,7 +45,7 @@ module tb_conv_soc_perf;
                dut.u_npu_axil_top.SHARED_CAPABLE && dut.u_npu_axil_top.u_npu_top.SHARED_RAM_ENABLED)
             else $fatal(1, "SoC shared storage parameters differ");
         assert(dut.u_npu_axil_top.CONV_CACHE_SETS == 16 && dut.u_npu_axil_top.CONV_CACHE_WAYS == 2 &&
-               dut.u_npu_axil_top.CONV_LINE_BYTES == 128 && dut.u_npu_axil_top.CONV_CACHE_POLICY == 3)
+               dut.u_npu_axil_top.CONV_LINE_BYTES == 128)
             else $fatal(1, "SoC convolution cache parameters differ");
     end
 

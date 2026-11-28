@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = ROOT / 'rtl/common/parallel_prefix_add.sv'
+RTL = ROOT / 'rtl/common/arithmetic/parallel_prefix_add.sv'
 
 
 def main():

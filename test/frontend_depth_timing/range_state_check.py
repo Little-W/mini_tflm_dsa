@@ -86,7 +86,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    source = root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     test = out / 'range_state.sv'
     test.write_text(unit(source.read_text()))
     cases = []

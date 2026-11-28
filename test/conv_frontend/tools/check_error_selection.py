@@ -15,6 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file, resolve_reference
 SOURCE = Path('rtl/npu/conv/conv_im2col_frontend.sv')
 PACKAGE = Path('rtl/npu/conv/conv_im2col_frontend_pkg.sv')
@@ -145,7 +146,8 @@ def main():
     parser.add_argument('--reference-ref',default='f1910d02')
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();root=args.source_root.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    inputs={path:(root/path).read_bytes() for path in [SOURCE,PACKAGE]}
+    current_path=lambda path: current_rtl_path(path, root=root)
+    inputs={path:current_path(path).read_bytes() for path in [SOURCE,PACKAGE]}
     if args.reference_root:
         reference=(args.reference_root.resolve()/SOURCE).read_bytes();commit=None
     else:
@@ -166,7 +168,7 @@ def main():
     with run_log.open('w') as handle:
         subprocess.run([shutil.which('vvp') or 'vvp',str(binary)],stdout=handle,stderr=subprocess.STDOUT,check=True,timeout=300)
     assert f'PASS checks={checks}' in run_log.read_text();binary.unlink()
-    assert all(data==(root/path).read_bytes() for path,data in inputs.items()),'Production source changed'
+    assert all(data==current_path(path).read_bytes() for path,data in inputs.items()),'Production source changed'
     report={'passed':True,'source_sha256':{str(path):sha(data) for path,data in inputs.items()},
         'reference_commit':commit,'reference_sha256':{str(SOURCE):sha(reference)},
         'formal_cases':2,'four_state_checks':checks,'control_combinations':4**len(FLAGS),

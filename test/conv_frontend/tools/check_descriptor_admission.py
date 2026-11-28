@@ -3,8 +3,10 @@
 import argparse,hashlib,json,runpy,shlex,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 p=argparse.ArgumentParser();p.add_argument('--source-root',type=Path,required=True);p.add_argument('--reference-root',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
-e=runpy.run_path(str(ROOT/'test/conv_frontend/tools/check_frontend_event_domains.py'));paths=[r/'rtl/npu/conv/conv_im2col_frontend.sv'for r in(a.source_root,a.reference_root)];hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
+e=runpy.run_path(str(ROOT/'test/conv_frontend/tools/check_frontend_event_domains.py'));paths=[current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv',root=a.source_root),a.reference_root/'rtl/npu/conv/conv_im2col_frontend.sv'];hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in paths}
 def module(text,name):
  body=e['module'](text,name).replace('output logic invariant);','output logic invariant,output logic captured,ready,idle,forward_agrees);')
  if 'logic descriptor_response_forward;' not in body:

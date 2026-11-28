@@ -26,9 +26,10 @@ def main() -> int:
     args = parser.parse_args()
     root, out = args.repo.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    loader_dir = 'rtl/npu/loaders/bias' if (root / 'rtl/npu/loaders/bias').is_dir() else 'rtl/npu/loaders'
     names = ['test/bias_loader_reuse/tb_bias_loader_reuse.sv',
-             'rtl/npu/loaders/bias_loader.sv', 'rtl/npu/loaders/bias_loader_ctrl.sv',
-             'rtl/npu/loaders/bias_loader_buffer.sv', 'rtl/common/regfile.v',
+             f'{loader_dir}/bias_loader.sv', f'{loader_dir}/bias_loader_ctrl.sv',
+             f'{loader_dir}/bias_loader_buffer.sv', 'rtl/common/regfile.v',
              'rtl/common/parallel_prefix_add.sv', 'rtl/common/parallel_unsigned_compare.sv',
              'rtl/common/add_equal.sv']
     resolve = runpy.run_path(str(root / 'scripts/rtl/source_files.py'))['with_dependencies']

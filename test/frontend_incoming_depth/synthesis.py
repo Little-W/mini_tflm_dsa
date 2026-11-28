@@ -53,9 +53,9 @@ def main():
     out, proof_dir = args.out.resolve(), args.proof.resolve()
     out.mkdir(parents=True, exist_ok=True)
     proof = json.loads((proof_dir / "summary.json").read_text())
-    if not proof["passed"] or digest(ROOT / "rtl/npu/conv/conv_im2col_frontend.sv") != proof["source_sha256"]:
+    if not proof["passed"] or digest(ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv") != proof["source_sha256"]:
         raise RuntimeError("The measured frontend differs from the proved source")
-    dma_path = ROOT / "rtl/npu/dma/axi_dual_block_dma.sv"
+    dma_path = ROOT / "rtl/npu/dma/block/axi_dual_block_dma.sv"
     dma = dma_path.read_text()
     if dma != read_rtl_source(proof["reference_commit"] + ":rtl/npu/dma/axi_dual_block_dma.sv", cwd=ROOT, text=True):
         raise RuntimeError("The actual DMA field selection changed")

@@ -16,6 +16,7 @@ from check_state_context import Statements
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 SOURCE = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 FOUR_STATE_CASES = 4096
@@ -164,7 +165,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root/SOURCE
+    source = current_rtl_path(SOURCE, root=root)
     helpers = [root/"rtl/common"/name for name in ("onehot_mux.sv", "parallel_prefix_add.sv")]
     original = read_reference_file(root, args.reference_ref, str(SOURCE), text=True)
     generated = out/"model.sv"

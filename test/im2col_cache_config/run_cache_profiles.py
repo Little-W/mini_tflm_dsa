@@ -24,7 +24,7 @@ RTL_NAMES=('conv_im2col_pkg.sv','conv_sdp_ram.sv',
 
 
 def rtl_path(name):
-    directory='dma/cache' if name in {'conv_sdp_ram.sv','conv_next_use_predictor.sv','conv_read_cache.sv'} else 'conv'
+    directory='dma/cache' if name in {'conv_sdp_ram.sv','conv_next_use_predictor.sv','conv_read_cache.sv'} else 'conv/axi_read' if name == 'conv_axi_span_reader.sv' else 'conv/im2col' if name == 'conv_im2col_frontend.sv' else 'conv/tile_path' if name in {'conv_ia_write_adapter.sv','conv_ia_tile_path.sv'} else 'conv'
     return ROOT/'rtl/npu'/directory/name
 
 
@@ -70,7 +70,7 @@ def main():
              'profiles':[],'traffic_profiles':[]}
     for capacity in args.capacities:
         folder=out/str(capacity);folder.mkdir(exist_ok=True)
-        command=[args.verilator,'--binary','--timing','--assert','-Wall','-Wno-fatal',
+        command=[args.verilator,'--binary','--timing','--assert','-Wall','-Wno-fatal',f'-I{ROOT / "include"}',
                  '-DCONV_ASSERT','--top-module','tb_frontend_profile',f'-GCACHE_BYTES={capacity}',
                  '--Mdir',folder/'obj','-j',args.jobs,*files]
         execute(command,folder/'build.log')
@@ -101,9 +101,9 @@ def main():
     traffic_hashes={str(p.relative_to(ROOT)):digest(p) for p in traffic_files}
     for capacity in args.traffic_capacities:
         folder=out/('traffic_'+str(capacity));folder.mkdir(exist_ok=True)
-        command=[args.verilator,'--binary','--timing','--assert','-DCONV_ASSERT','-Wall','-Wno-fatal',
+        command=[args.verilator,'--binary','--timing','--assert','-DCONV_ASSERT','-Wall','-Wno-fatal',f'-I{ROOT / "include"}',
                  '--top-module','tb_windowed_cache',f'-GCACHE_SETS={capacity//32}',
-                 '-GCACHE_POLICY=3','-GPREFETCH=1','--Mdir',folder/'obj','-j',args.jobs,*traffic_files]
+                 '-GPREFETCH=1','--Mdir',folder/'obj','-j',args.jobs,*traffic_files]
         execute(command,folder/'build.log')
         binary=folder/'obj/Vtb_windowed_cache'
         execute([binary],folder/'run.log',timeout=300)

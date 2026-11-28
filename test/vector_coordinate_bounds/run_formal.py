@@ -32,7 +32,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = read_rtl_source(args.reference_rev + ':' + SOURCE, cwd=ROOT, text=True)
-    candidate = (ROOT / SOURCE).read_text()
+    current_source = ROOT / 'rtl/npu/conv/vector/vector_engine.sv'
+    candidate = current_source.read_text()
     packages = [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', ROOT/'rtl/npu/conv/vector_engine_pkg.sv',
                 ROOT/'rtl/common/parallel_prefix_add.sv']
     dependency_hashes = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -123,7 +124,7 @@ def main():
               'formal_log_sha256':hashlib.sha256(log.read_bytes()).hexdigest(),
               'passed':result.returncode==0 and 'Equivalence successfully proven' in log.read_text()}
     if dependency_hashes != {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                             for path in packages} or (ROOT/SOURCE).read_text() != candidate:
+                             for path in packages} or current_source.read_text() != candidate:
         raise RuntimeError('验证期间坐标源码或公共依赖发生变化')
     (out/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report),flush=True)

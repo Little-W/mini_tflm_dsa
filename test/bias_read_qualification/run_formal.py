@@ -59,7 +59,7 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    files = resolve([root / "rtl/npu/loaders/bias_loader.sv"], root)
+    files = resolve([root / "rtl/npu/loaders/bias/bias_loader.sv"], root)
     hashes, snapshots = {}, {}
     for label in ("reference", "current"):
         hashes[label], snapshots[label] = {}, []

@@ -257,8 +257,8 @@ int main(int argc, char** argv) {
 
     dma_sources = [str(repo/name) for name in ('rtl/common/regfile.v',
                                               'rtl/common/add_equal.sv',
-                                              'rtl/npu/dma/axi_linear_block_dma.sv',
-                                              'rtl/npu/conv/conv_axi_span_reader.sv')]
+                                              'rtl/npu/dma/block/axi_linear_block_dma.sv',
+                                              'rtl/npu/conv/axi_read/conv_axi_span_reader.sv')]
     supported_by_bus = {bus: [bus//8 * 2**power for power in range(9)] for bus in BUS_WIDTHS}
     for bus_width, supported in supported_by_bus.items():
         for name, values, accepted in (

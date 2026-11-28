@@ -216,7 +216,7 @@ def main() -> None:
         parser.error('--timeout 必须为正整数')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = args.source_root.resolve() / SOURCE
+    source_path = args.source_root.resolve() / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'
     source = read_rtl_text(source_path)
     reference = (read_rtl_text(args.reference_file) if args.reference_file else
                  read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT, text=True))

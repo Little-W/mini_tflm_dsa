@@ -26,7 +26,7 @@ def main():
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     original=read_rtl_source(args.reference_ref+':'+SOURCE, cwd=ROOT, text=True)
     reference=out/'reference.sv';reference.write_text(original)
-    current=ROOT/SOURCE
+    current=ROOT/'rtl/npu/conv/vector'/Path(SOURCE).name
     import pyosys
     library=Path(pyosys.__file__).parent/'share/xilinx/cells_sim.v'
     primitive=re.search(r'^module LUT6\b.*?^endmodule',library.read_text(),re.M|re.S).group()

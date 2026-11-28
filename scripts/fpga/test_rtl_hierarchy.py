@@ -144,7 +144,7 @@ class SourceHierarchyTest(unittest.TestCase):
             source.write_text(PRODUCTION)
             result, audit = self.run_case(folder, {
                 'top': 'production_components', 'sources': [str(source),
-                    'rtl/npu/compute/registered_vector_add.sv', 'rtl/npu/conv/vector_round_shift.sv'],
+                    'rtl/npu/compute/registered_vector_add.sv', 'rtl/npu/conv/vector/vector_round_shift.sv'],
                 'options': ['-D', 'SYNTHESIS=1'],
                 'configuration': 'Complete 16-lane vector adder and registered 64-bit rounding component'},
                 ['registered_vector_add', 'vector_round_shift'])

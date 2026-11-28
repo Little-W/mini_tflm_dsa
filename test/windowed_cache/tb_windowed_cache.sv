@@ -2,7 +2,7 @@
 // DW descriptor order and independent AXI/data accounting under random waits.
 module tb_windowed_cache;
   import conv_im2col_pkg::*;
-  parameter int CACHE_SETS=128, CACHE_POLICY=3;
+  parameter int CACHE_SETS=128;
   parameter bit PREFETCH=1;
   localparam int TRACK_BYTES=262144;
   logic unused_wr_last;
@@ -42,8 +42,8 @@ module tb_windowed_cache;
     trace_cache=$test$plusargs("TRACE_CACHE");
     void'($value$plusargs("TRACE_CHANNELS=%d",trace_channels));
   end
-  conv_im2col_frontend #(.SIZE(16),.SLOT_W(3),.LANES(4),.CACHE_SETS(CACHE_SETS),
-    .CACHE_POLICY(CACHE_POLICY)) dut(.cfg_sched_r(0),.cfg_sched_groups(0),.tile_group(0),.wr_last(unused_wr_last),.*);
+  conv_im2col_frontend #(.SIZE(16),.SLOT_W(3),.LANES(4),.CACHE_SETS(CACHE_SETS))
+    dut(.cfg_sched_r(0),.cfg_sched_groups(0),.tile_group(0),.tile_narrow(1'b0),.wr_last(unused_wr_last),.*);
     assign stat_hits=dut.tb_observer.stat_hits;
     assign stat_misses=dut.tb_observer.stat_misses;
     assign stat_read_bytes=dut.tb_observer.stat_read_bytes;
@@ -87,7 +87,7 @@ module tb_windowed_cache;
     end
     last_misses=int'(stat_misses);
   end
-  generate if (CACHE_POLICY==3) begin : g_trace
+  begin : g_trace
     always @(posedge clk) if (rst_n && trace_cache && (trace_channels==0 || trace_channels==channels)) begin
       if (dut.cache_req_valid && dut.cache_req_ready && !dut.u_cache.g_window.u_window.lookup_hit)
         $display("WINDOW_DEMAND_MISS cycle=%0d channel=%0d position=%0d tap=%0d address=%h",cycles,cb,position,ky*kw+kx,dut.cache_req_addr);
@@ -98,7 +98,7 @@ module tb_windowed_cache;
         $display("WINDOW_FILL cycle=%0d prefetch=%0d address=%h",cycles,
           dut.u_cache.g_window.u_window.select_prefetch,dut.u_cache.g_window.u_window.select_addr);
     end
-  end endgenerate
+  end
   task automatic run_case(input string name,input int th,tw,tc,tk,ts,td,tp,input int offset);
     int descriptors;
     h=th;w=tw;channels=tc;kh=tk;kw=tk;stride=ts;dilation=td;pad=tp;
@@ -142,7 +142,7 @@ module tb_windowed_cache;
     if(mem_active || rvalid || 64'(stat_read_bytes)!=read_bytes-job_bytes) $fatal(1,"external byte accounting mismatch");
     if(stat_prefetch_lines!=stat_prefetch_used+stat_prefetch_wasted+stat_prefetch_unused) $fatal(1,"prefetch accounting mismatch");
     if (32'(cold_requests+repeat_requests)!=stat_hits+stat_misses) $fatal(1,"demand accounting mismatch");
-    $display("WINDOW_CACHE_CASE name=%s cache_bytes=%0d policy=%0d prefetch=%0d descriptors=%0d cycles=%0d hits=%0d misses=%0d cold_requests=%0d repeat_requests=%0d cold_misses=%0d repeat_misses=%0d demand_hit_pct=%0.6f read_bytes=%0d input_bytes=%0d elements=%0d unique_elements=%0d element_reuse_pct=%0.6f pf_lines=%0d pf_used=%0d pf_wasted=%0d pf_unused=%0d pf_bytes=%0d pf_late=%0d",name,CACHE_SETS*2*16,CACHE_POLICY,PREFETCH,descriptors,cycles-job_cycles,stat_hits,stat_misses,cold_requests,repeat_requests,cold_misses,repeat_misses,100.0*real'(stat_hits)/real'(stat_hits+stat_misses),stat_read_bytes,allocation_bytes,all_elements,unique_elements,100.0*(1.0-real'(unique_elements)/real'(all_elements)),stat_prefetch_lines,stat_prefetch_used,stat_prefetch_wasted,stat_prefetch_unused,stat_prefetch_bytes,stat_prefetch_late);
+    $display("WINDOW_CACHE_CASE name=%s cache_bytes=%0d prefetch=%0d descriptors=%0d cycles=%0d hits=%0d misses=%0d cold_requests=%0d repeat_requests=%0d cold_misses=%0d repeat_misses=%0d demand_hit_pct=%0.6f read_bytes=%0d input_bytes=%0d elements=%0d unique_elements=%0d element_reuse_pct=%0.6f pf_lines=%0d pf_used=%0d pf_wasted=%0d pf_unused=%0d pf_bytes=%0d pf_late=%0d",name,CACHE_SETS*2*16,PREFETCH,descriptors,cycles-job_cycles,stat_hits,stat_misses,cold_requests,repeat_requests,cold_misses,repeat_misses,100.0*real'(stat_hits)/real'(stat_hits+stat_misses),stat_read_bytes,allocation_bytes,all_elements,unique_elements,100.0*(1.0-real'(unique_elements)/real'(all_elements)),stat_prefetch_lines,stat_prefetch_used,stat_prefetch_wasted,stat_prefetch_unused,stat_prefetch_bytes,stat_prefetch_late);
   endtask
   initial begin
     cfg='0;allocation_bytes=1;written=0;last_misses=0;

@@ -4,7 +4,7 @@ import argparse, ast, hashlib, json, re, shlex, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 SOURCE='rtl/npu/buffers/ia_ps_channel_ram.sv'
-HELPERS=['rtl/npu/buffers/ps_channel_write_enable.sv', 'rtl/npu/buffers/ps_channel_request_fault.sv', 'rtl/npu/buffers/ia_channel_segment_enable.sv']
+HELPERS=['rtl/npu/buffers/shared/ps_channel_write_enable.sv', 'rtl/npu/buffers/shared/ps_channel_request_fault.sv', 'rtl/npu/buffers/shared/ia_channel_segment_enable.sv']
 PROFILES=[(2048,6,0,0,0,0),(2048,8,1,0,0,1),(8192,7,1,1,1,1),(8192,7,0,0,0,0),(8192,9,0,0,0,1)]
 FIELDS=['clk','rst_n','i_access_enable','i_cfg_valid','i_cfg_ia_banks','i_ia_read_en','i_ia_write_en','i_ia_read_addr','i_ia_write_addr','i_ia_write_data','i_ia_shared_write_data','i_ia_write_mask','i_ps_read_en','i_ps_write_en','i_ps_read_addr','i_ps_write_addr','i_ps_write_data']
 PORTS='''input logic clk,rst_n,i_access_enable,i_cfg_valid,
@@ -172,7 +172,7 @@ def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--reference',default='d9f7f15a');p.add_argument('--out',type=Path,required=True);p.add_argument('--modes',nargs='+',default=['generic','fpga'],choices=['generic','fpga']);p.add_argument('--skip-memory',action='store_true');p.add_argument('--memory-only',action='store_true');p.add_argument('--cycles',type=int,default=8192);a=p.parse_args()
  out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
  reference=subprocess.check_output(['git','show',a.reference+':'+SOURCE],cwd=ROOT,text=True)
- current=(ROOT/SOURCE).read_text();hashes={n:digest(ROOT/n) for n in [SOURCE,*HELPERS,'rtl/npu/buffers/ia_ps_role_ram.sv','rtl/common/regfile.v','test/shared_role_ram/run_memory.py']}
+ current=(ROOT/SOURCE).read_text();hashes={n:digest(ROOT/n) for n in [SOURCE,*HELPERS,'rtl/npu/buffers/shared/ia_ps_role_ram.sv','rtl/common/regfile.v','test/shared_role_ram/run_memory.py']}
  proof=out/'commands.sv';proof.write_text(miter(reference,current,True));records=[];memory=[]
  for mode in a.modes:
   flags=['-USYNTHESIS','-UXILINX_FPGA'] if mode=='generic' else ['-DSYNTHESIS=1','-DXILINX_FPGA=1']
@@ -186,7 +186,7 @@ def main():
     assert 'Induction step proven: SUCCESS!' in text
     records.append(dict(mode=mode,parameters=params,passed=True,log_sha256=digest(log)));print('CHANNEL_COMMAND_PASS',label,flush=True)
   if not a.skip_memory:
-   model=miter(reference,current,False)+(ROOT/'rtl/common/regfile.v').read_text()+(ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv').read_text()+bench(a.cycles)
+   model=miter(reference,current,False)+(ROOT/'rtl/common/regfile.v').read_text()+(ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv').read_text()+bench(a.cycles)
    model=re.sub(r"(input\s+(?:wire\s+)?logic\s+(?:i_access_enable|i_a_read_allowed))\s*=\s*1'b1",r'\1',model)
    model=model.replace(" = 128'd0 /* 预先选择的共享物理存储块写数据 */",' /* 预先选择的共享物理存储块写数据 */').replace('always_comb','always @*').replace(' begin:g_ia_commands', ' if(1)begin:g_ia_commands')
    source=out/(mode+'_memory.sv');source.write_text(model);binary=out/(mode+'_memory.vvp');log=out/(mode+'_memory.log')

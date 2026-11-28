@@ -216,7 +216,7 @@ def build(npu, root, out, profile, verilator, jobs, lint_only):
         f"-DTB_BUS_WIDTH={profile['bus_width']}",
         f"-DTB_SHARED_BANK_BYTES={profile['shared_bank_bytes']}",
         f"-DTB_SHARED_BANK_COUNT={profile['shared_bank_count']}",
-        "-DTB_CONV_CACHE_SETS=128", "-DTB_CONV_CACHE_POLICY=2"]
+        "-DTB_CONV_CACHE_SETS=128"]
     if wave:
         definitions.append("-DTB_WEIGHT_SELECT_WAVE=1")
     command = [verilator, "--lint-only" if lint_only else "--binary", "--timing", "--assert", "-sv",
@@ -236,7 +236,7 @@ def build(npu, root, out, profile, verilator, jobs, lint_only):
         size=SIZE, bus_width=profile["bus_width"], ps_compress=True, force_raw=False,
         pool_bytes=profile["pool_bytes"], shared_bank_bytes=profile["shared_bank_bytes"],
         shared_bank_count=profile["shared_bank_count"], cache_sets=128,
-        cache_ways=2, cache_line_bytes=16, cache_policy=2)
+        cache_ways=2, cache_line_bytes=16)
     if (root / "source_commit.json").exists():
         identity = json.loads((root / "source_commit.json").read_text())
         manifest["source_identity"] = {name: identity[name] for name in ("commit", "tree")}

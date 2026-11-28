@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTROLLER = ROOT / "rtl/npu/loaders/kernel_loader_ctrl.sv"
+CONTROLLER = ROOT / "rtl/npu/loaders/kernel/kernel_loader_ctrl.sv"
 WIDTHS = (1, 2, 3, 5, 16, 29, 32, 47, 64)
 
 

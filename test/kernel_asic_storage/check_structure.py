@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 TOP = 'kernel_loader_buffer'
-SOURCES = ('rtl/npu/loaders/kernel_loader_buffer.sv', 'rtl/common/regfile.v',
+SOURCES = ('rtl/npu/loaders/kernel/kernel_loader_buffer.sv', 'rtl/common/regfile.v',
            'asic/rtl/smic40_sram_1r1w.sv')
 
 

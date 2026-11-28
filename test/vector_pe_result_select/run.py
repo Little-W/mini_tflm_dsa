@@ -47,7 +47,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = ROOT / SOURCE
+    current = ROOT / SOURCE.parent / 'vector' / SOURCE.name
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     original = subprocess.check_output(["git", "show", f"{revision}:{SOURCE}"],

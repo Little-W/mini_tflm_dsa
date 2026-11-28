@@ -11,9 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-VECTOR = ROOT / "rtl/npu/conv/vector_engine.sv"
-ARBITER = ROOT / "rtl/npu/dma/axi_block_dma_arbiter.sv"
-DUAL = ROOT / "rtl/npu/dma/axi_dual_block_dma.sv"
+VECTOR = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
+ARBITER = ROOT / "rtl/npu/dma/block/axi_block_dma_arbiter.sv"
+DUAL = ROOT / "rtl/npu/dma/block/axi_dual_block_dma.sv"
 
 
 def digest(path):
@@ -167,7 +167,7 @@ def prepare_vector(out):
     design = out / "vector_properties.sv"
     design.write_text(body)
     files = [ROOT / "rtl/npu/conv" / name for name in ("conv_im2col_pkg.sv", "vector_engine_pkg.sv")]
-    files += [p for p in sorted((ROOT / "rtl/npu/conv").glob("*.sv"))
+    files += [p for p in sorted((ROOT / "rtl/npu/conv").rglob("*.sv"))
               if p not in files and p != VECTOR]
     files += [ROOT / "rtl/common" / name for name in ("regfile.v", "pseudo_dual_port_ram.v", "add_equal.sv")]
     files.append(design)

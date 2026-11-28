@@ -14,7 +14,8 @@ from rtl_reference import read_rtl_source_group
 from four_state_inputs import packed_width, coverage_declarations, coverage_tasks, parse_coverage
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
+SOURCE = Path('rtl/soc/interconnect/soc_axi_interconnect.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
 
 
 def digest(path):
@@ -50,13 +51,13 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.reference_root:
-        reference_path = args.reference_root.resolve() / SOURCE
+        reference_path = args.reference_root.resolve() / REFERENCE_SOURCE
         reference = str(args.reference_root.resolve())
     else:
         reference = subprocess.check_output(['git', 'rev-parse', args.reference_ref],
                                             cwd=ROOT, text=True).strip()
         reference_path = out / 'reference_input.sv'
-        reference_path.write_bytes(read_rtl_source_group(f'{reference}:{SOURCE}', cwd=ROOT))
+        reference_path.write_bytes(read_rtl_source_group(f'{reference}:{REFERENCE_SOURCE}', cwd=ROOT))
     originals = {'reference': reference_path,
                  'current': args.source_root.resolve() / SOURCE}
     hashes = {name: digest(path) for name, path in originals.items()}

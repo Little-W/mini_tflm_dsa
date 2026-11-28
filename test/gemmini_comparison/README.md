@@ -31,7 +31,7 @@ python3 test/gemmini_comparison/prepare.py \
 python3 test/gemmini_comparison/run_mini.py \
   --repo . --workloads build/common_gemm_workloads \
   --out build/common_gemm_modified --verilator "$VERILATOR" --jobs 2 \
-  --cache-sets 128 --cache-policy 3 --ia-cache-blocks 8 \
+  --cache-sets 128 --ia-cache-blocks 8 \
   --ps-frames 16 --ps-storage-rows 720 --s16-output-banks 4 \
   --bus-width 64 --read-beat-cycles 1 \
   --memory-timing pipelined --first-read-latency 8 \
@@ -64,7 +64,7 @@ python3 test/gemmini_comparison/prepare_conv.py --extended --out build/common_co
 python3 test/gemmini_comparison/run_mini_conv.py \
   --repo . --workloads build/common_conv_workloads \
   --out build/common_conv_modified --verilator "$VERILATOR" --jobs 2 \
-  --cache-sets 128 --cache-policy 3 --windowed --prefetch \
+  --cache-sets 128 --windowed --prefetch \
   --ia-cache-blocks 8 --ps-frames 16 --ps-storage-rows 720 \
   --bus-width 64 --read-beat-cycles 1 \
   --memory-timing pipelined --first-read-latency 8 \

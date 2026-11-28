@@ -24,7 +24,7 @@ def main():
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     original=read_rtl_source(args.reference_ref+':'+SOURCE, cwd=ROOT, text=True)
     reference=out/'reference.sv';reference.write_text(original)
-    current=ROOT/SOURCE
+    current=ROOT/'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
     memories=sorted(path for path in (ROOT/'rtl/common').iterdir() if path.suffix in ('.v','.sv'))
     hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [current,*memories]}
     summary={'passed':False,'reference_ref':args.reference_ref,'source_sha256':hashes,

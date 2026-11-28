@@ -42,7 +42,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(['git', 'show', f'{args.reference}:{RTL}'], cwd=ROOT)
-    sources = {'reference': reference, 'current': (args.source_root / RTL).read_bytes()}
+    sources = {'reference': reference, 'current': (args.source_root / RTL.parent / 'block' / RTL.name).read_bytes()}
     cases, hashes = {}, {}
     for label, content in sources.items():
         source = content.decode()

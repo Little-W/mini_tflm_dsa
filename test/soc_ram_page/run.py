@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_ram.sv')
+SOURCE = Path('rtl/soc/memory/soc_axi_ram.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_ram.sv')
 FUNCTION = re.compile(r'    function automatic logic axi_command_bad\([\s\S]*?    endfunction')
 PROFILES = ((8,8),(16,32),(32,32),(32,64),(40,64),(32,128),(32,256),(32,512))
 
@@ -26,7 +27,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    original = subprocess.check_output(['git','show',args.reference+':'+str(SOURCE)],cwd=ROOT,text=True)
+    original = subprocess.check_output(['git','show',args.reference+':'+str(REFERENCE_SOURCE)],cwd=ROOT,text=True)
     current = (ROOT/SOURCE).read_text()
     assert FUNCTION.sub('',original) == FUNCTION.sub('',current), '函数以外的内容需要单独验证'
     bodies = [FUNCTION.search(text)[0].replace('axi_command_bad',name)

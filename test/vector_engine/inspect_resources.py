@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import re
+import runpy
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,31 +76,39 @@ def inspect(repository, out, executable, top, tile, pes, bus_width, window_lanes
         names = ["conv_im2col_pkg.sv", "vector_engine_pkg.sv",
                  "vector_pe.sv", "vector_softmax.sv", "vector_config_check.sv", "vector_writeback.sv", "vector_round_shift.sv", "vector_scalar_multiplier.sv", "vector_quant_params.sv", "vector_engine.sv"]
         parameters = [f"-GTILE={tile}", f"-GPE_COUNT={pes}", f"-GBUS_WIDTH={bus_width}"]
-        engine_text = (conv / "vector_engine.sv").read_text()
+        vector_dir = conv / "vector" if (conv / "vector/vector_engine.sv").exists() else conv
+        engine_text = (vector_dir / "vector_engine.sv").read_text()
         if "parameter bit SHARED_QUANT_ENABLE" in engine_text:
             parameters.append(f"-GSHARED_QUANT_ENABLE={int(shared_quant)}")
         if "parameter int WINDOW_LANES" in engine_text:
             parameters.append(f"-GWINDOW_LANES={window_lanes}")
     else:
         names = ["conv_im2col_pkg.sv", "cache/conv_sdp_ram.sv",
-                 "cache/conv_next_use_predictor.sv", "conv_axi_span_reader.sv",
+                 "cache/conv_next_use_predictor.sv", "axi_read/conv_axi_span_reader.sv",
                  "cache/conv_read_cache.sv", "conv_im2col_frontend.sv"]
         parameters = [f"-GSIZE={tile}", f"-GLANES={window_lanes}", f"-GBUS_WIDTH={bus_width}",
-                      "-GCACHE_SETS=128", "-GCACHE_POLICY=3"]
-    sources = [(conv.parent / "dma" / name if name.startswith("cache/") else conv / name) for name in names
-               if name != "vector_quant_params.sv" or (conv / name).exists()]
-    if (repository / "rtl/common/regfile.v").exists():
-        sources.append(repository / "rtl/common/regfile.v")
-    if (repository / "rtl/common/add_equal.sv").exists():
-        sources.append(repository / "rtl/common/add_equal.sv")
-    if (repository / "rtl/common/onehot_check.sv").exists():
-        sources.append(repository / "rtl/common/onehot_check.sv")
+                      "-GCACHE_SETS=128"]
+    sources = []
+    for name in names:
+        base = conv.parent / "dma" if name.startswith("cache/") else conv
+        matches = sorted(base.rglob(Path(name).name))
+        if not matches and name == "vector_quant_params.sv":
+            continue
+        if len(matches) != 1:
+            raise ValueError(f"Expected one source for {name}: {matches}")
+        sources.append(matches[0])
+    for name in ("regfile.v", "add_equal.sv", "onehot_check.sv"):
+        matches = sorted((repository / "rtl/common").rglob(name))
+        if len(matches) == 1:
+            sources.append(matches[0])
+    sources = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"](sources, repository)
     identity = {str(path.relative_to(repository)): hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in sources}
     tree, metadata = out / "design.tree.json", out / "design.meta.json"
     command = [executable, "--json-only", "--flatten", "--json-only-output", str(tree),
                "--json-only-meta-output", str(metadata), "--top-module", top,
-               *parameters, "-DSYNTHESIS", "-DASIC_SYNTHESIS", "-Wno-fatal", *map(str, sources)]
+               *parameters, "-DSYNTHESIS", "-DASIC_SYNTHESIS", "-Wno-fatal",
+               "-I" + str(repository / "include"), *map(str, sources)]
     with (out / "elaboration.log").open("w") as log:
         subprocess.run(command, cwd=repository, stdout=log, stderr=subprocess.STDOUT, check=True)
     if any(hashlib.sha256((repository / name).read_bytes()).hexdigest() != digest
@@ -125,7 +134,7 @@ def inspect(repository, out, executable, top, tile, pes, bus_width, window_lanes
         left, right = operand(node["lhsp"][0]), operand(node["rhsp"][0])
         variables = left["variables"] + right["variables"]
         category = "configuration_or_address"
-        if source.endswith("vector_scalar_multiplier.sv"):
+        if source.endswith(("vector_scalar_multiplier.sv", "registered_multiplier_s32.sv")):
             category = "shared_scalar_partial"
         elif source.endswith("vector_pe.sv"):
             category = "vector_pe"

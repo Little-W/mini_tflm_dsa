@@ -39,7 +39,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--reference', default='415a70a')
-    parser.add_argument('--source', type=Path, default=ROOT / SOURCE)
+    parser.add_argument('--source', type=Path, default=ROOT / SOURCE.parent / 'vector' / SOURCE.name)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

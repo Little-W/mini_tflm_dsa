@@ -8,7 +8,7 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--out',type=Path,required=True)
  args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
- source=ROOT/'rtl/npu/loaders/kernel_loader_ctrl.sv';text=source.read_text()
+ source=ROOT/'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv';text=source.read_text()
  start=text.index('  logic [REG_WIDTH-1:0] row_base_address_fast;')
  end=text.index('  assign dma_address_increment',start)
  body=text[start:end]

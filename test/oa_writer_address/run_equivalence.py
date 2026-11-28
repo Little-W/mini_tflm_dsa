@@ -35,7 +35,7 @@ def main():
     original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     reference = out / "oa_writer_ref.sv"
     reference.write_text(re.sub(r"\boa_writer\b", "oa_writer_ref", original))
-    sources = [ROOT / SOURCE, ROOT / "test/oa_writer/tb_equivalence.sv"]
+    sources = [ROOT / "rtl/npu/writeback/writer/oa_writer.sv", ROOT / "test/oa_writer/tb_equivalence.sv"]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     reports = []
     for profile in args.profiles:

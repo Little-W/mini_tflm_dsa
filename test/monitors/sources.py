@@ -12,11 +12,12 @@ def with_observers(sources, *, source_root=None, observer_root=None):
     values = dependency_reader['with_dependencies'](sources, root)
     modules = set()
     common = root / 'rtl/common'
-    for name in ('regfile.v', 'onehot_check.sv', 'add_equal.sv', 'parallel_prefix_add.sv',
-                 'unsigned_compare.sv'):
+    for name in ('memory/regfile.v', 'logic/onehot_check.sv', 'compare/add_equal.sv',
+                 'arithmetic/parallel_prefix_add.sv', 'compare/unsigned_compare.sv'):
         dependency = common / name
         if dependency not in values:
             values.append(dependency)
+    values = dependency_reader['with_dependencies'](values, root)
     for source in values:
         path = Path(source)
         if path.suffix in ('.sv', '.v') and path.is_file():

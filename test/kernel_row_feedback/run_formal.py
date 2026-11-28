@@ -37,7 +37,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     reference, _, manifest = prepare_reference(args.reference, out)
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    sources = resolve([ROOT / "rtl/npu/loaders/kernel_loader.sv"], ROOT)
+    sources = resolve([ROOT / "rtl/npu/loaders/kernel/kernel_loader.sv"], ROOT)
     source_hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     snapshots = []
     for path in sources:

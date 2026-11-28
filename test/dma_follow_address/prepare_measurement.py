@@ -9,7 +9,8 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
+REFERENCE_SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
 COMMON = ('rtl/common/regfile.v', 'rtl/common/add_equal.sv')
 
 
@@ -26,7 +27,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(['git', 'rev-parse', args.baseline_ref],
                                        cwd=ROOT, text=True).strip()
-    reference = subprocess.check_output(['git', 'show', f'{revision}:{SOURCE}'], cwd=ROOT)
+    reference = subprocess.check_output(['git', 'show', f'{revision}:{REFERENCE_SOURCE}'], cwd=ROOT)
     current = (ROOT / SOURCE).read_bytes()
     parameters = {'SIZE': 64, 'BUS_WIDTH': 64, 'DATA_WIDTH': 16, 'REG_WIDTH': 32,
                   'RD_CONTEXT_DEPTH': 4, 'DMA_MAX_BYTES': 2048, 'CACHE_BLOCKS': 64}

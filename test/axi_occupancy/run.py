@@ -16,6 +16,7 @@ from rtl_reference import read_current_source as read_rtl_text
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/soc/soc_axi_pingpong_buffer.sv")
+CURRENT_SOURCE = Path("rtl/soc/bus_buffers/soc_axi_pingpong_buffer.sv")
 WIDTHS = (1, 2, 34, 35, 36, 54, 64, 67, 73)
 
 
@@ -86,7 +87,7 @@ def main():
     sys.path.insert(0, str(tool_root / "test"))
     from rtl_reference import read_rtl_source
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=tool_root, text=True)
-    current = read_rtl_text(source_root / SOURCE)
+    current = read_rtl_text(source_root / CURRENT_SOURCE)
     marker = "module soc_axil_pingpong_buffer"
     if reference.split(marker, 1)[1] != current.split(marker, 1)[1]:
         raise ValueError("AXI 与 AXI-Lite 封装发生变化")

@@ -40,7 +40,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     overrides = {path.name: path.resolve() for path in args.candidate}
     names = ('conv_word_step_match.sv', 'conv_channel_increment_match.sv', 'conv_descriptor_match.sv')
-    sources = [overrides.get(name, ROOT/'rtl/npu/conv'/name) for name in names]
+    directories = ('stream', 'shared', 'shared')
+    sources = [overrides.get(name, ROOT/'rtl/npu/conv/im2col'/directory/name)
+               for name, directory in zip(names, directories)]
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = dependencies(sources, ROOT)
     hashes = {str(path): digest(path) for path in sources}

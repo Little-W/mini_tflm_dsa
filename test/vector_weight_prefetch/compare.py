@@ -16,7 +16,7 @@ def main():
     args = parser.parse_args()
     reference = json.loads(args.reference.read_text())
     candidate = json.loads(args.candidate.read_text())
-    for key in ("tile", "cache_sets", "cache_policy", "cache_line_bytes", "bus_width",
+    for key in ("tile", "cache_sets", "cache_line_bytes", "bus_width",
                 "window_lanes", "shared_quant", "shared_storage", "implementation"):
         if reference[key] != candidate[key]:
             raise RuntimeError(f"比较配置不一致: {key}")

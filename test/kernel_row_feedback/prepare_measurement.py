@@ -38,7 +38,8 @@ def main():
             files, hashes[label] = [], {}
             common = sorted(path for path in (root / "rtl/common").rglob("*")
                             if path.suffix in (".sv", ".v"))
-            for path in resolve([root / SOURCE] + common, root):
+            selected = SOURCE if label == 'reference' else SOURCE.parent / 'kernel' / SOURCE.name
+            for path in resolve([root / selected] + common, root):
                 relative = path.relative_to(root)
                 target = out / label / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

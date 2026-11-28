@@ -13,6 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
+CURRENT_SOURCE = SOURCE.parent / 'vector' / SOURCE.name
 HELPER = Path('rtl/common/parallel_prefix_add.sv')
 
 
@@ -61,8 +62,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
-    hashes = {str(path): digest(ROOT / path) for path in (SOURCE, HELPER)}
+    current = (ROOT / CURRENT_SOURCE).read_text()
+    hashes = {str(path): digest(ROOT / path) for path in (CURRENT_SOURCE, HELPER)}
     report = {
         'passed': False, 'reference': args.reference,
         'reference_sha256': hashlib.sha256(reference.encode()).hexdigest(),
@@ -109,7 +110,7 @@ def main():
         print(json.dumps(row), flush=True)
         if not row['passed']:
             raise RuntimeError(f'位置和读取关系证明未完成：{log}')
-    if hashes != {str(path): digest(ROOT / path) for path in (SOURCE, HELPER)}:
+    if hashes != {str(path): digest(ROOT / path) for path in (CURRENT_SOURCE, HELPER)}:
         raise RuntimeError('验证期间源文件发生变化')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

@@ -10,7 +10,7 @@ import runpy
 import subprocess
 import sys
 
-from run_formal import ROOT, SOURCE, REFERENCE, PARAMETERS, PROFILES
+from run_formal import ROOT, SOURCE, CURRENT, REFERENCE, PARAMETERS, PROFILES
 from run_four_state import port_declarations
 
 
@@ -24,7 +24,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT/SOURCE).read_text()
+    source = CURRENT.read_text()
     reference = out/'reference_runtime.sv'
     reference.write_bytes(subprocess.check_output(['git','show',args.reference+':'+str(SOURCE)], cwd=ROOT))
     match = re.search(r'module conv_im2col_runtime_registers\s*#\((.*?)\)\s*\((.*?)\);', source, re.S)
@@ -50,7 +50,7 @@ def main():
     cases = {}
     for scope, top, inputs, values in (
         ('runtime', 'registered_runtime', [wrapper], runtime_parameters),
-        ('frontend', 'conv_im2col_frontend', [ROOT/'rtl/npu/conv/conv_im2col_frontend.sv'], frontend_parameters)):
+        ('frontend', 'conv_im2col_frontend', [ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'], frontend_parameters)):
         for label in ('reference', 'current'):
             sources = ([reference] if label=='reference' else [])+inputs
             cases[scope+'_'+label] = dict(top=top, parameters=values,

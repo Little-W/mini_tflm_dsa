@@ -16,6 +16,7 @@ from check_request_qualification import control_module
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 STREAM = Path("rtl/npu/conv/conv_im2col_stream.sv")
@@ -165,16 +166,18 @@ def main():
     args = parser.parse_args()
     root,out=args.source_root.resolve(),args.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    paths=[root/DESCRIPTOR,root/STREAM,Path(__file__).resolve(),
+    descriptor_source=current_rtl_path(DESCRIPTOR,root=root)
+    stream_source=current_rtl_path(STREAM,root=root)
+    paths=[descriptor_source,stream_source,Path(__file__).resolve(),
            Path(__file__).with_name("check_request_qualification.py")]
     support=[root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv",root/"rtl/common/add_equal.sv",
              root/"rtl/common/parallel_prefix_add.sv",root/"rtl/common/onehot_mux.sv"]
     paths+=support
     hashes={str(path):digest(path) for path in paths}
     references={str(path):read_reference_file(root, args.reference_ref, str(path), text=True) for path in (DESCRIPTOR,STREAM)}
-    specifications=[("stream",stream_model((root/STREAM).read_text(),references[str(STREAM)]),
+    specifications=[("stream",stream_model(stream_source.read_text(),references[str(STREAM)]),
                      STREAM_INPUTS,57,[{}],65536),
-                    ("word",word_model((root/DESCRIPTOR).read_text(),references[str(DESCRIPTOR)]),
+                    ("word",word_model(descriptor_source.read_text(),references[str(DESCRIPTOR)]),
                      WORD_INPUTS,2,[{"p_word_shift":shift,"p_register_descriptor":registered}
                      for shift in (1,2,3,4) for registered in (0,1)],8192)]
     cases=[]

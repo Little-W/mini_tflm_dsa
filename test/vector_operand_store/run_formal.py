@@ -37,7 +37,7 @@ def main():
                 ("conv_im2col_pkg.sv", "vector_engine_pkg.sv", "vector_engine_control_pkg.sv")]
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
     designs = {"reference": resolve(packages + [reference], ROOT),
-               "candidate": resolve(packages + [ROOT / SOURCE], ROOT)}
+               "candidate": resolve(packages + [ROOT / SOURCE.parent / 'vector' / SOURCE.name], ROOT)}
     sources = set(path for files in designs.values() for path in files)
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     results = []

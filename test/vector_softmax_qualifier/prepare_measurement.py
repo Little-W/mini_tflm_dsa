@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/conv/vector_engine.sv'
@@ -52,7 +52,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     script = Path(__file__).with_name('run_formal.py')
     helpers = runpy.run_path(str(script))
-    current = (ROOT / SOURCE).read_text()
+    current = current_rtl_path(SOURCE, root=ROOT).read_text()
+    softmax = current_rtl_path('rtl/npu/conv/vector/vector_softmax.sv', root=ROOT)
     reference = read_rtl_source(args.reference+':'+SOURCE, cwd=ROOT, text=True)
     assert current.replace(helpers['section'](current), helpers['section'](reference), 1) == reference
     cases = {}
@@ -61,7 +62,7 @@ def main():
         path = out / (label+'.sv')
         model=helpers['unit'](text, 'accumulator_write', 64, 16, 8, False)
         if args.softmax_control:
-            model=with_softmax_control(model,text,(ROOT/'rtl/npu/conv/vector_softmax.sv').read_text())
+            model=with_softmax_control(model,text,softmax.read_text())
         path.write_text(model)
         sources[label] = {'source_sha256': hashlib.sha256(text.encode()).hexdigest(),
                           'model_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
@@ -76,7 +77,7 @@ def main():
     (out/'source.json').write_text(json.dumps({
         'reference_commit': subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip(),
         'cases': sources, 'softmax_control_included':args.softmax_control,
-        'softmax_sha256':hashlib.sha256((ROOT/'rtl/npu/conv/vector_softmax.sv').read_bytes()).hexdigest(),
+        'softmax_sha256':hashlib.sha256(softmax.read_bytes()).hexdigest(),
         'generator_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         'formal_script_sha256': hashlib.sha256(script.read_bytes()).hexdigest(),
     }, indent=2)+'\n')

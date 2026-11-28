@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from run_formal import ROOT, SOURCE, read_rtl_source
+from run_formal import ROOT, SOURCE, CURRENT, read_rtl_source
 
 
 def digest(path: Path) -> str:
@@ -24,7 +24,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / SOURCE).read_text()
+    source = (ROOT / CURRENT).read_text()
     reference = (args.reference_file.read_text() if args.reference_file else
                  read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
     models = []
@@ -157,7 +157,7 @@ endmodule
     result.check_returncode()
     if "FIFO_LAST_BEAT_FOUR_STATE_PASS" not in result.stdout:
         raise RuntimeError("四态比较未完成")
-    if source != (ROOT / SOURCE).read_text():
+    if source != (ROOT / CURRENT).read_text():
         raise RuntimeError("验证期间源码发生变化")
     report = dict(passed=True, cycles=20000, profiles=profiles, comparisons=700000,
                   source_sha256=hashlib.sha256(source.encode()).hexdigest(),

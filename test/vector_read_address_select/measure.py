@@ -31,7 +31,7 @@ def main():
     options = ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', '-GTILE=16', '-GBUS_WIDTH=64',
                '-GPE_COUNT=8', '-GWINDOW_LANES=8', '-GSHARED_STORAGE_ENABLE=1',
                '-GSHARED_QUANT_ENABLE=0', '-GSHARED_STORAGE_ADDR_WIDTH=12']
-    engine = ROOT/'rtl/npu/conv/vector_engine.sv'
+    engine = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
     cases = {name: dict(top='vector_engine', configuration='16通道、8PE、64位总线、共享存储、本地量化',
                        sources=[str(path) for path in resolve(files, ROOT)], options=options)
              for name, files in [('reference', [reference, engine]), ('candidate', [engine])]}

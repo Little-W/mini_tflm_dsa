@@ -19,7 +19,8 @@ def main():
     parser.add_argument('--reference-ref')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     name='rtl/npu/loaders/ia_loader_cache_mgr.sv'
-    data=read_rtl_source(args.reference_ref+':'+name, cwd=ROOT) if args.reference_ref else (ROOT/name).read_bytes()
+    current_name='rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
+    data=read_rtl_source(args.reference_ref+':'+name, cwd=ROOT) if args.reference_ref else (ROOT/current_name).read_bytes()
     source=out/'source.sv';source.write_bytes(data)
     sources=[source,*sorted(path for path in (ROOT/'rtl/common').iterdir() if path.suffix in ('.v','.sv'))]
     top='ia_loader_cache_mgr';pre=out/'pre_lut.il';mapped=out/'mapped.json';script=out/'run.ys'

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = [Path('rtl/npu/loaders/kernel_loader_ctrl.sv'), Path('rtl/npu/loaders/kernel_loader.sv')]
+SOURCES = [Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'), Path('rtl/npu/loaders/kernel/kernel_loader.sv')]
 
 
 def main():
@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    dependencies = [ROOT / 'rtl/npu/loaders/kernel_loader_buffer.sv']
+    dependencies = [ROOT / 'rtl/npu/loaders/kernel/kernel_loader_buffer.sv']
     cases = {}
     source_hashes = {}
     for label in ('reference', 'current'):
@@ -30,7 +30,7 @@ def main():
         paths = []
         source_hashes[label] = {}
         for source in SOURCES:
-            data = (read_rtl_source(f'{args.reference_rev}:{source}', cwd=ROOT)
+            data = (read_rtl_source(f'{args.reference_rev}:rtl/npu/loaders/{source.name}', cwd=ROOT)
                     if label == 'reference' else (ROOT / source).read_bytes())
             path = folder / source.name
             path.write_bytes(data)

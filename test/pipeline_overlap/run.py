@@ -31,7 +31,7 @@ def main() -> int:
     runner = common.load_runner(repo)
     profile = SimpleNamespace(verilator=args.verilator, jobs=args.jobs,
         ia_cache_blocks=8, ps_frames=16, ps_storage_rows=720, s16_output_banks=4,
-        cache_sets=128, cache_policy=3, bus_width=args.bus_width,
+        cache_sets=128, bus_width=args.bus_width,
         dma_max_bytes=256*(args.bus_width//8), read_beat_cycles=1,
         first_read_latency=args.first_read_latency, memory_timing='pipelined')
     build = args.build.resolve() if args.build else out / 'sim'
@@ -41,7 +41,7 @@ def main() -> int:
             raise ValueError('Reused simulator build did not complete with stable sources')
         for key in ('bus_width', 'dma_max_bytes', 'read_beat_cycles',
                     'first_read_latency', 'memory_timing', 'ia_cache_blocks',
-                    'ps_frames', 'ps_storage_rows', 'cache_sets', 'cache_policy'):
+                    'ps_frames', 'ps_storage_rows', 'cache_sets'):
             if manifest.get(key) != getattr(profile, key):
                 raise ValueError(f'Reused simulator has different {key}')
         if manifest.get('s16_output_banks_max') != profile.s16_output_banks:
@@ -93,7 +93,7 @@ def main() -> int:
             break
 
     buffer_dir = out / 'kernel_buffer'
-    buffer_rtl = repo / 'rtl/npu/loaders/kernel_loader_buffer.sv'
+    buffer_rtl = repo / 'rtl/npu/loaders/kernel/kernel_loader_buffer.sv'
     regfile_rtl = repo / 'rtl/common/regfile.v'
     buffer_tb = Path(__file__).resolve().with_name('tb_kernel_prefetch.sv')
     buffer_command = [args.verilator, '--binary', '--timing', '--assert', '-sv',

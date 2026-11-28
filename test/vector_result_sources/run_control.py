@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/conv/vector_engine.sv"
+    source = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
     body = source.read_text().replace("module vector_engine #(", "module vector_domain_control #(", 1)
     position = body.index("endmodule")
     body = body[:position] + """
@@ -69,7 +69,7 @@ def main():
     proof.write_text(body)
     folder = ROOT / "rtl/npu/conv"
     files = [folder / "conv_im2col_pkg.sv", folder / "vector_engine_pkg.sv"]
-    files += [path for path in sorted(folder.glob("*.sv")) if path not in files and path != source]
+    files += [path for path in sorted(folder.rglob("*.sv")) if path not in files and path != source]
     files += [ROOT / "rtl/common" / name for name in ("regfile.v", "pseudo_dual_port_ram.v", "add_equal.sv", "onehot_check.sv")]
     files.append(proof)
     hashes = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()

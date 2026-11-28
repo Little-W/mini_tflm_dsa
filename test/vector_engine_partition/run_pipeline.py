@@ -90,7 +90,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_path = args.source_root / "rtl/npu/conv/vector_engine_control.sv"
+    current_path = args.source_root / "rtl/npu/conv/vector/vector_engine_control.sv"
     original = args.reference_engine.read_text()
     current = current_path.read_text()
     sources = pipeline(original, "reference_pipeline", False) + pipeline(current, "selected_pipeline", True)

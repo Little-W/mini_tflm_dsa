@@ -15,9 +15,10 @@ from rtl_reference import read_current_source, read_rtl_source
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/rtl'))
 from source_files import with_dependencies
-SOURCE = Path('rtl/npu/loaders/kernel_loader.sv')
-DEPENDENCIES = [Path('rtl/npu/loaders/kernel_loader_ctrl.sv'),
-                Path('rtl/npu/loaders/kernel_loader_buffer.sv')]
+SOURCE = Path('rtl/npu/loaders/kernel/kernel_loader.sv')
+REFERENCE_SOURCE = Path('rtl/npu/loaders/kernel_loader.sv')
+DEPENDENCIES = [Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'),
+                Path('rtl/npu/loaders/kernel/kernel_loader_buffer.sv')]
 
 EQUAL_PROOF = '''module kernel_equal_proof #(
     parameter int p_width=160
@@ -75,7 +76,7 @@ def main():
     current = out/'current.sv'
     reference = out/'reference.sv'
     current.write_text(read_current_source(ROOT / SOURCE))
-    reference.write_bytes(read_rtl_source(f'{args.reference_rev}:{SOURCE}', cwd=ROOT))
+    reference.write_bytes(read_rtl_source(f'{args.reference_rev}:{REFERENCE_SOURCE}', cwd=ROOT))
     equal_proof = out/'equal_proof.sv'
     burst_proof = out/'burst_proof.sv'
     equal_proof.write_text(EQUAL_PROOF)

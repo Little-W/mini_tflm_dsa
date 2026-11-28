@@ -31,7 +31,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     sources = [Path(__file__).resolve(), root / "rtl/npu/buffers/ia_ps_shared_ram.sv",
                root / "rtl/npu/ps_compact/ps_frame_store.sv", root / "rtl/npu/ps_compact/ps_adaptive_encoder.sv", root / "rtl/npu/ps_compact/ps_adaptive_decoder.sv",
-               root / "rtl/npu/loaders/ia_loader_cache_mgr.sv", root / "rtl/common/pseudo_dual_port_ram.v",
+               root / "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv", root / "rtl/common/pseudo_dual_port_ram.v",
                root / "rtl/common/regfile.v", root / "rtl/common/parallel_prefix_add.sv"]
     import runpy
     dependency_reader = runpy.run_path(str(root / "scripts/rtl/source_files.py"))
@@ -62,7 +62,7 @@ def main():
                     read = ("read_slang --top ia_loader_cache_mgr -D SYNTHESIS "
                             f"-GDATA_WIDTH=16 -GSIZE=16 -GCACHE_BLOCKS={bank_bytes//128} "
                             f"-GRAM_WORD_ADDR_WIDTH={(banks*(bank_bytes//16)-1).bit_length()} "
-                            "rtl/npu/loaders/ia_loader_cache_mgr.sv rtl/common/pseudo_dual_port_ram.v")
+                             "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv rtl/common/pseudo_dual_port_ram.v")
                 script = out / f"{name}.ys"
                 import shlex
                 tokens = shlex.split(read)

@@ -2,7 +2,7 @@
   "page32": {
     "top": "write_page_measure",
     "sources": [
-      "rtl/npu/dma/axi_write_page_guard.sv",
+      "rtl/npu/dma/block/axi_write_page_guard.sv",
       "test/write_page_compare/measure.sv"
     ],
     "options": [
@@ -15,7 +15,7 @@
   "page64": {
     "top": "write_page_measure",
     "sources": [
-      "rtl/npu/dma/axi_write_page_guard.sv",
+      "rtl/npu/dma/block/axi_write_page_guard.sv",
       "test/write_page_compare/measure.sv"
     ],
     "options": [

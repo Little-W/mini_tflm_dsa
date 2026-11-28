@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module window_error_top #(
-  parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 8), CACHE_SETS=128, CACHE_POLICY=3, CACHE_LINE_BYTES=16,
+  parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 8), CACHE_SETS=128, CACHE_LINE_BYTES=16,
   parameter int BUS_WIDTH=32, WINDOW_LANES=4, SHARED_QUANT_ENABLE=0,
   parameter int QUANT_LANES=(SHARED_QUANT_ENABLE ? TILE : 1)
 )(
@@ -206,7 +206,7 @@ module window_error_top #(
     end
   end
   axi_block_dma_arbiter #(.SIZE(TILE),.DMA_SIZE(DMA_SIZE),.DATA_WIDTH(16),.BUS_WIDTH(BUS_WIDTH),.WINDOW_LANES(WINDOW_LANES),
-    .CONV_CACHE_SETS(CACHE_SETS),.CONV_LINE_BYTES(CACHE_LINE_BYTES),.CONV_CACHE_POLICY(CACHE_POLICY)) dma(
+    .CONV_CACHE_SETS(CACHE_SETS),.CONV_LINE_BYTES(CACHE_LINE_BYTES)) dma(
     .clk,.rst_n,.conv_cfg_valid(dma_cfg_valid),.conv_cfg_ready(dma_cfg_ready),
     .conv_enable(dma_conv_enable),.dma_range_enable,.conv_cfg(dma_conv_cfg),
     .conv_range_base(dma_range_base),.conv_range_end(dma_range_end),

@@ -14,6 +14,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 RTL = Path("rtl/npu/conv/vector_banked_writeback.sv")
 PROFILES = [(1, 32, 1, 3), (1, 128, 1, 3), (2, 64, 1, 4),
             (3, 32, 1, 4), (16, 32, 1, 7), (16, 64, 1, 7),
@@ -205,9 +208,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     commit = subprocess.check_output(
         ["git", "rev-parse", args.reference_rev + "^{commit}"], cwd=ROOT, text=True).strip()
-    reference_bytes = subprocess.check_output(["git", "show", f"{commit}:{RTL}"], cwd=ROOT)
+    reference_bytes = read_rtl_source(f"{commit}:{RTL}", cwd=ROOT)
     reference = out / "reference.sv"
-    candidate = ROOT / RTL
+    candidate = current_rtl_path(RTL, root=ROOT)
     candidate_bytes = candidate.read_bytes()
     sim_reference = out / "reference_sim.sv"
     sim_candidate = out / "candidate_sim.sv"

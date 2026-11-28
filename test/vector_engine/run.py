@@ -22,7 +22,7 @@ def main():
     p.add_argument('--pes',type=int,nargs='+',help='parallel PE counts; default min(8, tile)');p.add_argument('--tile',type=int,default=16)
     p.add_argument('--jobs',type=int,default=1);p.add_argument('--perf',action='store_true');p.add_argument('--skip-build',action='store_true')
     p.add_argument('--window-study',action='store_true',help='aligned DW shapes with the common two-cycle read service')
-    p.add_argument('--cache-sets',type=int,default=128);p.add_argument('--cache-policy',type=int,choices=range(4),default=3)
+    p.add_argument('--cache-sets',type=int,default=128)
     p.add_argument('--cache-line-bytes',type=int,choices=(16,32,64,128),default=16)
     p.add_argument('--bus-width',type=int,choices=(32,64),default=32)
     p.add_argument('--window-lanes',type=int,choices=(4,8,16),help='window response element count; default follows bus bytes')
@@ -50,11 +50,11 @@ def main():
     svsrc=[conv/'conv_im2col_pkg.sv',conv/'vector_engine_pkg.sv']
     svsrc += [x for x in sorted(conv.rglob('*.sv')) if x not in svsrc]
     svsrc += list(sorted((source_root/'rtl/npu/dma').rglob('*.sv')))
-    svsrc += [source_root/'rtl/npu/writeback'/name for name in
+    svsrc += [source_root/'rtl/npu/writeback/requant'/name for name in
               ('vec_requant.sv','requant_compute_lane.sv','requant_group_buffer.sv')]
     svsrc += [HERE/'shared_quant_model.sv']
     svsrc += [source_root/'rtl/npu/buffers'/name for name in ('ia_ps_shared_ram.sv','vector_shared_store.sv')]
-    svsrc += [source_root/'rtl/common/pseudo_dual_port_ram.v',source_root/'rtl/common/regfile.v',HERE/'vector_engine_dma_top.sv']
+    svsrc += [source_root/'rtl/common/memory/pseudo_dual_port_ram.v',source_root/'rtl/common/memory/regfile.v',HERE/'vector_engine_dma_top.sv']
     import runpy
     observer_root=source_root/'test/monitors'
     if not observer_root.is_dir():observer_root=ROOT/'test/monitors'
@@ -66,7 +66,7 @@ def main():
     comparison = None
     if a.reference_engine:
         comparison_sources, comparison = prepare_reference(
-            a.reference_engine, source_root/'rtl/npu/conv/vector_engine.sv', out)
+            a.reference_engine, source_root/'rtl/npu/conv/vector/vector_engine.sv', out)
         svsrc += comparison_sources
     primitive_options=[]
     primitive_sha256=None
@@ -84,7 +84,7 @@ def main():
         primitive_options=['-DXILINX_FPGA',model_file]
         primitive_sha256=hashlib.sha256(library.read_bytes()).hexdigest()
     cflags=['-std=c11','-O2','-Wall','-Wextra','-Werror']
-    result={'verification':'RTL engine + production DMA; independent signed-integer nearest-even reference','tile':a.tile,'cache_sets':a.cache_sets,'cache_policy':a.cache_policy,
+    result={'verification':'RTL engine + production DMA; independent signed-integer nearest-even reference','tile':a.tile,'cache_sets':a.cache_sets,
             'cache_line_bytes':a.cache_line_bytes,'cache_bytes':2*a.cache_sets*a.cache_line_bytes,
             'bus_width':a.bus_width,'window_lanes':a.window_lanes,'shared_quant':a.shared_quant,'shared_storage':a.shared_storage,
             'shared_bank_bytes':a.shared_bank_bytes,'shared_bank_count':a.shared_bank_count,'shared_ia_banks':a.shared_ia_banks,
@@ -113,7 +113,7 @@ def main():
             sources.update((ROOT/x).resolve() for x in shlex.split(deps.replace('\\\n',' ').split(':',1)[1]))
         source_sha={str(f):hashlib.sha256(f.read_bytes()).hexdigest() for f in sources}
         manifest=folder/'build.json'
-        identity={'sha256':source_sha,'pe':pe,'tile':a.tile,'cache_sets':a.cache_sets,'cache_policy':a.cache_policy,'cache_line_bytes':a.cache_line_bytes,
+        identity={'sha256':source_sha,'pe':pe,'tile':a.tile,'cache_sets':a.cache_sets,'cache_line_bytes':a.cache_line_bytes,
                   'bus_width':a.bus_width,'window_lanes':a.window_lanes,'shared_quant':a.shared_quant,'shared_storage':a.shared_storage,
                   'shared_bank_bytes':a.shared_bank_bytes,'shared_bank_count':a.shared_bank_count,'shared_ia_banks':a.shared_ia_banks,
                   'check_weight_prefetch':a.check_weight_prefetch,
@@ -126,7 +126,7 @@ def main():
                 command(['gcc',*cflags,'-c',src,'-o',obj],folder/f'c{i}.log')
             lib=folder/'libreference.a';command(['ar','rcs',lib,*objects],folder/'ar.log')
             command([a.verilator,'--cc','--exe','--assert','--top-module','vector_engine_dma_top','-Wno-fatal',
-                     '-Wno-PINMISSING',f'-GTILE={a.tile}',f'-GPE_COUNT={pe}',f'-GCACHE_SETS={a.cache_sets}',f'-GCACHE_POLICY={a.cache_policy}',
+                     '-Wno-PINMISSING',f'-GTILE={a.tile}',f'-GPE_COUNT={pe}',f'-GCACHE_SETS={a.cache_sets}',
                      f'-GCACHE_LINE_BYTES={a.cache_line_bytes}',f'-GBUS_WIDTH={a.bus_width}',f'-GWINDOW_LANES={a.window_lanes}',
                      f'-GSHARED_QUANT_ENABLE={int(a.shared_quant)}',f'-GSHARED_STORAGE_ENABLE={int(a.shared_storage)}',
                      f'-GSHARED_BANK_BYTES={a.shared_bank_bytes}',f'-GSHARED_BANK_COUNT={a.shared_bank_count}',f'-GSHARED_IA_BANKS={a.shared_ia_banks}',

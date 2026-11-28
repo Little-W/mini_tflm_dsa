@@ -84,12 +84,12 @@ def prepare(out, size, ref, lib, smoke=False):
 
 def current_binary(out, size, args):
     expected = {'size': size, 'cache_sets': args.cache_sets, 'cache_ways': 2,
-                'cache_line_bytes': 16, 'cache_policy': args.cache_policy,
+                'cache_line_bytes': 16,
                 'ps_compress': True, 'shared_bank_bytes': 8192, 'shared_bank_count': 7,
                 'pool_bytes': 49152, 'force_raw': True}
     if not args.skip_build:
         return npu.build(out, size, args.verilator, args.jobs,
-                         cache_sets=args.cache_sets, cache_policy=args.cache_policy,
+                         cache_sets=args.cache_sets,
                          ps_compress=True, pool_bytes=49152, force_raw=True,
                          shared_bank_bytes=8192, shared_bank_count=7)
     existing = args.reuse_builds_root.resolve()/out.name if args.reuse_builds_root else out
@@ -116,7 +116,6 @@ def main():
     parser.add_argument('--verilator', default='verilator')
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--cache-sets', type=int, default=32)
-    parser.add_argument('--cache-policy', type=int, choices=(0, 1, 2), default=2)
     parser.add_argument('--prepare-only', action='store_true')
     parser.add_argument('--skip-build', action='store_true')
     parser.add_argument('--smoke', action='store_true', help='Only the first genuine IS Conv command')

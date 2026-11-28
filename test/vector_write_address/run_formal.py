@@ -9,6 +9,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
 
@@ -53,9 +56,10 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current_path = current_rtl_path(SOURCE, root=ROOT)
+    current = current_path.read_text()
     revision = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
-    reference = subprocess.check_output(['git', 'show', f'{revision}:{SOURCE}'], cwd=ROOT, text=True)
+    reference = read_rtl_source(f'{revision}:{SOURCE}', cwd=ROOT, text=True)
     first = current.index('  // 写回状态选择完整偏移，公共加法器生成最终输出地址。')
     last = current.index('  wire signed [15:0] input_lane [PE_COUNT];', first)
     fragment = current[first:last]
@@ -104,7 +108,7 @@ endmodule
     model_file = out / 'primitive_models.sv'
     model_file.write_text(model + '\n')
     packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
-    sources = [ROOT / SOURCE, *packages, Path(__file__).resolve()]
+    sources = [current_path, *packages, Path(__file__).resolve()]
     hashes = {str(path.relative_to(ROOT)): sha(path) for path in sources}
     checks = []
     for mode in ('rtl',):
@@ -173,14 +177,14 @@ endmodule
     reference_path = out / 'vector_engine_reference.sv'
     reference_path.write_text(reference)
     reference_checker = out / 'vector_config_check_reference.sv'
-    reference_checker.write_bytes(subprocess.check_output(
-        ['git', 'show', f'{revision}:rtl/npu/conv/vector_config_check.sv'], cwd=ROOT))
-    vector_sources = [ROOT / 'rtl/npu/conv' / name for name in (
+    reference_checker.write_bytes(read_rtl_source(
+        f'{revision}:rtl/npu/conv/vector_config_check.sv', cwd=ROOT))
+    vector_sources = [current_rtl_path(Path('rtl/npu/conv') / name, root=ROOT) for name in (
         'conv_im2col_pkg.sv', 'vector_engine_pkg.sv', 'vector_config_check.sv',
         'vector_writeback.sv', 'vector_round_shift.sv', 'vector_scalar_multiplier.sv',
         'vector_pe.sv', 'vector_softmax.sv', 'vector_quant_params.sv')]
     vector_cases = {}
-    for label, path in (('reference', reference_path), ('current', ROOT / SOURCE)):
+    for label, path in (('reference', reference_path), ('current', current_path)):
         vector_cases[label] = {'top': 'vector_engine',
             'options': ['-D', 'SYNTHESIS=1', '-GTILE=16', '-GBUS_WIDTH=64', '-GPE_COUNT=8'],
             'sources': [str(reference_checker) if label == 'reference' and

@@ -13,6 +13,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 FRONTEND = Path("rtl/npu/conv/conv_im2col_frontend.sv")
 SIGNALS = ("state", "tile_ready_static", "cache_rsp_success", "wr_ready", "row_last_q",
            "chunk_reaches_end", "cfg_valid", "tile_prepared_valid", "tile_commit")
@@ -63,7 +65,7 @@ def main():
     args = parser.parse_args()
     root, reference, out = args.source_root.resolve(), args.reference_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [root / FRONTEND, reference / FRONTEND,
+    sources = [current_rtl_path(FRONTEND, root=root), reference / FRONTEND,
                root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"]
     hashes = {str(path): digest(path) for path in sources}
     candidate, original = sources[0].read_text(), sources[1].read_text()

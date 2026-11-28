@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,hashlib,json,re,runpy,shlex,subprocess,sys
 from support import ROOT as REPO, reference_root
-RTL=Path('rtl/npu/writeback/vec_requant.sv')
+RTL=Path('rtl/npu/writeback/requant/vec_requant.sv')
 helper=runpy.run_path(str(REPO/'test/requant_parameter_ports/run_formal.py'))
 
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()

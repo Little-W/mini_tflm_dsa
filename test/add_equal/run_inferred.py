@@ -31,12 +31,14 @@ def execute(command, log):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--source", default=ROOT / "rtl/common/add_equal.sv", type=Path)
+    parser.add_argument("--source", default=ROOT / "rtl/common/compare/add_equal.sv", type=Path)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     snapshot = out / "add_equal.sv"
     snapshot.write_bytes(args.source.read_bytes())
+    helpers = [ROOT / "rtl/common/compare/add_equal_bit.sv",
+               ROOT / "rtl/common/compare/add_equal_reduce.sv"]
     helper = ROOT / "test/add_equal/run_formal.py"
     spec = importlib.util.spec_from_file_location("add_equal_native_reference", helper)
     module = importlib.util.module_from_spec(spec)
@@ -53,7 +55,7 @@ def main():
             script.write_text(
                 "read_slang -D SYNTHESIS=1 --top add_equal_proof " +
                 f"-Gp_width={width} " + " ".join(defines) + " " +
-                shlex.join([str(snapshot), str(miter)]) + "\n" +
+                shlex.join(map(str, [snapshot, *helpers, miter])) + "\n" +
                 "prep -top add_equal_proof -flatten\ncheck -assert\n" +
                 "sat -verify -prove o_equivalent 1 -show-inputs -show-outputs\n")
             log = script.with_suffix(".log")
@@ -74,7 +76,7 @@ def main():
             binary = out / (name + ".vvp")
             execute(["iverilog", "-g2012", *defines, "-s", "tb_add_equal_four_state",
                      f"-Ptb_add_equal_four_state.p_width={width}", "-o", str(binary),
-                     str(snapshot), str(bench)], out / (name + "_build.log"))
+                     str(snapshot), *map(str, helpers), str(bench)], out / (name + "_build.log"))
             log = out / (name + ".log")
             text = execute(["vvp", str(binary)], log)
             if "ADD_EQUAL_FOUR_STATE_PASS" not in text:

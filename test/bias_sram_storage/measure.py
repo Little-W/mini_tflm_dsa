@@ -36,7 +36,7 @@ def main() -> None:
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
-    paths = with_dependencies([ROOT / 'rtl/npu/loaders/bias_loader_buffer.sv'], ROOT)
+    paths = with_dependencies([ROOT / 'rtl/npu/loaders/bias/bias_loader_buffer.sv'], ROOT)
     macro_paths = [ROOT / 'asic/rtl/smic40_sram_1r1w.sv',
                    ROOT / 'test/requant_group_buffer_npu/sram_blackboxes.sv']
     configurations, hashes, snapshots = {}, {}, {}

@@ -95,7 +95,7 @@ def main():
                'reference_revision': revision, 'public_outputs_compared': outputs,
                'all_outputs_checked_each_clock': True,
                'bus_width': args.bus_width, 'numeric': numeric['runs'],
-               'source_sha256': {str(SOURCE): digest(ROOT/SOURCE),
+               'source_sha256': {str(SOURCE.parent/'vector'/SOURCE.name): digest(ROOT/SOURCE.parent/'vector'/SOURCE.name),
                                  str(Path(__file__).resolve().relative_to(ROOT)): digest(Path(__file__).resolve())},
                'comparison_top_sha256': digest(top), 'reference_engine_sha256': hashlib.sha256(reference.encode()).hexdigest()}
     (out/'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2)+'\n')

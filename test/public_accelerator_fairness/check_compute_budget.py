@@ -63,7 +63,7 @@ def main():
     cell = read(args.npu / "rtl/npu/compute/ws_systolic_cell.sv")
     top = read(args.npu / "rtl/npu/top/npu_top.sv")
     matrix = read(args.npu / "rtl/npu/top/npu_matrix_engine.sv")
-    vector_rtl = read(args.npu / "rtl/npu/conv/vector_engine.sv")
+    vector_rtl = read(args.npu / "rtl/npu/conv/vector/vector_engine.sv")
     assert re.search(r"for\s*\(genvar row=0; row<SIZE; row\+\+\)", array)
     assert re.search(r"for\s*\(genvar column=0; column<SIZE; column\+\+\)", array)
     assert "assign mac_result = data_reg * selected_weight + sum_reg;" in cell

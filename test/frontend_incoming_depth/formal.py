@@ -71,7 +71,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()
     reference = read_rtl_source(args.reference + ":" + SOURCE, cwd=ROOT, text=True)
     bodies = {label: {kind: extract(text, *bounds) for kind, bounds in REGIONS.items()}
               for label, text in (("reference", reference), ("current", current))}
@@ -112,7 +112,6 @@ def main():
         for label, value in (("reference", "expected"), ("current", "actual"))) +
         "\nassign equivalent=expected==actual;\nendmodule\n")
     configurations = [(5, count, 3, fpga) for count in (1, 2, 3, 4, 5, 6, 8, 15, 16, 32) for fpga in (0, 1)]
-    configurations += [(5, 5, policy, fpga) for policy in (0, 1, 2) for fpga in (0, 1)]
     configurations += [(rw, 5, 3, 1) for rw in (1, 16, 32)]
     cases = []
     for rw, count_w, policy, fpga in configurations:
@@ -131,7 +130,7 @@ def main():
         cases.append(dict(RW=rw, TILE_COUNT_W=count_w, CACHE_POLICY=policy, fpga=bool(fpga),
             passed=True, log_sha256=digest(log.read_bytes())))
         print(name, "passed", flush=True)
-    if (ROOT / SOURCE).read_text() != current:
+    if (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text() != current:
         raise RuntimeError("Frontend source changed during proof")
     report = dict(passed=True, reference_ref=args.reference,
         reference_commit=subprocess.check_output(["git", "rev-parse", args.reference], cwd=ROOT, text=True).strip(),

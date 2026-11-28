@@ -86,7 +86,7 @@ def main():
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     source_root=args.source_root.resolve()
     wrapper=out/'storage.sv';wrapper.write_text(WRAPPER)
-    sources=[wrapper,source_root/'rtl/common/regfile.v',source_root/'rtl/npu/buffers/ia_ps_role_ram.sv']
+    sources=[wrapper,source_root/'rtl/common/regfile.v',source_root/'rtl/npu/buffers/shared/ia_ps_role_ram.sv']
     hashes={str(path):digest(path)for path in sources}
     records=[]
     for depth in args.depths:

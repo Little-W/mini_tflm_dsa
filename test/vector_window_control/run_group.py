@@ -9,6 +9,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 REL=Path('rtl/npu/conv/vector_engine.sv')
 
 
@@ -27,7 +30,7 @@ def main():
     for name in ('source-root','reference-root','tool-root','out'):
         parser.add_argument('--'+name,type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    text=(args.source_root/REL).read_text();reference=(args.reference_root/REL).read_text()
+    text=current_rtl_path(REL, root=args.source_root).read_text();reference=current_rtl_path(REL, root=args.reference_root).read_text()
     original=re.findall(r'(?<!\w)compute_index\s*<=\s*([^;]+);',reference)
     selected=re.findall(r'\{compute_pool_group,compute_index\}\s*<=\s*compute_index_value\(([^;]+)\);',text)
     assert len(original)==len(selected)==16
@@ -58,7 +61,7 @@ endmodule
                    f'-GBUS_WIDTH={64 if tile==16 and pe==8 else 32}',
                    f'-GWINDOW_LANES={8 if tile==16 and pe==8 else 4}',
                    '-I',str(args.source_root/'include'),'-I',str(args.source_root/'rtl/npu/ps_compact')]
-        arguments += [str(implementation if p==REL else args.source_root/p)for p in sources]
+        arguments += [str(implementation if p.name == REL.name else current_rtl_path(p, root=args.source_root))for p in sources]
         script=folder/'elaborate.ys'
         script.write_text(shlex.join(arguments)+'\n'
                           'read_verilog -lib -overwrite +/xilinx/cells_sim.v\nread_verilog -lib -overwrite +/xilinx/cells_xtra.v\n'
@@ -149,7 +152,7 @@ endmodule
     executable=out/'four_state.vvp'
     run(['/home/agent/.local/bin/iverilog','-g2012','-s','tb','-o',executable,model],out/'compile.log')
     run(['/home/agent/.local/bin/vvp',executable],out/'four_state.log')
-    report={'passed':True,'source_sha256':sha(args.source_root/REL),'reference_sha256':sha(args.reference_root/REL),
+    report={'passed':True,'source_sha256':sha(current_rtl_path(REL, root=args.source_root)),'reference_sha256':sha(current_rtl_path(REL, root=args.reference_root)),
             'update_sites':16,'profiles':profiles,'four_state_comparisons':393222,
             'constraints':'First sampled cycle reset; all other inputs and subsequent resets free',
             'test_sha256':sha(Path(__file__)),'four_state_log_sha256':sha(out/'four_state.log')}

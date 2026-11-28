@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "rtl/npu/dma/axi_linear_block_dma.sv"
+SOURCE = ROOT / "rtl/npu/dma/block/axi_linear_block_dma.sv"
 
 
 def sha(path):

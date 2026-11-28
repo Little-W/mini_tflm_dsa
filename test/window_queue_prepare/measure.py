@@ -22,7 +22,7 @@ def main():
     reference.write_bytes(subprocess.check_output(
         ['git', 'show', f'{REFERENCE}:{SOURCE}'], cwd=ROOT))
     cases = {}
-    for label, source in [('reference', reference), ('candidate', ROOT/SOURCE)]:
+    for label, source in [('reference', reference), ('candidate', ROOT/SOURCE.parent/'window'/SOURCE.name)]:
         cases['queue_'+label] = {
             'top': 'conv_window_queue', 'sources': [str(source)],
             'options': ['-DSYNTHESIS=1', '-GDEPTH=4', '-GWINDOW_LANES=8',
@@ -31,7 +31,7 @@ def main():
         }
         cases['dma_'+label] = {
             'top': 'axi_dual_block_dma',
-            'sources': [str(ROOT/'rtl/npu/dma/axi_dual_block_dma.sv'), str(source)],
+            'sources': [str(ROOT/'rtl/npu/dma/block/axi_dual_block_dma.sv'), str(source)],
             'options': ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', '-GSIZE=16',
                         '-GBUS_WIDTH=64', '-GWINDOW_LANES=8', '-GCONV_LINE_BYTES=128',
                         '-GCONV_CACHE_SETS=16', '-GCONV_CACHE_WAYS=2'],

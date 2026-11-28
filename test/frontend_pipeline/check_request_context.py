@@ -14,7 +14,7 @@ import four_state_coverage as coverage
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 REFERENCE = 'f292e57fcf08d4562f06e879a8e198cd3c408736'
-SOURCE = ROOT/'rtl/npu/conv/conv_im2col_request_context.sv'
+SOURCE = ROOT/'rtl/npu/conv/im2col/request/conv_im2col_request_context.sv'
 
 
 def digest(path):

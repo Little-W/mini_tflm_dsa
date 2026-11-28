@@ -82,8 +82,8 @@ end
     if report["current"]["word_hit_paths"]["longest_register_path_cells"] != 1:
         raise RuntimeError("数据字命中至请求结果的组合级数超过预期")
     report["source_sha256"] = {
-        "rtl/npu/conv/conv_stream_row_request_context.sv": hashlib.sha256(
-            (ROOT / "rtl/npu/conv/conv_stream_row_request_context.sv").read_bytes()).hexdigest()}
+        "rtl/npu/conv/im2col/stream/conv_stream_row_request_context.sv": hashlib.sha256(
+            (ROOT / "rtl/npu/conv/im2col/stream/conv_stream_row_request_context.sv").read_bytes()).hexdigest()}
     (out / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({name: dict(logic_lut=result["resources"]["logic_lut_cells"],
         word_hit_depth=result["word_hit_paths"]["longest_register_path_cells"])

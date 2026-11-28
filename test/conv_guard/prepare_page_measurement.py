@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/conv_axi_read_guard.sv')
@@ -26,7 +26,7 @@ def main():
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
         content = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT) \
-            if label == 'reference' else (ROOT / SOURCE).read_bytes()
+            if label == 'reference' else current_rtl_path(SOURCE, root=ROOT).read_bytes()
         source = out / (label + '.sv')
         source.write_bytes(content)
         hashes[label] = hashlib.sha256(content).hexdigest()

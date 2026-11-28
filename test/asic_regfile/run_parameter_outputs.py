@@ -72,8 +72,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     dependencies = [ROOT / name for name in RTL_SOURCES if not name.endswith('/vec_requant.sv')]
-    sources = {"reference": ROOT / "rtl/npu/writeback/vec_requant.sv",
-               "current": ROOT / "rtl/npu/writeback/vec_requant.sv"}
+    sources = {"reference": ROOT / "rtl/npu/writeback/requant/vec_requant.sv",
+               "current": ROOT / "rtl/npu/writeback/requant/vec_requant.sv"}
     snapshot = out / "inputs"
     snapshot.mkdir(exist_ok=True)
     saved_dependencies = []

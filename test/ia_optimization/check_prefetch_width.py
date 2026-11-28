@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = "rtl/npu/loaders/ia_loader.sv"
+SOURCE = "rtl/npu/loaders/ia/ia_loader.sv"
+REFERENCE_SOURCE = "rtl/npu/loaders/ia_loader.sv"
 CASES = ((8, 2), (8, 8), (32, 16), (64, 32), (32, 3))
 
 
@@ -62,7 +63,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference = subprocess.check_output(["git", "show", f"{args.reference}:{SOURCE}"],
+    reference = subprocess.check_output(["git", "show", f"{args.reference}:{REFERENCE_SOURCE}"],
                                         cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
     design = out / "prefetch_width.sv"

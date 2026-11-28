@@ -84,8 +84,9 @@ def main():
     source, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     relative = ['rtl/npu/conv/vector_read_address_add.sv', 'rtl/common/parallel_prefix_add.sv']
-    paths = [source / name for name in relative]
-    hashes = {name: digest(source / name) for name in relative}
+    current = ['rtl/npu/conv/vector/vector_read_address_add.sv', relative[1]]
+    paths = [source / name for name in current]
+    hashes = {name: digest(source / name) for name in current}
     reference = '\n'.join(subprocess.check_output(
         ['git', 'show', args.reference_revision + ':' + name], cwd=ROOT, text=True)
         for name in relative)
@@ -138,7 +139,7 @@ def main():
     stage = run_stage(script, log, dict(os.environ))
     if not re.search(r'Of those cells 34 are proven and 0 are unproven', log.read_text()):
         raise RuntimeError('未完成全部34位地址和的时序证明')
-    if hashes != {name: digest(source / name) for name in relative}:
+    if hashes != {name: digest(source / name) for name in current}:
         raise RuntimeError('检查期间源码发生变化')
     summary = dict(passed=True, source_sha256=hashes, reference_revision=args.reference_revision,
         four_state_comparisons=200000, mapped_output_bits=34, unbounded_equivalence=True,

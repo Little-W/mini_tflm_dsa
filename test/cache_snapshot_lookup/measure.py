@@ -32,8 +32,8 @@ def main():
         path.write_bytes(content)
         snapshots[label] = path
     parameters = dict(SETS=128, WAYS=2, LINE_BYTES=16, BUS_WIDTH=64,
-                      CACHE_POLICY=3, DEMAND_DEPTH=4)
-    common = ['rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/conv/conv_axi_span_reader.sv',
+                      DEMAND_DEPTH=4)
+    common = ['rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
               'rtl/common/regfile.v']
     cases = {label: {'top': 'conv_windowed_cache', 'parameters': parameters,
                      'configuration': '128 sets, 2 ways, 16-byte lines, 64-bit bus, 4 demand entries; ordinary RTL inference',

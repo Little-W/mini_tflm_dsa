@@ -48,11 +48,12 @@ def main():
     selected = runpy.run_path(str(ROOT / "test/frontend_delta_select/formal.py"))
     local = runpy.run_path(str(ROOT / "test/frontend_delta_select/local_model.py"))
     reference, current, _ = selected["sources"](proof["reference_commit"])
-    if not proof["passed"] or sha(ROOT / selected["SOURCE"]) != proof["source_sha256"]:
+    if not proof["passed"] or sha(ROOT / 'rtl/npu/conv/im2col' / Path(selected["SOURCE"]).name) != proof["source_sha256"]:
         raise RuntimeError("综合源码与形式证明不一致")
-    dma_path, helper_path = ROOT / "rtl/npu/dma/axi_dual_block_dma.sv", ROOT / "rtl/common/add_equal.sv"
+    dma_path, helper_path = ROOT / "rtl/npu/dma/block/axi_dual_block_dma.sv", ROOT / "rtl/common/add_equal.sv"
     for path in (dma_path, helper_path):
-        fixed = read_rtl_source(proof["reference_commit"] + ":" + str(path.relative_to(ROOT)), cwd=ROOT)
+        historical = 'rtl/npu/dma/axi_dual_block_dma.sv' if path == dma_path else str(path.relative_to(ROOT))
+        fixed = read_rtl_source(proof["reference_commit"] + ":" + historical, cwd=ROOT)
         if fixed != path.read_bytes():
             raise RuntimeError("公共数据选择或比较模块与参考版本不一致")
     dma, model = dma_path.read_text(), proof_path.parent / "official_lut6.v"
@@ -136,7 +137,7 @@ def main():
                 print(label, maximum, wire_delay, row["resources"]["logic_lut_cells"],
                       {key: paths[key]["longest_register_path_cells"] for key in
                        ("all", "win_busy_to_o_state", "win_busy_to_o_live_equal", "win_busy_to_o_word_hit")}, flush=True)
-    if sha(ROOT / selected["SOURCE"]) != proof["source_sha256"]:
+    if sha(ROOT / 'rtl/npu/conv/im2col' / Path(selected["SOURCE"]).name) != proof["source_sha256"]:
         raise RuntimeError("测量期间前端源码发生变化")
     report = dict(passed=True, reference_commit=proof["reference_commit"], source_sha256=proof["source_sha256"],
                   reference_sha256=proof["reference_sha256"], dma_sha256=sha(dma_path), add_equal_sha256=sha(helper_path),

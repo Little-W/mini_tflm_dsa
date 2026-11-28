@@ -75,7 +75,7 @@ def main():
         raise RuntimeError('Simulator binary differs from its manifest')
     if args.sim:
         source_root=Path(manifest.get('source_root',ROOT)).resolve()
-        for name in ('rtl/npu/writeback/vec_s8_to_fifo.sv',
+        for name in ('rtl/npu/writeback/s8/vec_s8_to_fifo.sv',
                      'test/monitors/npu_top_observer.sv',
                      'test/monitors/npu_output_pipeline_observer.sv'):
             source=source_root/name if name.startswith('rtl/') else ROOT/name

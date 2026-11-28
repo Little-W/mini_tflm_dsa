@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 TOP = 'axi_block_dma_arbiter'
 RTL = 'rtl/npu/dma/axi_block_dma_arbiter.sv'
 sys.path.insert(0, str(ROOT / 'test'))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 
 def digest(path):
@@ -82,7 +82,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     ports_helper = helper_module()
     sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/conv_im2col_pkg.sv')
-    hashes = {path: digest(ROOT / path) for path in sources}
+    hashes = {path: digest(current_rtl_path(path, root=ROOT)) for path in sources}
     snapshots = {}
     for label in ('reference', 'current'):
         folder = out / label
@@ -90,7 +90,7 @@ def main():
         snapshots[label] = []
         for relative in sources:
             data = (read_rtl_source(f'{args.reference_ref}:{relative}', cwd=ROOT)
-                    if label == 'reference' else (ROOT / relative).read_bytes())
+                    if label == 'reference' else current_rtl_path(relative, root=ROOT).read_bytes())
             if relative.endswith('/axi_dual_block_dma.sv'):
                 source = data.decode()
                 header_end = re.search(r'^\s*\);', source, re.M).end()
@@ -160,7 +160,7 @@ def main():
             print(json.dumps({key: value for key, value in row.items() if key != 'dma_ports'}), flush=True)
     if not report['runs']:
         raise RuntimeError('No verification cases selected')
-    if hashes != {path: digest(ROOT / path) for path in sources}:
+    if hashes != {path: digest(current_rtl_path(path, root=ROOT)) for path in sources}:
         raise RuntimeError('Source changed during verification')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

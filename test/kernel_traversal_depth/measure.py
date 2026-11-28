@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-SOURCE = Path("rtl/npu/loaders/kernel_loader_ctrl.sv")
+SOURCE = Path("rtl/npu/loaders/kernel/kernel_loader_ctrl.sv")
 PARAMETERS = {"SIZE": 16, "REG_WIDTH": 32, "COUNT_WIDTH": 29}
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
 from netlist_metrics import connected_paths, register_origins

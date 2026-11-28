@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source_group, read_current_source, shared_ia_parameters
+from rtl_reference import current_rtl_path, read_rtl_source_group, read_current_source, shared_ia_parameters
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/loaders/ia_loader.sv'
@@ -30,7 +30,7 @@ def main():
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
         data = (read_rtl_source_group(args.reference + ':' + SOURCE, cwd=ROOT)
-                if label == 'reference' else read_current_source(ROOT / SOURCE).encode())
+                if label == 'reference' else read_current_source(current_rtl_path(SOURCE, root=ROOT)).encode())
         folder = out / label
         folder.mkdir(exist_ok=True)
         snapshot = folder / 'ia_loader.sv'
@@ -39,7 +39,7 @@ def main():
         hashes[label] = {SOURCE: hashlib.sha256(data).hexdigest()}
         for relative in DEPENDENCIES:
             content = (read_rtl_source_group(args.reference + ':' + relative, cwd=ROOT)
-                       if label == 'reference' else read_current_source(ROOT / relative).encode())
+                       if label == 'reference' else read_current_source(current_rtl_path(relative, root=ROOT)).encode())
             destination = folder / Path(relative).name
             destination.write_bytes(content)
             dependencies.append(str(destination))
@@ -53,7 +53,7 @@ def main():
     manifest = dict(reference_commit=subprocess.check_output(
         ['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip(),
         parameters=parameters, source_sha256=hashes,
-        common_dependency_sha256={path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+        common_dependency_sha256={path: hashlib.sha256(current_rtl_path(path, root=ROOT).read_bytes()).hexdigest()
                                   for path in DEPENDENCIES})
     (out / 'input_manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 

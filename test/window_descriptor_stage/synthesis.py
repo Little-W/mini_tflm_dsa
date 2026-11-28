@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,7 +51,7 @@ def main():
         sources, hashes = [], {}
         for name in source_names:
             data = (read_rtl_source(f"{args.reference}:{name}", cwd=ROOT)
-                    if label == "reference" else (ROOT / name).read_bytes())
+                    if label == "reference" else current_rtl_path(name, root=ROOT).read_bytes())
             hashes[name] = hashlib.sha256(data).hexdigest()
             path = snapshot / Path(name).name
             path.write_bytes(data)

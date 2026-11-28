@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/conv_descriptor_read_state.sv'
+    source = ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_read_state.sv'
     reference = HERE/'descriptor_read_state_reference.sv'
     header = source.read_text().split(');', 1)[0]
     ports = re.findall(r'\b(input|output)(?: wire)? logic\s+((?:\[[^\]]+\])*)\s*(\w+)\s*(?:,|//)', header)

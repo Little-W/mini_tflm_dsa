@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/loaders/bias_loader_buffer.sv')
+SOURCE = Path('rtl/npu/loaders/bias/bias_loader_buffer.sv')
 
 
 def digest(path):
@@ -100,7 +100,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current = (ROOT / SOURCE).read_text()
-    reference = read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT, text=True)
+    reference = read_rtl_source(f'{args.reference}:rtl/npu/loaders/{SOURCE.name}', cwd=ROOT, text=True)
     c_start, c_end, _ = cache_update(current)
     r_start, r_end, _ = cache_update(reference)
     current_control = current[:c_start] + current[c_end:]

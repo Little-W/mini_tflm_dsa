@@ -35,7 +35,8 @@ def main() -> None:
     hashes, prepared = {}, {}
     for label, root in roots.items():
         target = out / (label + '.sv')
-        target.write_bytes((root / SOURCE).read_bytes())
+        path = root / (SOURCE if label == 'reference' else SOURCE.parent / 'block' / SOURCE.name)
+        target.write_bytes(path.read_bytes())
         hashes[label], prepared[label] = digest(target), target
     report = dict(passed=False, source_sha256=hashes, preprocess=[], formal=[])
     for mode, defines in [('generic', []), ('fpga', ['XILINX_FPGA=1']),
@@ -72,7 +73,8 @@ def main() -> None:
                      summary_sha256=digest(folder / 'summary.json'))
         report['formal'].append(entry)
         print(json.dumps(entry), flush=True)
-    assert all(digest(root / SOURCE) == hashes[label] for label, root in roots.items())
+    assert all(digest(root / (SOURCE if label == 'reference' else SOURCE.parent / 'block' / SOURCE.name)) == hashes[label]
+               for label, root in roots.items())
     report.update(passed=True, external_inputs_constrained=False,
                   four_state_scope='Complete non-SYNTHESIS module statements are identical',
                   synthesized_comparator_removed=True, checker_sha256=digest(Path(__file__)))

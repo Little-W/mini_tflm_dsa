@@ -184,13 +184,16 @@ endmodule
     def test_production_descriptor_selection_in_complete_batches(self):
         with output_folder("descriptor_selection") as folder:
             helper = runpy.run_path(str(ROOT / "test/conv_frontend/tools/check_descriptor_selection.py"))
-            rtl = ROOT / "rtl/npu/conv/conv_im2col_descriptor.sv"
+            rtl = helper["current_rtl_path"](Path("rtl/npu/conv/conv_im2col_descriptor.sv"), root=ROOT)
             source = folder / "descriptor_selection.sv"
-            current = rtl.read_text()
+            sys.path.insert(0, str(ROOT / "test"))
+            from rtl_reference import read_current_source
+            current = read_current_source(rtl)
             source.write_text(helper["helper_modules"](current) + helper["model"]("descriptor_selection", current))
             result, batches = self.map_and_compare(folder, {
                 "top": "descriptor_selection", "sources": [str(source),
-                    "rtl/common/add_equal.sv", "rtl/common/onehot_mux.sv"],
+                    str(helper["current_rtl_path"](Path("rtl/common/add_equal.sv"), root=ROOT)),
+                    str(helper["current_rtl_path"](Path("rtl/common/onehot_mux.sv"), root=ROOT))],
                 "options": ["-D", "SYNTHESIS=1"],
                 "configuration": "Production descriptor comparisons and complete candidate qualification",
             }, 8)

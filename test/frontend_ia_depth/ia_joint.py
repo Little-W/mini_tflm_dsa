@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import historical_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
@@ -47,13 +47,14 @@ def main():
             source_paths, source_hashes = [], {}
             case = open_fpga_synth.CASES["npu_top"]
             for name in case["sources"]:
-                data = ((ROOT / name).read_bytes() if label == "current" and name == SOURCE else
-                        read_rtl_source(args.reference + ":" + name, cwd=ROOT))
+                historical = str(historical_rtl_path(name, args.reference, root=ROOT))
+                data = ((ROOT / name).read_bytes() if label == "current" and historical == SOURCE else
+                        read_rtl_source(args.reference + ":" + historical, cwd=ROOT))
                 path = snapshot / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
                 source_paths.append(path)
-                source_hashes[name] = hashlib.sha256(data).hexdigest()
+                source_hashes[historical] = hashlib.sha256(data).hexdigest()
             import pyosys
             primitive_options, primitive_info = open_fpga_synth.primitive_models(
                 folder, [str(path) for path in source_paths], Path(pyosys.__file__).parent / "share/xilinx")

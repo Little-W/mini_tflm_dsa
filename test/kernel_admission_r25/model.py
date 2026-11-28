@@ -12,7 +12,7 @@ from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = 'c4edde85f284bdd71d4c254e2456ffae955d4016'
-KERNEL = Path('rtl/npu/loaders/kernel_loader.sv')
+KERNEL = Path('rtl/npu/loaders/kernel/kernel_loader.sv')
 TOP = Path('rtl/npu/top/npu_top.sv')
 ARB = Path('rtl/npu/dma/axi_block_dma_arbiter.sv')
 AXIL = Path('rtl/axi_top/npu_axil_top.sv')
@@ -34,7 +34,8 @@ def digest(path):
 
 
 def source(path, reference=None):
-    return read_rtl_source(f'{reference}:{path}', cwd=ROOT, text=True) \
+    historical = Path('rtl/npu/loaders') / path.name if path == KERNEL else path
+    return read_rtl_source(f'{reference}:{historical}', cwd=ROOT, text=True) \
         if reference else (ROOT / path).read_text()
 
 

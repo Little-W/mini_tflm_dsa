@@ -24,7 +24,7 @@ def main():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.build(out/'sim', 16, args.verilator, args.jobs, cache_sets=256,
-                 cache_policy=3, ps_compress=True, pool_bytes=49152, force_raw=True,
+                 ps_compress=True, pool_bytes=49152, force_raw=True,
                  bus_width=64, shared_bank_bytes=8192, shared_bank_count=7,
                  source_root=args.source_root.resolve(), cache_line_bytes=128,
                  vector_pe_count=8, oa_s16_fifo_banks_max=4)

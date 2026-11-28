@@ -45,7 +45,7 @@ def main() -> None:
         build.mkdir(parents=True, exist_ok=True)
         parameters = SimpleNamespace(verilator=args.verilator, jobs=args.jobs,
             ia_cache_blocks=2, ps_frames=banks, ps_storage_rows=799,
-            s16_output_banks=4, cache_sets=128, cache_policy=3)
+            s16_output_banks=4, cache_sets=128)
         cases = [common.prepare_case(runner, workloads / name, directory / "cases" / name,
             2, banks, 799, schedule_mode="auto", dataflow="ws", layout="both-packed",
             s16_output_banks=4) for name in names]

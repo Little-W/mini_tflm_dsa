@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/vector_parameter_row_end.sv'
+SOURCE = ROOT / 'rtl/npu/conv/vector/vector_parameter_row_end.sv'
 CASES = ((2, 2, 4), (3, 2, 2), (4, 3, 4), (6, 5, 8),
          (7, 6, 16), (8, 7, 32), (31, 5, 8), (6, 31, 8))
 MODES = (('generic', []), ('fpga', ['-DSYNTHESIS=1', '-DXILINX_FPGA=1']))

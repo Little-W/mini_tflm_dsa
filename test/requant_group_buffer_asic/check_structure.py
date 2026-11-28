@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 TOP = 'requant_group_buffer'
-SOURCE_NAMES = ('rtl/npu/writeback/requant_group_buffer.sv', 'rtl/common/regfile.v',
+SOURCE_NAMES = ('rtl/npu/writeback/requant/requant_group_buffer.sv', 'rtl/common/regfile.v',
                 'asic/rtl/smic40_sram_1r1w.sv')
 MACRO_PORTS = {'QA': 16, 'CLKA': 1, 'CENA': 1, 'AA': 7, 'CLKB': 1, 'CENB': 1,
                'WENB': 16, 'AB': 7, 'DB': 16, 'EMAA': 3, 'EMAB': 3,

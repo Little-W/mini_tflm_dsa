@@ -25,7 +25,7 @@ def main():
         paths, hashes = [], {}
         for name in FILES:
             content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{name}'], cwd=ROOT)
-                       if label == 'reference' else (args.source_root / name).read_bytes())
+                       if label == 'reference' else (args.source_root / 'rtl/npu/loaders/bias' / Path(name).name).read_bytes())
             path = out / label / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)

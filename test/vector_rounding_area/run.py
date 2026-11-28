@@ -99,7 +99,7 @@ def main() -> int:
     root, reference_root, out = (args.source_root.resolve(),
                                  args.reference_source_root.resolve(), args.out.resolve())
     out.mkdir(parents=True, exist_ok=True)
-    paths = {"reference": reference_root/SOURCE, "candidate": root/SOURCE}
+    paths = {"reference": reference_root/SOURCE, "candidate": root/SOURCE.parent/'vector'/SOURCE.name}
     hashes = {name: digest(path) for name, path in paths.items()}
     tops = {"reference": "round_reference", "candidate": "round_direct"}
     sources = {}

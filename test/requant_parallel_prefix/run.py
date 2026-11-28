@@ -13,8 +13,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = 'd035fedc'
-SOURCES = {'round': 'rtl/npu/writeback/requant_round_add.sv',
-           'group': 'rtl/npu/writeback/requant_group_last.sv'}
+SOURCES = {'round': 'rtl/npu/writeback/requant/requant_round_add.sv',
+           'group': 'rtl/npu/writeback/requant/requant_group_last.sv'}
 PROFILES = [('round', width, low) for width, low in
             [(2, 1), (3, 2), (16, 8), (32, 16), (33, 17), (35, 17), (35, 18), (46, 23)]]
 PROFILES += [('group', width, 0) for width in (1, 4, 8, 16, 32)]
@@ -44,7 +44,7 @@ def main():
     references, hashes = {}, {}
     for kind, relative in SOURCES.items():
         path = out/(kind+'_reference.sv')
-        path.write_bytes(subprocess.check_output(['git', 'show', f'{revision}:{relative}'], cwd=ROOT))
+        path.write_bytes(subprocess.check_output(['git', 'show', f'{revision}:rtl/npu/writeback/{Path(relative).name}'], cwd=ROOT))
         references[kind] = path
         for source in resolve([ROOT/relative], ROOT):
             hashes[str(source.relative_to(ROOT))] = sha(source)
@@ -129,7 +129,7 @@ endmodule
         folder = out/name
         folder.mkdir(exist_ok=True)
         flags = options+(['-DSYNTHESIS=1'] if synthesis else [])
-        relative = 'rtl/npu/writeback/'+top+'.sv'
+        relative = 'rtl/npu/writeback/requant/'+top+'.sv'
         commands, models, states = [], {}, {}
         for label in ('reference', 'candidate'):
             helpers = list(references.values()) if label == 'reference' else [ROOT/value for value in SOURCES.values()]
@@ -191,7 +191,7 @@ endmodule
 
     def production_composition(profiles):
         # 父模块逐文件保持相同；已证明的无状态函数可在全部周期及任意容量下替换。
-        top = ROOT/'rtl/npu/writeback/vec_requant.sv'
+        top = ROOT/'rtl/npu/writeback/requant/vec_requant.sv'
         dependencies = resolve([top], ROOT)
         unchanged = {}
         for source in dependencies:
@@ -199,7 +199,8 @@ endmodule
             hashes[relative] = sha(source)
             if relative in SOURCES.values():
                 continue
-            original = subprocess.check_output(['git', 'show', f'{revision}:{relative}'], cwd=ROOT)
+            historical = 'rtl/npu/writeback/'+source.name if source.is_relative_to(ROOT/'rtl/npu/writeback') else relative
+            original = subprocess.check_output(['git', 'show', f'{revision}:{historical}'], cwd=ROOT)
             assert original == source.read_bytes(), relative
             unchanged[relative] = sha(source)
         folder = out/'production_composition'

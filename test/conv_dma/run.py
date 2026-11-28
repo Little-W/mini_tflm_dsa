@@ -42,7 +42,7 @@ def sources(tb, memory=False, source_root=ROOT):
 def build(out,top,src,size,args):
     out.mkdir(parents=True,exist_ok=True)
     manifest_path=out/'build.json'
-    parameters={'size':size,'top':top,'cache_sets':32,'cache_ways':2,'cache_line_bytes':16,'cache_policy':2}
+    parameters={'size':size,'top':top,'cache_sets':32,'cache_ways':2,'cache_line_bytes':16}
     import runpy
     dependency_tools=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
     source_root=args.source_root.resolve()

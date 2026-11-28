@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/axi_write_page_guard.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_write_page_guard.sv')
+REFERENCE_SOURCE = Path('rtl/npu/dma/axi_write_page_guard.sv')
 REFERENCE = '2297cb12deac56b476f9a2a656da4038a9d8a75c'
 
 
@@ -40,7 +41,7 @@ def main():
     for label in ('reference', 'current'):
         path = out / label / SOURCE.name
         path.parent.mkdir(exist_ok=True)
-        content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'], cwd=ROOT)
+        content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{REFERENCE_SOURCE}'], cwd=ROOT)
                    if label == 'reference' else (args.source_root / SOURCE).read_bytes())
         path.write_bytes(content)
         snapshots[label] = path

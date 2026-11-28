@@ -62,7 +62,7 @@ def main():
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    paths=['rtl/npu/loaders/ia_loader_cache_mgr.sv',
+    paths=['rtl/npu/loaders/ia/ia_loader_cache_mgr.sv',
            'rtl/npu/buffers/vector_shared_store.sv',
            'rtl/npu/buffers/ia_ps_channel_ram.sv',
            'rtl/npu/top/npu_task_configuration.sv']

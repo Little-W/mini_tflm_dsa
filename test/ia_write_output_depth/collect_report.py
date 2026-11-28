@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from run_formal import ROOT, SOURCE, cases
+from run_formal import ROOT, SOURCE, CURRENT_SOURCE, cases
 
 
 def digest(path):
@@ -27,7 +27,7 @@ def main():
         files.append(path)
         return json.loads(path.read_text())
 
-    source_hash = digest(ROOT / SOURCE)
+    source_hash = digest(ROOT / CURRENT_SOURCE)
     formal = read(build / 'formal_all/summary.json')
     runs = {row['name']: row for row in formal['runs']}
     if (build / 'formal_production/summary.json').exists():
@@ -40,13 +40,13 @@ def main():
     interface = read((args.interface or build / 'numeric/interface/run') / 'summary.json')
     shared = read((args.shared or build / 'numeric/shared/run') / 'summary.json')
     assert interface['passed'] and shared['passed']
-    assert interface['source_sha256'][str(SOURCE)] == shared['source_sha256'][str(SOURCE)] == source_hash
+    assert interface['source_sha256'][str(CURRENT_SOURCE)] == shared['source_sha256'][str(CURRENT_SOURCE)] == source_hash
     paths = read(build / 'paths.json')
     joint_path = build / 'joint_current_en_paths.json'
     joint = read(joint_path if joint_path.exists() else build / 'joint_current_paths.json')
     joint_cost = read(build / 'joint_cost_paths.json')
     joint_cost_summary = read(build / 'joint_cost/current/summary.json')
-    assert joint['source_sha256'][str(SOURCE)] == source_hash
+    assert joint['source_sha256'][str(CURRENT_SOURCE)] == source_hash
     assert joint['dsp_separation']['passed']
     assert joint_cost['source_sha256'] == joint['source_sha256']
     assert joint_cost['dsp_separation']['passed']

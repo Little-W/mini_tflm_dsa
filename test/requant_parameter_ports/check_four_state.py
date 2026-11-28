@@ -58,7 +58,9 @@ def main():
     a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     hashes={};models=[]
     for label,root in [('reference',a.reference_root),('current',a.source_root)]:
-        src=root/RTL;hashes[label]=hashlib.sha256(src.read_bytes()).hexdigest()
+        src=root/'rtl/npu/writeback/requant/vec_requant.sv'
+        if not src.is_file():src=root/RTL
+        hashes[label]=hashlib.sha256(src.read_bytes()).hexdigest()
         target=out/(label+'.sv');target.write_text(unit(src.read_text(),label));models.append(target)
     rows=[]
     for vlen,bus,lanes in PROFILES:

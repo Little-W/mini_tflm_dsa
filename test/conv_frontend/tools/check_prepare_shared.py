@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def run(name, source, proof, out, source_root):
@@ -35,7 +37,7 @@ def main():
     args = parser.parse_args()
     out, source_root = args.out.resolve(), args.source_root.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_path = source_root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    current_path = current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=source_root)
     reference_path = args.reference_root.resolve() / 'rtl/npu/conv/conv_im2col_frontend.sv'
     current, reference = current_path.read_text(), reference_path.read_text()
     current_sha = hashlib.sha256(current_path.read_bytes()).hexdigest()

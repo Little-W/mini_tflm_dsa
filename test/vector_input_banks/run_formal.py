@@ -77,7 +77,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
-    source = ROOT / 'rtl/npu/conv/vector_engine.sv'
+    source = ROOT / 'rtl/npu/conv/vector/vector_engine.sv'
     current = source.read_text()
     reference = read_rtl_source(revision + ':rtl/npu/conv/vector_engine.sv', cwd=ROOT, text=True)
     assert normalized(current) == normalized(reference)

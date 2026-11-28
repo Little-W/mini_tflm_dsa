@@ -32,7 +32,7 @@ def main():
     if args.read_width//8>args.line_bytes:
         parser.error('Read width must fit within one cache line')
     sources = [(ROOT / 'rtl/npu/dma' / name if name.startswith('cache/') else ROOT / 'rtl/npu/conv' / name) for name in
-               ['cache/conv_read_cache.sv', 'cache/conv_sdp_ram.sv', 'conv_axi_span_reader.sv']]
+               ['cache/conv_read_cache.sv', 'cache/conv_sdp_ram.sv', 'axi_read/conv_axi_span_reader.sv']]
     sources += [ROOT / 'test/conv_reuse/axi_counted_memory.sv',
                 ROOT / 'test/cache_pipeline/tb_cache_pipeline.sv']
     import runpy

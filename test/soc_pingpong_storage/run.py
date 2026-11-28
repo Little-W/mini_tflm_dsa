@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_pingpong_chan.sv')
+SOURCE = Path('rtl/soc/bus_buffers/soc_axi_pingpong_chan.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_pingpong_chan.sv')
 WIDTHS = (1, 2, 23, 24, 34, 35, 36, 54, 64, 67, 73, 128)
 
 
@@ -44,7 +45,7 @@ def main():
     current_path = args.source_root.resolve() / SOURCE
     current = current_path.read_text()
     reference = subprocess.check_output(
-        ['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT, text=True)
+        ['git', 'show', f'{args.reference}:{REFERENCE_SOURCE}'], cwd=ROOT, text=True)
     paths = []
     for label, text in [('reference', reference), ('current', current)]:
         path = out / f'{label}.sv'

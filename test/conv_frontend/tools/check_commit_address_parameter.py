@@ -12,6 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def run(command: list[str], log: Path) -> None:
@@ -28,7 +30,7 @@ def main() -> None:
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / 'rtl/npu/conv/conv_im2col_descriptor.sv'
+    source = current_rtl_path('rtl/npu/conv/conv_im2col_descriptor.sv', root=root)
     arithmetic = root / 'rtl/common/parallel_prefix_add.sv'
     tracked = (source, arithmetic, Path(__file__).resolve())
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in tracked}

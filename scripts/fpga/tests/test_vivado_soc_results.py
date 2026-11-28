@@ -368,7 +368,7 @@ source $entry
         self.assertEqual(value['configuration']['vivado_version'], 'command_model')
         manifest = json.loads((output / 'source_manifest.json').read_text())
         names = [row['relative_path'] for row in manifest['inputs']]
-        self.assertIn('rtl/common/regfile.v', names)
+        self.assertIn('rtl/common/memory/regfile.v', names)
         self.assertIn('rtl/npu/compute/compute_core.sv', names)
         self.assertGreater(len(names), 75)
         self.assertIn('test/pe_dsp_boundary/check.py', names)

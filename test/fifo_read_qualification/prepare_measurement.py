@@ -30,7 +30,7 @@ def main() -> None:
     if not common_root.is_dir():
         common_root = ROOT / "rtl/common"
     shutil.copytree(common_root, out / "source/rtl/common", dirs_exist_ok=True)
-    source = (args.source_root / SOURCE).read_text()
+    source = (args.source_root / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv').read_text()
     reference = (args.reference_file.read_text() if args.reference_file else
                  read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
     cases = {}

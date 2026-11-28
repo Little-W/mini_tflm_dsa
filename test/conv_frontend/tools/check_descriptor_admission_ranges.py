@@ -15,6 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 DESCRIPTOR = Path('rtl/npu/conv/conv_im2col_descriptor.sv')
 CHECKS = 4096
@@ -103,9 +104,10 @@ def main():
     root,out=args.source_root.resolve(),args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     utilities_path=Path(__file__).with_name('check_frontend_range_comparisons.py')
     utilities=runpy.run_path(str(utilities_path))
-    current=(root/DESCRIPTOR).read_text()
+    current_source=current_rtl_path(DESCRIPTOR,root=root)
+    current=current_source.read_text()
     reference=read_reference_file(root, args.reference_ref, str(DESCRIPTOR), text=True)
-    inputs_files=[root/DESCRIPTOR,root/'rtl/common/parallel_unsigned_compare.sv',Path(__file__).resolve(),utilities_path]
+    inputs_files=[current_source,root/'rtl/common/parallel_unsigned_compare.sv',Path(__file__).resolve(),utilities_path]
     hashes={str(p):digest(p) for p in inputs_files}
     helper=out/'descriptor_range_helpers.sv'
     helper.write_text(utilities['module'](current,'conv_descriptor_match')+'\n'+

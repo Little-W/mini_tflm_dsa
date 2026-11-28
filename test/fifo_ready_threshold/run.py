@@ -13,7 +13,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/writeback/fifo_bank_watermark.sv'
-HELPER = 'rtl/npu/writeback/fifo_ready_threshold.sv'
+CURRENT = 'rtl/npu/writeback/common/fifo_bank_watermark.sv'
+HELPER = 'rtl/npu/writeback/common/fifo_ready_threshold.sv'
 WIDTHS = (1, 2, 3, 4, 5, 6, 7, 9, 12, 16, 32, 64)
 
 
@@ -57,7 +58,7 @@ def main():
     reference = out/'reference.sv'
     reference.write_text(subprocess.check_output(['git', 'show', commit+':'+SOURCE], cwd=ROOT,
                                                 text=True).replace('fifo_bank_watermark', 'watermark_reference'))
-    sources = [reference, ROOT/SOURCE, ROOT/HELPER, ROOT/'rtl/common/parallel_prefix_add.sv']
+    sources = [reference, ROOT/CURRENT, ROOT/HELPER, ROOT/'rtl/common/parallel_prefix_add.sv']
     hashes = {str(p): digest(p) for p in sources}
     pairs = ''.join(pair(width) for width in WIDTHS)
     instances = '\n'.join(f'    pair_{w} u{w}(.ready,.threshold,.partial,\n'

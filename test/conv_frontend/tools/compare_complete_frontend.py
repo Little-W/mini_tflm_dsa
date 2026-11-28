@@ -60,15 +60,22 @@ def main() -> int:
         "rtl/npu/conv/conv_im2col_pkg.sv",
         "rtl/npu/dma/cache/conv_sdp_ram.sv",
         "rtl/npu/dma/cache/conv_next_use_predictor.sv",
-        "rtl/npu/conv/conv_axi_span_reader.sv",
+        "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
         "rtl/npu/dma/cache/conv_read_cache.sv",
-        "rtl/npu/conv/conv_im2col_frontend.sv",
-        "rtl/npu/conv/conv_ia_write_adapter.sv",
-        "rtl/npu/conv/conv_ia_tile_path.sv",
+        "rtl/npu/conv/im2col/conv_im2col_frontend.sv",
+        "rtl/npu/conv/tile_path/conv_ia_write_adapter.sv",
+        "rtl/npu/conv/tile_path/conv_ia_tile_path.sv",
     )]
     candidate_files = runpy.run_path(str(root / "test/monitors/sources.py"))["with_observers"](selected)
+    reference_selected = [reference_root / path.relative_to(root) for path in selected]
+    reference_selected = [reference_root / "rtl/npu/conv" / path.name
+                          if path.parent.name in ("im2col", "tile_path") and not path.exists() else path
+                          for path in reference_selected]
+    reference_span = reference_root / "rtl/npu/conv/conv_axi_span_reader.sv"
+    reference_selected = [reference_span if path.name == reference_span.name and not path.exists() else path
+                          for path in reference_selected]
     reference_files = runpy.run_path(str(reference_root / "test/monitors/sources.py"))["with_observers"](
-        [reference_root / path.relative_to(root) for path in selected])
+        reference_selected)
     reference_text = {path: path.read_text() for path in reference_files}
     names = set()
     for text in reference_text.values():

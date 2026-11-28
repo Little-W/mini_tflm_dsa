@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/axi_block_dma_arbiter.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_block_dma_arbiter.sv')
+REFERENCE_SOURCE = Path('rtl/npu/dma/axi_block_dma_arbiter.sv')
 PORTS = '''    input logic [2:0] rd_grant_client, // 当前保存的请求方编号
     input logic [2:0] rd_next_client, // 原优先级计算的后续请求方编号
     input logic rst_n, // 低有效复位
@@ -92,7 +93,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current = (ROOT / SOURCE).read_text()
-    reference = subprocess.check_output(['git', 'show', args.reference + ':' + str(SOURCE)],
+    reference = subprocess.check_output(['git', 'show', args.reference + ':' + str(REFERENCE_SOURCE)],
                                         cwd=ROOT, text=True)
     source = out / 'grant_proof.sv'
     source.write_text(module('grant_current', current) + module('grant_reference', reference) + PROOF)

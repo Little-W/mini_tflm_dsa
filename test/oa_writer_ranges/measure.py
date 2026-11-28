@@ -12,7 +12,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/writeback/oa_writer.sv")
-HELPER = Path("rtl/npu/writeback/oa_writer_compare.sv")
+CURRENT = Path("rtl/npu/writeback/writer/oa_writer.sv")
+HELPER = Path("rtl/npu/writeback/writer/oa_writer_compare.sv")
 REFERENCE = "016d9854cf0524b04e7a59f6df13a47b630e686b"
 sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import read_rtl_source
@@ -30,9 +31,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     (out / "reference.sv").write_text(read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
-    (out / "candidate.sv").write_bytes((ROOT / SOURCE).read_bytes())
+    (out / "candidate.sv").write_bytes((ROOT / CURRENT).read_bytes())
     (out / "oa_writer_compare.sv").write_bytes((ROOT / HELPER).read_bytes())
-    hashes = {str(path): digest(ROOT / path) for path in (SOURCE, HELPER)}
+    hashes = {str(path): digest(ROOT / path) for path in (CURRENT, HELPER)}
     parameters = dict(VLEN=16, BUS_WIDTH=64, COUNT_WIDTH=29, REG_WIDTH=32)
     options = ["-DSYNTHESIS=1", "-DXILINX_FPGA=1"] + [f"-G{name}={value}" for name, value in parameters.items()]
     cases = {name: dict(top="oa_writer", sources=[str(out / (name + ".sv"))] +

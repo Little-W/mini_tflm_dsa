@@ -41,7 +41,7 @@ def main():
     """
     with tempfile.TemporaryDirectory(prefix='frontend_profile_') as temporary:
         repo = Path(temporary)
-        path = repo / 'rtl/npu/dma/axi_dual_block_dma.sv'
+        path = repo / 'rtl/npu/dma/block/axi_dual_block_dma.sv'
         path.parent.mkdir(parents=True)
         path.write_text(source)
         check('literal_parameters', operators.frontend_register_configuration(repo) == {

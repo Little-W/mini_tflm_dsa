@@ -9,7 +9,8 @@
 
 static uint64_t comparisons=0,products=0;
 static uint32_t execute(Vvector_pe &pe,unsigned op,uint16_t a,uint16_t b,int32_t acc){
-    pe.op=op;pe.a=a;pe.b=b;pe.acc=uint32_t(acc);pe.eval();return pe.result;
+    pe.clk=0;pe.i_en=1;pe.i_op=op;pe.i_a=a;pe.i_b=b;pe.i_acc=uint32_t(acc);pe.eval();
+    pe.clk=1;pe.eval();return pe.o_result;
 }
 static void check(Vvector_pe &pe,uint16_t a,uint16_t b,int32_t acc){
     const int32_t sa=int16_t(a),sb=int16_t(b);

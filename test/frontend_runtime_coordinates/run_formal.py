@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/conv_im2col_runtime_registers.sv')
+CURRENT = ROOT / SOURCE.parent / 'im2col/control' / SOURCE.name
 REFERENCE = '8e522969c7a94cc2ee13188ce41d438a84de8a12'
 PROFILES = (
     (16, 6, 5, 5, 35, 128, 4, 16, 1),
@@ -48,13 +49,13 @@ def main():
     resolver = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
     # 顺序 case 保留语言定义的首个匹配分支；完整输入证明覆盖任意事件组合。
     semantic_sources = {}
-    for label, original in [('reference', reference), ('current', ROOT/SOURCE)]:
+    for label, original in [('reference', reference), ('current', CURRENT)]:
         path = out/(label+'_sequential_case.sv')
         path.write_text(re.sub(r'\bunique\s+case\b', 'case', original.read_text()))
         semantic_sources[label] = path
     sources = {label: resolver['with_dependencies']([path], ROOT)
                for label, path in semantic_sources.items()}
-    files = resolver['input_files']([ROOT/SOURCE, *[p for paths in sources.values() for p in paths]], ROOT)
+    files = resolver['input_files']([CURRENT, *[p for paths in sources.values() for p in paths]], ROOT)
     hashes = {str(p): digest(p) for p in files}
     runs = []
     for mode, flags in {'generic': ['-USYNTHESIS', '-UXILINX_FPGA'],

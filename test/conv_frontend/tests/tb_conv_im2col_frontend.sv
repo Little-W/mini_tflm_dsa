@@ -3,7 +3,7 @@
 // Generate vectors with tests/gen_rtl_vectors.py; run with +VECTORS=<path>.
 module tb_conv_im2col_frontend;
   import conv_im2col_pkg::*;
-  parameter int SIZE=16, LANES=2, CACHE_POLICY=3, BUS_WIDTH=32;
+  parameter int SIZE=16, LANES=2, BUS_WIDTH=32;
   parameter int NARROW_MODE=0;
   localparam int BUS_BYTES=BUS_WIDTH/8;
   parameter bit PREFETCH=0, WINDOWED=0;
@@ -57,7 +57,7 @@ module tb_conv_im2col_frontend;
   string vectors;
   logic [31:0] virtual_stride;
   generate if (!USE_TILE_PATH) begin : g_direct
-    conv_im2col_frontend #(.SIZE(SIZE),.SLOT_W(3),.LANES(LANES),.BUS_WIDTH(BUS_WIDTH),.CACHE_POLICY(CACHE_POLICY),.CACHE_SETS(CACHE_SETS),.CACHE_WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES)) dut (
+    conv_im2col_frontend #(.SIZE(SIZE),.SLOT_W(3),.LANES(LANES),.BUS_WIDTH(BUS_WIDTH),.CACHE_SETS(CACHE_SETS),.CACHE_WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES)) dut (
       .clk,.rst_n,.cfg_valid,.cfg_ready,.cfg,
       .cfg_sched_r(NATIVE_SCHED_R),.cfg_sched_groups(NATIVE_SCHED_GROUPS),
       .tile_valid,.tile_ready,.tile_p0,.tile_q0,.tile_rows,.tile_slot,.tile_narrow,

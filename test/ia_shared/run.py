@@ -41,7 +41,7 @@ def main():
     rtl = sorted(path for path in (source_root / 'rtl/common').iterdir()
                  if path.suffix in ('.sv', '.v'))
     rtl += [source_root / 'rtl/npu/compute/select_add.sv',
-            source_root / 'rtl/npu/loaders/ia_loader_cache_mgr.sv',
+            source_root / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv',
             source_root / 'rtl/npu/buffers/ia_ps_shared_ram.sv', HERE / 'cache_tb.sv',
             ROOT / 'test/common/ia_shared_ram_model.sv']
     cpp = HERE / 'cache_test.cpp'
@@ -51,7 +51,7 @@ def main():
                         else path.relative_to(ROOT)): path for path in sources}
     hashes = {name: digest(path) for name, path in source_paths.items()}
     related_paths = {str(path): source_root / path for path in [
-        Path('rtl/npu/loaders/ia_loader.sv'), Path('rtl/npu/loaders/ia_loader_ctrl.sv')]}
+        Path('rtl/npu/loaders/ia/ia_loader.sv'), Path('rtl/npu/loaders/ia/ia_loader_ctrl.sv')]}
     related = {name: digest(path) for name, path in related_paths.items()}
     rules = out / 'compile_rules.mk'
     rules.write_text(

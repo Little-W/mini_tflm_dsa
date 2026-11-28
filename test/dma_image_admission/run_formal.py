@@ -14,6 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test"))
 from reference_sources import read_reference_file
+from rtl_reference import current_rtl_path
 TOP = 'axi_dual_block_dma'
 RTL = 'rtl/npu/dma/axi_dual_block_dma.sv'
 PACKAGE = 'rtl/npu/conv/conv_im2col_pkg.sv'
@@ -115,7 +116,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     files = (RTL, PACKAGE) + CHILDREN
-    source_hashes = {name: digest(ROOT / name) for name in files}
+    source_hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in files}
     snapshots = {}
     snapshot_hashes = {}
     for label in ('reference', 'current'):
@@ -125,7 +126,7 @@ def main():
         snapshot_hashes[label] = {}
         for name in (PACKAGE, RTL) + CHILDREN:
             data = (read_reference_file(ROOT, args.reference_rev, name)
-                    if label == 'reference' else (ROOT / name).read_bytes())
+                    if label == 'reference' else current_rtl_path(name, root=ROOT).read_bytes())
             snapshot_hashes[label][name] = hashlib.sha256(data).hexdigest()
             text = data.decode()
             if args.prepared_image_columns and label == 'current' and name == RTL:
@@ -221,7 +222,7 @@ def main():
         print(json.dumps({key: value for key, value in row.items() if key != 'child_ports'}), flush=True)
         if not passed:
             raise RuntimeError('DMA state comparison did not complete')
-    if source_hashes != {name: digest(ROOT / name) for name in files}:
+    if source_hashes != {name: digest(current_rtl_path(name, root=ROOT)) for name in files}:
         raise RuntimeError('RTL sources changed during verification')
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

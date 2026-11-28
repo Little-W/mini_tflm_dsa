@@ -13,8 +13,8 @@ REFERENCE = "dde5e7c9836a71f0292d7c69040f8635840e6bad"
 PARAMETERS = {"SETS": 128, "WAYS": 2, "LINE_BYTES": 16, "BUS_WIDTH": 64,
               "READ_WIDTH": 32, "p_defer_retire_shift": 1}
 DEPENDENCIES = [Path(name) for name in (
-    "rtl/npu/dma/cache/conv_sdp_ram.sv", "rtl/npu/conv/conv_axi_span_reader.sv",
-    "rtl/npu/conv/conv_axi_read_guard.sv")]
+    "rtl/npu/dma/cache/conv_sdp_ram.sv", "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
+    "rtl/npu/conv/axi_read/conv_axi_read_guard.sv")]
 sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import read_rtl_source
 

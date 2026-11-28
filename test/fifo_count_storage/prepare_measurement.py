@@ -21,7 +21,7 @@ def main():
     cases = json.loads(config.read_text())
     for case in cases.values():
         case['options'] = ['-D', 'XILINX_FPGA=1', '-GVLEN=16', '-GBUS_WIDTH=64', '-GCOUNT_WIDTH=29']
-        case['sources'].append('rtl/npu/writeback/vec_s16_to_fifo.sv')
+        case['sources'].append('rtl/npu/writeback/s16/vec_s16_to_fifo.sv')
     config.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n')
 
 

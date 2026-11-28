@@ -32,7 +32,7 @@ def main():
     reference = out/'kernel_loader_buffer_ref.sv'
     reference.write_text(original.replace('kernel_loader_buffer', 'kernel_loader_buffer_ref').replace(
         'kernel_loader_row_ram', 'kernel_loader_row_ram_ref'))
-    sources = [ROOT/SOURCE, ROOT/'rtl/common/regfile.v', Path(__file__).with_name('tb_buffer_equivalence.sv')]
+    sources = [ROOT/SOURCE.parent/'kernel'/SOURCE.name, ROOT/'rtl/common/regfile.v', Path(__file__).with_name('tb_buffer_equivalence.sv')]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     reports = []
     for profile in args.profiles:

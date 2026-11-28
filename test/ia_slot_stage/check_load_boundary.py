@@ -4,7 +4,9 @@ import argparse,hashlib,json,re,shlex,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--tool-root',type=Path,default=ROOT);p.add_argument('--source-root',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
-source=a.source_root/'rtl/npu/loaders/ia_loader_ctrl.sv';text=source.read_text();digest=hashlib.sha256(source.read_bytes()).hexdigest();runs=[]
+source=a.source_root/'rtl/npu/loaders/ia/ia_loader_ctrl.sv'
+if not source.is_file():source=a.source_root/'rtl/npu/loaders/ia_loader_ctrl.sv'
+text=source.read_text();digest=hashlib.sha256(source.read_bytes()).hexdigest();runs=[]
 def between(start,end):
  i=text.index(start);return text[i:text.index(end,i)]
 def proof(name,content,opts,commands):

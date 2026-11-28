@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse,hashlib,json,re,subprocess
 from support import ROOT, reference_root
-RTL=Path('rtl/npu/writeback/vec_requant.sv')
+RTL=Path('rtl/npu/writeback/requant/vec_requant.sv')
 REGISTERS=['s16_mode','serial_per_channel_q','pt_multiplier_r','pt_shift_r','activation_min_r','activation_max_r','dst_offset_r','k_r','m_r','ia_reuse_num_r','has_tiles_r','ia_reuse_mask_tile_r','mul_base_r','sh_base_r','is_mode_r','last_row_tile','last_col_tile','lane_need_q','state','load_phase','quant_params_valid','row_in_tile_cnt','rd_beats_cnt','beats_expect','cmd_busy','cmd_valid_r','cmd_base_addr_r','cmd_burst_len_m1_r','cmd_beats_expect_r','load_meta_valid','quant_need_load_r','quant_tile_idx_load_r','load_quant_req','tile_col','tile_row','load_offset','all_tiles_done']
 PORTS=['dma_start','dma_is_write','dma_linear_read_mode','dma_base_addr','dma_row_stride','dma_rows_to_read','dma_burst_len_m1','dma_slot_id','dma_use_16bits','dma_lhs_zp']
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()

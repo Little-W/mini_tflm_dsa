@@ -305,8 +305,11 @@ def build(directory: Path, ia: int, args) -> Path:
     package=npu/'conv/conv_im2col_pkg.sv'
     packages=[package,npu/'conv/vector_engine_pkg.sv']
     sources=packages+[p for p in sorted(npu.rglob('*.sv')) if p not in packages]+sorted(npu.rglob('*.v'))
-    sources += sorted((source_root/'rtl/common').glob('regfile.v'))
-    sources += [source_root/'rtl/common/pseudo_dual_port_ram.v',source_root/'rtl/axi_top/npu_axil_reg_if.sv',
+    sources += sorted((source_root/'rtl/common').rglob('regfile.v'))
+    ram=source_root/'rtl/common/memory/pseudo_dual_port_ram.v'
+    if not ram.is_file():
+        ram=source_root/'rtl/common/pseudo_dual_port_ram.v'
+    sources += [ram,source_root/'rtl/axi_top/npu_axil_reg_if.sv',
                 source_root/'rtl/axi_top/npu_axil_top.sv',ROOT/'test/conv_npu/axi_memory.sv',HERE/'tb_matrix_layout.sv']
     sources += [Path(path) for path in getattr(args, 'extra_sources', [])]
     sources=with_dependencies(sources, source_root)

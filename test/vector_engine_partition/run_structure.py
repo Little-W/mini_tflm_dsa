@@ -19,8 +19,11 @@ def number(value):
 
 def inspect(source_root, out, profile):
     out.mkdir(parents=True, exist_ok=True)
+    engine = source_root / "rtl/npu/conv/vector/vector_engine.sv"
+    if not engine.exists():
+        engine = source_root / "rtl/npu/conv/vector_engine.sv"
     sources = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"](
-        [source_root / "rtl/npu/conv/vector_engine.sv"], source_root)
+        [engine], source_root)
     command = ["read_slang", "--top", "vector_engine", "-D", "SYNTHESIS=1"]
     command += [f"-G{name}={value}" for name, value in profile.items()]
     command += list(map(str, sources))

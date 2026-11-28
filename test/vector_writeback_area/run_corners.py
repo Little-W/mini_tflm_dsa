@@ -4,10 +4,9 @@ import argparse
 import hashlib
 import json
 import re
-import subprocess
 from pathlib import Path
 
-from run import ROOT, HERE, SOURCE, digest, run
+from run import ROOT, HERE, SOURCE, current_rtl_path, read_rtl_source, digest, run
 
 
 def main():
@@ -19,8 +18,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference_text = subprocess.check_output(["git", "show", f"{args.reference}:{SOURCE}"],
-                                             cwd=ROOT, text=True)
+    reference_text = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
+    current = current_rtl_path(SOURCE, root=ROOT)
     reference = out / "reference.sv"
     reference.write_text(reference_text.replace("module vector_writeback #(",
                                                 "module vector_writeback_reference #("))
@@ -66,7 +65,7 @@ def main():
                                         "        $finish;")
     harness.write_text(harness_text)
     hashes = {str(path.relative_to(ROOT)): digest(path)
-              for path in [ROOT / SOURCE, HERE / "miter.sv", HERE / "run.py", Path(__file__).resolve()]}
+              for path in [current, HERE / "miter.sv", HERE / "run.py", Path(__file__).resolve()]}
     results = []
     for mode in (0, 1):
         folder = out / f"m{mode}"
@@ -74,7 +73,7 @@ def main():
         run([args.verilator, "--binary", "--timing", "--assert", "-j", args.jobs,
              "--top-module", "miter", "-Wno-fatal", "-GTILE=16", "-GBUS_WIDTH=64",
              f"-GBYTE_ONLY={mode}", "--Mdir", folder / "obj", harness,
-             ROOT / SOURCE, reference], folder / "build.log")
+              current, reference], folder / "build.log")
         run([folder / "obj/Vmiter"], folder / "run.log")
         text = (folder / "run.log").read_text()
         match = re.search(r"WRITEBACK_EQUIVALENCE_PASS (.+)", text)

@@ -187,8 +187,8 @@ def main():
         report['formal'].append(row)
         print(json.dumps(row), flush=True)
     if 'weights' in selected:
-        dependencies = [source/'rtl/npu/conv/vector_weight_store.sv',
-                        source/'rtl/npu/conv/vector_weight_bank.sv', source/'rtl/common/regfile.v']
+        dependencies = [source/'rtl/npu/conv/vector/vector_weight_store.sv',
+                        source/'rtl/npu/conv/vector/vector_weight_bank.sv', source/'rtl/common/regfile.v']
         for path in dependencies:
             report['source_sha256'][str(path)] = digest(path)
         for depth, channels in ((1, 1), (7, 4), (49, 16), (49, 32)):

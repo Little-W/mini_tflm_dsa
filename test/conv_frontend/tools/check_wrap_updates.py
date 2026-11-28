@@ -14,6 +14,8 @@ import sys
 from check_state_context import Statements
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 FRONTEND = Path('rtl/npu/conv/conv_im2col_frontend.sv')
 FLAGS = {'row_wrap_q': 0, 'tap_wrap_q': 1, 'incoming_tap_wrap_q': 2}
 INPUTS = {
@@ -171,7 +173,7 @@ def main():
     args = parser.parse_args()
     root, reference, out = args.source_root.resolve(), args.reference_source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source, original = root / FRONTEND, reference / FRONTEND
+    source, original = current_rtl_path(FRONTEND, root=root), reference / FRONTEND
     package = root / 'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
     hashes = {str(path): digest(path) for path in (source, original, package)}
     text, counts = model(source.read_text(), original.read_text())

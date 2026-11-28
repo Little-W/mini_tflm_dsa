@@ -5,6 +5,47 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
+def current_rtl_path(path, *, root=ROOT):
+    """解析当前工作树中的 RTL 路径。"""
+    path = Path(root) / path
+    if path.is_file():
+        return path
+    matches = sorted(p for p in (Path(root) / 'rtl').rglob(path.name) if p.is_file())
+    if not matches:
+        raise FileNotFoundError(path)
+    if len(matches) != 1:
+        raise ValueError(f'RTL 文件名不唯一: {path.name}: {matches}')
+    return matches[0]
+
+def historical_rtl_path(path, revision, *, root=ROOT):
+    """解析指定 Git 版本中对应的 RTL 路径。"""
+    path = Path(path)
+    candidates = [path]
+    relocated = {
+        Path('rtl/npu/conv'): {'axi_read', 'vector', 'im2col'},
+        Path('rtl/npu/conv/im2col'): {'descriptor', 'geometry', 'stream', 'request', 'prefetch', 'control', 'shared'},
+        Path('rtl/npu/buffers'): {'shared', 'partial_sum'},
+        Path('rtl/npu/loaders'): {'ia', 'kernel', 'bias'},
+        Path('rtl/npu/writeback'): {'requant', 's8', 's16', 'common', 'writer'},
+        Path('rtl/npu/dma'): {'block', 'window'},
+        Path('rtl/soc'): {'cpu', 'interconnect', 'bus_buffers', 'memory', 'peripherals'},
+    }
+    while candidates[-1].parent.parent in relocated and candidates[-1].parent.name in relocated[candidates[-1].parent.parent]:
+        candidates.append(candidates[-1].parent.parent / path.name)
+    for candidate in candidates:
+        result = subprocess.run(['git', 'cat-file', '-e', f'{revision}:{candidate}'], cwd=root,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if result.returncode == 0:
+            return candidate
+    result = subprocess.run(['git', 'ls-tree', '-r', '--name-only', revision, '--', 'rtl'],
+                            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+    matches = [Path(item) for item in result.stdout.splitlines() if Path(item).name == path.name]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f'历史 RTL 文件名不唯一: {path.name}: {matches}')
+    raise FileNotFoundError(f'{revision}:{path}')
+
 SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select.sv'),
  'unsigned_compare.sv': ('unsigned_compare.sv', 'parallel_prefix_native_differences.sv', 'zero_reduce.sv'),
  'add_equal.sv': ('add_equal.sv', 'add_equal_bit.sv', 'add_equal_reduce.sv'),
@@ -19,6 +60,14 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
                                   'parallel_unsigned_compare_merge.sv'),
  'conv_im2col_frontend.sv': ('conv_im2col_frontend_pkg.sv',
         'conv_im2col_frontend.sv',
+        'conv_im2col_admission.sv',
+        'conv_stream_request_context.sv',
+        'conv_stream_group_selection.sv',
+        'conv_stream_formatter.sv',
+        'conv_stream_word_progress.sv',
+        'conv_stream_group_progress.sv',
+        'conv_stream_word_range.sv',
+        'conv_stream_word_hits.sv',
         'conv_im2col_geometry.sv',
         'conv_im2col_descriptor.sv',
         'conv_im2col_stream.sv',
@@ -152,7 +201,6 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
                       'vector_activation_clamp.sv'),
  'axi_dual_block_dma.sv': ('axi_dual_block_dma.sv', 'dma_register_buffer.sv'),
  'conv_read_cache.sv': ('conv_read_cache.sv',
-                        'conv_read_cache_reference.sv',
                         'conv_windowed_cache.sv',
                         'conv_cache_offer_duplicate.sv',
                         'conv_cache_prefetch_priority.sv',
@@ -190,7 +238,7 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
                         'conv_cache_valid_forward.sv',
                         'conv_cache_metadata_rank_hit.sv',
                         'conv_cache_rank_hit_write.sv'),
- 'ia_loader.sv': ('ia_loader.sv', 'ia_ordered_coordinate_equal.sv', 'ia_ordered_coordinate_same.sv',
+ 'ia_loader.sv': ('ia_loader.sv', 'ia_ordered_coordinate.sv', 'ia_ordered_coordinate_equal.sv', 'ia_ordered_coordinate_same.sv',
                    'ia_ordered_coordinate_update.sv'),
  'ia_loader_ctrl.sv': ('ia_loader_ctrl.sv', 'ia_row_step_register.sv', 'ia_completion_select.sv',
                        'ia_burst_decrement.sv'),
@@ -199,7 +247,7 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
                       'kernel_candidate_equal.sv',
                       'kernel_burst_encode.sv',
                       'kernel_column_position.sv'),
- 'kernel_loader_ctrl.sv': ('kernel_loader_ctrl.sv', 'kernel_completion_check.sv',
+ 'kernel_loader_ctrl.sv': ('kernel_loader_ctrl.sv', 'kernel_traversal_count.sv', 'kernel_completion_check.sv',
                            'kernel_count_increment.sv',
                            'kernel_count_compare.sv',
                            'kernel_count_next_reaches.sv',
@@ -255,6 +303,7 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
                     'pico_result_negation.sv'),
  'picorv32_pcpi_div.v': ('picorv32_pcpi_div.v', 'pico_result_negation.sv'),
  'conv_im2col_descriptor.sv': ('conv_im2col_descriptor.sv',
+        'conv_im2col_admission.sv',
         'conv_descriptor_match.sv',
         'conv_descriptor_qualify.sv',
         'conv_descriptor_padding_select.sv',
@@ -269,6 +318,13 @@ SOURCE_GROUPS = {'npu_controller.sv': ('npu_controller.sv', 'npu_ia_issue_select
         'conv_descriptor_window_target.sv',
         'conv_kernel_step_equal.sv'),
  'conv_im2col_stream.sv': ('conv_im2col_stream.sv',
+        'conv_stream_request_context.sv',
+        'conv_stream_group_selection.sv',
+        'conv_stream_formatter.sv',
+        'conv_stream_word_progress.sv',
+        'conv_stream_group_progress.sv',
+        'conv_stream_word_range.sv',
+        'conv_stream_word_hits.sv',
         'conv_im2col_stream_control.sv',
         'conv_stream_row_request.sv',
         'conv_stream_tap_request.sv',
@@ -374,12 +430,27 @@ def shared_ia_options(options, module_source):
 
 def read_current_source(path, *args, **kwargs):
     """为局部提取与版本比较读取一个功能模块及其独立子模块。"""
-    path = Path(path)
+    path = Path(path).resolve()
     content = path.read_text(*args, **kwargs)
     group = SOURCE_GROUPS.get(path.name)
     if group is None or len(re.findall(r'^\s*module\s+\w+', content, re.M)) != 1:
         return content
-    files = [path.with_name(name) for name in group if path.with_name(name).is_file()]
+    rtl_dir = next((parent for parent in path.parents if parent.name == 'rtl'), None)
+    root = rtl_dir.parent if rtl_dir else None
+    optional = {'conv_im2col_sample_sum_carry.sv', 'conv_im2col_sample_sum_select.sv'}
+    files = []
+    for name in group:
+        source = path.with_name(name)
+        if not source.is_file():
+            try:
+                if root is None:
+                    raise FileNotFoundError(source)
+                source = current_rtl_path(source, root=root)
+            except FileNotFoundError:
+                if root == ROOT and name not in optional:
+                    raise
+                continue
+        files.append(source)
     return '\n'.join(source.read_text(*args, **kwargs) for source in files)
 
 
@@ -394,8 +465,11 @@ def optional_shared_write_port(content, path, cwd):
         return content
     module_name, port, direction = interfaces[path]
     port_bytes = port.encode()
-    current = Path(cwd) / path
-    if not current.exists() or port_bytes not in current.read_bytes() or port_bytes in content:
+    try:
+        current = current_rtl_path(path, root=cwd)
+    except FileNotFoundError:
+        return content
+    if port_bytes not in current.read_bytes() or port_bytes in content:
         return content
     module = re.search(rb'\bmodule\s+' + module_name.encode() + rb'\b', content)
     if module is None:
@@ -426,6 +500,14 @@ def read_rtl_source(revision_path, *, cwd=ROOT, text=False):
     if result.returncode and path == 'rtl/common/regfile.v':
         result = subprocess.run(['git', 'show', f'{revision}:rtl/common/REGFILE.v'], cwd=cwd,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        try:
+            historical = historical_rtl_path(path, revision, root=cwd)
+        except FileNotFoundError:
+            pass
+        else:
+            result = subprocess.run(['git', 'show', f'{revision}:{historical}'], cwd=cwd,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     result.check_returncode()
     content = result.stdout
     if Path(path).suffix in ('.v', '.sv', '.svh', '.vh'):
@@ -447,9 +529,10 @@ def read_rtl_source_group(revision_path, *, cwd=ROOT, text=False):
             if member == path.name:
                 parts[member] = content
                 continue
-            exists = subprocess.run(['git', 'cat-file', '-e', f'{revision}:{relative}'],
-                                    cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if exists.returncode == 0:
-                parts[member] = read_rtl_source(f'{revision}:{relative}', cwd=cwd, text=True)
+            try:
+                historical = historical_rtl_path(relative, revision, root=cwd)
+            except FileNotFoundError:
+                continue
+            parts[member] = read_rtl_source(f'{revision}:{historical}', cwd=cwd, text=True)
         content = '\n'.join(parts[member] for member in group if member in parts)
     return content if text else content.encode()

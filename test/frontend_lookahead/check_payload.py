@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--control-select',action='store_true',help='使用发出及连续上下文标志选择候选')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']([
-        ROOT/'rtl/npu/conv/conv_im2col_request_payload.sv'],ROOT)
+        ROOT/'rtl/npu/conv/im2col/request/conv_im2col_request_payload.sv'],ROOT)
     hashes={str(p):digest(p) for p in sources};results=[]
     for shift in (1,2,3,4,5,6,7):
         if args.control_select:

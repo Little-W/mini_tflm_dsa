@@ -32,8 +32,9 @@ def main():
         sources = []
         for name in names:
             relative = 'rtl/npu/conv/' + name
+            current = ROOT / 'rtl/npu/conv' / (name if name.endswith('_pkg.sv') else 'vector/' + name)
             data = (read_rtl_source(args.reference + ':' + relative, cwd=ROOT)
-                    if label == 'reference' else (ROOT / relative).read_bytes())
+                    if label == 'reference' else current.read_bytes())
             path = folder / name
             path.write_bytes(data)
             sources.append(str(path))

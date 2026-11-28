@@ -47,7 +47,7 @@ def main():
     original = out / 'reference.sv'
     original.write_text(read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True))
     current = out / 'current.sv'
-    current.write_bytes((ROOT / SOURCE).read_bytes())
+    current.write_bytes((ROOT / 'rtl/npu/writeback/writer/oa_writer.sv').read_bytes())
     cases = {name: {'top': 'oa_writer',
                    'options': ['-D', 'SYNTHESIS=1', '-GVLEN=16', '-GBUS_WIDTH=64',
                                f'-GCOUNT_WIDTH={args.count_width}'],
@@ -103,7 +103,7 @@ stat
             with path.open('rb') as source, gzip.open(str(path) + '.gz', 'wb') as dest:
                 shutil.copyfileobj(source, dest)
             path.unlink()
-    if digest(current) != digest(ROOT / SOURCE):
+    if digest(current) != digest(ROOT / 'rtl/npu/writeback/writer/oa_writer.sv'):
         raise RuntimeError('测量期间 RTL 内容发生变化')
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({name: {'lut': row['resources']['logic_lut_cells'],

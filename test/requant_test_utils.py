@@ -4,10 +4,10 @@ import re
 
 RTL_SOURCES = (
     "rtl/npu/writeback/requant_pkg.sv",
-    "rtl/npu/writeback/requant_shift_pipeline.sv",
-    "rtl/npu/writeback/requant_compute_lane.sv",
-    "rtl/npu/writeback/requant_group_buffer.sv",
-    "rtl/npu/writeback/vec_requant.sv",
+    "rtl/npu/writeback/requant/requant_shift_pipeline.sv",
+    "rtl/npu/writeback/requant/requant_compute_lane.sv",
+    "rtl/npu/writeback/requant/requant_group_buffer.sv",
+    "rtl/npu/writeback/requant/vec_requant.sv",
     "rtl/npu/conv/registered_multiplier_s32.sv",
     "rtl/common/parallel_prefix_add.sv",
     "rtl/common/regfile.v",

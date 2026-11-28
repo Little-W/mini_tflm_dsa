@@ -119,7 +119,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = {'reference': read_rtl_source(args.reference + ':' + SOURCE, cwd=ROOT, text=True),
-               'current': (ROOT / SOURCE).read_text()}
+               'current': (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()}
     bodies = {label: text[text.index(BEGIN):text.index(END)] for label, text in sources.items()}
     if sources['current'].replace(bodies['current'], bodies['reference'], 1) != sources['reference']:
         raise ValueError('行释放计算以外存在源码变化，需要扩展证明范围')
@@ -283,7 +283,7 @@ def main():
                 with gzip.open(str(pre_lut) + '.gz', 'wb') as stream:
                     stream.write(pre_lut.read_bytes())
                 pre_lut.unlink()
-    if sources['current'] != (ROOT / SOURCE).read_text():
+    if sources['current'] != (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text():
         raise RuntimeError('验证期间前端源码发生变化')
     report['passed'] = all(item['passed'] for item in report['proofs'])
     save()

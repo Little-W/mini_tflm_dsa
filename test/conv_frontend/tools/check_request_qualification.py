@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 STREAM = Path("rtl/npu/conv/conv_im2col_stream.sv")
 
@@ -117,7 +118,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / STREAM
+    source = current_rtl_path(STREAM, root=root)
     current = source.read_text()
     reference = read_reference_file(root, args.reference_ref, str(STREAM), text=True)
     generated = out / "request_qualification.sv"

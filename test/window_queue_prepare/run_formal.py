@@ -54,7 +54,7 @@ def main():
                                       cwd=ROOT, text=True).strip()
     reference = subprocess.check_output(['git', 'show', f'{revision}:{SOURCE}'],
                                        cwd=ROOT, text=True)
-    originals = {'reference': reference, 'candidate': (ROOT/SOURCE).read_text()}
+    originals = {'reference': reference, 'candidate': (ROOT/SOURCE.parent/'window'/SOURCE.name).read_text()}
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     dependencies, hashes = {}, {}
     for label, source in originals.items():
@@ -64,7 +64,8 @@ def main():
         hashes.update({str(path.relative_to(ROOT)): digest(path)
                        for path in dependencies[label]
                        if path.is_relative_to(ROOT) and not path.is_relative_to(out)})
-    hashes[str(SOURCE)] = digest(ROOT/SOURCE)
+    current_source = SOURCE.parent/'window'/SOURCE.name
+    hashes[str(current_source)] = digest(ROOT/current_source)
     hashes['test/window_queue/run_formal.py'] = digest(ROOT/'test/window_queue/run_formal.py')
     excluded = ['descriptor_i_rd_addr', 'descriptor_i_rd_en']
     excluded += [f'g_descriptor[{field}].u_value.{signal}'

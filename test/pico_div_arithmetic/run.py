@@ -19,6 +19,7 @@ from rtl_reference import read_current_source as read_rtl_text, read_rtl_source,
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "rtl/soc/picorv32_npu.v"
+CURRENT_SOURCE = "rtl/soc/cpu/picorv32_npu.v"
 STATE_WIDTHS = {
     "instr_div": 1, "instr_divu": 1, "instr_rem": 1, "instr_remu": 1,
     "pcpi_wait_q": 1, "dividend": 32, "divisor": 63, "quotient": 32,
@@ -262,7 +263,7 @@ def main() -> None:
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = {"current": out / "current.v", "reference": out / "reference.v"}
-    original = args.source_root.resolve() / SOURCE
+    original = args.source_root.resolve() / CURRENT_SOURCE
     sources["current"].write_text(read_rtl_text(original))
     sources["reference"].write_bytes(read_rtl_source(args.reference + ":" + SOURCE))
     dependencies = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]

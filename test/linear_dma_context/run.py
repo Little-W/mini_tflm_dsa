@@ -34,7 +34,10 @@ def main():
         or args.dma_max_bytes & (args.dma_max_bytes - 1)):
         parser.error("DMA limit must be 1 through 256 complete bus beats with a power-of-two byte length")
     out = args.out.resolve();out.mkdir(parents=True, exist_ok=True)
-    sources = [source_root/'rtl/npu/dma/axi_linear_block_dma.sv',
+    rtl = source_root/'rtl/npu/dma/block/axi_linear_block_dma.sv'
+    if not rtl.is_file() and source_root != ROOT:
+        rtl = source_root/'rtl/npu/dma/axi_linear_block_dma.sv'
+    sources = [rtl,
                source_root/'rtl/common/regfile.v',
                source_root/'rtl/common/add_equal.sv',
                ROOT/'test/linear_dma_context/linear_dma_4k_top.sv',

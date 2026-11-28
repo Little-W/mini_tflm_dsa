@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/soc/pico_native_to_axi.sv")
+SOURCE = Path("rtl/soc/cpu/pico_native_to_axi.sv")
+REFERENCE_SOURCE = Path("rtl/soc/pico_native_to_axi.sv")
 sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import read_rtl_source
 
@@ -93,7 +94,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
+    original = read_rtl_source(f"{args.reference}:{REFERENCE_SOURCE}", cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
     reference = out / "reference.sv"
     candidate = out / "candidate.sv"

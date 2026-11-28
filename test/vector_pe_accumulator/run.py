@@ -31,7 +31,7 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     arithmetic_summary=args.arithmetic_summary.resolve() if args.arithmetic_summary else out/'arithmetic/summary.json'
     arithmetic_runner=ROOT/'test/vector_extremum/run.py'
-    pe=root/'rtl/npu/conv/vector_pe.sv'
+    pe=root/'rtl/npu/conv/vector/vector_pe.sv'
     if not args.arithmetic_summary:
         command=[sys.executable,arithmetic_runner,'--source-root',root,'--reference',args.reference_revision,
                  '--out',arithmetic_summary.parent,'--iverilog',args.iverilog,'--vvp',args.vvp]
@@ -45,7 +45,7 @@ def main():
     if arithmetic['source_sha256'].get(str(pe))!=digest(pe) or \
             arithmetic['source_sha256'].get(str(arithmetic_runner))!=digest(arithmetic_runner):
         raise RuntimeError('PE 算术检查的输入文件已变化')
-    source=root/'rtl/npu/conv/vector_engine_control.sv'
+    source=root/'rtl/npu/conv/vector/vector_engine_control.sv'
     source_hash=digest(source)
     text=source.read_text()
     case=re.search(r'case\s*\(cfg\.op\).*?endcase',text,re.S)

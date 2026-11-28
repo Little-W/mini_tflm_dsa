@@ -26,7 +26,7 @@ def main():
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = resolve([ROOT/'rtl/npu/dma/cache/conv_windowed_cache.sv'], ROOT)
     parameters = dict(SETS=16, WAYS=2, LINE_BYTES=128, BUS_WIDTH=64, READ_WIDTH=64,
-                      CACHE_POLICY=3, DEMAND_DEPTH=2, p_preview_request=1)
+                      DEMAND_DEPTH=2, p_preview_request=1)
     options = ['-D', 'SYNTHESIS=1', '-D', 'XILINX_FPGA=1']
     options += [f'-G{name}={value}' for name,value in parameters.items()]
     configuration = out/'cases.json'

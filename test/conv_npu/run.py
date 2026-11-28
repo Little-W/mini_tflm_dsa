@@ -342,7 +342,7 @@ def source_files(source_root=None):
     tracked = dependency_reader['input_files'](tracked, source_root, includes)
     return sources,includes,list(dict.fromkeys(tracked))
 
-def build(out,size,verilator,jobs,cache_sets=None,cache_policy=3,
+def build(out,size,verilator,jobs,cache_sets=None,
           ps_compress=True,pool_bytes=16384,force_raw=False,lint_only=False,
           bus_width=None,shared_bank_bytes=8192,shared_bank_count=7,ps_frame_count=16,
           build_timeout=7200,source_root=None,cache_line_bytes=16,
@@ -375,7 +375,7 @@ def build(out,size,verilator,jobs,cache_sets=None,cache_policy=3,
         '$(VK_OBJS_FAST): %.o: %.cpp\n\t$(OBJCACHE) $(CXX) $(CXXFLAGS) $(CPPFLAGS) $(OPT_FAST) -c -o $@ $<\n'
         '$(VK_OBJS_SLOW): %.o: %.cpp\n\t$(OBJCACHE) $(CXX) $(CXXFLAGS) $(CPPFLAGS) $(OPT_SLOW) -c -o $@ $<\n'
         '$(VK_GLOBAL_OBJS): %.o: %.cpp\n\t$(OBJCACHE) $(CXX) $(CXXFLAGS) $(CPPFLAGS) $(OPT_GLOBAL) -c -o $@ $<\n')
-    defines=['-DNPU_SIM_ASSERT','-DCONV_ASSERT',f'-DTB_SIZE={size}',f'-DTB_IA_COMPACT_ENABLE={ia_compact_enable}',f'-DTB_CONV_CACHE_SETS={cache_sets}',f'-DTB_CONV_CACHE_POLICY={cache_policy}',
+    defines=['-DNPU_SIM_ASSERT','-DCONV_ASSERT',f'-DTB_SIZE={size}',f'-DTB_IA_COMPACT_ENABLE={ia_compact_enable}',f'-DTB_CONV_CACHE_SETS={cache_sets}',
              f'-DTB_CONV_LINE_BYTES={cache_line_bytes}',
              f'-DTB_NPU_ADDR_WIDTH={address_width}',f'-DTB_VECTOR_PE_COUNT={vector_pe_count}',
              f'-DTB_PS_STORAGE_ROWS={ps_storage_rows}',f'-DTB_OA_S16_FIFO_BANKS_MAX={oa_s16_fifo_banks_max}',
@@ -400,7 +400,7 @@ def build(out,size,verilator,jobs,cache_sets=None,cache_policy=3,
             'size':size,'bus_width':bus_width,'shared_bank_bytes':shared_bank_bytes,
             'address_width':address_width,'vector_pe_count':vector_pe_count,
             'ps_storage_rows':ps_storage_rows,'oa_s16_fifo_banks_max':oa_s16_fifo_banks_max,
-            'shared_bank_count':shared_bank_count,'cache_sets':cache_sets,'cache_ways':2,'cache_line_bytes':cache_line_bytes,'cache_data_bytes':cache_sets*2*cache_line_bytes,'cache_policy':cache_policy,
+            'shared_bank_count':shared_bank_count,'cache_sets':cache_sets,'cache_ways':2,'cache_line_bytes':cache_line_bytes,'cache_data_bytes':cache_sets*2*cache_line_bytes,
             'ps_compress':ps_compress,'pool_bytes':pool_bytes,'force_raw':force_raw,'lint_only':lint_only,
             'ps_frame_count':ps_frame_count,'ia_compact_enable':ia_compact_enable,
             'source_sha256':before,'source_root':str(source_root),'sources_unchanged_during_build':before==after,
@@ -431,7 +431,7 @@ def run_suite(binary,out,name,tasks,no_random=False,force_codec=False,timeout=30
     return result
 
 def main():
-    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--sizes',type=int,nargs='+',choices=(16,),default=[16]);a.add_argument('--out',type=Path,default=ROOT/'build/conv_npu');a.add_argument('--verilator',default='verilator');a.add_argument('--jobs',type=int,default=1);a.add_argument('--cache-policy',type=int,choices=[0,1,2,3],default=3);a.add_argument('--cache-sets',type=int);a.add_argument('--smoke',action='store_true');a.add_argument('--skip-build',action='store_true');a.add_argument('--reuse-audit',action='store_true',help='Focused byte-level AXI reuse audit, including output-channel group replay')
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument('--sizes',type=int,nargs='+',choices=(16,),default=[16]);a.add_argument('--out',type=Path,default=ROOT/'build/conv_npu');a.add_argument('--verilator',default='verilator');a.add_argument('--jobs',type=int,default=1);a.add_argument('--cache-sets',type=int);a.add_argument('--smoke',action='store_true');a.add_argument('--skip-build',action='store_true');a.add_argument('--reuse-audit',action='store_true',help='Focused byte-level AXI reuse audit, including output-channel group replay')
     a.add_argument('--cache-bytes',type=int,help='Input cache capacity in bytes; defaults to IM2COL_CACHE_BYTES')
     a.add_argument('--cache-line-bytes',type=int,choices=(16,32,64,128),default=16)
     a.add_argument('--address-width',type=int,choices=range(16,33),default=19)
@@ -478,7 +478,7 @@ def main():
     out=x.out.resolve();out.mkdir(parents=True,exist_ok=True)
     if x.lint_only:
         for size in x.sizes:
-            build(out/f's{size}',size,x.verilator,x.jobs,x.cache_sets,x.cache_policy,
+            build(out/f's{size}',size,x.verilator,x.jobs,x.cache_sets,
                   x.ps_compress,x.pool_bytes,x.force_raw,True,bus_width=x.bus_width,
                   shared_bank_bytes=x.shared_bank_bytes,shared_bank_count=x.shared_bank_count,
                   build_timeout=x.build_timeout,source_root=x.source_root,cache_line_bytes=x.cache_line_bytes,
@@ -506,10 +506,10 @@ def main():
                        'vector_pe_count':min(size,16) if x.vector_pe_count is None else x.vector_pe_count,
                        'ps_storage_rows':x.ps_storage_rows,'oa_s16_fifo_banks_max':x.oa_s16_fifo_banks_max,
                        'shared_bank_count':x.shared_bank_count,'cache_sets':x.cache_sets,'cache_ways':2,'cache_line_bytes':x.cache_line_bytes,
-                       'cache_policy':x.cache_policy,'ps_compress':x.ps_compress,'pool_bytes':x.pool_bytes,
+                       'ps_compress':x.ps_compress,'pool_bytes':x.pool_bytes,
                        'force_raw':x.force_raw,'lint_only':False}
             if any(manifest.get(key)!=value for key,value in requested.items()):
-                raise RuntimeError('stale executable parameters: size/cache sets/ways/line/policy differ; omit --skip-build')
+                raise RuntimeError('stale executable parameters: size/cache sets/ways/line differ; omit --skip-build')
             for name,digest in manifest['source_sha256'].items():
                 source_path = x.source_root / name if name.startswith(('rtl/','include/','veri/flist/')) else ROOT / name
                 if hashlib.sha256(source_path.read_bytes()).hexdigest()!=digest:
@@ -518,7 +518,7 @@ def main():
             if hashlib.sha256(binary.read_bytes()).hexdigest()!=manifest['binary_sha256']:
                 raise RuntimeError('Simulator digest differs from its build manifest')
         else:
-            binary=build(sd,size,x.verilator,x.jobs,cache_sets=x.cache_sets,cache_policy=x.cache_policy,
+            binary=build(sd,size,x.verilator,x.jobs,cache_sets=x.cache_sets,
                          ps_compress=x.ps_compress,pool_bytes=x.pool_bytes,force_raw=x.force_raw,
                          bus_width=x.bus_width,shared_bank_bytes=x.shared_bank_bytes,
                          shared_bank_count=x.shared_bank_count,build_timeout=x.build_timeout,

@@ -15,7 +15,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=ROOT/'rtl/npu/dma/axi_linear_block_dma.sv';helper=ROOT/'rtl/common/zero_reduce.sv'
+    source=ROOT/'rtl/npu/dma/block/axi_linear_block_dma.sv';helper=ROOT/'rtl/common/zero_reduce.sv'
     assert '.p_width(REG_WIDTH-$clog2(SIZE)), .p_group_width(6)' in source.read_text()
     assert 'assign limit_high_zero = rd_rsp_columns_high_zero;' in source.read_text()
     hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in (source,helper)}

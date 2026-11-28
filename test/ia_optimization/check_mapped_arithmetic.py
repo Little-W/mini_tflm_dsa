@@ -57,8 +57,8 @@ def main():
     env["PATH"] = str(Path(pyosys.__file__).parent) + os.pathsep + env.get("PATH", "")
     (out / "profile").mkdir(exist_ok=True)
     profile = discover_profile(out / "profile", env)
-    cache = ROOT / "rtl/npu/loaders/ia_loader_cache_mgr.sv"
-    address = ROOT / "rtl/npu/loaders/ia_address_add.sv"
+    cache = ROOT / "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv"
+    address = ROOT / "rtl/npu/loaders/ia/ia_address_add.sv"
     common = ROOT / "rtl/common/parallel_prefix_add.sv"
     write_source, restore_source = out / "write.sv", out / "restore.sv"
     write_source.write_text(extract_write_format(cache.read_text(), "ia_write_arithmetic"))

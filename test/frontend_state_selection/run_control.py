@@ -10,7 +10,7 @@ parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--reference',default='32379597')
 parser.add_argument('--modes',nargs='+',choices=('generic','fpga'),default=['generic','fpga'])
 args=parser.parse_args();root=args.source_root.resolve()
-args.candidate=(args.candidate or root/'rtl/npu/conv/conv_im2col_state_control.sv').resolve()
+args.candidate=(args.candidate or root/'rtl/npu/conv/im2col/control/conv_im2col_state_control.sv').resolve()
 out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
 original=subprocess.check_output(['git','show',args.reference+':rtl/npu/conv/conv_im2col_state_control.sv'],cwd=ROOT,text=True)
 models=[]

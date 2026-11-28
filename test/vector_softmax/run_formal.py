@@ -11,6 +11,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 SOURCE = Path("rtl/npu/conv/vector_softmax.sv")
 COMMON = Path("rtl/common/parallel_prefix_add.sv")
 
@@ -30,13 +33,14 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = out / "reference.sv"
-    reference.write_bytes(subprocess.check_output(
-        ["git", "show", f"{args.reference_rev}:{SOURCE}"], cwd=ROOT))
+    reference.write_bytes(read_rtl_source(f"{args.reference_rev}:{SOURCE}", cwd=ROOT))
     candidate = out / "candidate.sv"
-    candidate.write_bytes((source_root / SOURCE).read_bytes())
+    candidate_source = current_rtl_path(SOURCE, root=source_root)
+    candidate.write_bytes(candidate_source.read_bytes())
     common = out / "parallel_prefix_add.sv"
-    common.write_bytes((source_root / COMMON).read_bytes())
-    source_hashes = {str(SOURCE): digest(candidate), str(COMMON): digest(common)}
+    common_source = current_rtl_path(COMMON, root=source_root)
+    common.write_bytes(common_source.read_bytes())
+    source_hashes = {str(path.relative_to(source_root)): digest(path) for path in (candidate_source, common_source)}
     profiles = []
     for mode, define in (("fpga", "XILINX_FPGA"), ("generic", "ASIC_SYNTHESIS")):
         for latency, registered in ((latency, registered) for latency in (0, 2)

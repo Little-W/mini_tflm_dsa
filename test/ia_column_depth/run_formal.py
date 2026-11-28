@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/loaders/ia_loader.sv'
+SOURCE = ROOT / 'rtl/npu/loaders/ia/ia_loader.sv'
 HELPER = ROOT / 'rtl/common/parallel_prefix_add.sv'
 
 

@@ -27,7 +27,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_bytes()
+    current = (ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv').read_bytes()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT)
     cases = {}
     for name, content in (("reference", reference), ("current", current)):

@@ -7,9 +7,12 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT/'test'))
+from rtl_reference import current_rtl_path
 
 def command(argv,log):
     result=subprocess.run([str(x) for x in argv],cwd=ROOT,capture_output=True,text=True)
@@ -28,7 +31,7 @@ def main():
     sv=[conv/'conv_im2col_pkg.sv',conv/'vector_engine_pkg.sv']
     sv += [p for p in sorted(conv.rglob('*.sv')) if p not in sv]
     sv += sorted((ROOT/'rtl/npu/dma').rglob('*.sv'))
-    sv += [ROOT/'rtl/common/pseudo_dual_port_ram.v',harness/'vector_engine_dma_top.sv']
+    sv += [current_rtl_path('rtl/common/pseudo_dual_port_ram.v', root=ROOT),harness/'vector_engine_dma_top.sv']
     sv = runpy.run_path(str(ROOT/'test/monitors/sources.py'))['with_observers'](sv)
     objects=[]
     for name in ('reference','reference_add'):

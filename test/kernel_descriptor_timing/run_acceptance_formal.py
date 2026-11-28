@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/loaders/kernel_loader.sv')
+SOURCE = Path('rtl/npu/loaders/kernel/kernel_loader.sv')
+REFERENCE_SOURCE = Path('rtl/npu/loaders/kernel_loader.sv')
 PAYLOAD = ('im2col', 'p0', 'q0', 'group', 'base_addr', 'row_stride',
            'rows_to_read', 'burst_len_m1', 'use_16bits', 'lhs_zp')
 
@@ -43,10 +44,10 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT, text=True)
+    reference = subprocess.check_output(['git', 'show', f'{args.reference}:{REFERENCE_SOURCE}'], cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
-    dependencies = [ROOT / 'rtl/npu/loaders/kernel_loader_ctrl.sv',
-                    ROOT / 'rtl/npu/loaders/kernel_loader_buffer.sv']
+    dependencies = [ROOT / 'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv',
+                    ROOT / 'rtl/npu/loaders/kernel/kernel_loader_buffer.sv']
     dependencies += sorted(path for path in (ROOT / 'rtl/common').iterdir()
                            if path.suffix in ('.sv', '.v'))
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in [ROOT / SOURCE, *dependencies]}

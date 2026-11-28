@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--reference-ref')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     name='rtl/npu/loaders/bias_loader_buffer.sv'
-    data=read_rtl_source(args.reference_ref+':'+name, cwd=ROOT) if args.reference_ref else (ROOT/name).read_bytes()
+    data=read_rtl_source(args.reference_ref+':'+name, cwd=ROOT) if args.reference_ref else (ROOT/'rtl/npu/loaders/bias'/Path(name).name).read_bytes()
     source=out/'source.sv';source.write_bytes(data)
     sources=[source,ROOT/'rtl/common/regfile.v',ROOT/'rtl/common/parallel_prefix_add.sv']
     top='bias_loader_buffer';pre=out/'pre_lut.il';mapped=out/'mapped.json';script=out/'run.ys'

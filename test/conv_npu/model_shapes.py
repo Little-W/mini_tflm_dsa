@@ -27,21 +27,21 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + '\n')
 
 
-def verify_binary(build_root, capacity, destination, cache_policy=3):
+def verify_binary(build_root, capacity, destination):
     if capacity < 64 or capacity % 32 or (capacity // 32) & (capacity // 32 - 1):
         raise ValueError('capacity must be 32 times a power of two, with >=2 sets')
     profile = build_root / f'cache_{capacity}B'
     manifest_path = profile / 'build.json'
     manifest = json.loads(manifest_path.read_text())
     expected = {'size': 16, 'cache_sets': capacity // 32,
-                'cache_ways': 2, 'cache_line_bytes': 16, 'cache_policy':cache_policy}
+                'cache_ways': 2, 'cache_line_bytes': 16}
     for key, value in expected.items():
         if manifest.get(key) != value:
             raise RuntimeError(f'{manifest_path}: {key} differs from {value}')
     if manifest.get('returncode') != 0 or not manifest.get('sources_unchanged_during_build'):
         raise RuntimeError(f'{manifest_path}: build did not complete with stable sources')
     command = manifest.get('command', [])
-    for flag in ['-DTB_SIZE=16', f'-DTB_CONV_CACHE_SETS={capacity // 32}', f'-DTB_CONV_CACHE_POLICY={cache_policy}']:
+    for flag in ['-DTB_SIZE=16', f'-DTB_CONV_CACHE_SETS={capacity // 32}']:
         if flag not in command:
             raise RuntimeError(f'{manifest_path}: missing compilation flag {flag}')
     for name, digest in manifest['source_sha256'].items():
@@ -100,7 +100,6 @@ def main():
     parser.add_argument('--capacities', type=int, nargs='+', default=[256, 512, 1024, 2048, 4096])
     parser.add_argument('--bypass', action='store_true', help='also execute every layer with raw-input cache bypass')
     parser.add_argument('--seed', type=int, default=20261115)
-    parser.add_argument('--cache-policy', type=int, choices=[0, 1, 2, 3], default=3)
     parser.add_argument('--tiling-policy', choices=['driver-auto', 'stress-w2'], default='driver-auto',
                         help='driver-auto calls the actual C planner with requested R/W=0/0')
     args = parser.parse_args()
@@ -121,7 +120,7 @@ def main():
     provenance = {}
     for capacity in capacities:
         binaries[capacity], provenance[str(capacity)] = verify_binary(
-            args.binaries_root.resolve(), capacity, out / 'builds' / f'cache_{capacity}B', args.cache_policy)
+            args.binaries_root.resolve(), capacity, out / 'builds' / f'cache_{capacity}B')
     oracle_provenance = generated['tiling_oracle']
     reference_sources = [npu.HERE / 'reference_conv.c', npu.HERE / 'host_compat.h',
                          npu.ROOT / 'drivers/tflm/NMSIS/NN/Include/riscv_nnsupportfunctions.h']
@@ -132,7 +131,7 @@ def main():
                'models_catalogue_snapshot': str(out / 'models_snapshot.json'),
                'selected_layer_ids': selected_ids, 'seed': args.seed,
                'tiling_policy': args.tiling_policy, 'tiling_oracle': oracle_provenance,
-               'size': 16, 'cache_ways': 2, 'cache_line_bytes': 16, 'cache_policy':args.cache_policy,
+               'size': 16, 'cache_ways': 2, 'cache_line_bytes': 16,
                'input_base': 0x10000, 'filter_base': 0x20000,
                'bus': '32-bit AXI, same fixed response timing for every configuration',
                'binary_reuse': provenance,

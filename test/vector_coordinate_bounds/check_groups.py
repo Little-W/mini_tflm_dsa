@@ -34,7 +34,7 @@ def main() -> None:
     from rtl_reference import read_rtl_source
 
     reference = read_rtl_source(args.reference_rev + ':' + SOURCE.as_posix(), cwd=repository, text=True)
-    source_path = source_root / 'rtl/npu/conv/vector_coordinate_bound.sv'
+    source_path = source_root / 'rtl/npu/conv/vector/vector_coordinate_bound.sv'
     source = source_path.read_text()
     source_hash = digest(source_path)
     helper_hashes = {}

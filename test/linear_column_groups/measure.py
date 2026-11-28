@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
+REFERENCE_SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
 
 
 def main():
@@ -26,7 +27,7 @@ def main():
     cases = {}
     for name in ('reference','current'):
         path = out/(name+'.sv')
-        path.write_bytes(subprocess.check_output(['git','show',reference+':'+SOURCE],cwd=ROOT)
+        path.write_bytes(subprocess.check_output(['git','show',reference+':'+REFERENCE_SOURCE],cwd=ROOT)
                          if name == 'reference' else (ROOT/SOURCE).read_bytes())
         cases[name] = {'top':'axi_linear_block_dma','sources':[str(path)],
             'options':['-DSYNTHESIS=1','-DXILINX_FPGA=1',*[f'-G{k}={v}' for k,v in parameters.items()]],

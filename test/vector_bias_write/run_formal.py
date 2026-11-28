@@ -65,7 +65,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     relative = 'rtl/npu/conv/vector_engine.sv'
-    candidate = (ROOT / relative).read_text()
+    candidate = (ROOT / 'rtl/npu/conv/vector/vector_engine.sv').read_text()
     reference = read_rtl_source(args.reference_rev + ':' + relative, cwd=ROOT, text=True)
     unchanged = unchanged_logic(candidate) == unchanged_logic(reference)
     assert unchanged, 'Source differs outside the proved bias storage.'

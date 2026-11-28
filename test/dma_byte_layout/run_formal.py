@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE='rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE='rtl/npu/dma/block/axi_linear_block_dma.sv'
+REFERENCE_SOURCE='rtl/npu/dma/axi_linear_block_dma.sv'
 
 
 def observe_context_storage(source):
@@ -53,7 +54,7 @@ def main():
         parser.error('--fpga and --asic select separate hardware implementations')
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     original=(args.reference_rtl.resolve().read_text() if args.reference_rtl is not None else
-              read_rtl_source(args.reference_ref+':'+SOURCE, cwd=ROOT, text=True))
+              read_rtl_source(args.reference_ref+':'+REFERENCE_SOURCE, cwd=ROOT, text=True))
     current=args.rtl.resolve()
     reference=out/'reference.sv'
     candidate=out/'current.sv'

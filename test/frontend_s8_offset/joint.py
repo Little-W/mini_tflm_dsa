@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import historical_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
@@ -51,12 +51,13 @@ def main():
             case = dict(open_fpga_synth.CASES["npu_top"])
             case["options"] = list(case["options"]) + ["-GADDR_WIDTH=32"]
             for name in case["sources"]:
-                data = ((ROOT / name).read_bytes() if label == "current" and name == SOURCE else
-                        read_rtl_source(args.reference + ":" + name, cwd=ROOT))
+                historical = str(historical_rtl_path(name, args.reference, root=ROOT))
+                data = ((ROOT / name).read_bytes() if label == "current" and historical == SOURCE else
+                        read_rtl_source(args.reference + ":" + historical, cwd=ROOT))
                 path = snapshot / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-                source_hashes[name] = hashlib.sha256(data).hexdigest()
+                source_hashes[historical] = hashlib.sha256(data).hexdigest()
                 text = data.decode()
                 for boundary in BOUNDARIES:
                     pattern = r"\bmodule\s+" + re.escape(boundary) + r"\b.*?\bendmodule\b"

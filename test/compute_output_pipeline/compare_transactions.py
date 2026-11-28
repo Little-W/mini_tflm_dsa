@@ -60,7 +60,7 @@ def main():
                              task_memory_sha256=current))
     old_build,new_build=load(old['simulator_manifest']),load(new['simulator_manifest'])
     parameters=('size','bus_width','shared_bank_bytes','shared_bank_count','cache_sets',
-                'cache_ways','cache_line_bytes','cache_data_bytes','cache_policy','ps_compress',
+                'cache_ways','cache_line_bytes','cache_data_bytes','ps_compress',
                 'pool_bytes','force_raw','lint_only','ps_frame_count')
     assert {key:old_build[key] for key in parameters}=={key:new_build[key] for key in parameters}
     assert new_build['sources_unchanged_during_build'] and new_build['returncode']==0

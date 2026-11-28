@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = "rtl/npu/dma/axi_dual_block_dma.sv"
+SOURCE = "rtl/npu/dma/block/axi_dual_block_dma.sv"
+REFERENCE_SOURCE = "rtl/npu/dma/axi_dual_block_dma.sv"
 
 
 def digest(path):
@@ -54,7 +55,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     source = (ROOT / SOURCE).read_text()
     reference = subprocess.check_output(
-        ["git", "show", args.reference + ":" + SOURCE], cwd=ROOT, text=True)
+        ["git", "show", args.reference + ":" + REFERENCE_SOURCE], cwd=ROOT, text=True)
     modules = out / "stages.sv"
     modules.write_text(extract(source, "current_stage") + extract(reference, "reference_stage"))
     connections = ".clk(clk), .rst_n(rst_n), .fe_wr_valid(fe_wr_valid), " \

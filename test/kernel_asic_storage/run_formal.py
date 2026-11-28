@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/loaders/kernel_loader_buffer.sv')
+SOURCE = Path('rtl/npu/loaders/kernel/kernel_loader_buffer.sv')
+REFERENCE_SOURCE = Path('rtl/npu/loaders/kernel_loader_buffer.sv')
 
 
 def digest(path: Path) -> str:
@@ -36,7 +37,8 @@ def main() -> None:
         for relative in (SOURCE, Path('rtl/common/regfile.v')):
             target = out / 'inputs' / label / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((root / relative).read_bytes())
+            source = REFERENCE_SOURCE if label == 'reference' and relative == SOURCE else relative
+            target.write_bytes((root / source).read_bytes())
             sources[label].append(target)
             hashes[label][str(relative)] = digest(target)
     reports = []
@@ -105,7 +107,8 @@ def main() -> None:
         print(json.dumps(reports[-1]), flush=True)
     for label, root in roots.items():
         for relative, expected in hashes[label].items():
-            if digest(root / relative) != expected:
+            source = REFERENCE_SOURCE if label == 'reference' and Path(relative) == SOURCE else Path(relative)
+            if digest(root / source) != expected:
                 raise RuntimeError('验证期间源代码发生变化')
     report = {'passed': True, 'source_sha256': hashes, 'external_inputs_constrained': False,
               'mode': 'FPGA' if args.fpga else 'ASIC', 'profiles': reports,

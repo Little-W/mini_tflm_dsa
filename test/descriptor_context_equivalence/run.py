@@ -15,6 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 RTL = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
+CURRENT_RTL = Path("rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv")
 PROFILES = (
     {"p_size": 16, "p_slot_w": 5, "p_lanes": 8, "p_line_bytes": 128, "p_register_descriptor": 0},
     {"p_size": 16, "p_slot_w": 5, "p_lanes": 8, "p_line_bytes": 128, "p_register_descriptor": 1},
@@ -57,6 +58,7 @@ def wrapper(source, independent=False):
     end
   end
 """
+    policy = ".p_cache_policy(p_cache_policy)," if re.search(r"\bp_cache_policy\b", header) else ""
     return header + """
   localparam int p_prepared_count_w = p_tile_count_w;
   localparam int p_prepared_slot_w = p_slot_w;
@@ -67,7 +69,7 @@ def wrapper(source, independent=False):
   assign committed = o_committing_tile_packed;
   conv_im2col_descriptor #(
     .p_size(p_size), .p_slot_w(p_slot_w), .p_lanes(p_lanes),
-    .p_line_bytes(p_line_bytes), .p_cache_policy(p_cache_policy),
+    .p_line_bytes(p_line_bytes), """ + policy + """
     .p_register_descriptor(p_register_descriptor), .p_rw(p_rw)
   ) u_descriptor (.*);
 """ + state + "  assign contract_position_end = " + position + ";\nendmodule\n"
@@ -86,15 +88,18 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     root, reference = args.source_root.resolve(), args.reference_root.resolve()
-    candidate = args.candidate_descriptor.resolve() if args.candidate_descriptor else root / RTL
+    candidate = args.candidate_descriptor.resolve() if args.candidate_descriptor else root / CURRENT_RTL
+    reference_descriptor = reference / RTL
+    if not reference_descriptor.is_file():
+        reference_descriptor = reference / CURRENT_RTL
     snapshots = {}
     hashes = {}
-    for side, tree, original in (("gold", reference, reference / RTL), ("gate", root, candidate)):
+    for side, tree, original in (("gold", reference, reference_descriptor), ("gate", root, candidate)):
         generated = out / (side + "_contract.sv")
         generated.write_text(wrapper(original.read_text(), args.independent_position_inputs))
         dependency = runpy.run_path(str(tree / "scripts/rtl/source_files.py"))["with_dependencies"]
         sources = dependency([original, generated], tree)
-        snapshots[side] = (tree, sources)
+        snapshots[side] = (tree, sources, bool(re.search(r"\bp_cache_policy\b", original.read_text().split(");", 1)[0])))
         includes = runpy.run_path(str(tree / "scripts/rtl/source_files.py"))["input_files"](sources, tree)
         hashes[side] = {str(path): digest(path) for path in includes}
     results = []
@@ -103,9 +108,11 @@ def main():
         folder = out / f"profile_{index}"
         folder.mkdir(exist_ok=True)
         commands = []
-        for side, (tree, sources) in snapshots.items():
+        for side, (tree, sources, has_cache_policy) in snapshots.items():
             options = ["--top", "descriptor_contract", "-DSYNTHESIS=1", "-I" + str(tree / "include")]
             options += [f"-G{name}={value}" for name, value in parameters.items()]
+            if has_cache_policy:
+                options.append("-Gp_cache_policy=3")
             commands += ["read_slang " + shlex.join(options + list(map(str, sources))),
                          "prep -top descriptor_contract -flatten", "memory_map", "async2sync", "opt",
                          "rename descriptor_contract " + side, "design -stash " + side]

@@ -16,7 +16,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    sources=[ROOT/'rtl/npu/writeback'/name for name in ('vec_s8_fifo_group_end.sv','vec_s8_fifo_read_enable.sv')]
+    sources=[ROOT/'rtl/npu/writeback/s8'/name for name in ('vec_s8_fifo_group_end.sv','vec_s8_fifo_read_enable.sv')]
     hashes={str(p):digest(p) for p in sources};runs=[]
     includes=''.join(f'`include "{p}"\n' for p in sources)
     for mode,definitions in MODES.items():

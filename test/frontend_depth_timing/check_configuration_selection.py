@@ -61,7 +61,7 @@ def main():
     source_paths = {
         'reference': (args.reference_root.resolve() / FRONTEND if args.reference_root else
                       args.reference_expressions.resolve()),
-        'current': args.source_root.resolve() / FRONTEND,
+        'current': args.source_root.resolve() / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv',
     }
     hashes = {name: digest(path) for name, path in source_paths.items()}
     source = {name: path.read_text() for name, path in source_paths.items()}

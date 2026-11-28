@@ -30,7 +30,9 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "build/requant_group_last")
     args = parser.parse_args()
     source_root = args.source_root.resolve()
-    path = source_root / RELATIVE
+    path = source_root / "rtl/npu/writeback/requant/requant_group_last.sv"
+    if not path.is_file():
+        path = source_root / RELATIVE
     if not path.is_file():
         path = source_root / "rtl/npu/writeback/vec_requant.sv"
     content = path.read_text()

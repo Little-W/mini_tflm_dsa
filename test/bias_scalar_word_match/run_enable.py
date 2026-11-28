@@ -50,7 +50,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    actual = root / SOURCE
+    actual = root / 'rtl/npu/loaders/bias' / Path(SOURCE).name
     reference = subprocess.check_output(["git", "show", args.reference+":"+SOURCE], cwd=ROOT, text=True)
     model = out / "control.sv"
     model.write_text(extract(reference, "reference_enable")+extract(actual.read_text(), "current_enable")+f"""

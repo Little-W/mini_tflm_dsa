@@ -100,7 +100,7 @@ def main():
     for label, folder in [('reference', args.reference_root.resolve()), ('current', args.source_root.resolve())]:
         texts[label] = {}
         for name in ('kernel_loader.sv', 'kernel_loader_ctrl.sv'):
-            path = folder / 'rtl/npu/loaders' / name
+            path = folder / ('rtl/npu/loaders' if label == 'reference' else 'rtl/npu/loaders/kernel') / name
             hashes[str(path)] = digest(path)
             texts[label][name] = path.read_text()
     models = out / 'models.sv'

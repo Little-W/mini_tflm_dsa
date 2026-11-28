@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -90,13 +91,14 @@ def main() -> int:
     packages = [npu / "conv/conv_im2col_pkg.sv", npu / "conv/vector_engine_pkg.sv"]
     sources = packages + [path for path in sorted(npu.rglob("*.sv")) if path not in packages]
     sources += sorted(npu.rglob("*.v"))
-    sources += sorted((source_root / "rtl/common").glob("*.sv"))
-    sources += sorted((source_root / "rtl/common").glob("*.v"))
+    sources += sorted((source_root / "rtl/common").rglob("*.sv"))
+    sources += sorted((source_root / "rtl/common").rglob("*.v"))
     sources += [source_root / "rtl/axi_top/npu_axil_top.sv", source_root / "rtl/axi_top/npu_axil_reg_if.sv",
                 HERE / "tb_clock_gate_reset.sv"]
     sources.append(ROOT / "test/monitors/requant_group_buffer_observer.sv")
+    sources = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"](sources, source_root)
     config = ROOT / "test/conv_npu/simulator.vlt"
-    dependencies = sources + sorted(npu.rglob("*.svh")) + [config, Path(__file__).resolve()]
+    dependencies = sources + sorted(npu.rglob("*.svh")) + sorted((source_root / "include").rglob("*.svh")) + [config, Path(__file__).resolve()]
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {
@@ -134,7 +136,8 @@ def main() -> int:
             command = [simulators[mode], "--binary", "--timing", "--assert", "-sv",
                        "--top-module", "tb_clock_gate_reset", "-Wno-fatal",
                        "--Mdir", str(folder / "obj"), "-j", str(args.jobs),
-                       "-I" + str(npu / "ps_compact"), str(config)] + [str(path) for path in sources]
+                       "-I" + str(npu / "ps_compact"), "-I" + str(source_root / "include"),
+                       str(config)] + [str(path) for path in sources]
             run = [str(binary)]
         entry = {"mode": mode, "command": command, "source_sha256": hashes,
                  "child_interfaces_only": mode == "xilinx"}

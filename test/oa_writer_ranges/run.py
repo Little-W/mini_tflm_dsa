@@ -50,8 +50,8 @@ def main():
     reference = out / "reference.sv"
     reference.write_text(read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
     candidate = out / "candidate.sv"
-    candidate.write_bytes((ROOT / SOURCE).read_bytes())
-    dependencies = with_dependencies([ROOT / SOURCE], ROOT)
+    candidate.write_bytes((ROOT / 'rtl/npu/writeback/writer/oa_writer.sv').read_bytes())
+    dependencies = with_dependencies([ROOT / 'rtl/npu/writeback/writer/oa_writer.sv'], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path)
               for path in input_files(dependencies, ROOT)}
     original_registers = set(re.findall(r"\b(\w+)\s*<=", reference.read_text()))

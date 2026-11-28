@@ -18,7 +18,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    rtl = ROOT / 'rtl/npu/loaders/kernel_loader.sv'
+    rtl = ROOT / 'rtl/npu/loaders/kernel/kernel_loader.sv'
     text = rtl.read_text()
     start = text.index('  add3_equal #(.p_width(REG_WIDTH)) u_address_equal')
     body = text[start:text.index('  // 控制器提供未发起的需求', start)]

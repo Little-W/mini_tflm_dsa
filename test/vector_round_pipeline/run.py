@@ -35,7 +35,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (args.source_root.resolve() / SOURCE).read_text()
+    current = (args.source_root.resolve() / SOURCE.parent / 'vector' / SOURCE.name).read_text()
     original = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True)
     reference = out / 'reference.sv'
     reference.write_text(original.replace('module vector_round_shift', 'module round_reference'))

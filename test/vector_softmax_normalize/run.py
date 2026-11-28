@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'scripts/fpga'))
 sys.path.insert(0, str(ROOT / 'test'))
 from netlist_metrics import connected_paths, register_origins, resources
 from open_fpga_synth import run_stage
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 def digest(path):
@@ -183,7 +183,7 @@ def mapped(out, reference):
     cases = {name: {'top': 'vector_softmax',
                    'options': ['-D', 'SYNTHESIS=1', '-GMAX_DEPTH=16', '-GMULTIPLIER_LATENCY=2'],
                    'sources': [str(source)], 'configuration': '完整 Softmax，原生算术映射'}
-             for name, source in (('reference', original), ('current', ROOT / SOURCE))}
+             for name, source in (('reference', original), ('current', current_rtl_path(SOURCE, root=ROOT)))}
     configuration = out / 'cases.json'
     configuration.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n')
     with (out / 'prepare.log').open('w') as log:
@@ -258,7 +258,7 @@ def numerical(out, tflm_root, verilator):
     top = top.replace('vector_softmax #(.MAX_DEPTH(MAX_DEPTH))',
                       'vector_softmax #(.MAX_DEPTH(MAX_DEPTH),.MULTIPLIER_LATENCY(MULTIPLIER_LATENCY))')
     state_text = re.search(r'typedef enum logic \[4:0\] \{(.*?)\} state_t;',
-                           (ROOT / SOURCE).read_text(), re.S).group(1)
+                            current_rtl_path(SOURCE, root=ROOT).read_text(), re.S).group(1)
     state_names = [name.strip() for name in state_text.split(',')]
     for name in ('NORMALIZE_COMMIT', 'NORMALIZE'):
         top = top.replace('dut.' + name, f"5'd{state_names.index(name)}")
@@ -313,7 +313,7 @@ def numerical(out, tflm_root, verilator):
                    '--top-module', 'vector_softmax_test', '--Mdir', str(case / 'obj'),
                    f'-GMAX_DEPTH={depth}', f'-GMULTIPLIER_LATENCY={latency}',
                    '-CFLAGS', ' '.join(flags), '-LDFLAGS', '-fsanitize=undefined',
-                   str(ROOT / SOURCE), str(wrapper), *options, str(main)]
+                    str(current_rtl_path(SOURCE, root=ROOT)), str(wrapper), *options, str(main)]
         command += [str(tflm_root / 'tensorflow/lite/kernels/internal' / filename)
                     for filename in ('common.cc', 'runtime_shape.cc', 'quantization_util.cc')]
         (case / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
@@ -343,15 +343,15 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_hash = digest(ROOT / SOURCE)
+    source_hash = digest(current_rtl_path(SOURCE, root=ROOT))
     reference = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True)
-    current = (ROOT / SOURCE).read_text()
+    current = current_rtl_path(SOURCE, root=ROOT).read_text()
     report = {'source_sha256': source_hash, 'reference_revision': args.reference,
               'formal': formal(out, reference, current)}
     report['mapping'] = mapped(out, reference)
     (out / 'mapping_summary.json').write_text(json.dumps(report['mapping'], ensure_ascii=False, indent=2) + '\n')
     report['numeric'] = numerical(out, args.tflm_root.resolve(), args.verilator)
-    if source_hash != digest(ROOT / SOURCE):
+    if source_hash != digest(current_rtl_path(SOURCE, root=ROOT)):
         raise RuntimeError('验证期间 RTL 内容发生变化')
     report.update(passed=True, valid_task_extra_cycles=1, dsp_remapping=False,
                   physical_lut_packing=False)

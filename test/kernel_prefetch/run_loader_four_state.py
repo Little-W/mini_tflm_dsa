@@ -22,7 +22,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference, _, manifest = prepare_reference(args.reference, out)
-    candidate = args.rtl.resolve() if args.rtl else ROOT / "rtl/npu/loaders/kernel_loader.sv"
+    candidate = args.rtl.resolve() if args.rtl else ROOT / "rtl/npu/loaders/kernel/kernel_loader.sv"
     content = candidate.read_text()
     header = re.search(r"module kernel_loader\s*#\(.*?\)\s*\((.*?)\n\);", content, re.S)[1]
     header = re.sub(r"//[^\n]*|/\*.*?\*/", " ", header, flags=re.S)

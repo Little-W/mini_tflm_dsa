@@ -42,9 +42,10 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/common/add_equal.sv"
+    source = ROOT / "rtl/common/compare/add_equal.sv"
     snapshot = out / source.name
     snapshot.write_bytes(source.read_bytes())
+    helpers = [source.parent / "add_equal_bit.sv", source.parent / "add_equal_reduce.sv"]
     miter = out / "miter.sv"
     miter.write_text(MITER)
     summary = {
@@ -59,7 +60,7 @@ def main():
         log = out / f"width_{width}_fpga{fpga}.log"
         script.write_text("read_slang --top add_equal_proof -Gp_width=" + str(width) + " " +
                           ("-D XILINX_FPGA=1 " if fpga else "") +
-                          shlex.quote(str(snapshot)) + " " + shlex.quote(str(miter)) + "\n" +
+                          shlex.join(map(str, [snapshot, *helpers, miter])) + "\n" +
                           "prep -top add_equal_proof -flatten\n" +
                           "check -assert\n" +
                           "sat -verify -prove o_equivalent 1 -show-inputs -show-outputs\n")

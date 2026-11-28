@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 from primitives import prepare_models
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,7 +35,7 @@ def main():
     source_names = ['rtl/npu/loaders/ia_loader_cache_mgr.sv', 'rtl/npu/compute/select_add.sv',
         'rtl/npu/loaders/ia_loader.sv', 'rtl/npu/loaders/ia_loader_ctrl.sv',
         'rtl/npu/buffers/ia_ps_shared_ram.sv']
-    hashes = {name: digest(ROOT / name) for name in source_names}
+    hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in source_names}
     summary = dict(passed=False, reference_commit=subprocess.check_output(
         ['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip(),
         source_sha256=hashes, fpga_primitives_enabled=True, runs=[])
@@ -83,7 +85,7 @@ def main():
         print(json.dumps(dict(name=name, passed=row['passed'])), flush=True)
         if not row['passed']:
             raise RuntimeError('IA numerical check did not complete: ' + str(log))
-    if hashes != {name: digest(ROOT / name) for name in source_names}:
+    if hashes != {name: digest(current_rtl_path(name, root=ROOT)) for name in source_names}:
         raise RuntimeError('Measured sources changed during numerical verification')
 
 

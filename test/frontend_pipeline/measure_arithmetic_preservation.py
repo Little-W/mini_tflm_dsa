@@ -39,7 +39,7 @@ def main():
                                                          "module "+Path(path).stem+"_reference", 1))
                 sources.append(source)
         suffix = "_reference" if name == "reference" else ""
-        stream = reference[files[2]] if name == "reference" else (ROOT / files[2]).read_text()
+        stream = reference[files[2]] if name == "reference" else (ROOT / 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv').read_text()
         start = stream.index("  conditional_increment #(.p_width(32-p_word_shift)")
         word_step = stream[start:stream.index("  if (p_tile_count_w >= p_chunk_count_w)", start)]
         top = "registered_arithmetic_"+name

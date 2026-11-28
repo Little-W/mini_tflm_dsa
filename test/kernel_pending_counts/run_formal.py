@@ -66,7 +66,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     reference = out / 'reference'
     reference.mkdir(exist_ok=True)
-    tracked = list(HERE.iterdir()) + [ROOT / 'rtl/npu/loaders' / name for name in
+    tracked = list(HERE.iterdir()) + [ROOT / 'rtl/npu/loaders/kernel' / name for name in
         ('kernel_loader_ctrl.sv', 'kernel_loader.sv', 'kernel_loader_buffer.sv')]
     tracked += [ROOT / path for path in (
         'rtl/npu/dma/axi_linear_block_dma.sv', 'rtl/npu/dma/axi_dual_block_dma.sv',
@@ -110,7 +110,7 @@ def main():
 
     formal_tail = 'memory_map\nasync2sync\nopt -full\n'
     if 'buffer' in args.groups:
-        run('buffer', f'''read_slang --top buffer_pending -GSIZE=16 rtl/npu/loaders/kernel_loader_buffer.sv rtl/common/regfile.v {HERE / 'buffer_pending.sv'}
+        run('buffer', f'''read_slang --top buffer_pending -GSIZE=16 rtl/npu/loaders/kernel/kernel_loader_buffer.sv rtl/common/regfile.v {HERE / 'buffer_pending.sv'}
 prep -top buffer_pending -flatten
 {formal_tail}sat -verify -tempinduct -seq 4 -maxsteps 12 -timeout 45 -set-init-zero -set rst_n 1 -set-at 1 rst_n 0 -prove bounds 1 -prove relation 1
 ''', True)

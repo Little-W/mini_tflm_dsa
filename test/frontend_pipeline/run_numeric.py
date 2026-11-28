@@ -92,7 +92,7 @@ if status_path.exists():
     status.update(target=args.target, register_descriptor=int(args.register_descriptor),
                   cache_response_depth=int(args.cache_response_depth),
                   slot_width=6, build_jobs=1, source_sha256=input_hashes,
-                  frontend_sha256=input_hashes[str(SOURCE/'rtl/npu/conv/conv_im2col_frontend.sv')])
+                  frontend_sha256=input_hashes[str(next(path for path in inputs if path.name == 'conv_im2col_frontend.sv'))])
     changed = [name for name, digest in input_hashes.items()
                if hashlib.sha256(Path(name).read_bytes()).hexdigest() != digest]
     if changed:

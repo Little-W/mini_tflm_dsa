@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import runpy
 import shlex
 import signal
 import subprocess
@@ -19,8 +20,8 @@ from support import ROOT, RTL
 
 HERE = Path(__file__).resolve().parent
 SOURCES = (
-    "rtl/npu/writeback/requant_pkg.sv", "rtl/npu/writeback/requant_shift_pipeline.sv",
-    "rtl/npu/writeback/requant_compute_lane.sv", "rtl/npu/writeback/requant_group_buffer.sv",
+    "rtl/npu/writeback/requant_pkg.sv", "rtl/npu/writeback/requant/requant_shift_pipeline.sv",
+    "rtl/npu/writeback/requant/requant_compute_lane.sv", "rtl/npu/writeback/requant/requant_group_buffer.sv",
     "rtl/npu/conv/registered_multiplier_s32.sv", "rtl/common/parallel_prefix_add.sv",
     "rtl/common/regfile.v", "test/monitors/requant_group_buffer_observer.sv",
     "asic/rtl/smic40_sram_1r1w.sv", "test/asic_regfile/sram_model.sv",
@@ -202,13 +203,16 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
+    rtl = resolve([ROOT / RTL], ROOT)
+    names = list(dict.fromkeys([*(str(path.relative_to(ROOT)) for path in rtl), *SOURCES]))
     inputs = {}
-    for name in [str(RTL), *SOURCES]:
+    for name in names:
         destination = out / "inputs" / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes((ROOT / name).read_bytes())
         inputs[name] = destination
-    original = subprocess.check_output(["git", "show", args.reference+":"+str(RTL)], cwd=ROOT, text=True)
+    original = subprocess.check_output(["git", "show", args.reference+":rtl/npu/writeback/vec_requant.sv"], cwd=ROOT, text=True)
     reference = out / "reference_vec_requant.sv"
     reference.write_text(original.replace("module vec_requant #(", "module vec_requant_unpacked #("))
     wrapper, cpp = out / "tb.sv", out / "main.cpp"

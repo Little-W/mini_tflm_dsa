@@ -10,11 +10,13 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--source-root',type=Path,required=True)
 p.add_argument('--out',type=Path,required=True)
 a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
-source=a.source_root/'rtl/npu/conv/conv_im2col_frontend.sv'
+source=current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=a.source_root)
 package=a.source_root/'rtl/npu/conv/conv_im2col_pkg.sv'
 text=source.read_text();digest=hashlib.sha256(source.read_bytes()).hexdigest()
 function=re.search(r'  function automatic logic \[4:0\] power_shift\(.*?  endfunction',text,re.S).group(0)

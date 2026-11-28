@@ -14,8 +14,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
-HELPER = 'rtl/npu/loaders/kernel_completion_check.sv'
+SOURCE = 'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'
+HELPER = 'rtl/npu/loaders/kernel/kernel_completion_check.sv'
+REFERENCE_SOURCE = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
 PROFILES = ((4, 4), (16, 16), (16, 29), (32, 32))
 REFERENCE_BODY = '''logic [1:0] remaining_loads,remaining_sends;
 logic loads_wrap,sends_wrap,load_count_reached;
@@ -41,7 +42,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference, candidate = out/'reference.sv', out/'candidate.sv'
-    reference.write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+SOURCE], cwd=ROOT))
+    reference.write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+REFERENCE_SOURCE], cwd=ROOT))
     candidate.write_bytes((ROOT/SOURCE).read_bytes())
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in resolve([ROOT/SOURCE], ROOT)}

@@ -11,8 +11,8 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
-SOURCES=('rtl/npu/dma/axi_dual_block_dma.sv','rtl/npu/conv/conv_axi_read_guard.sv',
-         'rtl/npu/conv/conv_axi_read_mux.sv')
+SOURCES=('rtl/npu/dma/block/axi_dual_block_dma.sv','rtl/npu/conv/axi_read/conv_axi_read_guard.sv',
+         'rtl/npu/conv/axi_read/conv_axi_read_mux.sv')
 
 
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()

@@ -71,14 +71,15 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     reference_revision = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
     reference = subprocess.check_output(['git', 'show', reference_revision+':'+str(SOURCE)], cwd=ROOT, text=True)
-    current = (ROOT/SOURCE).read_text()
+    current_path = SOURCE.parent/'vector'/SOURCE.name
+    current = (ROOT/current_path).read_text()
     old_declarations, old_table, _ = extract(reference)
     new_declarations, new_table, _ = extract(current)
     restored = current.replace(new_declarations, old_declarations, 1).replace(new_table, old_table, 1)
     restored = restored.replace("$signed(32'(avg_reciprocal_data))", "$signed(32'(avg_reciprocal[valid_taps]))", 1)
     if normalize(restored) != normalize(reference):
         raise RuntimeError('倒数表和消费表达式以外的源码不同')
-    hashes = {str(SOURCE): digest(ROOT/SOURCE), str(Path(__file__).resolve().relative_to(ROOT)): digest(Path(__file__).resolve())}
+    hashes = {str(current_path): digest(ROOT/current_path), str(Path(__file__).resolve().relative_to(ROOT)): digest(Path(__file__).resolve())}
     (out/'reference.sv').write_text(unit(reference, registered_reference=True))
     (out/'current.sv').write_text(unit(current))
     (out/'reference_comb.sv').write_text(unit(reference))

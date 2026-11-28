@@ -2,7 +2,7 @@
   "soc_ram": {
     "top": "soc_axi_ram",
     "sources": [
-      "rtl/soc/soc_axi_ram.sv"
+      "rtl/soc/memory/soc_axi_ram.sv"
     ],
     "options": [
       "-DSYNTHESIS=1",

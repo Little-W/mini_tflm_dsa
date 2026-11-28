@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 
@@ -34,7 +34,7 @@ def main():
         from pyosys import libyosys
         libyosys.run_pass('script '+shlex.quote(str(args.worker)));return
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=ROOT/'rtl/npu/conv/vector_scalar_multiplier.sv'
+    source=current_rtl_path('rtl/npu/conv/vector/vector_scalar_multiplier.sv', root=ROOT)
     old=read_rtl_source(args.reference_rev+':rtl/npu/conv/vector_scalar_multiplier.sv', cwd=ROOT, text=True)
     reference=out/'reference.sv'
     reference.write_text(re.sub(r'\bvector_scalar_multiplier\b','vector_scalar_multiplier_reference',
@@ -42,7 +42,7 @@ def main():
     multiplier=ROOT/'rtl/npu/conv/registered_multiplier_s32.sv'
     source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
     multiplier_hash=hashlib.sha256(multiplier.read_bytes()).hexdigest()
-    common=ROOT/'rtl/common/parallel_prefix_add.sv'
+    common=current_rtl_path('rtl/common/parallel_prefix_add.sv', root=ROOT)
     common_hash=hashlib.sha256(common.read_bytes()).hexdigest()
     summary={'source_sha256':source_hash,'reference_rev':args.reference_rev,
         'parallel_prefix_add_sha256':common_hash,

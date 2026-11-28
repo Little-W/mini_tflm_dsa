@@ -66,9 +66,9 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--frontend', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_frontend.sv')
-    parser.add_argument('--descriptor', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_descriptor.sv')
-    parser.add_argument('--stream', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_stream.sv')
+    parser.add_argument('--frontend', type=Path, default=ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv')
+    parser.add_argument('--descriptor', type=Path, default=ROOT/'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv')
+    parser.add_argument('--stream', type=Path, default=ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

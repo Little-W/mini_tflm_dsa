@@ -33,13 +33,13 @@ def main():
         top = 'conv_im2col_frontend'
         initial = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/conv_im2col_frontend.sv']
         parameters = dict(SIZE=16,LANES=8,BUS_WIDTH=64,SLOT_W=6,CACHE_SETS=16,CACHE_WAYS=2,
-            LINE_BYTES=128,CACHE_POLICY=3,REGISTER_DESCRIPTOR=1,REGISTER_ROW_ADDRESS=1,
+            LINE_BYTES=128,REGISTER_DESCRIPTOR=1,REGISTER_ROW_ADDRESS=1,
             REGISTER_CACHE_REQUEST=1,CACHE_RESPONSE_DEPTH=2,DMA_MAX_BYTES=2048)
     else:
         top = 'conv_windowed_cache'
         initial = [controller]
         parameters = dict(SETS=16,WAYS=2,LINE_BYTES=128,BUS_WIDTH=64,READ_WIDTH=64,
-                          CACHE_POLICY=3,DEMAND_DEPTH=2,p_preview_request=1)
+                          DEMAND_DEPTH=2,p_preview_request=1)
     sources = resolve(initial, ROOT)
     options = ['-D','SYNTHESIS=1','-D','XILINX_FPGA=1','-I'+str(ROOT/'include')]
     options += [f'-G{name}={value}' for name,value in parameters.items()]

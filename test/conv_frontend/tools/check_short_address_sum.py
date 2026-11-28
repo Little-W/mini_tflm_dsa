@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT=Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def main():
@@ -17,7 +19,7 @@ def main():
     parser.add_argument('--source-root',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-    path=args.source_root/'rtl/npu/conv/conv_im2col_frontend.sv'
+    path=current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root)
     source=path.read_text();sha=hashlib.sha256(path.read_bytes()).hexdigest()
     function=re.search(r'      function automatic logic \[p_step_width:0\] add_byte_step\(.*?      endfunction',source,re.S).group()
     rows=[]

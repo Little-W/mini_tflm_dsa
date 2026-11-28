@@ -23,7 +23,7 @@ def main():
                for name in ("formal", "local", "window", "numeric", "joint")}
     formal = reports["formal"]
     current_hash, reference_hash = formal["source_sha256"], formal["reference_sha256"]
-    if digest(ROOT / SOURCE) != current_hash:
+    if digest(ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name) != current_hash:
         raise RuntimeError("Current source differs from the proved frontend")
     for name in ("formal", "local", "window", "numeric"):
         if not reports[name]["passed"]:

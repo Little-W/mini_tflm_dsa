@@ -54,7 +54,7 @@ module tb_cache_pipeline #(
     int highest_indexed=0,highest_physical=0,highest_fills=0,highest_clears=0,clear_cycles=0;
 
     conv_read_cache #(.SETS(CACHE_SETS),.WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES),
-        .CACHE_POLICY(3),.DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(READ_WIDTH)) dut(
+        .DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(READ_WIDTH)) dut(
         .cfg_geometry(1'b0),.prefetch_next_fragment(1'b0),
         .prefetch_window_index_valid(1'b0),.prefetch_window_index(0),
         .prefetch_window_epoch(0),.prefetch_window_retire(32'hffffffff),

@@ -46,7 +46,7 @@ def main():
         path = out / label / SOURCE.name
         path.parent.mkdir(exist_ok=True)
         content = (subprocess.check_output(['git', 'show', f'{args.reference_ref}:{SOURCE}'], cwd=ROOT)
-                   if label == 'reference' else (args.source_root.resolve() / SOURCE).read_bytes())
+                   if label == 'reference' else (args.source_root.resolve() / SOURCE.parent / 'axi_read' / SOURCE.name).read_bytes())
         path.write_bytes(content)
         snapshots[label] = path
     report = dict(reference_ref=args.reference_ref, inputs_constrained=False,

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 TOP = Path('rtl/npu/top/npu_top.sv')
@@ -24,7 +24,7 @@ def digest(path):
 
 def source_at(relative, reference=None):
     if reference is None:
-        return (ROOT / relative).read_text()
+        return current_rtl_path(relative, root=ROOT).read_text()
     return read_rtl_source(f'{reference}:{relative}', cwd=ROOT, text=True)
 
 

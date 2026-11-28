@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
+REFERENCE_SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--reference', default='38f32d93')
 parser.add_argument('--results', type=Path, default=ROOT / 'build/first_address')
@@ -24,7 +25,7 @@ parser.add_argument('--out', type=Path, default=ROOT / 'test/dma_first_address/m
 args = parser.parse_args()
 REFERENCE = args.reference
 CURRENT_HASH = hashlib.sha256((ROOT / SOURCE).read_bytes()).hexdigest()
-REFERENCE_HASH = hashlib.sha256(read_rtl_source(REFERENCE + ':' + SOURCE, cwd=ROOT)).hexdigest()
+REFERENCE_HASH = hashlib.sha256(read_rtl_source(REFERENCE + ':' + REFERENCE_SOURCE, cwd=ROOT)).hexdigest()
 FINAL = args.results.resolve()
 CURRENT_MAP = (args.current_map or FINAL).resolve()
 REFERENCE_MAP = (args.reference_map or FINAL).resolve()
@@ -41,7 +42,7 @@ def sha(path):
 
 
 assert sha(ROOT / SOURCE) == CURRENT_HASH
-assert hashlib.sha256(read_rtl_source(REFERENCE + ':' + SOURCE, cwd=ROOT)).hexdigest() == REFERENCE_HASH
+assert hashlib.sha256(read_rtl_source(REFERENCE + ':' + REFERENCE_SOURCE, cwd=ROOT)).hexdigest() == REFERENCE_HASH
 
 formal = []
 for name in ['formal_fpga', 'formal_generic']:
@@ -65,7 +66,7 @@ numeric = []
 for width in [32, 64]:
     data = read(FINAL / f'numeric{width}/summary.json')
     assert data['passed'] and data['source_sha256'][SOURCE] == CURRENT_HASH
-    assert reference_numeric[width]['source_sha256'][SOURCE] == REFERENCE_HASH
+    assert reference_numeric[width]['source_sha256'][REFERENCE_SOURCE] == REFERENCE_HASH
     assert data['sources_unchanged_during_build']
     assert reference_numeric[width]['passed']
     assert reference_numeric[width]['sources_unchanged_during_build']

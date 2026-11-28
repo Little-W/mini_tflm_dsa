@@ -35,7 +35,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / 'summary.json').unlink(missing_ok=True)
     source_root = out / 'source'
-    sources = with_dependencies([ROOT / 'rtl/npu/loaders/bias_loader.sv'], ROOT)
+    sources = with_dependencies([ROOT / 'rtl/npu/loaders/bias/bias_loader.sv'], ROOT)
     if args.asic:
         sources += [ROOT / 'asic/rtl/smic40_sram_1r1w.sv',
                     ROOT / 'test/asic_regfile/sram_model.sv']

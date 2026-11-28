@@ -28,7 +28,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     out = parser.parse_args().out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/conv/conv_im2col_descriptor.sv'
+    source = ROOT / 'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv'
     text = source.read_text()
     first = text.index('  assign incoming_word_flags[9]')
     flags = text[first:text.index('  assign incoming_padding_flags[5]', first)]

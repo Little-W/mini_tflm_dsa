@@ -11,8 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = Path('rtl/npu/conv/vector_engine.sv')
-SOURCES = [Path('rtl/npu/conv') / name for name in (
+ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+SOURCES = [(Path('rtl/npu/conv') if name.endswith('_pkg.sv') else Path('rtl/npu/conv/vector')) / name for name in (
     'conv_im2col_pkg.sv', 'vector_engine_pkg.sv', 'vector_config_check.sv',
     'vector_writeback.sv', 'vector_round_shift.sv', 'vector_scalar_multiplier.sv',
     'vector_pe.sv', 'vector_softmax.sv', 'vector_quant_params.sv')]

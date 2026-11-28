@@ -37,7 +37,7 @@ def main():
     for name,value in merged.items():
         if digest(ROOT/name)!=value:
             raise RuntimeError("源码已发生变化: "+name)
-    reference=ROOT/"rtl/npu/conv/vector_engine.sv"
+    reference=ROOT/"rtl/npu/conv/vector/vector_engine.sv"
     candidate=args.candidate.resolve()
     current="dma_cfg_valid = state==CONFIGURE;"
     previous="dma_cfg_valid = state==CONFIGURE && dma_cfg_ready;"

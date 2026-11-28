@@ -102,8 +102,9 @@ def main():
     sys.path.insert(0,str(repository/'test'));from rtl_reference import read_rtl_source
     reference_engine=read_rtl_source(args.reference_rev+':'+ENGINE.as_posix(),cwd=repository,text=True)
     reference_checker=read_rtl_source(args.reference_rev+':'+CHECKER.as_posix(),cwd=repository,text=True)
-    sources={ENGINE:(root/ENGINE).read_text(),CHECKER:(root/CHECKER).read_text()}
-    hashes={str(path):digest(root/path) for path in sources}
+    current_paths={path:path.parent/'vector'/path.name for path in (ENGINE,CHECKER)}
+    sources={path:(root/current).read_text() for path,current in current_paths.items()}
+    hashes={str(path):digest(root/path) for path in current_paths.values()}
     paths=[];count=0
     for label,engine,checker,candidate in [('reference',reference_engine,reference_checker,False),('candidate',sources[ENGINE],sources[CHECKER],True)]:
         contents,local_count=model(label,engine,checker,candidate);path=out/(label+'.sv');path.write_text(contents);paths.append(path)
@@ -154,7 +155,7 @@ endmodule
         p=subprocess.run(command,capture_output=True,text=True,cwd=repository,timeout=180);(out/(name+'.log')).write_text(p.stdout+p.stderr)
         if p.returncode:raise RuntimeError('算术四态检查未通过：'+name)
     matched=re.search(r'profile_checks=(\d+)',(out/'four_state.log').read_text());assert matched
-    assert hashes=={str(path):digest(root/path) for path in sources}
+    assert hashes=={str(path):digest(root/path) for path in current_paths.values()}
     report={'passed':True,'reference_revision':args.reference_rev,'source_sha256':hashes,'operation_count':count,'formal':runs,'strict_four_state_profile_checks':int(matched[1]),'strict_four_state_arithmetic_results':int(matched[1])*count,'test_sha256':digest(Path(__file__).resolve()),'four_state_log_sha256':digest(out/'four_state.log')}
     (out/'summary.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
 if __name__=='__main__':main()

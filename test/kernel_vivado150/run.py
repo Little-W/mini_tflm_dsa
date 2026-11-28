@@ -30,7 +30,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current, reference = out / 'source/current', out / 'source/reference'
-    sources = [path for folder in ('rtl/npu/loaders', 'rtl/npu/compute', 'rtl/common', 'asic/rtl')
+    sources = [path for folder in ('rtl/npu/loaders/kernel', 'rtl/npu/compute', 'rtl/common', 'asic/rtl')
                for path in sorted((ROOT / folder).glob('*')) if path.suffix in ('.v', '.sv', '.vh')]
     hashes = {}
     for source in sources:

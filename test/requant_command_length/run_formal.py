@@ -46,7 +46,7 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    relative = 'rtl/npu/writeback/vec_requant.sv'
+    relative = 'rtl/npu/writeback/requant/vec_requant.sv'
     candidate = (ROOT / relative).read_text()
     reference = """
     logic [31:0] remaining;

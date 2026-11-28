@@ -32,8 +32,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    geometry = ROOT/'rtl/npu/conv/conv_im2col_geometry.sv'
-    helper = ROOT/'rtl/npu/conv/conv_geometry_movement_add.sv'
+    geometry = ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv'
+    helper = ROOT/'rtl/npu/conv/im2col/shared/conv_geometry_movement_add.sv'
     source = geometry.read_text()
     first = source.index('  for (genvar source = 0; source < 5; source++) begin : g_movement_sum')
     last = source.index('  // 配置阶段保存乘积', first)

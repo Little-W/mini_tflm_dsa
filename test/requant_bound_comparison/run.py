@@ -13,8 +13,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = 'a235227e'
-LANE = 'rtl/npu/writeback/requant_compute_lane.sv'
-VECTOR = 'rtl/npu/writeback/vec_requant.sv'
+LANE = 'rtl/npu/writeback/requant/requant_compute_lane.sv'
+VECTOR = 'rtl/npu/writeback/requant/vec_requant.sv'
 MODES = [('generic', []), ('synthesis', ['-DSYNTHESIS=1']),
          ('fpga', ['-DXILINX_FPGA=1']),
          ('fpga_synthesis', ['-DSYNTHESIS=1', '-DXILINX_FPGA=1'])]
@@ -39,7 +39,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     revision = subprocess.check_output(['git', 'rev-parse', REFERENCE+'^{commit}'], cwd=ROOT, text=True).strip()
-    originals = {name: subprocess.check_output(['git', 'show', f'{revision}:{name}'], cwd=ROOT, text=True)
+    originals = {name: subprocess.check_output(['git', 'show', f'{revision}:rtl/npu/writeback/{Path(name).name}'], cwd=ROOT, text=True)
                  for name in (LANE, VECTOR)}
     reference = out/'reference_lane.sv'
     reference.write_text(originals[LANE])
@@ -174,7 +174,8 @@ endmodule
         relative = str(source.relative_to(ROOT))
         if relative in (LANE, VECTOR):
             continue
-        original = subprocess.check_output(['git', 'show', f'{revision}:{relative}'], cwd=ROOT)
+        historical = 'rtl/npu/writeback/'+source.name if source.is_relative_to(ROOT/'rtl/npu/writeback') else relative
+        original = subprocess.check_output(['git', 'show', f'{revision}:{historical}'], cwd=ROOT)
         assert original == source.read_bytes(), relative
         unchanged[relative] = sha(source)
     assert hashes == {name: sha(ROOT/name) for name in hashes}

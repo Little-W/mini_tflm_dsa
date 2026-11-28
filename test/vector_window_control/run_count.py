@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_current_source
+from rtl_reference import current_rtl_path, read_current_source
 
 
 def sha(path):
@@ -26,7 +26,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in('source-root','reference-root','tool-root','out'):parser.add_argument('--'+name,type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    rel=Path('rtl/npu/conv/vector_engine.sv');current=read_current_source(args.source_root/rel);reference=read_current_source(args.reference_root/rel)
+    rel=Path('rtl/npu/conv/vector_engine.sv');current=read_current_source(current_rtl_path(rel, root=args.source_root));reference=read_current_source(current_rtl_path(rel, root=args.reference_root))
     pattern=r'add_equal #\([^\n]+\) u_window_count_equal \(.*?\n  \);'
     before=re.search(pattern,reference,re.S)[0];after=re.search(pattern,current,re.S)[0]
     model=out/'model.sv'
@@ -40,7 +40,7 @@ def main():
  assign identical=(original_equal===selected_equal);
 endmodule
 ''')
-    dependency=args.source_root/'rtl/common/add_equal.sv';script=out/'prove.ys'
+    dependency=current_rtl_path('rtl/common/add_equal.sv', root=args.source_root);script=out/'prove.ys'
     script.write_text(f'read_slang --top count_property -D SYNTHESIS=1 -D XILINX_FPGA=1 {dependency} {model}\n'
                       'prep -top count_property -flatten\nsat -verify -prove identical 1 -show-inputs -show-outputs\n')
     run([sys.executable,args.tool_root/'scripts/fpga/open_fpga_synth.py','--worker',script],out/'prove.log')

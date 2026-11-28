@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/vector_interval_bound.sv'
+SOURCE = ROOT / 'rtl/npu/conv/vector/vector_interval_bound.sv'
 REFERENCE = '9e3e5d6a6f47befe6c86aceacad7999923206458'
 MODES = (('generic', []), ('synthesis', ['-DSYNTHESIS=1']),
          ('fpga', ['-DXILINX_FPGA=1']), ('fpga_synthesis', ['-DSYNTHESIS=1', '-DXILINX_FPGA=1']))

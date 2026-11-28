@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = Path("rtl/npu/loaders/kernel_loader_ctrl.sv")
+RTL = Path("rtl/npu/loaders/kernel/kernel_loader_ctrl.sv")
 
 
 def digest(path):

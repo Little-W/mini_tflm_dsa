@@ -35,7 +35,9 @@ def main():
     records = []
     for source in ('rtl/common/parallel_prefix_add.sv', 'rtl/npu/dma/axi_linear_block_dma.sv'):
         original = subprocess.check_output(['git', 'show', args.reference+':'+source], cwd=ROOT, text=True)
-        current = (ROOT/source).read_text()
+        current_path = (ROOT/'rtl/npu/dma/block'/Path(source).name
+                        if source.endswith('axi_linear_block_dma.sv') else ROOT/source)
+        current = current_path.read_text()
         if source.endswith('axi_linear_block_dma.sv'):
             for name in ('low_shifted_upper_data', 'low_shifted_upper_mask'):
                 if len(re.findall(r'\b'+name+r'\b', current)) != 2:

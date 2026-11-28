@@ -146,7 +146,7 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, default=REFERENCE)
-    parser.add_argument("--candidate", type=Path, default=ROOT / "rtl/npu/conv/conv_im2col_frontend.sv")
+    parser.add_argument("--candidate", type=Path, default=ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     out = args.out.resolve()

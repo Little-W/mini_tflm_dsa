@@ -3,7 +3,8 @@
 import argparse,hashlib,json,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-RTL=Path('rtl/npu/loaders/kernel_loader_buffer.sv')
+RTL=Path('rtl/npu/loaders/kernel/kernel_loader_buffer.sv')
+OLD_RTL=Path('rtl/npu/loaders/kernel_loader_buffer.sv')
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def main():
  p=argparse.ArgumentParser(description=__doc__)
@@ -13,7 +14,10 @@ def main():
  p.add_argument('--extra-source',type=Path,action='append',default=[])
  p.add_argument('--cycles',type=int,default=100000);p.add_argument('--out',type=Path,required=True)
  a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
- src=a.source_root.resolve()/RTL;old=a.reference_root.resolve()/RTL;mem=a.source_root.resolve()/'rtl/common/regfile.v'
+ src=a.source_root.resolve()/RTL;old=a.reference_root.resolve()/RTL
+ if not src.is_file():src=a.source_root.resolve()/OLD_RTL
+ if not old.is_file():old=a.reference_root.resolve()/OLD_RTL
+ mem=a.source_root.resolve()/'rtl/common/regfile.v'
  bench=ROOT/'test/kernel_prefetch/tb_buffer_equivalence.sv';hashes={str(x):digest(x)for x in(src,old,mem,bench,*a.extra_source)}
  ref=out/'kernel_loader_buffer_ref.sv';ref.write_text(old.read_text().replace('kernel_loader_buffer','kernel_loader_buffer_ref'))
  reports=[]

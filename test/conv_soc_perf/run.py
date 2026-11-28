@@ -106,7 +106,7 @@ def build_sim(out: Path, verilator: str, jobs: int, *, skip=False, icache=0, reu
         expected = {'cpu_icache': icache, 'size': 16, 'ram_words': RAM_WORDS,
                     'ia_cache_blocks': 4, 'ps_frame_count': 16,
                     'conv_cache_sets': 16, 'conv_cache_ways': 2,
-                    'conv_line_bytes': 128, 'conv_cache_policy': 3,
+                    'conv_line_bytes': 128,
                     'bus_width': 32, 'shared_bank_bytes': 8192,
                     'shared_bank_count': 7, 'ps_pool_bytes': 49152,
                     'frame_storage_enabled': True, 'vector_pe_count': 8}
@@ -145,7 +145,7 @@ def build_sim(out: Path, verilator: str, jobs: int, *, skip=False, icache=0, reu
         "cpu": "production picorv32", "cpu_isa": "RV32IM, no compressed ISA, 32-bit rdcycle",
         "cpu_icache": icache, "ram_words": RAM_WORDS, "size": 16,
         "ia_cache_blocks": 4, "ps_frame_count": 16,
-        "conv_cache_sets": 16, "conv_cache_ways": 2, "conv_line_bytes": 128, "conv_cache_policy": 3,
+        "conv_cache_sets": 16, "conv_cache_ways": 2, "conv_line_bytes": 128,
         "bus_width": 32, "shared_bank_bytes": 8192, "shared_bank_count": 7,
         "ps_pool_bytes": 49152, "frame_storage_enabled": True, "vector_pe_count": 8,
         "axi_read_outstanding": 4, "axi_write_outstanding": 4,

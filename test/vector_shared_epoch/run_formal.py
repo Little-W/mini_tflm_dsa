@@ -10,6 +10,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out', type=Path, required=True)
 parser.add_argument('--source-root', type=Path, default=ROOT)
@@ -17,7 +20,7 @@ args = parser.parse_args()
 SOURCE_ROOT = args.source_root.resolve()
 OUT = args.out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
-source = SOURCE_ROOT/'rtl/npu/conv/vector_engine.sv'
+source = current_rtl_path('rtl/npu/conv/vector/vector_engine.sv', root=SOURCE_ROOT)
 original = source.read_text()
 text = original.replace('module vector_engine #(', 'module vector_epoch_property #(', 1)
 text = text.replace('endmodule', '''
@@ -87,5 +90,5 @@ report = {'passed': True, 'external_inputs_constrained': False,
           'property_sha256': hashlib.sha256(model.read_bytes()).hexdigest(),
           'test_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
           'original_vector_engine_sha256': hashlib.sha256(original.encode()).hexdigest(), 'profiles': profiles}
-report['source_sha256']['rtl/npu/conv/vector_engine.sv'] = report['original_vector_engine_sha256']
+report['source_sha256']['rtl/npu/conv/vector/vector_engine.sv'] = report['original_vector_engine_sha256']
 (OUT/'summary.json').write_text(json.dumps(report, indent=2)+'\n')

@@ -16,19 +16,18 @@ def main():
     p.add_argument('--verilator',default='verilator')
     p.add_argument('--jobs',type=int,default=2)
     p.add_argument('--sets',type=int,nargs='+',default=[8,16,32,64,128])
-    p.add_argument('--cache-policy',type=int,choices=[0,1,2,3],default=3)
     x=p.parse_args();out=x.out.resolve();out.mkdir(parents=True,exist_ok=True)
     ref=npu.make_reference(out)
     result={'method':'actual NPU RTL simulations, not address-trace model',
             'verilator':subprocess.check_output([x.verilator,'--version'],text=True).strip(),
-            'size':16,'ways':2,'line_bytes':16,'cache_policy':x.cache_policy,'ia_cache_slots':4,
+            'size':16,'ways':2,'line_bytes':16,'ia_cache_slots':4,
             'ia_element_bits':16,'ia_one_tile_bytes':512,'ia_all_tiles_bytes':2048,
             'bus':'32-bit AXI, fixed response timing, no random stalls',
             'rows':[]}
     for sets in x.sets:
         if sets<2 or sets&(sets-1):p.error('sets must be a power of two >=2')
         profile=out/f'cache_{sets*32}B';profile.mkdir(exist_ok=True)
-        binary=npu.build(profile,16,x.verilator,x.jobs,cache_sets=sets,cache_policy=x.cache_policy)
+        binary=npu.build(profile,16,x.verilator,x.jobs,cache_sets=sets)
         cases=[npu.task(profile,16,ref,name='small_75B',h=5,w=5,c=3,co=17,expect_once=True),
                npu.task(profile,16,ref,name='dense_2304B',h=12,w=12,c=16,kh=3,kw=3,ph=1,pw=1,co=17)]
         for task in cases:

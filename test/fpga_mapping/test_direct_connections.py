@@ -34,7 +34,7 @@ def main():
     args = parser.parse_args()
     source_root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [source_root / 'rtl/npu/conv/vector_softmax_accumulator.sv',
+    sources = [source_root / 'rtl/npu/conv/vector/vector_softmax_accumulator.sv',
                source_root / 'rtl/common/parallel_prefix_add.sv']
     files = sources + [Path(__file__).resolve(), ROOT / 'scripts/fpga/map_abc9_batches.py']
     hashes = {str(path): digest(path) for path in files}

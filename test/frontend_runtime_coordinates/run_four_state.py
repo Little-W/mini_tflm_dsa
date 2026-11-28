@@ -10,7 +10,7 @@ import re
 import runpy
 import subprocess
 
-from run_formal import ROOT, SOURCE, REFERENCE, PARAMETERS, PROFILES, profile_name
+from run_formal import ROOT, SOURCE, CURRENT, REFERENCE, PARAMETERS, PROFILES, profile_name
 
 MODES = {
     'generic': ['-USYNTHESIS', '-UXILINX_FPGA'],
@@ -167,7 +167,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT/SOURCE).read_text()
+    source = CURRENT.read_text()
     reference = out/'reference.sv'
     text = subprocess.check_output(['git','show',args.reference+':'+str(SOURCE)], cwd=ROOT, text=True)
     reference.write_text(unroll_fixed_loops(text).replace('module conv_im2col_runtime_registers', 'module reference_runtime', 1))
@@ -175,7 +175,7 @@ def main():
     current.write_text(unroll_fixed_loops(source))
     resolver = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
     sources = resolver['with_dependencies']([reference, current], ROOT)
-    files = resolver['input_files']([ROOT/SOURCE, *sources], ROOT)
+    files = resolver['input_files']([CURRENT, *sources], ROOT)
     hashes = {str(path): digest(path) for path in files}
     ports = port_declarations(source)
     runs = []

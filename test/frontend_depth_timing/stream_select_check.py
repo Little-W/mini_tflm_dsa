@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     source_root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    path = source_root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    path = source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     source = path.read_text()
     first = source.index('  logic [16:0] group_end_i_a')
     last = re.search(r'  if \(LANES <= \d+\) begin : g_short_group_lane', source).start()

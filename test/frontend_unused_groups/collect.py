@@ -25,8 +25,8 @@ def main():
     if not check['passed'] or not mapping['passed']:
         raise RuntimeError('完整检查或映射尚未结束')
     files = ('rtl/common/conditional_increment.sv',
-             'rtl/npu/conv/conv_group_range_select.sv', 'rtl/npu/conv/conv_stream_epoch_sum.sv',
-             'rtl/npu/conv/conv_im2col_geometry.sv', 'rtl/npu/conv/conv_im2col_stream.sv')
+             'rtl/npu/conv/im2col/shared/conv_group_range_select.sv', 'rtl/npu/conv/im2col/geometry/conv_stream_epoch_sum.sv',
+             'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv', 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')
     hashes = {}
     for name in files:
         path = ROOT/name

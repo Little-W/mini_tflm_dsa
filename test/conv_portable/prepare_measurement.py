@@ -34,14 +34,15 @@ def main():
 endmodule
 ''')
     conv = ROOT/'rtl/npu/conv'
+    vector = conv/'vector'
     cases = {}
     specs = {
-        'pe_bank': ([wrapper, conv/'vector_pe.sv'], [],
+        'pe_bank': ([wrapper, vector/'vector_pe.sv'], [],
                     f'{args.pes} registered PEs, INT16 inputs, INT32 accumulators'),
-        'vector_engine': ([conv/'vector_engine.sv'], ['-GTILE=16', '-GBUS_WIDTH=64', f'-GPE_COUNT={args.pes}'],
+        'vector_engine': ([vector/'vector_engine.sv'], ['-GTILE=16', '-GBUS_WIDTH=64', f'-GPE_COUNT={args.pes}'],
                           f'TILE16 BUS64 PE{args.pes}, complete vector engine'),
-        'vector_reduce_alu': ([conv/'vector_reduce_alu.sv'], [], 'INT32 sum and extrema'),
-        'vector_read_address_add': ([conv/'vector_read_address_add.sv'], [], '32+32+16-bit complete address sum'),
+        'vector_reduce_alu': ([vector/'vector_reduce_alu.sv'], [], 'INT32 sum and extrema'),
+        'vector_read_address_add': ([vector/'vector_read_address_add.sv'], [], '32+32+16-bit complete address sum'),
         'registered_multiplier_s32': ([conv/'registered_multiplier_s32.sv'], [], 'Full signed INT64 product, two enabled edges'),
     }
     hashes = {}

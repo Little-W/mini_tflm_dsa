@@ -60,7 +60,7 @@ def main():
     scope = unchanged_scope()
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     hashes = {str(path): digest(path) for path in (GEOMETRY, FRONTEND,
-              *sorted((HERE/'reference').glob('*')), ROOT/'rtl/npu/conv/conv_im2col_wrap_state.sv')}
+              *sorted((HERE/'reference').glob('*')), ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_wrap_state.sv')}
     rows = []
     for case in configurations():
         folder = out/case['name']

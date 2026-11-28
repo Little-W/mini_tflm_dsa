@@ -82,7 +82,8 @@ def main():
     names = ('conv_im2col_stream.sv', 'conv_im2col_group_ranges.sv',
              'conv_channel_increment_match.sv', 'conv_group_range_select.sv',
              'conv_group_high_compare.sv', 'conv_group_lane_range.sv', 'conv_word_step_match.sv')
-    sources = [overrides.get(name, ROOT/'rtl/npu/conv'/name) for name in names]
+    directories = {'conv_channel_increment_match.sv': 'shared', 'conv_group_range_select.sv': 'shared'}
+    sources = [overrides.get(name, ROOT/'rtl/npu/conv/im2col'/directories.get(name, 'stream')/name) for name in names]
     sources += [path for name, path in overrides.items() if name not in names]
     stream = sources[0]
     reference = subprocess.check_output(['git', 'show', args.reference+':rtl/npu/conv/conv_im2col_stream.sv'],

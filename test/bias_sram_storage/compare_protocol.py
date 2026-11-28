@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/rtl'))
@@ -32,7 +35,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / 'summary.json').unlink(missing_ok=True)
     reference_commit = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
-    paths = with_dependencies([ROOT / 'rtl/npu/loaders/bias_loader.sv'], ROOT)
+    paths = with_dependencies([ROOT / 'rtl/npu/loaders/bias/bias_loader.sv'], ROOT)
     current_paths = paths + [ROOT / 'asic/rtl/smic40_sram_1r1w.sv',
                              ROOT / 'test/asic_regfile/sram_model.sv']
     hashes = {'current': {}, 'reference': {}}
@@ -45,14 +48,22 @@ def main() -> None:
         target.write_bytes(path.read_bytes())
         hashes['current'][str(relative)] = digest(target)
         snapshots.append(target)
-    for path in paths:
-        relative = path.relative_to(ROOT)
-        content = subprocess.check_output(['git', 'show', f'{reference_commit}:{relative}'], cwd=ROOT, text=True)
-        target = out / 'source/reference' / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
-        hashes['reference'][str(relative)] = digest(target)
-        reference_sources[relative] = content
+    archive = subprocess.check_output(['git', 'archive', reference_commit, 'rtl'], cwd=ROOT)
+    with tempfile.TemporaryDirectory() as temporary:
+        reference_root = Path(temporary)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode='r:') as source:
+            source.extractall(reference_root, filter='data')
+        loader = reference_root / 'rtl/npu/loaders/bias/bias_loader.sv'
+        if not loader.is_file():
+            loader = reference_root / 'rtl/npu/loaders/bias_loader.sv'
+        for path in with_dependencies([loader], reference_root):
+            relative = path.relative_to(reference_root)
+            content = path.read_text()
+            target = out / 'source/reference' / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+            hashes['reference'][str(relative)] = digest(target)
+            reference_sources[relative] = content
     modules = set().union(*(set(re.findall(r'\bmodule\s+(\w+)', source))
                             for source in reference_sources.values()))
     for relative, content in reference_sources.items():

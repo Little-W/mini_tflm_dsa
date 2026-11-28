@@ -71,7 +71,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     current_block, reference_block = shape_block(current), shape_block(reference)
     if current.replace(current_block, reference_block, 1) != reference:

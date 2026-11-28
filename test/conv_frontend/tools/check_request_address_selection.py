@@ -15,9 +15,11 @@ import sys
 from check_request_qualification import control_module
 
 ROOT = Path(__file__).resolve().parents[3]
-FRONTEND = Path("rtl/npu/conv/conv_im2col_frontend.sv")
-STREAM = Path("rtl/npu/conv/conv_im2col_stream.sv")
-DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
+sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
+FRONTEND = Path("rtl/npu/conv/im2col/conv_im2col_frontend.sv")
+STREAM = Path("rtl/npu/conv/im2col/conv_im2col_stream.sv")
+DESCRIPTOR = Path("rtl/npu/conv/im2col/conv_im2col_descriptor.sv")
 SAMPLES = 12288
 CONTEXT_INPUTS = {
     "state": 27, "chunk_reaches_end": 1, "row_last_q": 1,
@@ -188,7 +190,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [root / p for p in (FRONTEND, STREAM, DESCRIPTOR, Path("rtl/common/onehot_mux.sv"))]
+    sources = [current_rtl_path(p, root=root) for p in (FRONTEND, STREAM, DESCRIPTOR, Path("rtl/common/onehot_mux.sv"))]
     sources.append(root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv")
     sources.append(Path(__file__).resolve())
     sources.append(Path(__file__).with_name("check_request_qualification.py"))

@@ -11,9 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_PATHS = (
-    'rtl/npu/loaders/kernel_loader.sv',
-    'rtl/npu/loaders/kernel_loader_ctrl.sv',
-    'rtl/npu/loaders/kernel_loader_buffer.sv',
+    'rtl/npu/loaders/kernel/kernel_loader.sv',
+    'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv',
+    'rtl/npu/loaders/kernel/kernel_loader_buffer.sv',
     'rtl/common/regfile.v',
     'rtl/common/add_equal.sv',
     'rtl/common/add3_equal.sv', 'rtl/common/parallel_prefix_add.sv', 'rtl/common/unsigned_compare.sv',

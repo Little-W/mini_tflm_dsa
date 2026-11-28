@@ -23,7 +23,7 @@ def main():
     parser.add_argument('--reference-root',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-    paths=[r/'rtl/npu/loaders/ia_loader_ctrl.sv'for r in(args.source_root,args.reference_root)]
+    paths=[r/'rtl/npu/loaders/ia/ia_loader_ctrl.sv' if (r/'rtl/npu/loaders/ia/ia_loader_ctrl.sv').is_file() else r/'rtl/npu/loaders/ia_loader_ctrl.sv' for r in(args.source_root,args.reference_root)]
     current,reference=[p.read_text()for p in paths]
     hashes=[hashlib.sha256(p.read_bytes()).hexdigest()for p in paths]
     declarations='\n'.join(re.findall(r'^[ \t]*(?:\(\*[^\n]*\*\)[ \t]*)?(?:count_t|logic[ \t]+\[REG_WIDTH-1:0\])[^;\n]*;',current,re.M))

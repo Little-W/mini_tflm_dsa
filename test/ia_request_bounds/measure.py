@@ -31,8 +31,8 @@ def main():
         control = out / (label + '_ctrl.sv')
         control.write_bytes(subprocess.check_output(['git', 'show', args.reference + ':' + str(CTRL)],
                                                      cwd=ROOT) if label == 'reference' else
-                            (ROOT / CTRL).read_bytes())
-        sources = resolve([ROOT / 'rtl/npu/loaders/ia_loader.sv', control], ROOT)
+                            (ROOT / 'rtl/npu/loaders/ia/ia_loader_ctrl.sv').read_bytes())
+        sources = resolve([ROOT / 'rtl/npu/loaders/ia/ia_loader.sv', control], ROOT)
         hashes.update({str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources})
         cases[label] = {
             'top': 'ia_loader', 'sources': list(map(str, sources)),

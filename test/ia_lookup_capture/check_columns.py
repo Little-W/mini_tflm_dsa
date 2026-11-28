@@ -15,7 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/loaders/ia_loader.sv')
 PROFILES = ((2, 1, 16), (3, 2, 8), (4, 32, 4), (8, 16, 8),
             (16, 32, 4), (16, 32, 8), (16, 32, 16), (16, 4, 8),
-            (16, 4, 1), (32, 32, 8), (64, 32, 16))
+             (16, 4, 1), (32, 32, 8), (64, 32, 16))
+
+
+def source_path(root):
+    path = root / SOURCE
+    nested = path.parent / 'ia' / path.name
+    return nested if nested.is_file() else path
 
 
 def extract(text: str, name: str) -> str:
@@ -60,7 +66,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     roots = {'reference': args.reference_root.resolve(), 'current': args.source_root.resolve()}
     model = out / 'columns.sv'
-    model.write_text(''.join(extract((root / SOURCE).read_text(), name) for name, root in roots.items()) + '''
+    model.write_text(''.join(extract(source_path(root).read_text(), name) for name, root in roots.items()) + '''
 module comparison #(
   parameter int SIZE=16,REG_WIDTH=32,DMA_LANES=8,DATA_WIDTH=16,
   localparam int LOG2_SIZE=$clog2(SIZE)
@@ -97,7 +103,7 @@ endmodule
         if not passed:
             raise RuntimeError('列状态证明未完成: ' + str(log))
     result = {'passed': True, 'external_inputs_constrained': False,
-              'source_sha256': {name: hashlib.sha256((root / SOURCE).read_bytes()).hexdigest()
+              'source_sha256': {name: hashlib.sha256(source_path(root).read_bytes()).hexdigest()
                                 for name, root in roots.items()}, 'profiles': reports}
     (out / 'summary.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result, indent=2))

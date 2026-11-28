@@ -7,8 +7,8 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 REFERENCE = HERE/'reference'
-GEOMETRY = ROOT/'rtl/npu/conv/conv_im2col_geometry.sv'
-FRONTEND = ROOT/'rtl/npu/conv/conv_im2col_frontend.sv'
+GEOMETRY = ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv'
+FRONTEND = ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
 GEOMETRY_PORTS = [
     ('output_width', 16), ('p_decode', 32), ('o_last_output_col_q', 16),
     ('p_cache_x', 16), ('p_cache_y', 16), ('output_shape_o_valid', 1),
@@ -106,7 +106,7 @@ endmodule
 
 
 def state_function():
-    source = (ROOT/'rtl/npu/conv/conv_im2col_wrap_state.sv').read_text()
+    source = (ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_wrap_state.sv').read_text()
     source = source.replace('module conv_im2col_wrap_state (', 'module wrap_transition (')
     source = source.replace('input wire conv_im2col_frontend_pkg::st_t i_state',
                             'input wire logic [$bits(conv_im2col_frontend_pkg::st_t)-1:0] i_state')

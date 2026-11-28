@@ -48,16 +48,16 @@ def main():
     parser.add_argument('--out',required=True,type=Path)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources=resolve([ROOT/'rtl/npu/loaders/ia_ordered_coordinate_update.sv',
+    sources=resolve([ROOT/'rtl/npu/loaders/ia/ia_ordered_coordinate_update.sv',
         *sorted((HERE/'reference').glob('*.sv'))],ROOT)
-    tracked=sources+[ROOT/'rtl/npu/loaders/ia_loader.sv',ROOT/'rtl/npu/loaders/ia_loader_ctrl.sv']
+    tracked=sources+[ROOT/'rtl/npu/loaders/ia/ia_loader.sv',ROOT/'rtl/npu/loaders/ia/ia_loader_ctrl.sv']
     hashes={str(p.relative_to(ROOT)):digest(p) for p in tracked}
-    parent=(ROOT/'rtl/npu/loaders/ia_loader.sv').read_text()
+    parent=(ROOT/'rtl/npu/loaders/ia/ia_loader.sv').read_text()
     instance=re.search(r'ia_ordered_coordinate_update #\(([^;]+?)\) u_demand_q0_update\s*\(([^;]+?)\);',parent,re.S)
     assert instance and ".p_preserve_increment_groups(1'b0)" in instance[1]
     assert '.i_offset(request_q0)' in instance[2]
     request=re.search(r'assign request_q0 = [^;]+;',
-                      (ROOT/'rtl/npu/loaders/ia_loader_ctrl.sv').read_text())
+                      (ROOT/'rtl/npu/loaders/ia/ia_loader_ctrl.sv').read_text())
     assert request and '<< LOG2_SIZE' in request[0]
     records=[]
     for width,low in ((8,2),(8,4),(16,4),(32,0),(32,3),(32,4),(64,4)):

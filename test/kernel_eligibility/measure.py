@@ -23,7 +23,7 @@ def main():
     for name in ('kernel_loader', 'kernel_loader_ctrl', 'kernel_count_next_reaches', 'kernel_count_increment'):
         (out/('reference_'+name+'.sv')).write_bytes(subprocess.check_output(
             ['git', 'show', args.reference+':rtl/npu/loaders/'+name+'.sv'], cwd=ROOT))
-        (out/('current_'+name+'.sv')).write_bytes((ROOT/'rtl/npu/loaders'/(name+'.sv')).read_bytes())
+        (out/('current_'+name+'.sv')).write_bytes((ROOT/'rtl/npu/loaders/kernel'/(name+'.sv')).read_bytes())
     cases = {label: {'top': 'kernel_loader',
         'sources': [str(out/(label+'_'+name+'.sv')) for name in ('kernel_loader', 'kernel_loader_ctrl', 'kernel_count_next_reaches', 'kernel_count_increment')],
         'options': ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', '-GSIZE=16', '-GCOUNT_WIDTH=29', '-GBUS_WIDTH=64'],

@@ -13,7 +13,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = Path("rtl/npu/dma/conv_window_queue.sv")
+RTL = Path("rtl/npu/dma/window/conv_window_cols_range.sv")
 
 
 def digest(path):

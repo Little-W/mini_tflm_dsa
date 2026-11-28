@@ -68,7 +68,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = {"regfile": ROOT / "rtl/common/regfile.v",
-               "ia_ps_role_ram": ROOT / "rtl/npu/buffers/ia_ps_role_ram.sv"}
+               "ia_ps_role_ram": ROOT / "rtl/npu/buffers/shared/ia_ps_role_ram.sv"}
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources.values()}
     rows = []
     for name in args.profiles:

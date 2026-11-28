@@ -11,7 +11,7 @@ import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test"))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 SOURCE = "rtl/npu/conv/conv_axi_read_guard.sv"
 
 def digest(path):
@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--reference-ref",default="415a70a")
     parser.add_argument("--fpga", action="store_true")
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=(ROOT/SOURCE).read_text()
+    source=current_rtl_path(SOURCE, root=ROOT).read_text()
     reference=read_rtl_source(f"{args.reference_ref}:{SOURCE}",cwd=ROOT,text=True)
     paths=[]
     for label,text in [("current",source),("reference",reference)]:
@@ -90,7 +90,7 @@ def main():
     output=(out/"run.log").read_text()
     assert "GUARD_COMPARE_PASS cycles=20000 configurations=4" in output
     assert output.count("GUARD_COMPARE_CASE_PASS")==4
-    assert source==(ROOT/SOURCE).read_text()
+    assert source==current_rtl_path(SOURCE, root=ROOT).read_text()
     assert all(digest(Path(path))==value for path,value in source_hashes.items())
     result={"passed":True,"source_sha256":hashlib.sha256(source.encode()).hexdigest(),
             "reference_sha256":hashlib.sha256(reference.encode()).hexdigest(),

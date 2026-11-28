@@ -16,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CHANGED = (
     'rtl/npu/control/npu_controller.sv',
     'rtl/npu/control/npu_ia_issue_select.sv',
-    'rtl/npu/top/npu_bias_address_zero.sv',
-    'rtl/npu/top/npu_bias_presence.sv',
+    'rtl/npu/top/bias/npu_bias_address_zero.sv',
+    'rtl/npu/top/bias/npu_bias_presence.sv',
 )
-ADDED = tuple('rtl/npu/top/' + name + '.sv' for name in (
+ADDED = tuple('rtl/npu/top/bias/' + name + '.sv' for name in (
     'npu_bias_channel_match', 'npu_bias_issue_reduce', 'npu_bias_issue_optional', 'npu_bias_issue_select'))
 COMMON = tuple('rtl/common/' + name + '.sv' for name in (
     'add_equal', 'add_equal_bit', 'add_equal_reduce', 'increment_equal', 'increment_equal_pair'))
@@ -238,7 +238,7 @@ def main():
         for relative in (*CHANGED,*ADDED) if label=='current' else CHANGED:
             target=folder/Path(relative).name
             target.write_bytes((ROOT/relative).read_bytes() if label=='current' else
-                               subprocess.check_output(['git','show',revision+':'+relative],cwd=ROOT))
+                               subprocess.check_output(['git','show',revision+':'+relative.replace('/top/bias/', '/top/')],cwd=ROOT))
             snapshots[label].append(target)
     common=[ROOT/p for p in COMMON]
     if args.section=='control':

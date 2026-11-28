@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/axi_dual_block_dma.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_dual_block_dma.sv')
 
 
 def unit(source):

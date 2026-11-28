@@ -77,7 +77,7 @@ def main():
         manifest={}
         for label,source_root in [('reference',a.reference_root.resolve()),('current',a.source_root.resolve())]:
             for relative in [RTL,Path('rtl/common/regfile.v')]:
-                source=source_root/relative;target=out/'inputs'/label/relative
+                source=source_root/(relative.parent/'kernel'/relative.name if label=='current' and relative==RTL else relative);target=out/'inputs'/label/relative
                 target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(source.read_bytes());manifest[str(source)]=digest(source)
         config['source_sha256']=manifest;config['runner_sha256']=digest(Path(__file__).resolve());cfg.write_text(json.dumps(config,indent=2)+'\n')
     else:
@@ -87,7 +87,7 @@ def main():
             raise RuntimeError('综合定义或存储布局与保存点不符')
         for label,source_root in [('reference',a.reference_root.resolve()),('current',a.source_root.resolve())]:
             for relative in [RTL,Path('rtl/common/regfile.v')]:
-                source=source_root/relative;copied=out/'inputs'/label/relative
+                source=source_root/(relative.parent/'kernel'/relative.name if label=='current' and relative==RTL else relative);copied=out/'inputs'/label/relative
                 expected=config['source_sha256'].get(str(source))
                 if expected is None or digest(source)!=expected or digest(copied)!=expected:
                     raise RuntimeError('源文件与保存点不符：'+str(source))

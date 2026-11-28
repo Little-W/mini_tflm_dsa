@@ -4,8 +4,11 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 FRONTEND = "rtl/npu/conv/conv_im2col_frontend.sv"
 PREDICTOR = "rtl/npu/dma/cache/conv_next_use_predictor.sv"
 CACHE = "rtl/npu/loaders/ia_loader_cache_mgr.sv"
@@ -28,7 +31,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     build = args.build.resolve()
-    hashes = {name: digest(ROOT / name) for name in (FRONTEND, PREDICTOR, CACHE)}
+    hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in (FRONTEND, PREDICTOR, CACHE)}
     files = {
         "formal": "frontend_formal/summary.json", "ia_formal": "ia_formal/summary.json",
         "window": "window_fpga/summary.json", "boundary": "window_boundary/summary.json",

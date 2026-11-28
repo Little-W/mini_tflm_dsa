@@ -109,7 +109,7 @@ def source_snapshot(root, expected_commit):
 
 def pipeline_profile(root):
     """读取真实生产实例中的寄存及响应容量参数，供编译和仿真结果独立核对。"""
-    text = (root / "rtl/npu/dma/axi_dual_block_dma.sv").read_text()
+    text = (root / "rtl/npu/dma/block/axi_dual_block_dma.sv").read_text()
     text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
     instances = re.findall(r"\bconv_im2col_frontend\s*#\((.*?)\)\s+u_frontend\s*\(", text, re.S)
     require(len(instances) == 1, "需要唯一的生产卷积前端实例")

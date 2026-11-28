@@ -14,7 +14,8 @@ from rtl_reference import read_rtl_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/npu/dma/conv_window_queue.sv")
+SOURCE = Path("rtl/npu/dma/window/conv_window_queue.sv")
+REFERENCE_SOURCE = Path("rtl/npu/dma/conv_window_queue.sv")
 
 PROOF = r"""
 module window_stage_proof #(
@@ -120,7 +121,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = out / "reference.sv"
-    original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT)
+    original = read_rtl_source(f"{args.reference}:{REFERENCE_SOURCE}", cwd=ROOT)
     reference.write_text(original.decode().replace("module conv_window_queue", "module reference_window_queue", 1))
     current = out / "current.sv"
     current.write_bytes((ROOT / SOURCE).read_bytes())

@@ -7,7 +7,7 @@ import check_descriptor_selection as verification
 
 
 def cases():
-    stream = (verification.ROOT / "rtl/npu/conv/conv_im2col_stream.sv").read_text()
+    stream = (verification.ROOT / "rtl/npu/conv/im2col/stream/conv_im2col_stream.sv").read_text()
     connections = "\n".join(re.search(pattern, stream, re.S).group(0) for pattern in (
         r"assign row_request_condition =.*?;",
         r"assign row_request_phase =.*?;",

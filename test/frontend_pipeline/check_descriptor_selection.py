@@ -52,7 +52,7 @@ assign expected=i_config_phase==0 && i_address_phase==0 && i_configured && !i_er
     yield ('output_context', [('i_saved',1,''),('i_response',1,''),('i_success',1,'')],
         """conv_descriptor_output_context u_context(.i_saved,.i_response,.i_success,.o_context(actual));
 assign expected=i_saved || i_response && i_success;""", '')
-    geometry = (ROOT/'rtl/npu/conv/conv_im2col_geometry.sv').read_text()
+    geometry = (ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv').read_text()
     start = geometry.index('  for (genvar wrap = 0; wrap < 2; wrap++) begin : g_next_word_match')
     live = geometry[start:geometry.index('  // 双核位置步长',start)]
     for shift in (2,3,4):
@@ -121,7 +121,7 @@ assign expected=1'b1;""", "")
 assign expected=(i_idle_context || (i_output_context && i_chunk_end) ||
     (i_early_output && i_chunk_end && i_fast)) && !i_configure &&
     (!'''+str(register)+''' || !i_prepared_valid || ((i_commit_context[0] || i_commit_context[1] && i_chunk_end) && i_fast));''', '')
-    text = (ROOT / 'rtl/npu/conv/conv_im2col_descriptor.sv').read_text()
+    text = (ROOT / 'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv').read_text()
     start = text.index('  assign incoming_word_flags[9]')
     flags = text[start:text.index('  assign incoming_padding_flags[5]', start)]
     start = text.index('  for (genvar candidate = 0; candidate < 10; candidate++) begin : g_word_choice')
@@ -268,8 +268,8 @@ endmodule
             four_state_comparisons=8192, coverage=coverage.result(simulation, {p:b for p,b,_ in ports}),
             four_state_log_sha256=digest(simulation)))
         print('DESCRIPTOR_SELECTION_PASS '+name, flush=True)
-    hashes['rtl/npu/conv/conv_im2col_descriptor.sv'] = digest(ROOT/'rtl/npu/conv/conv_im2col_descriptor.sv')
-    hashes['rtl/npu/conv/conv_im2col_geometry.sv'] = digest(ROOT/'rtl/npu/conv/conv_im2col_geometry.sv')
+    hashes['rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv'] = digest(ROOT/'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv')
+    hashes['rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv'] = digest(ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv')
     if any(digest(ROOT/name)!=value for name,value in hashes.items()):
         raise RuntimeError('验证期间生产源码发生变化')
     (out/'summary.json').write_text(json.dumps(dict(passed=True, cases=records, source_sha256=hashes,

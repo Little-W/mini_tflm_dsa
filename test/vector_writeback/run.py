@@ -6,6 +6,10 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -27,7 +31,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [ROOT / "rtl/npu/conv/vector_writeback.sv", HERE / "overlap_observer.sv", HERE / "main.cpp"]
+    sources = [current_rtl_path("rtl/npu/conv/vector_writeback.sv", root=ROOT), HERE / "overlap_observer.sv", HERE / "main.cpp"]
     hashes = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in sources}
     results = []

@@ -4,9 +4,12 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 CHANGED = ('rtl/npu/conv/conv_axi_read_mux.sv', 'rtl/npu/dma/axi_block_dma_arbiter.sv')
 
 
@@ -18,7 +21,7 @@ def checked_hashes(hashes):
     for name, expected in hashes.items():
         path = Path(name)
         if not path.is_absolute():
-            path = ROOT / path
+            path = current_rtl_path(path, root=ROOT)
         if digest(path) != expected:
             raise RuntimeError('Source hash mismatch: ' + str(path))
 

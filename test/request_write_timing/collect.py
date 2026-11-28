@@ -56,12 +56,12 @@ def main():
         report_sha256={name: digest(path) for name, path in paths.items()},
         results='test/request_write_timing/results',
         source_sha256={str(path.relative_to(ROOT)): digest(path) for path in [
-            ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv',
-            ROOT / 'rtl/npu/conv/conv_im2col_request_payload.sv',
-            ROOT / 'rtl/npu/conv/conv_im2col_request_write_enable.sv',
-            ROOT / 'rtl/npu/conv/conv_im2col_row_lookahead.sv',
-            ROOT / 'rtl/npu/conv/conv_im2col_format_match.sv',
-            ROOT / 'rtl/npu/conv/conv_im2col_lookahead_issue.sv']})
+            ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv',
+            ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_payload.sv',
+            ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_write_enable.sv',
+            ROOT / 'rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_row_lookahead.sv',
+            ROOT / 'rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_format_match.sv',
+            ROOT / 'rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_lookahead_issue.sv']})
     (HERE / 'validation.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({key: summary[key] for key in ('passed', 'formal_cases', 'equivalent_bits',
         'complete_state_four_state_checks', 'exhaustive_enable_four_state_patterns')}, ensure_ascii=False))

@@ -123,7 +123,6 @@ def main() -> int:
     parser.add_argument("--verilator", default="verilator")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--cache-sets", type=int, default=128)
-    parser.add_argument("--cache-policy", type=int, default=3)
     parser.add_argument("--ia-cache-blocks", type=int, default=8)
     parser.add_argument("--ps-frames", type=int, default=16)
     parser.add_argument("--ps-storage-rows", type=int, default=799)
@@ -184,7 +183,7 @@ def main() -> int:
     build_dir.mkdir(exist_ok=True)
     if args.skip_build:
         build = json.loads((build_dir / "build.json").read_text())
-        if build["returncode"] or build["cache_sets"] != args.cache_sets or build["cache_policy"] != args.cache_policy:
+        if build["returncode"] or build["cache_sets"] != args.cache_sets:
             raise ValueError("Compiled Conv profile differs")
         if build.get("dma_max_bytes", 1024) != args.dma_max_bytes or build.get("bus_width", 32) != args.bus_width:
             raise ValueError("Compiled DMA transaction limit differs from requested limit")
@@ -250,7 +249,7 @@ def main() -> int:
                           "ia_cache_blocks":args.ia_cache_blocks,"ps_frames":args.ps_frames,
                           "ps_storage_rows":args.ps_storage_rows,"s16_output_banks_max":args.s16_output_banks,
                           "cache_sets": args.cache_sets, "cache_ways": 2, "cache_line_bytes": 16,
-                          "cache_policy": args.cache_policy, "read_outstanding": 4, "write_outstanding": 4,
+                          "read_outstanding": 4, "write_outstanding": 4,
                           "windowed_input": args.windowed, "input_prefetch": args.prefetch,
                           "matrix_schedule": args.schedule, "requested_matrix_dataflow": args.dataflow,
                           "requested_matrix_rhs_layout": args.rhs_layout,

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test/ia_timing'))
 from run_interface import port_declarations
 
-SOURCE = ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv'
+SOURCE = ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
 
 
 def digest(path):

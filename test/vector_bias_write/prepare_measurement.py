@@ -24,11 +24,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     relative = 'rtl/npu/conv/vector_engine.sv'
     reference = read_rtl_source(args.reference_rev + ':' + relative, cwd=ROOT, text=True)
-    candidate = (ROOT / relative).read_text()
+    candidate = (ROOT / 'rtl/npu/conv/vector/vector_engine.sv').read_text()
     dependencies = ['conv_im2col_pkg.sv','vector_engine_pkg.sv','vector_config_check.sv',
                     'vector_writeback.sv','vector_round_shift.sv','vector_scalar_multiplier.sv',
                     'vector_pe.sv','vector_softmax.sv','vector_quant_params.sv']
-    dependencies = [ROOT / 'rtl/npu/conv' / name for name in dependencies]
+    dependencies = [ROOT / 'rtl/npu/conv' / (name if name.endswith('_pkg.sv') else 'vector/' + name) for name in dependencies]
     reference_checker = out / 'reference_checker.sv'
     reference_checker.write_bytes(read_rtl_source(args.reference_rev +
         ':rtl/npu/conv/vector_config_check.sv', cwd=ROOT))

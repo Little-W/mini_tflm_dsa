@@ -26,7 +26,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    rtl = ROOT / 'rtl/npu/conv/conv_im2col_request_write_enable.sv'
+    rtl = ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_write_enable.sv'
     rtl_hash = digest(rtl)
     instance = '''
   wire ready=stimulus[5],active=stimulus[4],error=stimulus[3];

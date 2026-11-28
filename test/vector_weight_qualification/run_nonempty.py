@@ -9,6 +9,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine_operand_store.sv')
 
@@ -24,7 +27,7 @@ def main():
     args = parser.parse_args()
     source_root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = source_root/SOURCE
+    source = current_rtl_path(SOURCE, root=source_root)
     text = source.read_text().replace('module vector_engine_operand_store #(',
                                      'module weight_nonempty_property #(', 1)
     assert text.count('endmodule') == 1
@@ -43,7 +46,7 @@ endmodule''')
     dependencies = reader['with_dependencies']([model], source_root)
     hashes = {str(path.relative_to(source_root)): digest(path)
               for path in dependencies if path.is_relative_to(source_root) and path != model}
-    hashes[str(SOURCE)] = digest(source)
+    hashes[str(source.relative_to(source_root))] = digest(source)
     results = []
     for synthesis in (False, True):
         key = 'synthesis' if synthesis else 'generic'

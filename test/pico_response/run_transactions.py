@@ -29,7 +29,7 @@ def run(command: list[str], log: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--source", type=Path, default=ROOT / "rtl/soc/pico_native_to_axi.sv")
+    parser.add_argument("--source", type=Path, default=ROOT / "rtl/soc/cpu/pico_native_to_axi.sv")
     parser.add_argument("--profiles", nargs="+", default=DEFAULT_PROFILES,
                         help="地址宽度:数据宽度:REGISTER_RESPONSE；默认运行八种组合")
     parser.add_argument("--keep-objects", action="store_true", help="保留可重新生成的 C++ 编译中间文件")

@@ -12,7 +12,7 @@ INCREMENTS = ((1, 4), (2, 4), (3, 4), (4, 4), (5, 4), (8, 4),
 
 
 def geometry_instance():
-    source = (ROOT / 'rtl/npu/conv/conv_im2col_geometry.sv').read_text()
+    source = (ROOT / 'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv').read_text()
     match = re.search(r'conv_stream_epoch_sum\s*#\(.*?\)\s*u_stream_epoch\s*\(.*?\);',
                       source, re.S)
     if not match:
@@ -28,7 +28,7 @@ def stream_branch(source):
 
 def byte_module(lanes, current):
     suffix = 'current' if current else 'reference'
-    body = stream_branch((ROOT / 'rtl/npu/conv/conv_im2col_stream.sv').read_text()) if current else \
+    body = stream_branch((ROOT / 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv').read_text()) if current else \
         (REFERENCE / 'stream_byte_step.svh').read_text()
     if not current:
         body = body.replace('conv_group_range_select #', 'conv_group_range_select_reference #')

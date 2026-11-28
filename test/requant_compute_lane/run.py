@@ -41,8 +41,8 @@ def main():
               for name in primitive_names]
     primitives = out / 'xilinx_primitives.sv'
     primitives.write_text('\n'.join(models) + '\n')
-    names = ['rtl/npu/writeback/requant_pkg.sv', 'rtl/npu/writeback/requant_shift_pipeline.sv',
-             'rtl/npu/writeback/requant_compute_lane.sv', 'rtl/npu/writeback/requant_round_add.sv', 'rtl/npu/conv/registered_multiplier_s32.sv',
+    names = ['rtl/npu/writeback/requant_pkg.sv', 'rtl/npu/writeback/requant/requant_shift_pipeline.sv',
+             'rtl/npu/writeback/requant/requant_compute_lane.sv', 'rtl/npu/writeback/requant/requant_round_add.sv', 'rtl/npu/conv/registered_multiplier_s32.sv',
              'rtl/common/parallel_prefix_add.sv']
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
     rtl = resolve([ROOT / name for name in names], ROOT)

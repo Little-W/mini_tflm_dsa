@@ -19,22 +19,21 @@ COMMON = (
     "rtl/npu/dma/cache/conv_read_cache.sv",
     "rtl/npu/dma/cache/conv_sdp_ram.sv",
     "rtl/npu/dma/cache/conv_next_use_predictor.sv",
-    "rtl/npu/conv/conv_axi_span_reader.sv",
-    "rtl/common/onehot_check.sv",
-    "rtl/common/add_equal.sv",
-    "rtl/common/regfile.v",
+    "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
+    "rtl/common/logic/onehot_check.sv",
+    "rtl/common/compare/add_equal.sv",
+    "rtl/common/memory/regfile.v",
 )
 CASES = {
-    "size4_policy0": {"SIZE": 4, "LANES": 1, "BUS_WIDTH": 32, "CACHE_SETS": 8, "CACHE_POLICY": 0},
-    "size4_policy1": {"SIZE": 4, "LANES": 2, "BUS_WIDTH": 32, "CACHE_SETS": 8, "CACHE_POLICY": 1},
-    "size8_policy2": {"SIZE": 8, "LANES": 4, "BUS_WIDTH": 64, "CACHE_SETS": 8, "CACHE_POLICY": 2},
-    "size16_policy3": {"SIZE": 16, "LANES": 2, "BUS_WIDTH": 64, "CACHE_SETS": 128, "CACHE_POLICY": 3},
-    "size16_lanes4_policy3": {"SIZE": 16, "LANES": 4, "BUS_WIDTH": 64, "CACHE_SETS": 128, "CACHE_POLICY": 3},
+    "size4": {"SIZE": 4, "LANES": 1, "BUS_WIDTH": 32, "CACHE_SETS": 8},
+    "size8": {"SIZE": 8, "LANES": 4, "BUS_WIDTH": 64, "CACHE_SETS": 8},
+    "size16": {"SIZE": 16, "LANES": 2, "BUS_WIDTH": 64, "CACHE_SETS": 128},
+    "size16_lanes4": {"SIZE": 16, "LANES": 4, "BUS_WIDTH": 64, "CACHE_SETS": 128},
 }
 for line_bytes in (8, 32, 64, 128, 256):
     CASES[f"size4_line{line_bytes}"] = {"SIZE": 4, "LANES": 4, "BUS_WIDTH": 64,
-        "CACHE_SETS": 8, "CACHE_POLICY": 3, "LINE_BYTES": line_bytes}
-CASES["size4_lanes3"] = {"SIZE": 4, "LANES": 3, "BUS_WIDTH": 64, "CACHE_SETS": 8, "CACHE_POLICY": 3}
+        "CACHE_SETS": 8, "LINE_BYTES": line_bytes}
+CASES["size4_lanes3"] = {"SIZE": 4, "LANES": 3, "BUS_WIDTH": 64, "CACHE_SETS": 8}
 DERIVED_STATE = {
     "row_wrap_q": "row_wrap",
     "tap_wrap_q": "tap_wrap",
@@ -64,7 +63,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     snapshots = {}
     original_reference = read_rtl_source(args.reference_ref + ":" + FRONTEND, cwd=ROOT)
-    current_source = args.current_source.resolve() if args.current_source else ROOT / FRONTEND
+    current_source = (args.current_source.resolve() if args.current_source else
+                      ROOT / "rtl/npu/conv/im2col" / Path(FRONTEND).name)
     current = current_source.read_bytes()
     group_proof = None
     if args.group_proof:
@@ -114,8 +114,9 @@ def main():
         commands = []
         for label, source in snapshots.items():
             sources = [ROOT / COMMON[0], source, *(ROOT / path for path in COMMON[1:])]
+            policy_option = " -GCACHE_POLICY=3" if re.search(r"\bCACHE_POLICY\b", source.read_text().split(");", 1)[0]) else ""
             commands.extend([
-                "read_slang --top conv_im2col_frontend " + options + " " +
+                "read_slang --top conv_im2col_frontend " + options + policy_option + " " +
                 " ".join(shlex.quote(str(path)) for path in sources),
                 "prep -top conv_im2col_frontend -flatten", "memory_map", "async2sync", "opt_clean",
                 "rename conv_im2col_frontend " + label, "design -stash " + label,

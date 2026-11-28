@@ -22,6 +22,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     relative = "rtl/npu/loaders/ia_loader_cache_mgr.sv"
     original = subprocess.check_output(["git", "show", f"{args.reference}:{relative}"], cwd=ROOT, text=True)
+    relative = "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv"
     current = (ROOT / relative).read_text()
     design = out / "restore.sv"
     design.write_text(read_restore_source(original, "reference_restore") +
@@ -82,7 +83,7 @@ def main():
     end
 endmodule
 """)
-    sources = [ROOT / "rtl/npu/loaders/ia_address_add.sv", ROOT / "rtl/common/parallel_prefix_add.sv"]
+    sources = [ROOT / "rtl/npu/loaders/ia/ia_address_add.sv", ROOT / "rtl/common/parallel_prefix_add.sv"]
     summary = dict(passed=False, seed=20261125, source_sha256={
         relative: hashlib.sha256(current.encode()).hexdigest(),
         **{str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}}, runs=[])

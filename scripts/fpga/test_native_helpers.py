@@ -112,6 +112,7 @@ def export_hierarchy(folder, top):
     """Normalize aliases and retain every reachable hierarchy definition."""
     script = folder / 'hierarchy.ys'
     script.write_text(f'read_rtlil {folder / "elaborated.il"}\n'
+                     'proc\n'
                      f'select {top} %s %s %s %s\n'
                      'opt_expr\nopt_clean\n'
                      f'write_json -selected {folder / "hierarchy.json"}\n')
@@ -242,6 +243,12 @@ def main():
     args = parser.parse_args()
     output, source_root = args.out.resolve(), args.source_root.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    sys.path.insert(0, str(ROOT / 'test'))
+    from rtl_reference import current_rtl_path, read_current_source
+    def source_path(name):
+        return str(current_rtl_path(Path('rtl/npu/conv') / name, root=source_root).relative_to(source_root))
+    def common_path(name):
+        return str(current_rtl_path(Path('rtl/common') / name, root=source_root).relative_to(source_root))
     small = output / 'helper_instances.sv'
     small.write_text(SMALL)
     duplicate = output / 'duplicate_instances.sv'
@@ -251,26 +258,26 @@ def main():
     addition = output / 'add_equal_instances.sv'
     addition.write_text(add_equal_source())
     cases = {'helpers': {'top': 'helper_instances',
-             'sources': [str(small), 'rtl/common/onehot_mux.sv',
-                         'rtl/npu/conv/conv_channel_range_compare.sv'], 'options': [],
+             'sources': [str(small), common_path('onehot_mux.sv'),
+                         source_path('conv_channel_range_compare.sv')], 'options': [],
              'configuration': 'Independent instances with repeated and distinct helper parameters'}}
     cases['duplicate'] = {'top': 'duplicate_inputs',
-                         'sources': [str(duplicate), 'rtl/common/onehot_mux.sv'], 'options': [],
+                          'sources': [str(duplicate), common_path('onehot_mux.sv')], 'options': [],
                          'configuration': 'Independent helper instances receiving identical inputs'}
     cases['parallel_compare'] = {
         'top': 'parallel_compare_instances',
-        'sources': [str(comparison), 'rtl/common/parallel_unsigned_compare.sv'],
+        'sources': [str(comparison), common_path('parallel_unsigned_compare.sv')],
         'options': ['-D', 'SYNTHESIS=1'],
         'configuration': 'Repeated complete comparator trees at widths 1, 2, 3, 7, 16, 27, 35 and 64',
     }
     cases['add_equal'] = {
         'top': 'add_equal_instances',
-        'sources': [str(addition), 'rtl/common/add_equal.sv'],
+        'sources': [str(addition), common_path('add_equal.sv')],
         'options': ['-D', 'SYNTHESIS=1'],
         'configuration': 'Original add_equal parents at twelve widths and both structural modes, with repeated 32-bit instances',
     }
     if any(name.startswith('formatter') for name in args.cases):
-        stream = 'rtl/npu/conv/conv_im2col_stream.sv'
+        stream = source_path('conv_im2col_stream.sv')
         helper_model = output / 'formatter_helpers.sv'
         helper_model.write_text(formatter_helper_source())
         cases['formatter_helpers'] = {
@@ -278,22 +285,23 @@ def main():
             'options': ['-D', 'SYNTHESIS=1'],
             'configuration': 'Independent formatter helpers with recursive counts and vector widths',
         }
-        checker = source_root / 'test/conv_frontend/tools/check_return_formatter.py'
-        formatter = runpy.run_path(str(checker))['model']((source_root / stream).read_text())
-        formatter_model = output / 'formatter.sv'
-        formatter_model.write_text(formatter[formatter.index('module formatter #'):])
-        for lanes in (8, 16):
-            cases[f'formatter_{lanes}'] = {
-                'top': 'formatter', 'sources': [str(formatter_model), stream],
-                'options': ['-D', 'SYNTHESIS=1', f'-Gp_lanes={lanes}', f'-Gp_cache_read_bytes={lanes}'],
-                'parameters': {'p_lanes': lanes, 'p_cache_read_bytes': lanes},
-                'configuration': f'Complete {lanes}-lane formatter extracted from the production stream',
-            }
+        if any(name in ('formatter_8', 'formatter_16') for name in args.cases):
+            checker = source_root / 'test/conv_frontend/tools/check_return_formatter.py'
+            formatter = runpy.run_path(str(checker))['model'](read_current_source(source_root / stream))
+            formatter_model = output / 'formatter.sv'
+            formatter_model.write_text(formatter[formatter.index('module formatter #'):])
+            for lanes in (8, 16):
+                cases[f'formatter_{lanes}'] = {
+                    'top': 'formatter', 'sources': [str(formatter_model), stream],
+                    'options': ['-D', 'SYNTHESIS=1', f'-Gp_lanes={lanes}', f'-Gp_cache_read_bytes={lanes}'],
+                    'parameters': {'p_lanes': lanes, 'p_cache_read_bytes': lanes},
+                    'configuration': f'Complete {lanes}-lane formatter extracted from the production stream',
+                }
     for lanes in (8, 16):
         cases[f'descriptor_{lanes}'] = {
             'top': 'conv_im2col_descriptor',
             'sources': ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/conv_im2col_frontend_pkg.sv',
-                        'rtl/npu/conv/conv_im2col_descriptor.sv'],
+                        source_path('conv_im2col_descriptor.sv')],
             'options': ['-D', 'SYNTHESIS=1', '-Gp_size=16', f'-Gp_lanes={lanes}',
                         '-Gp_line_bytes=128', '-Gp_register_descriptor=0'],
             'parameters': {'p_size': 16, 'p_lanes': lanes, 'p_line_bytes': 128, 'p_register_descriptor': 0},

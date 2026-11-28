@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 
-from source_sections import dependencies, without_comments
+from source_sections import dependencies, read_module, without_comments
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,9 +67,9 @@ def bind(text, mapping):
 
 
 def model(source_root, check_entry):
-    frontend = (source_root / "rtl/npu/conv/conv_im2col_frontend.sv").read_text()
-    stream = (source_root / "rtl/npu/conv/conv_im2col_stream.sv").read_text()
-    descriptor = (source_root / "rtl/npu/conv/conv_im2col_descriptor.sv").read_text()
+    frontend = read_module(source_root, 'frontend')[0].read_text()
+    stream = read_module(source_root, 'stream')[0].read_text()
+    descriptor = read_module(source_root, 'descriptor')[0].read_text()
     stream_bindings = connections(frontend, "u_stream")
     descriptor_bindings = connections(frontend, "u_descriptor")
     assert stream_bindings["i_state"] == "operation_state"

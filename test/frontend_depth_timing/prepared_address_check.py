@@ -55,7 +55,7 @@ def main():
     p.add_argument('--source-root',type=Path,default=ROOT)
     p.add_argument('--out',type=Path,required=True)
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=args.source_root.resolve()/SOURCE
+    source=args.source_root.resolve()/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     test=out/'comparison.sv';test.write_text(unit(source.read_text()))
     script=out/'proof.ys';log=out/'proof.log'
     script.write_text('read_slang --top comparison '+shlex.quote(str(test))+
@@ -103,7 +103,7 @@ endmodule
     fourstate=out/'fourstate.log'
     with fourstate.open('w') as stream:
         subprocess.run(['vvp',str(sim)],stdout=stream,stderr=subprocess.STDOUT,check=True)
-    report={'passed':True,'input_assumptions':[], 'source_sha256':{str(source):digest(source)},
+    report={'passed':True,'input_assumptions':[], 'source_sha256':{str(args.source_root.resolve()/SOURCE):digest(source)},
             'formal_outputs':64,'fourstate_checks':8192,'proof_source_sha256':digest(test),
             'proof_log_sha256':digest(log),'fourstate_log_sha256':digest(fourstate)}
     (out/'summary.json').write_text(json.dumps(report,indent=2)+'\n')

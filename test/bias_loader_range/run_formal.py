@@ -32,7 +32,7 @@ def main():
   end
 '''
     reference=out/'reference.sv';reference.write_text(original.replace(marker,observer))
-    current=ROOT/SOURCE;memory=ROOT/'rtl/common/regfile.v';helper=ROOT/HELPER
+    current=ROOT/'rtl/npu/loaders/bias'/Path(SOURCE).name;memory=ROOT/'rtl/common/regfile.v';helper=ROOT/HELPER
     hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (current,memory,helper)}
     summary={'passed':False,'reference_ref':args.reference_ref,'source_sha256':hashes,
              'inputs_constrained':False,'reference_observer':'combinational sum of the original stored base and count',

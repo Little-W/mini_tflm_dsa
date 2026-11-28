@@ -33,13 +33,13 @@ def main():
         reference.append(path)
     cases = {}
     for label in ('reference', 'candidate'):
-        helpers = reference if label == 'reference' else [ROOT/name for name in SOURCES]
+        helpers = reference if label == 'reference' else [ROOT/'rtl/npu/writeback/requant'/Path(name).name for name in SOURCES]
         for prefix, top, options in [
             ('lane', 'requant_compute_lane', ['-Gp_delayed_parameters=1']),
             ('vec', 'vec_requant', ['-GBUS_WIDTH=64', '-GVLEN=16', '-GMAX_IA_REUSE=32',
              '-GENABLE_S16=1', '-Gp_compute_lanes=2', '-Gp_input_rows=512', '-Gp_parameter_output=0'])]:
             cases[prefix+'_'+label] = {
-                'top': top, 'sources': list(map(str, [ROOT/('rtl/npu/writeback/'+top+'.sv'), *helpers])),
+                'top': top, 'sources': list(map(str, [ROOT/('rtl/npu/writeback/requant/'+top+'.sv'), *helpers])),
                 'options': ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', *options],
                 'configuration': '完整量化模块的相同配置资源和实际寄存路径比较'}
     configuration = out/'cases.json'

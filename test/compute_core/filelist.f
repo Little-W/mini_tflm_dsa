@@ -6,8 +6,8 @@ tb_compute_core.sv
 ../../rtl/npu/compute/compute_core.sv
 ../../rtl/npu/compute/bias_mux.sv
 ../../rtl/npu/buffers/ps_buffer.sv
-../../rtl/npu/buffers/ps_buffer_wide_fifo.sv
-../../rtl/npu/buffers/ps_buffer_exact_ram.sv
+../../rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv
+../../rtl/npu/buffers/partial_sum/ps_buffer_exact_ram.sv
 ../../rtl/common/pseudo_dual_port_ram.v
 ../../rtl/common/regfile.v
 ../../rtl/npu/compute/ws_systolic_array.sv

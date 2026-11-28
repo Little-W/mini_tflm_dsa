@@ -26,8 +26,8 @@ def replace_once(text, old, new):
 
 def preview_bench(source, direct_response=True):
     text = source.read_text()
-    text = replace_once(text, ".CACHE_POLICY(3),.DEMAND_DEPTH(DEMAND_DEPTH)",
-                        ".CACHE_POLICY(3),.p_preview_request(1'b1),.DEMAND_DEPTH(DEMAND_DEPTH)")
+    text = replace_once(text, ".DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)",
+                        ".p_preview_request(1'b1),.DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH)")
     text = replace_once(text, "@(negedge clk);rst_n=0;req_valid=0;prefetch_valid=0;cfg_valid=0;rsp_ready=0;",
         "@(negedge clk);rst_n=0;req_valid=0;preview_valid=0;prefetch_valid=0;cfg_valid=0;rsp_ready=0;")
     start = text.index("    task automatic stream(")
@@ -285,7 +285,7 @@ def main():
     bench.write_text(preview_bench(bench_source, args.direct_response))
     files = [ROOT / "rtl/npu/dma/cache/conv_read_cache.sv",
              ROOT / "rtl/npu/dma/cache/conv_sdp_ram.sv",
-             ROOT / "rtl/npu/conv/conv_axi_span_reader.sv",
+             ROOT / "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
              ROOT / "test/conv_reuse/axi_counted_memory.sv", bench]
     files = runpy.run_path(str(ROOT / "test/monitors/sources.py"))["with_observers"](files)
     files = [root / path.relative_to(ROOT) if path.is_relative_to(ROOT / "rtl") else path

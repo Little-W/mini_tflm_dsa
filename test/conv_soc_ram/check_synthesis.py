@@ -10,7 +10,7 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RAM = ROOT/'rtl/soc/soc_axi_ram.sv'
+RAM = ROOT/'rtl/soc/memory/soc_axi_ram.sv'
 CONVERTER = ROOT/'fpga/vivado/tflm_ai_dsa_soc/scripts/cpu_memory.tcl'
 CPU_WORDS = 1024
 

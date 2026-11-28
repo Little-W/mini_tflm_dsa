@@ -19,7 +19,7 @@ SOURCES = {"ia_loader_ctrl": Path("rtl/npu/loaders/ia_loader_ctrl.sv"),
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "test"))
 from scripts.rtl.source_files import input_files, with_dependencies
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 PRODUCTION_IA = dict(DATA_WIDTH=16, SIZE=16, BUS_WIDTH=64, REG_WIDTH=32,
                      COUNT_WIDTH=29, CACHE_BLOCKS=32, PS_FRAME_COUNT=16,
@@ -62,14 +62,14 @@ def main():
         reference = out / (top + "_reference.sv")
         reference.write_text(read_rtl_source(f"{args.reference}:{relative}", cwd=ROOT, text=True))
         candidate = out / (top + "_candidate.sv")
-        candidate.write_bytes((ROOT / relative).read_bytes())
+        candidate.write_bytes(current_rtl_path(relative, root=ROOT).read_bytes())
         original_registers = set(re.findall(r"\b(\w+)\s*<=", reference.read_text()))
         candidate_registers = set(re.findall(r"\b(\w+)\s*<=", candidate.read_text()))
         if original_registers != candidate_registers:
             raise RuntimeError("分组比较需要保留全部状态寄存器：" + top)
         source_sets[top] = {name: with_dependencies([path], ROOT)
                             for name, path in (("reference", reference), ("candidate", candidate))}
-        for path in input_files(with_dependencies([ROOT / relative], ROOT), ROOT):
+        for path in input_files(with_dependencies([current_rtl_path(relative, root=ROOT)], ROOT), ROOT):
             hashes[str(path.relative_to(ROOT))] = digest(path)
         reference_hashes[top] = digest(reference)
 

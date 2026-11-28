@@ -38,7 +38,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [ROOT / "rtl/common/parallel_prefix_add.sv",
-               ROOT / "rtl/npu/writeback/requant_round_add.sv"]
+               ROOT / "rtl/npu/writeback/requant/requant_round_add.sv"]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     profiles = []
     for width, low in [(2, 1), (3, 2), (16, 8), (32, 16),

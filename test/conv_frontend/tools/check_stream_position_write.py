@@ -15,6 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file, resolve_reference
 SOURCE = Path('rtl/npu/conv/conv_im2col_frontend.sv')
 FIELDS = {'ix': 35, 'iy': 35, 'pixel_index': 32, 'pad_q': 1,
@@ -158,7 +159,8 @@ def main() -> None:
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_data = (root/SOURCE).read_bytes()
+    current_source = current_rtl_path(SOURCE, root=root)
+    current_data = current_source.read_bytes()
     if args.reference_root:
         reference_data = (args.reference_root.resolve()/SOURCE).read_bytes()
         reference_commit = None
@@ -190,7 +192,7 @@ def main() -> None:
                        check=True, timeout=300)
     assert f'PASS checks={checks}' in run_log.read_text()
     binary.unlink()
-    assert sha(current_data) == sha((root/SOURCE).read_bytes()), 'Production source changed'
+    assert sha(current_data) == sha(current_source.read_bytes()), 'Production source changed'
     report = {'passed': True, 'source_sha256': {str(SOURCE): sha(current_data)},
               'reference_commit': reference_commit, 'reference_sha256': {str(SOURCE): sha(reference_data)},
               'formal_properties': ['all_six_field_next_values', 'all_six_field_write_enables'],

@@ -35,8 +35,8 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', args.reference+'^{commit}'],
                                        cwd=source, text=True).strip()
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    tops = ('rtl/npu/writeback/vec_s8_to_fifo.sv',
-            'rtl/npu/writeback/vec_s16_to_fifo.sv')
+    tops = ('rtl/npu/writeback/s8/vec_s8_to_fifo.sv',
+            'rtl/npu/writeback/s16/vec_s16_to_fifo.sv')
     current = resolve([source/name for name in tops], source)
 
     # 每个参考模块及其依赖均从同一 Git 提交读取，统一重命名后独立实例化。
@@ -45,7 +45,9 @@ def main():
     archive = subprocess.check_output(['git', 'archive', revision, 'rtl'], cwd=source)
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         files.extractall(snapshot, filter='data')
-    reference_paths = resolve([snapshot/name for name in tops], snapshot)
+    reference_tops = ('rtl/npu/writeback/vec_s8_to_fifo.sv',
+                      'rtl/npu/writeback/vec_s16_to_fifo.sv')
+    reference_paths = resolve([snapshot/name for name in reference_tops], snapshot)
     originals = {str(path.relative_to(snapshot)): path.read_text() for path in reference_paths}
     names = set()
     for text in originals.values():

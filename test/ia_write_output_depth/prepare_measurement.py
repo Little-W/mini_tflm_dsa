@@ -12,6 +12,7 @@ from rtl_reference import read_rtl_source_group, read_current_source, shared_ia_
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/loaders/ia_loader_cache_mgr.sv'
+CURRENT_SOURCE = 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
 DEPENDENCY = 'rtl/npu/compute/select_add.sv'
 
 
@@ -27,7 +28,7 @@ def main():
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
         data = (read_rtl_source_group(args.reference + ':' + SOURCE, cwd=ROOT)
-                if label == 'reference' else read_current_source(ROOT / SOURCE).encode())
+                if label == 'reference' else read_current_source(ROOT / CURRENT_SOURCE).encode())
         snapshot = out / (label + '.sv')
         snapshot.write_bytes(data)
         hashes[label] = hashlib.sha256(data).hexdigest()

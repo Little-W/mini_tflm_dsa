@@ -75,7 +75,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()
     reference = read_rtl_source(args.reference + ":" + SOURCE, cwd=ROOT, text=True)
     bodies = {"reference": extract(reference), "current": extract(current)}
     range_bodies = {"reference": extract_range(reference), "current": extract_range(current)}

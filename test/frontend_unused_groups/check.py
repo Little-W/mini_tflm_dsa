@@ -99,7 +99,7 @@ def main():
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
     source_hashes = {}
     rows = []
-    inputs = [ROOT / 'rtl/npu/conv/conv_im2col_geometry.sv', ROOT / 'rtl/npu/conv/conv_im2col_stream.sv']
+    inputs = [ROOT / 'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv', ROOT / 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv']
     for path in inputs:
         source_hashes[str(path)] = digest(path)
     for case in configurations():

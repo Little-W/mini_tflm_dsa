@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = Path("rtl/npu/writeback/vec_requant.sv")
+RTL = Path("rtl/npu/writeback/requant/vec_requant.sv")
 
 
 def amount_storage(source, name="amount_storage"):

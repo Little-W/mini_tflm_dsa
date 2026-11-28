@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def module(text, name):
@@ -28,8 +30,8 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    paths = [root / 'rtl/npu/conv/conv_im2col_frontend.sv'
-             for root in (args.source_root, args.reference_root)]
+    paths = [current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root),
+             args.reference_root / 'rtl/npu/conv/conv_im2col_frontend.sv']
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
     sv = args.out / 'group_selection.sv'
     sv.write_text(module(paths[0].read_text(), 'current') + module(paths[1].read_text(), 'reference') + '''

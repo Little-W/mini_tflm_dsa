@@ -38,7 +38,10 @@ def main():
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    sources = resolve([root / "rtl/npu/loaders/bias_scalar_word_match.sv"], root)
+    loader_dir = root / "rtl/npu/loaders"
+    if (loader_dir / "bias").is_dir():
+        loader_dir = loader_dir / "bias"
+    sources = resolve([loader_dir / "bias_scalar_word_match.sv"], root)
     hashes = {str(path): digest(path) for path in sources}
     report = dict(passed=True, input_constraints=[], source_sha256=hashes, profiles=[], complete_modules=[])
 
@@ -125,7 +128,7 @@ endmodule
             report["profiles"].append(row)
             print(name, "PASS", match[1], flush=True)
     if args.full or args.full_only:
-        current = root / "rtl/npu/loaders/bias_loader_buffer.sv"
+        current = loader_dir / "bias_loader_buffer.sv"
         reference = out / "reference.sv"
         reference.write_bytes(subprocess.check_output(["git", "show", args.reference+":rtl/npu/loaders/bias_loader_buffer.sv"], cwd=ROOT))
         report["parent_source_sha256"] = digest(current)

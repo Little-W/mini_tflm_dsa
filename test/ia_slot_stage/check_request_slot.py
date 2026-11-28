@@ -20,6 +20,8 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     source = args.source_root / 'rtl/npu/loaders/ia_loader.sv'
+    if (source.parent / 'ia' / source.name).is_file():
+        source = source.parent / 'ia' / source.name
     text = source.read_text()
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     sum_expression = re.search(r'assign request_slot_sum\s*=\s*([^;]+);', text).group(1)

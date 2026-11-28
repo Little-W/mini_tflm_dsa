@@ -11,7 +11,8 @@ import runpy
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/soc/soc_axi_ram.sv")
+SOURCE = Path("rtl/soc/memory/soc_axi_ram.sv")
+REFERENCE_SOURCE = Path("rtl/soc/soc_axi_ram.sv")
 
 
 def digest(path):
@@ -130,7 +131,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current = (ROOT / SOURCE).read_text()
-    reference = subprocess.check_output(["git", "show", args.reference + ":" + str(SOURCE)],
+    reference = subprocess.check_output(["git", "show", args.reference + ":" + str(REFERENCE_SOURCE)],
                                         cwd=ROOT, text=True)
     for name, source in (("current", current), ("reference", reference)):
         (out / (name + ".sv")).write_text(wrapper("bound_" + name, source))

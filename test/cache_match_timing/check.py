@@ -118,7 +118,7 @@ def main():
                     "-GLINE_BYTES=16", "-GBUS_WIDTH=64", "-GREAD_WIDTH=32", "-Gp_defer_retire_shift=1",
                     "-GDEMAND_DEPTH=" + str(depth)],
                 sources=[str(target), "rtl/npu/dma/cache/conv_sdp_ram.sv",
-                    "rtl/npu/conv/conv_axi_span_reader.sv", "rtl/npu/conv/conv_axi_read_guard.sv"],
+                    "rtl/npu/conv/axi_read/conv_axi_span_reader.sv", "rtl/npu/conv/axi_read/conv_axi_read_guard.sv"],
                 configuration=f"128 组、2 路、16 字节缓存行、64 位 AXI、{depth} 个需求请求名额")
     if current != args.candidate.read_text():
         raise RuntimeError("证明期间缓存源码发生变化")

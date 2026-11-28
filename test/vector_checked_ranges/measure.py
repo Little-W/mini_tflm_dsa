@@ -17,6 +17,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
 CHECKER = Path('rtl/npu/conv/vector_config_check.sv')
+CURRENT_SOURCE = SOURCE.parent / 'vector' / SOURCE.name
+CURRENT_CHECKER = CHECKER.parent / 'vector' / CHECKER.name
 RANGE_STATE = ('u_range_guard.end_q', 'u_engine.u_config_check.range_end_q',
                'u_engine.u_config_check.range_end_low', 'u_engine.u_config_check.range_end_carry',
                'u_engine.u_config_check.o_read_end')
@@ -82,16 +84,16 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     original = out / 'reference.sv'
     original.write_text(read_rtl_source(args.reference+':'+str(SOURCE), cwd=ROOT, text=True))
-    current = out / 'current.sv'; current.write_bytes((ROOT/SOURCE).read_bytes())
+    current = out / 'current.sv'; current.write_bytes((ROOT/CURRENT_SOURCE).read_bytes())
     checker_original = out/'checker_reference.sv'
     checker_original.write_text(read_rtl_source(args.reference+':'+str(CHECKER), cwd=ROOT, text=True))
-    checker_current = out/'checker_current.sv'; checker_current.write_bytes((ROOT/CHECKER).read_bytes())
+    checker_current = out/'checker_current.sv'; checker_current.write_bytes((ROOT/CURRENT_CHECKER).read_bytes())
     measurement = out/'measure.sv'
-    measurement.write_text(wrapper(current.read_text(), (ROOT/'rtl/npu/conv/conv_axi_read_guard.sv').read_text()))
+    measurement.write_text(wrapper(current.read_text(), (ROOT/'rtl/npu/conv/axi_read/conv_axi_read_guard.sv').read_text()))
     conv = ROOT/'rtl/npu/conv'
     dependencies = [conv/'conv_im2col_pkg.sv', conv/'vector_engine_pkg.sv']
-    dependencies += [path for path in sorted(conv.glob('*.sv')) if path not in dependencies and
-                     path not in (ROOT/SOURCE, ROOT/CHECKER)]
+    dependencies += [path for path in sorted(conv.rglob('*.sv')) if path not in dependencies and
+                     path not in (ROOT/CURRENT_SOURCE, ROOT/CURRENT_CHECKER)]
     dependencies += list(sorted((ROOT/'rtl/common').glob('*.v')))+list(sorted((ROOT/'rtl/common').glob('*.sv')))
     cases = {name: {'top': 'vector_ranges_measure',
                    'options': ['-D', 'SYNTHESIS=1', '-GTILE=16', '-GBUS_WIDTH=64', '-GPE_COUNT=8'],
@@ -151,7 +153,7 @@ stat
             with path.open('rb') as source, gzip.open(str(path) + '.gz', 'wb') as dest:
                 shutil.copyfileobj(source, dest)
             path.unlink()
-    if digest(current) != digest(ROOT / SOURCE) or digest(checker_current) != digest(ROOT / CHECKER):
+    if digest(current) != digest(ROOT / CURRENT_SOURCE) or digest(checker_current) != digest(ROOT / CURRENT_CHECKER):
         raise RuntimeError('测量期间 RTL 内容发生变化')
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({name: {'lut': row['resources']['logic_lut_cells'],

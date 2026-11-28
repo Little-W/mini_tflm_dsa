@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from run_formal import ROOT, SOURCE, pointer_model, read_rtl_source
+from run_formal import ROOT, SOURCE, CURRENT, pointer_model, read_rtl_source
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / SOURCE).read_text()
+    source = (ROOT / CURRENT).read_text()
     reference = read_rtl_source(f"415a70a:{SOURCE}", cwd=ROOT, text=True)
     model = out / "pointer.sv"
     model.write_text(pointer_model(source, reference))
@@ -81,7 +81,7 @@ endmodule
                   source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                   model_sha256=hashlib.sha256(model.read_bytes()).hexdigest(),
                   testbench_sha256=hashlib.sha256(testbench.read_bytes()).hexdigest())
-    if source != (ROOT / SOURCE).read_text():
+    if source != (ROOT / CURRENT).read_text():
         raise RuntimeError("验证期间源码发生变化")
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     print(result.stdout, end="")

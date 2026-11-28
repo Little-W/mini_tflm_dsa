@@ -121,7 +121,7 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
     source_root=args.source_root.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    frontend=(source_root/FRONTEND).read_text();predictor=(source_root/PREDICTOR).read_text()
+    frontend=(source_root/'rtl/npu/conv/im2col/conv_im2col_frontend.sv').read_text();predictor=(source_root/PREDICTOR).read_text()
     cases=[(f'word_l{lanes}_b{bits}','word_comparison',word_unit(frontend),
             [f'-GLANES={lanes}',f'-Gp_word_shift={bits}']) for lanes in (1,2,4,5,7,8) for bits in (2,3,4)]
     cases.append(('predictor_round','predictor_comparison',predictor_unit(predictor),[]))
@@ -146,8 +146,9 @@ def main():
         results.append({'case':name,'passed':True,'log':str(log)})
         print('FRONTEND_CONTROL_EQUIVALENCE_PASS',name,flush=True)
     (out/'summary.json').write_text(json.dumps({'passed':True,'cases':results,
-        'source_sha256':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in
-         [source_root/FRONTEND,source_root/PREDICTOR,source_root/'rtl/common/parallel_prefix_add.sv']}},
+        'source_sha256':{str(source_root/FRONTEND):hashlib.sha256(frontend.encode()).hexdigest(),
+         **{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in
+         [source_root/PREDICTOR,source_root/'rtl/common/parallel_prefix_add.sv']}}},
         ensure_ascii=False,indent=2)+'\n')
 
 

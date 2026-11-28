@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT/'test'))
+from rtl_reference import current_rtl_path
+
 TF=ROOT/'drivers/tflm/tflm/tflite-micro'
 
 def command(argv,log):
@@ -56,9 +60,10 @@ def main():
     parser.add_argument('--jobs',type=int,default=1)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     source_root=args.source_root.resolve()
-    rtl_sources=[source_root/'rtl/npu/conv/vector_softmax.sv',
-                 source_root/'rtl/npu/conv/vector_softmax_accumulator.sv',
-                 source_root/'rtl/common/parallel_prefix_add.sv']
+    rtl_sources=[current_rtl_path(path, root=source_root) for path in (
+        'rtl/npu/conv/vector/vector_softmax.sv',
+        'rtl/npu/conv/vector/vector_softmax_accumulator.sv',
+        'rtl/common/parallel_prefix_add.sv')]
     source_sha256={str(p):hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in [*rtl_sources,HERE/'vector_softmax_test.sv',HERE/'main.cpp',Path(__file__)]}
     replay=out/'model_cases.txt';models=prepare_replay(args.prepared,replay);records=[]

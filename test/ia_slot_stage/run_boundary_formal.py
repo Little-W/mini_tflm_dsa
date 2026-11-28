@@ -15,6 +15,12 @@ from rtl_reference import shared_ia_options
 SOURCES = [Path('rtl/npu/loaders') / (name + '.sv')
            for name in ('ia_loader', 'ia_loader_ctrl', 'ia_loader_cache_mgr')]
 SOURCES.append(Path('rtl/npu/compute/select_add.sv'))
+
+def source_path(root, relative):
+    path = root / relative
+    nested = path.parent / 'ia' / path.name
+    return nested if relative.parent == Path('rtl/npu/loaders') and nested.is_file() else path
+
 CASES = {
     'production': dict(SIZE=16, BUS_WIDTH=64, COUNT_WIDTH=29, CACHE_BLOCKS=32,
                        ORDERED_JOB=1, PS_FRAME_COUNT=16,
@@ -32,7 +38,7 @@ def digest(path):
 
 def make_valid_wrapper(root, destination):
     """按实际端口写使能比较数据，同时保留其余全部公开输出。"""
-    source = (root / SOURCES[0]).read_text()
+    source = source_path(root, SOURCES[0]).read_text()
     header = source[:source.index(');') + 2].replace(
         'module ia_loader #(', 'module ia_loader_valid #(', 1)
     parameters = re.findall(r'parameter\s+(?:int\s+unsigned|bit|integer)\s+(\w+)\s*=', header)
@@ -58,15 +64,15 @@ def main():
     roots = {'reference': args.reference_root.resolve(), 'current': args.source_root.resolve()}
     paths = {}
     for label, root in roots.items():
-        paths[label] = [root / path for path in SOURCES] + sorted(
+        paths[label] = [source_path(root, path) for path in SOURCES] + sorted(
             path for path in (root / 'rtl/common').iterdir() if path.suffix in ('.v', '.sv'))
-        paths[label] += [root / 'rtl/npu/loaders' / helper for helper in
-                         ('ia_ordered_coordinate_equal.sv', 'ia_ordered_coordinate_same.sv')
-                         if (root / 'rtl/npu/loaders' / helper).is_file()]
+        paths[label] += [source_path(root, Path('rtl/npu/loaders') / helper) for helper in
+                          ('ia_ordered_coordinate_equal.sv', 'ia_ordered_coordinate_same.sv')
+                         if source_path(root, Path('rtl/npu/loaders') / helper).is_file()]
     hashes = {label: {str(path.relative_to(roots[label])): digest(path)
                      for path in values} for label, values in paths.items()}
     certificate=json.loads(args.cursor_proof.read_text())
-    ctrl=roots['current']/'rtl/npu/loaders/ia_loader_ctrl.sv'
+    ctrl=source_path(roots['current'], Path('rtl/npu/loaders/ia_loader_ctrl.sv'))
     if not certificate['passed'] or certificate['source_sha256']!=digest(ctrl):
         raise RuntimeError('Cursor relation certificate does not match the source')
     if len([row for row in certificate['runs'] if row['name'].startswith('cursor_w') and row['passed']]) != 9:

@@ -85,7 +85,7 @@ def main():
     if save_block(candidate) != save_block(reference):
         raise RuntimeError("配置寄存器的复位或更新结构发生变化")
     common = args.source_root.resolve() / "rtl/common/unsigned_compare.sv"
-    helper = args.source_root.resolve() / "rtl/npu/top/npu_output_bias_mask.sv"
+    helper = args.source_root.resolve() / "rtl/npu/top/output_bias/npu_output_bias_mask.sv"
     helpers = [common, helper] if helper.is_file() else [common]
     reports = []
     for width, valid in [(1,1),(4,3),(8,5),(16,9),(32,9),(32,10),(32,16),(32,32),(35,17),(64,9)]:

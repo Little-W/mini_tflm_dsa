@@ -43,8 +43,11 @@ def build_comparison(runner, repository: Path, out: Path, args,
     packages = [package, npu / "conv/vector_engine_pkg.sv"]
     sources = packages + [path for path in sorted(npu.rglob("*.sv")) if path not in packages]
     sources += sorted(npu.rglob("*.v"))
-    sources += sorted((repository / "rtl/common").glob("regfile.v"))
-    sources += [repository / "rtl/common/pseudo_dual_port_ram.v", repository / "test/conv_npu/axi_memory.sv"]
+    sources += sorted((repository / "rtl/common").rglob("regfile.v"))
+    ram = repository / "rtl/common/memory/pseudo_dual_port_ram.v"
+    if not ram.is_file():
+        ram = repository / "rtl/common/pseudo_dual_port_ram.v"
+    sources += [ram, repository / "test/conv_npu/axi_memory.sv"]
     if testbench is None:
         sources.append(repository / "test/conv_npu/tb_conv_npu.sv")
     monitor = Path(__file__).resolve().with_name("axi_monitor.sv")
@@ -60,7 +63,7 @@ def build_comparison(runner, repository: Path, out: Path, args,
                f"-DTB_PS_FRAME_COUNT={getattr(args, 'ps_frames', 16)}",
                f"-DTB_PS_STORAGE_ROWS={getattr(args, 'ps_storage_rows', 0)}",
                f"-DTB_OA_S16_FIFO_BANKS_MAX={getattr(args, 's16_output_banks', 0)}",
-               f"-DTB_CONV_CACHE_SETS={args.cache_sets}", f"-DTB_CONV_CACHE_POLICY={args.cache_policy}",
+               f"-DTB_CONV_CACHE_SETS={args.cache_sets}",
                f"-DTB_BUS_WIDTH={args.bus_width}", f"-DTB_DMA_MAX_BYTES={args.dma_max_bytes}",
                f"-DTB_READ_BEAT_CYCLES={args.read_beat_cycles}",
                f"-DTB_READ_FIRST_LATENCY={args.first_read_latency}",
@@ -80,7 +83,7 @@ def build_comparison(runner, repository: Path, out: Path, args,
              "ia_cache_blocks": getattr(args, "ia_cache_blocks", 4), "ps_frames": getattr(args, "ps_frames", 16),
              "ps_storage_rows": getattr(args, "ps_storage_rows", 0),
              "s16_output_banks_max": getattr(args, "s16_output_banks", 0),
-             "cache_ways": 2, "cache_line_bytes": 16, "cache_policy": args.cache_policy,
+              "cache_ways": 2, "cache_line_bytes": 16,
              "command": [str(value) for value in command], "source_sha256": before,
              "top_module": top_module, "comparison_source_sha256": comparison_before,
              "comparison_defines": comparison_defines,
@@ -229,7 +232,6 @@ def main() -> int:
     parser.add_argument("--cases", nargs="+")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--cache-sets", type=int, default=128)
-    parser.add_argument("--cache-policy", type=int, default=3)
     parser.add_argument("--ia-cache-blocks", type=int, default=8)
     parser.add_argument("--ps-frames", type=int, default=16)
     parser.add_argument("--ps-storage-rows", type=int, default=799)
@@ -277,8 +279,7 @@ def main() -> int:
     build_dir.mkdir(exist_ok=True)
     if args.skip_build:
         build = json.loads((build_dir / "build.json").read_text())
-        if (build["size"] != 16 or build["cache_sets"] != args.cache_sets or
-                build["cache_policy"] != args.cache_policy or build["returncode"]):
+        if (build["size"] != 16 or build["cache_sets"] != args.cache_sets or build["returncode"]):
             raise ValueError("Compiled NPU profile differs from requested profile")
         if build.get("dma_max_bytes", 1024) != args.dma_max_bytes or build.get("bus_width", 32) != args.bus_width:
             raise ValueError("Compiled DMA transaction limit differs from requested limit")
@@ -360,7 +361,6 @@ def main() -> int:
                           "declared_main_buffer_total_bytes": sum(buffers.values()),
                           "buffer_scope": "Declared main RAM payload; excludes caches, parameter tables, PE registers and control queues. INT16 output RAM is instantiated but inactive for these INT8 cases.",
                           "window_cache_data_bytes": args.cache_sets * 2 * 16,
-                          "window_cache_policy": args.cache_policy,
                           "window_cache_used_for_common_gemm": False,
                           "cold_start": "Each case starts a fresh simulator process and resets the complete DUT; only external tensor memory is initialized.",
                           "memory": memory_profile(args),

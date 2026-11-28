@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path, historical_rtl_path
 SOURCE = "rtl/npu/conv/conv_im2col_geometry.sv"
 PROFILES = (
     dict(p_size=4, p_slot_w=2, p_lanes=1, p_line_bytes=16,
@@ -51,14 +53,15 @@ def main():
                                        cwd=ROOT, text=True).strip()
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
     files = resolve([ROOT / "rtl/npu/conv/conv_im2col_pkg.sv",
-                     ROOT / "rtl/npu/conv/conv_im2col_frontend_pkg.sv", ROOT / SOURCE], ROOT)
+                     ROOT / "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+                     current_rtl_path(SOURCE, root=ROOT)], ROOT)
     files.append(ROOT / "include/conv_im2col_prepared_tile.svh")
     hashes, snapshots = {}, {}
     for label in ("reference", "current"):
         hashes[label], snapshots[label] = {}, []
         for original in files:
             relative = original.relative_to(ROOT)
-            data = (subprocess.check_output(["git", "show", f"{revision}:{relative}"], cwd=ROOT)
+            data = (subprocess.check_output(["git", "show", f"{revision}:{historical_rtl_path(relative, revision, root=ROOT)}"], cwd=ROOT)
                     if label == "reference" else original.read_bytes())
             path = out / "sources" / label / relative
             path.parent.mkdir(parents=True, exist_ok=True)

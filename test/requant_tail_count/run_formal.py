@@ -107,9 +107,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     relative = 'rtl/npu/writeback/vec_requant.sv'
     source_root = args.source_root.resolve()
-    candidate = (source_root / relative).read_text()
+    candidate = (source_root / 'rtl/npu/writeback/requant/vec_requant.sv').read_text()
     helper = source_root / 'rtl/common/parallel_prefix_add.sv'
     reference_path = args.reference_root.resolve() / relative if args.reference_root else None
+    if reference_path is not None and not reference_path.is_file():
+        reference_path = args.reference_root.resolve() / 'rtl/npu/writeback/requant/vec_requant.sv'
     reference = reference_path.read_text() if reference_path else \
         read_rtl_source(args.reference_rev + ':' + relative, cwd=ROOT, text=True)
     fragments = {name: local_helpers(source, arithmetic(source), name)

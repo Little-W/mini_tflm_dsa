@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--verilator", default=shutil.which("verilator") or "verilator")
     parser.add_argument("--out", type=Path, default=ROOT / "build/regfile")
     args = parser.parse_args()
-    sources = [ROOT / "rtl/common/regfile.v", ROOT / "rtl/common/pseudo_dual_port_ram.v",
+    sources = [ROOT / "rtl/common/memory/regfile.v", ROOT / "rtl/common/memory/pseudo_dual_port_ram.v",
                ROOT / "test/regfile/tb_regfile.sv"]
     hashes = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     results = []

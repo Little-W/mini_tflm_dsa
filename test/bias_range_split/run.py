@@ -20,7 +20,7 @@ REFERENCE = 'c42f5ff9'
 SOURCE = 'rtl/npu/loaders/bias_request_end_compare.sv'
 REF = OUT / 'reference.sv'
 REF.write_text(subprocess.check_output(['git', 'show', REFERENCE + ':' + SOURCE], cwd=ROOT, text=True))
-ACTUAL = ROOT / SOURCE
+ACTUAL = ROOT / 'rtl/npu/loaders/bias/bias_request_end_compare.sv'
 resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
 dependencies = resolve([ACTUAL], ROOT)[1:]
 WIDTHS = (1, 7, 22, 23, 24, 29, 31, 32, 34, 44, 45, 46, 47)
@@ -122,8 +122,9 @@ unchanged = {}
 for relative in ('rtl/npu/loaders/bias_loader.sv', 'rtl/npu/loaders/bias_loader_ctrl.sv',
                  'rtl/npu/loaders/bias_loader_buffer.sv', 'rtl/npu/loaders/bias_resident_qualify.sv'):
     historical = subprocess.check_output(['git', 'show', REFERENCE + ':' + relative], cwd=ROOT)
-    assert (ROOT / relative).read_bytes() == historical, relative
-    unchanged[relative] = sha(ROOT / relative)
+    current = ROOT / relative.replace('rtl/npu/loaders/', 'rtl/npu/loaders/bias/')
+    assert current.read_bytes() == historical, relative
+    unchanged[str(current.relative_to(ROOT))] = sha(current)
 report = {'passed': True, 'formal': proofs, 'four_state': simulations,
           'reference_commit': REFERENCE, 'ports_unconstrained': True, 'all_public_outputs_compared': True,
           'parent_modules_unchanged': unchanged,

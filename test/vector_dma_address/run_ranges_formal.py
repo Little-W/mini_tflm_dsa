@@ -40,7 +40,7 @@ def main():
     p.add_argument('--reference-rev',default='dde5e7c9');args=p.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     ref=read_rtl_source(args.reference_rev+':'+SOURCE, cwd=ROOT, text=True)
-    cand=(ROOT/SOURCE).read_text()
+    cand=(ROOT/'rtl/npu/conv/vector/vector_engine.sv').read_text()
     packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
     commands=[];cases={}
     for label,source in [('reference',ref),('candidate',cand)]:

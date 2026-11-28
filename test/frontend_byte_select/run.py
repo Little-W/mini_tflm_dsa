@@ -31,7 +31,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     start = current.index("    // 字内偏移只有四种取值，固定字节选择直接形成当前写入数据。")
     end = current.index("    endcase", start) + len("    endcase")

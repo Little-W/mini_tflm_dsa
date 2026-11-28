@@ -17,7 +17,7 @@ SOURCE = Path('rtl/npu/conv/vector_engine.sv')
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
 sys.path.insert(0, str(ROOT / 'test'))
 from open_fpga_synth import run_stage
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 def main():
@@ -27,7 +27,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    candidate = (ROOT / SOURCE).read_text()
+    candidate = current_rtl_path(SOURCE, root=ROOT).read_text()
     reference = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT, text=True)
     first = candidate.index('  // 运算类型和描述符同时保存')
     last = candidate.index('  logic [31:0] position_next;', first)
@@ -83,7 +83,7 @@ equiv_induct -seq 2
 equiv_status -assert
 ''')
     result = run_stage(script, out / 'control.log', dict(os.environ))
-    if candidate != (ROOT / SOURCE).read_text():
+    if candidate != current_rtl_path(SOURCE, root=ROOT).read_text():
         raise RuntimeError('验证期间引擎源码发生变化')
     report = {'passed': True, 'input_constraints': None, 'output_bits': 15,
               'scope': '全部操作码、接收时刻、复位和任务保持条件',

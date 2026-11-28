@@ -27,11 +27,12 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = read_rtl_source(args.reference + ":" + SOURCE, cwd=ROOT)
-    current = (ROOT / SOURCE).read_bytes()
+    current_source = ROOT / 'rtl/npu/dma/window' / Path(SOURCE).name
+    current = current_source.read_bytes()
     snapshot = out / "reference_queue.sv"
     snapshot.write_bytes(reference)
     cases = {}
-    for label, source in (("reference", snapshot), ("current", SOURCE)):
+    for label, source in (("reference", snapshot), ("current", current_source)):
         cases[label] = dict(top="conv_window_queue",
             options=["-D", "SYNTHESIS=1", "-D", "XILINX_FPGA=1", "-GDEPTH=4", "-GTAG_W=2", "-GCOL_W=4"],
             sources=[str(source)], configuration="4 entries, 2-bit tags, 16 output columns")
@@ -42,7 +43,7 @@ def main():
             "--source-root", str(ROOT), "--out", str(out / "native"), "--case-config", str(config),
             "--cases", "reference", "current", "--lock-file", str(args.lock_file)],
             cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
-    if (ROOT / SOURCE).read_bytes() != current:
+    if current_source.read_bytes() != current:
         raise RuntimeError("Queue source changed during mapping")
     measurements = {}
     for label in cases:

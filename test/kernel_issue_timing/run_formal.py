@@ -11,8 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = {
-    'kernel_loader': Path('rtl/npu/loaders/kernel_loader.sv'),
-    'kernel_loader_ctrl': Path('rtl/npu/loaders/kernel_loader_ctrl.sv'),
+    'kernel_loader': Path('rtl/npu/loaders/kernel/kernel_loader.sv'),
+    'kernel_loader_ctrl': Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'),
     'ps_window_scheduler': Path('rtl/npu/control/ps_window_scheduler.sv'),
 }
 
@@ -38,9 +38,12 @@ def main():
     source_sets = {}
     for label, folder in [('reference', args.reference_root.resolve()),
                           ('current', args.source_root.resolve())]:
-        sources = [folder / SOURCES[args.module]]
+        relative = SOURCES[args.module]
+        if label == 'reference' and args.module != 'ps_window_scheduler':
+            relative = Path('rtl/npu/loaders') / relative.name
+        sources = [folder / relative]
         if args.module == 'kernel_loader':
-            sources += [folder / 'rtl/npu/loaders' / name for name in
+            sources += [folder / ('rtl/npu/loaders' if label == 'reference' else 'rtl/npu/loaders/kernel') / name for name in
                         ('kernel_loader_ctrl.sv', 'kernel_loader_buffer.sv')]
         sources += sorted(path for path in (folder / 'rtl/common').glob('*')
                           if path.suffix in ('.sv', '.v'))

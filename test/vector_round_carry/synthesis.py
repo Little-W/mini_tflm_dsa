@@ -23,15 +23,15 @@ def main():
     folder = ROOT/'rtl/npu/conv'
     changed = ('vector_engine.sv', 'vector_round_shift.sv')
     packages = [folder/'conv_im2col_pkg.sv', folder/'vector_engine_pkg.sv']
-    files = packages+[p for p in sorted(folder.glob('*.sv')) if p not in packages and p.name not in changed]
+    files = packages+[p for p in sorted(folder.rglob('*.sv')) if p not in packages and p.name not in changed]
     cases = {}
     for label in (('reference', 'current') if args.reference_ref else ('current',)):
         sources = list(files)
         for name in changed:
-            source = folder/name
+            source = folder/'vector'/name
             if label == 'reference':
                 destination = out/('reference_'+name)
-                destination.write_bytes(read_rtl_source(args.reference_ref+':'+str(source.relative_to(ROOT)), cwd=ROOT))
+                destination.write_bytes(read_rtl_source(args.reference_ref+':'+str((folder/name).relative_to(ROOT)), cwd=ROOT))
                 source = destination
             sources.append(source)
         cases[label] = {'top': 'vector_engine', 'sources': list(map(str, sources)),

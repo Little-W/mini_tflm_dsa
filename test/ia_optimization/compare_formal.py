@@ -48,12 +48,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     common = sorted(path for path in (ROOT / "rtl/common").iterdir()
                     if path.suffix in (".sv", ".v"))
-    common.append(ROOT / "rtl/npu/loaders/ia_address_add.sv")
-    inputs = [ROOT / relative for relative in SOURCES] + common + [
-        ROOT / "rtl/npu/loaders/ia_ordered_coordinate_equal.sv",
-        ROOT / "rtl/npu/loaders/ia_ordered_coordinate_same.sv"]
-    if (ROOT / "rtl/npu/loaders/ia_row_step_register.sv").exists():
-        inputs.append(ROOT / "rtl/npu/loaders/ia_row_step_register.sv")
+    common.append(ROOT / "rtl/npu/loaders/ia/ia_address_add.sv")
+    inputs = [ROOT / relative.parent / "ia" / relative.name for relative in SOURCES] + common + [
+        ROOT / "rtl/npu/loaders/ia/ia_ordered_coordinate_equal.sv",
+        ROOT / "rtl/npu/loaders/ia/ia_ordered_coordinate_same.sv"]
+    if (ROOT / "rtl/npu/loaders/ia/ia_row_step_register.sv").exists():
+        inputs.append(ROOT / "rtl/npu/loaders/ia/ia_row_step_register.sv")
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in inputs}
     snapshots = {}
     for label in ("reference", "current"):
@@ -62,7 +62,7 @@ def main():
         snapshots[label] = []
         for relative in SOURCES:
             source = (read_rtl_source_group(f"{args.reference}:{relative}", cwd=ROOT, text=True)
-                      if label == "reference" else read_current_source(ROOT / relative))
+                      if label == "reference" else read_current_source(ROOT / relative.parent / "ia" / relative.name))
             path = folder / relative.name
             path.write_text(source)
             snapshots[label].append(path)

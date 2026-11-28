@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/conv/vector_writeback.sv"
+    source = ROOT / "rtl/npu/conv/vector/vector_writeback.sv"
     reference = ROOT / "test/vector_writeback_rotation/main.cpp"
     report = {"source_sha256": digest(source), "test_sha256": digest(reference), "runs": []}
     for width in (32, 64, 128):

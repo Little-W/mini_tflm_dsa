@@ -37,7 +37,7 @@ def execute(folder, commands):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rtl', type=Path, default=ROOT / SOURCE)
+    parser.add_argument('--rtl', type=Path, default=ROOT / 'rtl/npu/dma/block' / Path(SOURCE).name)
     parser.add_argument('--reference-ref', default='dba30863fce7a6c42d6e863ceafebf2023110d97')
     parser.add_argument('--reference-rtl', type=Path)
     parser.add_argument('--out', type=Path, required=True)

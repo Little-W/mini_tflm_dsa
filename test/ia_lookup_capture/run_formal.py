@@ -16,6 +16,12 @@ sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import shared_ia_options
 SOURCES = tuple(Path('rtl/npu/loaders') / (name + '.sv') for name in
                 ('ia_loader', 'ia_loader_ctrl', 'ia_loader_cache_mgr'))
+
+def source_path(root, relative):
+    path = root / relative
+    nested = path.parent / 'ia' / path.name
+    return nested if relative.parent == Path('rtl/npu/loaders') and nested.is_file() else path
+
 CASES = {
     'production': ['-GSIZE=16', '-GBUS_WIDTH=64', '-GDMA_LANES=8', '-GCOUNT_WIDTH=29',
                    '-GCACHE_BLOCKS=32', '-GORDERED_JOB=1',
@@ -53,10 +59,10 @@ def main() -> None:
         relatives = [*SOURCES, Path('rtl/npu/compute/select_add.sv'), *common]
         relatives += [Path('rtl/npu/loaders') / helper for helper in
                       ('ia_ordered_coordinate_equal.sv', 'ia_ordered_coordinate_same.sv')
-                      if (root / 'rtl/npu/loaders' / helper).is_file()]
+                      if source_path(root, Path('rtl/npu/loaders') / helper).is_file()]
         snapshots[label], hashes[label] = [], {}
         for relative in relatives:
-            source = root / relative
+            source = source_path(root, relative)
             target = snapshot / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(source.read_bytes())

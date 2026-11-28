@@ -15,6 +15,12 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/loaders/ia_loader.sv')
 
 
+def source_path(root, relative):
+    path = root / relative
+    nested = path.parent / 'ia' / path.name
+    return nested if nested.is_file() else path
+
+
 def assignment(text: str, name: str, prefix: str = 'assign ') -> str:
     match = re.search(re.escape(prefix + name) + r'\s*=.*?;', text, re.S)
     if match is None:
@@ -200,9 +206,9 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference = (args.reference_root.resolve() / SOURCE).read_text()
-    candidate = (args.source_root.resolve() / SOURCE).read_text()
-    controller_path = args.source_root.resolve() / 'rtl/npu/loaders/ia_loader_ctrl.sv'
+    reference = source_path(args.reference_root.resolve(), SOURCE).read_text()
+    candidate = source_path(args.source_root.resolve(), SOURCE).read_text()
+    controller_path = source_path(args.source_root.resolve(), Path('rtl/npu/loaders/ia_loader_ctrl.sv'))
     rtl = out / 'comparison.sv'
     rtl.write_text(unit(reference, candidate, controller_path.read_text()))
     records = []

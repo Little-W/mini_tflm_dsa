@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 ADD = Path("rtl/common/add_equal.sv")
 DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
@@ -202,9 +203,10 @@ def main():
     parallel = root/"rtl/common/parallel_unsigned_compare.sv"
     if parallel.exists():
         paths.append(parallel.relative_to(root))
-    hashes = {str(root/path): digest(root/path) for path in paths}
+    current_path = lambda path: current_rtl_path(path, root=root)
+    hashes = {str(current_path(path)): digest(current_path(path)) for path in paths}
     hashes[str(Path(__file__).resolve())] = digest(__file__)
-    current = {path: (root/path).read_text() for path in paths}
+    current = {path: current_path(path).read_text() for path in paths}
     previous = {path: read_reference_file(root, args.reference_ref, str(path), text=True) for path in (ADD, DESCRIPTOR, GEOMETRY)}
     reference_add = out/"reference_add_equal.sv"
     reference_add.write_text(re.sub(r"\badd_equal\b", "reference_add_equal", previous[ADD]))

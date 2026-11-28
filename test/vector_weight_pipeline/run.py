@@ -11,8 +11,11 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = Path('rtl/npu/conv/vector_engine.sv')
+ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
 PROFILES = ((1, 1), (3, 2), (6, 6), (10, 6), (12, 8), (17, 16))
 
 
@@ -37,7 +40,7 @@ def main():
     parser.add_argument('--iverilog', default='iverilog')
     parser.add_argument('--vvp', default='vvp')
     args = parser.parse_args()
-    source = args.source_root.resolve() / ENGINE
+    source = current_rtl_path(ENGINE, root=args.source_root.resolve())
     source_hash = digest(source)
     text = source.read_text()
     out = args.out.resolve()
@@ -241,7 +244,7 @@ endmodule
     assert matches is not None
     counts = {name: int(value) for name, value in re.findall(r'(\w+)=(\d+)', matches[1])}
     assert digest(source) == source_hash
-    report = {'passed': True, 'source_sha256': {str(ENGINE): source_hash},
+    report = {'passed': True, 'source_sha256': {str(source.relative_to(args.source_root.resolve())): source_hash},
               'formal': proofs, 'simulation': counts,
               'test_sha256': digest(Path(__file__)), 'simulation_log_sha256': digest(out / 'four_state.log')}
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

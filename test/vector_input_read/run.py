@@ -15,6 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
+CURRENT_SOURCE = SOURCE.parent / 'vector' / SOURCE.name
 sys.path.insert(0, str(ROOT/'test'))
 sys.path.insert(0, str(ROOT/'scripts/fpga'))
 from rtl_reference import read_rtl_source
@@ -204,7 +205,7 @@ def main():
     args=parser.parse_args()
     out=args.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    current=(ROOT/SOURCE).read_text()
+    current=(ROOT/CURRENT_SOURCE).read_text()
     reference=read_rtl_source(f'{args.reference}:{SOURCE}',cwd=ROOT,text=True)
     assert extract(current)[1]==extract(reference)[1], '读取区域外的 RTL 必须保持一致'
     formal=[]

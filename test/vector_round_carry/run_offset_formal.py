@@ -19,7 +19,7 @@ SOURCE = 'rtl/npu/conv/vector_engine.sv'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/SOURCE)
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/vector'/Path(SOURCE).name)
     parser.add_argument('--reference-ref', default='1c081bc')
     args = parser.parse_args()
     out = args.out.resolve()

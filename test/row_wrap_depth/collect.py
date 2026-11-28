@@ -20,8 +20,8 @@ def main():
                                  (check_path, map_path, position_path)]
     if not all(report['passed'] for report in (check, mapping, positions)):
         raise RuntimeError('回绕检查或映射尚未结束')
-    sources = (GEOMETRY, FRONTEND, ROOT/'rtl/npu/conv/conv_output_width_nonzero.sv',
-               ROOT/'rtl/common/zero_reduce.sv', ROOT/'rtl/npu/conv/conv_im2col_wrap_state.sv')
+    sources = (GEOMETRY, FRONTEND, ROOT/'rtl/npu/conv/im2col/geometry/conv_output_width_nonzero.sv',
+               ROOT/'rtl/common/logic/zero_reduce.sv', ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_wrap_state.sv')
     hashes = {}
     for path in sources:
         value = digest(path)

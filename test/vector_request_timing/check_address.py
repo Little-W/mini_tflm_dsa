@@ -107,7 +107,7 @@ def main():
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     reference=out/'reference_address.sv'
     reference.write_bytes(subprocess.check_output(['git','show',args.reference+':'+str(RTL)],cwd=ROOT))
-    sources={label:resolve([source],ROOT) for label,source in [('reference',reference),('current',ROOT/RTL)]}
+    sources={label:resolve([source],ROOT) for label,source in [('reference',reference),('current',ROOT/RTL.parent/'vector'/RTL.name)]}
     hashes={str(p):digest(p) for paths in sources.values() for p in paths}
     jobs=[]
     for mode,flags in MODES:
@@ -135,7 +135,7 @@ def main():
              'equivalence_points':int(re.findall(r'Found (\d+) \$equiv cells',text)[-1]),'log_sha256':digest(log)}
         print(json.dumps(row),flush=True);return row
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:proofs=list(pool.map(formal,jobs))
-    models=out/'parameter_models.sv';models.write_text(fragment('reference',reference.read_text())+fragment('current',(ROOT/RTL).read_text()))
+    models=out/'parameter_models.sv';models.write_text(fragment('reference',reference.read_text())+fragment('current',(ROOT/RTL.parent/'vector'/RTL.name).read_text()))
     bench=out/'tb.sv';bench.write_text(BENCH);dependencies=resolve([models],ROOT);four=[]
     for mode,flags in MODES:
         defines=[v for v in flags if v.startswith('-D')];exe=out/(mode+'.vvp')

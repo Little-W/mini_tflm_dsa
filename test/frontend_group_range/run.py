@@ -32,7 +32,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     start = current.index("  // 各种通道来源并行计算组内范围，接收边沿只选择相应标志。")
     end = current.index("  // 每条通道直接检查字内偏移", start)

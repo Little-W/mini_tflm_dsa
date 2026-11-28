@@ -235,7 +235,7 @@ def main():
         for enabled in (0, 1):
             print(f"BUILD_IA_COMPACT {enabled}", flush=True)
             runner.build(args.builds / f"compile_{enabled}", 16, "verilator", args.jobs,
-                cache_sets=16, cache_policy=3, ps_compress=True, pool_bytes=16384, force_raw=True,
+                cache_sets=16, ps_compress=True, pool_bytes=16384, force_raw=True,
                 bus_width=64, shared_bank_bytes=8192, shared_bank_count=7, ps_frame_count=16,
                 source_root=args.source_root, cache_line_bytes=128, address_width=19,
                 vector_pe_count=16, ia_compact_enable=enabled)

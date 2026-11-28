@@ -13,10 +13,26 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import SOURCE_GROUPS, current_rtl_path, read_current_source
 
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_inputs(path: Path, *, root: Path | None = None) -> tuple[Path, ...]:
+    sources = []
+    for name in SOURCE_GROUPS.get(path.name, (path.name,)):
+        candidate = path.with_name(name)
+        if root is not None:
+            try:
+                candidate = current_rtl_path(candidate, root=root)
+            except FileNotFoundError:
+                continue
+        if candidate.is_file():
+            sources.append(candidate)
+    return tuple(sources)
 
 
 def assignment(source: str, name: str) -> str:
@@ -143,18 +159,20 @@ def main() -> None:
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / "rtl/npu/conv/conv_im2col_stream.sv"
+    source = current_rtl_path("rtl/npu/conv/conv_im2col_stream.sv", root=root)
     package = root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"
     helper = root / "rtl/common/parallel_prefix_add.sv"
     mux_helper = root / "rtl/common/onehot_mux.sv"
-    inputs = (source, package, helper, mux_helper)
-    generated_text = model(source.read_text())
+    inputs = source_inputs(source, root=root) + (package, helper, mux_helper)
+    generated_text = model(read_current_source(source))
     if args.reference_source_root is not None:
         reference_root = args.reference_source_root.resolve()
         reference_source = reference_root / source.relative_to(root)
+        if not reference_source.exists():
+            reference_source = reference_root / "rtl/npu/conv/conv_im2col_stream.sv"
         reference_package = reference_root / package.relative_to(root)
-        inputs += (reference_source, reference_package)
-        generated_text = comparison_model(source.read_text(), reference_source.read_text(),
+        inputs += source_inputs(reference_source) + (reference_package,)
+        generated_text = comparison_model(read_current_source(source), read_current_source(reference_source),
                                           reference_package.read_text())
     hashes = {str(path): digest(path) for path in inputs}
     generated = out / "model.sv"

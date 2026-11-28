@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/dma/cache/conv_read_cache.sv')
-COMMON = ('rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/conv/conv_axi_span_reader.sv',
+COMMON = ('rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
           'rtl/common/regfile.v')
 sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import read_rtl_source

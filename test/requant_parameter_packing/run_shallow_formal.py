@@ -26,7 +26,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current = (ROOT / RTL).read_text()
-    reference = subprocess.check_output(["git", "show", args.reference+":"+str(RTL)], cwd=ROOT, text=True)
+    reference = subprocess.check_output(["git", "show", args.reference+":rtl/npu/writeback/vec_requant.sv"], cwd=ROOT, text=True)
     inputs = {}
     for label, source in [("reference", reference), ("current", current)]:
         path = out / (label+".sv")

@@ -98,7 +98,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv').read_text()
     reference = read_rtl_source(args.reference_ref + ':' + SOURCE, cwd=ROOT, text=True)
     if expression(current, 'p_decode') != 'p0' or block(normalize_position_source(current)) != block(reference):
         raise ValueError('Additional changes in position decoding require verification')
@@ -138,7 +138,7 @@ endmodule
     rtl.write_text(helper(reference, 'reference_decode') + helper(current, 'current_decode') + top)
     cases = []
     for size in (4, 8, 16):
-        for policy in (0, 1, 2, 3):
+        for policy in (3,):
             name = f'size{size}_policy{policy}'
             script, log = out / (name + '.ys'), out / (name + '.log')
             script.write_text(f'read_slang --top position_decode_proof -GSIZE={size} -GCACHE_POLICY={policy} ' +

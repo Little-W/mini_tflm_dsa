@@ -28,7 +28,8 @@ def main():
         folder.mkdir(exist_ok=True)
         for name in names:
             path = Path("rtl/npu/conv") / name
-            text = ((ROOT / path).read_text() if label == "current" else
+            current_path = path if name.endswith("_pkg.sv") else path.parent / "vector" / name
+            text = ((ROOT / current_path).read_text() if label == "current" else
                     read_rtl_source(f"{args.reference}:{path}", cwd=ROOT, text=True))
             (folder / name).write_text(text)
         source = (folder / SOURCE.name).read_text()

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/conv/vector_engine.sv'
+SOURCE = 'rtl/npu/conv/vector/vector_engine.sv'
 
 
 def digest(path):

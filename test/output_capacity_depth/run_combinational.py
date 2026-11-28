@@ -235,7 +235,7 @@ def main():
     tb = out/'tb.sv'
     tb.write_text(bench())
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    inputs = resolve([model, *old, source/'rtl/npu/top/npu_bias_address_zero.sv'], source)
+    inputs = resolve([model, *old, source/'rtl/npu/top/bias/npu_bias_address_zero.sv'], source)
     tracked = [*inputs, source/'rtl/npu/top/npu_output_pipeline.sv', Path(__file__), ROOT/'test/output_capacity_depth/run_control.py']
     hashes = {str(path): digest(path) for path in tracked}
     results = []

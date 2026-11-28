@@ -31,7 +31,7 @@ def main():
     wrapper.write_text('#!'+sys.executable+'\nimport os,sys\n'+
         'fpga=any("DXILINX_FPGA" in x for x in sys.argv[1:])\n'+
         'arguments=['+repr(str(snapshot))+' if not fpga and x=='+repr(str(channel))+' else x for x in sys.argv[1:]]\n'+
-        'role='+repr(str(ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv'))+'\n'+
+        'role='+repr(str(ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv'))+'\n'+
         'if role not in arguments and any(x.endswith((".sv",".v")) for x in arguments):arguments.append(role)\n'+
         'command='+repr(command)+'+arguments\nos.execv(command[0],command)\n')
     wrapper.chmod(0o755)
@@ -39,7 +39,7 @@ def main():
         print(wrapper,flush=True)
         return
     selected=[ROOT/'rtl/npu/top/npu_top.sv',ROOT/'rtl/npu/buffers/ia_ps_channel_ram.sv',
-              ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv',observer,Path(__file__)]
+              ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv',observer,Path(__file__)]
     digest=lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
     hashes={str(path.relative_to(ROOT)):digest(path)for path in selected}
     runner=ROOT/'test/vector_weight_qualification/run_shared_system.py'

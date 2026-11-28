@@ -4,14 +4,22 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 LOADER = 'rtl/npu/loaders/ia_loader.sv'
 CACHE = 'rtl/npu/loaders/ia_loader_cache_mgr.sv'
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_hash(recorded, source):
+    current = str(current_rtl_path(source, root=ROOT).relative_to(ROOT))
+    return recorded.get(current, recorded.get(source))
 
 
 def main():
@@ -22,18 +30,18 @@ def main():
     args = parser.parse_args()
     reports = {name: json.loads(getattr(args, name).read_text()) for name in
                ('loader_formal', 'cache_formal', 'four_state', 'numeric', 'measurement')}
-    hashes = {name: digest(ROOT / name) for name in (LOADER, CACHE)}
+    hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in (LOADER, CACHE)}
     for name in ('loader_formal', 'cache_formal', 'four_state', 'numeric'):
         if reports[name]['passed'] is not True:
             raise RuntimeError('功能检查不完整：' + name)
-    if any(reports['loader_formal']['source_sha256'][name] != sha for name, sha in hashes.items()):
+    if any(source_hash(reports['loader_formal']['source_sha256'], name) != sha for name, sha in hashes.items()):
         raise RuntimeError('加载器形式检查源码不匹配')
-    if reports['cache_formal']['source_sha256'][CACHE] != hashes[CACHE]:
+    if source_hash(reports['cache_formal']['source_sha256'], CACHE) != hashes[CACHE]:
         raise RuntimeError('缓存形式检查源码不匹配')
     if reports['four_state']['source_sha256'] != hashes[CACHE]:
         raise RuntimeError('四态检查源码不匹配')
     cache_matches = [sha for name, sha in reports['numeric']['source_sha256'].items()
-                     if name.endswith(CACHE)]
+                     if name.endswith(str(current_rtl_path(CACHE, root=ROOT).relative_to(ROOT)))]
     if cache_matches != [hashes[CACHE]]:
         raise RuntimeError('实际存储事务检查源码不匹配')
     for label in ('reference', 'current'):

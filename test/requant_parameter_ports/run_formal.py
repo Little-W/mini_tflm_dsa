@@ -159,12 +159,15 @@ def main():
     for label, root in [('reference', args.reference_root.resolve()),
                         ('current', args.source_root.resolve())]:
         snapshots[label] = []
-        paths = ([Path('rtl/npu/writeback/requant_pkg.sv')] if (root/'rtl/npu/writeback/requant_pkg.sv').exists() else []) + [RTL] + [p.relative_to(root) for p in sorted((root / 'rtl/common').glob('*'))
+        controller = Path('rtl/npu/writeback/requant/vec_requant.sv')
+        if not (root / controller).exists():
+            controller = RTL
+        paths = ([Path('rtl/npu/writeback/requant_pkg.sv')] if (root/'rtl/npu/writeback/requant_pkg.sv').exists() else []) + [controller] + [p.relative_to(root) for p in sorted((root / 'rtl/common').glob('*'))
                            if p.suffix in ('.sv', '.v')]
         for relative in paths:
             source, target = root / relative, out / 'inputs' / label / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(control_wrapper(source.read_text())) if relative == RTL else target.write_bytes(source.read_bytes())
+            target.write_text(control_wrapper(source.read_text())) if relative == controller else target.write_bytes(source.read_bytes())
             hashes[str(source)] = digest(source)
             snapshots[label].append(target)
     report = {'passed': False, 'inputs_constrained': False,

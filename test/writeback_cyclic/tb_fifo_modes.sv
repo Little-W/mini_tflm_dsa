@@ -16,7 +16,7 @@ module tb_fifo_modes;
         wire active_coalesce=(implementation==0)&&coalesce_enable;
         vec_s8_to_fifo_full #(.VLEN(16),.BANKS(BANKS),.BUS_WIDTH(BUS_WIDTH),
             .p_cyclic_storage(implementation)) u_dut (
-            .*,.coalesce_enable(active_coalesce),.oa_fifo_req(dut_req),.output_valid(dut_valid),
+            .*,.i_ready_bank_threshold(32'd0),.coalesce_enable(active_coalesce),.oa_fifo_req(dut_req),.output_valid(dut_valid),
             .output_row_switch(dut_switch),.output_mask(dut_mask),.output_data(dut_data),.fifo_full_flag(dut_full));
         vec_s8_to_fifo_ref_full #(.VLEN(16),.BANKS(BANKS),.BUS_WIDTH(BUS_WIDTH)) u_ref (
             .*,.coalesce_enable(active_coalesce),.oa_fifo_req(ref_req),.output_valid(ref_valid),

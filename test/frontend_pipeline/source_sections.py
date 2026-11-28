@@ -11,11 +11,15 @@ def without_comments(text):
 
 def read_module(root, part):
     directory = Path(root).resolve()/'rtl/npu/conv'
-    path = directory/(part+'.sv' if part.startswith('conv_') else f'conv_im2col_{part}.sv')
-    if not path.is_file():
-        if part.startswith('conv_'):
-            raise FileNotFoundError(path)
-        path = directory/'conv_im2col_frontend.sv'
+    name = part+'.sv' if part.startswith('conv_') else f'conv_im2col_{part}.sv'
+    candidates = sorted(path for path in directory.rglob(name) if path.is_file())
+    if not candidates and not part.startswith('conv_'):
+        candidates = sorted(path for path in directory.rglob('conv_im2col_frontend.sv') if path.is_file())
+    if not candidates:
+        raise FileNotFoundError(directory/name)
+    if len(candidates) != 1:
+        raise ValueError(f'存在多个同名 RTL 文件: {name}: {candidates}')
+    path = candidates[0]
     text = path.read_text()
     if path.name == 'conv_im2col_frontend.sv':
         return path, text

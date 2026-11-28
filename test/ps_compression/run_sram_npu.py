@@ -59,7 +59,7 @@ def main():
         defines=['ASIC_SRAM','CONV_ASSERT','NPU_SIM_ASSERT','GEMPACT_PS_COMPRESS','GEMMORA_PS_POOL_BYTES=16384',
                  'TB_SIZE=16','TB_BUS_WIDTH=64','TB_SHARED_BANK_BYTES=2048',
                  'TB_SHARED_BANK_COUNT=9','TB_PS_FRAME_COUNT=4',
-                 'TB_CONV_CACHE_SETS=128','TB_CONV_CACHE_POLICY=3']
+                 'TB_CONV_CACHE_SETS=128']
         if args.force_raw:defines.append('GEMMORA_PS_FORCE_RAW')
         command=['vcs','-full64','-sverilog','-timescale=1ns/1ps','-top','tb_conv_npu',
                  '+define+'+'+'.join(defines),*['+incdir+'+str(p) for p in includes],

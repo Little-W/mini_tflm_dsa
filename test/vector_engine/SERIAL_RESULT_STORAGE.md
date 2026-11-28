@@ -77,7 +77,7 @@ Add、AVG 和 Softmax 的串行输出共同保存字节数据、下标和有效�
 
 ```bash
 python scripts/fpga/open_fpga_synth.py --out /tmp/vector_serial_measurement --case-config test/vector_engine/production_synthesis_cases.json --cases vector --max-register-path-cells 10 --require-register-path-limit --lock-file ../soc_synth.lock
-python test/vector_engine/run.py --out /tmp/vector_serial_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-policy 3 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx
-python test/vector_engine/run.py --out /tmp/vector_serial_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-policy 3 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx --skip-build --perf
-python test/vector_engine/run.py --out /tmp/vector_serial_generic --pes 16 --tile 16 --jobs 1 --cache-sets 16 --cache-policy 3 --cache-line-bytes 128 --bus-width 32 --window-lanes 4 --shared-quant --rtl-assertions --stable-stimulus
+python test/vector_engine/run.py --out /tmp/vector_serial_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx
+python test/vector_engine/run.py --out /tmp/vector_serial_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx --skip-build --perf
+python test/vector_engine/run.py --out /tmp/vector_serial_generic --pes 16 --tile 16 --jobs 1 --cache-sets 16 --cache-line-bytes 128 --bus-width 32 --window-lanes 4 --shared-quant --rtl-assertions --stable-stimulus
 ```

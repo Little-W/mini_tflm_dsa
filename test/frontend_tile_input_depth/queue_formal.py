@@ -111,7 +111,7 @@ endmodule
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", type=Path, default=ROOT / QUEUE)
+    parser.add_argument("--candidate", type=Path, default=ROOT / 'rtl/npu/dma/window' / Path(QUEUE).name)
     parser.add_argument("--reference", default="b20921b3b1fc3351b1f6447dd688af12ac60ef19")
     parser.add_argument("--tool-repo", type=Path, default=ROOT)
     parser.add_argument("--out", type=Path, default=ROOT / "build/window_queue_busy")

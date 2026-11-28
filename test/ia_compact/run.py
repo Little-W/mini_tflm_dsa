@@ -27,13 +27,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     common = [ROOT / 'rtl/common/regfile.v', ROOT / 'rtl/common/pseudo_dual_port_ram.v',
-              ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv',
+              ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv',
               ROOT / 'test/common/ia_shared_ram_model.sv']
     targets = {
         'cache': ('ia_compact_cache_tb', common + [HERE / 'cache_tb.sv'], HERE / 'cache_test.cpp'),
         'loader': ('ia_compact_loader_tb', common + [
             ROOT / 'rtl/common/add_equal.sv',
-            ROOT / 'rtl/npu/loaders/ia_loader.sv', ROOT / 'rtl/npu/loaders/ia_loader_ctrl.sv',
+            ROOT / 'rtl/npu/loaders/ia/ia_loader.sv', ROOT / 'rtl/npu/loaders/ia/ia_loader_ctrl.sv',
             HERE / 'loader_tb.sv'], HERE / 'loader_test.cpp'),
     }
     results = {}

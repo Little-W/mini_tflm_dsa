@@ -14,7 +14,7 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     source=ROOT/'rtl/npu/buffers/ia_ps_channel_ram.sv'
-    role=ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv'
+    role=ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv'
     snapshot=out/source.name;snapshot.write_bytes(source.read_bytes())
     role_snapshot=out/role.name;role_snapshot.write_bytes(role.read_bytes())
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']

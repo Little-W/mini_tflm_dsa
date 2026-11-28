@@ -50,7 +50,7 @@ def main():
         parameters.append('.CACHE_RESPONSE_DEPTH(' + str(args.cache_response_depth) + ')')
     bench_text = bench_text.replace('conv_im2col_frontend #(.SIZE(SIZE),',
         'conv_im2col_frontend #(' + ','.join(parameters) + ',.SIZE(SIZE),', 1)
-    frontend = (source_root / 'rtl/npu/conv/conv_im2col_frontend.sv').read_text()
+    frontend = (source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv').read_text()
     if 'p_saved_group_lanes' in frontend:
         checks = '''    // 保存的通道范围必须在每个使用周期对应完整十七位差值。
     if (LANES<=8) begin : g_saved_channel_range_check

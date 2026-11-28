@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_current_source as read_rtl_text
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/picorv32_npu.v')
+SOURCE = Path('rtl/soc/cpu/picorv32_npu.v')
+REFERENCE_SOURCE = Path('rtl/soc/picorv32_npu.v')
 
 
 def digest(path):
@@ -30,7 +31,7 @@ def main():
     sources = {'current': out / 'current.v', 'reference': out / 'reference.v'}
     sources['current'].write_text(read_rtl_text(args.source))
     sources['reference'].write_bytes(subprocess.check_output(
-        ['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT))
+        ['git', 'show', f'{args.reference}:{REFERENCE_SOURCE}'], cwd=ROOT))
     helper = ROOT / 'test/pico_pc_arithmetic/run.py'
     spec = importlib.util.spec_from_file_location('pico_complete_cpu_formal', helper)
     module = importlib.util.module_from_spec(spec)

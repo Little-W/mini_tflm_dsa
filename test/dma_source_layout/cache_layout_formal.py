@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "rtl/npu/loaders/ia_loader_cache_mgr.sv"
+SOURCE = ROOT / "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv"
 
 
 def main():

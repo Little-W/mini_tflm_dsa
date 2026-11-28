@@ -31,7 +31,7 @@ parallel_prefix_add #(.p_width(33),.p_group_width(8),.p_preserve_groups(1'b1)) u
  .i_a({1'b0,a}),.i_b({16'd0,b,1'b0}),.i_carry(1'b0),
  .o_sum(expected),.o_carry(unused_carry));
 """
-    stream = (ROOT / "rtl/npu/conv/conv_im2col_stream.sv").read_text()
+    stream = (ROOT / "rtl/npu/conv/im2col/stream/conv_im2col_stream.sv").read_text()
     match = re.search(r"  parallel_prefix_add #\([^;]+?\) u_stream_request_reference \([^;]+?\n  \);", stream)
     if not match:
         raise RuntimeError("字地址的参照加法实例未找到")

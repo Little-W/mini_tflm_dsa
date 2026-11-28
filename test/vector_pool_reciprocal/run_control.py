@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/vector_engine.sv'
+    source = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
     body = source.read_text().replace('module vector_engine #(', 'module reciprocal_control #(', 1)
     end = body.index('endmodule')
     body = body[:end]+'''
@@ -36,7 +36,7 @@ def main():
     proof.write_text(body)
     conv = ROOT/'rtl/npu/conv'
     sources = [conv/'conv_im2col_pkg.sv', conv/'vector_engine_pkg.sv']
-    sources += [path for path in sorted(conv.glob('*.sv')) if path not in sources and path != source]
+    sources += [path for path in sorted(conv.rglob('*.sv')) if path not in sources and path != source]
     sources += list(sorted((ROOT/'rtl/common').glob('*.v')))+list(sorted((ROOT/'rtl/common').glob('*.sv')))
     script = out/'prepare.ys'
     script.write_text('read_slang -D SYNTHESIS=1 -D ASIC_SYNTHESIS=1 --top reciprocal_control '+

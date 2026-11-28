@@ -28,7 +28,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     reference = out / "kernel_loader_ctrl_ref.sv"
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'kernel' / SOURCE.name).read_text()
     observed = {}
     carry_match = re.search(r'localparam int p_issued_part_bits\s*=\s*(\d+);', current)
     carry_part_bits = int(carry_match[1]) if carry_match and 'issued_chunk_carry_q' in current else None
@@ -70,7 +70,7 @@ def main():
     reference.write_text(re.sub(r"\bkernel_loader_ctrl\b", "kernel_loader_ctrl_ref", observed['reference']))
     gate = out / 'kernel_loader_ctrl_gate.sv'
     gate.write_text(observed['current'])
-    source_hash = hashlib.sha256((ROOT / SOURCE).read_bytes()).hexdigest()
+    source_hash = hashlib.sha256((ROOT / SOURCE.parent / 'kernel' / SOURCE.name).read_bytes()).hexdigest()
     dependencies = [ROOT / 'rtl/common' / name for name in
                     ('add_equal.sv', 'add3_equal.sv', 'parallel_prefix_add.sv', 'unsigned_compare.sv')]
     dependency_hashes = {str(path.relative_to(ROOT)):
@@ -117,7 +117,7 @@ def main():
         profiles.append(dict(size=size, count_width=count, passed=True,
                              equivalence_points=int(match.group(1)) if match else None))
         print(json.dumps(profiles[-1]), flush=True)
-    if source_hash != hashlib.sha256((ROOT / SOURCE).read_bytes()).hexdigest():
+    if source_hash != hashlib.sha256((ROOT / SOURCE.parent / 'kernel' / SOURCE.name).read_bytes()).hexdigest():
         raise RuntimeError("Source changed during verification")
     if dependency_hashes != {str(path.relative_to(ROOT)):
             hashlib.sha256(path.read_bytes()).hexdigest() for path in dependencies}:
@@ -127,7 +127,7 @@ def main():
                   fpga=args.fpga, primitive_library_sha256=primitive_library_sha256,
                   dependency_sha256=dependency_hashes,
                   derived_carry_part_bits=carry_part_bits, inputs_constrained=False)
-    assert source_hash == hashlib.sha256((ROOT / SOURCE).read_bytes()).hexdigest()
+    assert source_hash == hashlib.sha256((ROOT / SOURCE.parent / 'kernel' / SOURCE.name).read_bytes()).hexdigest()
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

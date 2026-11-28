@@ -8,6 +8,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -24,7 +27,7 @@ def main():
     parser.add_argument('--iverilog',default='iverilog')
     parser.add_argument('--vvp',default='vvp')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    rel=Path('rtl/npu/conv/vector_engine.sv');reference=(args.reference_root/rel).read_text();selected=(args.source_root/rel).read_text()
+    rel=Path('rtl/npu/conv/vector_engine.sv');reference=current_rtl_path(rel, root=args.reference_root).read_text();selected=current_rtl_path(rel, root=args.source_root).read_text()
     original_start='  for (genvar channel = 0; channel < TILE; channel++) begin : g_weight_channel'
     selected_start='  localparam int WEIGHT_DMA_GROUPS='
     stop='  if (SHARED_STORAGE_ENABLE) begin : g_shared_weights'
@@ -141,7 +144,7 @@ endmodule
     bench.write_text(text);exe=out/'simulation.vvp'
     run([args.iverilog,'-g2012','-s','tb','-o',exe,model,bench],out/'compile.log')
     run([args.vvp,exe],out/'simulate.log')
-    report={'passed':True,'source_sha256':sha(args.source_root/rel),'reference_sha256':sha(args.reference_root/rel),
+    report={'passed':True,'source_sha256':sha(current_rtl_path(rel, root=args.source_root)),'reference_sha256':sha(current_rtl_path(rel, root=args.reference_root)),
             'profiles':profiles,'input_constraints':'none','four_state_comparisons':320000,
             'source_audit':'Weight byte qualification and reduction checked; saved state flags and active mask checked separately; other statements identical',
             'state_qualifier_updates_checked':89 if state_qualifier else 0,

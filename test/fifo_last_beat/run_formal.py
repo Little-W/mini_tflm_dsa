@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/writeback/vec_s8_to_fifo.sv")
+CURRENT = Path("rtl/npu/writeback/s8/vec_s8_to_fifo.sv")
 sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import read_rtl_source, read_current_source as read_rtl_text
 
@@ -43,7 +44,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = read_rtl_text(ROOT / SOURCE)
+    current = read_rtl_text(ROOT / CURRENT)
     reference = (read_rtl_text(args.reference_file) if args.reference_file else
                  read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))
     sources = {}
@@ -51,7 +52,7 @@ def main() -> None:
         sources[label] = out / f"{label}.sv"
         sources[label].write_text(observed_source(text))
     common = [ROOT / "rtl/common/regfile.v", ROOT / "rtl/common/parallel_prefix_add.sv"]
-    hashes = {str(p): digest(p) for p in [ROOT / SOURCE, *common]}
+    hashes = {str(p): digest(p) for p in [ROOT / CURRENT, *common]}
     report = dict(reference=args.reference, source_sha256=hashes,
                   reference_sha256=hashlib.sha256(reference.encode()).hexdigest(),
                   inputs_constrained=False, data_ram_inputs_constrained=False,
@@ -91,7 +92,7 @@ def main() -> None:
                     equivalent_bits=int(match[1]), passed=True, log_sha256=digest(log))
         report["runs"].append(item)
         print(json.dumps(item), flush=True)
-    if hashes != {str(p): digest(p) for p in [ROOT / SOURCE, *common]}:
+    if hashes != {str(p): digest(p) for p in [ROOT / CURRENT, *common]}:
         raise RuntimeError("验证期间源码发生变化")
     report["passed"] = True
     (out / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

@@ -151,7 +151,8 @@ def main():
     source_root = args.source_root.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (source_root / FRONTEND).read_text()
+    frontend_path = source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
+    source = frontend_path.read_text()
     cases = []
     for lanes in ((1, 2, 4, 5, 7, 8) if 'p_saved_group_lanes' in source else (1, 2, 4)):
         cases.append((f'group_l{lanes}', 'group_comparison', group_unit(source), [f'-GLANES={lanes}']))
@@ -185,7 +186,7 @@ def main():
         print('FRONTEND_ARITHMETIC_PROOF_PASS', label, flush=True)
     paths = (FRONTEND, PACKAGE, *HELPERS)
     report = {'passed': True, 'inputs_constrained': False, 'cases': results,
-              'source_sha256': {name: hashlib.sha256((source_root / name).read_bytes()).hexdigest()
+              'source_sha256': {name: hashlib.sha256((frontend_path if name == FRONTEND else source_root / name).read_bytes()).hexdigest()
                                 for name in paths}}
     (out / 'summary.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
 

@@ -12,6 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 CASES = {
     "linear_dma": {
         "source": "rtl/npu/dma/axi_linear_block_dma.sv", "top": "axi_linear_block_dma",
@@ -102,7 +104,7 @@ def main():
         case = CASES[name]
         folder = out / name
         folder.mkdir(exist_ok=True)
-        current = ROOT / case["source"]
+        current = current_rtl_path(case["source"], root=ROOT)
         hashes[case["source"]] = digest(current)
         snapshots = {"current": folder / "current.sv", "reference": folder / "reference.sv"}
         texts = {"current": current.read_text(), "reference": subprocess.check_output(
@@ -143,7 +145,7 @@ def main():
             entry["profiles"].append(row)
             print(json.dumps({"name": name, **row}), flush=True)
         report["cases"].append(entry)
-    if hashes != {name: digest(ROOT / name) for name in hashes}:
+    if hashes != {name: digest(current_rtl_path(name, root=ROOT)) for name in hashes}:
         raise RuntimeError("验证期间源文件发生变化")
     report["passed"] = True
     (out / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

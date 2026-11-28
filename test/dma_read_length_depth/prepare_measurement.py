@@ -10,7 +10,7 @@ from prepare_reference import reference_text
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-SOURCE = Path('rtl/npu/dma/axi_linear_block_dma.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_linear_block_dma.sv')
 
 
 def digest(path):

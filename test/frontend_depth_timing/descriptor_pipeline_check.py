@@ -132,7 +132,7 @@ def main():
     parser.add_argument('--source-root',type=Path,default=ROOT)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
-    source=args.source_root.resolve()/SOURCE
+    source=args.source_root.resolve()/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     source_hash=digest(source)
     generated=out/'proof.sv';generated.write_text(proof_source(source.read_text()))

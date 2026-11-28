@@ -33,7 +33,7 @@ def main() -> None:
     synthesis = read(args.measurement / 'synthesis/summary.json')
     assert formal['passed'] and len(formal['runs']) == 11
     assert not formal['inputs_constrained']
-    source_name = 'rtl/npu/dma/axi_linear_block_dma.sv'
+    source_name = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
     assert formal['original_reference_sha256'] == inputs['reference_source_sha256'][source_name]
     for name, value in inputs['source_sha256'].items():
         assert digest(ROOT / name) == value, name

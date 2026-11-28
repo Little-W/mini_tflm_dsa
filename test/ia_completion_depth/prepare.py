@@ -22,7 +22,7 @@ def main():
         p_precomputed_packed_tiles=1, p_parallel_request_match=1)
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     texts = {'reference': subprocess.check_output(['git', 'show', args.reference+':'+str(SOURCE)], cwd=ROOT),
-             'current': (ROOT/SOURCE).read_bytes()}
+             'current': (ROOT/'rtl/npu/loaders/ia/ia_loader_ctrl.sv').read_bytes()}
     cases, hashes = {}, {}
     for label, data in texts.items():
         path = out/(label+'.sv'); path.write_bytes(data)

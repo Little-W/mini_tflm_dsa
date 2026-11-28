@@ -8,7 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "dma_abort": ("axi_linear_block_dma", "rtl/npu/dma/axi_linear_block_dma.sv"),
+    "dma_abort": ("axi_linear_block_dma", "rtl/npu/dma/block/axi_linear_block_dma.sv"),
 }
 
 

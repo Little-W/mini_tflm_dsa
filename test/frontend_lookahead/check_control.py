@@ -23,7 +23,7 @@ def main():
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']([
         ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',
-        ROOT/'rtl/npu/conv/conv_im2col_row_lookahead.sv',
+        ROOT/'rtl/npu/conv/im2col/request/conv_im2col_row_lookahead.sv',
         Path(__file__).with_name('row_lookahead_reference.sv')],ROOT)
     hashes={str(p):digest(p) for p in sources};results=[]
     for mode,flags in [('generic',['-USYNTHESIS','-UXILINX_FPGA']),

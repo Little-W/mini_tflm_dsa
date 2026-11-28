@@ -78,13 +78,14 @@ def main():
     original = subprocess.check_output(['git', 'show', REFERENCE+':'+str(SOURCE)],
                                        cwd=ROOT, text=True)
     models = out/'models.sv'
+    current = SOURCE.parent/'vector'/SOURCE.name
     models.write_text(model('reference_choice', original) +
-                      model('candidate_choice', (ROOT/SOURCE).read_text()))
+                      model('candidate_choice', (ROOT/current).read_text()))
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = resolve([models], ROOT)
     source_hashes = {str(path.relative_to(ROOT)): digest(path)
                      for path in sources if path.is_relative_to(ROOT)}
-    source_hashes[str(SOURCE)] = digest(ROOT/SOURCE)
+    source_hashes[str(current)] = digest(ROOT/current)
     positions = {}
     position = WIDTH
     for field, width in FIELDS:

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "rtl/npu/conv/conv_im2col_frontend.sv"
+SOURCE = ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv"
 
 
 def sha(path):

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = (
     'rtl/npu/dma/cache/conv_read_cache.sv',
     'rtl/npu/dma/cache/conv_sdp_ram.sv',
-    'rtl/npu/conv/conv_axi_span_reader.sv',
+    'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
 )
 PARAMETERS = {
     'SETS': 128, 'WAYS': 2, 'BUS_WIDTH': 64, 'READ_WIDTH': 64,

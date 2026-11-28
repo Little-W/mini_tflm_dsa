@@ -34,7 +34,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source_root = args.source_root.resolve()
-    paths = [source_root / "rtl/npu/writeback/vec_requant.sv",
+    paths = [source_root / "rtl/npu/writeback/requant/vec_requant.sv",
              source_root / "rtl/npu/top/npu_output_pipeline.sv",
              source_root / "rtl/common/parallel_prefix_add.sv"]
     content = paths[0].read_text()
@@ -44,7 +44,7 @@ def main():
     load_helper = match[0] if match is not None else ""
     helper_paths = [paths[2]]
     if match is None:
-        helper_paths.append(source_root / "rtl/npu/writeback/requant_load_advance.sv")
+        helper_paths.append(source_root / "rtl/npu/writeback/requant/requant_load_advance.sv")
     content = paths[1].read_text()
     advance = re.search(r"^\s*npu_output_bias_advance\s*#\(.*?\)\s*u_bias_advance\s*\(.*?\);",
                         content, re.M | re.S)
@@ -52,7 +52,7 @@ def main():
         bias = """wire [p_reg_width-1:0] is_bias_last_group_base='0;
                   wire is_bias_next_less,is_bias_next_equal;
                """ + advance[0]
-        helper_paths.append(source_root / "rtl/npu/top/npu_output_bias_advance.sv")
+        helper_paths.append(source_root / "rtl/npu/top/output_bias/npu_output_bias_advance.sv")
     else:
         start = content.index("        logic unused_bias_advance_carry;")
         bias = content[start:content.index("        assign is_bias_group_base_plus", start)]

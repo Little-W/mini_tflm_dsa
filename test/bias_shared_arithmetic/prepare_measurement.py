@@ -38,7 +38,8 @@ def main():
         for label, source_root in (("reference", original), ("current", root)):
             common = sorted(path for path in (source_root / "rtl/common").rglob("*")
                             if path.suffix in (".sv", ".v"))
-            files = resolve([source_root / "rtl/npu/loaders/bias_loader.sv"] + common, source_root)
+            loader = "rtl/npu/loaders/bias_loader.sv" if label == "reference" else "rtl/npu/loaders/bias/bias_loader.sv"
+            files = resolve([source_root / loader] + common, source_root)
             hashes[label] = {}
             names = []
             for path in files:

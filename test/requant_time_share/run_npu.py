@@ -18,7 +18,7 @@ def main():
     if executable is None:raise RuntimeError('Verilator unavailable')
     observers=[ROOT/'test/requant_time_share'/name for name in
                ('npu_observer.sv','npu_configuration_observer.sv')]
-    sources=[ROOT/s for s in ['rtl/npu/top/npu_top.sv','rtl/npu/writeback/vec_requant.sv','rtl/npu/writeback/requant_group_buffer.sv','rtl/npu/writeback/requant_compute_lane.sv']]+observers
+    sources=[ROOT/s for s in ['rtl/npu/top/npu_top.sv','rtl/npu/writeback/requant/vec_requant.sv','rtl/npu/writeback/requant/requant_group_buffer.sv','rtl/npu/writeback/requant/requant_compute_lane.sv']]+observers
     hashes={str(s.relative_to(ROOT)):sha(s) for s in sources}
     wrapper=out/'verilator_requant_time_share'
     wrapper.write_text('#!'+sys.executable+'\nimport os,sys\ncommand='+repr([executable,*map(str,observers)])+'+sys.argv[1:]\nos.execv(command[0],command)\n');wrapper.chmod(0o755)

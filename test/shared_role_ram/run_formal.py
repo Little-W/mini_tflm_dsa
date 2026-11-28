@@ -254,7 +254,7 @@ def main():
         print('SHARED_ROLE_FORMAL_PASS',label,flush=True)
     assert current==(ROOT/SOURCE).read_text()
     report=dict(passed=True,reference_revision=args.reference,source_sha256=digest(ROOT/SOURCE),
-        role_storage_sha256=digest(ROOT/'rtl/npu/buffers/ia_ps_role_ram.sv'),
+        role_storage_sha256=digest(ROOT/'rtl/npu/buffers/shared/ia_ps_role_ram.sv'),
         input_constraints='首次采样复位，其后全部功能输入和复位自由',
         memory_model='未改变的 RAM 共用任意逐周期返回；修改的 RAM 使用同步任意读值；全部 RAM 逐位比较读写地址、有效掩码和写数据',
         response_scope='本次配置首次接受读取后持续比较全部返回周期，配置或故障终止该访问上下文',

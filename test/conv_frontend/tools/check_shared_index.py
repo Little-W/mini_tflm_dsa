@@ -13,6 +13,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SOURCE = Path("rtl/npu/conv/conv_im2col_frontend.sv")
 PORTS = {
     "short_pixel_q": 1, "request_descriptor_metadata_context": 1,
@@ -66,7 +68,7 @@ def main():
         parser.error("--four-state-samples must be positive")
     root, reference_root, out = args.source_root.resolve(), args.reference_source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    candidate, reference = root / SOURCE, reference_root / SOURCE
+    candidate, reference = current_rtl_path(SOURCE, root=root), reference_root / SOURCE
     helper = root / "rtl/common/onehot_mux.sv"
     sources = [candidate, reference, helper]
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}

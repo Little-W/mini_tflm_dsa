@@ -60,7 +60,7 @@ module word_status_comparison #(parameter int p_tag_width = 29) (
 endmodule
 ''')
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
-    source = ROOT / 'rtl/npu/conv/conv_descriptor_word_status.sv'
+    source = ROOT / 'rtl/npu/conv/im2col/descriptor/conv_descriptor_word_status.sv'
     sources = resolver['with_dependencies']([source, model], ROOT)
     hashes = {str(p.relative_to(ROOT)): digest(p)
               for p in resolver['input_files'](sources, ROOT) if p.is_relative_to(ROOT)}

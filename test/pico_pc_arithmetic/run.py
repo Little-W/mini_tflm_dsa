@@ -227,7 +227,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--reference-source", type=Path, default=ROOT / "picorv32/picorv32.v")
-    parser.add_argument("--candidate-source", type=Path, default=ROOT / "rtl/soc/picorv32_npu.v")
+    parser.add_argument("--candidate-source", type=Path, default=ROOT / "rtl/soc/cpu/picorv32_npu.v")
     parser.add_argument("--stages", choices=("formal", "execution", "measure"), nargs="+",
                         default=["formal", "execution", "measure"])
     args = parser.parse_args()

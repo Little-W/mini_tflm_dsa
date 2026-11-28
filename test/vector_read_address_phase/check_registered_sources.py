@@ -60,11 +60,14 @@ def main():
               ('vector_engine_control_pkg','vector_engine_control','vector_engine_address')]
     original={name:read_reference(args.reference_revision,name) for name in relative}
     source_root=args.source_root.resolve()
-    current={name:(source_root/name).read_text() for name in relative}
-    hashes={name:digest(source_root/name) for name in relative}
+    current_paths={name: ('rtl/npu/conv/vector/'+Path(name).name
+                          if Path(name).name != 'vector_engine_control_pkg.sv' else name)
+                   for name in relative}
+    current={name:(source_root/current_paths[name]).read_text() for name in relative}
+    hashes={path:digest(source_root/path) for path in current_paths.values()}
     selector=''
     if 'vector_read_address_select u_read_select' in current[relative[2]]:
-        helper='rtl/npu/conv/vector_read_address_select.sv'
+        helper='rtl/npu/conv/vector/vector_read_address_select.sv'
         selector=(source_root/helper).read_text()
         hashes[helper]=digest(source_root/helper)
     old_fields,old_updates=updates(original[relative[1]])

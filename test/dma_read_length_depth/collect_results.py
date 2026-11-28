@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
 
 
 def digest(path):

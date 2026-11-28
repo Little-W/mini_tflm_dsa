@@ -30,7 +30,8 @@ def main():
         reference = out/(name+'_reference.sv')
         reference.write_bytes(subprocess.check_output(
             ['git', 'show', REFERENCE+':'+relative], cwd=ROOT))
-        for label, source in [('reference', reference), ('candidate', ROOT/relative)]:
+        candidate = ROOT / ('rtl/npu/conv/vector/vector_engine_address.sv' if name == 'address' else relative)
+        for label, source in [('reference', reference), ('candidate', candidate)]:
             cases[name+'_'+label] = {
                 'top': Path(relative).stem, 'sources': [str(source)],
                 'options': ['-DSYNTHESIS=1']+[f'-G{key}={value}' for key, value in parameters.items()],

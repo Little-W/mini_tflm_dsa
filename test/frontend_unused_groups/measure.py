@@ -107,7 +107,7 @@ def main():
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     config = {}
     hashes = {str(ROOT/name): digest(ROOT/name) for name in
-              ('rtl/npu/conv/conv_im2col_geometry.sv', 'rtl/npu/conv/conv_im2col_stream.sv')}
+              ('rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv', 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')}
     for name, body in measured_cases():
         source = out/(name+'.sv')
         source.write_text(body)

@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/npu/loaders/ia_loader_ctrl.sv")
-HELPER = Path("rtl/npu/loaders/ia_row_step_register.sv")
+SOURCE = Path("rtl/npu/loaders/ia/ia_loader_ctrl.sv")
+HELPER = Path("rtl/npu/loaders/ia/ia_row_step_register.sv")
+REFERENCE_SOURCE = Path("rtl/npu/loaders/ia_loader_ctrl.sv")
+REFERENCE_HELPER = Path("rtl/npu/loaders/ia_row_step_register.sv")
 
 
 def extract(content, name):
@@ -64,7 +66,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
-    reference = subprocess.check_output(["git", "show", f"{revision}:{SOURCE}"], cwd=ROOT, text=True)
+    reference = subprocess.check_output(["git", "show", f"{revision}:{REFERENCE_SOURCE}"], cwd=ROOT, text=True)
     current = (ROOT / SOURCE).read_text()
     helper = (ROOT / HELPER).read_text() if (ROOT / HELPER).is_file() else None
     cases = {}
@@ -74,7 +76,7 @@ def main():
             path.write_text(extract(content, name))
         else:
             selected = helper if name == "current" else subprocess.check_output(
-                ["git", "show", f"{revision}:{HELPER}"], cwd=ROOT, text=True)
+                ["git", "show", f"{revision}:{REFERENCE_HELPER}"], cwd=ROOT, text=True)
             path.write_text(from_helper(selected, name))
         cases[name] = dict(top=f"row_step_{name}", sources=[str(path)],
                           options=["-DSYNTHESIS=1", "-DXILINX_FPGA=1", "-GREG_WIDTH=32", "-GSIZE=16"],

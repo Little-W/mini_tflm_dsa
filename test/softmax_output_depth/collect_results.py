@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/conv/vector_softmax.sv'
+SOURCE = 'rtl/npu/conv/vector/vector_softmax.sv'
 
 
 def digest(path):

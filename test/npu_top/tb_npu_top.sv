@@ -701,7 +701,7 @@ module tb_npu_top;
         $display("[TB][DBG] fifo req=%0b full=%0b stream=%0b ready0=%0b ready1=%0b read_sel=%0b write_sel=%0b out_v=%0b out_r=%0b bank_count0=%0d bank_count1=%0d",
                  u_dut.u_matrix_engine.u_output_pipeline.fifo_output_req,
                  u_dut.u_matrix_engine.fifo_full_flag,
-                 u_dut.u_matrix_engine.u_output_pipeline.u_vec_s8_to_fifo.stream_active,
+                 u_dut.u_matrix_engine.u_output_pipeline.u_vec_s8_to_fifo.tb_observer.stream_active,
                  u_dut.u_matrix_engine.u_output_pipeline.u_vec_s8_to_fifo.tb_observer.bank_ready0,
                  u_dut.u_matrix_engine.u_output_pipeline.u_vec_s8_to_fifo.tb_observer.bank_ready1,
                  u_dut.u_matrix_engine.u_output_pipeline.u_vec_s8_to_fifo.tb_observer.read_sel,

@@ -59,7 +59,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = {path:(ROOT/path).read_text() for path in (STREAM,)}
+    current = {path:(ROOT/path.parent/'im2col/stream'/path.name).read_text() for path in (STREAM,)}
     original = {path:subprocess.check_output(['git','show',f'{args.reference_ref}:{path}'],
                                             cwd=ROOT,text=True) for path in (STREAM,)}
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']

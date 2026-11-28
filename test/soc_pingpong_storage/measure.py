@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_pingpong_chan.sv')
+SOURCE = Path('rtl/soc/bus_buffers/soc_axi_pingpong_chan.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_pingpong_chan.sv')
 
 
 def main():
@@ -19,7 +20,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = {
-        'reference': subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT),
+        'reference': subprocess.check_output(['git', 'show', f'{args.reference}:{REFERENCE_SOURCE}'], cwd=ROOT),
         'current': (ROOT / SOURCE).read_bytes()}
     cases = {}
     for label, text in sources.items():

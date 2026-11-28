@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SOURCES = ('rtl/npu/dma/cache/conv_read_cache.sv',
            'rtl/npu/dma/cache/conv_sdp_ram.sv',
            'rtl/npu/conv/conv_axi_span_reader.sv')
@@ -47,7 +49,8 @@ def main() -> None:
     with_dependencies = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
     for label, root in (('reference', args.reference_root.resolve()),
                         ('current', args.source_root.resolve())):
-        files = [root / relative for relative in SOURCES]
+        files = [root / relative if label == 'reference' and (root / relative).is_file()
+                 else current_rtl_path(relative, root=root) for relative in SOURCES]
         files += sorted(path for path in (root / 'rtl/common').iterdir()
                         if path.suffix in ('.v', '.sv'))
         files = with_dependencies(files, root)

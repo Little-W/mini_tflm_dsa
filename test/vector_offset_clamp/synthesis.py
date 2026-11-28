@@ -39,7 +39,7 @@ def main():
         folder = out / label
         folder.mkdir(exist_ok=True)
         source = (read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
-                  if label == "reference" else (ROOT / SOURCE).read_text())
+                  if label == "reference" else (ROOT / 'rtl/npu/conv/vector' / Path(SOURCE).name).read_text())
         declarations, arithmetic, result = extract(source)
         design = folder / "offset_clamp.sv"
         design.write_text("""module offset_clamp(

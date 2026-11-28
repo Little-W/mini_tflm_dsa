@@ -42,12 +42,12 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_geometry.sv')
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source = args.source.resolve()
-    helper = ROOT/'rtl/npu/conv/conv_descriptor_match.sv'
+    helper = ROOT/'rtl/npu/conv/im2col/shared/conv_descriptor_match.sv'
     hashes = {str(path): digest(path) for path in (source, helper)}
     generated = out/'position_comparisons.sv'
     generated.write_text(model(source.read_text()))

@@ -9,8 +9,11 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT/'rtl/npu/conv/vector_window_count_add.sv'
+SOURCE = current_rtl_path('rtl/npu/conv/vector/vector_window_count_add.sv', root=ROOT)
 PROFILES = ((32, 1), (32, 4), (32, 5), (64, 9), (8, 8), (8, 12))
 REFERENCE = '8b3728c008e6093095c8ade34aa4516145bc6005'
 
@@ -28,12 +31,13 @@ def execute(command, log):
 def prove_address(out, reader):
     relative = Path('rtl/npu/conv/vector_engine_address.sv')
     original = out/'address_reference.sv'
-    original.write_bytes(subprocess.check_output(['git', 'show', f'{REFERENCE}:{relative}'], cwd=ROOT))
+    original.write_bytes(read_rtl_source(f'{REFERENCE}:{relative}', cwd=ROOT))
     options = ('-Gp_tile=16 -Gp_bus_width=64 -Gp_dma_size=64 -Gp_pe_count=8 '
                '-Gp_window_lanes=8 -Gp_shared_quant_enable=1 -Gp_shared_storage_enable=1 '
                '-Gp_registered_read_phase=1')
     commands = []
-    for label, source in [('reference', original), ('candidate', ROOT/relative)]:
+    candidate = current_rtl_path(relative, root=ROOT)
+    for label, source in [('reference', original), ('candidate', candidate)]:
         dependencies = reader['with_dependencies']([source], ROOT)
         commands += ['read_slang --top vector_engine_address -D SYNTHESIS=1 '+options+' '+
                      shlex.join(map(str, dependencies)),
@@ -51,7 +55,7 @@ def prove_address(out, reader):
     execute([sys.executable, str(ROOT/'scripts/fpga/open_fpga_synth.py'), '--worker', str(script)], log)
     assert 'Equivalence successfully proven' in log.read_text()
     return {'reference_commit': REFERENCE, 'passed': True, 'inputs_constrained': False,
-            'source_sha256': digest(ROOT/relative), 'log_sha256': digest(log)}
+            'source_sha256': digest(candidate), 'log_sha256': digest(log)}
 
 
 def main():

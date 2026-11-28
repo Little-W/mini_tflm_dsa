@@ -18,6 +18,12 @@ from rtl_reference import shared_ia_parameters
 SOURCE = Path('rtl/npu/loaders/ia_loader.sv')
 
 
+def source_path(root, relative):
+    path = root / relative
+    nested = path.parent / 'ia' / path.name
+    return nested if nested.is_file() else path
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -34,11 +40,12 @@ def main() -> None:
     spec = importlib.util.spec_from_file_location('ia_public_ports', ROOT / 'test/ia_timing/run_interface.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    current = (source / SOURCE).read_text()
+    current_path = source_path(source, SOURCE)
+    current = current_path.read_text()
     ports = helper.port_declarations(current)
     parameters = re.findall(r'\bparameter\s+(?:int\s+unsigned|bit)\s+(\w+)\s*=',
                             current[:current.index(') (')])
-    reference_header = (reference / SOURCE).read_text()
+    reference_header = source_path(reference, SOURCE).read_text()
     parameters = shared_ia_parameters({name: name for name in parameters}, reference_header)
     outputs = [name for direction, _, name, _ in ports if direction == 'output']
     extra = ['\n    // 相同输入同时驱动两个完整模块，每个周期检查所有公开输出。']
@@ -57,12 +64,12 @@ def main() -> None:
     shutil.copytree(source / 'rtl', checked / 'rtl', dirs_exist_ok=True)
     if (source / 'include').is_dir():
         shutil.copytree(source / 'include', checked / 'include', dirs_exist_ok=True)
-    (checked / SOURCE).write_text(current.replace('\nendmodule', '\n'.join(extra) + '\nendmodule', 1))
+    (checked / current_path.relative_to(source)).write_text(current.replace('\nendmodule', '\n'.join(extra) + '\nendmodule', 1))
     reference_rtl = out / 'ia_loader_reference.sv'
-    reference_sources = [reference / 'rtl/npu/loaders' / (name + '.sv') for name in
+    reference_sources = [source_path(reference, Path('rtl/npu/loaders') / (name + '.sv')) for name in
                          ('ia_loader', 'ia_loader_ctrl', 'ia_loader_cache_mgr',
                           'ia_ordered_coordinate_equal', 'ia_ordered_coordinate_same')
-                         if (reference / 'rtl/npu/loaders' / (name + '.sv')).is_file()]
+                         if source_path(reference, Path('rtl/npu/loaders') / (name + '.sv')).is_file()]
     reference_text = '\n'.join(path.read_text() for path in reference_sources)
     for name in re.findall(r'^\s*module\s+(\w+)', reference_text, flags=re.M):
         replacement = 'ia_loader_reference' if name == 'ia_loader' else 'reference_' + name
@@ -88,10 +95,10 @@ def main() -> None:
     if not numeric['passed']:
         raise RuntimeError('IA 数值比较未完成')
     report = {'passed': True, 'compared_outputs': outputs,
-              'source_sha256': digest(source / SOURCE), 'reference_sha256': digest(reference / SOURCE),
+              'source_sha256': digest(current_path), 'reference_sha256': digest(source_path(reference, SOURCE)),
               'reference_dependencies_sha256': {str(path.relative_to(reference)): digest(path)
                                                 for path in reference_sources},
-              'checked_rtl_sha256': digest(checked / SOURCE),
+              'checked_rtl_sha256': digest(checked / current_path.relative_to(source)),
               'numeric': numeric, 'command': command}
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({'passed': True, 'compared_outputs': len(outputs), 'runs': numeric['runs']}, indent=2))

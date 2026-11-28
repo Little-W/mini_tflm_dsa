@@ -22,8 +22,9 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--widths', nargs='+', type=int, default=[24, 87, 96])
     args = parser.parse_args()
-    source = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
-    inputs = {'reference': read_rtl_source(args.reference + ':' + source, cwd=ROOT),
+    source = 'rtl/npu/loaders/kernel/kernel_count_increment.sv'
+    reference_source = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
+    inputs = {'reference': read_rtl_source(args.reference + ':' + reference_source, cwd=ROOT),
               'current': (ROOT / source).read_bytes()}
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

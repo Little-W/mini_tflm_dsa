@@ -38,7 +38,7 @@ endmodule
 `default_nettype wire
 '''
     cases, hashes = {}, {}
-    for label, content in (("reference", reference), ("candidate", (ROOT / SOURCE).read_bytes())):
+    for label, content in (("reference", reference), ("candidate", (ROOT / SOURCE.parent / 'vector' / SOURCE.name).read_bytes())):
         folder = out / label
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "vector_pe.sv").write_bytes(content)

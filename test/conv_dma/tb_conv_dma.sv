@@ -50,7 +50,7 @@ module tb_conv_dma;
         assign other_hi[g]=32'(ranges_end[g]);
     end
     axi_block_dma_arbiter #(.SIZE(SIZE),.DMA_SIZE(DMA_SIZE),.DATA_WIDTH(16),.KERNEL_WIDTH(16),
-        .CACHE_BLOCKS(4),.CONV_CACHE_SETS(32),.CONV_CACHE_WAYS(2),.CONV_LINE_BYTES(16),.CONV_CACHE_POLICY(2)) u_arb(
+        .CACHE_BLOCKS(4),.CONV_CACHE_SETS(32),.CONV_CACHE_WAYS(2),.CONV_LINE_BYTES(16)) u_arb(
         .clk,.rst_n,.conv_cfg_valid,.conv_cfg_ready,.conv_enable,.conv_cfg,
         .conv_sched_r(32'd0),.conv_sched_groups(32'd0),.conv_range_base(ranges_base),.conv_range_end(ranges_end),
         .conv_error,.conv_busy,

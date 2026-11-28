@@ -9,7 +9,7 @@ def main():
  p.add_argument('--profiles',nargs='+',default=['3:8','4:16','16:8','16:16','32:16']);p.add_argument('--out',type=Path,required=True)
  p.add_argument('--define',action='append',default=[]);p.add_argument('--extra-source',type=Path,action='append',default=[])
  a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
- src=a.source_root.resolve()/RTL;old=a.reference_root.resolve()/RTL;mem=a.source_root.resolve()/'rtl/common/regfile.v';tb=Path(__file__).with_name('tb_four_state.sv')
+ src=a.source_root.resolve()/RTL.parent/'kernel'/RTL.name;old=a.reference_root.resolve()/RTL;mem=a.source_root.resolve()/'rtl/common/regfile.v';tb=Path(__file__).with_name('tb_four_state.sv')
  hashes={str(x):digest(x)for x in(src,old,mem,tb,*a.extra_source)};ref=out/'kernel_loader_buffer_ref.sv';cur=out/'kernel_loader_buffer.sv'
  ref.write_text(old.read_text().replace('kernel_loader_buffer','kernel_loader_buffer_ref').replace('parameter int unsigned','parameter integer'))
  cur.write_text(src.read_text().replace('parameter int unsigned','parameter integer'))

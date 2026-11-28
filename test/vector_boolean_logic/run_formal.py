@@ -67,7 +67,7 @@ def main():
         return path
     report={'passed':False,'source_sha256':hashes,'checks':[]}
     if 'offset' in selected:
-        source=track('rtl/npu/conv/vector_engine.sv')
+        source=track('rtl/npu/conv/vector/vector_engine.sv')
         packages=[track('rtl/npu/conv/conv_im2col_pkg.sv'),track('rtl/npu/conv/vector_engine_pkg.sv')]
         model=out/'offset.sv'
         model.write_text("""module comparison(

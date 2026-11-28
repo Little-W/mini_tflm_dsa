@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "test"))
 sys.path.insert(0, str(ROOT / "scripts/fpga"))
 from scripts.rtl.source_files import input_files, with_dependencies
 from netlist_metrics import connected_paths, register_origins
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 IA_PARAMETERS = dict(DATA_WIDTH=16, SIZE=16, BUS_WIDTH=64, REG_WIDTH=32,
                       COUNT_WIDTH=29, CACHE_BLOCKS=32, PS_FRAME_COUNT=16,
@@ -50,8 +50,8 @@ def main():
     cases = {}
     for name, (top, relative, parameters, _, _) in PROFILES.items():
         original = read_rtl_source(f"{args.reference}:{relative}", cwd=ROOT, text=True)
-        current = (ROOT / relative).read_text()
-        for path in input_files(with_dependencies([ROOT / relative], ROOT), ROOT):
+        current = current_rtl_path(relative, root=ROOT).read_text()
+        for path in input_files(with_dependencies([current_rtl_path(relative, root=ROOT)], ROOT), ROOT):
             hashes[str(path.relative_to(ROOT))] = digest(path)
         for variant, text in (("reference", original), ("candidate", current)):
             label = name + "_" + variant

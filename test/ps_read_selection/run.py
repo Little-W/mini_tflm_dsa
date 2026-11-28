@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = '584233d8'
-HELPER = 'rtl/npu/buffers/ps_channel_read_enable.sv'
+HELPER = 'rtl/npu/buffers/shared/ps_channel_read_enable.sv'
 spec = spec_from_file_location('shared_read_control', ROOT / 'test/ps_shared_read_control/run_shared.py')
 support = module_from_spec(spec)
 spec.loader.exec_module(support)

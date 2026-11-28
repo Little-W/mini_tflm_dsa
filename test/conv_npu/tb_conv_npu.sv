@@ -30,9 +30,6 @@
 `ifndef TB_CONV_LINE_BYTES
 `define TB_CONV_LINE_BYTES 16
 `endif
-`ifndef TB_CONV_CACHE_POLICY
-`define TB_CONV_CACHE_POLICY 2
-`endif
 `ifndef TB_IA_CACHE_BLOCKS
 `define TB_IA_CACHE_BLOCKS 4
 `endif
@@ -346,8 +343,7 @@ module tb_conv_npu;
         .SHARED_BANK_BYTES(`TB_SHARED_BANK_BYTES),.SHARED_BANK_COUNT(`TB_SHARED_BANK_COUNT),
         .DMA_MAX_BYTES(`TB_DMA_MAX_BYTES),
         .PS_STORAGE_ROWS(`TB_PS_STORAGE_ROWS),.OA_S16_FIFO_BANKS_MAX(`TB_OA_S16_FIFO_BANKS_MAX),
-        .CONV_CACHE_SETS(`TB_CONV_CACHE_SETS),.CONV_CACHE_WAYS(2),.CONV_LINE_BYTES(`TB_CONV_LINE_BYTES),
-        .CONV_CACHE_POLICY(`TB_CONV_CACHE_POLICY)) u_dut(
+        .CONV_CACHE_SETS(`TB_CONV_CACHE_SETS),.CONV_CACHE_WAYS(2),.CONV_LINE_BYTES(`TB_CONV_LINE_BYTES)) u_dut(
         .clk(clk),.rst_n(rst_n),.calc_start(calc_start),.sa_ready(sa_ready),.done_valid(done_valid),.done_ready(done_ready),.err_code(err_code),
         .cfg_operand_fetch64(1'b0),.cfg_16bits_ia(cfg[12][0]),.cfg_16x8(cfg[28][0]),.cfg_dataflow_mode(cfg[8][0]),
         .cfg_lhs_tile_packed(cfg[29][0]),.cfg_rhs_tile_packed(cfg[29][1]),

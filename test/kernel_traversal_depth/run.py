@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse, re, shlex, subprocess, json, hashlib, sys
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-REL = Path('rtl/npu/loaders/kernel_loader_ctrl.sv')
+REL = Path('rtl/npu/loaders/kernel/kernel_loader_ctrl.sv')
 
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()

@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import read_current_source, read_rtl_source_group
 
-SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
+SOURCE = Path('rtl/soc/interconnect/soc_axi_interconnect.sv')
+REFERENCE_SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
 
 
 def digest(path):
@@ -54,7 +55,7 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', args.reference+'^{commit}'],
                                        cwd=ROOT, text=True).strip()
     snapshots = {'reference': out/'reference.sv', 'current': out/'current.sv'}
-    snapshots['reference'].write_bytes(read_rtl_source_group(f'{revision}:{SOURCE}', cwd=ROOT))
+    snapshots['reference'].write_bytes(read_rtl_source_group(f'{revision}:{REFERENCE_SOURCE}', cwd=ROOT))
     current_text = read_current_source(ROOT/SOURCE)
     snapshots['current'].write_text(bind_predecoded_snapshot(current_text) if args.predecoded else current_text)
     hashes = {name: digest(path) for name, path in snapshots.items()}

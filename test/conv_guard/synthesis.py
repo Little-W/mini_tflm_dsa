@@ -25,7 +25,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     content = (read_rtl_source(f'{args.reference_ref}:{SOURCE}', cwd=ROOT)
-               if args.reference_ref else (ROOT / SOURCE).read_bytes())
+               if args.reference_ref else (ROOT / SOURCE.parent / 'axi_read' / SOURCE.name).read_bytes())
     source = out / SOURCE.name
     source.write_bytes(content)
     sources = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']([source], ROOT)

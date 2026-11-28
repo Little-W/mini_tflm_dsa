@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/axi_block_dma_arbiter.sv')
+SOURCE = Path('rtl/npu/dma/block/axi_block_dma_arbiter.sv')
+REFERENCE_SOURCE = Path('rtl/npu/dma/axi_block_dma_arbiter.sv')
 
 
 def main():
@@ -21,7 +22,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source = (ROOT / SOURCE).read_text()
-    reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT, text=True)
+    reference = subprocess.check_output(['git', 'show', f'{args.reference}:{REFERENCE_SOURCE}'], cwd=ROOT, text=True)
     assigns = []
     for name in ('dw_granted', 'ia_granted', 'kernel_granted', 'bias_granted', 'quant_granted'):
         assigns.append(re.search(r'    assign ' + name + r'\s*=.*?;', source, re.S)[0])

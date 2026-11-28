@@ -4,7 +4,7 @@
 // 输入文件由 direct_im2col 方程生成，传入 +VECTORS=<path> 执行。
 module tb_conv_im2col_frontend;
   import conv_im2col_pkg::*;
-  parameter int SIZE=16, LANES=16, CACHE_POLICY=3, BUS_WIDTH=64;
+  parameter int SIZE=16, LANES=16, BUS_WIDTH=64;
   parameter int SLOT_W=6;
   parameter bit REGISTER_DESCRIPTOR=1'b1;
   parameter int CACHE_RESPONSE_DEPTH=1;
@@ -81,7 +81,7 @@ module tb_conv_im2col_frontend;
   string vectors;
   logic [31:0] virtual_stride;
   generate if (!USE_TILE_PATH) begin : g_direct
-    conv_im2col_frontend #(.SIZE(SIZE),.SLOT_W(SLOT_W),.REGISTER_DESCRIPTOR(REGISTER_DESCRIPTOR),.CACHE_RESPONSE_DEPTH(CACHE_RESPONSE_DEPTH),.LANES(LANES),.BUS_WIDTH(BUS_WIDTH),.CACHE_POLICY(CACHE_POLICY),.CACHE_SETS(CACHE_SETS),.CACHE_WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES)) dut (
+    conv_im2col_frontend #(.SIZE(SIZE),.SLOT_W(SLOT_W),.REGISTER_DESCRIPTOR(REGISTER_DESCRIPTOR),.CACHE_RESPONSE_DEPTH(CACHE_RESPONSE_DEPTH),.LANES(LANES),.BUS_WIDTH(BUS_WIDTH),.CACHE_SETS(CACHE_SETS),.CACHE_WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES)) dut (
       .clk,.rst_n,.cfg_valid,.cfg_ready,.cfg,
       .cfg_sched_r(NATIVE_SCHED_R),.cfg_sched_groups(NATIVE_SCHED_GROUPS),
       .tile_valid,.tile_ready,.tile_p0,.tile_q0,.tile_rows,.tile_slot,.tile_narrow,

@@ -17,7 +17,7 @@ def main():
     parser.add_argument('--bus-width',type=int,choices=(32,64),default=64)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     dependency_tools=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    rtl=dependency_tools['with_dependencies']([ROOT/'rtl/npu/dma/axi_block_dma_arbiter.sv'],ROOT)
+    rtl=dependency_tools['with_dependencies']([ROOT/'rtl/npu/dma/block/axi_block_dma_arbiter.sv'],ROOT)
     tracked=dependency_tools['input_files'](rtl,ROOT)
     sources=[Path(__file__).resolve(),ROOT/'test/dma_abort/arbiter_read_tb.sv',*tracked]
     hashes={str(p.relative_to(ROOT)):sha(p) for p in sources}

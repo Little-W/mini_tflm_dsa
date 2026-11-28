@@ -55,7 +55,7 @@ def prepare_reference(revision, out):
     reference_file = out / "kernel_loader_reference.sv"
     reference_file.write_text(reference)
 
-    current = (ROOT / "rtl/npu/loaders/kernel_loader.sv").read_text()
+    current = (ROOT / "rtl/npu/loaders/kernel/kernel_loader.sv").read_text()
     header_pattern = r"module kernel_loader\s*#\((.*?)\)\s*\((.*?)\n\);"
     declaration = re.search(header_pattern, current, re.S)
     if declaration is None:

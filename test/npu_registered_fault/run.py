@@ -30,7 +30,7 @@ def main():
     executable = shutil.which(args.verilator)
     if not executable:
         raise RuntimeError('Verilator is unavailable')
-    sources = [ROOT / 'rtl/npu/top/npu_top.sv', ROOT / 'rtl/npu/dma/axi_block_dma_arbiter.sv',
+    sources = [ROOT / 'rtl/npu/top/npu_top.sv', ROOT / 'rtl/npu/dma/block/axi_block_dma_arbiter.sv',
                HERE / 'observer.sv', Path(__file__).resolve()]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     wrapper = out / 'verilator_registered_fault'

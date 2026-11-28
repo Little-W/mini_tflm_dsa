@@ -13,8 +13,8 @@ BINDINGS=[
     'rtl/npu/conv/conv_tile_remaining_range.sv',
     'rtl/npu/conv/conv_im2col_prefetch.sv',
     'rtl/npu/dma/cache/conv_windowed_cache.sv',
-    'rtl/npu/conv/vector_interval_bound.sv',
-    'rtl/npu/loaders/ia_loader_ctrl.sv',
+    'rtl/npu/conv/vector/vector_interval_bound.sv',
+    'rtl/npu/loaders/ia/ia_loader_ctrl.sv',
 ]
 
 

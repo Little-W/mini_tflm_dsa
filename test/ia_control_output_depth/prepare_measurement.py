@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test'))
-from rtl_reference import read_rtl_source_group, read_current_source, shared_ia_parameters
+from rtl_reference import current_rtl_path, read_rtl_source_group, read_current_source, shared_ia_parameters
 HERE = Path(__file__).resolve().parent
 LOADER = Path('rtl/npu/loaders/ia_loader.sv')
 CACHE = Path('rtl/npu/loaders/ia_loader_cache_mgr.sv')
@@ -36,7 +36,7 @@ def main():
             if label == 'reference' and name in (LOADER, CACHE, *DEPENDENCIES):
                 destination.write_bytes(read_rtl_source_group(f'{args.reference}:{name}', cwd=ROOT))
             else:
-                destination.write_text(read_current_source(root / name))
+                destination.write_text(read_current_source(current_rtl_path(name, root=root)))
     cases = {}
     for label in ('reference', 'current'):
         for top in ('ia_loader', 'ia_loader_cache_mgr'):

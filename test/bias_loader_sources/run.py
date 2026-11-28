@@ -91,7 +91,7 @@ def main():
     for label in ['reference', 'current']:
         folder = out / 'shared_control'
         sources = [folder / label / 'bias_loader.sv', folder / label / 'bias_loader_buffer.sv',
-                   folder / 'source' / label / 'rtl/npu/loaders/bias_loader_ctrl.sv',
+                   folder / 'source' / label / 'rtl/npu/loaders/bias/bias_loader_ctrl.sv',
                    folder / 'source' / label / 'rtl/common/parallel_prefix_add.sv']
         commands.append('read_slang --top bias_loader -GSIZE=4 -GBUS_WIDTH=32 '
                         '-GCOUNT_WIDTH=1 -GGROUP_BLOCKS_MAX=1 ' +
@@ -100,7 +100,7 @@ def main():
 
     cache_entry = 'test/bias_cache_data/run_formal.py'
     cache = runpy.run_path(str(ROOT / cache_entry), run_name='cache_dependency_check')
-    source = (ROOT / 'rtl/npu/loaders/bias_loader_buffer.sv').read_text()
+    source = (ROOT / 'rtl/npu/loaders/bias/bias_loader_buffer.sv').read_text()
     observer = out / 'cache_control.sv'
     observer.write_text(cache['controller_observer'](source))
     sources = [observer, ROOT / 'rtl/common/regfile.v', HELPER]

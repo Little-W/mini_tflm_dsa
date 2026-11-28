@@ -12,7 +12,7 @@ import sys
 import four_state_coverage as coverage
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/conv_im2col_row_request.sv'
+SOURCE = ROOT / 'rtl/npu/conv/im2col/request/conv_im2col_row_request.sv'
 
 
 def digest(path):

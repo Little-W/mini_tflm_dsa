@@ -18,9 +18,9 @@ reference = out / 'reference.sv'
 reference.write_text(subprocess.check_output(['git', 'show', 'c42f5ff9:' + relative], cwd=ROOT, text=True))
 options = ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', '-GSIZE=16', '-GBUS_WIDTH=64',
            '-GDATA_WIDTH=32', '-GREG_WIDTH=32', '-GCOUNT_WIDTH=29', '-GGROUP_BLOCKS_MAX=16']
-cases = {name: {'top': 'bias_loader', 'sources': [str(ROOT / 'rtl/npu/loaders/bias_loader.sv'), str(source)],
+cases = {name: {'top': 'bias_loader', 'sources': [str(ROOT / 'rtl/npu/loaders/bias/bias_loader.sv'), str(source)],
                 'options': options, 'configuration': '16 通道、32 位偏置、29 位计数、16 块分组'}
-         for name, source in [('reference', reference), ('candidate', ROOT / relative)]}
+         for name, source in [('reference', reference), ('candidate', ROOT / 'rtl/npu/loaders/bias/bias_request_end_compare.sv')]}
 configuration = out / 'cases.json'
 configuration.write_text(json.dumps(cases, indent=2) + '\n')
 subprocess.run([sys.executable, ROOT / 'scripts/fpga/open_fpga_synth.py', '--case-config', configuration,

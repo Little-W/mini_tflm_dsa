@@ -22,7 +22,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/writeback/vec_requant.sv'
+    source = ROOT / 'rtl/npu/writeback/requant/vec_requant.sv'
     text = source.read_text()
     region = re.search(r'  localparam int p_dma_address_width.*?(?=  assign dma_base_addr =)',
                        text, re.S).group(0)

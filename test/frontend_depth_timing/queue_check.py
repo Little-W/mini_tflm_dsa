@@ -144,7 +144,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     proof = out / 'proof.sv'
     proof.write_text(PROOF)
-    paths = [source_root / SOURCE, source_root / 'rtl/common/regfile.v', proof]
+    paths = [source_root / 'rtl/npu/dma/window/conv_window_queue.sv', source_root / 'rtl/common/regfile.v', proof]
     hashes = {str(path): digest(path) for path in paths}
     records = []
     for depth in args.depths:
@@ -172,7 +172,9 @@ def main():
     if hashes != {str(path): digest(path) for path in paths}:
         raise RuntimeError('证明期间输入源码发生变化')
     (out / 'summary.json').write_text(json.dumps({'passed': True, 'cases': records,
-        'source_sha256': hashes, 'initial_reset': True, 'input_assumptions_after_reset': [],
+        'source_sha256': {str(source_root / SOURCE) if name == str(paths[0]) else name: value
+                          for name, value in hashes.items()},
+        'initial_reset': True, 'input_assumptions_after_reset': [],
         'properties': ['待返回计数守恒', '准备描述符与发送顺序', '响应标签及有效内容',
                        '同拍接收、发送与完成', '错误排空和重新配置']},
         ensure_ascii=False, indent=2) + '\n')

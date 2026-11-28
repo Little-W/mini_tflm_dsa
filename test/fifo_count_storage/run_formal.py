@@ -53,7 +53,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current_text = read_rtl_text(ROOT / SOURCE)
+    current_text = read_rtl_text(ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv')
     reference_text = read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT, text=True)
     helper = 'module vec_s8_fifo_row_ram'
     if current_text[current_text.index(helper):] != reference_text[reference_text.index(helper):]:
@@ -89,7 +89,7 @@ def main():
         relation += '  end\n'
         exposed = exposed.replace(marker, relation + marker, 1)
         source_files[label].write_text(exposed)
-    report = {'reference_ref': args.reference, 'source_sha256': digest(ROOT / SOURCE),
+    report = {'reference_ref': args.reference, 'source_sha256': digest(ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'),
               'reference_sha256': hashlib.sha256(reference_text.encode()).hexdigest(),
               'primitive_library_sha256': digest(library), 'primitive_model_sha256': digest(model),
               'inputs_constrained': False, 'ram_read_data_constrained': False,
@@ -133,7 +133,7 @@ def main():
                 'log_sha256': digest(log_path)}
         report['formal'].append(item)
         print(json.dumps(item), flush=True)
-    if report['source_sha256'] != digest(ROOT / SOURCE):
+    if report['source_sha256'] != digest(ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'):
         raise RuntimeError('Source changed during formal verification')
     report['passed'] = True
     report['equivalent_bits'] = sum(item['equivalent_bits'] for item in report['formal'])

@@ -42,17 +42,18 @@ def main():
     paths = ["rtl/npu/loaders/ia_loader_ctrl.sv", "rtl/npu/loaders/ia_loader.sv",
              "rtl/npu/loaders/ia_loader_cache_mgr.sv"]
     source_root = args.source_root.resolve()
-    current_loader = (source_root / paths[1]).read_text()
-    current_ctrl = (source_root / paths[0]).read_text()
+    current_paths = [name.replace('rtl/npu/loaders/', 'rtl/npu/loaders/ia/') for name in paths]
+    current_loader = (source_root / current_paths[1]).read_text()
+    current_ctrl = (source_root / current_paths[0]).read_text()
     snapshots = {}
     for label in ("reference", "current"):
         folder = out / label
         folder.mkdir(exist_ok=True)
         snapshots[label] = []
-        for name in paths:
+        for name, current_name in zip(paths, current_paths):
             path = folder / Path(name).name
             source = ((args.reference_root / name).read_text() if args.reference_root else
-                      read_rtl_source(args.reference_rev + ":" + name, cwd=ROOT, text=True)) if label == "reference" else read_current_source(source_root / name)
+                      read_rtl_source(args.reference_rev + ":" + name, cwd=ROOT, text=True)) if label == "reference" else read_current_source(source_root / current_name)
             if (label == "reference" and name.endswith("/ia_loader_ctrl.sv") and
                     re.search(r"\bcfg_packed_k_tiles\b", current_ctrl) and
                     not re.search(r"\bcfg_packed_k_tiles\b", source)):
@@ -91,7 +92,7 @@ def main():
         "method": "Yosys complete-state equivalence with simple SAT and temporal induction",
         "source_root": str(source_root),
         "reference_root": str(args.reference_root.resolve()) if args.reference_root else None,
-        "source_sha256": {name: hashlib.sha256((source_root / name).read_bytes()).hexdigest() for name in paths},
+        "source_sha256": {name: hashlib.sha256((source_root / name).read_bytes()).hexdigest() for name in current_paths},
         "common_source_sha256": {str(path.relative_to(source_root)): hashlib.sha256(path.read_bytes()).hexdigest()
                                   for path in common},
         "runs": [],

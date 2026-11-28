@@ -136,7 +136,7 @@ def main():
     for label in ('reference', 'candidate'):
         source = (subprocess.check_output(['git', 'show', REFERENCE+':'+str(SOURCE)],
                                          cwd=ROOT, text=True)
-                  if label == 'reference' else (ROOT/SOURCE).read_text())
+                  if label == 'reference' else (ROOT/SOURCE.parent/'window'/SOURCE.name).read_text())
         source = re.sub(r'\bmodule conv_window_queue\b', 'module queue_'+label, source, count=1)
         source = expand_fields(source)
         path = out/(label+'.sv')
@@ -146,7 +146,8 @@ def main():
     sources = resolve(snapshots, ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources
               if path.is_relative_to(ROOT) and not path.is_relative_to(out)}
-    hashes[str(SOURCE)] = digest(ROOT/SOURCE)
+    current_source = SOURCE.parent/'window'/SOURCE.name
+    hashes[str(current_source)] = digest(ROOT/current_source)
     testbench = out/'tb.sv'
     testbench.write_text(bench())
     cases = []

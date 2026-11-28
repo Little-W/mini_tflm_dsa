@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
+SOURCE = 'rtl/npu/loaders/kernel/kernel_loader_ctrl.sv'
+REFERENCE_SOURCE = 'rtl/npu/loaders/kernel_loader_ctrl.sv'
 sys.path.insert(0, str(ROOT/'scripts/fpga'))
 from netlist_metrics import connected_paths, register_origins
 
@@ -42,7 +43,7 @@ wire issued_zero=q[4],issued_one=q[5],all_done=q[6],all_issued=q[7],load_done=q[
     .i_all_loads_issued(all_issued),.i_load_done(load_done),.o_complete(result));
 endmodule
 ''')
-    (out/'control_reference.sv').write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+SOURCE], cwd=ROOT))
+    (out/'control_reference.sv').write_bytes(subprocess.check_output(['git', 'show', args.reference+':'+REFERENCE_SOURCE], cwd=ROOT))
     (out/'control_current.sv').write_bytes((ROOT/SOURCE).read_bytes())
     cases = {}
     for name in ('reference', 'current', 'control_reference', 'control_current'):

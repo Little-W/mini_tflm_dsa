@@ -61,10 +61,12 @@ def main():
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     roots={'reference':args.reference_root.resolve(),'current':args.source_root.resolve()}
-    hashes={label:sha(root/SOURCE) for label,root in roots.items()}
+    paths={label:root/(SOURCE.parent/'vector'/SOURCE.name if label == 'current' else SOURCE)
+           for label,root in roots.items()}
+    hashes={label:sha(path) for label,path in paths.items()}
     files={}
-    for label,root in roots.items():
-        path=out/(label+'.sv');path.write_text(wrapper('rotation_'+label,fragment((root/SOURCE).read_text())))
+    for label,source_path in paths.items():
+        path=out/(label+'.sv');path.write_text(wrapper('rotation_'+label,fragment(source_path.read_text())))
         files[label]=path
     env=dict(os.environ)
     formal=out/'equivalence.ys'
@@ -174,7 +176,7 @@ write_json {folder/'mapped.json'}
             (folder/'metrics.json').write_text(json.dumps(metrics,ensure_ascii=False,indent=2)+'\n')
             measurements[label]={'resources':metrics['resources'],
                 'longest_register_path_cells':metrics['paths']['longest_register_path_cells'],'stage':stage}
-    assert hashes=={label:sha(root/SOURCE) for label,root in roots.items()}
+    assert hashes=={label:sha(path) for label,path in paths.items()}
     summary={'passed':True,'strict_four_state_equivalence':True,'four_state_checks':int(match[1]),
         'parameters':{'INPUT_BANKS':8,'WINDOW_BANK_W':3,'data_bits_per_bank':16},
         'source_sha256':hashes,'formal':formal_result,'measurements':measurements,

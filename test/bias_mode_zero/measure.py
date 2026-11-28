@@ -48,7 +48,7 @@ end
         source = out/(name+'.sv')
         source.write_text(header+body+'endmodule\n')
         sources = [str(source), str(reference if name == 'reference' else
-            ROOT/'rtl/npu/top/npu_bias_address_zero.sv')]
+            ROOT/'rtl/npu/top/bias/npu_bias_address_zero.sv')]
         cases[name] = {'top': 'measure', 'sources': sources,
             'options': ['-DSYNTHESIS=1', '-DXILINX_FPGA=1'],
             'configuration': '32 位偏置地址完整零值检查'}

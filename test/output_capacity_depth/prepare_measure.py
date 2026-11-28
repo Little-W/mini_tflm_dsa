@@ -12,8 +12,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 CHANGED = ('rtl/npu/control/npu_controller.sv',
            'rtl/npu/control/npu_ia_issue_select.sv',
-           'rtl/npu/top/npu_bias_address_zero.sv',
-           'rtl/npu/top/npu_bias_issue_select.sv')
+           'rtl/npu/top/bias/npu_bias_address_zero.sv',
+           'rtl/npu/top/bias/npu_bias_issue_select.sv')
 
 
 def complete_wrapper(source, candidate):
@@ -92,7 +92,7 @@ def main():
         sources = [wrapper]
         for relative in CHANGED:
             path = folder/Path(relative).name
-            path.write_bytes(subprocess.check_output(['git', 'show', reference+':'+relative], cwd=source)
+            path.write_bytes(subprocess.check_output(['git', 'show', reference+':'+relative.replace('/top/bias/', '/top/')], cwd=source)
                              if label == 'reference' else (source/relative).read_bytes())
             sources.append(path)
         cases[label] = dict(top='measure', sources=list(map(str, sources)),

@@ -35,10 +35,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    path = args.source_root.resolve() / SOURCE
+    path = args.source_root.resolve() / "rtl/npu/writeback/requant/vec_requant.sv"
     content = path.read_text()
     if args.reference_root is not None:
-        reference = (args.reference_root.resolve() / SOURCE).read_text()
+        reference_path = args.reference_root.resolve() / SOURCE
+        if not reference_path.is_file():
+            reference_path = args.reference_root.resolve() / "rtl/npu/writeback/requant/vec_requant.sv"
+        reference = reference_path.read_text()
         reference_identifier = str(args.reference_root.resolve())
     else:
         reference_identifier = subprocess.check_output(
@@ -52,7 +55,7 @@ def main():
     if controller(content) != controller(reference):
         raise RuntimeError("参数装载控制的状态转移或更新条件发生变化")
     # 完整生产辅助模块直接参与证明，参考表达式独立定义索引截断顺序。
-    helper_path = args.source_root.resolve() / "rtl/npu/writeback/requant_parameter_last.sv"
+    helper_path = args.source_root.resolve() / "rtl/npu/writeback/requant/requant_parameter_last.sv"
     helper_content = helper_path.read_text() if helper_path.is_file() else content
     match = re.search(r"^module requant_parameter_last\b.*?^endmodule", helper_content, re.M | re.S)
     if match is None:

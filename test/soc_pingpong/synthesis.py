@@ -11,6 +11,7 @@ from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/soc/soc_axi_pingpong_buffer.sv")
+CURRENT_SOURCE = Path("rtl/soc/bus_buffers/soc_axi_pingpong_chan.sv")
 
 
 def main():
@@ -24,7 +25,7 @@ def main():
     reference.write_bytes(read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT))
     cases = {}
     for width in (2, 35, 64, 73):
-        for name, source in (("reference", reference), ("current", ROOT / SOURCE)):
+        for name, source in (("reference", reference), ("current", ROOT / CURRENT_SOURCE)):
             cases[f"{name}{width}"] = dict(top="soc_axi_pingpong_chan",
                 options=[f"-GWIDTH={width}", "-D", "SYNTHESIS=1"],
                 sources=[str(source)], configuration=dict(WIDTH=width))

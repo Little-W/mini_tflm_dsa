@@ -11,6 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SPEC = importlib.util.spec_from_file_location('event_domains', ROOT/'test/conv_frontend/tools/check_frontend_event_domains.py')
 DOMAINS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DOMAINS)
@@ -74,7 +76,7 @@ def main():
     parser.add_argument('--reference-root',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
-    paths=[r/'rtl/npu/conv/conv_im2col_frontend.sv' for r in (args.source_root,args.reference_root)]
+    paths=[current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root), args.reference_root/'rtl/npu/conv/conv_im2col_frontend.sv']
     current,reference=[p.read_text() for p in paths]
     hashes=[hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
     normalized=current.replace('  logic active_select_commit;','').replace('  logic [2:0] active_data_select;','').replace(assignment(current,'active_select_commit'),'')

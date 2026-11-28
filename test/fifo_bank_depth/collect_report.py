@@ -40,7 +40,7 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT / 'test/fifo_bank_depth/measurement.json')
     args = parser.parse_args()
     results = args.results.resolve()
-    current_hash = digest(ROOT / SOURCE)
+    current_hash = digest(ROOT / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv')
     reference_hash = hashlib.sha256(read_rtl_source(args.reference + ':' + SOURCE, cwd=ROOT)).hexdigest()
     artifacts = {}
 

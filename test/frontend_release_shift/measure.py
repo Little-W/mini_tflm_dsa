@@ -24,7 +24,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     contents, _ = source_pair(args.reference_ref)
     parameters = dict(SIZE=16, LANES=4, BUS_WIDTH=args.bus_width, CACHE_SETS=128,
-                      CACHE_WAYS=2, LINE_BYTES=16, CACHE_POLICY=3)
+                      CACHE_WAYS=2, LINE_BYTES=16)
     cases = {}
     for label in ('reference', 'current'):
         folder = out / 'sources' / label

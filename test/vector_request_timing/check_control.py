@@ -14,7 +14,7 @@ import pyslang
 
 ROOT=Path(__file__).resolve().parents[2]
 CONTROL=Path('rtl/npu/conv/vector_engine_control.sv')
-HELPER=Path('rtl/npu/conv/vector_tap_update_select.sv')
+HELPER=Path('rtl/npu/conv/vector/vector_tap_update_select.sv')
 MODES=(('generic',['-USYNTHESIS','-UXILINX_FPGA']),
        ('synthesis',['-DSYNTHESIS=1','-UXILINX_FPGA']),
        ('fpga',['-USYNTHESIS','-DXILINX_FPGA=1']),
@@ -87,7 +87,7 @@ def main():
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     reference=out/'reference_control.sv';reference.write_bytes(subprocess.check_output(['git','show',args.reference+':'+str(CONTROL)],cwd=ROOT))
-    sources={label:resolve([path],ROOT) for label,path in [('reference',reference),('current',ROOT/CONTROL)]}
+    sources={label:resolve([path],ROOT) for label,path in [('reference',reference),('current',ROOT/CONTROL.parent/'vector'/CONTROL.name)]}
     hashes={str(p):digest(p) for paths in sources.values() for p in paths};jobs=[]
     for mode,flags in MODES:
         for lanes in (8,16):

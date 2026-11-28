@@ -92,7 +92,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / "vector" / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     current_parts, reference_parts = extract(current), extract(reference)
     restored = current

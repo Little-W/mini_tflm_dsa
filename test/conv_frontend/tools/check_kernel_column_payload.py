@@ -16,6 +16,7 @@ from check_state_context import Statements, assignment, digest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 SOURCE = Path("rtl/npu/conv/conv_im2col_frontend.sv")
 INPUTS = {
@@ -178,7 +179,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source, package = root/SOURCE, root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv"
+    source, package = current_rtl_path(SOURCE, root=root), root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv"
     original = read_reference_file(root, args.reference_ref, str(SOURCE), text=True) \
         if args.reference_ref else args.reference_file.read_text()
     generated = out/"model.sv"

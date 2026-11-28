@@ -80,7 +80,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    path=ROOT/'rtl/npu/writeback/vec_requant.sv';source=path.read_text()
+    path=ROOT/'rtl/npu/writeback/requant/vec_requant.sv';source=path.read_text()
     summary={'passed':False,'source_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
              'inputs_constrained':False,'profiles':[]}
     for bus in (32,64,96,128):

@@ -11,6 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def main():
@@ -24,8 +26,8 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [ROOT / "rtl/npu/conv/vector_softmax_accumulator.sv",
-               ROOT / "rtl/common/parallel_prefix_add.sv", HERE / "accumulator_formal.sv"]
+    sources = [current_rtl_path("rtl/npu/conv/vector/vector_softmax_accumulator.sv", root=ROOT),
+               current_rtl_path("rtl/common/parallel_prefix_add.sv", root=ROOT), HERE / "accumulator_formal.sv"]
     script = out / "run.ys"
     script.write_text(
         "read_verilog -formal -sv -D VERIFIC " +

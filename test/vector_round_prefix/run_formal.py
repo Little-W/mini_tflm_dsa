@@ -31,14 +31,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
     original = read_rtl_source(revision + ':' + SOURCE, cwd=ROOT, text=True)
-    candidate = (ROOT / SOURCE).read_text()
+    current = ROOT / 'rtl/npu/conv/vector' / Path(SOURCE).name
+    candidate = current.read_text()
     ref_fixed = original[original.index('  input logic clk,'):original.index('  // 八个八位部分')]
     cur_fixed = candidate[candidate.index('  input logic clk,'):candidate.index('  // 高字节产生进位时')]
     cur_fixed = cur_fixed.replace('  logic [7:0] byte_carry;\n', '')
     assert normalized(ref_fixed) == normalized(cur_fixed)
     reference = out / 'reference.sv'
     reference.write_text(original)
-    current = ROOT / SOURCE
     import pyosys
     library = Path(pyosys.__file__).parent / 'share/xilinx/cells_sim.v'
     model = out / 'lut6_model.sv'

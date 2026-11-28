@@ -14,7 +14,7 @@ from rtl_reference import read_rtl_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = [Path('rtl/npu/loaders') / name for name in
+SOURCES = [Path('rtl/npu/loaders/bias') / name for name in
            ('bias_loader.sv', 'bias_loader_ctrl.sv', 'bias_loader_buffer.sv')]
 MEMORY = Path('rtl/common/regfile.v')
 HELPER = Path('rtl/common/parallel_prefix_add.sv')
@@ -41,8 +41,9 @@ def main():
         folder.mkdir(exist_ok=True)
         snapshots[label] = []
         for relative in SOURCES:
-            data = (((args.reference_root / relative).read_bytes() if args.reference_root else
-                     read_rtl_source(f'{args.reference_rev}:{relative}', cwd=ROOT))
+            historical = Path('rtl/npu/loaders') / relative.name
+            data = (((args.reference_root / historical).read_bytes() if args.reference_root else
+                     read_rtl_source(f'{args.reference_rev}:{historical}', cwd=ROOT))
                     if label == 'reference' else (source_root / relative).read_bytes())
             path = folder / relative.name
             path.write_bytes(data)

@@ -36,7 +36,7 @@ def main():
         reference_path.write_bytes(subprocess.check_output(
             ['git', 'show', f'{reference}:{SOURCE}'], cwd=ROOT))
     originals = {'reference': reference_path,
-                 'current': args.source_root.resolve() / SOURCE}
+                 'current': args.source_root.resolve() / SOURCE.parent / 'vector' / SOURCE.name}
     sources = []
     hashes = {label: digest(path) for label, path in originals.items()}
     for label, original in originals.items():

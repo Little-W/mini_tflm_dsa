@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "rtl/npu/buffers/ia_ps_channel_ram.sv"
-ROLE = "rtl/npu/buffers/ia_ps_role_ram.sv"
+ROLE = "rtl/npu/buffers/shared/ia_ps_role_ram.sv"
 PARAMETERS = dict(p_bank_bytes=8192, p_total_bytes=57344, p_shared_write_stage=1,
                   p_ia_nonempty_writes=1, p_paired_ia_ports=1,
                   p_allow_inactive_return_updates=1)

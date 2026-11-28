@@ -50,8 +50,8 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_stream.sv')
-    parser.add_argument('--helper', type=Path, default=ROOT/'rtl/npu/conv/conv_stream_word_select.sv')
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')
+    parser.add_argument('--helper', type=Path, default=ROOT/'rtl/npu/conv/im2col/stream/conv_stream_word_select.sv')
     parser.add_argument('--reference', default='9bd6488c')
     args = parser.parse_args()
     out = args.out.resolve()

@@ -29,7 +29,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip()
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = resolve([ROOT/'rtl/npu/loaders/bias_bank_readiness.sv'], ROOT)
+    sources = resolve([ROOT/'rtl/npu/loaders/bias/bias_bank_readiness.sv'], ROOT)
     hashes = {str(p.relative_to(ROOT)): digest(p) for p in sources}
     proof = out/'proof.sv'
     proof.write_text('''module proof #(parameter W=5)(

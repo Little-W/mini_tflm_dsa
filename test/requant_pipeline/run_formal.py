@@ -9,7 +9,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    sources=[ROOT/'rtl/npu/writeback/requant_shift_pipeline.sv',HERE/'shift_formal.sv']
+    sources=[ROOT/'rtl/npu/writeback/requant/requant_shift_pipeline.sv',HERE/'shift_formal.sv']
     hashes={str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     script=out/'proof.ys';log=out/'proof.log'
     script.write_text('read_slang --top shift_proof '+shlex.join(map(str,sources))+'\n'+

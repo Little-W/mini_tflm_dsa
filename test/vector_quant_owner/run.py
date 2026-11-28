@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = Path('rtl/npu/conv/vector_engine.sv')
+ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+REFERENCE_ENGINE = Path('rtl/npu/conv/vector_engine.sv')
 KEPT = ('state', 'depthwise', 'spatial', 'global_pool', 'load_kind')
 DW_STATES = (0, 1, 2, 3, 4, 5, 6, 20, 21, 30, 31, 36, 42, 43, 47)
 PROFILES = (
@@ -294,11 +295,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     selected_path = source / ENGINE
     if args.reference_root:
-        reference_path = args.reference_root.resolve() / ENGINE
+        reference_path = args.reference_root.resolve() / REFERENCE_ENGINE
     else:
         reference_path = out / 'reference_engine.sv'
         reference_path.write_bytes(subprocess.check_output(
-            ['git', 'show', args.reference_revision + ':' + str(ENGINE)], cwd=ROOT))
+            ['git', 'show', args.reference_revision + ':' + str(REFERENCE_ENGINE)], cwd=ROOT))
     reference, selected = reference_path.read_text(), selected_path.read_text()
     audit, quant_owner = audit_changes(reference, selected)
     case = json.loads((ROOT / 'test/vector_engine/production_synthesis_cases.json').read_text())['vector']

@@ -36,13 +36,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    hashes = {name: digest(ROOT / name) for name in FILES}
+    hashes = {name: digest(ROOT / name.replace('rtl/npu/loaders/', 'rtl/npu/loaders/bias/')) for name in FILES}
     sources = {}
     for version in ('reference', 'current'):
         paths = []
         for name in FILES:
             data = (subprocess.check_output(['git', 'show', args.reference + ':' + name], cwd=ROOT)
-                    if version == 'reference' else (ROOT / name).read_bytes())
+                    if version == 'reference' else (ROOT / name.replace('rtl/npu/loaders/', 'rtl/npu/loaders/bias/')).read_bytes())
             source = out / 'sources' / version / name
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_bytes(data)
@@ -92,7 +92,7 @@ def main():
         print(json.dumps(row), flush=True)
         if not passed:
             raise RuntimeError(text[-6000:])
-    report['sources_unchanged'] = hashes == {name: digest(ROOT / name) for name in FILES}
+    report['sources_unchanged'] = hashes == {name: digest(ROOT / name.replace('rtl/npu/loaders/', 'rtl/npu/loaders/bias/')) for name in FILES}
     report['passed'] = report['sources_unchanged'] and all(row['passed'] for row in report['profiles'])
     (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')
     return 0 if report['passed'] else 1

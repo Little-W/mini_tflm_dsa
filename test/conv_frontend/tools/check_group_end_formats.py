@@ -13,6 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 SOURCE = Path("rtl/npu/conv/conv_im2col_stream.sv")
 SAMPLES = 4096
@@ -96,7 +97,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source, helper = root / SOURCE, root / "rtl/common/onehot_mux.sv"
+    source, helper = current_rtl_path(SOURCE, root=root), root / "rtl/common/onehot_mux.sv"
     reference = read_reference_file(root, args.reference_ref, str(SOURCE), text=True)
     generated = out / "model.sv"
     generated.write_text(model(source.read_text(), reference).replace("always_comb", "always @*"))

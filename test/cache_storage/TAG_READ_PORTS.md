@@ -58,9 +58,8 @@
 python3 test/cache_storage/tag_port_equivalence.py --out build/cache_tag_ports/formal
 python3 test/cache_storage/compare.py --reference-commit f178178b839e5e4019e42fd52bdfece6526ebe96 --out build/cache_tag_ports/compare
 python3 test/cache_pipeline/run.py --out build/cache_tag_ports/pipeline --jobs 2
-python3 test/conv_replacement/run_cache_policy.py --out build/cache_tag_ports/policy
-python3 test/windowed_cache/run.py --cache-sets 128 --cache-policy 3
-python3 test/windowed_cache/run.py --cache-sets 128 --cache-policy 3 --no-prefetch
+python3 test/windowed_cache/run.py --cache-sets 128
+python3 test/windowed_cache/run.py --cache-sets 128 --no-prefetch
 python3 test/cache_storage/synthesis.py --out build/cache_tag_ports/synthesis
 ```
 

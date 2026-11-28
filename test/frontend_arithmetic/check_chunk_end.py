@@ -45,12 +45,12 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/conv_stream_chunk_end.sv')
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/im2col/stream/conv_stream_chunk_end.sv')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = dependencies([args.source.resolve(), ROOT/'rtl/npu/conv/conv_im2col_chunk_lane.sv',
+    sources = dependencies([args.source.resolve(), ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_chunk_lane.sv',
                             ROOT/'rtl/common/onehot_mux.sv'], ROOT)
     hashes = {str(path): digest(path) for path in sources}
     simulation_sources = []

@@ -11,9 +11,11 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SOURCE = Path('rtl/npu/conv/conv_im2col_stream.sv')
 HELPERS = ('rtl/common/onehot_mux.sv', 'rtl/common/borrow_select_subtract.sv',
-           'rtl/common/increment_equal.sv', 'rtl/npu/conv/conv_channel_range_compare.sv')
+           'rtl/common/increment_equal.sv', 'rtl/npu/conv/im2col/conv_channel_range_compare.sv')
 
 
 def model(text, name):
@@ -134,7 +136,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    paths = [ROOT / SOURCE, *(ROOT / value for value in HELPERS)]
+    paths = [current_rtl_path(SOURCE, root=ROOT), *(current_rtl_path(value, root=ROOT) for value in HELPERS)]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in paths}
     original = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'],
                                        cwd=ROOT, text=True)

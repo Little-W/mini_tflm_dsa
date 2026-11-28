@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
 from netlist_metrics import connected_paths, register_origins
 
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
 
 
 def digest(path):

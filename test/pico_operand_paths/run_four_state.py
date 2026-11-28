@@ -21,8 +21,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     selected = {
-        'rtl/soc/picorv32_npu.v': ['pico_operand_comparison', 'pico_sequential_address'],
-        'rtl/soc/picorv32_pcpi_div.v': ['pico_result_negation']}
+        'rtl/soc/cpu/pico_operand_comparison.sv': ['pico_operand_comparison'],
+        'rtl/soc/cpu/pico_sequential_address.sv': ['pico_sequential_address'],
+        'rtl/soc/cpu/pcpi/pico_result_negation.sv': ['pico_result_negation']}
     sources, modules = {}, []
     for filename, names in selected.items():
         data = (ROOT / filename).read_bytes()

@@ -29,7 +29,7 @@ DATAPATH_INPUTS = (
 DEPENDENCIES = [
     'rtl/npu/conv/conv_im2col_pkg.sv', CACHE,
     'rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/dma/cache/conv_next_use_predictor.sv',
-    'rtl/npu/conv/conv_axi_span_reader.sv', 'rtl/common/onehot_check.sv',
+    'rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/common/onehot_check.sv',
     'rtl/common/add_equal.sv', 'rtl/common/add3_equal.sv', 'rtl/common/regfile.v']
 
 
@@ -39,7 +39,7 @@ def digest(value):
 
 def sources(reference):
     result = {'reference': read_rtl_source(reference + ':' + SOURCE, cwd=ROOT, text=True),
-              'current': (ROOT / SOURCE).read_text()}
+              'current': (ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_text()}
     bodies = {label: content[content.index(OLD_BEGIN if label == 'reference' else BEGIN):
                             content.index(END)] for label, content in result.items()}
     if result['current'].replace(bodies['current'], bodies['reference'], 1) != result['reference']:
@@ -252,9 +252,9 @@ endmodule
         save()
         print(name + ': PASS', flush=True)
 
-    profiles = [dict(LANES=1, BUS_WIDTH=32, CACHE_SETS=2, LINE_BYTES=8, CACHE_POLICY=0),
-                dict(LANES=4, BUS_WIDTH=64, CACHE_SETS=8, LINE_BYTES=16, CACHE_POLICY=3),
-                dict(LANES=4, BUS_WIDTH=64, CACHE_SETS=128, LINE_BYTES=16, CACHE_POLICY=3)]
+    profiles = [dict(LANES=1, BUS_WIDTH=32, CACHE_SETS=2, LINE_BYTES=8),
+                dict(LANES=4, BUS_WIDTH=64, CACHE_SETS=8, LINE_BYTES=16),
+                dict(LANES=4, BUS_WIDTH=64, CACHE_SETS=128, LINE_BYTES=16)]
     modes = {'generic': ['-D', 'ASIC_SYNTHESIS=1'],
              'fpga': ['-D', 'SYNTHESIS=1', '-D', 'XILINX_FPGA=1', '-D', 'YOSYS=1', '-D', 'VERIFIC=1']}
     for mode, defines in modes.items():
@@ -287,7 +287,7 @@ endmodule
             rtl = folder / 'conv_read_cache.sv'
             rtl.write_text(instrument(cache, 'conv_windowed_cache', cache_properties(cache)))
             dependencies = ['rtl/npu/dma/cache/conv_sdp_ram.sv',
-                            'rtl/npu/conv/conv_axi_span_reader.sv', 'rtl/common/regfile.v']
+                            'rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/common/regfile.v']
             cut_inputs = ['cfg_ready', 'req_ready', 'work_ready', 'fg_state']
             parameters = dict(SETS=2, WAYS=ways, BUS_WIDTH=width, DEMAND_DEPTH=depth)
             result = worker(folder, state_script('conv_windowed_cache', rtl, dependencies,
@@ -297,7 +297,7 @@ endmodule
                 rtl_sha256=digest(rtl.read_bytes()), **result))
             save()
             print(name + ': PASS', flush=True)
-    if digest((ROOT / SOURCE).read_bytes()) != report['source_sha256']['current']:
+    if digest((ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_bytes()) != report['source_sha256']['current']:
         raise RuntimeError('Source changed during proof')
     report['passed'] = True
     report['proof_count'] = len(report['proofs'])

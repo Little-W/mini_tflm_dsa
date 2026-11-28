@@ -112,7 +112,7 @@ endmodule
     for width, step, lane in ((3, 1, 4), (4, 3, 8), (5, 0, 8), (5, 3, 5),
                               (5, 8, 8), (6, 1, 16), (6, 7, 13), (6, 16, 16)):
         name = f"width{width}_step{step}_lane{lane}"
-        cases[name] = {"top": "range_compare_top", "sources": [str(wrapper), str(SOURCE)],
+        cases[name] = {"top": "range_compare_top", "sources": [str(wrapper), str(SOURCE.parent / 'im2col/stream' / SOURCE.name)],
                        "options": [f"-Gp_width={width}", f"-Gp_step={step}", f"-Gp_lane={lane}"],
                        "configuration": "Registered inputs and output around the preserved range comparison"}
     configuration = out / "mapping_cases.json"
@@ -154,7 +154,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / SOURCE
+    source = root / SOURCE.parent / 'im2col/stream' / SOURCE.name
     tracked = [source, Path(__file__).resolve()]
     hashes = {str(path): digest(path) for path in tracked}
     reference = read_reference_file(root, args.reference_ref, str(SOURCE), text=True)

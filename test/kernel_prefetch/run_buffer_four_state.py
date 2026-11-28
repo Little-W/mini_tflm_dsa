@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -25,14 +26,15 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/loaders/kernel_loader_buffer.sv'
+    source = ROOT / 'rtl/npu/loaders/kernel/kernel_loader_buffer.sv'
     original = read_rtl_source(
         f'{args.reference}:rtl/npu/loaders/kernel_loader_buffer.sv', cwd=ROOT, text=True)
     reference = out / 'reference.sv'
     reference.write_text(original.replace('module kernel_loader_buffer #(',
                                          'module kernel_loader_buffer_ref #(', 1))
-    sources = [source, ROOT / 'rtl/common/regfile.v', reference,
-               Path(__file__).with_name('tb_buffer_equivalence.sv')]
+    resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
+    sources = resolve([source, ROOT / 'rtl/common/regfile.v'], ROOT)
+    sources += [reference, Path(__file__).with_name('tb_buffer_equivalence.sv')]
     hashes = {str(path): digest(path) for path in sources}
     profiles = []
     for profile in args.profiles:

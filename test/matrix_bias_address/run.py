@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.rtl.source_files import with_dependencies
 
 WIDTHS = (1, 8, 16, 19, 29, 32, 40, 64)
-SOURCE = ROOT / 'rtl/npu/top/npu_bias_execution_address.sv'
+SOURCE = ROOT / 'rtl/npu/top/bias/npu_bias_execution_address.sv'
 
 
 def digest(path):

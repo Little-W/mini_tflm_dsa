@@ -22,7 +22,7 @@ def main():
     source_root = args.source_root.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    sources = [source_root / "rtl/npu/writeback/requant_group_buffer.sv",
+    sources = [source_root / "rtl/npu/writeback/requant/requant_group_buffer.sv",
                source_root / "rtl/common/regfile.v",
                source_root / "test/requant_time_share/buffer_proof.sv",
                ROOT / "test/monitors/requant_group_buffer_observer.sv",

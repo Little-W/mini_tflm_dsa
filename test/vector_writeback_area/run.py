@@ -7,7 +7,11 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -38,13 +42,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    reference_text = subprocess.check_output(["git", "show", f"{args.reference}:{SOURCE}"],
-                                             cwd=ROOT, text=True)
+    reference_text = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
+    current = current_rtl_path(SOURCE, root=ROOT)
     reference = out / "reference.sv"
     reference.write_text(reference_text.replace("module vector_writeback #(",
                                                 "module vector_writeback_reference #("))
     hashes = {str(path.relative_to(ROOT)): digest(path)
-              for path in [ROOT / SOURCE, HERE / "miter.sv", HERE / "run.py"]}
+              for path in [current, HERE / "miter.sv", HERE / "run.py"]}
     results = []
     for tile, bus, mode in CASES:
         folder = out / f"t{tile}_b{bus}_m{mode}"
@@ -52,7 +56,7 @@ def main():
         run([args.verilator, "--binary", "--timing", "--assert", "-j", args.jobs,
              "--top-module", "miter", "-Wno-fatal", f"-GTILE={tile}", f"-GBUS_WIDTH={bus}",
              f"-GBYTE_ONLY={mode}", "--Mdir", folder / "obj", HERE / "miter.sv",
-             ROOT / SOURCE, reference], folder / "build.log")
+              current, reference], folder / "build.log")
         run([folder / "obj/Vmiter"], folder / "run.log")
         text = (folder / "run.log").read_text()
         match = re.search(r"WRITEBACK_EQUIVALENCE_PASS (.+)", text)

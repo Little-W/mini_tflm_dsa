@@ -50,7 +50,7 @@ def main():
         'reference': dict(top='measure', sources=[str(reference_wrapper), str(reference_fifo)],
                          options=['-DSYNTHESIS=1', '-DXILINX_FPGA=1']),
         'candidate': dict(top='measure', sources=[str(wrapper),
-                          str(source/'rtl/npu/writeback/vec_s16_to_fifo.sv')],
+                          str(source/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv')],
                           options=['-DSYNTHESIS=1', '-DXILINX_FPGA=1']),
     }
     for config in cases.values():

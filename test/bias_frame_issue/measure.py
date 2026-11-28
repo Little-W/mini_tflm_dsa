@@ -15,7 +15,7 @@ OUT=args.out.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 reference=subprocess.check_output(['git','rev-parse',args.reference],cwd=ROOT,text=True).strip()
 files=['rtl/npu/control/npu_controller.sv','rtl/npu/control/npu_ia_issue_select.sv',
-       'rtl/npu/top/npu_bias_address_zero.sv','rtl/npu/top/npu_bias_presence.sv',
+       'rtl/npu/top/bias/npu_bias_address_zero.sv','rtl/npu/top/bias/npu_bias_presence.sv',
        'rtl/npu/ps_compact/ps_frame_read_enable.sv']
 
 def ports(text,module):
@@ -28,7 +28,7 @@ for name in ['reference','candidate']:
  copied={}
  for relative in files:
   p=folder/Path(relative).name
-  p.write_bytes(subprocess.check_output(['git','show',reference+':'+relative],cwd=ROOT) if name=='reference' else (ROOT/relative).read_bytes())
+  p.write_bytes(subprocess.check_output(['git','show',reference+':'+relative.replace('/top/bias/', '/top/')],cwd=ROOT) if name=='reference' else (ROOT/relative).read_bytes())
   copied[Path(relative).stem]=p
  cp=ports(copied['npu_controller'].read_text(),'npu_controller')
  rp=ports((ROOT/'rtl/npu/buffers/ia_ps_channel_ram.sv').read_text(),'ia_ps_channel_ram')

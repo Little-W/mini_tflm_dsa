@@ -113,7 +113,7 @@ def main():
     hashes = {}
     controller_path = Path('rtl/npu/loaders/bias_loader_ctrl.sv')
     controller_reference = reference_text(args.reference, controller_path)
-    controller_current = (ROOT / controller_path).read_text()
+    controller_current = (ROOT / 'rtl/npu/loaders/bias' / controller_path.name).read_text()
     common_registers = sorted(set(re.findall(r'\b(\w+)\s*<=', controller_reference)) &
                               set(re.findall(r'\b(\w+)\s*<=', controller_current)))
     for label in ('reference', 'current'):
@@ -122,7 +122,7 @@ def main():
         files = {}
         for kind in ('ctrl', 'buffer'):
             relative = Path(f'rtl/npu/loaders/bias_loader_{kind}.sv')
-            raw = reference_text(args.reference, relative) if label == 'reference' else (ROOT / relative).read_text()
+            raw = reference_text(args.reference, relative) if label == 'reference' else (ROOT / 'rtl/npu/loaders/bias' / relative.name).read_text()
             original = folder / relative.name
             original.write_text(raw)
             hashes[f'{label}/{relative}'] = digest(original)
@@ -199,7 +199,8 @@ def main():
             if not passed:
                 raise RuntimeError(str(log))
     for relative in (HELPER, Path('rtl/npu/loaders/bias_loader_ctrl.sv'), Path('rtl/npu/loaders/bias_loader_buffer.sv')):
-        if digest(ROOT / relative) != hashes[f'current/{relative}']:
+        current = ROOT / 'rtl/npu/loaders/bias' / relative.name if relative != HELPER else ROOT / relative
+        if digest(current) != hashes[f'current/{relative}']:
             raise RuntimeError('验证期间源码发生变化：' + str(relative))
     summary = dict(passed=True, reference=args.reference, source_sha256=hashes, profiles=rows,
                    equivalent_bits=sum(row['equivalent_bits'] for row in rows),

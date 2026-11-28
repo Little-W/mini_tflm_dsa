@@ -15,6 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 DESCRIPTOR = Path('rtl/npu/conv/conv_im2col_descriptor.sv')
 STREAM = Path('rtl/npu/conv/conv_im2col_stream.sv')
@@ -272,9 +273,10 @@ def main():
     args=parser.parse_args();root,out=args.source_root.resolve(),args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     utilities=runpy.run_path(str(Path(__file__).with_name('check_frontend_range_comparisons.py')))
     paths=[DESCRIPTOR,STREAM,FRONTEND,Path('rtl/common/onehot_mux.sv'),Path('rtl/npu/conv/conv_im2col_frontend_pkg.sv')]
-    current={p:(root/p).read_text() for p in paths}
+    current_path=lambda p: current_rtl_path(p, root=root)
+    current={p:current_path(p).read_text() for p in paths}
     previous={p:read_reference_file(root, args.reference_ref, str(p), text=True) for p in (DESCRIPTOR,STREAM,FRONTEND)}
-    hashes={str(root/p):digest(root/p) for p in paths}
+    hashes={str(current_path(p)):digest(current_path(p)) for p in paths}
     for p in [Path(__file__).resolve(),Path(__file__).with_name('check_frontend_range_comparisons.py')]:hashes[str(p)]=digest(p)
     for token in ['assign ky0 = 32\'(ky0_q);','assign kx0 = 32\'(kx0_q);',
                   '.i_incoming_address_candidates(incoming_address_candidates)',

@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-from source_sections import dependencies
+from source_sections import dependencies, read_module
 import shlex
 import subprocess
 import sys
@@ -17,7 +17,7 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
     root,out=args.source_root.resolve(),args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=root/'rtl/npu/conv/conv_descriptor_addresses.sv'
+    source=read_module(root, 'conv_descriptor_addresses')[0]
     model=out/'direct_word.sv'
     model.write_text("""module comparison #(
  parameter int p_word_shift=3,

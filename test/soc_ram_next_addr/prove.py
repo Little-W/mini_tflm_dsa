@@ -42,6 +42,7 @@ def main():
         log = script.with_suffix('.log')
         script.write_text(f'read_verilog -formal -sv {helper_model}\n'
                           f'chparam -set AW {aw} -set DW {dw} -set DP {dp} helper_miter\n'
+                          'setattr -unset keep_hierarchy\n'
                           'prep -top helper_miter -flatten\n'
                           'sat -verify -prove correct 1 -show-inputs -show-outputs\n')
         with log.open('w') as stream:

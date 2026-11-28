@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PREFETCH = 'rtl/npu/conv/conv_im2col_prefetch.sv'
 FRONTEND = 'rtl/npu/conv/conv_im2col_frontend.sv'
 FRONTEND_SEEDS = ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/dma/cache/conv_sdp_ram.sv',
-                  'rtl/npu/dma/cache/conv_next_use_predictor.sv', 'rtl/npu/conv/conv_axi_span_reader.sv',
+                  'rtl/npu/dma/cache/conv_next_use_predictor.sv', 'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
                   'rtl/npu/dma/cache/conv_read_cache.sv', FRONTEND]
 PREFETCH_PARAMETERS = dict(p_size=16, p_line_bytes=128, p_register_cache_request=1, p_rw=5)
 FRONTEND_PARAMETERS = dict(SIZE=16, SLOT_W=5, LANES=8, CACHE_SETS=16, CACHE_WAYS=2,
-                          LINE_BYTES=128, BUS_WIDTH=64, DMA_MAX_BYTES=2048, CACHE_POLICY=3,
+                          LINE_BYTES=128, BUS_WIDTH=64, DMA_MAX_BYTES=2048,
                           REGISTER_DESCRIPTOR=0, REGISTER_ROW_ADDRESS=0,
                           REGISTER_CACHE_REQUEST=1, CACHE_RESPONSE_DEPTH=1)
 FRONTEND_OPTIONS = ['-D', 'GEMMORA_PS_POOL_BYTES=49152', '-D', 'GEMPACT_PS_COMPRESS=1',
@@ -47,7 +47,8 @@ def main():
     hashes = {label: {} for label in ('reference', 'current')}
     for path in dependencies:
         relative = str(path.relative_to(source))
-        data = dict(reference=subprocess.check_output(['git', 'show', revision+':'+relative], cwd=ROOT),
+        historical = relative.replace('rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/npu/conv/conv_axi_span_reader.sv')
+        data = dict(reference=subprocess.check_output(['git', 'show', revision+':'+historical], cwd=ROOT),
                     current=path.read_bytes())
         for label, content in data.items():
             target = out/'sources'/label/relative

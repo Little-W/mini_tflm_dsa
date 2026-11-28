@@ -36,7 +36,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    base = ROOT/'rtl/npu/conv'
+    base = ROOT/'rtl/npu/conv/vector'
     reference = out/'reference'
     reference.mkdir(exist_ok=True)
     revision = subprocess.check_output(['git', 'rev-parse', REFERENCE+'^{commit}'], cwd=ROOT, text=True).strip()
@@ -298,13 +298,14 @@ endmodule
     old_add = (reference/'vector_read_address_add.sv').read_text()
     new_add = (base/'vector_read_address_add.sv').read_text()
     assert old_add[old_add.index('`ifndef SYNTHESIS'):] == new_add[new_add.index('`ifndef SYNTHESIS'):]
-    modified = {'rtl/npu/conv/'+name+'.sv' for name in (*NAMES, *ADDED)}
+    modified = {'rtl/npu/conv/vector/'+name+'.sv' for name in (*NAMES, *ADDED)}
     unchanged = {}
     for source in dependencies:
         relative = str(source.relative_to(ROOT))
         if relative in modified:
             continue
-        assert subprocess.check_output(['git', 'show', revision+':'+relative], cwd=ROOT) == source.read_bytes(), relative
+        historical = relative.replace('rtl/npu/conv/vector/', 'rtl/npu/conv/', 1)
+        assert subprocess.check_output(['git', 'show', revision+':'+historical], cwd=ROOT) == source.read_bytes(), relative
         unchanged[relative] = sha(source)
     assert hashes == {name: sha(ROOT/name) for name in hashes}
     report = {'passed': True, 'reference_commit': revision, 'formal': proofs,

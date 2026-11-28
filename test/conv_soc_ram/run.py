@@ -24,6 +24,9 @@ def main():
     parser.add_argument('--jobs', type=int, default=2)
     parser.add_argument('--first-read-latencies',type=int,nargs='+',default=[1,2,3,8,17])
     parser.add_argument('--baseline-commit', help='Run the unmodified RAM from this commit and retain its expected failure')
+    parser.add_argument('--compare-reference', help='Compare each cycle against the production RAM from this Git revision')
+    parser.add_argument('--allow-known-multidriven', action='store_true',
+                        help='Allow the known Verilator dynamic-function-index warning; retain it in the report')
     parser.add_argument('--rtl-source', type=Path, default=ROOT/'test/models/soc_axi_ram.sv')
     parser.add_argument('--synthesis', action='store_true', help='验证 SYNTHESIS 条件下的 RTL 分支')
     parser.add_argument('--out',type=Path,default=ROOT/'build/conv_soc_ram')
@@ -65,6 +68,16 @@ def main():
             saved.write_bytes(dependency.read_bytes())
             compile_sources.append(saved)
             report['source_snapshot_sha256'][str(relative)] = hashlib.sha256(saved.read_bytes()).hexdigest()
+        if args.compare_reference:
+            reference = read_rtl_source(f'{args.compare_reference}:rtl/soc/soc_axi_ram.sv', cwd=ROOT, text=True)
+            original = 'module soc_axi_ram #('
+            if reference.count(original) != 1:
+                raise RuntimeError('Unable to identify reference RAM module')
+            reference_path = snapshot / 'soc_axi_ram_reference.sv'
+            reference_path.write_text(reference.replace(original, 'module soc_axi_ram_reference #(', 1))
+            compile_sources.append(reference_path)
+            report['reference_commit'] = args.compare_reference
+            report['reference_sha256'] = hashlib.sha256(reference.encode()).hexdigest()
         for dw, dp, outstanding, latency in [(dw, dp, outstanding, latency) for dw in (32,64) for dp,outstanding in configurations for latency in (args.first_read_latencies if (dp,outstanding)==(1031,4) else [8])]:
             with tempfile.TemporaryDirectory(prefix=f'dw{dw}_dp{dp}_o{outstanding}_l{latency}_', dir=temporary) as build_name:
                 build = Path(build_name)
@@ -75,6 +88,8 @@ def main():
                            str(HERE / 'tb_soc_axi_ram_narrow.sv')]
                 if args.synthesis:
                     command.append('-DSYNTHESIS=1')
+                if args.compare_reference:
+                    command.append('-DRAM_COMPARE_REFERENCE=1')
                 with log.open('w') as stream:
                     built = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
                 if built.returncode:
@@ -85,6 +100,10 @@ def main():
                 reviewed = {'BLKSEQ', 'PROCASSINIT', 'UNUSEDSIGNAL', 'UNUSEDPARAM', 'SYNCASYNCNET'}
                 unexpected = [line for line in warnings
                               if line.split(':', 1)[0].removeprefix('%Warning-') not in reviewed]
+                if args.allow_known_multidriven:
+                    unexpected = [line for line in unexpected if not (
+                        line.startswith('%Warning-MULTIDRIVEN:') and
+                        'soc_axi_ram' in line and '.__Vlvbound_' in line)]
                 if unexpected:
                     report['runs'].append({'first_read_latency':latency,'data_bits':dw,'dp': dp, 'outstanding': outstanding, 'status': 'LINT_FAIL', 'warnings': unexpected})
                     all_pass = False

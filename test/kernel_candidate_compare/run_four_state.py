@@ -3,7 +3,7 @@
 import argparse,hashlib,json,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-RTL=Path('rtl/npu/loaders/kernel_loader.sv')
+RTL=Path('rtl/npu/loaders/kernel/kernel_loader.sv')
 
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -13,7 +13,11 @@ def helper(text):
 
 def module_path(root):
  path=root.resolve()/RTL.with_name('kernel_candidate_equal.sv')
- return path if path.is_file()else root.resolve()/RTL
+ if path.is_file():return path
+ old_helper=root.resolve()/'rtl/npu/loaders/kernel_candidate_equal.sv'
+ if old_helper.is_file():return old_helper
+ old=root.resolve()/'rtl/npu/loaders/kernel_loader.sv'
+ return old if old.is_file() else root.resolve()/RTL
 
 def main():
  p=argparse.ArgumentParser(description=__doc__)

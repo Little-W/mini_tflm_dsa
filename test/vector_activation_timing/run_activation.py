@@ -18,7 +18,7 @@ OUT.mkdir(parents=True,exist_ok=True)
 REFERENCE='86034eb4'
 REF=OUT/'reference_vector_activation_clamp.sv'
 REF.write_text(subprocess.check_output(['git','show',REFERENCE+':rtl/npu/conv/vector_activation_clamp.sv'],cwd=ROOT,text=True))
-CANDIDATE=ROOT/'rtl/npu/conv/vector_activation_clamp.sv'
+CANDIDATE=ROOT/'rtl/npu/conv/vector/vector_activation_clamp.sv'
 MODES=[('generic',[]),('synthesis',['-DSYNTHESIS=1']),
        ('fpga',['-DXILINX_FPGA=1']),('fpga_synthesis',['-DSYNTHESIS=1','-DXILINX_FPGA=1'])]
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()

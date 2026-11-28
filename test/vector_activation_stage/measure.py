@@ -33,7 +33,7 @@ def main() -> None:
                    '-GSHARED_QUANT_ENABLE=0', '-GSHARED_STORAGE_ADDR_WIDTH=12']
         cases = {label: {'top': 'vector_engine', 'sources': list(map(str, resolve([source], ROOT))),
                          'options': options, 'configuration': '16 通道、8 个 PE、64 位总线、共享存储和本地量化'}
-                 for label, source in (('reference', reference), ('candidate', conv / 'vector_engine.sv'))}
+                 for label, source in (('reference', reference), ('candidate', conv / 'vector/vector_engine.sv'))}
     else:
         reference = out / 'reference_clamp.sv'
         reference.write_text(subprocess.check_output(
@@ -69,7 +69,7 @@ module add_registers (
     );
 endmodule
 ''')
-            source = reference if label == 'reference' else conv / 'vector_activation_stage.sv'
+            source = reference if label == 'reference' else conv / 'vector/vector_activation_stage.sv'
             sources = [source] if label == 'reference' else resolve([source], ROOT)
             cases[label] = {'top': 'add_registers', 'sources': list(map(str, [*sources, wrapper])),
                             'options': ['-DSYNTHESIS=1', '-DXILINX_FPGA=1'],

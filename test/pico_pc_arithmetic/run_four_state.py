@@ -22,7 +22,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/soc/picorv32_npu.v"
+    source = ROOT / "rtl/soc/cpu/picorv32_npu.v"
     text = read_rtl_text(source)
     names = ("operand_addition", "operand_difference",
              "return_address_sum", "next_cycle_count", "next_instruction_count")

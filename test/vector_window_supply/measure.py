@@ -10,7 +10,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
+sys.path.insert(0, str(ROOT / 'test'))
 from netlist_metrics import connected_paths, register_origins
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 def boundary_paths(source, mapped):
@@ -55,14 +57,13 @@ def main():
                '-GSHARED_QUANT_ENABLE=0', '-GSHARED_STORAGE_ADDR_WIDTH=12']
     if not args.summarize:
         reference = out / 'reference_address.sv'
-        reference.write_text(subprocess.check_output(
-            ['git', 'show', args.reference + ':rtl/npu/conv/vector_engine_address.sv'], cwd=ROOT, text=True))
+        reference.write_text(read_rtl_source(args.reference + ':rtl/npu/conv/vector_engine_address.sv', cwd=ROOT, text=True))
         cases = {name: {'top': 'vector_engine',
-                       'sources': [str(ROOT / 'rtl/npu/conv/vector_engine.sv'), str(source)],
+                       'sources': [str(current_rtl_path('rtl/npu/conv/vector/vector_engine.sv', root=ROOT)), str(source)],
                        'options': options,
                        'configuration': '16 通道、8 PE、64 位总线、共享存储、本地量化'}
                  for name, source in (('reference', reference),
-                                      ('candidate', ROOT / 'rtl/npu/conv/vector_engine_address.sv'))}
+                                      ('candidate', current_rtl_path('rtl/npu/conv/vector/vector_engine_address.sv', root=ROOT)))}
         configuration = out / 'cases.json'
         configuration.write_text(json.dumps(cases, ensure_ascii=False, indent=2) + '\n')
         subprocess.run([sys.executable, ROOT / 'scripts/fpga/open_fpga_synth.py',

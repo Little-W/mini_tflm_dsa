@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/conv/vector_engine.sv'
@@ -112,10 +112,11 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current_path = current_rtl_path(SOURCE, root=ROOT)
+    current = current_path.read_text()
     reference = read_rtl_source(args.reference + ':' + SOURCE, cwd=ROOT, text=True)
     assert current.replace(section(current), section(reference), 1) == reference
-    softmax = ROOT / 'rtl/npu/conv/vector_softmax.sv'
+    softmax = current_rtl_path('rtl/npu/conv/vector/vector_softmax.sv', root=ROOT)
     assert 'assign exp_wdata = $signed(lut_rsp_data);' in softmax.read_text()
     assert '.lut_rsp_data(rd_raw_valid ? rd_raw_data[31:0] : soft_lut_data)' in current
     import pyosys
@@ -162,7 +163,7 @@ def main():
                                     'script_sha256': digest(script.read_bytes()),
                                     'model_sha256': {label: digest(path.read_bytes()) for label,path in models.items()}})
             print(f'{name} BUS{bus} TILE{tile} PE{pe}: passed', flush=True)
-    assert current == (ROOT / SOURCE).read_text()
+    assert current == current_path.read_text()
     report['passed'] = True
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({'passed': True, 'cases': len(report['cases']), 'source_sha256': report['source_sha256']}), flush=True)

@@ -28,7 +28,7 @@ def main():
     base = args.results.resolve()
     names = ("formal", "channel_formal", "local", "channel_local", "window")
     reports = {name: json.loads((base / name / "summary.json").read_text()) for name in names}
-    source_sha = digest(ROOT / SOURCE)
+    source_sha = digest(ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name)
     reference = reports["formal"]["reference_commit"]
     reference_sha = hashlib.sha256(read_rtl_source(reference + ":" + SOURCE, cwd=ROOT)).hexdigest()
     for name, row in reports.items():

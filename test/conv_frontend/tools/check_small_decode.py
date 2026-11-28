@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 
 
 def main():
@@ -19,7 +21,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    source = current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=root)
     text = source.read_text()
     actual = '\n'.join(re.search(pattern, text, re.S)[0] for pattern in (
         r'  assign q_decode_o_quotient = .*?;', r'  assign q_decode_o_remainder = .*?;'))

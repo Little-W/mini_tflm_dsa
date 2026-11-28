@@ -122,7 +122,7 @@ endmodule
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rtl',type=Path,default=ROOT/SOURCE)
+    parser.add_argument('--rtl',type=Path,default=ROOT/'rtl/npu/writeback/writer/oa_writer.sv')
     parser.add_argument('--reference',default='ed5c58ab')
     parser.add_argument('--reference-rtl',type=Path)
     parser.add_argument('--out',type=Path,required=True)

@@ -136,7 +136,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", default="4dee27ffec4dc891daf2681379f8b3fd27fd41f2")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--candidate", type=Path, default=ROOT / SOURCE)
+    parser.add_argument("--candidate", type=Path, default=ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -166,7 +166,7 @@ def main():
     proof = out / "comparison.sv"
     proof.write_text(miter)
     cases = []
-    for size, policy in ((4, 0), (4, 3), (16, 0), (16, 3), (64, 0), (64, 3)):
+    for size, policy in ((4, 3), (16, 3), (64, 3)):
         label = f"s{size}_p{policy}"
         script = out / (label + ".ys")
         log = out / (label + ".log")

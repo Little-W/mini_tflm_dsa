@@ -55,7 +55,7 @@ def main():
     );
 endmodule''')
     bench.write_text(text)
-    sources=[bench,ROOT/'test/weight_prefetch/array_main.cpp',ROOT/'rtl/npu/loaders/kernel_loader_buffer.sv',
+    sources=[bench,ROOT/'test/weight_prefetch/array_main.cpp',ROOT/'rtl/npu/loaders/kernel/kernel_loader_buffer.sv',
              ROOT/'rtl/common/regfile.v',ROOT/'rtl/npu/compute/ws_systolic_cell.sv',
              ROOT/'rtl/npu/compute/ws_systolic_array.sv',netlist,primitives]
     hashes={str(p.relative_to(ROOT)):digest(p) for p in sources}

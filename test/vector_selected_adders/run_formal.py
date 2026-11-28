@@ -10,6 +10,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 REFERENCE = 'f631498f'
 
 
@@ -30,10 +33,9 @@ def main():
         for depth, latency, registered in ((3, 0, 0), (16, 2, 1), (32, 2, 1))]
     results, hashes = [], {}
     for name, module, parameters in profiles:
-        source = ROOT / 'rtl/npu/conv' / (module + '.sv')
+        source = current_rtl_path('rtl/npu/conv/vector/' + module + '.sv', root=ROOT)
         reference = out / (name + '_reference.sv')
-        reference.write_bytes(subprocess.check_output(
-            ['git', 'show', f'{REFERENCE}:{source.relative_to(ROOT)}'], cwd=ROOT))
+        reference.write_bytes(read_rtl_source(f'{REFERENCE}:rtl/npu/conv/{module}.sv', cwd=ROOT))
         for synthesis in (False, True):
             commands = []
             for label, path in [('reference', reference), ('candidate', source)]:

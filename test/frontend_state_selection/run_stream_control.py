@@ -26,7 +26,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
-    actual = (args.candidate or root/'rtl/npu/conv/conv_im2col_stream_control.sv').resolve()
+    actual = (args.candidate or root/'rtl/npu/conv/im2col/stream/conv_im2col_stream_control.sv').resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = subprocess.check_output(['git', 'show', args.reference+':rtl/npu/conv/conv_im2col_stream_control.sv'], cwd=ROOT, text=True)
     models = []

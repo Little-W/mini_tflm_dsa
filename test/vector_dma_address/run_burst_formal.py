@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/vector_engine_address.sv'
+SOURCE = ROOT / 'rtl/npu/conv/vector/vector_engine_address.sv'
 
 
 def digest(path):

@@ -164,7 +164,7 @@ def main():
     reference = out/'reference_request_index.sv'
     reference.write_text(re.sub(r'\bconv_im2col_request_index\b', 'reference_request_index', source))
     dependency = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = dependency([ROOT/SOURCE, reference], ROOT)
+    sources = dependency([ROOT/SOURCE.parent/'im2col/request'/SOURCE.name, reference], ROOT)
     hashes = {str(path): digest(path) for path in sources}
     results = []
     for width in (16, 35, 48):
@@ -190,7 +190,7 @@ def main():
                                 'formal_log_sha256': digest(formal)})
                 print(folder.name+': PASS', flush=True)
     generated = out/'shared_shift.sv'
-    generated.write_text(shift_model((ROOT/SOURCE).read_text(), source))
+    generated.write_text(shift_model((ROOT/SOURCE.parent/'im2col/request'/SOURCE.name).read_text(), source))
     test, binary = out/'shared_shift_tb.sv', out/'shared_shift.vvp'
     test.write_text(bench())
     execute(['iverilog', '-g2012', '-s', 'tb', '-o', binary, generated, test], out/'four_state_compile.log')
@@ -212,7 +212,7 @@ def main():
     mapping = {name: {'top': 'request_index_registered', 'options': ['-DSYNTHESIS=1'],
                       'sources': [str(path), str(wrapper)],
                       'configuration': '全部输入和输出寄存，三十五位坐标和直接描述符模式'}
-               for name, path in [('reference', reference_exact), ('current', ROOT/SOURCE)]}
+               for name, path in [('reference', reference_exact), ('current', ROOT/SOURCE.parent/'im2col/request'/SOURCE.name)]}
     case_file = out/'mapping_cases.json'
     case_file.write_text(json.dumps(mapping, ensure_ascii=False, indent=2)+'\n')
     if args.measure:

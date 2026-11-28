@@ -49,10 +49,10 @@ def main():
     sources=[conv/'conv_im2col_pkg.sv',conv/'vector_engine_pkg.sv']
     sources += [path for path in sorted(conv.rglob('*.sv')) if path not in sources]
     sources += sorted((source_root/'rtl/npu/dma').rglob('*.sv'))
-    sources += [source_root/'rtl/npu/writeback'/name for name in
+    sources += [source_root/'rtl/npu/writeback/requant'/name for name in
                 ('vec_requant.sv','requant_compute_lane.sv','requant_group_buffer.sv')]
     sources += [HERE/'shared_quant_model.sv']
-    sources += [source_root/'rtl/common/pseudo_dual_port_ram.v',HERE/'window_error_top.sv']
+    sources += [source_root/'rtl/common/memory/pseudo_dual_port_ram.v',HERE/'window_error_top.sv']
     import runpy
     observer_root=source_root/'test/monitors'
     if not observer_root.is_dir():observer_root=ROOT/'test/monitors'

@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-RTL = ROOT / 'rtl/npu/conv/conv_im2col_request_data_select.sv'
+RTL = ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_data_select.sv'
 
 
 def run(command, path):

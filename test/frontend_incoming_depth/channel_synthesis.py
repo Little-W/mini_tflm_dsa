@@ -41,10 +41,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     proof_dir = args.proof.resolve()
     proof = json.loads((proof_dir / "summary.json").read_text())
-    frontend = ROOT / "rtl/npu/conv/conv_im2col_frontend.sv"
+    frontend = ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv"
     if not proof["passed"] or proof["source_sha256"] != digest(frontend):
         raise RuntimeError("The measured source differs from the channel proof")
-    dma_path = ROOT / "rtl/npu/dma/axi_dual_block_dma.sv"
+    dma_path = ROOT / "rtl/npu/dma/block/axi_dual_block_dma.sv"
     dma = dma_path.read_text()
     if dma != read_rtl_source(proof["reference_commit"] + ":rtl/npu/dma/axi_dual_block_dma.sv", cwd=ROOT, text=True):
         raise RuntimeError("The configuration connection differs from the fixed source")

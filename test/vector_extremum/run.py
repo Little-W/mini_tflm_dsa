@@ -140,7 +140,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = args.source_root.resolve() / "rtl/npu/conv/vector_pe.sv"
+    current = args.source_root.resolve() / "rtl/npu/conv/vector/vector_pe.sv"
     source_hashes = {str(current): digest(current), str(Path(__file__)): digest(Path(__file__))}
     reference_text = args.reference_file.read_text() if args.reference_file else read_rtl_source(
         f"{args.reference}:rtl/npu/conv/vector_pe.sv", cwd=ROOT, text=True)

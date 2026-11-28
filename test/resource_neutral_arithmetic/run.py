@@ -79,9 +79,10 @@ def main() -> None:
             sources.append(target)
     coordinate_sources = {}
     for label, root in roots.items():
-        source = root / 'rtl/npu/loaders/ia_ordered_coordinate_equal.sv'
+        loader_dir = root / ('rtl/npu/loaders/ia' if label == 'current' else 'rtl/npu/loaders')
+        source = loader_dir / 'ia_ordered_coordinate_equal.sv'
         if not source.exists():
-            source = root / 'rtl/npu/loaders/ia_loader.sv'
+            source = loader_dir / 'ia_loader.sv'
         coordinate_sources[label] = source
         value = re.search(r'module ia_ordered_coordinate_equal\b[\s\S]*?endmodule', source.read_text())[0]
         if label == 'reference':

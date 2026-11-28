@@ -17,9 +17,6 @@
 `ifndef TB_CONV_CACHE_SETS
 `define TB_CONV_CACHE_SETS 128
 `endif
-`ifndef TB_CONV_CACHE_POLICY
-`define TB_CONV_CACHE_POLICY 3
-`endif
 `ifndef TB_IA_CACHE_BLOCKS
 `define TB_IA_CACHE_BLOCKS 8
 `endif
@@ -96,7 +93,7 @@ module tb_common_conv;
               .PS_FRAME_COUNT(`TB_PS_FRAME_COUNT), .PS_STORAGE_ROWS(`TB_PS_STORAGE_ROWS),
               .OA_S16_FIFO_BANKS_MAX(`TB_OA_S16_FIFO_BANKS_MAX),
               .AXI_READ_OUTSTANDING(4), .CONV_CACHE_SETS(`TB_CONV_CACHE_SETS),
-              .CONV_CACHE_WAYS(2), .CONV_LINE_BYTES(16), .CONV_CACHE_POLICY(`TB_CONV_CACHE_POLICY)) u_dut (
+              .CONV_CACHE_WAYS(2), .CONV_LINE_BYTES(16)) u_dut (
         .clk, .rst_n, .calc_start, .sa_ready, .done_valid, .done_ready, .err_code,
         .cfg_operand_fetch64(1'b0), .cfg_16bits_ia(cfg[12][0]), .cfg_16x8(1'b0), .cfg_dataflow_mode(cfg[8][0]),
         .cfg_lhs_tile_packed(1'b0), .cfg_rhs_tile_packed(cfg[29][1]),

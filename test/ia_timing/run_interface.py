@@ -60,7 +60,7 @@ def main():
     if not verilator:
         raise RuntimeError("Cannot locate Verilator: " + args.verilator)
     vendor_root = subprocess.check_output([verilator, "--getenv", "VERILATOR_ROOT"], text=True).strip()
-    current_path = ROOT / "rtl/npu/loaders/ia_loader.sv"
+    current_path = ROOT / "rtl/npu/loaders/ia/ia_loader.sv"
     current = current_path.read_text()
     ports = port_declarations(current)
     reference_source = read_rtl_source(args.reference_rev +
@@ -120,8 +120,8 @@ def main():
     wrapper.chmod(0o755)
     summary = {"reference_rev": args.reference_rev, "compared_outputs": outputs,
                "source_sha256": {str(path.relative_to(ROOT)): digest(path) for path in
-                                 (current_path, ROOT / "rtl/npu/loaders/ia_loader_ctrl.sv",
-                                  ROOT / "rtl/npu/loaders/ia_loader_cache_mgr.sv")},
+                                  (current_path, ROOT / "rtl/npu/loaders/ia/ia_loader_ctrl.sv",
+                                   ROOT / "rtl/npu/loaders/ia/ia_loader_cache_mgr.sv")},
                "generated_sha256": {path.name: digest(path) for path in [checked_path, *reference_paths, wrapper]},
                "runs": []}
     for label in args.cases:

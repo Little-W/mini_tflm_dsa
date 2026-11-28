@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    loader = ROOT/'rtl/npu/loaders/ia_loader.sv'
+    loader = ROOT/'rtl/npu/loaders/ia/ia_loader.sv'
     tail_model = runpy.run_path(str(ROOT/'test/ia_frame_rows/run_depth.py'))['tail_model']
     header = '''// 帧行数、尾组配置与数据流模式的寄存器间测量。
 module measure(

@@ -13,7 +13,7 @@ COMMON = [
     'rtl/conv_axi_span_reader.sv', 'rtl/conv_read_cache.sv', 'rtl/conv_im2col_frontend.sv',
 ]
 RTL = ROOT.parents[1] / 'rtl/npu/conv'
-COMMON = [str((RTL.parent / 'dma/cache' / Path(name).name if Path(name).name in {'conv_read_cache.sv', 'conv_sdp_ram.sv', 'conv_next_use_predictor.sv'} else RTL / Path(name).name)) for name in COMMON]
+COMMON = [str((RTL.parent / 'dma/cache' / Path(name).name if Path(name).name in {'conv_read_cache.sv', 'conv_sdp_ram.sv', 'conv_next_use_predictor.sv'} else RTL / 'axi_read' / Path(name).name if Path(name).name == 'conv_axi_span_reader.sv' else RTL / Path(name).name if Path(name).name == 'conv_im2col_pkg.sv' else RTL / 'im2col' / Path(name).name)) for name in COMMON]
 import runpy
 COMMON = [str(p) for p in runpy.run_path(str(ROOT.parents[1] / "test/monitors/sources.py"))["with_observers"](COMMON)]
 REVIEWED = {'UNUSEDSIGNAL', 'UNUSEDPARAM', 'BLKSEQ', 'PROCASSINIT', 'SYNCASYNCNET'}
@@ -31,8 +31,8 @@ def run(test):
         return status
     build = OUTPUT / 'objects' / test
     build.mkdir(exist_ok=True, parents=True)
-    files = [str(RTL / 'conv_axi_span_reader.sv')] if test == 'span' else COMMON
-    command = [simulator, '--binary', '--timing', '--assert', '-Wall', '-Wno-fatal',
+    files = [str(RTL / 'axi_read/conv_axi_span_reader.sv')] if test == 'span' else COMMON
+    command = [simulator, '--binary', '--timing', '--assert', '-Wall', '-Wno-fatal', f'-I{ROOT.parents[1] / "include"}',
                '-DCONV_ASSERT','-DNPU_SIM_ASSERT', '--top-module', top, '--Mdir', str(build), '-j', '2']
     command += files + [f'tests/{top}.sv']
     status.update(command=command, simulator=simulator)

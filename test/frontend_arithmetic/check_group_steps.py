@@ -41,7 +41,7 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/conv_descriptor_group_steps.sv')
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_group_steps.sv')
     parser.add_argument('--reference', default='8cec74cc')
     args = parser.parse_args()
     out = args.out.resolve()

@@ -38,9 +38,9 @@ def main():
     obj.mkdir(parents=True, exist_ok=True)
     sources = [
         Path(__file__).resolve(), test / "tb.sv", test / "main.cpp",
-        args.rtl.resolve() if args.rtl else source_root / "rtl/npu/loaders/kernel_loader.sv",
-        source_root / "rtl/npu/loaders/kernel_loader_buffer.sv",
-        source_root / "rtl/npu/loaders/kernel_loader_ctrl.sv",
+        args.rtl.resolve() if args.rtl else source_root / "rtl/npu/loaders/kernel/kernel_loader.sv",
+        source_root / "rtl/npu/loaders/kernel/kernel_loader_buffer.sv",
+        source_root / "rtl/npu/loaders/kernel/kernel_loader_ctrl.sv",
         source_root / "rtl/common/regfile.v",
         source_root / "rtl/common/add_equal.sv",
         source_root / "rtl/common/add3_equal.sv",

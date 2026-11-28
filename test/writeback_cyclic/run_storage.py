@@ -173,7 +173,7 @@ def main():
         libyosys.run_pass('script '+shlex.quote(str(args.worker)))
         return
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    path=ROOT/'rtl/npu/writeback/vec_s8_to_fifo.sv'
+    path=ROOT/'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'
     source=read_rtl_text(path)
     import pyosys
     library=Path(pyosys.__file__).parent/'share/xilinx/cells_sim.v'

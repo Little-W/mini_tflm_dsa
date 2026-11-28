@@ -73,7 +73,7 @@ def vector_configuration(args):
 
 def frontend_register_configuration(repo):
     """读取 DMA 中前端实例的寄存参数及响应容量，并与仿真实例逐项核对。"""
-    source = (Path(repo) / "rtl/npu/dma/axi_dual_block_dma.sv").read_text()
+    source = (Path(repo) / "rtl/npu/dma/block/axi_dual_block_dma.sv").read_text()
     source = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
     instances = re.findall(r"\bconv_im2col_frontend\s*#\((.*?)\)\s+(\w+)\s*\(",
                            source, flags=re.S)
@@ -455,7 +455,7 @@ def build(args, runner, profile):
         f"-DTB_SHARED_BANK_BYTES={args.bank_bytes}", f"-DTB_SHARED_BANK_COUNT={args.bank_count}",
         f"-DTB_IM2COL_CACHE_BYTES={args.cache_bytes}", f"-DTB_CONV_CACHE_SETS={profile['cache_sets']}",
         f"-DTB_CONV_CACHE_WAYS={profile['cache_ways']}", f"-DTB_CONV_LINE_BYTES={profile['cache_line_bytes']}",
-        "-DTB_CONV_CACHE_POLICY=3", "-DTB_DMA_MAX_BYTES=2048", "-DTB_READ_BEAT_CYCLES=1",
+        "-DTB_DMA_MAX_BYTES=2048", "-DTB_READ_BEAT_CYCLES=1",
         "-DTB_READ_FIRST_LATENCY=8", "-DTB_PIPELINED_READ=1", "-DCOMMON_WINDOWED_INPUT",
         "-DCOMMON_PREFETCH_INPUT", "-DCOMMON_MONITOR_TOP=tb_latest_operators"]
     defines += ['-D' + name + '=1' for name in profile['rtl_simulation_defines']]

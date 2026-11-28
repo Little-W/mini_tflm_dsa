@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = "17dda6a11cd55ea470712335f2b5cfcfca4b4bd4"
 BENCH = Path("test/bias_loader_reuse/tb_bias_loader_reuse.sv")
 FILES = (
-    BENCH, Path("rtl/npu/loaders/bias_loader.sv"),
-    Path("rtl/npu/loaders/bias_loader_ctrl.sv"), Path("rtl/npu/loaders/bias_loader_buffer.sv"),
+    BENCH, Path("rtl/npu/loaders/bias/bias_loader.sv"),
+    Path("rtl/npu/loaders/bias/bias_loader_ctrl.sv"), Path("rtl/npu/loaders/bias/bias_loader_buffer.sv"),
     Path("rtl/common/regfile.v"), Path("rtl/common/parallel_prefix_add.sv"),
     Path("rtl/common/parallel_unsigned_compare.sv"), Path("rtl/common/add_equal.sv"),
 )

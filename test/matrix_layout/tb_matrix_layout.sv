@@ -56,7 +56,8 @@ module tb_matrix_layout;
     assign awready=mem_awready&&!write_blocked;
     assign wready=mem_wready&&!write_blocked;
     longint unsigned read_bytes,input_read_bytes,read_requests,write_bytes;
-    wire [31:0] other_lo[4]='{default:0},other_hi[4]='{default:0};
+    logic [31:0] other_lo[4]='{default:0};
+    logic [31:0] other_hi[4]='{default:0};
 
     npu_axil_top #(.SIZE(SIZE),.IA_CACHE_BLOCKS(`TB_IA_CACHE_BLOCKS),.PS_FRAME_COUNT(16),
         .PS_STORAGE_ROWS(`TB_PS_STORAGE_ROWS),.OA_S16_FIFO_BANKS_MAX(`TB_S16_BANKS),
@@ -64,7 +65,7 @@ module tb_matrix_layout;
         .SHARED_BANK_BYTES(`TB_SHARED_BANK_BYTES),.SHARED_BANK_COUNT(`TB_SHARED_BANK_COUNT),
         .ENABLE_IS_MODE(`TB_ENABLE_IS_MODE),
         .AXI_READ_OUTSTANDING(4),.AXI_WRITE_OUTSTANDING(4),.ENABLE_CLOCK_GATING(1),
-        .CONV_CACHE_SETS(128),.CONV_CACHE_WAYS(2),.CONV_CACHE_POLICY(3)) u_dut(
+        .CONV_CACHE_SETS(128),.CONV_CACHE_WAYS(2)) u_dut(
         .clk(clk),.rst_n(rst_n),
         .s_axil_awaddr(la),.s_axil_awprot(3'b0),.s_axil_awvalid(lav),.s_axil_awready(lar),
         .s_axil_wdata(ld),.s_axil_wstrb(ls),.s_axil_wvalid(ldv),.s_axil_wready(ldr),

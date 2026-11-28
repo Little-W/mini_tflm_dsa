@@ -119,7 +119,8 @@ def main() -> None:
     source_root = args.source_root.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (source_root / FRONTEND).read_bytes()
+    current_path = source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
+    current = current_path.read_bytes()
     revision = subprocess.check_output(['git', 'rev-parse', args.baseline_ref],
                                        cwd=ROOT, text=True).strip()
     reference = subprocess.check_output(['git', 'show', f'{revision}:{FRONTEND}'], cwd=ROOT)
@@ -166,7 +167,7 @@ def main() -> None:
                             'premises_satisfiable': True,
                             'log_sha256': digest(log.read_bytes())})
             print('FRONTEND_EVENT_FIRST_PROOF_PASS', label, flush=True)
-    if current != (source_root / FRONTEND).read_bytes():
+    if current != current_path.read_bytes():
         raise RuntimeError('证明期间前端源码发生变化')
     report = {
         'passed': True,

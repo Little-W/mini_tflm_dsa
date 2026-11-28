@@ -51,7 +51,7 @@ Softmax 指数存放于独立的 `TILE × 32` 普通数组，使用一个写入�
 
 ```bash
 python scripts/fpga/open_fpga_synth.py --out build/vector_input_measurement --case-config test/vector_engine/production_synthesis_cases.json --cases vector --max-register-path-cells 10 --require-register-path-limit
-python test/vector_engine/run.py --out build/vector_input_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-policy 3 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx
+python test/vector_engine/run.py --out build/vector_input_production --pes 8 --tile 16 --jobs 1 --cache-sets 16 --cache-line-bytes 128 --bus-width 64 --window-lanes 8 --shared-storage --shared-bank-bytes 8192 --shared-bank-count 7 --shared-ia-banks 2 --check-weight-prefetch --rtl-assertions --stable-stimulus --xilinx
 python test/vector_softmax/run.py --out build/vector_softmax_registered --depths 1 16 256 --input-registered --jobs 1 --xilinx
 python test/vector_softmax/run_formal.py --out build/vector_softmax_default_formal --reference-rev 42a820c7
 python test/vector_config_ranges/run.py --out build/vector_configuration_formal --reference 42a820c7 --stable-config

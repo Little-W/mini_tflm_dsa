@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'rtl/npu/conv/conv_axi_read_guard.sv'
@@ -32,7 +32,7 @@ def main():
                                     b'output logic m_arvalid, o_arb_arvalid, input logic m_arready,')
         original = original.replace(b'    localparam int BUS_BYTES',
                                     b'    assign o_arb_arvalid = enable && m_arvalid;\n    localparam int BUS_BYTES')
-    current = (ROOT / SOURCE).read_bytes()
+    current = current_rtl_path(SOURCE, root=ROOT).read_bytes()
     reference = out / 'reference.sv'
     candidate = out / 'current.sv'
     reference.write_bytes(original)
@@ -83,7 +83,7 @@ def main():
         print(json.dumps(entry), flush=True)
         if not passed:
             raise RuntimeError(text[-9000:])
-    if (ROOT / SOURCE).read_bytes() != current:
+    if current_rtl_path(SOURCE, root=ROOT).read_bytes() != current:
         raise RuntimeError('RTL source changed during verification')
     summary = {'passed': True, 'reference_ref': args.reference_ref, 'inputs_constrained': False,
                'fpga': args.fpga, 'primitive_library_sha256': primitive_library_sha256,

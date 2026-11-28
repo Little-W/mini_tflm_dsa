@@ -13,7 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/conv/vector_softmax.sv')
+SOURCE = Path('rtl/npu/conv/vector/vector_softmax.sv')
+REFERENCE_SOURCE = Path('rtl/npu/conv/vector_softmax.sv')
 
 
 def digest(path):
@@ -129,7 +130,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     current_path = args.source_root.resolve() / SOURCE
     original = ((args.reference_root / SOURCE).read_bytes() if args.reference_root else
-                subprocess.check_output(['git', 'show', f'{args.baseline_ref}:{SOURCE}'], cwd=ROOT))
+                subprocess.check_output(['git', 'show', f'{args.baseline_ref}:{REFERENCE_SOURCE}'], cwd=ROOT))
     reference = out / 'reference.sv'
     current = out / 'current.sv'
     reference.write_bytes(original)

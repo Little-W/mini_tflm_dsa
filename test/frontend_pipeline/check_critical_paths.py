@@ -100,7 +100,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root/'rtl/npu/conv/conv_im2col_frontend.sv'
+    source, _ = read_module(root, 'frontend')
     geometry_path, geometry = read_module(root, 'geometry')
     addresses_path, addresses = read_module(root, 'conv_descriptor_addresses')
     prefetch_path, prefetch = read_module(root, 'prefetch')

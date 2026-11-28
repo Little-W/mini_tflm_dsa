@@ -41,7 +41,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     current_arithmetic, current_condition, declarations = extract(current)
     reference_arithmetic, reference_condition, reference_declarations = extract(reference)

@@ -33,8 +33,8 @@ def main():
     proof = json.loads((args.proof / "summary.json").read_text())
     if not proof["passed"]:
         raise RuntimeError("Complete formal proof is required")
-    rtl = (ROOT / "rtl/npu/conv/conv_im2col_frontend.sv").read_text()
-    if digest(ROOT / "rtl/npu/conv/conv_im2col_frontend.sv") != proof["source_sha256"]:
+    rtl = (ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv").read_text()
+    if digest(ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend.sv") != proof["source_sha256"]:
         raise RuntimeError("The frontend differs from the proved source")
     proof_tools = runpy.run_path(str(ROOT / "test/frontend_group_step/formal.py"))
     range_expression = proof_tools["extract_range"](rtl)

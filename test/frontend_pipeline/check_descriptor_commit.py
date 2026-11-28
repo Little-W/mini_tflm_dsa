@@ -13,7 +13,7 @@ import four_state_coverage as coverage
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
-SOURCE=ROOT/'rtl/npu/conv/conv_descriptor_commit.sv'
+SOURCE=ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_commit.sv'
 REFERENCE=HERE/'descriptor_commit_reference.sv'
 
 

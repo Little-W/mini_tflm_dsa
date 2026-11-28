@@ -49,7 +49,7 @@ def execute(command, log):
 def reference_pipeline(out):
     """为默认关闭的提前读取输入补齐参考端口，参考状态和输出表达式保持完整。"""
     original = HERE / 'reference/conv_im2col_request_pipeline_reference.sv'
-    header = (ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv').read_text().split(');', 1)[0]
+    header = (ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv').read_text().split(');', 1)[0]
     additions = []
     for name in ('i_wait', 'i_future', 'i_advance'):
         match = re.search(r'^\s*input wire [^\n]*\b' + name + r',?\s*//[^\n]*$', header, re.M)
@@ -229,7 +229,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
     sources = resolve([ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
-                       ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv',
+                       ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv',
                        reference_pipeline(out),
                        HERE / 'reference/conv_im2col_row_lookahead_reference.sv',
                        HERE / 'reference/conv_im2col_request_payload_reference.sv'], ROOT)

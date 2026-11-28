@@ -29,7 +29,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     relative = Path('rtl/npu/conv/vector_engine.sv')
-    source = ROOT / relative
+    source = ROOT / relative.parent / 'vector' / relative.name
     current = source.read_text()
     reference = read_rtl_source(args.reference_rev + ':' + str(relative), cwd=ROOT, text=True)
     declarations = re.search(

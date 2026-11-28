@@ -18,8 +18,9 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--reference-ref')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    name='rtl/npu/dma/axi_linear_block_dma.sv'
-    data=read_rtl_source(args.reference_ref+':'+name, cwd=ROOT) if args.reference_ref else (ROOT/name).read_bytes()
+    name='rtl/npu/dma/block/axi_linear_block_dma.sv'
+    reference_name='rtl/npu/dma/axi_linear_block_dma.sv'
+    data=read_rtl_source(args.reference_ref+':'+reference_name, cwd=ROOT) if args.reference_ref else (ROOT/name).read_bytes()
     source=out/'source.sv';source.write_bytes(data)
     common=ROOT/'rtl/common/regfile.v'
     comparator=ROOT/'rtl/common/add_equal.sv'

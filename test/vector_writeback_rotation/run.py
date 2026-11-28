@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/conv/vector_writeback.sv")
@@ -36,7 +36,8 @@ def main():
     reference = out / "reference.sv"
     reference.write_bytes(read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT))
     current = out / "current.sv"
-    current.write_bytes((ROOT / SOURCE).read_bytes())
+    current_path = current_rtl_path(SOURCE, root=ROOT)
+    current.write_bytes(current_path.read_bytes())
     report = dict(reference_ref=args.reference, source_sha256=digest(current),
                   reference_sha256=digest(reference), primitive_library_sha256=digest(library),
                   primitive_model_sha256=digest(model), inputs_constrained=False, formal=[], numeric=[])
@@ -97,7 +98,7 @@ def main():
         for path in (folder / "obj").iterdir():
             if path.suffix in (".o", ".gch"):
                 path.unlink()
-    if report["source_sha256"] != digest(ROOT / SOURCE):
+    if report["source_sha256"] != digest(current_path):
         raise RuntimeError("Source changed during verification")
     report["passed"] = True
     report["equivalent_bits"] = sum(item["equivalent_bits"] for item in report["formal"])

@@ -33,9 +33,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     rtl = [ROOT / 'rtl/common/regfile.v', ROOT / 'rtl/common/pseudo_dual_port_ram.v',
            ROOT / 'rtl/common/add_equal.sv',
-           ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv',
-           ROOT / 'rtl/npu/loaders/ia_loader_ctrl.sv',
-           ROOT / 'rtl/npu/loaders/ia_loader.sv', HERE / 'prefetch_tb.sv', ROOT / 'test/common/ia_shared_ram_model.sv']
+           ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv',
+           ROOT / 'rtl/npu/loaders/ia/ia_loader_ctrl.sv',
+           ROOT / 'rtl/npu/loaders/ia/ia_loader.sv', HERE / 'prefetch_tb.sv', ROOT / 'test/common/ia_shared_ram_model.sv']
     rtl = with_dependencies(rtl, ROOT)
     cpp = HERE / 'prefetch_test.cpp'
     sources = input_files([Path(__file__).resolve(), ROOT / "scripts/rtl/source_files.py", *rtl, cpp], ROOT)

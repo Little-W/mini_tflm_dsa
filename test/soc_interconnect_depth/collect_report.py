@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import read_current_source as read_rtl_text
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/soc/soc_axi_interconnect.sv')
+SOURCE = Path('rtl/soc/interconnect/soc_axi_interconnect.sv')
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
 from netlist_metrics import connected_paths, register_origins
 

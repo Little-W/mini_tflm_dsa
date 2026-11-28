@@ -12,7 +12,7 @@ import shlex
 import subprocess
 import sys
 
-from run_formal import ROOT, SOURCE
+from run_formal import ROOT, SOURCE, CURRENT
 from run_four_state import port_declarations
 from protocol_model import case_conditions, observation_logic
 
@@ -52,8 +52,8 @@ def main():
     parser.add_argument('--lanes',type=int,choices=(8,16),default=8)
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    runtime=ROOT/SOURCE
-    frontend=ROOT/'rtl/npu/conv/conv_im2col_frontend.sv'
+    runtime=CURRENT
+    frontend=ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     source=out/'observed_frontend.sv'
     source.write_text(instrument_frontend(frontend.read_text(),runtime.read_text()))
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))

@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 sys.path.insert(0, str(ROOT/'test/frontend_pipeline'))
 from source_sections import read_module, declarations
 
@@ -27,7 +29,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     rtl, text = read_module(args.source_root, 'geometry')
     stream_path, stream_text = read_module(args.source_root, 'stream')
-    parent = args.source_root/'rtl/npu/conv/conv_im2col_frontend.sv'
+    parent = current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root)
     pkg = args.source_root/'rtl/npu/conv/conv_im2col_pkg.sv'
     helper = args.source_root/'rtl/common/add_equal.sv'
     hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (rtl,stream_path,parent,pkg,helper)}

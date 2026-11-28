@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/conv/vector_engine.sv')
+SOURCE = Path('rtl/npu/conv/vector/vector_engine.sv')
 
 
 def main():

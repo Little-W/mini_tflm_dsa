@@ -49,7 +49,7 @@ def main():
     args=parser.parse_args()
     out=args.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    current=(ROOT/SOURCE).read_text()
+    current=(ROOT/SOURCE.parent/'im2col'/SOURCE.name).read_text()
     reference=read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     current_body=current[current.index(BEGIN):current.index(END)]
     reference_body=reference[reference.index(BEGIN):reference.index(END)]

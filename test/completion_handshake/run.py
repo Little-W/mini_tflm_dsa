@@ -91,7 +91,7 @@ def main():
             co=17, dataflow=1, requested_r=1, requested_w=1, seed=2102),
     ]
     binary = common.build(out, 16, args.verilator, args.jobs,
-        cache_sets=128, cache_policy=3, ps_compress=True, pool_bytes=16384,
+        cache_sets=128, ps_compress=True, pool_bytes=16384,
         bus_width=64, shared_bank_bytes=4096, shared_bank_count=8)
     results = []
     for name, fixed in (('fixed_latency', True), ('random_stalls', False)):

@@ -15,7 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
@@ -139,12 +139,12 @@ def main():
         paths, hashes[label] = [], {}
         for name in SOURCES:
             content = read_rtl_source(f'{args.reference}:{name}', cwd=ROOT) \
-                if label == 'reference' else (ROOT / name).read_bytes()
+                if label == 'reference' else current_rtl_path(name, root=ROOT).read_bytes()
             target = folder / Path(name).name
             target.write_bytes(content)
             hashes[label][name] = hashlib.sha256(content).hexdigest()
             if name.startswith('rtl/common/'):
-                if content != (ROOT / name).read_bytes():
+                if content != current_rtl_path(name, root=ROOT).read_bytes():
                     raise ValueError('公共存储模块的比较版本不一致')
                 paths.append(name)
             else:
@@ -196,7 +196,7 @@ def main():
         result['compressed_files'] += compress_completed(mapped)
         (out / 'summary.json').write_text(json.dumps(result, indent=2) + '\n')
         print(label, metrics['resources'], flush=True)
-    if any(hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != value
+    if any(hashlib.sha256(current_rtl_path(name, root=ROOT).read_bytes()).hexdigest() != value
            for name, value in hashes['current'].items()):
         raise RuntimeError('测量期间 RTL 内容变化')
     result['passed'] = True

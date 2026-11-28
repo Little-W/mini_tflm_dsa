@@ -16,10 +16,14 @@ def main():
     p.add_argument('--source-root',type=Path,default=ROOT)
     p.add_argument('--out',type=Path,required=True)
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    source=args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend.sv'
-    text=source.read_text()
+    root=args.source_root.resolve()
+    source=root/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
+    stream_source=root/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    if not re.search(r'\bconv_im2col_stream\s*#\s*\([\s\S]*?\)\s*u_stream\s*\(', source.read_text()):
+        raise RuntimeError('前端未连接目标流式模块')
+    text=stream_source.read_text()
     function=re.search(r'    function automatic logic before_word_end\(.*?    endfunction',text,re.S).group(0)
-    if text.count('assign allowed_s8 = before_word_end(')!=1 or text.count('assign allowed_s16 = before_word_end(')!=1:
+    if not re.search(r'assign allowed_s8\s*=\s*p_saved_word_range\s*\?\s*word_available_q\[lane\]\s*:\s*before_word_end\(', text) or not re.search(r'assign allowed_s16\s*=\s*p_saved_word_range\s*\?\s*word_available_q\[2\*lane\+1\]\s*:\s*before_word_end\(', text):
         raise RuntimeError('字内范围的实际比较连接与证明入口不符')
     unit=out/'comparison.sv'
     unit.write_text('module comparison #(parameter int p_word_shift=4)('
@@ -77,7 +81,9 @@ endmodule
             subprocess.run(['vvp',str(sim)],stdout=stream,stderr=subprocess.STDOUT,check=True)
         checks+=(4**width)*(2**width+1)
     summary={'passed':True,'input_assumptions':[], 'profiles':profiles,'fourstate_checks':checks,
-        'source_sha256':{str(source):hashlib.sha256(source.read_bytes()).hexdigest()},
+        'scope':'before_word_end comparison in the direct word-range path',
+        'source_sha256':{str(args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend.sv'):hashlib.sha256(source.read_bytes()).hexdigest()},
+        'stream_source_sha256':hashlib.sha256(stream_source.read_bytes()).hexdigest(),
         'function_sha256':hashlib.sha256(function.encode()).hexdigest()}
     (out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     print('WORD_LIMIT_COMPARISON_PASS',len(profiles),checks,flush=True)

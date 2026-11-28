@@ -100,7 +100,7 @@ def main():
         commands = [f'read_slang --top equality -Gp_width={width} '
                     f'-Gp_low_width={low_width} ' +
                     ' '.join(shlex.quote(str(path)) for path in
-                             (ROOT / 'rtl/npu/loaders/ia_ordered_coordinate_equal.sv',
+                             (ROOT / 'rtl/npu/loaders/ia/ia_ordered_coordinate_equal.sv',
                               ROOT / 'rtl/common/add_equal.sv',
                               ROOT / 'rtl/common/parallel_prefix_add.sv', model, miter)),
                     'prep -top equality -flatten',

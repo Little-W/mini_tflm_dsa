@@ -42,7 +42,7 @@ def unit(source, label):
 
 
 def read_sources(reference):
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / 'rtl/npu/dma/block' / Path(SOURCE).name).read_text()
     original = read_rtl_source(reference+':'+SOURCE, cwd=ROOT, text=True)
     restored = current.replace(parameter(current), '', 1).replace(tag_body(current), tag_body(original), 1)
     assert restored == original, '返回标签选择之外的内容有变化'

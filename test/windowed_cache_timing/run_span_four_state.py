@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--source-root", type=Path, default=ROOT)
     parser.add_argument("--out", type=Path, default=BASE/"span_four_state")
     args = parser.parse_args()
-    rtl = args.source_root.resolve() / "rtl/npu/conv/conv_axi_span_reader.sv"
+    rtl = args.source_root.resolve() / "rtl/npu/conv/axi_read/conv_axi_span_reader.sv"
     source = rtl.read_text()
     first = source.index("  localparam int BUS_BYTES=")
     last = source.index("  `ifdef NPU_SIM_ASSERT", first)

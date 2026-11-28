@@ -97,7 +97,7 @@ def main():
         parser.error("DMA limit must be 1 through 256 complete bus beats with a power-of-two byte length")
     args.out = args.out.resolve();args.out.mkdir(parents=True, exist_ok=True)
     records = []
-    rtl = args.source_root/'rtl/npu/dma/axi_linear_block_dma.sv'
+    rtl = args.source_root/'rtl/npu/dma/block/axi_linear_block_dma.sv'
     for outstanding in args.outstanding:
         out = args.out/f'outs{outstanding}'
         binary = build(rtl, out, outstanding, args)

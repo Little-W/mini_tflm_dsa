@@ -18,7 +18,7 @@ PS_SOURCE = Path("rtl/npu/control/ps_window_scheduler.sv")
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "test"))
 from scripts.rtl.source_files import input_files, with_dependencies
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 
 def digest(path):
@@ -107,7 +107,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    tracked = input_files(with_dependencies([ROOT / IA_SOURCE, ROOT / PS_SOURCE], ROOT), ROOT)
+    tracked = input_files(with_dependencies([current_rtl_path(IA_SOURCE, root=ROOT), ROOT / PS_SOURCE], ROOT), ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in tracked}
     ia_support = runpy.run_path(str(ROOT / "test/ia_state_outputs/run_control_four_state.py"))
     port_parser = runpy.run_path(str(ROOT / "test/ia_timing/run_interface.py"))["port_declarations"]
@@ -117,17 +117,17 @@ def main():
     ia = out / "ia"
     ia.mkdir(exist_ok=True)
     ia_original = read_rtl_source(f"{args.reference}:{IA_SOURCE}", cwd=ROOT, text=True)
-    ia_current = (ROOT / IA_SOURCE).read_text()
+    ia_current = current_rtl_path(IA_SOURCE, root=ROOT).read_text()
     original_ports = port_parser(re.sub(r"\(\*.*?\*\)", "", ia_original, flags=re.S))
     ports = port_parser(re.sub(r"\(\*.*?\*\)", "", ia_current, flags=re.S))
     if ports != original_ports:
         raise RuntimeError("IA 控制器的接口声明必须保持一致")
     for label, text in (("reference", ia_original), ("current", ia_current)):
         base = ia / "inputs" / label
-        for path in with_dependencies([ROOT / IA_SOURCE], ROOT):
+        for path in with_dependencies([current_rtl_path(IA_SOURCE, root=ROOT)], ROOT):
             target = base / path.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text if path == ROOT / IA_SOURCE else path.read_text())
+            target.write_text(text if path == current_rtl_path(IA_SOURCE, root=ROOT) else path.read_text())
     ia_support["simulation_sources"](ia, ports)
     for label in ("reference", "current"):
         path = ia / (label + ".sv")

@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.capacity import config, elaboration
 
-SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_linear_block_dma.sv'
+REFERENCE_SOURCE = 'rtl/npu/dma/axi_linear_block_dma.sv'
 
 
 def main():
@@ -26,7 +27,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = out / 'reference_dma.sv'
-    reference.write_bytes(read_rtl_source(args.reference_ref + ':' + SOURCE, cwd=ROOT))
+    reference.write_bytes(read_rtl_source(args.reference_ref + ':' + REFERENCE_SOURCE, cwd=ROOT))
     values = config.selected_config(ROOT / 'config/npu_fpga.mk')
     original_sources = elaboration.source_files
     original_hashes = elaboration.sources_sha256

@@ -9,9 +9,9 @@ sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import read_rtl_source
 
 REFERENCE = '2297cb12deac56b476f9a2a656da4038a9d8a75c'
-BUFFER = 'rtl/npu/loaders/bias_loader_buffer.sv'
-WRAPPER = 'rtl/npu/loaders/bias_loader.sv'
-CONTROL = 'rtl/npu/loaders/bias_loader_ctrl.sv'
+BUFFER = 'rtl/npu/loaders/bias/bias_loader_buffer.sv'
+WRAPPER = 'rtl/npu/loaders/bias/bias_loader.sv'
+CONTROL = 'rtl/npu/loaders/bias/bias_loader_ctrl.sv'
 SOURCES = [WRAPPER, CONTROL, BUFFER]
 MEMORY = 'rtl/common/regfile.v'
 HELPER = 'rtl/common/parallel_prefix_add.sv'
@@ -30,7 +30,7 @@ def snapshot(out, reference):
     for source in SOURCES + [MEMORY] + HELPERS:
         current = (ROOT / source).read_bytes()
         original = (current if source in [CONTROL] + HELPERS else
-                    read_rtl_source(f'{reference}:{source}', cwd=ROOT))
+                    read_rtl_source(f"{reference}:{source.replace('/loaders/bias/', '/loaders/')}", cwd=ROOT))
         if source not in (BUFFER, WRAPPER):
             assert original == current, source
         for label, data in [('reference', original), ('current', current)]:

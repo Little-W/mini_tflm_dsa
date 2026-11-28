@@ -44,7 +44,11 @@ def main() -> None:
             if label == 'reference':
                 content = read_rtl_source_group(f'{args.reference}:{relative}', cwd=ROOT)
             else:
-                content = read_current_source(source / relative).encode()
+                current = source / relative
+                nested = current.parent / 'ia' / current.name
+                if relative.parent == Path('rtl/npu/loaders') and nested.is_file():
+                    current = nested
+                content = read_current_source(current).encode()
             target.write_bytes(content)
             hashes[label][str(relative)] = hashlib.sha256(content).hexdigest()
         shutil.copytree(source / 'rtl/common', folder / 'rtl/common', dirs_exist_ok=True)

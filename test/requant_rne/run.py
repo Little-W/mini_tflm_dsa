@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 
 here = Path(__file__).resolve().parent
@@ -26,16 +27,12 @@ if a.xilinx:
     model_file = out/'xilinx_primitives.sv'
     model_file.write_text('\n'.join(models)+'\n')
     primitive_options = ['-DSYNTHESIS',str(model_file)]
+resolve = runpy.run_path(str(root/'scripts/rtl/source_files.py'))['with_dependencies']
+rtl = resolve([root/'rtl/npu/writeback/requant/vec_requant.sv'], root)
 cmd = [a.verilator, '--cc', '--exe', '--build', '-j', '1', '-Wno-fatal',
        '-CFLAGS','-fsanitize=undefined -fno-sanitize-recover=all','-LDFLAGS','-fsanitize=undefined',
        '--top-module', 'tb_requant_rne', '--Mdir', str(out/'obj'),
-       str(root/'rtl/npu/writeback/requant_pkg.sv'),
-       str(root/'rtl/npu/writeback/requant_shift_pipeline.sv'),
-       str(root/'rtl/npu/writeback/requant_compute_lane.sv'),
-       str(root/'rtl/npu/writeback/vec_requant.sv'),
-       str(root/'rtl/npu/conv/registered_multiplier_s32.sv'),
-       str(root/'rtl/common/parallel_prefix_add.sv'),
-       str(root/'rtl/common/regfile.v'),
+       *map(str, rtl),
        str(here/'tb_requant_rne.sv'), *primitive_options, str(here/'main.cpp')]
 sources=[Path(value) for value in cmd if str(value).endswith(('.sv','.v','.cpp'))]
 hashes={str(path.relative_to(root)) if path.is_relative_to(root) else str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}

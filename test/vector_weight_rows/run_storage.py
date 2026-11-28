@@ -9,6 +9,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -18,7 +21,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    engine = ROOT / "rtl/npu/conv/vector_engine.sv"
+    engine = current_rtl_path("rtl/npu/conv/vector/vector_engine.sv", root=ROOT)
     source = engine.read_text()
     modules = out / "storage.sv"
     modules.write_text("\n\n".join(re.search(r"^module " + name + r"\b.*?^endmodule", source, re.M | re.S)[0]
@@ -53,7 +56,7 @@ assign state_equal = reference_state == current_state;
 assign output_equal = reference_read == current_read;
 endmodule
 """)
-    regfile = ROOT / "rtl/common/regfile.v"
+    regfile = current_rtl_path("rtl/common/regfile.v", root=ROOT)
     report = {"source_sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                                  for path in (engine, regfile)}, "inputs_constrained": False,
               "initial_relation": "两份完整存储内容相同，内容值任意。", "checks": []}

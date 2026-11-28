@@ -378,7 +378,7 @@ def main() -> None:
         'tile_range_scope': 'Combinational range result given saved high-part comparisons consistent with current channels; state consistency is checked by test/descriptor_group_context/run.py',
         'channel_arithmetic': '16-bit wrapping increment followed by a 17-bit wrapping subtraction',
         'source_sha256': {str(path.relative_to(root)): digest(path) for path in sorted(checked_sources)},
-        'range_compare_sha256': digest(root / 'rtl/npu/conv/conv_channel_range_compare.sv'),
+        'range_compare_sha256': digest(root / 'rtl/npu/conv/im2col/stream/conv_channel_range_compare.sv'),
         'arithmetic_helper_sha256': {name: digest(root / 'rtl/common' / name)
                                     for name in ('add_equal.sv', 'borrow_select_subtract.sv', 'increment_equal.sv', 'onehot_mux.sv')}, 'cases': rows,
         'row_four_state': four_state(source, out, root),

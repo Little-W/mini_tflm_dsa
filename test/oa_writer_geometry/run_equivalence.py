@@ -25,7 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", default="7ff66a59")
     parser.add_argument("--reference-rtl", type=Path)
-    parser.add_argument("--rtl", type=Path, default=ROOT / SOURCE)
+    parser.add_argument("--rtl", type=Path, default=ROOT / "rtl/npu/writeback/writer/oa_writer.sv")
     parser.add_argument("--out", type=Path, default=ROOT / "build/oa_writer_geometry_equivalence")
     parser.add_argument("--profiles", nargs="+", default=["4:32:8", "8:64:8", "16:32:16",
                                                          "16:64:16", "16:64:28", "16:64:29", "16:64:32", "32:64:32"])

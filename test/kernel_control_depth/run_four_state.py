@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 
 
@@ -23,7 +24,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [ROOT / name for name in (
-        'rtl/npu/loaders/kernel_loader_ctrl.sv',
+        'rtl/npu/loaders/kernel/kernel_count_next_reaches.sv',
         'rtl/common/add_equal.sv', 'rtl/common/unsigned_compare.sv',
         'test/kernel_control_depth/tb_four_state.sv')]
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
@@ -33,8 +34,11 @@ def main():
         raise RuntimeError('找不到生产计数边界模块')
     candidate = out / 'kernel_count_next_reaches.sv'
     candidate.write_text(module.group(0) + '\n')
+    resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
+    dependencies = resolve(sources[:-1], ROOT)
+    hashes.update({str(path.relative_to(ROOT)): digest(path) for path in dependencies})
     copies = []
-    for source in sources[1:]:
+    for source in [*dependencies[1:], sources[-1]]:
         target = out / source.name
         target.write_bytes(source.read_bytes())
         copies.append(target)
@@ -57,7 +61,7 @@ def main():
                 raise RuntimeError(f'计数边界检查未完成：{log}')
             runs.append({'mode': mode, 'width': width, 'checks': int(match[2]),
                          'passed': True, 'log_sha256': digest(log)})
-    if hashes != {str(path.relative_to(ROOT)): digest(path) for path in sources}:
+    if hashes != {name: digest(ROOT / name) for name in hashes}:
         raise RuntimeError('检查期间源文件发生变化')
     report = {'passed': True, 'strict_four_state': True, 'source_sha256': hashes,
               'runs': runs, 'checks': sum(row['checks'] for row in runs)}

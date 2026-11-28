@@ -210,7 +210,7 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     originals = {"reference": subprocess.check_output(
-        ["git", "show", f"{revision}:{BUFFER}"], cwd=ROOT), "current": (root / BUFFER).read_bytes()}
+        ["git", "show", f"{revision}:{BUFFER}"], cwd=ROOT), "current": (root / "rtl/npu/loaders/bias" / BUFFER.name).read_bytes()}
     models, hashes = [], {}
     for label, data in originals.items():
         text = data.decode()
@@ -257,7 +257,7 @@ def main():
                       testbench_sha256=digest(testbench), run_log_sha256=digest(log))
         records.append(record)
         print(json.dumps(record), flush=True)
-    if digest(root / BUFFER) != hashes["current"]:
+    if digest(root / "rtl/npu/loaders/bias" / BUFFER.name) != hashes["current"]:
         raise RuntimeError("验证期间缓冲区源文件发生变化")
     report = dict(passed=True, strict_four_state_equivalence=True, reference_commit=revision,
                   source_sha256=hashes, helper_sha256=helper_hashes, profiles=records,

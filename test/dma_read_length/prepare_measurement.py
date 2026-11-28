@@ -26,7 +26,7 @@ def main():
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
         content = read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT) \
-            if label == 'reference' else (ROOT / SOURCE).read_bytes()
+            if label == 'reference' else (ROOT / SOURCE.parent / 'block' / SOURCE.name).read_bytes()
         source = out / (label + '.sv')
         source.write_bytes(content)
         hashes[label] = hashlib.sha256(content).hexdigest()

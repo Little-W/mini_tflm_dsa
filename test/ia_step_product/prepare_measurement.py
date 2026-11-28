@@ -41,7 +41,8 @@ def main():
             files, hashes[label] = [], {}
             common = sorted(path for path in (root / "rtl/common").rglob("*")
                             if path.suffix in (".sv", ".v"))
-            for path in resolve([root / SOURCE] + common, root):
+            current_source = Path('rtl/npu/loaders/ia/ia_loader.sv')
+            for path in resolve([root / (SOURCE if label == 'reference' else current_source)] + common, root):
                 relative = path.relative_to(root)
                 target = out / label / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

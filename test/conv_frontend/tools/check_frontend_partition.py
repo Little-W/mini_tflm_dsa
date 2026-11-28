@@ -14,6 +14,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 FRONTEND = Path("rtl/npu/conv/conv_im2col_frontend.sv")
 PARTS = {
     "runtime_registers": ("u_runtime_registers", [
@@ -193,13 +195,14 @@ def main() -> int:
     args = parser.parse_args()
     root, reference_root, out = args.source_root.resolve(), args.reference_source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    frontend, reference = (root/FRONTEND).read_text(), (reference_root/FRONTEND).read_text()
+    current_frontend = current_rtl_path(FRONTEND, root=root)
+    frontend, reference = current_frontend.read_text(), (reference_root/FRONTEND).read_text()
     reader = runpy.run_path(str(root/"scripts/rtl/source_files.py"))["with_dependencies"]
-    results, hashes = {}, {str(path): digest(path) for path in (root/FRONTEND, reference_root/FRONTEND)}
+    results, hashes = {}, {str(path): digest(path) for path in (current_frontend, reference_root/FRONTEND)}
     for part in PARTS:
         folder = out/part
         folder.mkdir(exist_ok=True)
-        source = root/f"rtl/npu/conv/conv_im2col_{part}.sv"
+        source = current_rtl_path(f"rtl/npu/conv/conv_im2col_{part}.sv", root=root)
         sources = reader([root/"rtl/npu/conv/conv_im2col_pkg.sv",
                           root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv", source], root)
         hashes.update({str(path): digest(path) for path in sources})

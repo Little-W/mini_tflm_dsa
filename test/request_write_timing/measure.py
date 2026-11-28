@@ -103,7 +103,7 @@ def main():
     for label, top, source in [
         ('reference', 'conv_im2col_request_pipeline_reference',
          HERE / 'reference/conv_im2col_request_pipeline_reference.sv'),
-        ('current', 'conv_im2col_request_pipeline', ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv'),
+        ('current', 'conv_im2col_request_pipeline', ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv'),
     ]:
         sources = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', source]
         if label == 'reference':

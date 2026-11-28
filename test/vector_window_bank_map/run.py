@@ -10,12 +10,15 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = '4f0fbf93'
 SOURCE = Path('rtl/npu/conv/vector_engine_operand_store.sv')
-HELPERS = [Path('rtl/npu/conv/vector_window_bank_map.sv'),
-           Path('rtl/npu/conv/vector_window_valid_mux.sv')]
+HELPERS = [current_rtl_path('rtl/npu/conv/vector/vector_window_bank_map.sv', root=ROOT),
+           current_rtl_path('rtl/npu/conv/vector/vector_window_valid_mux.sv', root=ROOT)]
 PARAMETERS = {'p_tile': 16, 'p_bus_width': 64, 'p_dma_size': 64,
               'p_pe_count': 8, 'p_window_lanes': 8,
               'p_shared_quant_enable': 1, 'p_shared_storage_enable': 1}
@@ -81,8 +84,7 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', REFERENCE+'^{commit}'],
                                       cwd=ROOT, text=True).strip()
     reference = out/'reference.sv'
-    reference.write_bytes(subprocess.check_output(
-        ['git', 'show', f'{revision}:{SOURCE}'], cwd=ROOT))
+    reference.write_bytes(read_rtl_source(f'{revision}:{SOURCE}', cwd=ROOT))
     bench = out/'tb.sv'
     bench.write_text(BENCH)
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
@@ -90,7 +92,7 @@ def main():
     for synthesis in (False, True):
         mode = 'synthesis' if synthesis else 'generic'
         commands = []
-        for label, path in [('reference', reference), ('candidate', ROOT/SOURCE)]:
+        for label, path in [('reference', reference), ('candidate', current_rtl_path(SOURCE, root=ROOT))]:
             dependencies = resolve([path], ROOT)
             hashes.update({str(p.relative_to(ROOT)): digest(p) for p in dependencies
                            if p.is_relative_to(ROOT) and not p.is_relative_to(out)})

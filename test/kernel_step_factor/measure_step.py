@@ -25,12 +25,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
-    current_text = (root / SOURCE).read_text()
+    current_text = (root / SOURCE.parent / 'kernel' / SOURCE.name).read_text()
     reference_text = subprocess.check_output(["git", "show", f"{revision}:{SOURCE}"],
                                             cwd=ROOT, text=True)
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
     helpers = resolve([root / "rtl/common/parallel_prefix_add.sv"], root)
-    copies, hashes = [], {str(SOURCE): digest(root / SOURCE)}
+    current_source = SOURCE.parent / 'kernel' / SOURCE.name
+    copies, hashes = [], {str(current_source): digest(root / current_source)}
     for path in helpers:
         relative = path.relative_to(root)
         original = subprocess.check_output(["git", "show", f"{revision}:{relative}"], cwd=ROOT)

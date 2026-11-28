@@ -18,6 +18,7 @@ from check_request_qualification import inline_control
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 FRONTEND = Path("rtl/npu/conv/conv_im2col_frontend.sv")
 STREAM = Path("rtl/npu/conv/conv_im2col_stream.sv")
@@ -484,15 +485,17 @@ def main():
         parser.error("--jobs must be positive")
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (root / FRONTEND).read_text()
-    stream = (root / STREAM).read_text()
-    geometry_file = root / "rtl/npu/conv/conv_im2col_geometry.sv"
+    current_frontend = current_rtl_path(FRONTEND, root=root)
+    current_stream = current_rtl_path(STREAM, root=root)
+    current = current_frontend.read_text()
+    stream = current_stream.read_text()
+    geometry_file = current_rtl_path("rtl/npu/conv/conv_im2col_geometry.sv", root=root)
     geometry = geometry_file.read_text()
     reference = read_reference_file(root, args.reference_ref, str(FRONTEND), text=True) \
         if args.reference_ref else args.reference_file.read_text()
     packages = [root / "rtl/npu/conv/conv_im2col_pkg.sv", root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
                 root / "rtl/common/onehot_mux.sv"]
-    tracked = [root / FRONTEND, root / STREAM, geometry_file, *packages, Path(__file__).resolve(),
+    tracked = [current_frontend, current_stream, geometry_file, *packages, Path(__file__).resolve(),
                Path(__file__).with_name("check_request_qualification.py")]
     hashes = {str(path): digest(path) for path in tracked}
     address_verification = None

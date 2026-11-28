@@ -18,7 +18,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/dma/axi_dual_block_dma.sv'
+    source = ROOT / 'rtl/npu/dma/dma_register_buffer.sv'
     rtl = re.search(r'module dma_register_buffer\b.*?endmodule', source.read_text(), re.S).group(0)
     observed_rtl = rtl.replace('    output logic [p_width-1:0] o_data\n);',
         '    output logic [p_width-1:0] o_data,\n' +

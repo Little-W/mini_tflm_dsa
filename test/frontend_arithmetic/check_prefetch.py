@@ -55,7 +55,7 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--source', type=Path, default=ROOT/SOURCE)
+    parser.add_argument('--source', type=Path, default=ROOT/'rtl/npu/conv/im2col/prefetch/conv_im2col_prefetch.sv')
     parser.add_argument('--reference', default='8b3728c008e6093095c8ade34aa4516145bc6005')
     args = parser.parse_args()
     out = args.out.resolve()

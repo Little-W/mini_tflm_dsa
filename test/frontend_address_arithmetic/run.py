@@ -27,7 +27,7 @@ def options(mode, parameters):
 
 def geometry_connection(source):
     """检查正式几何模块的组基址端口使用已验证的完整输入字段。"""
-    path=source/'rtl/npu/conv/conv_im2col_geometry.sv'
+    path=source/'rtl/npu/conv/im2col/geometry/conv_im2col_geometry.sv'
     match=re.search(r'conv_group_base_address\s+u_group_address\s*\((.*?)\)\s*;',path.read_text(),re.S)
     if match is None:raise RuntimeError('正式组基址实例缺失')
     actual=dict(re.findall(r'\.(\w+)\s*\(\s*([^()]*)\s*\)',match[1]))

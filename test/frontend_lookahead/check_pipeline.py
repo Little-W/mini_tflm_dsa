@@ -28,7 +28,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True)
-    rtl = ROOT/'rtl/npu/conv/conv_im2col_request_pipeline.sv'
+    rtl = ROOT/'rtl/npu/conv/im2col/request/conv_im2col_request_pipeline.sv'
     text = rtl.read_text()
     header = text[text.index('module '):text.index(');')+2]
     header = header.replace('module conv_im2col_request_pipeline',

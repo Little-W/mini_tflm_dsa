@@ -22,10 +22,10 @@ def snapshot(folder, reference):
     for label in ('reference', 'current'):
         target = folder / label / CONTROL
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = subprocess.check_output(['git', 'show', f'{reference}:{CONTROL}'], cwd=ROOT, text=True) if label == 'reference' else (ROOT / CONTROL).read_text()
+        text = subprocess.check_output(['git', 'show', f'{reference}:{CONTROL}'], cwd=ROOT, text=True) if label == 'reference' else (ROOT / 'rtl/npu/loaders/bias' / CONTROL.name).read_text()
         target.write_text(text)
         if label == 'current':
-            records.append(dict(source=str(CONTROL), current_sha256=digest(target)))
+            records.append(dict(source=str(Path('rtl/npu/loaders/bias') / CONTROL.name), current_sha256=digest(target)))
     target = folder / HELPER
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes((ROOT / HELPER).read_bytes())

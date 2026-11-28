@@ -27,7 +27,7 @@ def main():
     args = parser.parse_args()
     folder = args.out.resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    sources = [ROOT / 'rtl/npu/conv/vector_pe.sv', HERE / 'pe_main.cpp', Path(__file__)]
+    sources = [ROOT / 'rtl/npu/conv/vector/vector_pe.sv', HERE / 'pe_main.cpp', Path(__file__)]
     identity = {str(src.relative_to(ROOT)): hashlib.sha256(src.read_bytes()).hexdigest() for src in sources}
     run([args.verilator, '--cc', '--exe', '--assert', '--top-module', 'vector_pe',
          '--Mdir', folder / 'obj', '-Wno-fatal', '--output-groups', '0',

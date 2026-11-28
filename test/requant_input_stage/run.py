@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ def sha(path):
 
 
 def run_formal(out):
-    sources = [ROOT/'rtl/npu/writeback/requant_group_buffer.sv',
+    sources = [ROOT/'rtl/npu/writeback/requant/requant_group_buffer.sv',
                ROOT/'rtl/common/regfile.v', HERE/'buffer_proof.sv',
                ROOT/'test/monitors/requant_group_buffer_observer.sv']
     hashes = {str(path.relative_to(ROOT)): sha(path) for path in sources}
@@ -76,13 +77,15 @@ def prepare_driver(out):
 
 def run_simulation(out, args):
     sources = [ROOT/'rtl/npu/writeback/requant_pkg.sv',
-               ROOT/'rtl/npu/writeback/requant_shift_pipeline.sv', HERE/'tb.sv',
-               ROOT/'rtl/npu/writeback/vec_requant.sv',
-               ROOT/'rtl/npu/writeback/requant_compute_lane.sv',
-               ROOT/'rtl/npu/writeback/requant_group_buffer.sv',
+               ROOT/'rtl/npu/writeback/requant/requant_shift_pipeline.sv', HERE/'tb.sv',
+               ROOT/'rtl/npu/writeback/requant/vec_requant.sv',
+               ROOT/'rtl/npu/writeback/requant/requant_compute_lane.sv',
+               ROOT/'rtl/npu/writeback/requant/requant_group_buffer.sv',
                ROOT/'rtl/npu/conv/registered_multiplier_s32.sv', ROOT/'rtl/common/regfile.v',
                ROOT/'rtl/common/parallel_prefix_add.sv',
                ROOT/'test/monitors/requant_group_buffer_observer.sv']
+    resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
+    sources = resolve(sources, ROOT)
     checked = sources+[ROOT/'test/requant_time_share/main.cpp', Path(__file__).resolve()]
     hashes = {str(path.relative_to(ROOT)): sha(path) for path in checked}
     driver = prepare_driver(out)

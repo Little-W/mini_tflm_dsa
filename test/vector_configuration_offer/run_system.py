@@ -49,7 +49,7 @@ def main():
     source_paths += [p for folder in ("rtl/npu", "rtl/common") for p in sorted((ROOT/folder).rglob("*"))
                      if p.suffix in (".sv", ".v") and p not in source_paths]
     changed = {}
-    for name in ("rtl/npu/conv/vector_engine.sv", "rtl/npu/top/npu_top.sv", "rtl/npu/dma/axi_dual_block_dma.sv"):
+    for name in ("rtl/npu/conv/vector/vector_engine.sv", "rtl/npu/top/npu_top.sv", "rtl/npu/dma/block/axi_dual_block_dma.sv"):
         path = ROOT / name
         text = path.read_text()
         if path.name == "vector_engine.sv":

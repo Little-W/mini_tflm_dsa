@@ -58,7 +58,7 @@ def main():
          '--json-only-meta-output',meta_path,'--Mdir',out/'obj',
          '--timing','--assert','-sv','--top-module','tb_conv_npu','-Wno-fatal',
          '-I'+str(ROOT/'rtl/npu/ps_compact'),f'-DTB_SIZE={manifest["size"]}',
-         f'-DTB_CONV_CACHE_SETS={manifest["cache_sets"]}',f'-DTB_CONV_CACHE_POLICY={manifest["cache_policy"]}',
+         f'-DTB_CONV_CACHE_SETS={manifest["cache_sets"]}',
          *[ROOT/name for name in current if Path(name).suffix in ('.sv', '.v')]]
     with (out/'elaborate.log').open('w') as stream:
         stream.write('COMMAND: '+repr([str(p) for p in cmd])+'\n');stream.flush()
@@ -76,13 +76,13 @@ def main():
         checks[name+'_outside_loaders']=all(not any(owner in e['module_ancestry'] for owner in ('ia_loader','kernel_loader')) for e in entries)
     loader_sources={}
     for name in ['ia_loader','kernel_loader']:
-        path=ROOT/'rtl/npu/loaders'/f'{name}.sv'
+        path=ROOT/'rtl/npu/loaders'/name.removesuffix('_loader')/f'{name}.sv'
         code=re.sub(r'/\*.*?\*/|//[^\n]*','',path.read_text(),flags=re.S)
         checks[name+'_no_raw_input_axi']=re.search(r'\b(?:[A-Za-z_]\w*_)?(?:arvalid|arready|araddr|rvalid|rready|rdata|rresp|rlast)\b',code) is None
         checks[name+'_no_conv_geometry_struct']='conv_cfg_t' not in code
         checks[name+'_matrix_descriptor_present']=all(field in code for field in ['ext_dma_im2col','ext_dma_p0','ext_dma_q0','ext_dma_group'])
         loader_sources[str(path.relative_to(ROOT))]=digest(path)
-    legacy=ROOT/'rtl/npu/conv/conv_ia_tile_path.sv'
+    legacy=ROOT/'rtl/npu/conv/tile_path/conv_ia_tile_path.sv'
     report={'passed':all(checks.values()),'checks':checks,'elaborated_instances':targets,
             'checker_sha256':digest(Path(__file__)),
             'loader_sources':loader_sources,'compiled_source_sha256':current,

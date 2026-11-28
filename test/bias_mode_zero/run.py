@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 WIDTHS = (1, 2, 3, 7, 16, 31, 32, 33, 64)
-SOURCE = 'rtl/npu/top/npu_bias_address_zero.sv'
+SOURCE = 'rtl/npu/top/bias/npu_bias_address_zero.sv'
 PARENT = 'rtl/npu/top/npu_matrix_engine.sv'
 
 

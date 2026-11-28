@@ -64,7 +64,7 @@ def main():
         reference_path.write_bytes(subprocess.check_output(
             ['git', 'show', f'{reference_revision}:{SOURCE}'], cwd=ROOT))
     originals = {'reference': reference_path,
-                 'current': args.source_root.resolve() / SOURCE,
+                 'current': args.source_root.resolve() / 'rtl/npu/loaders/bias' / SOURCE.name,
                  'helper': args.source_root.resolve() / HELPER}
     hashes = {name: digest(path) for name, path in originals.items()}
     runs = []

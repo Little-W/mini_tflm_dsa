@@ -22,7 +22,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = args.source_root / 'rtl/soc/soc_axi_ram.sv'
+    source = args.source_root / 'rtl/soc/memory/soc_axi_ram.sv'
     pattern = r'    (?:wire|logic) rd_issue_oob.*?(?=    wire rd_issue_fault)'
     region = re.search(pattern, source.read_text(), re.S).group(0)
     model_source = args.source_root / 'test/models/soc_axi_ram.sv'

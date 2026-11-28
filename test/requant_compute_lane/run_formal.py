@@ -84,7 +84,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    path=ROOT/'rtl/npu/writeback/requant_compute_lane.sv';source=path.read_text()
+    path=ROOT/'rtl/npu/writeback/requant/requant_compute_lane.sv';source=path.read_text()
     model=out/'model.sv';model.write_text(unit(source))
     script=out/'proof.ys';log=out/'proof.log'
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']

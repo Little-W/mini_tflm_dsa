@@ -17,7 +17,7 @@ OUT=args.out.resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 REFERENCE_COMMIT='86034eb4'
 ORIGINAL_ENGINE=subprocess.check_output(['git','show',REFERENCE_COMMIT+':rtl/npu/conv/vector_engine.sv'],cwd=ROOT,text=True)
-CURRENT_ENGINE=(ROOT/'rtl/npu/conv/vector_engine.sv').read_text()
+CURRENT_ENGINE=(ROOT/'rtl/npu/conv/vector/vector_engine.sv').read_text()
 START='  for (genvar lane=0;lane<PE_COUNT;lane++) begin : g_pool_lane_clamp'
 END='  for (genvar entry=0;entry<TILE;entry++) begin : g_result_write'
 def extract(source):
@@ -133,7 +133,7 @@ with ThreadPoolExecutor(max_workers=2) as workers:
 with ThreadPoolExecutor(max_workers=2) as workers:
     four_state=list(workers.map(four,MODES))
 report={'passed':True,'parent_composition':{'passed':True,'reference_commit':REFERENCE_COMMIT,
-        'unchanged_parent_except_proven_clamp':True,'vector_engine_sha256':sha(ROOT/'rtl/npu/conv/vector_engine.sv')},
+        'unchanged_parent_except_proven_clamp':True,'vector_engine_sha256':sha(ROOT/'rtl/npu/conv/vector/vector_engine.sv')},
         'candidate_sha256':sha(CANDIDATE),'test_sha256':sha(Path(__file__)),
         'formal':proof,'four_state':four_state,'binary_inputs_constrained':False,
         'all_public_outputs_compared':True}

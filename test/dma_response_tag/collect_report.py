@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'rtl/npu/dma/axi_dual_block_dma.sv'
+SOURCE = 'rtl/npu/dma/block/axi_dual_block_dma.sv'
 sys.path.insert(0, str(ROOT/'scripts/fpga'))
 from netlist_metrics import connected_paths, register_origins
 

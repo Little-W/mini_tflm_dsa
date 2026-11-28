@@ -32,7 +32,7 @@ def main():
     parser.add_argument('--counts', type=int, nargs='+', default=[1, 2, 4, 8, 16])
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/conv/vector_pe.sv'
+    source = ROOT / 'rtl/npu/conv/vector/vector_pe.sv'
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     yosys = args.yosys or shutil.which('yosys')
     if yosys:

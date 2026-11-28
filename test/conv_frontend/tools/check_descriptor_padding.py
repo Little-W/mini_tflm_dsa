@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 RELATIVE = 'rtl/npu/conv/conv_im2col_frontend.sv'
 
 
@@ -30,7 +32,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    candidate = (root / RELATIVE).read_text()
+    candidate = current_rtl_path(RELATIVE, root=root).read_text()
     reference = (args.reference_root.resolve() / RELATIVE).read_text()
     bounds = section(reference, '  assign bound_a[0]', '  // 数据字匹配比较')
     candidates = section(reference, '  logic [6:0][COORD_W-1:0] candidate_coordinate_i_a',

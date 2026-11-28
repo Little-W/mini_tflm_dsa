@@ -5,10 +5,14 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
+import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT/'test'))
+from rtl_reference import current_rtl_path
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -16,12 +20,14 @@ def main():
     parser.add_argument('--out',type=Path,default=ROOT/'build/vector_shared_quant')
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    sources=[ROOT/name for name in (
-        'rtl/npu/writeback/requant_pkg.sv','rtl/npu/writeback/requant_shift_pipeline.sv',
-        'rtl/npu/writeback/vec_requant.sv','rtl/npu/writeback/requant_compute_lane.sv',
-        'rtl/npu/writeback/requant_group_buffer.sv','rtl/npu/conv/registered_multiplier_s32.sv',
+    sources=[current_rtl_path(name, root=ROOT) for name in (
+        'rtl/npu/writeback/requant_pkg.sv','rtl/npu/writeback/requant/requant_shift_pipeline.sv',
+        'rtl/npu/writeback/requant/vec_requant.sv','rtl/npu/writeback/requant/requant_compute_lane.sv',
+        'rtl/npu/writeback/requant/requant_group_buffer.sv','rtl/npu/conv/registered_multiplier_s32.sv',
         'rtl/common/regfile.v','rtl/common/add_equal.sv','rtl/common/onehot_check.sv',
         'rtl/common/parallel_prefix_add.sv')]
+    resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
+    sources = resolve(sources, ROOT)
     sources.append(ROOT/'test/monitors/requant_group_buffer_observer.sv')
     sources += [HERE/'shared_quant_top.sv',HERE/'main.cpp']
     hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sources+[Path(__file__)]}

@@ -62,7 +62,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = args.source_root / SOURCE
+    source_path = args.source_root / 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv'
     current = read_rtl_text(source_path)
     reference = (read_rtl_text(args.reference_file) if args.reference_file else
                  read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True))

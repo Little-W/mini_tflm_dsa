@@ -35,11 +35,14 @@ def main():
     design = ys.Design()
     for label, source in (("reference", args.reference_root), ("current", args.source_root)):
         files = []
-        originals = [source / RTL, source / CTRL, source / BUFFER]
+        originals = [source / (path if label == 'reference' else path.parent / 'kernel' / path.name)
+                     for path in (RTL, CTRL, BUFFER)]
         originals.extend(sorted(path for path in (source / "rtl/common").glob("*")
                                 if path.suffix in (".sv", ".v")))
         for original in originals:
             relative = original.relative_to(source)
+            if label == 'current' and relative.parent == RTL.parent / 'kernel':
+                relative = RTL.parent / relative.name
             target = out / "inputs" / label / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             text = original.read_text()

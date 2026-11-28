@@ -11,6 +11,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_engine.sv')
 PROFILES = ((2, 8, 4), (16, 64, 4), (16, 64, 8), (32, 128, 8), (64, 256, 16))
@@ -54,12 +57,11 @@ def main():
     parser.add_argument('--iverilog', default='iverilog')
     parser.add_argument('--vvp', default='vvp')
     args = parser.parse_args()
-    source = args.source_root.resolve() / SOURCE
+    source = current_rtl_path(SOURCE, root=args.source_root.resolve())
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     current = source.read_text()
-    original = subprocess.check_output(['git', 'show', args.reference_revision + ':' + str(SOURCE)],
-                                       cwd=ROOT, text=True)
+    original = read_rtl_source(args.reference_revision + ':' + str(SOURCE), cwd=ROOT, text=True)
     modules = []
     for label, text in (('reference', original), ('selected', current)):
         path = out / (label + '.sv')

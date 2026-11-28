@@ -46,8 +46,8 @@ def main():
                        'command = ' + repr([executable, '-DSYNTHESIS=1', '-DXILINX_FPGA=1', str(model)]) +
                        ' + arguments\nos.execv(command[0], command)\n')
     wrapper.chmod(0o755)
-    sources = ('rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/conv_axi_read_guard.sv',
-               'rtl/npu/conv/conv_axi_read_mux.sv')
+    sources = ('rtl/npu/dma/block/axi_dual_block_dma.sv', 'rtl/npu/conv/axi_read/conv_axi_read_guard.sv',
+               'rtl/npu/conv/axi_read/conv_axi_read_mux.sv')
     hashes = {name: digest(ROOT / name) for name in sources}
     report = {'source_sha256': hashes, 'primitive_library_sha256': digest(library),
               'primitive_models_sha256': digest(model), 'runs': [], 'passed': False}

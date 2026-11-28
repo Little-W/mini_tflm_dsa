@@ -1,12 +1,45 @@
 #!/usr/bin/env python3
 """Check exact native helper extraction from files containing typed parents."""
 import hashlib
+from pathlib import Path
+import tempfile
 import unittest
 
-from open_fpga_synth import native_helper_module_fragments, native_terminal_function_assignments
+from open_fpga_synth import (NATIVE_COMBINATIONAL_HELPERS, native_helper_frontend,
+                             native_helper_module_fragments, native_terminal_function_assignments)
 
 
 class NativeHelperFragmentsTests(unittest.TestCase):
+    def test_relocated_stream_resolves_its_helpers(self):
+        stream = 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+        with tempfile.TemporaryDirectory() as folder:
+            options, command, manifest = native_helper_frontend([stream], [], 'top', Path(folder))
+        self.assertIn('--blackboxed-module conv_channel_range_compare', options)
+        self.assertIn('conv_channel_range_compare.sv', command)
+        self.assertIn('rtl/npu/conv/im2col/stream/group_ranges/conv_channel_range_compare.sv', manifest['sources'])
+
+    def test_historical_and_relocated_helper_paths_are_registered(self):
+        for directory in ('rtl/npu/conv', 'rtl/npu/conv/im2col', 'rtl/npu/conv/im2col/stream'):
+            self.assertIn(directory + '/conv_channel_range_compare.sv', NATIVE_COMBINATIONAL_HELPERS)
+            self.assertIn(directory + '/conv_im2col_sample_sum.sv', NATIVE_COMBINATIONAL_HELPERS)
+        for directory, names in (
+            ('group_ranges', ('conv_channel_range_compare', 'conv_channel_outside_interval', 'conv_channel_wrap_threshold')),
+            ('sample_sum', ('conv_im2col_sample_sum', 'conv_im2col_sample_sum_group')),
+            ('formatter_mux', ('conv_im2col_formatter_mux', 'conv_im2col_formatter_reduce')),
+        ):
+            for name in names:
+                self.assertIn(f'rtl/npu/conv/im2col/stream/{directory}/{name}.sv', NATIVE_COMBINATIONAL_HELPERS)
+
+    def test_common_helpers_use_relocated_sources(self):
+        for directory, names in (
+            ('compare', ('add_equal', 'add_equal_bit', 'add_equal_reduce')),
+            ('logic', ('onehot_mux', 'onehot_mux_group')),
+        ):
+            for name in names:
+                self.assertIn(f'rtl/common/{directory}/{name}.sv', NATIVE_COMBINATIONAL_HELPERS)
+                self.assertIn(f'rtl/common/{name}.sv', NATIVE_COMBINATIONAL_HELPERS)
+        self.assertIn('rtl/common/parallel_unsigned_compare.sv', NATIVE_COMBINATIONAL_HELPERS)
+
     def test_module_attributes_and_bodies_are_copied_verbatim(self):
         helper = '''(* keep_hierarchy = "yes" *)
 (* keep = 1 *)

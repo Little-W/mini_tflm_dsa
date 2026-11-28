@@ -80,7 +80,7 @@ def main():
     assert sum(row['is_frames'] for row in frames) > 0
     assert sum(row['packed_frames'] for row in frames) > 0
     selected = ('rtl/npu/buffers/ia_ps_channel_ram.sv',
-                'rtl/npu/buffers/ia_ps_role_ram.sv', 'rtl/npu/top/npu_top.sv')
+                'rtl/npu/buffers/shared/ia_ps_role_ram.sv', 'rtl/npu/top/npu_top.sv')
     report = dict(
         passed=True,
         tasks=sum(row['tasks'] for row in reports.values()),

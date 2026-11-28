@@ -26,7 +26,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'vector' / SOURCE.name).read_text()
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     original = subprocess.check_output(["git", "show", f"{revision}:{SOURCE}"], cwd=ROOT, text=True)
@@ -144,7 +144,7 @@ def main():
     packages = [ROOT / "rtl/npu/conv" / name for name in
                 ("conv_im2col_pkg.sv", "vector_engine_pkg.sv", "vector_engine_control_pkg.sv")]
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    sources = resolve(packages + [ROOT / SOURCE], ROOT) + [reference, testbench]
+    sources = resolve(packages + [ROOT / SOURCE.parent / 'vector' / SOURCE.name], ROOT) + [reference, testbench]
     hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     simulation_sources, translations = [], []
     bank_storage = args.tile == 16 and args.pes == 8 and args.bus_width == 64 and args.window_lanes == 8

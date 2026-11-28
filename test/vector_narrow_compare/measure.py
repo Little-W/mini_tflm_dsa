@@ -23,7 +23,7 @@ options=['-DSYNTHESIS=1','-DXILINX_FPGA=1','-GTILE=16','-GBUS_WIDTH=64','-GPE_CO
          '-GSHARED_STORAGE_ADDR_WIDTH=12']
 cases={name:{'top':'vector_engine','sources':files,'options':options,
              'configuration':'16通道、8个PE、64位总线、共享存储、本地量化'}
-       for name,files in [('reference',reference),('candidate',[str(ROOT/p)for p in sources])]}
+       for name,files in [('reference',reference),('candidate',[str(ROOT/'rtl/npu/conv/vector'/Path(p).name)for p in sources])]}
 configuration=out/'cases.json'
 configuration.write_text(json.dumps(cases,indent=2)+'\n')
 subprocess.run([sys.executable,ROOT/'scripts/fpga/open_fpga_synth.py','--case-config',configuration,

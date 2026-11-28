@@ -12,6 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 SOURCE = "rtl/npu/conv/conv_im2col_stream.sv"
 PORTS = """
@@ -98,7 +99,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / SOURCE
+    source = current_rtl_path(SOURCE, root=root)
     package = root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"
     helper = root / "rtl/common/onehot_mux.sv"
     reference = read_reference_file(root, args.reference_ref, SOURCE, text=True)

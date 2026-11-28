@@ -135,12 +135,14 @@ def main():
     names = ('conv_im2col_group_ranges.sv', 'conv_channel_increment_match.sv',
              'conv_group_range_select.sv', 'conv_group_high_compare.sv',
              'conv_group_lane_range.sv', 'conv_descriptor_match.sv')
-    sources = [overrides.get(name, ROOT/'rtl/npu/conv'/name) for name in names]
+    directories = ('stream', 'shared', 'shared', 'stream', 'stream', 'shared')
+    sources = [overrides.get(name, ROOT/'rtl/npu/conv/im2col'/directory/name)
+               for name, directory in zip(names, directories)]
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = dependencies(sources+[ROOT/'rtl/common/onehot_mux.sv',
                                    ROOT/'rtl/common/increment_equal.sv'], ROOT)
-    stream = overrides.get('conv_im2col_stream.sv', ROOT/'rtl/npu/conv/conv_im2col_stream.sv')
-    helper = overrides.get(names[0], ROOT/'rtl/npu/conv'/names[0])
+    stream = overrides.get('conv_im2col_stream.sv', ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')
+    helper = overrides.get(names[0], ROOT/'rtl/npu/conv/im2col/stream'/names[0])
     reference = subprocess.check_output(['git', 'show', args.reference+':rtl/npu/conv/conv_im2col_stream.sv'],
                                         cwd=ROOT, text=True)
     generated = out/'ranges_proof.sv'

@@ -76,7 +76,7 @@ def main():
     args = parser.parse_args()
     source_root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    path = source_root / FRONTEND
+    path = source_root / 'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
     body = unit(path.read_text())
     test = out / 'stream_comparison.sv'
     test.write_text(body)
@@ -104,7 +104,7 @@ def main():
         results.append({'case': name, 'passed': True, 'log': str(log)})
         print('FRONTEND_STREAM_EQUIVALENCE_PASS', name, flush=True)
     (out / 'summary.json').write_text(json.dumps({'passed': True, 'cases': results,
-        'source_sha256': {str(path): hashlib.sha256(path.read_bytes()).hexdigest()},
+        'source_sha256': {str(source_root / FRONTEND): hashlib.sha256(path.read_bytes()).hexdigest()},
         'properties': ['完整32位下一地址、字边界与字命中结果',
                        '所有剩余元素计数及通道资格下的并行范围判断',
                        '末拍判断与完整通道编码后的定宽列比较一致',

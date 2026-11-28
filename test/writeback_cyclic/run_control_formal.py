@@ -108,7 +108,7 @@ def main():
         libyosys.run_pass('script '+shlex.quote(str(args.worker)));return
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     paths=[ROOT/name for name in ('rtl/npu/top/npu_top.sv','rtl/npu/control/npu_controller.sv',
-        'rtl/npu/control/ps_window_scheduler.sv','rtl/npu/writeback/oa_writer.sv')]
+        'rtl/npu/control/ps_window_scheduler.sv','rtl/npu/writeback/writer/oa_writer.sv')]
     sources=[p.read_text() for p in paths]
     mode=out/'mode.sv';mode.write_text(mode_module(*sources[:3]))
     writer=out/'writer.sv';writer.write_text(writer_module(sources[3]))

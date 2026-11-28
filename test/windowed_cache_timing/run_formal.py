@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 RTL = [Path(name) for name in (
     'rtl/npu/dma/cache/conv_read_cache.sv',
     'rtl/npu/dma/cache/conv_sdp_ram.sv',
@@ -49,6 +51,8 @@ def main():
             else:
                 root = args.source_root if label == 'current' else args.reference_root
                 original = root.resolve()/relative
+                if label == 'current' or not original.is_file():
+                    original = current_rtl_path(relative, root=root.resolve())
                 data = original.read_bytes()
                 original_hashes[str(original)] = hashlib.sha256(data).hexdigest()
             copied = out/'inputs'/label/relative

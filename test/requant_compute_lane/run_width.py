@@ -30,13 +30,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/writeback/requant_compute_lane.sv"
+    source = ROOT / "rtl/npu/writeback/requant/requant_compute_lane.sv"
     text = source.read_text()
     calculation = re.search(r"    assign offset_value =.*?(?=    always_ff)", text, re.S)
     if calculation is None or "logic signed [34:0] rounded_q, round_value, offset_value;" not in text:
         raise RuntimeError("量化算术声明与检查接口不一致")
     helper = ROOT / "rtl/common/parallel_prefix_add.sv"
-    round_adder = ROOT / "rtl/npu/writeback/requant_round_add.sv"
+    round_adder = ROOT / "rtl/npu/writeback/requant/requant_round_add.sv"
     hashes = {str(path): digest(path) for path in (source, helper, round_adder, Path(__file__).resolve())}
     model = out / "width_proof.sv"
     model.write_text('''module width_proof (

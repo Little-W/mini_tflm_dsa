@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 SOURCE = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 CASES = 8192
@@ -226,17 +227,18 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (root/SOURCE).read_text()
+    current_source = current_rtl_path(SOURCE, root=root)
+    current = current_source.read_text()
     reference = read_reference_file(root, args.reference_ref, str(SOURCE), text=True)
     unchanged_logic(current, reference)
     path = out/"model.sv"
     path.write_text(proof_model(current, reference).replace("always_comb", "always @*"))
     helpers = [root/"rtl/common"/name for name in ("add_equal.sv", "onehot_mux.sv")]
-    tracked = [root/SOURCE, *helpers, path, Path(__file__).resolve()]
+    tracked = [current_source, *helpers, path, Path(__file__).resolve()]
     hashes = {str(p): digest(p) for p in tracked}
     rows = []
     for width in (5, 17):
-        for policy in (0, 3):
+        for policy in (3,):
             for registered in (0, 1):
                 name = f"rw{width}_policy{policy}_registered{registered}"
                 script, log = out/(name+".ys"), out/(name+".formal.log")

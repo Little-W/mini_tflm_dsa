@@ -17,11 +17,11 @@ DMA = "rtl/npu/dma/axi_dual_block_dma.sv"
 QUEUE = "rtl/npu/dma/conv_window_queue.sv"
 PACKAGE = "rtl/npu/conv/conv_im2col_pkg.sv"
 BOUNDARIES = {
-    "axi_linear_block_dma": "rtl/npu/dma/axi_linear_block_dma.sv",
-    "conv_im2col_frontend": "rtl/npu/conv/conv_im2col_frontend.sv",
-    "conv_axi_read_guard": "rtl/npu/conv/conv_axi_read_guard.sv",
-    "axi_write_page_guard": "rtl/npu/dma/axi_write_page_guard.sv",
-    "conv_axi_read_mux": "rtl/npu/conv/conv_axi_read_mux.sv",
+    "axi_linear_block_dma": "rtl/npu/dma/block/axi_linear_block_dma.sv",
+    "conv_im2col_frontend": "rtl/npu/conv/im2col/conv_im2col_frontend.sv",
+    "conv_axi_read_guard": "rtl/npu/conv/axi_read/conv_axi_read_guard.sv",
+    "axi_write_page_guard": "rtl/npu/dma/block/axi_write_page_guard.sv",
+    "conv_axi_read_mux": "rtl/npu/conv/axi_read/conv_axi_read_mux.sv",
 }
 
 
@@ -41,13 +41,13 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / DMA).read_bytes()
+    current = (ROOT / 'rtl/npu/dma/block' / Path(DMA).name).read_bytes()
     previous = read_rtl_source(args.reference + ":" + DMA, cwd=ROOT)
     restored = current.decode().replace("assign win_payload_select=win_busy;",
                                        "assign win_payload_select=win_busy && !conv_pending;", 1)
     if code(restored) != code(previous.decode()):
         raise RuntimeError("DMA changes outside the verified selector expression")
-    if read_rtl_source(args.reference + ":" + QUEUE, cwd=ROOT) != (ROOT / QUEUE).read_bytes():
+    if read_rtl_source(args.reference + ":" + QUEUE, cwd=ROOT) != (ROOT / 'rtl/npu/dma/window' / Path(QUEUE).name).read_bytes():
         raise RuntimeError("Queue source differs from the reference")
     body = current.decode().replace("    output logic wr_error\n", "    output logic wr_error,\n    output logic equivalent\n", 1)
     if "output logic equivalent" not in body:
@@ -65,7 +65,7 @@ def main():
     sources = []
     hashes = {}
     for name in (PACKAGE, QUEUE):
-        data = (ROOT / name).read_bytes()
+        data = (ROOT / 'rtl/npu/dma/window' / Path(name).name if name == QUEUE else ROOT / name).read_bytes()
         path = out / Path(name).name
         path.write_bytes(data)
         sources.append(path)
@@ -116,7 +116,7 @@ def main():
                     induction_steps=int(re.findall(r"\[induction step (\d+)\]", content)[-1]))
         report["cases"].append(item)
         print(json.dumps(item), flush=True)
-    if any(digest((ROOT / name).read_bytes()) != value for name, value in hashes.items()):
+    if any(digest((ROOT / ('rtl/npu/dma/window' if name == QUEUE else 'rtl/npu/dma/block') / Path(name).name if name in (QUEUE, DMA) else ROOT / name).read_bytes()) != value for name, value in hashes.items()):
         raise RuntimeError("RTL changed during verification")
     report["passed"] = True
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")

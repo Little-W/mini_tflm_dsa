@@ -13,6 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_config_check.sv')
+CURRENT_SOURCE = SOURCE.parent / 'vector' / SOURCE.name
 sys.path.insert(0, str(ROOT/'test'))
 sys.path.insert(0, str(ROOT/'scripts/fpga'))
 from rtl_reference import read_rtl_source
@@ -51,7 +52,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True)
     reference = read_rtl_source(args.reference+':'+str(SOURCE), cwd=ROOT, text=True)
-    current = (ROOT/SOURCE).read_text()
+    current = (ROOT/CURRENT_SOURCE).read_text()
     registers = sorted(set(re.findall(r'(?<![.\w])(\w+)\s*<=', reference)))
     gold = out/'reference.sv'; gate = out/'current.sv'
     gold.write_text(instrument(reference, 'checker_reference', registers, False))
@@ -84,7 +85,7 @@ equiv_status -assert
         result = run_stage(script, script.with_suffix('.log'), dict(os.environ))
         summary['runs'].append({'tile': tile, 'passed': True, 'state_signals': len(registers), **result})
         print(json.dumps(summary['runs'][-1]), flush=True)
-    assert current == (ROOT/SOURCE).read_text()
+    assert current == (ROOT/CURRENT_SOURCE).read_text()
     (out/'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2)+'\n')
 
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_current_source
+from rtl_reference import current_rtl_path, read_current_source
 
 
 def sha(path):
@@ -34,8 +34,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     path = Path('rtl/npu/conv/vector_engine.sv')
-    current = read_current_source(args.source_root / path)
-    reference = read_current_source(args.reference_root / path)
+    current = read_current_source(current_rtl_path(path, root=args.source_root))
+    reference = read_current_source(current_rtl_path(path, root=args.reference_root))
     source_digest = hashlib.sha256(current.encode()).hexdigest()
     reference_digest = hashlib.sha256(reference.encode()).hexdigest()
     # 局部模型使用自己的形参名，实际宽度表达式和条件保持不变。
@@ -76,7 +76,7 @@ endmodule
  assign formal_equal=({old_valid,old_pending} === {new_valid,new_pending});
 endmodule
 '''
-    bound = (args.source_root / 'rtl/npu/conv/vector_interval_bound.sv').read_text()
+    bound = current_rtl_path('rtl/npu/conv/vector/vector_interval_bound.sv', root=args.source_root).read_text()
     model_text += bound + '''
 module interval_property(
  input wire signed [16:0] coordinate,minimum,maximum,

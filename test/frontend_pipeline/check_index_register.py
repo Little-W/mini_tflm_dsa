@@ -71,8 +71,8 @@ endmodule
 ''')
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
     sources = resolver['with_dependencies']([
-        ROOT / 'rtl/npu/conv/conv_im2col_request_context.sv',
-        ROOT / 'rtl/npu/conv/conv_request_index_register.sv', model], ROOT)
+        ROOT / 'rtl/npu/conv/im2col/request/conv_im2col_request_context.sv',
+        ROOT / 'rtl/npu/conv/im2col/request/conv_request_index_register.sv', model], ROOT)
     hashes = {str(p.relative_to(ROOT)): digest(p)
               for p in resolver['input_files'](sources, ROOT) if p.is_relative_to(ROOT)}
     report = {'source_sha256': hashes, 'formal': [], 'four_state': [],

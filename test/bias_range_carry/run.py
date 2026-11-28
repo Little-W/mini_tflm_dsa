@@ -63,7 +63,7 @@ def main() -> None:
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     roots = {'reference': args.reference_root.resolve(), 'current': args.source_root.resolve()}
-    texts = {label: (root / SOURCE).read_text() for label, root in roots.items()}
+    texts = {label: (root / (SOURCE if label == 'reference' else Path('rtl/npu/loaders/bias') / SOURCE.name)).read_text() for label, root in roots.items()}
     if surroundings(texts['reference']) != surroundings(texts['current']):
         raise ValueError('驻留表达式之外的缓冲区逻辑必须完全相同')
     models = []
@@ -160,7 +160,7 @@ endmodule
 ''')
     report = {'passed': False, 'inputs_constrained': False,
               'surrounding_logic_unchanged': True, 'strict_four_state_equivalence': True,
-              'source_sha256': {label: {str(name): digest(root / name) for name in [SOURCE, HELPER]}
+              'source_sha256': {label: {str(name): digest(root / (Path('rtl/npu/loaders/bias') / name.name if label == 'current' and name == SOURCE else name)) for name in [SOURCE, HELPER]}
                                 for label, root in roots.items()},
               'formal': [], 'four_state': []}
     for configuration in args.configurations:

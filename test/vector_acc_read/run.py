@@ -43,7 +43,7 @@ def modified_source(source, label, control=False):
 
 def source_list(design, checker):
     files = [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
-    files += [path for path in sorted((ROOT/'rtl/npu/conv').glob('*.sv'))
+    files += [path for path in sorted((ROOT/'rtl/npu/conv').rglob('*.sv'))
               if path not in files and path.name not in ('vector_engine.sv', 'vector_config_check.sv')]
     files.append(checker)
     return files + [ROOT/'rtl/common/pseudo_dual_port_ram.v', ROOT/'rtl/common/regfile.v',
@@ -72,7 +72,7 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = ROOT/'rtl/npu/conv/vector_engine.sv'
+    source_path = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
     candidate = source_path.read_text()
     reference = read_rtl_source(args.reference_rev+':rtl/npu/conv/vector_engine.sv', cwd=ROOT, text=True)
     reference_checker = out/'reference_checker.sv'
@@ -87,7 +87,7 @@ def main():
         top, body = modified_source(source,label,control)
         path = out/(label+'.sv')
         path.write_text(body)
-        checker = reference_checker if label == 'reference' else ROOT/'rtl/npu/conv/vector_config_check.sv'
+        checker = reference_checker if label == 'reference' else ROOT/'rtl/npu/conv/vector/vector_config_check.sv'
         script = f'read_slang --top {top} {options} '+ ' '.join(shlex.quote(str(p)) for p in source_list(path, checker))+'\n'
         if control:
             script += f'delete -output {top}/w:*\nprep -top {top} -flatten\nasync2sync\nsetattr -unset keep\nopt -full\nchformal -lower\nopt_clean\n'

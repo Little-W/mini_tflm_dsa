@@ -28,8 +28,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [ROOT / "rtl/common/regfile.v", ROOT / "rtl/common/parallel_prefix_add.sv",
-               ROOT / "rtl/npu/writeback/vec_s8_to_fifo.sv",
-               ROOT / "rtl/npu/writeback/vec_s16_to_fifo.sv"]
+               ROOT / "rtl/npu/writeback/s8/vec_s8_to_fifo.sv",
+               ROOT / "rtl/npu/writeback/s16/vec_s16_to_fifo.sv"]
     import runpy
     dependency_reader = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))
     sources = dependency_reader["with_dependencies"](sources, ROOT)

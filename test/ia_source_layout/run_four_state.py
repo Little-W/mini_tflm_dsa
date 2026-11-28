@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/loaders/ia_loader_cache_mgr.sv'
+SOURCE = ROOT / 'rtl/npu/loaders/ia/ia_loader_cache_mgr.sv'
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
     tb = out / 'tb_four_state.sv'
     tb.write_text('''module tb_four_state;
     localparam bit p_dma_source_layout = 1'b1;
-    localparam int SIZE=16, DATA_WIDTH=16, BUS_WIDTH=64;
+    localparam int SIZE=16, DATA_WIDTH=16, BUS_WIDTH=64, DMA_LANES=BUS_WIDTH/8;
     logic wr_use_16bits;
     logic [3:0] wr_col_base;
     logic [127:0] raw_words;

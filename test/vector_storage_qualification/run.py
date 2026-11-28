@@ -10,6 +10,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 RELATIVE = Path('rtl/npu/buffers/vector_shared_store.sv')
 PROFILES = [(size, banks, fixed) for size, banks in
             [(256, 6), (2048, 7), (2048, 8), (4096, 6), (4096, 9), (8192, 7)]
@@ -125,8 +128,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True)
     tool_root = args.tool_root.resolve()
-    reference = subprocess.check_output(['git', 'show', args.reference+':'+str(RELATIVE)], cwd=tool_root, text=True)
-    current = (args.source_root/RELATIVE).read_text()
+    reference = read_rtl_source(args.reference+':'+str(RELATIVE), cwd=tool_root, text=True)
+    current = current_rtl_path(RELATIVE, root=args.source_root).read_text()
     for name, source in [('reference', reference), ('current', current)]:
         (out/(name+'.sv')).write_text(source)
     worker = [sys.executable, tool_root/'scripts/fpga/open_fpga_synth.py', '--worker']

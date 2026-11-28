@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source
+from rtl_reference import current_rtl_path, read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/conv/vector_engine.sv")
@@ -54,7 +54,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = current_rtl_path(SOURCE, root=ROOT).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     first = current.index("  // 完成条件逐位检查所需进位")
     last = current.index("  logic next_window_valid;", first)
@@ -66,7 +66,7 @@ def main():
         raise RuntimeError("存在接收完成条件以外的修改")
     actual += "assign equal_value = window_count_o_equal;\n"
     original = "assign equal_value = window_received + 32'(window_response_count) == 32'(active);\n"
-    helper = ROOT / "rtl/common/add_equal.sv"
+    helper = current_rtl_path("rtl/common/add_equal.sv", root=ROOT)
     report = {"source_sha256": hashlib.sha256(current.encode()).hexdigest(),
               "reference_commit": subprocess.check_output(["git", "rev-parse", args.reference], cwd=ROOT, text=True).strip(),
               "helper_sha256": hashlib.sha256(helper.read_bytes()).hexdigest(),

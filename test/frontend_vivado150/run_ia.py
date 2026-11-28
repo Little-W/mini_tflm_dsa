@@ -34,7 +34,7 @@ def main():
     rtl = sorted(path for path in (source / 'rtl/common').iterdir()
                  if path.suffix in ('.sv', '.v'))
     rtl += [source / 'rtl/npu/compute/select_add.sv']
-    rtl += [source / ('rtl/npu/loaders/' + name + '.sv')
+    rtl += [source / ('rtl/npu/loaders/ia/' + name + '.sv')
             for name in ('ia_ordered_coordinate_equal', 'ia_ordered_coordinate_same', 'ia_loader_cache_mgr', 'ia_loader_ctrl', 'ia_loader')]
     rtl += [HERE / 'ia_tb.sv', ROOT / 'test/common/ia_shared_ram_model.sv',
             ROOT / 'test/ia_request_stage/request_observer.sv']

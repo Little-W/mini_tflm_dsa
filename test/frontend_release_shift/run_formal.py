@@ -25,7 +25,7 @@ def source_pair(reference):
     result = {}
     for path in (SOURCE, CACHE):
         result[path] = dict(reference=prepare.read_rtl_source(reference + ':' + path, cwd=ROOT, text=True),
-                            current=(ROOT / path).read_text())
+                            current=(ROOT / 'rtl/npu/conv/im2col' / Path(path).name if path == SOURCE else ROOT / path).read_text())
     old, new = (result[SOURCE][label] for label in ('reference', 'current'))
     old_body = old[old.index(prepare.BEGIN):old.index(prepare.END)]
     new_body = new[new.index(prepare.BEGIN):new.index(prepare.END)]
@@ -60,7 +60,7 @@ def default_equivalence(folder, contents, parameters, defines):
         options = ['-j', '1', '--top', 'conv_windowed_cache', *defines,
                    *(f'-G{name}={value}' for name, value in parameters.items()), str(rtl),
                    *(str(ROOT / path) for path in ('rtl/npu/dma/cache/conv_sdp_ram.sv',
-                     'rtl/npu/conv/conv_axi_span_reader.sv', 'rtl/common/regfile.v'))]
+                     'rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/common/regfile.v'))]
         commands += ['read_slang ' + shlex.join(options),
             'prep -top conv_windowed_cache -flatten', 'memory_map', 'async2sync', 'opt_clean',
             f'rename conv_windowed_cache {label}', f'design -stash {label}']
@@ -235,7 +235,7 @@ endmodule
             rtl = folder / 'conv_read_cache.sv'
             rtl.write_text(prepare.instrument(cache, 'conv_windowed_cache', cache_properties(cache)))
             dependencies = ['rtl/npu/dma/cache/conv_sdp_ram.sv',
-                            'rtl/npu/conv/conv_axi_span_reader.sv', 'rtl/common/regfile.v']
+                            'rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/common/regfile.v']
             cut_inputs = ['cfg_ready', 'req_ready', 'work_ready', 'fg_state', 'lookup_range', 'lookup_hit',
                           'offer_capture', 'offer_checked', 'incoming_lookup_ready', 'offer_duplicate_q',
                           'offer_in_range']
@@ -257,7 +257,7 @@ endmodule
                     every_state_and_public_output=True, **result))
                 save()
                 print(name + ': PASS', flush=True)
-    if any(prepare.digest((ROOT / path).read_bytes()) != pair['current']
+    if any(prepare.digest((ROOT / 'rtl/npu/conv/im2col' / Path(path).name if path == SOURCE else ROOT / path).read_bytes()) != pair['current']
            for path, pair in report['source_sha256'].items()):
         raise RuntimeError('Source changed during proof')
     report['passed'] = True

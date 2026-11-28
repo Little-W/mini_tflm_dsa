@@ -98,9 +98,9 @@ def main():
     parser.add_argument('--source-root',type=Path,default=ROOT)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();source_root=args.source_root.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    frontend=source_root/FRONTEND;source=frontend.read_text()
+    frontend=source_root/'rtl/npu/conv/im2col/conv_im2col_frontend.sv';source=frontend.read_text()
     cases=[(f'coordinate_s{size}_p{policy}','prepared_coordinate_comparison',coordinate_unit(source),
-            [f'-GSIZE={size}',f'-GCACHE_POLICY={policy}']) for size in (4,16,64) for policy in (0,3)]
+            [f'-GSIZE={size}',f'-GCACHE_POLICY={policy}']) for size in (4,16,64) for policy in (3,)]
     cases.extend((f'selection_b{bits}','prepared_selection_comparison',selection_unit(source),
                  [f'-Gp_word_shift={bits}']) for bits in (2,3,4))
     results=[]

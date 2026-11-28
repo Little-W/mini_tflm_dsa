@@ -14,6 +14,7 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "test"))
+from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file
 STREAM=Path('rtl/npu/conv/conv_im2col_stream.sv')
 CONFIGURATIONS=((1,1),(2,2),(4,3),(8,4),(16,5),(17,5),(31,5),(32,6),(64,7),(32768,16),(8,5),(16,6))
@@ -53,10 +54,11 @@ def main():
     parser.add_argument('--vvp',default=shutil.which('vvp') or 'vvp')
     args=parser.parse_args();root,out=args.source_root.resolve(),args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     utility_path=Path(__file__).with_name('check_frontend_range_comparisons.py');utilities=runpy.run_path(str(utility_path))
-    current=(root/STREAM).read_text()
+    current_source=current_rtl_path(STREAM,root=root)
+    current=current_source.read_text()
     reference=read_reference_file(root, args.reference_ref, str(STREAM), text=True)
     support=[root/'rtl/common/add_equal.sv',root/'rtl/common/increment_equal.sv',root/'rtl/common/parallel_unsigned_compare.sv']
-    paths=[root/STREAM,*support,Path(__file__).resolve(),utility_path]
+    paths=[current_source,*support,Path(__file__).resolve(),utility_path]
     hashes={str(p):digest(p) for p in paths}
     helper=out/'tile_group_helpers.sv'
     helper.write_text('\n'.join(utilities['module'](current,name) for name in

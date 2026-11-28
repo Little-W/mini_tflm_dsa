@@ -46,7 +46,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    current = (ROOT / SOURCE).read_text()
+    current = (ROOT / SOURCE.parent / 'im2col' / SOURCE.name).read_text()
     reference = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     pattern = r"      p_fast_wrap = c\.output_w != 16'd0 &&\n.*?;"
     current_expression = re.findall(pattern, current, re.S)

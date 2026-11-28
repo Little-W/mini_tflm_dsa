@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -34,7 +35,8 @@ def main():
     original = read_rtl_source(f"{args.reference}:{SOURCE}", cwd=ROOT, text=True)
     reference = out / "oa_writer_ref.sv"
     reference.write_text(re.sub(r"\boa_writer\b", "oa_writer_ref", original))
-    sources = [ROOT / SOURCE, Path(__file__).with_name("tb_equivalence.sv")]
+    resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
+    sources = resolve([ROOT / "rtl/npu/writeback/writer/oa_writer.sv", Path(__file__).with_name("tb_equivalence.sv")], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     reports = []
     for profile in args.profiles:

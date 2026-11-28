@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtl_reference import read_rtl_source, read_current_source as read_rtl_text
+from rtl_reference import read_rtl_source, current_rtl_path, read_current_source as read_rtl_text
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -154,7 +154,7 @@ def main():
         manifest['source_sha256'][label] = {}
         for name in SOURCES:
             data = read_rtl_source(f'{args.reference}:{name}', cwd=ROOT) \
-                if label == 'reference' else (ROOT / name).read_bytes()
+                if label == 'reference' else current_rtl_path(name, root=ROOT).read_bytes()
             source[name] = data.decode()
             manifest['source_sha256'][label][name] = digest(data)
             (folder / Path(name).name).write_bytes(data)

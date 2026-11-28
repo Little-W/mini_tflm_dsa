@@ -103,7 +103,7 @@ def main():
             rtl = folder / 'conv_im2col_frontend.sv'
             rtl.write_text(content[label])
             parameters = dict(SIZE=16, LANES=4, BUS_WIDTH=args.frontend_width, CACHE_SETS=128, CACHE_WAYS=2,
-                              LINE_BYTES=16, CACHE_POLICY=3)
+                              LINE_BYTES=16)
             cases['frontend_' + label] = dict(top='conv_im2col_frontend', parameters=parameters,
                 options=['-j', '1', '-D', 'SYNTHESIS=1', '-D', 'XILINX_FPGA=1',
                          *(f'-G{name}={value}' for name, value in parameters.items())],
@@ -136,7 +136,7 @@ def main():
                 ('logic_lut_cells', 'flip_flops', 'dsp48e1', 'carry4', 'ramb18e1',
                  'distributed_ram_lut_sites_nominal')},
             combinational_levels=[before['longest_register_path_cells'], after['longest_register_path_cells']])
-    if digest((ROOT / SOURCE).read_bytes()) != report['source_sha256']['current']:
+    if digest((ROOT / 'rtl/npu/conv/im2col' / Path(SOURCE).name).read_bytes()) != report['source_sha256']['current']:
         raise RuntimeError('Source changed during synthesis')
     (out / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     annotate_report(out)

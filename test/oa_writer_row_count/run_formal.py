@@ -41,7 +41,7 @@ def instrument(content, name, registers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rtl", type=Path, default=ROOT / SOURCE)
+    parser.add_argument("--rtl", type=Path, default=ROOT / "rtl/npu/writeback/writer/oa_writer.sv")
     parser.add_argument("--reference", default="a2c61b53")
     parser.add_argument("--reference-rtl", type=Path)
     parser.add_argument("--out", type=Path, required=True)

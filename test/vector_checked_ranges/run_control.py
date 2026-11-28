@@ -67,10 +67,10 @@ def main():
     parser.add_argument('--bus-width', type=int, default=64)
     args = parser.parse_args()
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/vector_engine.sv'
+    source = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
     original = read_rtl_source(args.reference+':rtl/npu/conv/vector_engine.sv', cwd=ROOT, text=True)
     body = source.read_text().replace('module vector_engine #(', 'module checked_ranges_control #(', 1)
-    checker = (ROOT/'rtl/npu/conv/vector_config_check.sv').read_text()
+    checker = (ROOT/'rtl/npu/conv/vector/vector_config_check.sv').read_text()
     state_names = re.search(r'typedef enum logic \[3:0\] \{(.*?)\} state_t;', checker, re.S)[1]
     state_names = [item.strip() for item in state_names.split(',')]
     properties = (HERE/'properties.sv.inc').read_text()
@@ -85,7 +85,7 @@ def main():
     proof = out/'control.sv'; proof.write_text(body)
     conv = ROOT/'rtl/npu/conv'
     sources = [conv/'conv_im2col_pkg.sv', conv/'vector_engine_pkg.sv']
-    sources += [path for path in sorted(conv.glob('*.sv')) if path not in sources and path != source]
+    sources += [path for path in sorted(conv.rglob('*.sv')) if path not in sources and path != source]
     sources += list(sorted((ROOT/'rtl/common').glob('*.v')))+list(sorted((ROOT/'rtl/common').glob('*.sv')))
     script = out/'prepare.ys'
     script.write_text('read_slang -j 1 -D SYNTHESIS=1 -D ASIC_SYNTHESIS=1 --top checked_ranges_control '+

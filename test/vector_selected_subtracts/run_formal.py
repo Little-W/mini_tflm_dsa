@@ -11,6 +11,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 REFERENCE = 'b4590508'
 PROFILES = [
     ('address', 'rtl/npu/conv/vector_engine_address.sv', {
@@ -47,11 +50,10 @@ def main():
     for name, relative_source, parameters in PROFILES:
         if args.profiles and name not in args.profiles:
             continue
-        source = ROOT/relative_source
+        source = current_rtl_path(relative_source, root=ROOT)
         module = source.stem
         reference = out/(name+'_reference.sv')
-        reference.write_bytes(subprocess.check_output(
-            ['git', 'show', f'{revision}:{relative_source}'], cwd=ROOT))
+        reference.write_bytes(read_rtl_source(f'{revision}:{relative_source}', cwd=ROOT))
         for synthesis in (False, True):
             commands = []
             for label, path in [('reference', reference), ('candidate', source)]:

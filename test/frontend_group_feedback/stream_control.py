@@ -146,7 +146,7 @@ def main() -> None:
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    path = args.source_root.resolve() / SOURCE
+    path = args.source_root.resolve() / 'rtl/npu/conv/im2col' / Path(SOURCE).name
     stream_path, stream = read_module(args.source_root, 'stream')
     package = args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
     source_paths = [path]

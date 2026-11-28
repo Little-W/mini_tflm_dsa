@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-BUFFER = 'rtl/npu/loaders/bias_loader_buffer.sv'
+BUFFER = 'rtl/npu/loaders/bias/bias_loader_buffer.sv'
 HELPER = 'rtl/common/parallel_prefix_add.sv'
 sys.path.insert(0, str(ROOT / 'test'))
 

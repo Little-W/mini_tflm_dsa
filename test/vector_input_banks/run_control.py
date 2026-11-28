@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / 'rtl/npu/conv/vector_engine.sv').read_text()
+    source = (ROOT / 'rtl/npu/conv/vector/vector_engine.sv').read_text()
     body = source.replace('module vector_engine #(', 'module input_write_control #(', 1)
     declarations = '''
   logic win_req_ready, win_rsp_valid;
@@ -52,11 +52,11 @@ def main():
     design = out / 'control.sv'
     design.write_text(body)
     files = [ROOT / 'rtl/npu/conv' / name for name in ('conv_im2col_pkg.sv', 'vector_engine_pkg.sv')]
-    files += [p for p in sorted((ROOT / 'rtl/npu/conv').glob('*.sv'))
+    files += [p for p in sorted((ROOT / 'rtl/npu/conv').rglob('*.sv'))
               if p not in files and p.name != 'vector_engine.sv']
     files += [ROOT / 'rtl/common' / name for name in ('pseudo_dual_port_ram.v', 'regfile.v', 'add_equal.sv')]
-    files += [ROOT / 'rtl/npu/dma/conv_window_queue.sv', design]
-    checked_files = files[:-1] + [ROOT / 'rtl/npu/conv/vector_engine.sv',
+    files += [ROOT / 'rtl/npu/dma/window/conv_window_queue.sv', design]
+    checked_files = files[:-1] + [ROOT / 'rtl/npu/conv/vector/vector_engine.sv',
                                   Path(__file__).resolve(), HERE / 'control_worker.py',
                                   HERE / 'control_template.sv.inc']
     source_hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -87,7 +87,7 @@ write_json {out}/control.json
     if result.returncode:
         raise RuntimeError((out / 'formal.log').read_text()[-8000:])
     summary = json.loads((out / 'control_summary.json').read_text())
-    assert source == (ROOT / 'rtl/npu/conv/vector_engine.sv').read_text()
+    assert source == (ROOT / 'rtl/npu/conv/vector/vector_engine.sv').read_text()
     assert source_hashes == {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                              for p in checked_files}
     summary['source_sha256'] = source_hashes

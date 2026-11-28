@@ -89,7 +89,8 @@ def main():
     sources = {}
     hashes = {}
     for label, folder in [('reference', prior), ('current', ROOT)]:
-        files = resolve([folder / 'rtl/soc/picorv32_npu.v'], folder)
+        relative = 'rtl/soc/picorv32_npu.v' if label == 'reference' else 'rtl/soc/cpu/picorv32_npu.v'
+        files = resolve([folder / relative], folder)
         sources[label] = out / f'{label}.sv'
         sources[label].write_bytes(b'\n'.join(path.read_bytes() for path in files))
         hashes[label] = {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}

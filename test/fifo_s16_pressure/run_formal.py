@@ -100,15 +100,15 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', args.reference+'^{commit}'],
                                        cwd=source, text=True).strip()
     reference = subprocess.check_output(['git', 'show', revision+':'+SOURCE], cwd=source, text=True)
-    current = (source/SOURCE).read_text()
+    current = (source/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv').read_text()
     snapshot = {}
     for label, text in (('reference', reference), ('current', current)):
         snapshot[label] = out/(label+'.sv')
         snapshot[label].write_text(observed_source(text))
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    common = resolve([source/'rtl/npu/writeback/fifo_bank_watermark.sv',
-                      source/'rtl/npu/writeback/fifo_s16_issue_full.sv'], source)
-    checked = [source/SOURCE, *common, Path(__file__)]
+    common = resolve([source/'rtl/npu/writeback/common/fifo_bank_watermark.sv',
+                      source/'rtl/npu/writeback/s16/fifo_s16_issue_full.sv'], source)
+    checked = [source/'rtl/npu/writeback/s16/vec_s16_to_fifo.sv', *common, Path(__file__)]
     hashes = {str(path): digest(path) for path in checked}
     report = dict(reference_commit=revision, source_sha256=hashes,
                   reference_source_sha256=hashlib.sha256(reference.encode()).hexdigest(),

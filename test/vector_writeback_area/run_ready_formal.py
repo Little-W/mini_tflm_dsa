@@ -9,8 +9,11 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path, read_rtl_source
+
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/npu/conv/vector_writeback.sv'
+SOURCE = current_rtl_path('rtl/npu/conv/vector_writeback.sv', root=ROOT)
 
 
 def digest(path):
@@ -32,8 +35,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    old = subprocess.check_output(['git', 'show',
-        args.reference + ':rtl/npu/conv/vector_writeback.sv'], cwd=ROOT, text=True)
+    old = read_rtl_source(args.reference + ':rtl/npu/conv/vector_writeback.sv', cwd=ROOT, text=True)
     new = SOURCE.read_text()
     model = out / 'ready_model.sv'
     model.write_text(f'''module ready_model #(parameter integer TILE=16,

@@ -18,9 +18,9 @@ reference.write_text(subprocess.check_output(['git', 'show',
 options = ['-DSYNTHESIS=1', '-DXILINX_FPGA=1', '-GBUS_WIDTH=64', '-GVLEN=16',
            '-GMAX_IA_REUSE=32', '-GENABLE_S16=1', '-Gp_compute_lanes=2',
            '-Gp_input_rows=512', '-Gp_parameter_output=0']
-cases = {name: {'top': 'vec_requant', 'sources': [str(ROOT/'rtl/npu/writeback/vec_requant.sv'), str(source)],
+cases = {name: {'top': 'vec_requant', 'sources': [str(ROOT/'rtl/npu/writeback/requant/vec_requant.sv'), str(source)],
                'options': options, 'configuration': '16通道、2个计算通道、512行缓冲、64位总线'}
-         for name, source in [('reference', reference), ('candidate', ROOT/'rtl/npu/writeback/requant_shift_pipeline.sv')]}
+         for name, source in [('reference', reference), ('candidate', ROOT/'rtl/npu/writeback/requant/requant_shift_pipeline.sv')]}
 configuration = out/'cases.json'
 configuration.write_text(json.dumps(cases, indent=2)+'\n')
 subprocess.run([sys.executable, ROOT/'scripts/fpga/open_fpga_synth.py', '--case-config', configuration,

@@ -14,7 +14,7 @@ from rtl_reference import read_rtl_source
 
 ROOT = Path(__file__).resolve().parents[2]
 TOP = Path('rtl/npu/top/npu_top.sv')
-BUFFER = Path('rtl/npu/loaders/bias_loader_buffer.sv')
+BUFFER = Path('rtl/npu/loaders/bias/bias_loader_buffer.sv')
 MEMORY = Path('rtl/common/regfile.v')
 HELPER = Path('rtl/common/parallel_prefix_add.sv')
 

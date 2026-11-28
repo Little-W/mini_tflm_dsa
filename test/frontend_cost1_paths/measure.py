@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test'))
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
-from rtl_reference import read_rtl_source
+from rtl_reference import read_rtl_source, current_rtl_path
 from netlist_metrics import connected_paths, register_origins
 
 
@@ -66,7 +66,7 @@ def main():
             hashes[name] = {}
             for source in names:
                 content = read_rtl_source(args.reference + ':' + source, cwd=ROOT) \
-                    if label == 'reference' else (ROOT / source).read_bytes()
+                    if label == 'reference' else current_rtl_path(source, root=ROOT).read_bytes()
                 target = folder / Path(source).name
                 target.write_bytes(content)
                 # 公共综合入口统一读取公共模块，核对其内容后采用仓库内路径。

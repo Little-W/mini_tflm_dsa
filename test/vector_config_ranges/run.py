@@ -13,6 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path('rtl/npu/conv/vector_config_check.sv')
+CURRENT_SOURCE = SOURCE.parent / 'vector' / SOURCE.name
 sys.path.insert(0, str(ROOT / 'test'))
 sys.path.insert(0, str(ROOT / 'scripts/fpga'))
 from rtl_reference import read_rtl_source
@@ -32,7 +33,7 @@ def main():
     reference = out / 'reference.sv'
     current = out / 'current.sv'
     reference.write_bytes(read_rtl_source(args.reference + ':' + str(SOURCE), cwd=ROOT))
-    current.write_bytes((source_root / SOURCE).read_bytes())
+    current.write_bytes((source_root / CURRENT_SOURCE).read_bytes())
     bounds = out / 'activation_bounds.sv'
     bounds.write_text('''module activation_bounds (
     input logic signed [31:0] minimum, maximum,
@@ -118,7 +119,7 @@ equiv_status -assert
         runs.append({'name': f'checker_tile{tile}',
                      'input_constraints': 'cfg held from accepted start through done' if args.stable_config else None,
                      **run_stage(script, script.with_suffix('.log'), dict(os.environ))})
-    if current.read_bytes() != (source_root / SOURCE).read_bytes():
+    if current.read_bytes() != (source_root / CURRENT_SOURCE).read_bytes():
         raise RuntimeError('验证期间配置检查器发生变化')
     if any(hashlib.sha256(Path(name).read_bytes()).hexdigest()!=value
            for name,value in dependency_hashes.items()):

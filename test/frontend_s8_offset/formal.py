@@ -69,7 +69,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--reference',default='3c8cafeb');p.add_argument('--out',type=Path,required=True)
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    current=(ROOT/SOURCE).read_text()
+    current=(ROOT/SOURCE.parent/'im2col'/SOURCE.name).read_text()
     reference=read_rtl_source(str(args.reference)+':'+str(SOURCE), cwd=ROOT, text=True)
     enum=re.search(r'  typedef enum logic \[4:0\] \{.*?\} st_t;',reference,re.S)[0]
     end='  always_comb begin\n    cfg_pixel_bytes'

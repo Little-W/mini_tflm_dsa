@@ -25,7 +25,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     out = parser.parse_args().out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/conv/conv_tile_remaining_range.sv'
+    source = ROOT / 'rtl/npu/conv/im2col/stream/conv_tile_remaining_range.sv'
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
     sources = resolver['with_dependencies']([source], ROOT)
     hashes = {str(p.relative_to(ROOT)): digest(p)

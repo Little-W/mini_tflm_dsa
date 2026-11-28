@@ -26,7 +26,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/conv_descriptor_addresses.sv'
+    source = ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_addresses.sv'
     reference = HERE/'word_forward_reference.sv'
     if digest(reference) != REFERENCE_SHA256:
         raise RuntimeError('完整标签计算参考模型与记录不同')

@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "rtl/common/onehot_check.sv"
+SOURCE = ROOT / "rtl/common/logic/onehot_check.sv"
 
 
 def run_script(script, log):

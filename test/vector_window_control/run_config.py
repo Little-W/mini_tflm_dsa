@@ -9,6 +9,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
+
 REL = Path('rtl/npu/conv/vector_config_check.sv')
 
 
@@ -31,8 +34,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    text = (args.source_root/REL).read_text()
-    original = (args.reference_root/REL).read_text()
+    text = current_rtl_path(REL, root=args.source_root).read_text()
+    original = current_rtl_path(REL, root=args.reference_root).read_text()
     recovered = text.replace('  logic kernel_limit_ok_q;\n', '')
     recovered = recovered.replace('(kernel_limit_ok_q &&',
                                   "(kernel_count <= 32'(depthwise ? MAX_TAPS : POOL_MAX_TAPS) &&", 1)
@@ -58,7 +61,7 @@ endmodule
     implementation = out/'actual.sv'
     implementation.write_text(actual)
     deps = [args.source_root/'rtl/npu/conv'/n for n in ('conv_im2col_pkg.sv', 'vector_engine_pkg.sv')]
-    deps += [args.source_root/'rtl/common/parallel_prefix_add.sv']
+    deps += [current_rtl_path('rtl/common/parallel_prefix_add.sv', root=args.source_root)]
     worker = [sys.executable, args.tool_root/'scripts/fpga/open_fpga_synth.py', '--worker']
     profiles = []
     for tile, max_taps, pool_max, fpga in ((16,49,256,True),(16,49,256,False),
@@ -109,7 +112,7 @@ endmodule
                          'passed':True,'induction_length':int(re.findall(r'Trying induction with length (\d+)',log_text)[-1]),
                          'retained_registers':kept,'free_register_outputs':len(free),'log_sha256':sha(log)})
         for name in ('flat.json','abstract.json'):(folder/name).unlink()
-    report={'passed':True,'source_sha256':sha(args.source_root/REL),'reference_sha256':sha(args.reference_root/REL),
+    report={'passed':True,'source_sha256':sha(current_rtl_path(REL, root=args.source_root)),'reference_sha256':sha(current_rtl_path(REL, root=args.reference_root)),
             'source_audit':'Only kernel_limit_ok_q capture and its FIELDS use differ',
             'assumptions':'First sampled cycle reset; cfg.op held during checking states; freely changes in IDLE and COMPLETE; all other inputs and later resets free',
             'profiles':profiles,'test_sha256':sha(Path(__file__)),

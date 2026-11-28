@@ -29,6 +29,24 @@ module tb_soc_axi_ram_narrow;
   logic [1:0] s_axi_rresp;
   logic mem_reload_req=0;
   soc_axi_ram #(.READ_FIRST_LATENCY(FIRST_LATENCY),.DW(DW),.DP(DP),.READ_OUTSTANDING(OUTSTANDING)) dut (.*);
+`ifdef RAM_COMPARE_REFERENCE
+  wire ref_awready, ref_wready, ref_bvalid, ref_arready, ref_rvalid, ref_rlast;
+  wire [1:0] ref_bresp, ref_rresp;
+  wire [DW-1:0] ref_rdata;
+  soc_axi_ram_reference #(.READ_FIRST_LATENCY(FIRST_LATENCY),.DW(DW),.DP(DP),.READ_OUTSTANDING(OUTSTANDING)) reference_dut (
+    .s_axi_awready(ref_awready), .s_axi_wready(ref_wready), .s_axi_bvalid(ref_bvalid), .s_axi_bresp(ref_bresp),
+    .s_axi_arready(ref_arready), .s_axi_rvalid(ref_rvalid), .s_axi_rlast(ref_rlast),
+    .s_axi_rdata(ref_rdata), .s_axi_rresp(ref_rresp), .*);
+  always @(negedge clk) begin
+    if ({s_axi_awready,s_axi_wready,s_axi_bvalid,s_axi_arready,s_axi_rvalid} !==
+        {ref_awready,ref_wready,ref_bvalid,ref_arready,ref_rvalid})
+      $fatal(1,"RAM control differs from reference");
+    if (s_axi_bvalid && s_axi_bresp !== ref_bresp)
+      $fatal(1,"RAM write response differs from reference");
+    if (s_axi_rvalid && {s_axi_rdata,s_axi_rresp,s_axi_rlast} !== {ref_rdata,ref_rresp,ref_rlast})
+      $fatal(1,"RAM read response differs from reference");
+  end
+`endif
 
   longint unsigned ref_addr[1024];
   int ref_left[1024],ref_size[1024],ref_burst[1024],ref_ar_cycle[1024];
@@ -190,6 +208,13 @@ module tb_soc_axi_ram_narrow;
       count=(DP-pos<256) ? DP-pos : 256;
       write_words(pos,count);pos=pos+count;
     end
+`ifdef RAM_COMPARE_REFERENCE
+    // 复位中止已经接收的突发，比较两份实现的恢复状态。
+    read_cmd(0,AXI_SIZE,4);
+    rst_n=0;head=0;tail=0;
+    repeat(3) @(negedge clk);
+    rst_n=1;
+`endif
     latency_probe=1;read_cmd(0,AXI_SIZE,1);drain();latency_probe=0;
     perf_phase=1;
     for(int j=0;j<16;j++) read_cmd(32'(j*16*BUS_BYTES),AXI_SIZE,16);

@@ -29,8 +29,8 @@ def main() -> None:
     source_root = args.source_root.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     source_paths = {name: source_root/name for name in
-                    ('rtl/npu/writeback/vec_s8_to_fifo.sv', 'rtl/common/regfile.v',
-                     'rtl/common/parallel_prefix_add.sv', 'rtl/npu/writeback/vec_s16_to_fifo.sv')}
+                    ('rtl/npu/writeback/s8/vec_s8_to_fifo.sv', 'rtl/common/regfile.v',
+                     'rtl/common/parallel_prefix_add.sv', 'rtl/npu/writeback/s16/vec_s16_to_fifo.sv')}
     source_paths['test/writeback_bus/tb_writeback_bus.sv'] = Path(__file__).with_name('tb_writeback_bus.sv')
     sources = list(source_paths.values())
     import runpy

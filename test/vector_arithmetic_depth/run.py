@@ -24,6 +24,13 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def current_path(root: Path, name: str) -> Path:
+    path = Path(name)
+    if path.name in ('vector_reduce_alu.sv', 'vector_round_shift.sv'):
+        path = path.parent / 'vector' / path.name
+    return root / path
+
+
 def run_logged(command: list[str], log: Path, timeout: int = 180) -> str:
     with log.open('w') as stream:
         subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
@@ -48,7 +55,7 @@ def main() -> None:
                  subprocess.check_output(['git', 'rev-parse', args.baseline_ref],
                                          cwd=ROOT, text=True).strip())
     inputs = out / 'inputs'
-    hashes = {name: digest(source_root / name) for name in SOURCES + [COMMON]}
+    hashes = {name: digest(current_path(source_root, name)) for name in SOURCES + [COMMON]}
     original_hashes = {}
     for name in SOURCES:
         original_name = REFERENCE_SOURCES[name]
@@ -57,7 +64,7 @@ def main() -> None:
         original = ((args.reference_root / original_name).read_bytes() if args.reference_root else
                     subprocess.check_output(['git', 'show', f'{reference}:{original_name}'], cwd=ROOT))
         original_hashes[name] = hashlib.sha256(original).hexdigest()
-        for label, data in [('reference', original), ('current', (source_root / name).read_bytes())]:
+        for label, data in [('reference', original), ('current', current_path(source_root, name).read_bytes())]:
             target = inputs / label / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
@@ -132,7 +139,7 @@ def main() -> None:
                    '--cases', *measurement_cases, '--out', str(out / 'synthesis')]
         run_logged(command, out / 'synthesis.log', timeout=600)
         synthesis = json.loads((out / 'synthesis/summary.json').read_text())
-    if hashes != {name: digest(source_root / name) for name in hashes}:
+    if hashes != {name: digest(current_path(source_root, name)) for name in hashes}:
         raise RuntimeError('检查期间生产源码发生了变化')
     summary = {
         'passed': True, 'reference_revision': reference,

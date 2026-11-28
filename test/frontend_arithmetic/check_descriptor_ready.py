@@ -53,13 +53,13 @@ endmodule
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--frontend', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_frontend.sv')
-    parser.add_argument('--descriptor', type=Path, default=ROOT/'rtl/npu/conv/conv_im2col_descriptor.sv')
+    parser.add_argument('--frontend', type=Path, default=ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv')
+    parser.add_argument('--descriptor', type=Path, default=ROOT/'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     package = ROOT/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
-    context = ROOT/'rtl/npu/conv/conv_im2col_tile_context.sv'
+    context = ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_tile_context.sv'
     inputs = [args.frontend.resolve(), args.descriptor.resolve(), package, context]
     hashes = {str(path): digest(path) for path in inputs}
     tb = out/'tb.sv'

@@ -28,7 +28,7 @@ def main() -> None:
     model = args.cells_sim.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/conv/vector_pe.sv"
+    source = ROOT / "rtl/npu/conv/vector/vector_pe.sv"
     manifest = json.loads((mapped / "manifest.json").read_text())
     if manifest["sources_sha256"].get("vector_pe.sv") != digest(source):
         raise ValueError("映射输入与当前 PE 源码不同")

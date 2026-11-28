@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('rtl/npu/dma/conv_window_queue.sv')
+SOURCE = Path('rtl/npu/dma/window/conv_window_queue.sv')
 PROPERTIES = '''
   logic observed_reset=1'b0;
   logic [p_frontend_outstanding:0][PTR_W-1:0] reference_present;

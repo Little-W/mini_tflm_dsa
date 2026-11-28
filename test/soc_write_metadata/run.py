@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'rtl/soc/soc_cpu_write_address_metadata.sv'
+SOURCE = ROOT / 'rtl/soc/interconnect/soc_cpu_write_address_metadata.sv'
 PROFILES = [
     dict(ADDR_WIDTH=32, CPU_MEM_DP=65536, CPU_RAM_BASE=0, NPU_AXIL_BASE=0x10000000),
     dict(ADDR_WIDTH=40, CPU_MEM_DP=1031, CPU_RAM_BASE=8195, NPU_AXIL_BASE=0x10000000),

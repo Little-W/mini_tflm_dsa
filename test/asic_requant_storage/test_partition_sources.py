@@ -21,7 +21,7 @@ class PartitionSourceTests(unittest.TestCase):
         expected = {
             "regfile_p_data_width513_p_depth512": "rtl/common/regfile.v",
             "smic40_sram_1r1w_DATA_WIDTH513_DEPTH512": "asic/rtl/smic40_sram_1r1w.sv",
-            "requant_group_buffer_p_lanes16_p_rows512": "rtl/npu/writeback/requant_group_buffer.sv",
+            "requant_group_buffer_p_lanes16_p_rows512": "rtl/npu/writeback/requant/requant_group_buffer.sv",
         }
         for design, source in expected.items():
             matched = [name for name in modules if design == name or design.startswith(name + "_")]

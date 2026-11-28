@@ -114,14 +114,15 @@ def main():
     p.add_argument('--reference-root', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
     a=p.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    roots={'reference':a.reference_root.resolve(),'current':a.source_root.resolve()}
-    hashes={label:hashlib.sha256((root/SOURCE).read_bytes()).hexdigest() for label,root in roots.items()}
+    paths={'reference':a.reference_root.resolve()/SOURCE,
+           'current':a.source_root.resolve()/SOURCE.parent/'vector'/SOURCE.name}
+    hashes={label:hashlib.sha256(path.read_bytes()).hexdigest() for label,path in paths.items()}
     runs=[]
     for tile,bus,windows in [(4,32,4),(16,32,4),(16,64,4),(16,32,8)]:
         folder=out/f't{tile}_b{bus}_w{windows}';folder.mkdir(exist_ok=True)
         commands=[]
-        for label,root in roots.items():
-            target=folder/(label+'.sv');target.write_text(model(label,extract((root/SOURCE).read_text()),tile,bus,windows))
+        for label,path in paths.items():
+            target=folder/(label+'.sv');target.write_text(model(label,extract(path.read_text()),tile,bus,windows))
             commands += [f'read_slang --top {label} {target}',f'prep -top {label} -flatten',
                          'memory_map','async2sync','opt_clean',f'design -stash {label}']
         commands += ['design -copy-from reference -as reference reference','design -copy-from current -as current current',
@@ -133,7 +134,7 @@ def main():
         record={'tile':tile,'bus_width':bus,'window_lanes':windows,'passed':True,
                 'complete_storage_state_compared':True,'stage':stage,'log_sha256':hashlib.sha256(log.read_bytes()).hexdigest()}
         runs.append(record);print(json.dumps(record),flush=True)
-    assert hashes=={label:hashlib.sha256((root/SOURCE).read_bytes()).hexdigest() for label,root in roots.items()}
+    assert hashes=={label:hashlib.sha256(path.read_bytes()).hexdigest() for label,path in paths.items()}
     (out/'summary.json').write_text(json.dumps({'passed':True,'inputs_constrained':False,
         'scope':'实际 RTL 的通用输入保存分支、池化响应数据及全部存储项',
         'initial_state':'两份模型使用相同初始数据，归纳步骤比较完整存储状态的更新',

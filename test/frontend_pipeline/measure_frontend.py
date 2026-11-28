@@ -8,6 +8,7 @@ import runpy
 import subprocess
 import sys
 import tarfile
+from source_sections import read_module
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,13 +27,13 @@ def main():
     source, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     parameters = dict(SIZE=16, LANES=8, BUS_WIDTH=64, SLOT_W=6,
-        CACHE_SETS=16, CACHE_WAYS=2, LINE_BYTES=128, CACHE_POLICY=3,
+        CACHE_SETS=16, CACHE_WAYS=2, LINE_BYTES=128,
         REGISTER_DESCRIPTOR=1, REGISTER_ROW_ADDRESS=1, REGISTER_CACHE_REQUEST=1,
         CACHE_RESPONSE_DEPTH=2, DMA_MAX_BYTES=2048)
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
     resolve = resolver['with_dependencies']
     sources = resolve([source / 'rtl/npu/conv/conv_im2col_pkg.sv',
-                       source / 'rtl/npu/conv/conv_im2col_frontend.sv'], source)
+                       read_module(source, 'frontend')[0]], source)
     inputs = resolver['input_files'](sources, source)
     hashes = {str(path.relative_to(source)): digest(path) for path in inputs}
     snapshot_path = out / 'source_snapshot.json'

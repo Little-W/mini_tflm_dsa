@@ -25,7 +25,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     out = parser.parse_args().out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/conv_descriptor_addresses.sv'
+    source = ROOT/'rtl/npu/conv/im2col/descriptor/conv_descriptor_addresses.sv'
     reference = HERE/'word_forward_reference.sv'
     if digest(reference) != 'cc1be5debbf705ca097d4926916f743ae374bb5588355cdd42903e5de1bef753':
         raise RuntimeError('完整标签计算参考模型与记录不同')
@@ -34,7 +34,7 @@ def main():
     outputs = [(width, name) for direction, width, name in ports if direction == 'output' and name not in ('o_word_candidates','o_next_row_saved_match')]
     additions = [('', 'i_same_tap'), ('', 'i_skip_tap'), ('', 'i_response_forward'), ('', 'i_saved_valid')]
     all_inputs = inputs + additions
-    descriptor = ROOT/'rtl/npu/conv/conv_im2col_descriptor.sv'
+    descriptor = ROOT/'rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv'
     content = descriptor.read_text()
     start = content.index('  assign incoming_word_flags[9]')
     flags = content[start:content.index('  assign incoming_padding_flags[5]', start)]

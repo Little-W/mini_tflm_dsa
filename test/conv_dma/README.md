@@ -16,7 +16,6 @@ client 只提交矩阵块描述符，均接收普通矩阵元素流；原图 cac
 | `npu_cases.py` | 固定种子生成原始 NHWC/OHWI；独立标量 C 卷积和 NMSIS requant 产生完整 golden |
 | `structure.py` | 读取新生成 build manifest，实际 elaboration 核对前端/cache 归属 |
 | `operand_drain/run.py` | 当前 RTL 的预取尾部排空、真实 clock gate 与三个连续任务 |
-| `../conv_replacement/rtl_compare.py` | 从仓库 TFLite 模型读取真实层几何，现生成完整 CNN 测试和策略对照 |
 | `../conv_regression/run.py` | 当前 GEMM 数值回归；可从本地 Git 基线现导出源码并重跑逐计数对照 |
 
 ## 直接 DMA 返回合同
@@ -61,8 +60,7 @@ stride、dilation、四向 padding，再调用当前 C planner 的自动 R/W 选
 输入、权重、bias 和量化参数是固定种子 `20261115` 的合成数据；这不是训练权重
 整网准确率实验。标量 C 参考在每次执行时重新产生完整输出，不依赖旧 golden。
 
-`rtl_compare.py` 对每个 policy 使用同一批新生成的内存镜像，核对完整输出和每个
-输入地址的实际 AXI 读取次数。forward 模型只预测读取，周期由真实 RTL 测量。
+完整 CNN 层测试由 `test/conv_npu/model_shapes.py` 运行。
 
 ## 运行
 
@@ -78,8 +76,6 @@ python3 test/conv_dma/npu_cases.py --sizes 4 16 --out build/dma_npu --verilator 
 python3 test/conv_dma/structure.py --build-manifest build/dma_npu/s16/build.json \
   --out build/dma_structure --verilator verilator
 python3 test/conv_dma/operand_drain/run.py --out build/dma_operand_drain --verilator verilator
-python3 test/conv_replacement/rtl_compare.py --profiles 2:1024 0:1024 \
-  --out build/dma_cnn_compare --verilator verilator
 ```
 
 `--skip-build` 只复用可执行文件，不复用输入；runner 核对编译源哈希和 profile。

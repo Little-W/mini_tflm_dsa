@@ -59,8 +59,11 @@ def main() -> None:
         snapshots[side] = out / side
         hashes[side] = {}
         for name in SOURCES:
+            current = root / name
+            if name == SOURCES[-1]:
+                current = root / 'rtl/npu/dma/window' / Path(name).name
             data = (read_reference_file(root, args.reference_ref, name)
-                    if side == "reference" else (root / name).read_bytes())
+                    if side == "reference" else current.read_bytes())
             hashes[side][name] = hashlib.sha256(data).hexdigest()
             path = snapshots[side] / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +114,8 @@ def main() -> None:
                                     passed=True, equivalent_bits=int(match[1]),
                                     log_sha256=hashlib.sha256(log.read_bytes()).hexdigest()))
         print(f"WINDOW_QUEUE_EQUIVALENCE_PASS depth={depth} lanes={lanes} outstanding={outstanding}", flush=True)
-    if hashes["current"] != {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in SOURCES}:
+    if hashes["current"] != {name: hashlib.sha256((root / ('rtl/npu/dma/window/' + Path(name).name)
+            if name == SOURCES[-1] else root / name).read_bytes()).hexdigest() for name in SOURCES}:
         raise RuntimeError("测试期间窗口队列源码发生变化")
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 

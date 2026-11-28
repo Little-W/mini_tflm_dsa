@@ -14,6 +14,8 @@ import sys
 import check_range_data_choice as selection
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SOURCE = Path('rtl/npu/conv/conv_im2col_stream.sv')
 
 
@@ -81,7 +83,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    path = ROOT / SOURCE
+    path = current_rtl_path(SOURCE, root=ROOT)
     package = ROOT / 'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
     helper = ROOT / 'rtl/common/onehot_mux.sv'
     hashes = {str(p.relative_to(ROOT)): digest(p) for p in (path, package, helper)}

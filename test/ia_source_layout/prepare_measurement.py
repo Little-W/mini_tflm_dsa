@@ -20,7 +20,7 @@ def main():
     for name, enabled in [('general', 0), ('production', 1)]:
         values = dict(parameters, p_dma_source_layout=enabled)
         cases[name] = dict(top='ia_loader_cache_mgr',
-            sources=['rtl/npu/loaders/ia_loader_cache_mgr.sv', 'rtl/npu/compute/select_add.sv'],
+            sources=['rtl/npu/loaders/ia/ia_loader_cache_mgr.sv', 'rtl/npu/compute/select_add.sv'],
             parameters=values, options=['-DSYNTHESIS=1', '-DXILINX_FPGA=1'] +
             [f'-G{key}={value}' for key, value in values.items()],
             configuration='生产输入激活缓存，通用与专用 DMA 数据排列')

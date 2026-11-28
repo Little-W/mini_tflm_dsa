@@ -8,6 +8,10 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rtl_reference import current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -91,8 +95,8 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / 'rtl/npu/conv/vector_engine_address.sv'
-    qualifier = ROOT / 'rtl/npu/conv/vector_window_request_qualify.sv'
+    source = current_rtl_path('rtl/npu/conv/vector/vector_engine_address.sv', root=ROOT)
+    qualifier = current_rtl_path('rtl/npu/conv/vector/vector_window_request_qualify.sv', root=ROOT)
     checked = [source, qualifier, Path(__file__), HERE / 'tb_control.sv']
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in checked}
     actual = out / 'window_control.sv'

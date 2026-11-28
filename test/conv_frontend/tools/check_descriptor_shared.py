@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'test'))
+from rtl_reference import current_rtl_path
 SHARED_HEADER = """module proof(
 input logic incoming_next_position_fast,incoming_next_tile_fast,incoming_skip_tap,incoming_q_equal,incoming_tap_wrap,
 input logic incoming_position_previous_row,incoming_position_forward_tap,incoming_position_backward_tap,incoming_position_same_tap,
@@ -82,7 +84,7 @@ def main():
     args = parser.parse_args()
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = root / 'rtl/npu/conv/conv_im2col_frontend.sv'
+    source = current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=root)
     text = source.read_text()
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     start = text.index('  always_comb begin\n    incoming_tap=tap0;')
