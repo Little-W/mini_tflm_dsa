@@ -90,6 +90,8 @@ module conv_windowed_cache #(
   logic bypass_q, windowed_q, prefetch_q;
   logic [WAYS-1:0][31:LB] lookup_tag, pf_tag, incoming_tag, next_tag, hint_lookup_tag;
   logic [WAYS-1:0] valid_lookup, valid_prefetch, valid_incoming;
+  logic [WAYS-1:0][31:LB] request_tag_raw;
+  logic [WAYS-1:0] request_valid_raw_by_way;
   logic [WAYS-1:0] valid_next, valid_select, valid_hint;
   logic [EPOCH_W-1:0] select_epochs [WAYS];
   logic [31:0] select_ranks [WAYS];
@@ -453,7 +455,8 @@ module conv_windowed_cache #(
     .i_clear_set(clear_set), .i_base_q(base_q),
     .i_end_q(end_q), .i_bypass_q(bypass_q),
     .i_windowed_q(windowed_q), .i_lookup_tag(lookup_tag),
-    .i_valid_lookup(valid_lookup), .i_demand_addr(demand_addr),
+    .i_valid_lookup(valid_lookup), .i_request_tag_raw(request_tag_raw),
+    .i_request_valid_raw(request_valid_raw_by_way), .i_demand_addr(demand_addr),
     .i_demand_set(demand_set), .i_response_error(response_error),
     .i_demand_filled(demand_filled), .i_demand_fill_set(demand_fill_set),
     .i_demand_fill_way(demand_fill_way), .o_lookup_addr(lookup_addr),
@@ -883,7 +886,8 @@ module conv_windowed_cache #(
       .o_sum(next_line_index), .o_carry(unused_index_carry)
     );
     parallel_unsigned_compare #(
-      .p_width(p_index_width), .p_preserve_groups(1'b1), .p_infer_arithmetic(1'b0)
+      .p_width(p_index_width), .p_preserve_groups(1'b1), .p_infer_arithmetic(1'b0),
+      .p_preserve_equal_output(1'b0), .p_preserve_partial_less(1'b0)
     ) u_line_limit (
       .i_a(line_index), .i_b(end_q[31:p_shift]),
       .o_less(line_before_limit), .o_equal(unused_limit_equal)
@@ -1043,20 +1047,21 @@ module conv_windowed_cache #(
 
   wire [31:0] metadata_hit_rank=windowed_q ? retire_decode_output[0] : hint_next;
   wire [31:0] metadata_fill_rank=windowed_q ? fill_retire : fill_rank;
-  logic metadata_work_eligible, metadata_demand_eligible;
-  conv_cache_metadata_eligibility u_work_metadata (
-    .i_conditions({req_fire, lookup_range, !bypass_q, fg_state != FG_MISS, work_lookup_ready}),
-    .o_eligible(metadata_work_eligible)
+  logic metadata_work_ready, metadata_demand_ready;
+  conv_cache_metadata_eligibility #(.p_conditions(4)) u_work_metadata_ready (
+    .i_conditions({lookup_range, !bypass_q, fg_state != FG_MISS, work_lookup_ready}),
+    .o_eligible(metadata_work_ready)
   );
-  conv_cache_metadata_eligibility u_demand_metadata (
-    .i_conditions({req_fire, lookup_range, !bypass_q, fg_state == FG_MISS, demand_lookup_ready}),
-    .o_eligible(metadata_demand_eligible)
+  conv_cache_metadata_eligibility #(.p_conditions(4)) u_demand_metadata_ready (
+    .i_conditions({lookup_range, !bypass_q, fg_state == FG_MISS, demand_lookup_ready}),
+    .o_eligible(metadata_demand_ready)
   );
   // 每路元数据通过独立模块维护，调度器提供访问事件和对应地址。
   for (genvar metadata_way = 0; metadata_way < WAYS; metadata_way++) begin : g_metadata_way
     logic lookup_saved_fill_match;
-    logic [31:LB] unused_lookup_tag_raw;
     logic lookup_valid_raw, lookup_valid_saved;
+    logic [31:LB] unused_lookup_tag_raw;
+
     logic [3:0][31:LB] lookup_source_tags;
     logic [3:0] lookup_source_valid;
     if (DEMAND_DEPTH == 1) begin : g_direct_lookup
@@ -1105,24 +1110,25 @@ module conv_windowed_cache #(
       assign lookup_saved_fill_match = 1'b0;
       assign metadata_lookup_valid_next[metadata_way] = lookup_valid_saved;
     end
-    logic selected_metadata_hit, metadata_hit_parallel, metadata_bypass_eligible;
-    conv_cache_metadata_eligibility u_bypass_metadata (
-      .i_conditions({req_fire, lookup_range, bypass_q, demand_lookup_ready,
+    logic selected_metadata_ready, metadata_ready_parallel, metadata_bypass_ready;
+    conv_cache_metadata_eligibility #(.p_conditions(4)) u_bypass_metadata_ready (
+      .i_conditions({lookup_range, bypass_q, demand_lookup_ready,
           demand_filled && fg_state == FG_MISS && demand_fill_way == WI'(metadata_way)}),
-      .o_eligible(metadata_bypass_eligible)
+      .o_eligible(metadata_bypass_ready)
     );
-    // 每路命中直接更新对应元数据，运行资格不经过编码后的路号选择。
-    conv_cache_metadata_hit_select #(.p_ways(WAYS), .p_selected_way(metadata_way)) u_hit_select (
-      .i_work_eligible(metadata_work_eligible), .i_demand_eligible(metadata_demand_eligible),
-      .i_bypass_eligible(metadata_bypass_eligible), .i_work_hits(work_tag_hits),
-      .i_demand_hits(demand_tag_hits), .o_hit(metadata_hit_parallel)
+    // 各路提前准备元数据更新资格，请求事件在元数据存储的末级选择条件中生效。
+    (* keep_hierarchy = "yes" *)
+    conv_cache_metadata_hit_select #(.p_ways(WAYS), .p_selected_way(metadata_way)) u_metadata_ready_select (
+      .i_work_eligible(metadata_work_ready), .i_demand_eligible(metadata_demand_ready),
+      .i_bypass_eligible(metadata_bypass_ready), .i_work_hits(work_tag_hits),
+      .i_demand_hits(demand_tag_hits), .o_hit(metadata_ready_parallel)
     );
     always_comb begin
-      selected_metadata_hit = metadata_hit_parallel;
+      selected_metadata_ready = metadata_ready_parallel;
       case (^{fg_state, bypass_q, demand_filled, work_lookup_ready, demand_lookup_ready,
                req_fire, lookup_range, demand_fill_way, work_tag_hits, demand_tag_hits})
         1'b0, 1'b1: begin end
-        default: selected_metadata_hit = metadata_hit && lookup_way == WI'(metadata_way);
+        default: selected_metadata_ready = metadata_hit && lookup_way == WI'(metadata_way);
       endcase
     end
     conv_cache_metadata_way #(
@@ -1133,10 +1139,10 @@ module conv_windowed_cache #(
       .i_cfg_accept(cfg_valid && cfg_ready), .i_configured(configured),
       .i_clearing(clearing), .i_bypass(bypass_q), .i_windowed(windowed_q),
       .i_metadata_enable(metadata_enable), .i_metadata_fill(metadata_fill),
-      .i_metadata_fill_good(metadata_fill_good), .i_metadata_hit(selected_metadata_hit),
+      .i_metadata_fill_good(metadata_fill_good), .i_metadata_hit(selected_metadata_ready),
       .i_fill_active(fill_state != F_IDLE),
       .i_fill_selected(fill_way == WI'(metadata_way)),
-      .i_hit_selected(1'b1),
+      .i_hit_selected(req_fire),
       .i_clear_set(clear_set), .i_fill_set(fill_set),
       .i_lookup_set(lookup_set), .i_candidate_set(candidate_set),
       .i_read_set({hint_set, select_set, offer_next_set_q, offer_set_q, pf_set, lookup_read_set}),
@@ -1167,6 +1173,8 @@ module conv_windowed_cache #(
       .o_tags({hint_lookup_tag[metadata_way], next_tag[metadata_way], incoming_tag[metadata_way],
                pf_tag[metadata_way], lookup_tag[metadata_way]}),
       .o_lookup_tag_raw(unused_lookup_tag_raw),
+      .o_request_tag_raw(request_tag_raw[metadata_way]),
+      .o_request_valid_raw(request_valid_raw_by_way[metadata_way]),
       .o_lookup_valid_raw(lookup_valid_raw), .o_lookup_valid_saved(lookup_valid_saved),
       .o_lookup_source_tags(lookup_source_tags), .o_lookup_source_valid(lookup_source_valid),
       .o_epoch(select_epochs[metadata_way]), .o_rank(select_ranks[metadata_way])

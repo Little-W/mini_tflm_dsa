@@ -56,6 +56,8 @@ module conv_cache_request_path #(
   input wire logic i_windowed_q, // 启用窗口索引
   input wire logic [p_ways-1:0][31:p_line_shift] i_lookup_tag, // 各路同步读出的标签
   input wire logic [p_ways-1:0] i_valid_lookup, // 各路保存查询的有效位
+  input wire logic [p_ways-1:0][31:p_line_shift] i_request_tag_raw, // 正式输入集合的各路异步标签
+  input wire logic [p_ways-1:0] i_request_valid_raw, // 正式输入集合的各路转发有效位
   input wire logic [31:0] i_demand_addr, // 当前缺失请求字节地址
   input wire logic [p_set_width-1:0] i_demand_set, // 当前缺失请求组号
   input wire logic i_response_error, // 已保存普通响应的错误状态
@@ -193,6 +195,14 @@ module conv_cache_request_path #(
   logic [WI-1:0] lookup_way;
   logic req_fire;
   logic queued_read_fire;
+  logic read_result_capture;
+  logic read_result_valid;
+  logic read_result_consumed;
+  logic [WI-1:0] read_result_way;
+  logic regular_lookup_hit;
+  logic regular_fast_hit_response;
+  logic [1:0][1:0] input_conflict_results;
+  logic [1:0] selected_input_conflict;
   logic lookup_range;
   logic work_range;
   logic demand_range;
@@ -408,8 +418,8 @@ module conv_cache_request_path #(
     );
   end else begin : g_queued_request_ready
     logic credit_returned;
-    // 空闲直达响应不占用在途名额，接收资格只依赖已经保存响应的释放。
-    assign credit_returned = p_preview_request ? response_pop : consumed_response;
+    // 已保存的同步读取结果与响应队列按消费事件释放在途名额。
+    assign credit_returned = consumed_response;
     assign req_ready = configured && !clearing && !cfg_valid &&
         (outstanding_count < DQ_CW'(DEMAND_DEPTH) || credit_returned) &&
         (windowed_q || outstanding_count == 0 || credit_returned);
@@ -680,6 +690,67 @@ module conv_cache_request_path #(
   end
   assign request_push=accepted_request && !(preview_active && req_fire);
   assign request_pop=request_count!=0 && req_fire;
+  if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_read_result
+    logic [WAYS-1:0] incoming_hits;
+    logic [WI-1:0] incoming_way;
+    logic read_uses_incoming;
+    logic sequence_ready;
+    logic read_port_ready;
+    logic incoming_fill_match;
+
+    // 正式输入集合的标签提前比较，数据与完整命中资格在同一接收边沿保存。
+    // 该标志描述已经进入请求队列的首项，返回消费和元数据处理使用下一边沿。
+    assign incoming_fill_match = incoming_request.set_index == fill_set;
+    for (genvar hit_way = 0; hit_way < WAYS; hit_way++) begin : g_way
+      logic tag_matches;
+      conv_cache_snapshot_equal #(.p_width(32-LB)) u_tag_match (
+        .i_a(i_request_tag_raw[hit_way]), .i_b(incoming_request.address[31:LB]),
+        .o_equal(tag_matches)
+      );
+      assign incoming_hits[hit_way] = i_request_valid_raw[hit_way] && tag_matches &&
+          !(fill_state != F_IDLE && fill_way == WI'(hit_way) && incoming_fill_match);
+    end
+    always_comb begin
+      incoming_way = '0;
+      for (int hit_way = 0; hit_way < WAYS; hit_way++) begin
+        if (incoming_hits[hit_way]) begin
+          incoming_way = WI'(hit_way);
+        end
+      end
+    end
+    assign read_uses_incoming = !preview_source_select &&
+        (request_count == 0 || (request_count == DQ_CW'(1) && queued_read_fire));
+    assign sequence_ready =
+        (response_count == 0 || (response_count == DQ_CW'(1) && response_pop)) &&
+        !response_push && (request_count == 0 || read_result_consumed);
+    assign read_port_ready = !(ram_wen && input_conflict_results[0][0]) &&
+        !(metadata_enable && metadata_fill_good && incoming_fill_match);
+    always_comb begin
+      read_result_capture = 1'b0;
+      case (request_push && fg_state == FG_IDLE && !bypass_q && incoming_range &&
+            read_uses_incoming && sequence_ready && read_port_ready && (|incoming_hits))
+        1'b1: read_result_capture = 1'b1;
+        default: begin end
+      endcase
+    end
+    // 路号与数据共同保存；有效位在下一周期消费或转存，连续读取可同时重装。
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        read_result_valid <= 1'b0;
+      end else if (cfg_valid && cfg_ready) begin
+        read_result_valid <= 1'b0;
+      end else begin
+        read_result_valid <= read_result_capture;
+      end
+    end
+    always_ff @(posedge clk) begin
+      read_result_way <= incoming_way;
+    end
+  end else begin : g_no_read_result
+    assign read_result_capture = 1'b0;
+    assign read_result_valid = 1'b0;
+    assign read_result_way = '0;
+  end
   // 标签与请求字段共用原查询边沿，返回控制读取保存后的比较结果。
   // 工作地址与缺失地址分别匹配同拍标签，并独立形成命中资格。
   if (DEMAND_DEPTH > 1) begin : g_registered_tag_compare
@@ -755,7 +826,7 @@ module conv_cache_request_path #(
     assign fast_response_conditions[0] = fg_state == FG_IDLE && !bypass_q &&
         work_valid && response_count < DQ_CW'(DEMAND_DEPTH);
     assign fast_response_conditions[1] = lookup_snapshot_valid && response_snapshot_ready_q;
-    assign fast_hit_response = (&fast_response_conditions) && (|work_tag_hits);
+    assign regular_fast_hit_response = (&fast_response_conditions) && (|work_tag_hits);
     // 空闲阶段的有效响应使用命中数据，数据选择与命中接收资格并行。
     assign core_rsp_data=fg_state == FG_IDLE ? fast_hit_data :
                          response_error ? '0 : ram_rdata;
@@ -766,30 +837,40 @@ module conv_cache_request_path #(
         work_valid && response_count < DQ_CW'(DEMAND_DEPTH);
     assign fast_snapshot_ready = lookup_snapshot_valid && work_snapshot_matches_q;
     always_comb begin
-      fast_hit_response = fast_control_ready && fast_snapshot_ready &&
+      regular_fast_hit_response = fast_control_ready && fast_snapshot_ready &&
           work_range && !bypass_q && (|work_tag_hits);
 `ifndef SYNTHESIS
       // 控制状态含未知值时，按完整查询条件计算四态结果。
       if ((^{fg_state, bypass_q}) === 1'bx)
-        fast_hit_response = fg_state == FG_IDLE && req_fire && lookup_range && lookup_hit;
+        regular_fast_hit_response = fg_state == FG_IDLE && req_fire && lookup_range && lookup_hit;
 `endif
     end
     assign core_rsp_data = fast_hit_response ? speculative_data[lookup_way] :
                            response_error ? '0 : ram_rdata;
   end
+  assign fast_hit_response = read_result_valid || regular_fast_hit_response;
   assign core_rsp_valid=fg_state==FG_RESP || fast_hit_response;
   assign core_rsp_error = fast_hit_response ? 1'b0 : response_error;
   assign core_rsp_ready=response_count<DQ_CW'(DEMAND_DEPTH) ||
                         (response_count!=0 && rsp_ready);
+  always_comb begin
+    read_result_consumed = 1'b0;
+    case (read_result_valid && rsp_ready)
+      1'b1: read_result_consumed = 1'b1;
+      default: begin end
+    endcase
+  end
   if (DEMAND_DEPTH > 1) begin : g_registered_response
-    // 所有完成结果进入已有响应队列，数据、错误状态和有效位共用保存边沿。
-    // 队列允许同周期出队和入队，连续命中时每个周期可返回一个结果。
-    assign rsp_valid = response_count != 0;
-    assign rsp_data = saved_response_data;
-    assign rsp_error = saved_response_error;
-    assign response_push = core_rsp_valid && core_rsp_ready;
-    assign rsp_success = response_count != 0 && !saved_response_error;
-    assign rsp_failure = response_count != 0 && saved_response_error;
+    // 返回有效位来自接收寄存器或响应队列；同步数据受阻时转存到原响应队列。
+    // 当前输入的预读仍经响应队列保存，全部响应保持正式请求的接收顺序。
+    conv_cache_read_result_status #(.p_count_width(DQ_CW)) u_status (
+      .i_response_count(response_count), .i_saved_error(saved_response_error),
+      .i_read_valid(read_result_valid), .o_valid(rsp_valid),
+      .o_success(rsp_success), .o_failure(rsp_failure)
+    );
+    assign rsp_data = read_result_valid ? speculative_data[read_result_way] : saved_response_data;
+    assign rsp_error = read_result_valid ? 1'b0 : saved_response_error;
+    assign response_push = core_rsp_valid && core_rsp_ready && !read_result_consumed;
   end else begin : g_single_response
     // 单个在途名额保持同步读出后的直接返回，以维持每周期一个字的吞吐率。
     conv_cache_snapshot_response #(.p_ways(WAYS)) u_valid (
@@ -950,19 +1031,19 @@ module conv_cache_request_path #(
   conv_cache_lookup_hit #(.p_ways(WAYS)) u_lookup_hit (
     .i_bypass(bypass_q), .i_miss(fg_state == FG_MISS), .i_filled(demand_filled),
     .i_demand_ready(demand_lookup_ready), .i_work_ready(work_lookup_ready),
-    .i_demand_hits(demand_tag_hits), .i_work_hits(work_tag_hits), .o_hit(lookup_hit)
+    .i_demand_hits(demand_tag_hits), .i_work_hits(work_tag_hits), .o_hit(regular_lookup_hit)
   );
+  assign lookup_hit = read_result_valid || regular_lookup_hit;
   always_comb begin
     lookup_way = '0;
     for (int way = 0; way < WAYS; way++)
       if (lookup_ready && (fg_state == FG_MISS ? demand_tag_hits[way] : work_tag_hits[way]))
         lookup_way = WI'(way);
     if (bypass_q) lookup_way = demand_fill_way;
+    if (read_result_valid) lookup_way = read_result_way;
   end
 
 
-  logic [1:0][1:0] input_conflict_results;
-  logic [1:0] selected_input_conflict;
   for (genvar source_index = 0; source_index < 2; source_index++) begin : g_input_conflict
     logic [31:2] source_word;
     logic [WAY_AW-1:0] source_address;

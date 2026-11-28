@@ -37,6 +37,8 @@ module conv_cache_metadata_way #(
   output logic [5:0] o_valid, // 读取或传输有效结果
   output logic [4:0][31:p_line_shift] o_tags, // 各同步读口的标签
   output logic [31:p_line_shift] o_lookup_tag_raw, // 当前查询地址的异步标签
+  output logic [31:p_line_shift] o_request_tag_raw, // 正式输入地址的异步标签
+  output logic o_request_valid_raw, // 正式输入地址转发同拍更新后的有效位
   output logic o_lookup_valid_raw /* 当前查询地址的转发有效位 */, o_lookup_valid_saved /* 已保存查询有效位 */ , // 当前查询地址的转发有效位；已保存查询有效位
   output logic [3:0][31:p_line_shift] o_lookup_source_tags, // 各请求来源的异步标签
   output logic [3:0] o_lookup_source_valid, // 各请求来源的转发有效位
@@ -199,6 +201,12 @@ module conv_cache_metadata_way #(
     end
     assign o_lookup_valid_raw = valid_i_wr_en && valid_i_wr_addr == i_read_set[0] ?
         valid_i_wr_data[0] : valid_o_rd_data[0][0];
+    if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_request_valid
+      assign o_request_valid_raw = valid_i_wr_en && valid_i_wr_addr == i_lookup_input_set[0] ?
+          valid_i_wr_data[0] : valid_o_rd_data[10][0];
+    end else begin : g_no_request_valid
+      assign o_request_valid_raw = 1'b0;
+    end
     assign o_lookup_valid_saved = valid_read_value[0];
     assign valid_match_address[0] = i_lookup_snapshot_set;
     for (genvar read_port = 1; read_port < 6; read_port++) begin : g_current_valid
@@ -254,7 +262,8 @@ module conv_cache_metadata_way #(
     logic [SI-1:0] tags_i_wr_addr;
     logic [p_tag_width-1:0] tags_i_wr_data;
     logic [0:0] tags_i_wr_mask;
-    localparam int p_tag_read_ports = DEMAND_DEPTH == 1 ? 8 + int'(p_parallel_preview) : 5;
+    localparam int p_tag_read_ports = DEMAND_DEPTH == 1 ? 8 + int'(p_parallel_preview) :
+        5 + int'(p_preview_request);
     logic [p_tag_read_ports-1:0] tags_i_rd_en;
     logic [p_tag_read_ports-1:0][SI-1:0] tags_i_rd_addr;
     logic [p_tag_read_ports-1:0][p_tag_width-1:0] tags_raw_data;
@@ -322,6 +331,13 @@ module conv_cache_metadata_way #(
       end
     end else begin : g_registered_lookup_tags
       assign o_lookup_source_tags = '0;
+    end
+    if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_request_tag
+      // 正式输入独立读取标签，队列位置选择与完整标签比较并行进行。
+      assign tags_i_rd_addr[5] = i_lookup_input_set[0];
+      assign o_request_tag_raw = tags_raw_data[5];
+    end else begin : g_no_request_tag
+      assign o_request_tag_raw = '0;
     end
     assign o_tags[0] = tags_o_rd_data[0];
     assign o_tags[1] = tags_o_rd_data[1];
