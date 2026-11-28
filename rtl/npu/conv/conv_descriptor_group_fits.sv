@@ -7,10 +7,10 @@ module conv_descriptor_group_fits #(
   parameter bit p_saved_high = 1'b1,
   localparam int unsigned p_high_width = 16 - p_low_width
 ) (
-  input  logic [15:0] i_channel,              // 当前分块的组内起始通道
-  input  logic [15:0] i_group,                // 当前配置的组内通道数
-  input  logic [p_low_width-1:0] i_columns,   // 当前分块实际保存的列数
-  input  logic [2:0] i_high_relation,         // 已保存的高段加一相等、相等、小于标志
+  input  wire logic [15:0] i_channel,              // 当前分块的组内起始通道
+  input  wire logic [15:0] i_group,                // 当前配置的组内通道数
+  input  wire logic [p_low_width-1:0] i_columns,   // 当前分块实际保存的列数
+  input  wire logic [2:0] i_high_relation,         // 已保存的高段加一相等、相等、小于标志
   output logic o_fits                        // 当前列范围满足完整模减法的余量条件
 );
 

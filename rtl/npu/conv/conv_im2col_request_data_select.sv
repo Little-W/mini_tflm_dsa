@@ -7,11 +7,11 @@
 module conv_im2col_request_data_select #(
   parameter int unsigned p_width = 64 // 地址与像素候选的数据总位数
 ) (
-  input logic i_issue, // 当前请求使用连续像素候选
-  input logic i_continuing, // 连续候选已经建立地址游标
-  input logic [p_width-1:0] i_normal, // 普通请求的数据
-  input logic [p_width-1:0] i_seed, // 连续读取首项的数据
-  input logic [p_width-1:0] i_following, // 连续读取后续项的数据
+  input wire logic i_issue, // 当前请求使用连续像素候选
+  input wire logic i_continuing, // 连续候选已经建立地址游标
+  input wire logic [p_width-1:0] i_normal, // 普通请求的数据
+  input wire logic [p_width-1:0] i_seed, // 连续读取首项的数据
+  input wire logic [p_width-1:0] i_following, // 连续读取后续项的数据
   output logic [p_width-1:0] o_data // 当前选中请求的完整数据
 );
   always_comb begin

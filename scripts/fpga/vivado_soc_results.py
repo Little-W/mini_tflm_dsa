@@ -26,6 +26,18 @@ DSP_REGISTERS = ('AREG', 'ACASCREG', 'BREG', 'BCASCREG', 'CREG', 'DREG',
 DSP_MODES = ('A_INPUT', 'B_INPUT', 'USE_MULT', 'USE_DPORT', 'USE_SIMD')
 
 
+def float_ulp(value):
+    if hasattr(math, 'ulp'):
+        return math.ulp(value)
+    magnitude = abs(value)
+    if magnitude == 0:
+        return float.fromhex('0x0.0000000000001p-1022')
+    exponent = math.frexp(magnitude)[1]
+    if exponent < -1021:
+        return float.fromhex('0x0.0000000000001p-1022')
+    return math.ldexp(1.0, exponent - 53)
+
+
 def all_confirmed(values):
     """分别保留不满足条件与缺少测量数据的状态。"""
     values = list(values)
@@ -416,7 +428,7 @@ def core_clock(path):
             literal = Fraction(positive_decimal(row['definition_period_ns']))
             exact = 1000 / frequency
             # Tcl 浮点除法的写出误差与报告的皮秒精度分别处理。
-            if abs(literal - exact) > 2 * Fraction.from_float(math.ulp(float(exact))):
+            if abs(literal - exact) > 2 * Fraction.from_float(float_ulp(float(exact))):
                 raise ValueError('Applied primary clock period and frequency disagree')
             basis = 'applied_create_clock'
         elif kind == 'mmcm':

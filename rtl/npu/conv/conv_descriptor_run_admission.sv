@@ -7,21 +7,21 @@
 module conv_descriptor_run_admission #(
   parameter bit p_register_descriptor = 1'b1
 ) (
-  input  logic i_static_ready,    // 配置和准备阶段允许接收描述符
-  input  logic i_idle_context,    // 原始状态处于空闲阶段
-  input  logic i_saved_output,    // 保存字或填充阶段满足末行条件
-  input  logic i_response_output, // 缓存响应阶段满足末行条件
-  input  logic i_early_output,    // 当前运行项处于可以提前准备的输出阶段
-  input  logic i_check,           // 原始状态正在检查已提交的描述符
-  input  logic i_write_ready,     // 下游允许接收当前输出
-  input  logic i_row_last,        // 当前输出行为描述符最后一行
-  input  logic i_chunk_end,       // 当前输出完成描述符最后一列
-  input  logic i_prepared_valid,  // 准备槽保存有效描述符
-  input  logic i_error,           // 当前任务存在错误并禁止提交
-  input  logic i_fast,            // 输入描述符可以复用已保存的坐标
-  input  logic i_configure,       // 当前周期接收新的卷积配置
-  input  logic i_success,         // 当前缓存响应成功
-  input  logic i_failure,         // 当前缓存响应报告错误
+  input  wire logic i_static_ready,    // 配置和准备阶段允许接收描述符
+  input  wire logic i_idle_context,    // 原始状态处于空闲阶段
+  input  wire logic i_saved_output,    // 保存字或填充阶段满足末行条件
+  input  wire logic i_response_output, // 缓存响应阶段满足末行条件
+  input  wire logic i_early_output,    // 当前运行项处于可以提前准备的输出阶段
+  input  wire logic i_check,           // 原始状态正在检查已提交的描述符
+  input  wire logic i_write_ready,     // 下游允许接收当前输出
+  input  wire logic i_row_last,        // 当前输出行为描述符最后一行
+  input  wire logic i_chunk_end,       // 当前输出完成描述符最后一列
+  input  wire logic i_prepared_valid,  // 准备槽保存有效描述符
+  input  wire logic i_error,           // 当前任务存在错误并禁止提交
+  input  wire logic i_fast,            // 输入描述符可以复用已保存的坐标
+  input  wire logic i_configure,       // 当前周期接收新的卷积配置
+  input  wire logic i_success,         // 当前缓存响应成功
+  input  wire logic i_failure,         // 当前缓存响应报告错误
   output logic o_ready,          // 当前周期可接收一个描述符
   output logic o_commit          // 当前周期可提交准备槽中的描述符
 );

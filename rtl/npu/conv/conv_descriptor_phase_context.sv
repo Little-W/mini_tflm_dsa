@@ -5,12 +5,12 @@
 // 检查阶段的数据字命中仅参与末级选择，保持各输出原有的周期和四态传播。
 (* keep_hierarchy = "yes" *)
 module conv_descriptor_phase_context (
-  input  logic [3:0] i_current,       // 当前状态的空闲、保存字、填充和缓存等待四位
-  input  logic i_check,               // 当前周期检查已经提交的描述符
-  input  logic i_read_pending,        // 描述符首字请求正在等待返回
-  input  logic [2:0] i_word_source,   // 描述符首字的填充、保存字命中和运行字命中资格
-  input  logic i_write_ready,         // 下游能够接收当前输出
-  input  logic i_row_last,            // 当前输出行为描述符最后一行
+  input  wire logic [3:0] i_current,       // 当前状态的空闲、保存字、填充和缓存等待四位
+  input  wire logic i_check,               // 当前周期检查已经提交的描述符
+  input  wire logic i_read_pending,        // 描述符首字请求正在等待返回
+  input  wire logic [2:0] i_word_source,   // 描述符首字的填充、保存字命中和运行字命中资格
+  input  wire logic i_write_ready,         // 下游能够接收当前输出
+  input  wire logic i_row_last,            // 当前输出行为描述符最后一行
   output logic [2:0] o_base,          // 空闲、保存字和缓存响应三类输出阶段的前置条件
   output logic [2:0] o_commit,        // 空闲、保存字和缓存响应三类提交的阶段条件
   output logic o_early,              // 当前运行项处于保存字、填充或缓存等待阶段
