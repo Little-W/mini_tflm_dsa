@@ -318,6 +318,7 @@ typedef struct packed {
     logic exec_bias_present;
     logic exec_frame_bias_phase;
     logic controller_issue_eligible;
+    logic controller_issue_prepared;
     logic controller_issue_qualified;
     (* keep = 1 *) logic frame_issue_incomplete;
     logic [31:0] exec_channel;
@@ -345,6 +346,7 @@ typedef struct packed {
     logic [31:0] exec_weight_base;
     logic fifo_full_flag;
     logic fifo_issue_full_flag;
+    logic [1:0] fifo_issue_blocked;
     logic frame_address_i_abort;
     logic [31:0] frame_address_i_column;
     logic [31:0] frame_address_i_dst_base;
@@ -646,14 +648,16 @@ typedef struct packed {
             ((bias_base_nonzero && ((o_is_mode || ws_final_bias) ? frame_exec_final : frame_exec_init)) ?
                 exec_bias_address : 32'd0) : i_bias_base;
     // 两种数据流的地址条件并行计算，模式选择在完整零值检查之后完成。
-    npu_bias_address_zero #(.p_width(p_controller_bias_w)) u_bias_zero (
+    npu_bias_address_zero #(.p_width(p_controller_bias_w),
+        .p_late_output_capacity(1'b1)) u_bias_zero (
         .i_base(p_controller_bias_w'(i_bias_base)),
         .i_ws_channel(frame_exec_column), .i_is_channel(frame_exec_p0),
         .i_is_mode(o_is_mode), .o_zero(bias_zero_o_equal),
-        .i_issue_eligible(controller_issue_eligible), .i_frame_mode(o_frame_mode_q),
+        .i_issue_eligible(controller_issue_prepared), .i_frame_mode(o_frame_mode_q),
+        .i_output_blocked(fifo_issue_blocked),
         .i_base_nonzero(bias_base_nonzero), .i_frame_phase(exec_frame_bias_phase),
         .i_visible_base_nonzero(controller_bias_base_nonzero),
-        .i_bias_available(bias_group_valid || bias_sleep),
+        .i_bias_available(bias_group_valid || bias_load_sleep),
         .i_frame_incomplete(frame_issue_incomplete), .i_output_complete(oa_calc_over),
         .o_issue(controller_issue_qualified)
     );
@@ -813,6 +817,7 @@ typedef struct packed {
             // 输入加载器接口
             .send_ia_trigger      (send_ia_trigger),
             .o_ia_issue_eligible(controller_issue_eligible),
+            .o_ia_issue_prepared(controller_issue_prepared),
             .i_ia_issue_qualified(controller_issue_qualified),
             .ia_sending_done      (ia_sending_done),
             .ia_data_valid        (ia_data_valid),
@@ -1434,6 +1439,7 @@ typedef struct packed {
         .o_dw_quant_rsp_valid(o_dw_quant_rsp_valid),
         .o_fifo_full_flag(fifo_full_flag),
         .o_fifo_issue_full_flag(fifo_issue_full_flag),
+        .o_fifo_issue_blocked(fifo_issue_blocked),
         .o_is_bias_read_idx(is_bias_read_idx),
         .o_load_quant_req(o_load_quant_req),
         .o_oa_calc_over(oa_calc_over),

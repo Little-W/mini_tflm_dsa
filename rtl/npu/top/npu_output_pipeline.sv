@@ -88,6 +88,7 @@ module npu_output_pipeline #(
     output logic o_dw_quant_rsp_valid, // 深度卷积量化结果有效。
     output logic o_fifo_full_flag, // 当前输出缓冲已达到需要暂停接收的容量阈值。
     output logic o_fifo_issue_full_flag, // 当前分组需要输出且缓冲容量不足。
+    output logic [1:0] o_fifo_issue_blocked, // 八位和十六位输出格式各自的发送阻塞条件。
     output logic [p_is_bias_row_w-1:0] o_is_bias_read_idx, // 输入驻留分组下一次读取的标量偏置索引。
     output logic o_load_quant_req, // 请求装载逐通道量化参数。
     output logic o_oa_calc_over, // 当前任务的全部输出写回完成。
@@ -486,6 +487,16 @@ module npu_output_pipeline #(
     assign fifo_output_mask = i_run_16x8 ? fifo_s16_output_mask : fifo_s8_output_mask;
     assign fifo_output_data = i_run_16x8 ? fifo_s16_output_data : fifo_s8_output_data;
     assign o_fifo_full_flag = i_run_16x8 ? fifo_s16_full_flag : fifo_s8_full_flag;
+    logic fifo_s16_issue_full;
+    // 两种格式独立准备容量条件，输入发送末级同时检查两个结果。
+    always_comb begin
+        case (i_run_16x8)
+            1'b0, 1'b1: o_fifo_issue_blocked = {fifo_s16_issue_full,
+                (!i_run_16x8 && i_output_pending && fifo_s8_full_flag)};
+            default: o_fifo_issue_blocked = {1'b0, (o_fifo_full_flag && i_output_pending)};
+        endcase
+    end
+    assign o_fifo_issue_full_flag = |o_fifo_issue_blocked;
     assign o_direct_final_stream=!i_frame_mode_q && i_direct_output_cfg;
     assign oa_row_coalesce_pre = i_oa_ws_coalesce_pre || i_oa_is_coalesce_pre;
     assign oa_coalesce_cols_pre = i_is_mode ? i_ia_reuse_num_eff[4:0] : i_oa_chunk_cols_pre;
@@ -536,7 +547,7 @@ module npu_output_pipeline #(
     assign fifo_s16_output_mask='0;
     assign fifo_s16_output_data='0;
     assign fifo_s16_full_flag=1'b0;
-    assign o_fifo_issue_full_flag = o_fifo_full_flag && i_output_pending;
+    assign fifo_s16_issue_full = 1'b0;
 `else
     vec_s16_to_fifo #(.BUS_WIDTH(p_bus_width),
         .VLEN (p_size),
@@ -560,8 +571,8 @@ module npu_output_pipeline #(
         .fifo_full_flag   (fifo_s16_full_flag),
         .i_full_select    (i_run_16x8),
         .i_output_pending(i_output_pending),
-        .i_other_full     (fifo_s8_full_flag),
-        .o_issue_full     (o_fifo_issue_full_flag)
+        .i_other_full     (1'b0),
+        .o_issue_full     (fifo_s16_issue_full)
     );
 `endif
     // 输出写回

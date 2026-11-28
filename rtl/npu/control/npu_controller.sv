@@ -81,6 +81,7 @@ module npu_controller #(
     //==== IA Loader Interface ====
     output reg  send_ia_trigger,  // IA发送触发
     output logic o_ia_issue_eligible, // 数据、部分和、状态和输出空间已满足发送条件
+    output logic o_ia_issue_prepared, // 数据、部分和及状态已满足发送条件，容量在末级检查
     input wire logic i_ia_issue_qualified = 1'b0, // 与当前控制输入同周期计算的完整发送资格
     input  wire ia_sending_done,  // IA发送完成
     input  wire ia_data_valid,    // IA数据有效
@@ -159,7 +160,8 @@ module npu_controller #(
         .i_output_full(fifo_full_flag),
         .i_bias_valid(bias_valid), .i_bias_optional(issue_bias_optional),
         .i_bias_reused(bias_sleep),
-        .o_trigger(issue_local_trigger), .o_eligible(o_ia_issue_eligible)
+        .o_trigger(issue_local_trigger), .o_eligible(o_ia_issue_eligible),
+        .o_prepared(o_ia_issue_prepared)
     );
     assign send_ia_trigger = p_external_ia_issue ? i_ia_issue_qualified : issue_local_trigger;
     assign issue_ia_now = ps_frame_ready && issue_data_ready && issue_aux_ready;

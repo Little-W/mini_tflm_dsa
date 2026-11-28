@@ -4,13 +4,14 @@
 // 并行检查两种数据流的偏置地址，并在比较归并时形成输入发送候选。
 // 地址按四字节元素计算，保留控制器可见位宽的完整模加与四态选择语义。
 module npu_bias_address_zero #(
-    parameter int unsigned p_width = 32
+    parameter int unsigned p_width = 32,
+    parameter bit p_late_output_capacity = 1'b0
 ) (
     input wire logic [p_width-1:0] i_base, // 控制器可见的偏置字节基址
     input wire logic [31:0] i_ws_channel, // 权重驻留模式的输出列序号
     input wire logic [31:0] i_is_channel, // 输入驻留模式的输出行序号
     input wire logic i_is_mode, // 选择输入驻留模式对应的通道序号
-    input wire logic i_issue_eligible = 1'b0, // 输入数据、部分和、控制状态和输出容量允许发送
+    input wire logic i_issue_eligible = 1'b0, // 输入发送的基本资格，容量可由末级独立检查
     input wire logic i_frame_mode = 1'b0, // 当前任务采用帧执行模式
     input wire logic i_base_nonzero = 1'b0, // 原始偏置基址在完整配置位宽内非零
     input wire logic i_frame_phase = 1'b0, // 当前帧位置要求读取偏置
@@ -18,6 +19,7 @@ module npu_bias_address_zero #(
     input wire logic i_bias_available = 1'b0, // 偏置数据有效或当前计算通过部分和回放继续
     input wire logic i_frame_incomplete = 1'b1, // 帧执行的计算、存储或输出尚未全部完成
     input wire logic i_output_complete = 1'b0, // 直接执行模式的输出已经完成
+    input wire logic [1:0] i_output_blocked = 2'b0, // 两种输出格式在末级分别阻止新的计算组
     output logic o_zero, // 基址加通道字节偏移后的地址为零
     output logic o_issue // 本周期满足全部输入发送条件
 );
@@ -35,7 +37,8 @@ module npu_bias_address_zero #(
     assign reference_issue = i_issue_eligible &&
         (i_bias_available || !(i_frame_mode ?
             (i_base_nonzero && i_frame_phase && !reference_zero) : i_visible_base_nonzero)) &&
-        (i_frame_mode ? i_frame_incomplete : !i_output_complete);
+        (i_frame_mode ? i_frame_incomplete : !i_output_complete) &&
+        (!p_late_output_capacity || !(|i_output_blocked));
     assign selected_offset = (i_is_mode ? i_is_channel : i_ws_channel) << 2;
     add_equal #(.p_width(p_width), .p_preserve_bits(1'b1), .p_keep_bits(1'b0)) u_reference (
         .i_a(i_base), .i_b(p_width'(selected_offset)), .i_target(p_width'(0)),
@@ -71,9 +74,10 @@ module npu_bias_address_zero #(
         assign binary_zero = reference_zero;
         assign issue_candidates = {reference_issue, 2'b0};
     end
-    npu_bias_issue_select u_issue_select (
+    npu_bias_issue_select #(.p_late_output_capacity(p_late_output_capacity)) u_issue_select (
         .i_candidates(issue_candidates), .i_frame_mode(i_frame_mode),
         .i_frame_incomplete(i_frame_incomplete), .i_output_complete(i_output_complete),
+        .i_output_blocked(i_output_blocked),
         .o_issue(binary_issue)
     );
 
@@ -85,7 +89,7 @@ module npu_bias_address_zero #(
         endcase
         case (^{i_base, i_ws_channel, i_is_channel, i_is_mode, i_issue_eligible,
                 i_frame_mode, i_base_nonzero, i_frame_phase, i_visible_base_nonzero, i_bias_available,
-                i_frame_incomplete, i_output_complete})
+                i_frame_incomplete, i_output_complete, i_output_blocked})
             1'b0, 1'b1: o_issue = binary_issue;
             default: o_issue = reference_issue;
         endcase
