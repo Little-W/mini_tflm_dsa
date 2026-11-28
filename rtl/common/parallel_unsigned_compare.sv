@@ -5,7 +5,10 @@
 module parallel_unsigned_compare #(
     parameter int unsigned p_width = 32,
     parameter bit p_preserve_groups = 1'b0,
-    parameter bit p_infer_arithmetic = 1'b1
+    parameter bit p_infer_arithmetic = 1'b1,
+    parameter bit p_preserve_equal_output = 1'b1, // 保留仅用于完整相等输出的低组前缀
+    parameter bit p_preserve_partial_less = 1'b1, // 保留末尾单个位比较组的小于结果
+    parameter logic [(p_width+2)/3-1:0] p_preserve_leaf_less = '1 // 按实际用途保留各局部小于结果
 ) (
     input wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input wire logic [p_width-1:0] i_b, // 第二个定宽操作数
@@ -44,13 +47,17 @@ module parallel_unsigned_compare #(
 `endif
     if (1) begin : g_parallel
         // 关键路径可保留分组结果，使宽比较按既定层数归并。
-        (* keep = p_preserve_groups *) logic [p_levels:0][p_groups-1:0] stage_less, stage_equal;
+        logic [p_levels:0][p_groups-1:0] stage_less, stage_equal;
         for (genvar group_index = 0; group_index < p_groups; group_index++) begin : g_leaf
             localparam int unsigned p_first = 3 * group_index;
             localparam int unsigned p_bits = p_width-p_first < 3 ? p_width-p_first : 3;
+            (* keep = p_preserve_groups && p_preserve_leaf_less[group_index] && (p_preserve_partial_less || p_bits != 1) *) logic less_value;
+            (* keep = p_preserve_groups && (p_preserve_equal_output || group_index != 0) *) logic equal_value;
+            assign stage_less[0][group_index] = less_value;
+            assign stage_equal[0][group_index] = equal_value;
             parallel_unsigned_compare_leaf #(.p_width(p_bits)) u_compare (
                 .i_a(i_a[p_first+:p_bits]), .i_b(i_b[p_first+:p_bits]),
-                .o_less(stage_less[0][group_index]), .o_equal(stage_equal[0][group_index])
+                .o_less(less_value), .o_equal(equal_value)
             );
         end
         for (genvar level = 1; level <= p_levels; level++) begin : g_level
@@ -59,10 +66,14 @@ module parallel_unsigned_compare #(
                     localparam int unsigned p_first = 3 * group_index;
                     localparam int unsigned p_count = group_count(level-1)-p_first < 3 ?
                         group_count(level-1)-p_first : 3;
+                    (* keep = p_preserve_groups *) logic less_value;
+                    (* keep = p_preserve_groups && (p_preserve_equal_output || group_index != 0) *) logic equal_value;
+                    assign stage_less[level][group_index] = less_value;
+                    assign stage_equal[level][group_index] = equal_value;
                     parallel_unsigned_compare_merge #(.p_count(p_count)) u_merge (
                         .i_less(stage_less[level-1][p_first+:p_count]),
                         .i_equal(stage_equal[level-1][p_first+:p_count]),
-                        .o_less(stage_less[level][group_index]), .o_equal(stage_equal[level][group_index])
+                        .o_less(less_value), .o_equal(equal_value)
                     );
                 end else begin : g_unused
                     assign stage_less[level][group_index] = 1'b0;

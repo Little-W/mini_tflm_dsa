@@ -12,14 +12,16 @@ module conditional_increment #(
     output logic [p_width-1:0] o_result // 按定宽回绕后的运算结果
 );
     localparam int unsigned p_groups = (p_width+p_group_width-1)/p_group_width;
-    (* keep = 1 *) logic [p_groups-1:0] group_propagate;
+    logic [p_groups-1:0] group_propagate;
     (* keep = 1 *) logic [p_groups-1:0] lower_groups_propagate;
     logic [p_width-1:0] binary_result;
     for (genvar group = 0; group < p_groups; group++) begin : g_group
         localparam int unsigned p_first = group*p_group_width;
         localparam int unsigned p_count = p_width-p_first < p_group_width ?
             p_width-p_first : p_group_width;
-        assign group_propagate[group] = &i_value[p_first+:p_count];
+        (* keep = group < p_groups-1 *) logic segment_propagate;
+        assign segment_propagate = &i_value[p_first+:p_count];
+        assign group_propagate[group] = segment_propagate;
         if (group == 0) begin : g_first
             assign lower_groups_propagate[group] = 1'b1;
         end else begin : g_remaining

@@ -7,7 +7,8 @@ module add_equal #(
     parameter bit p_preserve_bits = 1'b0,
     parameter bit p_keep_bits = p_preserve_bits, // 是否保留各位比较结果，结构选择保持独立。
     parameter bit p_keep_groups = 1'b0, // 是否保留六位比较组，使完整等式按平衡结构归并。
-    parameter bit p_late_carry = 1'b0 // 高位匹配先独立归并，输入进位仅参与末级比较。
+    parameter bit p_late_carry = 1'b0, // 高位匹配先独立归并，输入进位仅参与末级比较。
+    parameter bit p_bit_hierarchy = 1'b0 // 分别映射每位的六输入关系，限制共享表达式形成串行级数。
 ) (
     input  wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input  wire logic [p_width-1:0] i_b, // 第二个定宽操作数
@@ -35,7 +36,7 @@ module add_equal #(
                 assign b_pair[0] = i_b[bit_index-1];
                 assign target_pair[0] = i_target[bit_index-1];
             end
-            add_equal_bit #(.p_first(bit_index == 0)) u_bit (
+            (* keep_hierarchy = p_bit_hierarchy *) add_equal_bit #(.p_first(bit_index == 0)) u_bit (
                 .i_a(a_pair), .i_b(b_pair), .i_target(target_pair),
                 .i_carry_in(i_carry_in), .o_equal(bit_equal[bit_index])
             );
