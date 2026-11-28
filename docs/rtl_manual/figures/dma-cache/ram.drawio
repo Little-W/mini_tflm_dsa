@@ -1,0 +1,8 @@
+<mxfile host="app.diagrams.net"><diagram name="Cache RAM"><mxGraphModel dx="900" dy="700" grid="1" gridSize="10" page="1" pageWidth="900" pageHeight="700"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="title" value="conv_sdp_ram" style="text;html=1;align=center;verticalAlign=middle;fontSize=24;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="100" y="20" width="600" height="50" as="geometry"/></mxCell>
+<mxCell id="decode" value="地址与字节使能&#xa;存储块选择" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#222222;strokeWidth=2;fontSize=18;" vertex="1" parent="1"><mxGeometry x="200" y="110" width="400" height="90" as="geometry"/></mxCell>
+<mxCell id="bank" value="32 位存储块阵列&#xa;regfile / smic40_sram_1r1w" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#222222;strokeWidth=2;fontSize=18;" vertex="1" parent="1"><mxGeometry x="200" y="270" width="400" height="90" as="geometry"/></mxCell>
+<mxCell id="select" value="同步读取结果选择&#xa;READ_WIDTH" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#222222;strokeWidth=2;fontSize=18;" vertex="1" parent="1"><mxGeometry x="200" y="430" width="400" height="90" as="geometry"/></mxCell>
+<mxCell id="e1" value="" style="edgeStyle=none;html=1;endArrow=block;endFill=1;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="decode" target="bank"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" value="" style="edgeStyle=none;html=1;endArrow=block;endFill=1;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="bank" target="select"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

@@ -1,0 +1,12 @@
+<mxfile host="app.diagrams.net"><diagram id="axi" name="AXI top hierarchy"><mxGraphModel dx="1100" dy="560" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1100" pageHeight="560"><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="wrapper" value="axil_top_with_ram" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#405469;strokeWidth=2;fontSize=20;fontStyle=1;verticalAlign=top;spacingTop=12;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="1060" height="500" as="geometry"/></mxCell>
+<mxCell id="top" value="npu_axil_top" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eaf3fb;strokeColor=none;fontSize=19;fontStyle=1;verticalAlign=top;spacingTop=12;" vertex="1" parent="1"><mxGeometry x="60" y="90" width="620" height="365" as="geometry"/></mxCell>
+<mxCell id="reg" value="npu_axil_reg_if&#xa;配置、状态和中断" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#cde3f2;strokeColor=#405469;strokeWidth=2;fontSize=19;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="110" y="205" width="220" height="100" as="geometry"/></mxCell>
+<mxCell id="core" value="npu_top&#xa;计算与 DMA" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#fff0c9;strokeColor=#876f39;strokeWidth=2;fontSize=19;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="410" y="205" width="220" height="100" as="geometry"/></mxCell>
+<mxCell id="ram" value="soc_axi_ram&#xa;本地 AXI 存储器" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#fff0c9;strokeColor=#876f39;strokeWidth=2;fontSize=19;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="760" y="205" width="240" height="100" as="geometry"/></mxCell>
+<mxCell id="e1" value="" style="edgeStyle=none;html=0;strokeWidth=2;strokeColor=#a64553;startArrow=block;startFill=1;endArrow=block;endFill=1;" edge="1" parent="1" source="reg" target="core"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" value="" style="edgeStyle=none;html=0;strokeWidth=2;strokeColor=#488a63;startArrow=block;startFill=1;endArrow=block;endFill=1;" edge="1" parent="1" source="core" target="ram"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="l1" value="配置 / 完成" style="text;html=0;align=center;verticalAlign=middle;fontSize=14;" vertex="1" parent="1"><mxGeometry x="325" y="225" width="90" height="20" as="geometry"/></mxCell>
+<mxCell id="l2" value="AXI" style="text;html=0;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="680" y="225" width="50" height="20" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

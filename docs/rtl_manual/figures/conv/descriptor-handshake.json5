@@ -1,0 +1,17 @@
+{
+  signal: [
+    { name: 'i_clk', wave: 'P.......' },
+    { name: 'i_rst_n', wave: '1.......' },
+    { name: 'i_state', wave: '=.......', data: ['STREAM'] },
+    { name: 'i_error', wave: '0.......' },
+    { name: 'i_tile_valid', wave: '01..0...' },
+    { name: 'i_tile_ready', wave: '0..10...' },
+    { name: 'i_tile_p0', wave: 'x=..x...', data: ['P0'] },
+    { name: 'o_tile_prepared_valid', wave: '0...1.0.' },
+    { name: 'i_tile_finish', wave: '0....10.' },
+    { name: 'o_tile_commit', wave: '0....10.' },
+  ],
+  head: { text: 'Registered descriptor: capture, wait, commit', tick: 0 },
+  foot: { text: 'p_register_descriptor=1; p_parallel_commit=0; example' },
+  config: { hscale: 2 },
+}

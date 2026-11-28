@@ -1,0 +1,32 @@
+{
+  // Single-beat, in-range write to an idle RAM with DW=32 and AW=32.
+  // The master holds WVALID and its payload until WREADY, then delays BREADY.
+  // Reset is sampled on the rising edge. Each slot is one clock cycle.
+  signal: [
+    { name: 'clk',             wave: 'P.......' },
+    { name: 'rst_n',           wave: '01......' },
+    ['Write address',
+      { name: 's_axi_awvalid', wave: '010.....' },
+      { name: 's_axi_awready', wave: 'x1......' },
+      { name: 's_axi_awaddr',  wave: 'x=x.....', data: ['0x00000010'] },
+      { name: 's_axi_awlen',   wave: 'x=x.....', data: ['0'] },
+      { name: 's_axi_awsize',  wave: 'x=x.....', data: ['2 (4 bytes)'] },
+      { name: 's_axi_awburst', wave: 'x=x.....', data: ['INCR'] },
+    ],
+    ['Write data',
+      { name: 's_axi_wvalid',  wave: '01.0....' },
+      { name: 's_axi_wready',  wave: 'x010....' },
+      { name: 's_axi_wdata',   wave: 'x=.x....', data: ['0x12345678'] },
+      { name: 's_axi_wstrb',   wave: 'x=.x....', data: ['0xF'] },
+      { name: 's_axi_wlast',   wave: '01.0....' },
+    ],
+    ['Write response',
+      { name: 's_axi_bvalid',  wave: 'x0..1..0' },
+      { name: 's_axi_bready',  wave: '0.....10' },
+      { name: 's_axi_bresp',   wave: 'x=......', data: ['OKAY (00)'] },
+    ],
+  ],
+  head: { text: 'soc_axi_ram: single-beat write with response backpressure', tick: 0 },
+  foot: { text: 'Rising-edge transfers: AW=2, W=3, B=7; BVALID waits two cycles for BREADY.' },
+  config: { hscale: 2 },
+}

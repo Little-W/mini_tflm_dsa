@@ -1,0 +1,11 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P...........' },
+    { name: 'i_en', wave: '1..0.1......' },
+    { name: 'i_valid', wave: '010.........' },
+    { name: 'o_valid', wave: '0.........10' },
+  ],
+  head: { text: 'requant_compute_lane: enabled-edge latency', tick: 0 },
+  foot: { text: 'Example: clear inactive; pipeline initially empty' },
+  config: { hscale: 2 },
+}

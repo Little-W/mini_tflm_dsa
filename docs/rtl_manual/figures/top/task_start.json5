@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P.....' },
+    { name: 'calc_start', wave: '010...' },
+    { name: 'sa_ready', wave: '1.0...' },
+    { name: 'cfg_valid_q[0]', wave: '0.10..' },
+    { name: 'cfg_valid_q[1]', wave: '0..10.' },
+    { name: 'cfg_valid_q[2]', wave: '0...1.' },
+  ],
+  head: { text: 'Matrix task acceptance', tick: 0 },
+  config: { hscale: 2 },
+}

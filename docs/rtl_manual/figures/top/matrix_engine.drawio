@@ -1,0 +1,11 @@
+<mxfile host="app.diagrams.net"><diagram name="矩阵执行"><mxGraphModel dx="1300" dy="500" page="1" pageWidth="1400" pageHeight="500"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="npu_task_configuration&#xa;配置与容量检查" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="25" y="100" width="270" height="90" as="geometry"/></mxCell>
+<mxCell id="b" value="帧调度与地址准备&#xa;ps_window_scheduler&#xa;frame_address_prepare" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=19;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="355" y="100" width="270" height="90" as="geometry"/></mxCell>
+<mxCell id="c" value="npu_controller&#xa;任务执行控制" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="685" y="100" width="250" height="90" as="geometry"/></mxCell>
+<mxCell id="d" value="加载器与阵列&#xa;操作数与部分和" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#a67c28;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="685" y="300" width="250" height="90" as="geometry"/></mxCell>
+<mxCell id="e" value="npu_output_pipeline&#xa;偏置、量化与写回" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9eaf7;strokeColor=#517c9d;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="995" y="300" width="280" height="90" as="geometry"/></mxCell>
+<mxCell id="ab" style="edgeStyle=none;endArrow=block;strokeColor=#a84350;strokeWidth=3;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="bc" style="edgeStyle=none;endArrow=block;strokeColor=#a84350;strokeWidth=3;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="cd" style="edgeStyle=none;endArrow=block;startArrow=block;strokeColor=#a84350;strokeWidth=3;" edge="1" parent="1" source="c" target="d"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="de" style="edgeStyle=none;endArrow=block;strokeColor=#517c9d;strokeWidth=3;" edge="1" parent="1" source="d" target="e"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

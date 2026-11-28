@@ -1,0 +1,9 @@
+<mxfile host="app.diagrams.net" version="24.7.17"><diagram name="Tile path" id="tile-path"><mxGraphModel dx="1050" dy="420" grid="1" gridSize="10" page="1" pageWidth="1100" pageHeight="420"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="conv_ia_tile_path&#xa;地址解码与分块控制" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#e8f0fa;strokeColor=#4c6f96;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="120" width="280" height="100" as="geometry"/></mxCell>
+<mxCell id="b" value="u_front&#xa;conv_im2col_frontend" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#e9f3e8;strokeColor=#628765;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="410" y="120" width="280" height="100" as="geometry"/></mxCell>
+<mxCell id="c" value="u_write&#xa;conv_ia_write_adapter" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#fff1de;strokeColor=#b68949;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="780" y="120" width="280" height="100" as="geometry"/></mxCell>
+<mxCell id="e1" value="" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#334155;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" value="" style="endArrow=block;endFill=1;strokeWidth=2;strokeColor=#334155;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="l1" value="tile_*" style="text;html=0;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="335" y="130" width="60" height="30" as="geometry"/></mxCell>
+<mxCell id="l2" value="wr_*" style="text;html=0;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="705" y="130" width="60" height="30" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

@@ -1,0 +1,14 @@
+{
+  signal: [
+    {name: 'clk', wave: 'P...', period: 2},
+    {name: 'i_wr_en', wave: '10......'},
+    {name: 'i_wr_addr', wave: '=.......', data: ['A']},
+    {name: 'i_wr_data', wave: '=.......', data: ['D']},
+    {name: 'i_wr_mask', wave: '=.......', data: ['all']},
+    {name: 'i_rd_en[0]', wave: '01...0..'},
+    {name: 'i_rd_addr[0]', wave: '=.......', data: ['A']},
+    {name: 'o_rd_data[0]', wave: 'x.=.....', data: ['D']},
+  ],
+  head: {text: 'regfile: synchronous write, read, hold'},
+  config: {hscale: 2},
+}

@@ -1,0 +1,21 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P.........' },
+    { name: 'state', wave: '=2.34....5', data: ['IDLE', 'REQ', 'START', 'WRITE', 'DONE'] },
+    { name: 'write_oa_req', wave: '01..0.....' },
+    { name: 'write_oa_granted', wave: '0.1.0.....' },
+    { name: 'dma_start', wave: '0..10.....' },
+    { name: 'output_valid', wave: '0...1...0.' },
+    { name: 'dma_src_wready', wave: '0.....1.0.' },
+    { name: 'output_ready', wave: '0.....1.0.' },
+    { name: 'dma_src_wvalid', wave: '0...1...0.' },
+    { name: 'output_data', wave: 'x...=..=x.', data: ['D0', 'D1'] },
+    { name: 'dma_src_wdata', wave: 'x...=..=x.', data: ['D0', 'D1'] },
+    { name: 'dma_done', wave: '0.......10' },
+    { name: 'write_done', wave: '0.......10' },
+    { name: 'oa_calc_over', wave: '0........1' },
+  ],
+  head: { text: 'oa_writer: grant, DMA backpressure and final completion', tick: 0 },
+  foot: { text: 'Example: final block; source holds D0 while stalled' },
+  config: { hscale: 2 },
+}

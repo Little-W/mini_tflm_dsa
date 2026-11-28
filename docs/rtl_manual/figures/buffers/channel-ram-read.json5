@@ -1,0 +1,19 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p........' },
+    { name: 'i_cfg_valid', wave: '010......' },
+    { name: 'i_cfg_ia_banks', wave: 'x3x......', data: ['1'] },
+    { name: 'i_access_enable', wave: '1........' },
+    { name: 'i_ia_write_en[0]', wave: '0..10....' },
+    { name: 'i_ia_write_addr[0]', wave: 'x..3x....', data: ['A'] },
+    { name: 'i_ia_write_data[0]', wave: 'x..3x....', data: ['D'] },
+    { name: 'i_ia_write_mask[0]', wave: 'x..3x....', data: ['ffff'] },
+    { name: 'i_ia_read_en[0]', wave: '0....10..' },
+    { name: 'i_ia_read_addr[0]', wave: 'x....3x..', data: ['A'] },
+    { name: 'o_ia_read_data[0]', wave: 'x.....3..', data: ['D'] },
+    { name: 'o_capacity_fault', wave: '0........' },
+  ],
+  head: { text: 'Fixed-channel RAM: IA write and read', tick: 0 },
+  foot: { text: 'Configure at edge 2, write at edge 4, read at edge 6' },
+  config: { hscale: 2 },
+}

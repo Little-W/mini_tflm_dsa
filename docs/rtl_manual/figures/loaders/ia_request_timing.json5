@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'load_ia_req', wave: '01......' },
+    { name: 'load_ia_granted', wave: '0..10...' },
+    { name: 'can_start_load', wave: '01..0...' },
+    { name: 'load_issue', wave: '0..10...' },
+    { name: 'tl_start', wave: '0...10..' },
+  ],
+  head: { text: 'ia_loader_ctrl：装载请求接收', tick: 0 },
+  config: { hscale: 2 },
+}

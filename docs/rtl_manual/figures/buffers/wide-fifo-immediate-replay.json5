@@ -1,0 +1,16 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'input_valid_i', wave: '01.0....' },
+    { name: 'data_in', wave: 'x3...x..', data: ['A'] },
+    { name: 'ia_l1_switch_i', wave: '0.1.0...' },
+    { name: 'send_ia_trigger_i', wave: '0.1.0...' },
+    { name: 'replay_enable_i', wave: '1.......' },
+    { name: 'replay_ready', wave: '0.......' },
+    { name: 'ram_read_en (internal)', wave: '0..1.0..' },
+    { name: 'data_out', wave: '0...3.0.', data: ['A'] },
+  ],
+  head: { text: 'Immediate replay of a two-row frame', tick: 0 },
+  foot: { text: 'Empty FIFO; both rows equal A; commit and trigger sampled at edge 3' },
+  config: { hscale: 2 },
+}

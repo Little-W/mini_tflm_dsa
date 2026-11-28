@@ -1,0 +1,14 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'src_wvalid', wave: '01..0...' },
+    { name: 'src_wready', wave: '0..1....' },
+    { name: 'src_wdata', wave: 'x=..x...', data: ['last beat'] },
+    { name: 'src_wmask', wave: 'x=..x...', data: ['mask'] },
+    { name: 'wr_done', wave: '0.....10' },
+    { name: 'done', wave: '0.....10' },
+  ],
+  head: { text: 'Writeback last beat and response', tick: 0 },
+  foot: { text: 'Backpressure and completion wait are illustrative' },
+  config: { hscale: 2 },
+}

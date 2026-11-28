@@ -1,0 +1,14 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p......' },
+    { name: 'i_enable', wave: '1......' },
+    { name: 'i_weight_read_en', wave: '01.0...' },
+    { name: 'i_weight_read_addr', wave: 'x3..x..', data: ['A'] },
+    { name: 'o_ia_read_en[0]', wave: '01.0...' },
+    { name: 'o_weight_read_valid', wave: '0.1.0..' },
+    { name: 'o_weight_read_data', wave: 'x.3....', data: ['RAM[A]'] },
+  ],
+  head: { text: 'Vector weight read', tick: 0 },
+  foot: { text: 'Legal configuration; synchronous RAM; request sampled at edges 2 and 3' },
+  config: { hscale: 2 },
+}

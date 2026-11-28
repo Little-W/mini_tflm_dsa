@@ -1,0 +1,15 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.........' },
+    { name: 'o_win_req_valid', wave: '01.0......' },
+    { name: 'i_win_req_ready', wave: '0.1.......' },
+    { name: 'i_win_rsp_valid', wave: '0....1.0..' },
+    { name: 'o_win_rsp_ready', wave: '0.....1...' },
+    { name: 'i_win_rsp_last', wave: '0....1.0..' },
+    { name: 'i_win_rsp_error', wave: '0.........' },
+    { name: 'o_window_response_fault', wave: '0......10.' },
+  ],
+  head: { text: 'Window request and final-response count error', tick: 0 },
+  foot: { text: 'Final count mismatch; request and response waits vary' },
+  config: { hscale: 2 },
+}

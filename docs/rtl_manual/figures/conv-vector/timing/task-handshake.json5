@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p...|....' },
+    { name: 'ready', wave: '1.0.|..1.' },
+    { name: 'start', wave: '010.|....' },
+    { name: 'done_valid', wave: '0...|1.0.' },
+    { name: 'done_ready', wave: '0...|.1..' },
+  ],
+  head: { text: 'Task acceptance and completion' },
+  foot: { text: 'Gap compresses variable execution; completion wait is illustrative' },
+  config: { hscale: 2 },
+}

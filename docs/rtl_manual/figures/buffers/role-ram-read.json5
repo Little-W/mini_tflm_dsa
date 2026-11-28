@@ -1,0 +1,14 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p......' },
+    { name: 'i_access_enable', wave: '1......' },
+    { name: 'i_a_enable', wave: '01.0...' },
+    { name: 'i_a_read_allowed', wave: '1......' },
+    { name: 'i_a_write', wave: '0......' },
+    { name: 'i_a_addr', wave: 'x3..x..', data: ['A'] },
+    { name: 'o_a_data', wave: 'x.3....', data: ['memory[A]'] },
+  ],
+  head: { text: 'Role RAM port A read', tick: 0 },
+  foot: { text: 'Read sampled at edges 2 and 3; output holds when disabled' },
+  config: { hscale: 2 },
+}

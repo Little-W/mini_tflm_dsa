@@ -1,0 +1,17 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.........' },
+    { name: 'start', wave: '010.......' },
+    { name: 'row_first', wave: '010.......' },
+    { name: 'opcode', wave: 'x3.x......', data: ['3'] },
+    { name: 'valid[0]', wave: '0.10......' },
+    { name: 'valid[1]', wave: '0..10.....' },
+    { name: 'valid[2]', wave: '0...10....' },
+    { name: 'valid[3]', wave: '0....10...' },
+    { name: 'done', wave: '0.....10..' },
+    { name: 'busy', wave: '0.1....0..' },
+    { name: 'fault', wave: '0.........' },
+  ],
+  head: { text: 'ps_adaptive_decoder: one valid raw row', tick: 0 },
+  config: { hscale: 2 },
+}

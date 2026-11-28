@@ -1,0 +1,15 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p......' },
+    { name: 'ena', wave: '010....' },
+    { name: 'wea', wave: '010....' },
+    { name: 'addra', wave: 'x3x....', data: ['A'] },
+    { name: 'dia', wave: 'x3x....', data: ['D'] },
+    { name: 'enb', wave: '0..10..' },
+    { name: 'addrb', wave: 'x..3x..', data: ['A'] },
+    { name: 'dob', wave: 'x...3..', data: ['D'] },
+  ],
+  head: { text: 'Exact RAM: write then synchronous read', tick: 0 },
+  foot: { text: 'Write at edge 2; read at edge 4; output holds' },
+  config: { hscale: 2 },
+}

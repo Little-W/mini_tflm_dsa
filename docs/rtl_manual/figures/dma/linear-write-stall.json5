@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'm_axi_wvalid', wave: '0.1..0..' },
+    { name: 'm_axi_wready', wave: '0...10..' },
+    { name: 'm_axi_wdata', wave: 'x.2..x..', data: ['D'] },
+    { name: 'm_axi_wstrb', wave: 'x.2..x..', data: ['M'] },
+    { name: 'm_axi_wlast', wave: '0.1..0..' },
+  ],
+  head: { text: 'AXI write data: stalled final beat', tick: 0 },
+  config: { hscale: 2 },
+}

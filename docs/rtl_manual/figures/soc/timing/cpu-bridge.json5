@@ -1,0 +1,36 @@
+{
+  // One direct single-beat read after synchronous reset, with address and
+  // response waits. Inputs change after rising edges; each slot is one cycle.
+  // The CPU holds mem_valid and the address through the completion edge.
+  signal: [
+    { name: 'clk',             wave: 'P.........' },
+    { name: 'rst_n',           wave: '1.........' },
+    ['CPU request / response',
+      { name: 'mem_valid',      wave: '01......0.' },
+      { name: 'mem_wstrb',     wave: '=.........', data: ['0'] },
+      { name: 'mem_addr',      wave: 'x=......x.', data: ['0x00001000'] },
+      { name: 'mem_ready',     wave: '0......10.' },
+      { name: 'mem_rdata',     wave: '=......=..', data: ['0x00000000', '0x12345678'] },
+    ],
+    ['AXI read address',
+      { name: 'm_axi_arvalid', wave: '01..0.....' },
+      { name: 'm_axi_arready', wave: '0..1.0....' },
+      { name: 'm_axi_araddr',  wave: '==........', data: ['0x00000000', '0x00001000'] },
+      { name: 'm_axi_arlen',   wave: '=.........', data: ['0'] },
+    ],
+    ['AXI read response',
+      { name: 'm_axi_rvalid',  wave: '0.....10..' },
+      { name: 'm_axi_rready',  wave: '0.1....0..' },
+      { name: 'm_axi_rdata',   wave: 'x.....=x..', data: ['0x12345678'] },
+      { name: 'm_axi_rlast',   wave: '0.....10..' },
+    ],
+    ['Bridge registers',
+      { name: 'read_busy_q',   wave: '0.1....0..' },
+      { name: 'ar_pending_q',  wave: '0.1.0.....' },
+      { name: 'rsp_valid_q',   wave: '0......10.' },
+    ],
+  ],
+  head: { text: 'pico_native_to_axi: registered direct read', tick: 0 },
+  foot: { text: 'REGISTER_RESPONSE=1, ENABLE_ICACHE=0; rising-edge transfers: AR=4, R=7, CPU=8' },
+  config: { hscale: 2 },
+}

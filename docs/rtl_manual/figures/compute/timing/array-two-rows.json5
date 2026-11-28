@@ -1,0 +1,10 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'data_in[0]', wave: 'x.3.4...', data: ['A', 'B'] },
+    { name: 'data_pipe[0][0]', wave: 'x..3.4..', data: ['A', 'B'] },
+    { name: 'data_pipe[1][1]', wave: 'x...3.4.', data: ['A', 'B'] },
+  ],
+  head: { text: 'ws_systolic_array: SIZE=2 data path', tick: 0 },
+  config: { hscale: 2 },
+}

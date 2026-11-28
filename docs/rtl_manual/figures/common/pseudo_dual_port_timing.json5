@@ -1,0 +1,14 @@
+{
+  signal: [
+    {name: 'clk', wave: 'P...', period: 2},
+    {name: 'ena', wave: '10......'},
+    {name: 'wea', wave: '10......'},
+    {name: 'addra', wave: '=.......', data: ['A']},
+    {name: 'dia', wave: '=.......', data: ['D']},
+    {name: 'enb', wave: '01...0..'},
+    {name: 'addrb', wave: '=.......', data: ['A']},
+    {name: 'dob', wave: 'x.=.....', data: ['D']},
+  ],
+  head: {text: 'pseudo_dual_port_ram: write, read, hold'},
+  config: {hscale: 2},
+}

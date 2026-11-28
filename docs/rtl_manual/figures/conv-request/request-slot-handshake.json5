@@ -1,0 +1,14 @@
+{
+  signal: [
+    { name: 'i_clk', wave: 'P......' },
+    { name: 'i_request_valid', wave: '010....' },
+    { name: 'o_request_ready', wave: '1.0.1..' },
+    { name: 'i_cache_ready', wave: '0...1..' },
+    { name: 'o_pending', wave: '0.1..0.' },
+    { name: 'o_cache_valid', wave: '0.1..0.' },
+    { name: 'o_address', wave: 'x.=..x.', data: ['A'] },
+  ],
+  head: { text: 'Registered request slot with cache backpressure', tick: 0 },
+  foot: { text: 'Illustrative single request; no cancellation or lookahead' },
+  config: { hscale: 2 },
+}

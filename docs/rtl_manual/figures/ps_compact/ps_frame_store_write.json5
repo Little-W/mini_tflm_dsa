@@ -1,0 +1,22 @@
+{
+  // One initialized, non-final, single-row frame. Controls are established
+  // before their indicated sampling edge; registered outputs follow the edge.
+  // EXTERNAL_RAM=0, cfg_valid=0, frame_id=0, frame_rows=1,
+  // frame_reserve_rows=1, frame_init=1, frame_final=0,
+  // frame_accept_permit=1 and replay_trigger=0 throughout.
+  signal: [
+    { name: 'clk',             wave: 'P.......' },
+    { name: 'frame_request',   wave: '01.0....' },
+    { name: 'frame_ready',     wave: '0.10....' },
+    { name: 'frame_accept',    wave: '0.10....' },
+    { name: 'write_valid',     wave: '0..10...' },
+    { name: 'write_data',      wave: 'x..=x...', data: ['row 0'] },
+    { name: 'write_frame_end', wave: '0..10...' },
+    { name: 'ram_write_en[3:0]', wave: '0...10..' },
+    { name: 'frame_complete',  wave: '0....10.' },
+    { name: 'capacity_fault',  wave: '0.......' },
+  ],
+  head: { text: 'ps_frame_store: single-row initial write' },
+  foot: { text: 'Signals are sampled on rising clock edges' },
+  config: { hscale: 2 },
+}

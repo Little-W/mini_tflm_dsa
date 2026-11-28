@@ -1,0 +1,33 @@
+{
+  // Each slot is sampled at its clk rising edge. Before slot 0, the CPU has
+  // one active UART read X and the two-entry address queue is empty.
+  // A, B, C, and D denote distinct UART addresses. X and A return in slots
+  // 3 and 6. All responses are single-beat; rst_n=1 and s1_axi_arvalid=0.
+  // p_cpu_read_overlap=1, m_uart_arready=1, and s0_axi_rready=1 throughout.
+  signal: [
+    { name: 'clk', wave: 'P.......' },
+    { name: 'npu_bus_lock', wave: '0.1.0...' },
+    ['Input',
+      { name: 's0_axi_arvalid', wave: '1.......' },
+      { name: 's0_axi_araddr', wave: '234...5.', data: ['A', 'B', 'C', 'D'] },
+      { name: 's0_axi_arready', wave: '1.0..101' },
+      { name: 'cpu_arq_push', wave: '1.0..101' },
+    ],
+    ['Queue',
+      { name: 'cpu_arq_count_q', wave: '234..343', data: ['0', '1', '2', '1', '2', '1'] },
+      { name: 'cpu_arq_pop', wave: '0...1010' },
+      { name: 'cpu_rd_active_q', wave: '1...01..' },
+    ],
+    ['UART',
+      { name: 'm_uart_arvalid', wave: '0...1010' },
+      { name: 'm_uart_arready', wave: '1.......' },
+      { name: 'm_uart_rvalid', wave: '0..10.10' },
+      { name: 's0_axi_rvalid', wave: '0..10.10' },
+      { name: 's0_axi_rready', wave: '1.......' },
+      { name: 's0_axi_rlast', wave: '1...01..' },
+    ],
+  ],
+  head: { text: 'CPU UART reads: lock, queued addresses, and backpressure', tock: 0 },
+  foot: { text: 'Rising-edge samples; initial active read X; A-D are UART addresses' },
+  config: { hscale: 2 },
+}

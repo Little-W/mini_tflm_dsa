@@ -1,0 +1,16 @@
+{
+  // WAIT_WORD remains active for this example. Other logic supplies i_wr_valid.
+  // The error response is accepted with i_wr_ready=0. No downstream state
+  // transition is asserted in this example.
+  signal: [
+    { name: 'i_clk', wave: 'P....' },
+    { name: 'i_state', wave: '=....', data: ['WAIT_WORD'] },
+    { name: 'i_cache_rsp_valid', wave: '0.10.' },
+    { name: 'i_cache_rsp_error', wave: '0.10.' },
+    { name: 'i_wr_ready', wave: '0....' },
+    { name: 'o_cache_rsp_ready', wave: '0.10.' },
+  ],
+  head: { text: 'WAIT_WORD: response ready with error', tock: 0 },
+  foot: { text: 'ready = WAIT_WORD && (i_wr_ready || i_cache_rsp_error)' },
+  config: { hscale: 3 },
+}

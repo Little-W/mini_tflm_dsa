@@ -1,0 +1,16 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p......' },
+    { name: 'ia_row_valid', wave: '01.0...' },
+    { name: 'ia_calc_done', wave: '01.0...' },
+    { name: 'ia_l1_switch', wave: '0.10...' },
+    { name: 'data_in', wave: 'x34x...', data: ['A', 'B'] },
+    { name: 'acc_data_out', wave: 'x34x...', data: ['A', 'B'] },
+    { name: 'acc_data_valid', wave: '01.0...' },
+    { name: 'tile_calc_over', wave: '0.10...' },
+    { name: 'stream_calc_over', wave: '0.10...' },
+  ],
+  head: { text: 'PS buffer: final rows and stream boundary', tick: 0 },
+  foot: { text: 'Combinational outputs; row B marks the group boundary' },
+  config: { hscale: 2 },
+}

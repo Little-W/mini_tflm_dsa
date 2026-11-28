@@ -1,0 +1,13 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'ia_row_valid', wave: '010.....' },
+    { name: 'ia_calc_done', wave: '010.....' },
+    { name: 'row_valid_pipe[0]', wave: '0.10....' },
+    { name: 'row_valid_pipe[1]', wave: '0..10...' },
+    { name: 'ps_acc_data_valid', wave: '0..10...' },
+    { name: 'acc_data_valid', wave: '0...10..' },
+  ],
+  head: { text: 'compute_core: SIZE=2, final row', tick: 0 },
+  config: { hscale: 2 },
+}

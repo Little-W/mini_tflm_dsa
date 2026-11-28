@@ -1,0 +1,11 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P.......' },
+    { name: 'normal_done_valid', wave: '0..1...0' },
+    { name: 'task_completion_pending', wave: '0...1..0' },
+    { name: 'done_valid', wave: '0...1..0' },
+    { name: 'done_ready', wave: '0.....10' },
+  ],
+  head: { text: 'Completion with backpressure', tick: 0 },
+  config: { hscale: 2 },
+}

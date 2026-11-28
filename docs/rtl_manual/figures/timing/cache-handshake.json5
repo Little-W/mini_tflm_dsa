@@ -1,0 +1,24 @@
+{
+  // conv_read_cache: DEMAND_DEPTH=1, configuration complete, no reset or reconfiguration.
+  // A and B identify transactions rather than literal address or data values.
+  // A is an earlier outstanding response; B is held until the response releases capacity.
+  // The delay before B's response is an example and is not a fixed cache latency.
+  signal: [
+    { name: 'clk',       wave: 'P............' },
+    ['Request B',
+      { name: 'req_valid', wave: '1...0........' },
+      { name: 'req_ready', wave: '0..10......1.' },
+      { name: 'req_addr',  wave: '=...x........', data: ['B'] },
+    ],
+    {},
+    ['Responses',
+      { name: 'rsp_valid', wave: '1...0...1...0' },
+      { name: 'rsp_ready', wave: '0..1....0..1.' },
+      { name: 'rsp_data',  wave: '=...x...=...x', data: ['A', 'B'] },
+      { name: 'rsp_error', wave: '0............' },
+    ],
+  ],
+  head: { text: 'Convolution cache: request and response backpressure', tock: 0 },
+  foot: { text: 'DEMAND_DEPTH=1; A and B identify transactions; transfer at rising edge when valid and ready are high' },
+  config: { hscale: 2, skin: 'default' },
+}

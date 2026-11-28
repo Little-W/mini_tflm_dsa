@@ -1,0 +1,15 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P.......' },
+    { name: 'calc_start', wave: '010.....' },
+    { name: 'current_state', wave: '2.34....', data: ['IDLE', 'INIT', 'WEIGHT_START'] },
+    { name: 'sa_ready', wave: '1.0.....' },
+    { name: 'init_cfg_ia', wave: '0..10...' },
+    { name: 'init_cfg_weight', wave: '0..10...' },
+    { name: 'init_cfg_bias', wave: '0..10...' },
+    { name: 'init_cfg_requant', wave: '0..10...' },
+    { name: 'init_cfg_oa', wave: '0..10...' }
+  ],
+  head: { text: 'Valid configuration: controller startup', tick: 0 },
+  config: { hscale: 2 }
+}

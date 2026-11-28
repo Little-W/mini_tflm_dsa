@@ -1,0 +1,13 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P........' },
+    { name: 'command_valid', wave: '01..0....' },
+    { name: 'command_ready', wave: '0..10....' },
+    { name: 'command_pressure', wave: '0........' },
+    { name: 'command fields', wave: 'x3..x....', data: ['frame command'] },
+    { name: 'command_active', wave: '0...1..0.' },
+    { name: 'command_complete', wave: '0.....10.' }
+  ],
+  head: { text: 'Frame command acceptance and completion', tick: 0 },
+  config: { hscale: 2 }
+}

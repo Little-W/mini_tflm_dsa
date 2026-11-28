@@ -1,0 +1,18 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p........' },
+    { name: 'cfg_valid', wave: '010......' },
+    { name: 'cfg_ia_banks', wave: 'x3x......', data: ['1'] },
+    { name: 'ia_write_en[0]', wave: '0..10....' },
+    { name: 'ia_write_addr[0]', wave: 'x..3x....', data: ['A'] },
+    { name: 'ia_write_data[0]', wave: 'x..3x....', data: ['D'] },
+    { name: 'ia_write_mask[0]', wave: 'x..3x....', data: ['ffff'] },
+    { name: 'ia_read_en[0]', wave: '0....10..' },
+    { name: 'ia_read_addr[0]', wave: 'x....3x..', data: ['A'] },
+    { name: 'ia_read_data[0]', wave: 'x.....3..', data: ['D'] },
+    { name: 'capacity_fault', wave: '0........' },
+  ],
+  head: { text: 'Shared RAM: IA write and read', tick: 0 },
+  foot: { text: 'Configure at edge 2, write at edge 4, read at edge 6' },
+  config: { hscale: 2 },
+}

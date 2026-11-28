@@ -1,0 +1,26 @@
+{
+  // conv_sdp_ram, non-ASIC regfile implementation; WRITE_WIDTH=READ_WIDTH=32.
+  // A and B are distinct valid word addresses. A and B have unknown initial contents.
+  // Inputs are stable before each rising edge. Registered outputs are drawn in the
+  // following interval to show the settled post-edge value, not physical delay.
+  // The two disabled read cycles are an example; the pause can have any length.
+  // A's byte 1 changes from 0x33 to 0xee; all other bytes retain their values.
+  signal: [
+    { name: 'clk',     wave: 'P.......', phase: 0.5 },
+    ['Write port',
+      { name: 'wr_en',   wave: '1..0....' },
+      { name: 'wr_addr', wave: '===x....', data: ['A', 'B', 'A'] },
+      { name: 'wr_data', wave: '===x....', data: ['11223344', 'aabbccdd', '0000ee00'] },
+      { name: 'wr_strb', wave: '=.=x....', data: ['1111', '0010'] },
+    ],
+    {},
+    ['Read port',
+      { name: 'rd_en',   wave: '010.1.0.' },
+      { name: 'rd_addr', wave: 'x=x.==x.', data: ['A', 'A', 'B'] },
+      { name: 'rd_data', wave: 'x.=..==.', data: ['11223344', '1122ee44', 'aabbccdd'] },
+    ],
+  ],
+  head: { text: 'conv_sdp_ram: synchronous read and byte-masked write', tock: 0 },
+  foot: { text: '32-bit words; hexadecimal data; sampled on rising edges; read pause length is variable' },
+  config: { hscale: 2, skin: 'default' },
+}

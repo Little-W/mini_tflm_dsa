@@ -1,0 +1,6 @@
+<mxfile host="app.diagrams.net"><diagram name="operand"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="窗口与 DMA&#xa;输入数据" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d8ead6;strokeColor=#344c3b;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="100" width="230" height="100" as="geometry"/></mxCell>
+<mxCell id="b" value="操作数存储&#xa;输入、权重及参数" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#fff1cd;strokeColor=#5c5035;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="360" y="100" width="230" height="100" as="geometry"/></mxCell>
+<mxCell id="c" value="通道组选择&#xa;PE 操作数" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d4e7f4;strokeColor=#36536c;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="680" y="100" width="230" height="100" as="geometry"/></mxCell>
+<mxCell id="e1" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="e2" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

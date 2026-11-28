@@ -1,0 +1,15 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 's_axil_arvalid', wave: '010.....' },
+    { name: 's_axil_arready', wave: '1.0..1..' },
+    { name: 's_axil_araddr', wave: 'x=xxxxxx', data: ['STATUS'] },
+    { name: 's_axil_rvalid', wave: '0.1..0..' },
+    { name: 's_axil_rready', wave: '0...1...' },
+    { name: 's_axil_rdata', wave: 'x.=..x..', data: ['status'] },
+    { name: 's_axil_rresp', wave: '=.......', data: ['OKAY'] },
+  ],
+  head: { text: 'AXI-Lite read with response backpressure', tick: 0 },
+  foot: { text: 'Illustrative response backpressure duration' },
+  config: { hscale: 2 },
+}

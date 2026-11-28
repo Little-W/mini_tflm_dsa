@@ -1,0 +1,31 @@
+@startuml
+title SoC module relationships
+skinparam componentStyle rectangle
+skinparam roundcorner 18
+
+package "soc_top" {
+  component "picorv32" as cpu
+  component "pico_native_to_axi" as bridge
+  component "soc_axi_interconnect" as bus
+  component "soc_axi_ram" as ram
+  component "soc_axil_simpleuart" as uart
+  component "soc_axil_ctrl" as ctrl
+  package "npu_axil_top" {
+    component "npu_axil_reg_if" as regs
+    component "npu_top" as core
+  }
+  component "npu_irq output" as irq
+}
+
+cpu <--> bridge : native memory
+bridge <--> bus : AXI
+bus <--> ram : AXI
+bus <--> uart : AXI-Lite
+bus <--> ctrl : AXI-Lite
+bus <--> regs : AXI-Lite
+core <--> bus : AXI master
+regs --> core : configuration, start
+core --> regs : completion, status
+regs --> bus : npu_busy / npu_bus_lock
+regs --> irq : irq
+@enduml

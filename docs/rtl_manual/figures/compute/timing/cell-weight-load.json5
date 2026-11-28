@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'store_weight_req', wave: '010.....' },
+    { name: 'commit_weight', wave: '0.10....' },
+    { name: 'weight_in', wave: 'x3.x....', data: ['W'] },
+    { name: 'weight_prefetch', wave: 'x.3.....', data: ['W'] },
+    { name: 'weight_active', wave: 'x..3....', data: ['W'] },
+  ],
+  head: { text: 'ws_systolic_cell: preload and commit, p_exchange_weights=0', tick: 0 },
+  config: { hscale: 2 },
+}

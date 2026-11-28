@@ -1,0 +1,12 @@
+{
+  signal: [
+    {name: 'clk', wave: 'P...', period: 2},
+    {name: 'en', wave: '1....0..'},
+    {name: 'we', wave: '10......'},
+    {name: 'addr', wave: '=.......', data: ['A']},
+    {name: 'di', wave: '=.......', data: ['D']},
+    {name: 'dout', wave: 'x.=.....', data: ['D']},
+  ],
+  head: {text: 'single_port_ram: write, read, hold'},
+  config: {hscale: 2},
+}

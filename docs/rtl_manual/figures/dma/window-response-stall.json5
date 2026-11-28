@@ -1,0 +1,14 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'frontend_rsp_valid', wave: '0.1..0..' },
+    { name: 'frontend_rsp_ready', wave: '0...10..' },
+    { name: 'frontend_rsp_last', wave: '0.1..0..' },
+    { name: 'rsp_valid', wave: '0.1..0..' },
+    { name: 'rsp_ready', wave: '0...10..' },
+    { name: 'rsp_last', wave: '0.1..0..' },
+    { name: 'rsp_tag', wave: 'x.2..x..', data: ['T'] },
+  ],
+  head: { text: 'Window response: stalled final beat', tick: 0 },
+  config: { hscale: 2 },
+}

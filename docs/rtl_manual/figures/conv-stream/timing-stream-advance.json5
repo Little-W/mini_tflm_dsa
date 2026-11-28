@@ -1,0 +1,25 @@
+{
+  // Example conditions: p_register_descriptor=1, p_lanes=2, input_s16=0.
+  // STREAM, no descriptor commit or channel accept, no cache response error;
+  // 6 columns and 6 active columns remain; group has at least 6 channels.
+  // The qualified transfer inputs track the single accepted non-final output.
+  signal: [
+    { name: 'i_clk', wave: 'P....' },
+    { name: 'i_state', wave: '=....', data: ['STREAM'] },
+    { name: 'i_wr_valid', wave: '1..0.' },
+    { name: 'i_wr_ready', wave: '0.10.' },
+    { name: 'i_stream_operation_accept', wave: '0.10.' },
+    { name: 'i_stream_transfer_accept', wave: '0.10.' },
+    { name: 'i_tile_commit', wave: '0....' },
+    { name: 'o_chunk_count', wave: '=....', data: ['2'] },
+    { name: 'o_chunk_reaches_end', wave: '0....' },
+    { name: 'o_group_end_o_equal', wave: '0....' },
+    { name: 'o_addr', wave: '=..=.', data: ['0x100', '0x102'] },
+    { name: 'o_ch_q', wave: '=..=.', data: ['0', '2'] },
+    { name: 'col_remaining', wave: '=..=.', data: ['6', '4'] },
+    { name: 'active_remaining', wave: '=..=.', data: ['6', '4'] },
+  ],
+  head: { text: 'STREAM: stalled output then accepted chunk', tock: 0 },
+  foot: { text: 'Sample at rising edges; values shown are one selected scenario' },
+  config: { hscale: 3 },
+}

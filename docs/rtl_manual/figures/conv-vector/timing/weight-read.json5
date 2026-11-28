@@ -1,0 +1,10 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'i_rd_tap', wave: 'x=.=....', data: ['A', 'B'] },
+    { name: 'o_rd_data', wave: 'x.2.3...', data: ['weight A', 'weight B'] },
+  ],
+  head: { text: 'Private weight store synchronous read', tick: 0 },
+  foot: { text: 'A and B in range; existing data; no simultaneous writes' },
+  config: { hscale: 2 },
+}

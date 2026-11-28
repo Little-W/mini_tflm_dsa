@@ -1,0 +1,12 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p........' },
+    { name: 'load_bias_req', wave: '01..0....' },
+    { name: 'load_bias_granted', wave: '0..10....' },
+    { name: 'dma_start', wave: '0...10...' },
+    { name: 'dma_done', wave: '0.....10.' },
+    { name: 'load_group_done', wave: '0.....10.' },
+  ],
+  head: { text: 'bias_loader_ctrl：无尾块拆分的装载', tick: 0 },
+  config: { hscale: 2 },
+}

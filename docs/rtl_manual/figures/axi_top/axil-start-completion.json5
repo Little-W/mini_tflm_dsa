@@ -1,0 +1,23 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p...........' },
+    { name: 's_axil_awvalid', wave: '010.........' },
+    { name: 's_axil_awready', wave: '1.0....1....' },
+    { name: 's_axil_awaddr', wave: 'x=xxxxxxxxxx', data: ['CTRL'] },
+    { name: 's_axil_wvalid', wave: '0.10........' },
+    { name: 's_axil_wready', wave: '1..0...1....' },
+    { name: 's_axil_wdata', wave: 'x.=xxxxxxxxx', data: ['start=1'] },
+    { name: 's_axil_bvalid', wave: '0...1..0....' },
+    { name: 's_axil_bready', wave: '0.....1.....' },
+    { name: 's_axil_bresp', wave: 'x...=..x....', data: ['OKAY'] },
+    { name: 'npu_sa_ready', wave: '1...x.......' },
+    { name: 'calc_start', wave: '0...10......' },
+    { name: 'npu_busy', wave: '0...1.....0.' },
+    { name: 'npu_done_valid', wave: '0........10.' },
+    { name: 'npu_done_ready', wave: '1...........' },
+    { name: 'done_sticky', wave: '0.........1.' },
+  ],
+  head: { text: 'AXI-Lite start and completion example', tick: 0 },
+  foot: { text: 'Illustrative cycle counts; task duration varies' },
+  config: { hscale: 2 },
+}

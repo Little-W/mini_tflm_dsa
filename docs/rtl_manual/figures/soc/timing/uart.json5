@@ -1,0 +1,31 @@
+{
+  // Each slot is one clk cycle; transfers occur on the rising edge at its end.
+  // Reset is released; the example writes the divider at offset 0x4.
+  signal: [
+    { name: 'clk',                wave: 'p........' },
+    { name: 'rst_n',              wave: '1........' },
+    ['Write address',
+      { name: 's_axil_awaddr',    wave: 'x=.......', data: ['0x00000004'] },
+      { name: 's_axil_awvalid',   wave: '010......' },
+      { name: 's_axil_awready',   wave: '1.0....1.' },
+      { name: 'aw_seen_q',        wave: '0.1.0....' },
+    ],
+    ['Write data',
+      { name: 's_axil_wdata',     wave: 'x..=.....', data: ['0x00000020'] },
+      { name: 's_axil_wstrb',     wave: 'x..=.....', data: ['0xF'] },
+      { name: 's_axil_wvalid',    wave: '0..10....' },
+      { name: 's_axil_wready',    wave: '1...0..1.' },
+      { name: 'w_seen_q',         wave: '0........' },
+      { name: 'wr_accept',        wave: '0..10....' },
+      { name: 'uart_div_we',      wave: '0..=0....', data: ['0xF'] },
+    ],
+    ['Write response',
+      { name: 's_axil_bvalid',    wave: '0...1..0.' },
+      { name: 's_axil_bready',    wave: '0.....1..' },
+      { name: 's_axil_bresp',     wave: '=........', data: ['OKAY'] },
+    ],
+  ],
+  head: { text: 'AXI-Lite UART divider write with response backpressure', tock: 0 },
+  foot: { text: 'AW: cycle 1; W and register write: cycle 3; B: cycle 6' },
+  config: { hscale: 2 },
+}

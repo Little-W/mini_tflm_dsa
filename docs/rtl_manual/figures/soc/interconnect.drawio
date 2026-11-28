@@ -1,0 +1,15 @@
+<mxfile host="app.diagrams.net"><diagram name="interconnect"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1100" pageHeight="650"><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="title" value="soc_axi_interconnect" style="text;html=1;fontSize=24;fontStyle=1;align=center;" vertex="1" parent="1"><mxGeometry x="350" y="20" width="400" height="45" as="geometry"/></mxCell>
+<mxCell id="cpu" value="CPU AXI&#xa;s0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff0c9;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="60" y="110" width="220" height="80" as="geometry"/></mxCell>
+<mxCell id="npu" value="NPU AXI&#xa;s1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff0c9;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="800" y="110" width="220" height="80" as="geometry"/></mxCell>
+<mxCell id="decode" value="CPU 地址译码" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#cde5f3;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="60" y="300" width="220" height="80" as="geometry"/></mxCell>
+<mxCell id="arb" value="RAM 读写仲裁&#xa;来源与未完成计数" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffd5d9;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="430" y="300" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="ram" value="RAM AXI&#xa;m_ram" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#cde5f3;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="800" y="300" width="220" height="80" as="geometry"/></mxCell>
+<mxCell id="mmio" value="AXI-Lite 外设&#xa;NPU 配置 / UART / 控制" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d6ead3;strokeColor=#333333;strokeWidth=2;fontSize=18;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="60" y="490" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="e1" style="endArrow=block;startArrow=block;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="cpu" target="decode"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="endArrow=block;startArrow=block;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="decode" target="arb"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;startArrow=block;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="npu" target="arb"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="910" y="240"/><mxPoint x="560" y="240"/></Array></mxGeometry></mxCell>
+<mxCell id="e4" style="endArrow=block;startArrow=block;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="arb" target="ram"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e5" style="endArrow=block;startArrow=block;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.423;entryY=0;" edge="1" parent="1" source="decode" target="mmio"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

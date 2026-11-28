@@ -1,0 +1,13 @@
+{
+  signal: [
+    { name: 'clk', wave: 'p.......' },
+    { name: 'rst_n', wave: '01......' },
+    { name: 'i_clear', wave: '0....10.' },
+    { name: 'i_valid', wave: '0.1..0..' },
+    { name: 'i_tile_done', wave: '0..10...' },
+    { name: 'o_valid', wave: '0..1.0..' },
+    { name: 'o_tile_done', wave: '0...10..' },
+  ],
+  head: { text: 'registered_vector_add: capture and clear', tick: 0 },
+  config: { hscale: 2 },
+}
