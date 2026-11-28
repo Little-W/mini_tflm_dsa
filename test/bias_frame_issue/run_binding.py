@@ -73,7 +73,7 @@ def main():
         i_is_channel='frame_exec_p0',i_is_mode='o_is_mode',o_zero='bias_zero_o_equal',
         i_issue_eligible='controller_issue_eligible',i_frame_mode='o_frame_mode_q',
         i_base_nonzero='bias_base_nonzero',i_frame_phase='exec_frame_bias_phase',
-        i_visible_base_nonzero='controller_bias_base_nonzero',i_bias_available='bias_group_valid||bias_sleep',
+        i_visible_base_nonzero='controller_bias_base_nonzero',i_bias_available='bias_group_valid||bias_load_sleep',
         i_frame_incomplete='frame_issue_incomplete',i_output_complete='oa_calc_over',o_issue='controller_issue_qualified')
     if zero!=expected_zero:
         raise RuntimeError('偏置发送资格端口连接不完整')

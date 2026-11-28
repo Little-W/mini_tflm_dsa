@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -50,13 +51,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--source-root', type=Path, default=ROOT)
-    parser.add_argument('--reference', default='4927debf')
+    parser.add_argument('--reference', help='父模块连接的参考提交，默认按当前容量接口选择')
     parser.add_argument('--verilator', default='verilator')
     args = parser.parse_args()
     source = args.source_root.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    revision = subprocess.check_output(['git', 'rev-parse', args.reference+'^{commit}'],
+    if "p_late_output_capacity(1'b1)" in (source/'rtl/npu/top/npu_matrix_engine.sv').read_text():
+        # 双格式接口共同验证实际控制器、偏置选择及输出缓冲的完整连接。
+        subprocess.run([sys.executable, ROOT/'test/output_capacity_depth/run_binding.py',
+                        '--source-root', source, '--out', out,
+                        '--reference', args.reference or 'a4ffcef4',
+                        '--verilator', args.verilator], check=True)
+        return
+    revision = subprocess.check_output(['git', 'rev-parse', (args.reference or '4927debf')+'^{commit}'],
                                        cwd=source, text=True).strip()
     names = ('rtl/npu/top/npu_matrix_engine.sv', 'rtl/npu/top/npu_output_pipeline.sv')
     current = {name: (source/name).read_text() for name in names}

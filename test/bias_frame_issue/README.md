@@ -43,14 +43,32 @@
 
 上述控制修改不增加寄存器或流水周期。`validation.json` 记录实际通过的配置、源码摘要及检查日志摘要，`measurement.json` 保存完整连接的资源和路径结果。
 
+## 实际矩阵连接检查
+
+矩阵引擎将 `bias_load_sleep` 接入控制器的偏置等待条件，并以 `bias_group_valid || bias_load_sleep` 形成外部发送资格的偏置可用条件。输入组的 `bias_sleep` 独立保留其初始化含义。
+
+`run_matrix_binding.py` 从生产矩阵引擎读取这两处实际端口表达式。模型为 `bias_sleep` 和 `bias_load_sleep` 提供相互独立的任意输入，比较控制器本地发送条件与外部发送条件。控制器状态证明保留全部公开输出和全部共同寄存状态；纯组合中间信号仅用于计算，不作为内部状态对应条件。参考控制器提交为 `27771314`。
+
+| 检查 | 配置与范围 | 结果 |
+| --- | --- | ---: |
+| 完整控制器状态 | 通用与 FPGA 模式；6 种 `REG_WIDTH`；本地及实际外部连接 | 24 项通过 |
+| 实际发送表达式 | 通用与 FPGA 模式；10 种地址位宽；全部二态输入任意取值 | 20 项证明通过 |
+| 实际连接四态传播 | 两类偏置暂停独立取值、容量及完成条件、地址边界、全部输入逐位四态与多位未知 | 3,459,840 次比较通过 |
+| `numeric_m9_n255_k255` | 原配置及原始输入；全部 524,288 个内存字比较 | 8,911 周期，2,295 输出字节 |
+| 64 位输出反压 | 真实数据存储、输出数据与掩码、逐周期公开结果 | 81 组，12,392 字节通过 |
+
+数值测试逐周期检查本地与外部发送条件一致，以及发送容量条件与所选 FIFO 结果一致。该用例完成 256 次输入发送，输出摘要与参考运行相同。`matrix_validation.json` 保存实际连接、参数配置、源文件摘要、原始数值输入摘要和检查结果。
+
 ## 复现命令
 
 ```bash
 python test/bias_frame_issue/run.py --section control --out /tmp/bias_issue_controller
 python test/bias_frame_issue/run.py --section combinational --out /tmp/bias_issue_combinational
 python test/bias_frame_issue/run_binding.py --out /tmp/bias_issue_binding
+python test/bias_frame_issue/run_matrix_binding.py --out /tmp/matrix_issue_binding
 python test/bias_frame_issue/run_ps.py --out /tmp/bias_issue_ps --jobs 2
 python test/bias_frame_issue/measure.py --out /tmp/bias_issue_measurement
+python test/fifo_s16_pressure/run_numeric.py --bus-width 64 --jobs 1 --out /tmp/matrix_output_pressure
 ```
 
 依赖包括带 Slang 的 Yosys、Icarus Verilog，以及仓库的综合和路径统计脚本。源码摘要在验证结束时再次检查，确保结果对应同一组 RTL 文件。

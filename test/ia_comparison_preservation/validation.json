@@ -1,0 +1,178 @@
+{
+  "passed": true,
+  "input_constraints": [],
+  "source_sha256": {
+    "rtl/npu/loaders/ia_ordered_coordinate_update.sv": "a8f8c65bfb1ebab1f70a4110d7e688b51c4a96b1243c97a480c78444015004c9",
+    "test/ia_comparison_preservation/reference/ia_ordered_coordinate_same_reference.sv": "275afe3d3453919b311eae14e9c3a13c93d49d41350374620d511854d1172607",
+    "test/ia_comparison_preservation/reference/ia_ordered_coordinate_update_reference.sv": "1a20853b3ae7ad7ea1b4aee9794a37bcaf733c9810af01317ef65176c359b2c4",
+    "rtl/common/add_equal.sv": "6e5beaeb5b16341ccbf1ee59fa1ad036270db172a1246f00bf16de1d94f501e5",
+    "rtl/npu/loaders/ia_ordered_coordinate_same.sv": "f70cc6e687ac179444859653057165af5f299b8cdb065fc1ca7e5994260ce36e",
+    "rtl/common/increment_equal.sv": "2d571f3b6f1283de82636c4dd6b311946e765677092cdf0875b5b4452cb3e286",
+    "rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+    "rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+    "rtl/common/increment_equal_pair.sv": "a04d367685a00d366ca292aa283b59509d3e51c907120a97f8277c1895678b1c",
+    "rtl/npu/loaders/ia_loader.sv": "b14f11e3a5ac07db83a49fef713d8b069924c8331b87b95fb819c1910e04295b",
+    "rtl/npu/loaders/ia_loader_ctrl.sv": "aca546125e2bd894757cfa9bdc6052af222f533743c7a83f6c7d764923eddb3e"
+  },
+  "verification_script_sha256": "a110bb94056f7ba411c7b548b2c1122e28126af55d16e9d60d543dddb1191fb3",
+  "production_instance": "ia_ordered_coordinate_update #(\n            .p_width(REG_WIDTH), .p_low_width(LOG2_SIZE),\n            .p_preserve_increment_groups(1'b0)\n        ) u_demand_q0_update (\n            .i_update(init_cfg), .i_base(q0_base_q), .i_next_base(cfg_q0_base),\n            .i_offset(request_q0), .o_equal(demand_coordinate_same[1])\n        );",
+  "request_coordinate_expression": "assign request_q0 = REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;",
+  "cases": [
+    {
+      "width": 8,
+      "low_width": 2,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 25,
+      "four_state_patterns": 8792,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "fa2b43f568d80be7f0d269c32176d8b38540d389f1502ab2ab58f224ef156341",
+      "four_state_sha256": "a5cb7c5b5b9c5e084e078660c73cb06f75c780343c343fd5a7f5e038ee3dec67"
+    },
+    {
+      "width": 8,
+      "low_width": 2,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 25,
+      "four_state_patterns": 8792,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "279cb7bc9b43f27bb4b1444361d979ab33eeb40ed0cf79c2fb31735d7bf0a9f8",
+      "four_state_sha256": "63ea80f76f34fd3fb91b05e514d376bfc201e5a04de57aed757121d11f721132"
+    },
+    {
+      "width": 8,
+      "low_width": 4,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 25,
+      "four_state_patterns": 8792,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "ee956cecbb4886d349cd0bd0250298f171b40355f6696ddd3b5ab27844fdf242",
+      "four_state_sha256": "8a796e33fff139d1992b5b8b5f96f02cd1db1770592101230a07b6be45ca00da"
+    },
+    {
+      "width": 8,
+      "low_width": 4,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 25,
+      "four_state_patterns": 8792,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "dc10b62734bc2e4934481ede95591207b8a4f18d0d35171cad1c045412c38d0c",
+      "four_state_sha256": "b942710831fc43696203fa7dbf046e3cf3ae2d6193b625d73e5538167698d1d4"
+    },
+    {
+      "width": 16,
+      "low_width": 4,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 49,
+      "four_state_patterns": 9368,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "d1c47fa89184bbfd53040f9b2e5cfdf69ac436f6f9830777ab586bf32c931476",
+      "four_state_sha256": "ed5960c2cded1a71a36bb9d8cfb73f8d2444054cc72c7a5350f8eb4d5718019f"
+    },
+    {
+      "width": 16,
+      "low_width": 4,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 49,
+      "four_state_patterns": 9368,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "ccdc96f5005db610d298a21f2f4992722fcc0a55ab210313ab63e172bacc1ecb",
+      "four_state_sha256": "7ec833b1152fea9fddce8122891848fcef32ef117c0778fee2b84b3192abed4e"
+    },
+    {
+      "width": 32,
+      "low_width": 0,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "e317341b0e9a2732b4c1bf9d5ca363e875cf38c83dc255c9c78f7a8a408faeec",
+      "four_state_sha256": "a10b333d22a9492cadf7faea098da8744df937e3598a3fb76ad4b3be0ebdfb4f"
+    },
+    {
+      "width": 32,
+      "low_width": 0,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "1a112b0573685406d8a3051f1e9ce550a58ba563ea617463fab7cd7eb291600a",
+      "four_state_sha256": "8b5008bd04c0e765bb6eedb7f04d49dab67f601a32a71eb9198c089a2b2923ff"
+    },
+    {
+      "width": 32,
+      "low_width": 3,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "71e74ba004e16e500cfb15a4c0a3a9724cc4a4d6fb92798bf4572030094b725b",
+      "four_state_sha256": "21d00d685ccc3d831e2c6ee5020a334014a0a41ef5cab80b8e099e708d890e4d"
+    },
+    {
+      "width": 32,
+      "low_width": 3,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "0d97ffb4cec254f39aef42a0e7d901d1e87ce5ef642e02707a1f678b3c82724f",
+      "four_state_sha256": "3bb027a9fb6446532a7245291b80bfccf739452fe64aa5139fdec11920892c65"
+    },
+    {
+      "width": 32,
+      "low_width": 4,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "e918893f8397f34291dc3f1f02831114a62b02e2f4f23f29ae2a70ddea5c8b8a",
+      "four_state_sha256": "9aceb04a17cbc1567baf1a5dd2437d74b6a7153abe6c2f4392d5e2cd2d7ce770"
+    },
+    {
+      "width": 32,
+      "low_width": 4,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 97,
+      "four_state_patterns": 10520,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "eb22fbc4ffe155bc42dc2a395f030cc2e9c6e2d3e22bd71c9d593b301d534a9c",
+      "four_state_sha256": "0d2493526b6503921ffe4bc9be88872053b16564aa2f9c5d7a1226730d696805"
+    },
+    {
+      "width": 64,
+      "low_width": 4,
+      "mode": "generic",
+      "formal_passed": true,
+      "input_bits": 193,
+      "four_state_patterns": 12824,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "1a7f858e300bce42e2d6d1f40d3583756527090f817f2ce65b902fe8096900e9",
+      "four_state_sha256": "972aced1044d4b787ab5b45a8349fd839febb7b6d06332d7679913b9ae32dc17"
+    },
+    {
+      "width": 64,
+      "low_width": 4,
+      "mode": "fpga",
+      "formal_passed": true,
+      "input_bits": 193,
+      "four_state_patterns": 12824,
+      "every_input_bit_all_four_states": true,
+      "formal_sha256": "cc8a93cf9244076f22ac3bdc385f1aa4334e394da5aa0eeceecd8d1822a54d55",
+      "four_state_sha256": "3750f7115bc27876b63dd6fdca7a7fdaed316246f64927f207861e1786d6983a"
+    }
+  ],
+  "formal_cases": 14,
+  "four_state_patterns": 142672
+}

@@ -1,0 +1,1259 @@
+{
+  "reference_commit": "c08d240489a08aab21886c4297c07f0022f88b88",
+  "source_sha256": {
+    "reference": {
+      "rtl/npu/conv/conv_im2col_frontend_pkg.sv": "133f1bc893333aefa9d10084f4514348688579d716722ad64be72051616feb2c",
+      "rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+      "rtl/npu/conv/conv_full_address_add.sv": "0aa0d6a4d004c7f66fcf4dc2ece3faac85098a21d48c9d2d9aa7b592db37cd80",
+      "rtl/npu/conv/conv_im2col_prefetch.sv": "7b3b42443c57a74ccf3315f0572fa7f8e8534f0fbe35bf7d5565b3fcbc5a92c1",
+      "rtl/npu/conv/conv_geometry_movement_add.sv": "3375dcbc394f3b2e11c4526a076f21778397f4408329885aa7bc3218fa0e3cdf",
+      "rtl/common/add_equal.sv": "d67c3931ccbfe2dc8d3a180d56aeb317cbeef17d94b57ee17215ad06ff06270b",
+      "rtl/common/conditional_increment.sv": "55e0f5f89311c0f80409edad956b22dffcc9b7b9a7ca50c4b081970c61ca9b5e",
+      "rtl/common/parallel_prefix_add.sv": "8d684073809f8382ef4837dc456a06bd432047cb28379bd0cd32df2e08d9b63e",
+      "rtl/common/parallel_unsigned_compare.sv": "088b8112bb70e478127dd4efc8c93de9d6f6bd2a10699b03b3a1a8fe9c3e56d3",
+      "rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+      "rtl/common/parallel_prefix_high_group.sv": "7163c9b27bf15f564b784cddbc0a702425109eb7725482f1eaf7900d9be0e52f",
+      "rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "rtl/common/parallel_prefix_native_sums.sv": "a0441a90eefe2c4ac3b0f1507615e0e30e10c5db3ecf28d2a135087209aa7970",
+      "rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+    },
+    "current": {
+      "rtl/npu/conv/conv_im2col_frontend_pkg.sv": "133f1bc893333aefa9d10084f4514348688579d716722ad64be72051616feb2c",
+      "rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+      "rtl/npu/conv/conv_group_base_address.sv": "5ea7d974fef56d9aca6498646776274f1f2fe6803edbf6dd3536f52929778ada",
+      "rtl/npu/conv/conv_full_address_add.sv": "0aa0d6a4d004c7f66fcf4dc2ece3faac85098a21d48c9d2d9aa7b592db37cd80",
+      "rtl/npu/conv/conv_im2col_prefetch.sv": "5a8b40f997e7da770e49ab4e290dd21b4235726ec13857159c21a410c7f8a975",
+      "rtl/npu/conv/conv_geometry_movement_add.sv": "3375dcbc394f3b2e11c4526a076f21778397f4408329885aa7bc3218fa0e3cdf",
+      "rtl/common/add_equal.sv": "d67c3931ccbfe2dc8d3a180d56aeb317cbeef17d94b57ee17215ad06ff06270b",
+      "rtl/common/conditional_increment.sv": "55e0f5f89311c0f80409edad956b22dffcc9b7b9a7ca50c4b081970c61ca9b5e",
+      "rtl/common/parallel_prefix_add.sv": "8d684073809f8382ef4837dc456a06bd432047cb28379bd0cd32df2e08d9b63e",
+      "rtl/common/parallel_unsigned_compare.sv": "088b8112bb70e478127dd4efc8c93de9d6f6bd2a10699b03b3a1a8fe9c3e56d3",
+      "rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+      "rtl/common/parallel_prefix_high_group.sv": "7163c9b27bf15f564b784cddbc0a702425109eb7725482f1eaf7900d9be0e52f",
+      "rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "rtl/common/parallel_prefix_native_sums.sv": "a0441a90eefe2c4ac3b0f1507615e0e30e10c5db3ecf28d2a135087209aa7970",
+      "rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+    }
+  },
+  "external_input_constraints": [],
+  "cases": {
+    "prefetch_reference": {
+      "resources": {
+        "logic_lut_cells": 1159,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 1159,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 2328,
+        "dsp48e1": 10,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 70,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "CARRY4": 70,
+          "DSP48E1": 10,
+          "FDCE": 5,
+          "FDRE": 2322,
+          "FDSE": 1,
+          "INV": 2,
+          "LUT1": 3,
+          "LUT2": 152,
+          "LUT3": 176,
+          "LUT4": 184,
+          "LUT5": 232,
+          "LUT6": 412,
+          "MUXF7": 68
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "complete_module_depth": 12,
+      "complete_graph_verified": true,
+      "coordinate_valid_paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 10,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$12715",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.pf_window_ahead_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.pf_window_ahead_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$5866",
+                "type": "LUT4",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.pf_window_ahead_q",
+                "output_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5878",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "output_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5883",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "output_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5899",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "output_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+                "type": "MUXF7",
+                "input_port": "S[0]",
+                "output_port": "O[0]",
+                "input_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "output_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6465",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "output_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45998",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "output_net": "$abc$45789$aiger$o430",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$5754.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CYINIT[0]",
+                "output_port": "O[2]",
+                "input_net": "$abc$45789$aiger$o430",
+                "output_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|rtl/common/parallel_prefix_add.sv:265.17-266.48|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:320.94|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6729",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "output_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45860",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "output_net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          },
+          {
+            "combinational_cells": 4,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7737",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_cfg_valid_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_cfg_valid_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "CE",
+              "net": "$abc$45789$auto$simple.cc:230:make_patterns_logic$3276",
+              "category": "control",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$7254",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "i_cfg_valid_q",
+                "output_net": "$abc$45789$lut$aiger$o1731.A[3]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$7255",
+                "type": "LUT2",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$45789$lut$aiger$o1731.A[3]",
+                "output_net": "$techmap46855$abc$45789$lut$aiger$o2342.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger$o1681",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46855$abc$45789$lut$aiger$o2342.A[4]",
+                "output_net": "$techmap47124$auto$abc_ops_reintegrate.cc:722:reintegrate$45907.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45907",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47124$auto$abc_ops_reintegrate.cc:722:reintegrate$45907.A[0]",
+                "output_net": "$abc$45789$auto$simple.cc:230:make_patterns_logic$3276",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 10,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$12715",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.pf_window_ahead_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.pf_window_ahead_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$5866",
+                "type": "LUT4",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.pf_window_ahead_q",
+                "output_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5878",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "output_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5883",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "output_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5899",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "output_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+                "type": "MUXF7",
+                "input_port": "S[0]",
+                "output_port": "O[0]",
+                "input_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "output_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6465",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "output_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45998",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "output_net": "$abc$45789$aiger$o430",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$5754.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CYINIT[0]",
+                "output_port": "O[2]",
+                "input_net": "$abc$45789$aiger$o430",
+                "output_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|rtl/common/parallel_prefix_add.sv:265.17-266.48|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:320.94|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6729",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "output_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45860",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "output_net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          },
+          {
+            "combinational_cells": 4,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7737",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_cfg_valid_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_cfg_valid_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "CE",
+              "net": "$abc$45789$auto$simple.cc:230:make_patterns_logic$3276",
+              "category": "control",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$7254",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "i_cfg_valid_q",
+                "output_net": "$abc$45789$lut$aiger$o1731.A[3]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$7255",
+                "type": "LUT2",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$45789$lut$aiger$o1731.A[3]",
+                "output_net": "$techmap46855$abc$45789$lut$aiger$o2342.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger$o1681",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46855$abc$45789$lut$aiger$o2342.A[4]",
+                "output_net": "$techmap47124$auto$abc_ops_reintegrate.cc:722:reintegrate$45907.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45907",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47124$auto$abc_ops_reintegrate.cc:722:reintegrate$45907.A[0]",
+                "output_net": "$abc$45789$auto$simple.cc:230:make_patterns_logic$3276",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 10,
+        "endpoint_port_maximum_depth_histogram": {
+          "4": 1,
+          "10": 1
+        },
+        "report_limits": {
+          "paths": 8,
+          "groups": 8,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 5436,
+        "visited_graph_nodes": 5436,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA.last.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mul_sliceB_last",
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.g_prefetch_prepare[0].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3503",
+          "$flatten\\u_prefetch.g_prefetch_prepare[1].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3508",
+          "$flatten\\u_prefetch.g_prefetch_prepare[2].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3513",
+          "$flatten\\u_prefetch.u_prefetch_wrap_base.g_inferred_subtract.u_differences.$auto$xilinx_dsp.cc:34:addDsp$3498",
+          "$flatten\\u_prefetch.u_prefetch_wrapped_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3518",
+          "$flatten\\u_prefetch.u_prefetch_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3523",
+          "$flatten\\u_prefetch.u_window_y.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3528"
+        ],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "accepted_x_paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 10,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$14819",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.u_prefetch_x.i_a[17]",
+              "detail": "register output",
+              "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.accepted_coordinate_q[0] [17]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$5866",
+                "type": "LUT4",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.u_prefetch_x.i_a[17]",
+                "output_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5878",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "output_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5883",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "output_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5899",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "output_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+                "type": "MUXF7",
+                "input_port": "S[0]",
+                "output_port": "O[0]",
+                "input_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "output_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6465",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "output_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45998",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "output_net": "$abc$45789$aiger$o430",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$5754.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CYINIT[0]",
+                "output_port": "O[2]",
+                "input_net": "$abc$45789$aiger$o430",
+                "output_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|rtl/common/parallel_prefix_add.sv:265.17-266.48|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:320.94|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6729",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "output_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45860",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "output_net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 10,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$14819",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.u_prefetch_x.i_a[17]",
+              "detail": "register output",
+              "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.accepted_coordinate_q[0] [17]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12329",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:426.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45789$lut$aiger45788$5866",
+                "type": "LUT4",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.u_prefetch_x.i_a[17]",
+                "output_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5878",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46511$abc$45789$lut$aiger45788$5878.A[5]",
+                "output_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5883",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46512$abc$45789$lut$aiger45788$5883.A[4]",
+                "output_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$5899",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46513$abc$45789$lut$aiger45788$5899.A[5]",
+                "output_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+                "type": "MUXF7",
+                "input_port": "S[0]",
+                "output_port": "O[0]",
+                "input_net": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45999.A[6]",
+                "output_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6465",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46514$abc$45789$lut$aiger45788$6465.A[2]",
+                "output_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45998",
+                "type": "LUT3",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47201$auto$abc_ops_reintegrate.cc:722:reintegrate$45998.A[2]",
+                "output_net": "$abc$45789$aiger$o430",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$5754.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CYINIT[0]",
+                "output_port": "O[2]",
+                "input_net": "$abc$45789$aiger$o430",
+                "output_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_reference/measure.sv:248.85|rtl/common/parallel_prefix_add.sv:265.17-266.48|../ps_results/prefetch_coordinate_qualification/mapping/sources/reference/conv_im2col_prefetch.sv:320.94|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$abc$45789$lut$aiger45788$6729",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46487$abc$45789$lut$aiger45788$6729.A[4]",
+                "output_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45860",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap47095$auto$abc_ops_reintegrate.cc:722:reintegrate$45860.A[4]",
+                "output_net": "$abc$45789$flatten\\u_prefetch.$coordinate_valid_q$342",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 10,
+        "endpoint_port_maximum_depth_histogram": {
+          "10": 1
+        },
+        "report_limits": {
+          "paths": 8,
+          "groups": 8,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 4290,
+        "visited_graph_nodes": 4290,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA.last.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mul_sliceB_last",
+          "$flatten\\u_prefetch.$284.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.g_prefetch_prepare[0].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3503",
+          "$flatten\\u_prefetch.g_prefetch_prepare[1].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3508",
+          "$flatten\\u_prefetch.g_prefetch_prepare[2].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3513",
+          "$flatten\\u_prefetch.u_prefetch_wrap_base.g_inferred_subtract.u_differences.$auto$xilinx_dsp.cc:34:addDsp$3498",
+          "$flatten\\u_prefetch.u_prefetch_wrapped_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3518",
+          "$flatten\\u_prefetch.u_prefetch_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3523",
+          "$flatten\\u_prefetch.u_window_y.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3528"
+        ],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapped_sha256": "4eeaad7ab36c85e6d0e23d9ec90af80fe4f81d34ed8101d523c5fc71c7548663",
+      "mapped_functional_verification": {
+        "passed": true,
+        "method": "ABC9 &verify",
+        "log_sha256": "8815436abe51bc72a6c1164aa6e61c6dbeffd3146306de1926d8432dae771fce"
+      }
+    },
+    "prefetch_current": {
+      "resources": {
+        "logic_lut_cells": 1166,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 1166,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 2328,
+        "dsp48e1": 10,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 70,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "CARRY4": 70,
+          "DSP48E1": 10,
+          "FDCE": 5,
+          "FDRE": 2322,
+          "FDSE": 1,
+          "INV": 2,
+          "LUT1": 3,
+          "LUT2": 160,
+          "LUT3": 198,
+          "LUT4": 181,
+          "LUT5": 212,
+          "LUT6": 412,
+          "MUXF7": 66
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "complete_module_depth": 12,
+      "complete_graph_verified": true,
+      "coordinate_valid_paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 7,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7862",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_c_q[233]",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_c_q [233]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$6339",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "i_c_q[233]",
+                "output_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o633",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "output_net": "$abc$45424$aiger$o633",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "DI[2]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$o633",
+                "output_net": "$abc$45424$aiger$i5051",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:70.11-77.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$i5051",
+                "output_net": "$abc$45424$aiger$i5059",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[1]",
+                "input_net": "$abc$45424$aiger$i5059",
+                "output_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger45423$6693",
+                "type": "LUT4",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "output_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45495",
+                "type": "LUT6",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "output_net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              }
+            ]
+          },
+          {
+            "combinational_cells": 2,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7627",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_cfg_valid_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_cfg_valid_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "CE",
+              "net": "$techmap46623$abc$45424$lut$aiger$o1681.A[1]",
+              "category": "control",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$7224",
+                "type": "LUT3",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "i_cfg_valid_q",
+                "output_net": "$techmap46485$abc$45424$lut$aiger$o2341.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o2350",
+                "type": "LUT4",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46485$abc$45424$lut$aiger$o2341.A[0]",
+                "output_net": "$techmap46623$abc$45424$lut$aiger$o1681.A[1]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 7,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7862",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_c_q[233]",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_c_q [233]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$6339",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "i_c_q[233]",
+                "output_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o633",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "output_net": "$abc$45424$aiger$o633",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "DI[2]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$o633",
+                "output_net": "$abc$45424$aiger$i5051",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:70.11-77.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$i5051",
+                "output_net": "$abc$45424$aiger$i5059",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[1]",
+                "input_net": "$abc$45424$aiger$i5059",
+                "output_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger45423$6693",
+                "type": "LUT4",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "output_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45495",
+                "type": "LUT6",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "output_net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              }
+            ]
+          },
+          {
+            "combinational_cells": 2,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$7627",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "i_cfg_valid_q",
+              "detail": "register output",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:166.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "i_cfg_valid_q"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "CE",
+              "net": "$techmap46623$abc$45424$lut$aiger$o1681.A[1]",
+              "category": "control",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$7224",
+                "type": "LUT3",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "i_cfg_valid_q",
+                "output_net": "$techmap46485$abc$45424$lut$aiger$o2341.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o2350",
+                "type": "LUT4",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46485$abc$45424$lut$aiger$o2341.A[0]",
+                "output_net": "$techmap46623$abc$45424$lut$aiger$o1681.A[1]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 7,
+        "endpoint_port_maximum_depth_histogram": {
+          "2": 1,
+          "7": 1
+        },
+        "report_limits": {
+          "paths": 8,
+          "groups": 8,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 5441,
+        "visited_graph_nodes": 5441,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA.last.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mul_sliceB_last",
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.g_prefetch_prepare[0].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3505",
+          "$flatten\\u_prefetch.g_prefetch_prepare[1].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3510",
+          "$flatten\\u_prefetch.g_prefetch_prepare[2].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3515",
+          "$flatten\\u_prefetch.u_prefetch_wrap_base.g_inferred_subtract.u_differences.$auto$xilinx_dsp.cc:34:addDsp$3500",
+          "$flatten\\u_prefetch.u_prefetch_wrapped_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3520",
+          "$flatten\\u_prefetch.u_prefetch_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3525",
+          "$flatten\\u_prefetch.u_window_y.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3530"
+        ],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "accepted_x_paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 7,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$14666",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.prefetch_range_a[7]",
+              "detail": "register output",
+              "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.accepted_coordinate_q[0] [7]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$6339",
+                "type": "LUT6",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.prefetch_range_a[7]",
+                "output_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o633",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "output_net": "$abc$45424$aiger$o633",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "DI[2]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$o633",
+                "output_net": "$abc$45424$aiger$i5051",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:70.11-77.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$i5051",
+                "output_net": "$abc$45424$aiger$i5059",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[1]",
+                "input_net": "$abc$45424$aiger$i5059",
+                "output_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger45423$6693",
+                "type": "LUT4",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "output_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45495",
+                "type": "LUT6",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "output_net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 7,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$14666",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "u_prefetch.prefetch_range_a[7]",
+              "detail": "register output",
+              "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.accepted_coordinate_q[0] [7]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$12765",
+              "type": "FDRE",
+              "port": "D",
+              "net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+              "category": "data",
+              "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:439.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "u_prefetch.coordinate_valid_q"
+            },
+            "path": [
+              {
+                "cell": "$abc$45424$lut$aiger45423$6339",
+                "type": "LUT6",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "u_prefetch.prefetch_range_a[7]",
+                "output_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger$o633",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46315$abc$45424$lut$aiger45423$6345.A[4]",
+                "output_net": "$abc$45424$aiger$o633",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "DI[2]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$o633",
+                "output_net": "$abc$45424$aiger$i5051",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:70.11-77.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$45424$aiger$i5051",
+                "output_net": "$abc$45424$aiger$i5059",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$flatten\\u_prefetch.$202.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[1]",
+                "input_net": "$abc$45424$aiger$i5059",
+                "output_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "source": "../ps_results/prefetch_coordinate_qualification/mapping/prefetch_current/measure.sv:248.85|../ps_results/prefetch_coordinate_qualification/mapping/sources/current/conv_im2col_prefetch.sv:388.11-388.68|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:29.114-29.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              },
+              {
+                "cell": "$abc$45424$lut$aiger45423$6693",
+                "type": "LUT4",
+                "input_port": "I3[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46271$abc$45424$lut$aiger45423$6693.A[3]",
+                "output_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:51.26-53.19"
+              },
+              {
+                "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$45495",
+                "type": "LUT6",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap46746$auto$abc_ops_reintegrate.cc:722:reintegrate$45495.A[4]",
+                "output_net": "$abc$45424$flatten\\u_prefetch.$coordinate_valid_q$371",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 7,
+        "endpoint_port_maximum_depth_histogram": {
+          "7": 1
+        },
+        "report_limits": {
+          "paths": 8,
+          "groups": 8,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 4295,
+        "visited_graph_nodes": 4295,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA.last.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mul_sliceB_last",
+          "$flatten\\u_prefetch.$313.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceA[0].mul.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.sliceB[0].mul",
+          "$flatten\\u_prefetch.g_prefetch_prepare[0].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3505",
+          "$flatten\\u_prefetch.g_prefetch_prepare[1].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3510",
+          "$flatten\\u_prefetch.g_prefetch_prepare[2].u_sum.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3515",
+          "$flatten\\u_prefetch.u_prefetch_wrap_base.g_inferred_subtract.u_differences.$auto$xilinx_dsp.cc:34:addDsp$3500",
+          "$flatten\\u_prefetch.u_prefetch_wrapped_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3520",
+          "$flatten\\u_prefetch.u_prefetch_x.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3525",
+          "$flatten\\u_prefetch.u_window_y.g_inferred_add.u_native_sums.$auto$xilinx_dsp.cc:34:addDsp$3530"
+        ],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapped_sha256": "2989b4bc0ae1bc6e53b803f2c06b72290b215520352176bf5aa892788e528ed0",
+      "mapped_functional_verification": {
+        "passed": true,
+        "method": "ABC9 &verify",
+        "log_sha256": "49d2fbaea1db9fe43f6b0d8ae6690fb76826e3823289061b36dd7f26fe6cc0b4"
+      }
+    }
+  }
+}
