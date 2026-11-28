@@ -67,6 +67,7 @@ def preview_bench(source, direct_response=True):
     text = replace_once(text, "    int warm_accept_interval=0,warm_return_interval=0;", r'''
     int warm_accept_interval=0,warm_return_interval=0;
     int preview_direct=0,preview_conflicts=0,preview_fallbacks=0,preview_overlaps=0;
+    int read_results=0,read_result_stalls=0,read_result_reloads=0;
     always @(posedge clk) if(rst_n) begin
         if(dut.g_window.u_window.preview_active && dut.g_window.u_window.req_fire)
             preview_direct++;
@@ -76,6 +77,16 @@ def preview_bench(source, direct_response=True):
             preview_fallbacks++;
         if(dut.g_window.u_window.preview_active && dut.g_window.u_window.request_push && preview_valid)
             preview_overlaps++;
+        if(dut.g_window.u_window.u_request_path.read_result_capture) read_results++;
+        if(dut.g_window.u_window.u_request_path.read_result_valid && !rsp_ready) read_result_stalls++;
+        if(dut.g_window.u_window.u_request_path.read_result_valid &&
+           dut.g_window.u_window.u_request_path.read_result_capture) read_result_reloads++;
+    end
+    always @(negedge clk) if(rst_n && dut.g_window.u_window.u_request_path.read_result_valid) begin
+        if(dut.g_window.u_window.request_count!=1 || dut.g_window.u_window.response_count!=0 ||
+           dut.g_window.u_window.outstanding_count!=1 || dut.g_window.u_window.fg_state!=0 ||
+           !dut.g_window.u_window.req_fire)
+            $fatal(1,"synchronous result ownership");
     end
 ''')
     text = replace_once(text, "        reset_cache();configure(1);", r'''
@@ -139,6 +150,10 @@ def preview_bench(source, direct_response=True):
         if(preview_direct<64) $fatal(1,"prepared hit responses were not exercised");
         $display("CACHE_PREVIEW_CONTEXT direct=%0d conflicts=%0d fallbacks=%0d overlaps=%0d",
             preview_direct,preview_conflicts,preview_fallbacks,preview_overlaps);
+        if(read_results==0 || read_result_stalls==0 || read_result_reloads==0)
+            $fatal(1,"synchronous result coverage");
+        $display("CACHE_READ_RESULT accepted=%0d stalls=%0d reloads=%0d",
+            read_results,read_result_stalls,read_result_reloads);
         if(pending!=0 || accepted!=completed || peak!=DEMAND_DEPTH)''')
     text = replace_once(text, "    task automatic drain;", r'''
     task automatic continuous_stream(input int count,input int mode,
@@ -180,7 +195,7 @@ def preview_bench(source, direct_response=True):
             continuous_stream(32,1);drain();
             if(read_bytes!=old_bytes) $fatal(1,"resident pipeline generated AXI traffic");
             for(int i=first;i<accepted;i++) begin
-                if(completed_cycle[i]-accepted_cycle[i]!=(i==first ? 1 : 2))
+                if(completed_cycle[i]-accepted_cycle[i]!=1)
                     $fatal(1,"continuous response latency index=%0d latency=%0d",i-first,
                            completed_cycle[i]-accepted_cycle[i]);
                 if(i>first && accepted_cycle[i]-accepted_cycle[i-1]!=1)
@@ -211,17 +226,26 @@ def preview_bench(source, direct_response=True):
             int first;
             first=accepted;
             continuous_stream(8,1,0,1,0);drain();
-            if(completed_cycle[first]-accepted_cycle[first]!=2)
-                $fatal(1,"mismatched address did not use the request queue");
+            if(completed_cycle[first]-accepted_cycle[first]!=1)
+                $fatal(1,"queued address did not use the synchronous read result");
         end
         report("preview_address_mismatch");
+        continuous_stream(96,1,1);drain();
+        @(negedge clk);preview_valid=0;req_valid=0;preview_addr=32'h1100;
+        repeat(2) @(negedge clk);
+        req_addr=32'h1130;rsp_ready=0;req_valid=1;
+        do @(posedge clk);while(!req_ready);
+        @(negedge clk);req_valid=0;
+        repeat(4) @(negedge clk);
+        drain();
+        report("registered_synchronous_backpressure");
         configure(21);rsp_ready=1;req_window_index_valid=1;req_window_index=3;
         stream(1,1);drain();begin
             int first;
             first=accepted;
             continuous_stream(8,1,0,0,1);drain();
-            if(completed_cycle[first]-accepted_cycle[first]!=2)
-                $fatal(1,"mismatched set did not use the request queue");
+            if(completed_cycle[first]-accepted_cycle[first]!=1)
+                $fatal(1,"queued set did not use the synchronous read result");
         end
         report("preview_set_mismatch");
         configure(22,0);rsp_ready=1;
@@ -230,8 +254,8 @@ def preview_bench(source, direct_response=True):
         report("preview_serial_mode");''')
     if direct_response:
         text = replace_once(text,
-            'completed_cycle[i]-accepted_cycle[i]!=(i==first ? 1 : 2)',
-            'completed_cycle[i]-accepted_cycle[i]!=(i==first ? 0 : 2)')
+            'if(completed_cycle[i]-accepted_cycle[i]!=1)\n                    $fatal(1,"continuous response latency',
+            'if(completed_cycle[i]-accepted_cycle[i]!=(i==first ? 0 : 1))\n                    $fatal(1,"continuous response latency')
         text = replace_once(text,
             'if(completed_cycle[i]-accepted_cycle[i]!=1)\n                    $fatal(1,"prepared continuous response latency',
             'if(completed_cycle[i]-accepted_cycle[i]!=0)\n                    $fatal(1,"prepared continuous response latency')
@@ -301,11 +325,14 @@ def main():
         log = (out / "run.log").read_text()
         cases = [dict(re.findall(r"(\w+)=([^ ]+)", line)) for line in log.splitlines()
                  if line.startswith("CACHE_PIPELINE_CASE ")]
-        if len(cases) != 26 or "CACHE_PIPELINE_PASS " not in log:
-            raise RuntimeError("缓存预读检查未完成全部二十六项场景")
+        if len(cases) != 27 or "CACHE_PIPELINE_PASS " not in log:
+            raise RuntimeError("缓存预读检查未完成全部二十七项场景")
         context = re.search(r"CACHE_PREVIEW_CONTEXT direct=(\d+) conflicts=(\d+) fallbacks=(\d+) overlaps=(\d+)", log)
         if context is None or not all(int(value) > 0 for value in context.groups()):
             raise RuntimeError("缓存预读未覆盖命中、同步读写冲突和队列处理")
+        read_result = re.search(r"CACHE_READ_RESULT accepted=(\d+) stalls=(\d+) reloads=(\d+)", log)
+        if read_result is None or not all(int(value) > 0 for value in read_result.groups()):
+            raise RuntimeError("同步读取结果未覆盖连续返回、背压转存和同时接收")
         sets = re.search(r"CACHE_SET_COVERAGE highest=(\d+) indexed=(\d+) physical=(\d+) "
                          r"fills=(\d+) clears=(\d+) clear_cycles=(\d+) stride=(\d+)", log)
         if sets is None or int(sets[1]) != args.cache_sets - 1 or \
@@ -322,11 +349,12 @@ def main():
                    "cache_sets": args.cache_sets, "cache_ways": 2,
                    "cache_bytes": args.cache_sets * 2 * 128, "line_bytes": 128, "request_depth": args.depth,
                    "coverage": dict(zip(("direct", "conflicts", "fallbacks", "overlaps"), map(int, context.groups()))),
+                   "read_result_coverage": dict(zip(("accepted", "stalls", "reloads"), map(int, read_result.groups()))),
                    "set_coverage": dict(zip(("highest", "indexed", "physical", "fills", "clears",
                                               "clear_cycles", "stride"), map(int, sets.groups()))),
                    "command": command}
         (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-        print("CACHE_QUEUED_PREVIEW_PASS cases=26", f"sets={args.cache_sets}", flush=True)
+        print("CACHE_QUEUED_PREVIEW_PASS cases=27", f"sets={args.cache_sets}", flush=True)
     finally:
         if objects.is_dir():
             for path in objects.iterdir():

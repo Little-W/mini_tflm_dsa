@@ -1,0 +1,113 @@
+{
+  "passed": true,
+  "input_constraints": [],
+  "actual_module_and_storage": true,
+  "all_input_bits_cover_0_1_x_z": true,
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/cache_hit_return_reports/final_metadata/models.sv": "e7748dcf9181d85743d4466645a557c0b5662a3bc78fda482cc3af19b6a115e3",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv": "1ab21da452b689f03754301c27a4204e0a7ba8eed26125fce227d6dd0a0f2644",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/regfile.v": "c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/dma/cache/conv_cache_metadata_rank_hit.sv": "781f7c39c5a0c6f55e339d510da50a85b87603ff65cc2ccc765aa719c6ac549f",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/dma/cache/conv_cache_rank_table.sv": "84f93cde64ca69a8ccbc7d50010ca1d99175eab36aa39570be19850a8031741f",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/dma/cache/conv_cache_valid_forward.sv": "8e6a8bb990146a64042aa50d1508d525880b12b73952860abb526273fe406f93",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/dma/cache/conv_cache_rank_hit_write.sv": "44abc4b06848557df15d161fde542611ba680e91753235d02ecff6e4428432d0"
+  },
+  "cases": [
+    {
+      "mode": "generic",
+      "sets": 2,
+      "line_shift": 3,
+      "depth": 2,
+      "formal_passed": true,
+      "four_state_checks": 34644,
+      "coverage": {
+        "checks": 34644,
+        "width": 39,
+        "writes": 7823,
+        "forwards": 8560
+      },
+      "log_sha256": "4681a5cb6a42db09ce468314073f0fb3314fbe7bab63886a0555dc8bc783369c",
+      "four_state_log_sha256": "4897186f254ca683870357d58fdd768e5c74e54b23e82f8bc34e50d9dbed97ac"
+    },
+    {
+      "mode": "fpga",
+      "sets": 2,
+      "line_shift": 3,
+      "depth": 2,
+      "formal_passed": true,
+      "four_state_checks": 34644,
+      "coverage": {
+        "checks": 34644,
+        "width": 39,
+        "writes": 7823,
+        "forwards": 8560
+      },
+      "log_sha256": "3e83404014b390958f6200b58eab6c43c4bdfe3c5d96f60b8b624d21e9b9f3f4",
+      "four_state_log_sha256": "4897186f254ca683870357d58fdd768e5c74e54b23e82f8bc34e50d9dbed97ac"
+    },
+    {
+      "mode": "generic",
+      "sets": 16,
+      "line_shift": 7,
+      "depth": 2,
+      "formal_passed": true,
+      "four_state_checks": 34912,
+      "coverage": {
+        "checks": 34912,
+        "width": 44,
+        "writes": 7866,
+        "forwards": 5697
+      },
+      "log_sha256": "3d2cd4d6b82f044b9df0cfff1d5912fac5e6bd8299a303cf9439cba00ae95bb5",
+      "four_state_log_sha256": "d95da39eb4bbd6fc44edefa6a20626edd29a7bab5c42832da88fbd36fa7ccba1"
+    },
+    {
+      "mode": "fpga",
+      "sets": 16,
+      "line_shift": 7,
+      "depth": 2,
+      "formal_passed": true,
+      "four_state_checks": 34912,
+      "coverage": {
+        "checks": 34912,
+        "width": 44,
+        "writes": 7866,
+        "forwards": 5697
+      },
+      "log_sha256": "c6d4a2821c6da583958b3a2a8832dc7b9e9e6ac5d3d48560f3759baadcf03c85",
+      "four_state_log_sha256": "d95da39eb4bbd6fc44edefa6a20626edd29a7bab5c42832da88fbd36fa7ccba1"
+    },
+    {
+      "mode": "generic",
+      "sets": 256,
+      "line_shift": 7,
+      "depth": 4,
+      "formal_passed": true,
+      "four_state_checks": 35968,
+      "coverage": {
+        "checks": 35968,
+        "width": 56,
+        "writes": 8249,
+        "forwards": 3944
+      },
+      "log_sha256": "dbd4b8d70bc93cf6768538f8d438dffb064a5c9c3f0655e34c9767cf30f8d976",
+      "four_state_log_sha256": "8860a6d7204e12a915d0b23945dde91b714b1b1f43cc90c1c53c79949ec984a7"
+    },
+    {
+      "mode": "fpga",
+      "sets": 256,
+      "line_shift": 7,
+      "depth": 4,
+      "formal_passed": true,
+      "four_state_checks": 35968,
+      "coverage": {
+        "checks": 35968,
+        "width": 56,
+        "writes": 8249,
+        "forwards": 3944
+      },
+      "log_sha256": "b338fce868342a4bc790970581c88c05bb0ba04b9124612b58724376ca81c22e",
+      "four_state_log_sha256": "8860a6d7204e12a915d0b23945dde91b714b1b1f43cc90c1c53c79949ec984a7"
+    }
+  ]
+}

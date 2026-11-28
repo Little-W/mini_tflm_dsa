@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""综合完整缓存，比较预读结果进入响应队列后的资源与全部寄存器路径。"""
+"""综合完整缓存，比较同步读取返回的资源与全部寄存器路径。"""
 import argparse
 import json
 from pathlib import Path
@@ -21,9 +21,14 @@ def main():
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--dma',action='store_true',help='包含窗口队列、完整前端与 DMA 输出保存寄存器')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    relative='rtl/npu/dma/cache/conv_cache_request_path.sv'
-    previous=out/'reference_request_path.sv'
-    previous.write_bytes(subprocess.check_output(['git','show',args.reference+':'+relative],cwd=ROOT))
+    references={}
+    for name in ('conv_windowed_cache.sv','conv_cache_request_path.sv','conv_cache_metadata_way.sv'):
+        relative='rtl/npu/dma/cache/'+name
+        previous=out/'reference'/name
+        previous.parent.mkdir(parents=True,exist_ok=True)
+        previous.write_bytes(subprocess.check_output(['git','show',args.reference+':'+relative],cwd=ROOT))
+        references[ROOT/relative]=previous
+    previous=references[ROOT/'rtl/npu/dma/cache/conv_cache_request_path.sv']
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     if args.dma:
         top='axi_dual_block_dma'
@@ -43,7 +48,7 @@ def main():
     options+=['-I'+str(ROOT/'include')]
     cases={label:dict(top=top,parameters=parameters,options=options,
         configuration='实际 SoC 参数，保存全部端口与内部寄存器',
-        sources=[str(previous if label=='reference' and path==ROOT/relative else path)
+        sources=[str(references.get(path,path) if label=='reference' else path)
                  for path in sources]) for label in ('reference','current')}
     if 'conv_cache_preview_response u_response' in previous.read_text():
         helper=out/'reference_preview_response.sv'

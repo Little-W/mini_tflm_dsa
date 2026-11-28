@@ -1,0 +1,756 @@
+{
+  "register_to_register_paths": [
+    {
+      "combinational_cells": 8,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.lut0",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "hint_set[2]",
+          "output_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:79.45-79.70|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+          "type": "MUXF7",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "output_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11285",
+          "type": "LUT5",
+          "input_port": "I4[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "output_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11286",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "output_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$17105",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "output_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o764",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "output_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6365",
+          "type": "LUT5",
+          "input_port": "I3[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.hit_write_eligible",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$flatten\\g_metadata_way[0].u_metadata.u_rank_source.u_hit_write.$auto$abc_ops_reintegrate.cc:722:reintegrate$126977",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[0].u_metadata.u_rank_source.hit_write_eligible",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+          "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1136.7|rtl/npu/dma/cache/conv_cache_rank_table.sv:38.29|rtl/npu/dma/cache/conv_cache_metadata_way.sv:452.64|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 8,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[1].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.lut0",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "hint_set[2]",
+          "output_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:79.45-79.70|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+          "type": "MUXF7",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "output_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11285",
+          "type": "LUT5",
+          "input_port": "I4[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "output_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11286",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "output_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$17105",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "output_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o1240",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "output_net": "$techmap128803$abc$127235$lut$aiger$o6579.A[3]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6579",
+          "type": "LUT5",
+          "input_port": "I3[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128803$abc$127235$lut$aiger$o6579.A[3]",
+          "output_net": "g_metadata_way[1].u_metadata.u_rank_source.hit_write_eligible",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$flatten\\g_metadata_way[1].u_metadata.u_rank_source.u_hit_write.$auto$abc_ops_reintegrate.cc:722:reintegrate$126980",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[1].u_metadata.u_rank_source.hit_write_eligible",
+          "output_net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[2]",
+          "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1136.7|rtl/npu/dma/cache/conv_cache_rank_table.sv:38.29|rtl/npu/dma/cache/conv_cache_metadata_way.sv:452.64|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 7,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$17789",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "$abc$127235$lut$aiger$o6700.A[2]",
+        "detail": "register output",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "u_span.state [3]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[0].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[0]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger$o10005",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[2]",
+          "output_net": "rready",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7494",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "rready",
+          "output_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7495",
+          "type": "LUT2",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "output_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7506",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "output_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$10695",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "output_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6364",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "output_net": "g_metadata_way[0].u_metadata.fill_update",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$127547",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[0].u_metadata.fill_update",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[0]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 7,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[1].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[1]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.lut0",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "hint_set[2]",
+          "output_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:79.45-79.70|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+          "type": "MUXF7",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "output_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11285",
+          "type": "LUT5",
+          "input_port": "I4[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "output_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11286",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "output_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$17105",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "output_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o764",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "output_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$127546",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 7,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$17789",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "$abc$127235$lut$aiger$o6700.A[2]",
+        "detail": "register output",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "u_span.state [3]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[1].u_metadata.u_rank_source.g_bank[0].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[0]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger$o10005",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[2]",
+          "output_net": "rready",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7494",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "rready",
+          "output_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7495",
+          "type": "LUT2",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "output_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7506",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "output_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$10695",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "output_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6578",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "output_net": "g_metadata_way[1].u_metadata.fill_update",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$127542",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[1].u_metadata.fill_update",
+          "output_net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[0]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 7,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[1].u_metadata.u_rank_source.g_bank[1].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[1]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.lut0",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "hint_set[2]",
+          "output_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:79.45-79.70|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+          "type": "MUXF7",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "output_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11285",
+          "type": "LUT5",
+          "input_port": "I4[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "output_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11286",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "output_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$17105",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "output_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o1240",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "output_net": "$techmap128803$abc$127235$lut$aiger$o6579.A[3]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$127541",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128803$abc$127235$lut$aiger$o6579.A[3]",
+          "output_net": "g_metadata_way[1].u_metadata.u_rank_source.bank_i_wr_en[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    }
+  ],
+  "distinct_register_path_groups": [
+    {
+      "combinational_cells": 8,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.lut0",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "hint_set[2]",
+          "output_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:79.45-79.70|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.mux7",
+          "type": "MUXF7",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11279.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.genblk1.f0",
+          "output_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:81.13-81.52"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11285",
+          "type": "LUT5",
+          "input_port": "I4[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128713$abc$127235$lut$aiger127234$11285.A[4]",
+          "output_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$11286",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128715$abc$127235$lut$aiger127234$11286.A[1]",
+          "output_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$17105",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger127234$11387.A[6]",
+          "output_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o764",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129344$abc$127235$lut$aiger$o764.A[5]",
+          "output_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6365",
+          "type": "LUT5",
+          "input_port": "I3[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap129377$abc$127235$lut$aiger$o6365.A[3]",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.hit_write_eligible",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+        },
+        {
+          "cell": "$flatten\\g_metadata_way[0].u_metadata.u_rank_source.u_hit_write.$auto$abc_ops_reintegrate.cc:722:reintegrate$126977",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[0].u_metadata.u_rank_source.hit_write_eligible",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+          "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1136.7|rtl/npu/dma/cache/conv_cache_rank_table.sv:38.29|rtl/npu/dma/cache/conv_cache_metadata_way.sv:452.64|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    },
+    {
+      "combinational_cells": 7,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$17789",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "$abc$127235$lut$aiger$o6700.A[2]",
+        "detail": "register output",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "u_span.state [3]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[0].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[0]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      },
+      "path": [
+        {
+          "cell": "$abc$127235$lut$aiger$o10005",
+          "type": "LUT3",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[2]",
+          "output_net": "rready",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7494",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "rready",
+          "output_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7495",
+          "type": "LUT2",
+          "input_port": "I0[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o6700.A[4]",
+          "output_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$7506",
+          "type": "LUT6",
+          "input_port": "I5[0]",
+          "output_port": "O[0]",
+          "input_net": "$abc$127235$lut$aiger$o4865.A[2]",
+          "output_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger127234$10695",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128756$auto$abc_ops_reintegrate.cc:722:reintegrate$127390.A[1]",
+          "output_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$abc$127235$lut$aiger$o6364",
+          "type": "LUT2",
+          "input_port": "I1[0]",
+          "output_port": "O[0]",
+          "input_net": "$techmap128802$abc$127235$lut$aiger$o6578.A[1]",
+          "output_net": "g_metadata_way[0].u_metadata.fill_update",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+        },
+        {
+          "cell": "$auto$abc_ops_reintegrate.cc:722:reintegrate$127547",
+          "type": "LUT3",
+          "input_port": "I2[0]",
+          "output_port": "O[0]",
+          "input_net": "g_metadata_way[0].u_metadata.fill_update",
+          "output_net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[0]",
+          "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:47.26-48.41"
+        }
+      ]
+    }
+  ],
+  "longest_register_path_cells": 8,
+  "endpoint_port_maximum_depth_histogram": {
+    "7": 4,
+    "8": 2
+  },
+  "report_limits": {
+    "paths": 20,
+    "groups": 20,
+    "minimum_combinational_cells": 0
+  },
+  "graph_nodes": 10204,
+  "visited_graph_nodes": 10204,
+  "combinational_cycle_nodes": [],
+  "unclassified_cell_types": {},
+  "graph_complete": true,
+  "dsp_without_output_register": [
+    "$flatten\\g_address_range[0].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6460",
+    "$flatten\\g_address_range[10].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6465",
+    "$flatten\\g_address_range[11].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6470",
+    "$flatten\\g_address_range[1].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6475",
+    "$flatten\\g_address_range[2].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6480",
+    "$flatten\\g_address_range[3].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6485",
+    "$flatten\\g_address_range[4].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6490",
+    "$flatten\\g_address_range[5].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6495",
+    "$flatten\\g_address_range[6].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6500",
+    "$flatten\\g_address_range[7].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6505",
+    "$flatten\\g_address_range[8].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6510",
+    "$flatten\\g_address_range[9].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6515",
+    "$flatten\\g_rank_progress[0].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6520",
+    "$flatten\\g_rank_progress[1].u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6525",
+    "$flatten\\g_two_way_rank.u_compare.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6530",
+    "$flatten\\u_request_path.u_preview_base.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6535",
+    "$flatten\\u_request_path.u_preview_end.g_split_compare.u_difference.$auto$xilinx_dsp.cc:34:addDsp$6540"
+  ],
+  "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+}

@@ -1,0 +1,200 @@
+{
+  "parameters": {
+    "SETS": 16,
+    "WAYS": 2,
+    "LINE_BYTES": 128,
+    "BUS_WIDTH": 64,
+    "READ_WIDTH": 64,
+    "DMA_MAX_BYTES": 2048,
+    "CACHE_POLICY": 3,
+    "DEMAND_DEPTH": 2,
+    "p_defer_retire_shift": 1,
+    "p_preview_request": 1
+  },
+  "resources": {
+    "logic_lut_cells": 3159,
+    "distributed_ram_lut_sites_nominal": 140,
+    "shift_register_lut_sites_nominal": 0,
+    "lut_sites_nominal_before_packing": 3299,
+    "physical_lut_sites_after_placement": null,
+    "flip_flops": 1923,
+    "dsp48e1": 17,
+    "ramb36e1": 1,
+    "ramb18e1": 26,
+    "carry4": 51,
+    "unclassified_distributed_ram_types": [],
+    "cell_counts": {
+      "CARRY4": 51,
+      "DSP48E1": 17,
+      "FDCE": 378,
+      "FDPE": 32,
+      "FDRE": 1480,
+      "FDSE": 33,
+      "INV": 37,
+      "LUT1": 4,
+      "LUT2": 255,
+      "LUT3": 559,
+      "LUT4": 445,
+      "LUT5": 671,
+      "LUT6": 1225,
+      "MUXF7": 139,
+      "RAM32M": 35,
+      "RAMB18E1": 26,
+      "RAMB36E1": 1
+    },
+    "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+  },
+  "mapped_sha256": "5baa79a1d8f93f7bda6ed75e908fb4aae5d5aa0797fb6ed13831ebef32241324",
+  "observation_registers_in_resource_counts": false,
+  "graph_complete": true,
+  "combinational_cycle_nodes": [],
+  "paths": {
+    "state_to_all": {
+      "depth": 10,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19140",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "windowed_q",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "windowed_q"
+      },
+      "endpoint": {
+        "cell": "$auto$ff.cc:337:slice$11350",
+        "type": "FDCE",
+        "port": "D",
+        "net": "pf_hit_checked_next",
+        "category": "data",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1041.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "pf_hit_checked"
+      }
+    },
+    "all_inputs_to_all": {
+      "depth": 18,
+      "startpoint": {
+        "cell": "observe_input_req_addr_7",
+        "type": "FDRE",
+        "port": "Q",
+        "net": "req_addr[7]",
+        "detail": "register output",
+        "source": "",
+        "register_origin": "port.req_addr[7]"
+      },
+      "endpoint": {
+        "cell": "$auto$ff.cc:337:slice$18705",
+        "type": "FDRE",
+        "port": "D",
+        "net": "$1198y",
+        "category": "data",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1211.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+        "register_origin": "offer_next_range_q"
+      }
+    },
+    "all_inputs_and_state_to_all": {
+      "depth": 18,
+      "startpoint": {
+        "cell": "observe_input_req_addr_7",
+        "type": "FDRE",
+        "port": "Q",
+        "net": "req_addr[7]",
+        "detail": "register output",
+        "source": "",
+        "register_origin": "port.req_addr[7]"
+      },
+      "endpoint": {
+        "cell": "$auto$ff.cc:337:slice$18705",
+        "type": "FDRE",
+        "port": "D",
+        "net": "$1198y",
+        "category": "data",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1211.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+        "register_origin": "offer_next_range_q"
+      }
+    },
+    "state_to_rank_WE": {
+      "depth": 8,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      }
+    },
+    "all_to_rank_WE": {
+      "depth": 8,
+      "startpoint": {
+        "cell": "$auto$ff.cc:337:slice$19365",
+        "type": "FDCE",
+        "port": "Q",
+        "net": "hint_set[2]",
+        "detail": "register output",
+        "source": "../request_write_reports/cache_metadata_experiment/conv_windowed_cache_rank_ready.sv:1312.3|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:31.41-31.97",
+        "register_origin": "hint_set [2]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      }
+    },
+    "req_fire_to_rank_WE": {
+      "depth": 2,
+      "startpoint": {
+        "cell": "observe_event_req_fire",
+        "type": "FDRE",
+        "port": "Q",
+        "net": "req_fire",
+        "detail": "register output",
+        "source": "",
+        "register_origin": "event.req_fire"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      }
+    },
+    "req_valid_to_rank_WE": {
+      "depth": 4,
+      "startpoint": {
+        "cell": "observe_input_req_valid_0",
+        "type": "FDRE",
+        "port": "Q",
+        "net": "req_valid",
+        "detail": "register output",
+        "source": "",
+        "register_origin": "port.req_valid[0]"
+      },
+      "endpoint": {
+        "cell": "g_metadata_way[0].u_metadata.u_rank_source.g_bank[2].u_storage.mem.0.0",
+        "type": "RAM32M",
+        "port": "WE",
+        "net": "g_metadata_way[0].u_metadata.u_rank_source.bank_i_wr_en[2]",
+        "category": "control",
+        "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lutrams_xc5v_map.v:405.2-421.3",
+        "register_origin": null
+      }
+    }
+  }
+}

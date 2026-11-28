@@ -22,18 +22,9 @@ PROPERTIES='''
     assert (!(request_push && request_count == 0) || u_request_path.lookup_read_request == incoming_request);
   end
 '''
-RESPONSE_PROPERTIES='''
-  always_comb begin
-    assert (rsp_valid == (response_count != 0));
-    assert (rsp_data == u_request_path.saved_response_data);
-    assert (rsp_error == u_request_path.saved_response_error);
-    assert (response_push == (u_request_path.core_rsp_valid && core_rsp_ready));
-    assert (consumed_response == response_pop);
-    assert (rsp_success == (rsp_valid && !rsp_error));
-    assert (rsp_failure == (rsp_valid && rsp_error));
-    assert (core_rsp_ready == (response_count < DQ_CW'(DEMAND_DEPTH) || response_pop));
-  end
-'''
+RESPONSE_PROPERTIES = runpy.run_path(
+    str(ROOT/'test/cache_read_result/check_protocol.py'))['PROPERTIES']
+
 
 
 def digest(path):
@@ -49,7 +40,7 @@ def main():
     source_root=args.source_root.resolve()
     original=(source_root/CACHE).read_text();assert original.count('endmodule')==1
     modified=out/'conv_windowed_cache.sv'
-    properties=PROPERTIES+(RESPONSE_PROPERTIES if args.response_properties else '')
+    properties=RESPONSE_PROPERTIES if args.response_properties else PROPERTIES
     modified.write_text(original.replace('endmodule',properties+'\nendmodule'))
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources=resolver([modified],source_root);hashes={str(p):digest(p) for p in sources}
@@ -73,7 +64,7 @@ def main():
             result=dict(mode=mode,depth=depth,passed=True,log_sha256=digest(log))
             results.append(result);print(json.dumps(result),flush=True)
     assert all(digest(p)==h for p,h in hashes.items())
-    (out/'summary.json').write_text(json.dumps(dict(passed=True,properties=14 if args.response_properties else 6,
+    (out/'summary.json').write_text(json.dumps(dict(passed=True,properties=16 if args.response_properties else 6,
         reset_condition='rst_n=0 at initial proof cycle',input_constraints=[],
         source_sha256=hashes,formal=results),indent=2)+'\n')
 

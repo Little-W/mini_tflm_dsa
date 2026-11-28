@@ -139,7 +139,8 @@ def model(name, cache, metadata):
   logic [p_tag_read_ports-1:0][31:LB] tags_raw_data;
   logic [{count-1}:0] {metadata_valid};
   logic [{count-1}:0][31:LB] {metadata_tags};
-  logic lookup_valid_raw;
+  logic lookup_valid_raw,o_request_valid_raw;
+  logic [31:LB] o_request_tag_raw;
   logic [0:0] work_tag_hits,demand_tag_hits,fill_way;
   assign fill_way=1'b0;
   if(1) begin:g_saved_fill_match
@@ -342,6 +343,10 @@ def main():
     reference_sources = {path: read_sources(original, path) if original else
         read_reference_file(ROOT, args.reference_ref, path, text=True)
         for path in (CACHE, METADATA)}
+    if (original is None and 'conv_cache_request_path' in reference_sources[CACHE] and
+            'module conv_cache_request_path' not in reference_sources[CACHE]):
+        reference_sources[CACHE] += '\n' + read_reference_file(ROOT, args.reference_ref,
+            Path('rtl/npu/dma/cache/conv_cache_request_path.sv'), text=True)
     models = {"reference": model("reference", reference_sources[CACHE], reference_sources[METADATA]),
               "candidate": model("candidate", read_sources(root, CACHE), read_sources(root, METADATA))}
     combined_sources = read_sources(root, CACHE) + "\n" + read_sources(root, METADATA)
