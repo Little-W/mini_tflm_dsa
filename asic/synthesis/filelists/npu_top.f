@@ -45,9 +45,6 @@
 ../../rtl/npu/dma/conv_window_data_select.sv
 ../../rtl/npu/conv/conv_im2col_frontend.sv
 ../../rtl/npu/conv/conv_im2col_request_context.sv
-../../rtl/npu/conv/conv_im2col_request_pipeline.sv
-../../rtl/npu/conv/conv_im2col_request_payload.sv
-../../rtl/npu/conv/conv_im2col_row_lookahead.sv
 ../../rtl/npu/conv/conv_cfg_skip_group.sv
 ../../rtl/npu/conv/conv_im2col_row_request.sv
 ../../rtl/npu/conv/conv_count_threshold.sv
@@ -84,12 +81,6 @@
 ../../rtl/npu/conv/conv_channel_range_compare.sv
 ../../rtl/npu/conv/conv_im2col_prefetch.sv
 ../../rtl/npu/conv/conv_coordinate_step.sv
-../../rtl/npu/conv/conv_coordinate_limit.sv
-../../rtl/npu/conv/conv_descriptor_admission.sv
-../../rtl/npu/conv/conv_descriptor_admission_terms.sv
-../../rtl/npu/conv/conv_incoming_word_hit.sv
-../../rtl/npu/conv/conv_saved_word_step_match.sv
-../../rtl/npu/conv/conv_tile_remaining_range.sv
 ../../rtl/npu/conv/conv_coordinate_upper_group.sv
 ../../rtl/npu/conv/conv_coordinate_step_four_state.sv
 ../../rtl/npu/conv/conv_coordinate_range.sv
