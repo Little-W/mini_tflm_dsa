@@ -37,19 +37,19 @@ UNIT_BUILD := $(ROOT)/build/vcs/unit
 NPU_PACKAGES := $(ROOT)/rtl/npu/writeback/requant_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_frontend_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_control_pkg.sv
 NPU_RTL := $(NPU_PACKAGES) $(filter-out $(NPU_PACKAGES),$(sort $(shell find $(ROOT)/rtl/npu -type f \( -name '*.sv' -o -name '*.v' \))))
 NPU_RTL += $(if $(filter 1,$(ASIC_SRAM)),$(ROOT)/asic/rtl/smic40_sram_1r1w.sv $(SRAM_ROOT)/RAMTP128X16/verilog/RAMTP128X16.v $(SRAM_ROOT)/RAMTP1024X16/verilog/RAMTP1024X16.v,)
-COMMON_RTL := $(sort $(wildcard $(ROOT)/rtl/common/*.v $(ROOT)/rtl/common/*.sv))
+COMMON_RTL := $(sort $(shell find $(ROOT)/rtl/common -type f \( -name '*.v' -o -name '*.sv' \)))
 COMPUTE_RTL := $(ROOT)/rtl/npu/compute
 BUFFER_RTL := $(ROOT)/rtl/npu/buffers
 DMA_RTL := $(ROOT)/rtl/npu/dma
 PS_CODEC_RTL := $(sort $(wildcard $(ROOT)/rtl/npu/ps_compact/*.sv))
 
 UNIT_DMA_PACKAGES := rtl/npu/conv/conv_im2col_pkg.sv rtl/npu/conv/conv_im2col_frontend_pkg.sv rtl/npu/conv/vector_engine_pkg.sv rtl/npu/conv/vector_engine_control_pkg.sv
-UNIT_DMA_RTL := $(UNIT_DMA_PACKAGES) $(filter-out $(UNIT_DMA_PACKAGES),$(sort $(wildcard rtl/npu/conv/*.sv rtl/npu/dma/cache/*.sv))) rtl/npu/dma/conv_window_queue.sv rtl/npu/dma/axi_linear_block_dma.sv rtl/npu/dma/dma_register_buffer.sv rtl/npu/dma/axi_write_page_guard.sv rtl/npu/dma/axi_dual_block_dma.sv $(COMMON_RTL)
+UNIT_DMA_RTL := $(UNIT_DMA_PACKAGES) $(filter-out $(UNIT_DMA_PACKAGES),$(sort $(shell find rtl/npu/conv rtl/npu/dma/cache rtl/npu/dma/window -type f \( -name '*.sv' -o -name '*.v' \)))) rtl/npu/dma/block/axi_linear_block_dma.sv rtl/npu/dma/dma_register_buffer.sv rtl/npu/dma/block/axi_write_page_guard.sv rtl/npu/dma/block/axi_dual_block_dma.sv $(COMMON_RTL)
 SRCS_axi_dual_block_dma := $(UNIT_DMA_RTL) test/axi_dual_block_dma/tb_axi_dual_block_dma.sv
-SRCS_axi_block_dma_arbiter := $(UNIT_DMA_RTL) rtl/npu/dma/axi_block_dma_arbiter.sv test/axi_block_dma_arbiter/tb_axi_block_dma_arbiter.sv
-SRCS_ps_buffer := test/ps_buffer/tb_ps_buffer.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/ps_buffer_fifo.sv $(BUFFER_RTL)/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/ps_buffer_exact_ram.sv $(COMPUTE_RTL)/de_diagonalizer.sv $(COMMON_RTL) $(PS_CODEC_RTL)
-SRCS_compute_core := $(COMPUTE_DATA_DIR)/test_params_pkg.sv test/compute_core/tb_compute_core_if.sv test/compute_core/compute_core_test.sv test/compute_core/tb_compute_core.sv $(COMPUTE_RTL)/compute_core.sv $(COMPUTE_RTL)/bias_mux.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/ps_buffer_exact_ram.sv $(COMMON_RTL) $(COMPUTE_RTL)/ws_systolic_array.sv $(COMPUTE_RTL)/ws_systolic_cell.sv $(PS_CODEC_RTL)
-SRCS_npu_top := test/npu_top/tb_npu_top.sv test/npu_top/tb_sirv_stubs.v test/dep_modules/ddr_axi_mem_model.sv $(NPU_RTL) $(COMMON_RTL)
+SRCS_axi_block_dma_arbiter := $(UNIT_DMA_RTL) rtl/npu/dma/block/axi_block_dma_arbiter.sv test/axi_block_dma_arbiter/tb_axi_block_dma_arbiter.sv
+SRCS_ps_buffer := test/ps_buffer/tb_ps_buffer.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(PS_CODEC_RTL)
+SRCS_compute_core := $(COMPUTE_DATA_DIR)/test_params_pkg.sv test/compute_core/tb_compute_core_if.sv test/compute_core/compute_core_test.sv test/compute_core/tb_compute_core.sv $(COMPUTE_RTL)/compute_core.sv $(COMPUTE_RTL)/bias_mux.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(COMPUTE_RTL)/ws_systolic_array.sv $(COMPUTE_RTL)/ws_systolic_cell.sv $(PS_CODEC_RTL)
+SRCS_npu_top := test/npu_top/tb_npu_top.sv test/npu_top/tb_sirv_stubs.v test/dep_modules/ddr_axi_mem_model.sv $(NPU_RTL) $(COMMON_RTL) test/monitors/ia_loader_ctrl_observer.sv test/monitors/vec_s8_to_fifo_observer.sv
 PASS_axi_dual_block_dma := [AXI_DUAL_DMA] ALL PASS
 PASS_axi_block_dma_arbiter := [AXI_ARB] ALL PASS
 PASS_ps_buffer := PASS: partial-sum replay
@@ -116,7 +116,7 @@ vcs-unit-build: capacity-check $(NPU_CONFIG)
 	  cd '$(COMPUTE_DATA_DIR)' && $(PYTHON) '$(ROOT)/test/compute_core/gen_mats.py' --seed $(SEED); \
 	fi
 	$(VCS) -full64 -sverilog -timescale=1ns/1ps $(if $(filter 1,$(DEBUG)),-debug_access+all,) -top tb_$(UNIT) \
-	  $(UNIT_DEFINES) $(PCR_DEFINES) +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/test/compute_core \
+	  $(UNIT_DEFINES) $(PCR_DEFINES) +incdir+$(ROOT)/include +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/test/compute_core \
 	  -Mdir='$(UNIT_DIR)/csrc' -o '$(UNIT_DIR)/simv' \
 	  -l '$(UNIT_DIR)/compile.log' $(foreach src,$(SRCS_$(UNIT)),$(if $(filter /%,$(src)),$(src),$(ROOT)/$(src)))
 
@@ -225,15 +225,14 @@ CONV_RUNTIME_ROOT ?=
 CONV_FULL_RUN_JOBS ?= 2
 CONV_FULL_FLAGS ?=
 CONV_CACHE_SETS ?= $(shell expr $(IM2COL_CACHE_BYTES) / 32)
-CONV_CACHE_POLICY ?= 3
 CONV_BASELINE ?=
 CONV_BASELINE_REF ?=
 CONV_TOOL_ENV = PATH="$(dir $(abspath $(VERILATOR))):$$PATH"
 
-.PHONY: conv-verify conv-vectors conv-model conv-frontend conv-soc-ram conv-read-guard conv-page-split conv-reuse conv-driver conv-pcr-guard conv-dma conv-operand-drain conv-npu conv-input-audit conv-capacity conv-real-cnn conv-replacement conv-cosim conv-axil-protocol conv-disabled-config conv-narrow-kernel conv-gemm-regression conv-ram-inference conv-soc-perf
+.PHONY: conv-verify conv-vectors conv-model conv-frontend conv-soc-ram conv-read-guard conv-page-split conv-reuse conv-driver conv-pcr-guard conv-dma conv-operand-drain conv-npu conv-input-audit conv-capacity conv-real-cnn conv-cosim conv-axil-protocol conv-disabled-config conv-narrow-kernel conv-gemm-regression conv-ram-inference conv-soc-perf
 
 conv-verify:
-	@set -e; for target in conv-model conv-frontend conv-soc-ram conv-read-guard conv-page-split conv-reuse conv-driver conv-pcr-guard conv-dma conv-npu conv-input-audit conv-real-cnn conv-replacement conv-cosim conv-axil-protocol conv-disabled-config conv-narrow-kernel conv-gemm-regression conv-ram-inference; do \
+	@set -e; for target in conv-model conv-frontend conv-soc-ram conv-read-guard conv-page-split conv-reuse conv-driver conv-pcr-guard conv-dma conv-npu conv-input-audit conv-real-cnn conv-cosim conv-axil-protocol conv-disabled-config conv-narrow-kernel conv-gemm-regression conv-ram-inference; do \
 	  $(MAKE) --no-print-directory $$target; \
 	done
 
@@ -275,25 +274,16 @@ conv-operand-drain:
 	$(PYTHON) test/conv_dma/operand_drain/run.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/dma/operand_drain'
 
 conv-npu:
-	$(PYTHON) test/conv_npu/run.py --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --cache-policy $(CONV_CACHE_POLICY) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/npu'
+	$(PYTHON) test/conv_npu/run.py --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/npu'
 
 conv-input-audit:
-	$(PYTHON) test/conv_npu/run.py --reuse-audit --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --cache-policy $(CONV_CACHE_POLICY) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/input_audit'
+	$(PYTHON) test/conv_npu/run.py --reuse-audit --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/input_audit'
 
 conv-capacity:
-	$(PYTHON) test/conv_npu/capacity.py --verilator '$(VERILATOR)' --cache-policy $(CONV_CACHE_POLICY) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/capacity'
+	$(PYTHON) test/conv_npu/capacity.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/capacity'
 
 conv-real-cnn: conv-capacity
-	$(PYTHON) test/conv_npu/model_shapes.py --tiling-policy driver-auto --cache-policy $(CONV_CACHE_POLICY) --binaries-root '$(CONV_BUILD_DIR)/capacity' --out '$(CONV_BUILD_DIR)/real_cnn' --bypass
-
-conv-replacement:
-	mkdir -p '$(CONV_BUILD_DIR)/replacement'
-	$(PYTHON) test/conv_replacement/trace_model.py --out '$(CONV_BUILD_DIR)/replacement/traces'
-	$(PYTHON) test/conv_replacement/geometry_oracle.py --out '$(CONV_BUILD_DIR)/replacement/geometry_validation.json'
-	$(PYTHON) test/conv_replacement/predictor_test.py --verilator '$(VERILATOR)' --build '$(CONV_BUILD_DIR)/replacement/predictor_build' --out '$(CONV_BUILD_DIR)/replacement/predictor_validation.json'
-	$(PYTHON) test/conv_replacement/run_cache_policy.py --verilator '$(VERILATOR)' --out '$(CONV_BUILD_DIR)/replacement/cache'
-	$(PYTHON) test/conv_replacement/rtl_compare.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/replacement/npu/core_18' --profiles 2:512 2:1024 2:2048 1:1024 0:1024 2:4096
-	$(PYTHON) test/conv_replacement/rtl_compare.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/replacement/npu/remaining_7' --profiles 2:1024 --skip-build --reuse-builds-root '$(CONV_BUILD_DIR)/replacement/npu/core_18' --layers mnist_cnn:sg0:op0 mnist_cnn:sg0:op2 justure_detect:sg0:op1 justure_detect:sg0:op10 person_detect:sg0:op6 person_detect:sg0:op10 mobilenet_v2:sg0:op32
+	$(PYTHON) test/conv_npu/model_shapes.py --tiling-policy driver-auto --binaries-root '$(CONV_BUILD_DIR)/capacity' --out '$(CONV_BUILD_DIR)/real_cnn' --bypass
 
 conv-cosim:
 	@set -e; for size in $(CONV_COSIM_SIZES); do \

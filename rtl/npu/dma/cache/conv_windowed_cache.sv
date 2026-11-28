@@ -9,7 +9,6 @@ module conv_windowed_cache #(
   parameter int BUS_WIDTH=32,
   parameter int READ_WIDTH=32,
   parameter int DMA_MAX_BYTES=256*(BUS_WIDTH/8),
-  parameter int CACHE_POLICY=3,
   parameter int DEMAND_DEPTH=4,
   parameter int SI=$clog2(SETS),
   parameter int LB=$clog2(LINE_BYTES),

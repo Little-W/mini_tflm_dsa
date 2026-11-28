@@ -33,7 +33,6 @@ module npu_top #(
     parameter int unsigned CONV_CACHE_WAYS = 2,
     parameter int unsigned CONV_LINE_BYTES = 128,
     parameter int unsigned CONV_CACHE_SETS = IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES),
-    parameter int unsigned CONV_CACHE_POLICY = 3,
     parameter int unsigned ENABLE_DW_POOL = 1,
     parameter int unsigned DW_PE_COUNT = (SIZE < 16) ? SIZE : 16,
     parameter int unsigned ENABLE_VECTOR_ENGINE = ENABLE_DW_POOL,
@@ -851,13 +850,12 @@ module npu_top #(
             .CONV_CACHE_SETS(CONV_CACHE_SETS),
             .CONV_CACHE_WAYS(CONV_CACHE_WAYS),
             .CONV_LINE_BYTES(CONV_LINE_BYTES),
-            .CONV_CACHE_POLICY(CONV_CACHE_POLICY),
             .p_register_bus_error(1'b1)
         ) u_block_dma_arbiter (
             .clk                     (clk),
             .rst_n                   (core_rst_n),
             .abort                   (block_dma_arbiter_i_abort),
-            // 每个任务均更新 DMA 配置，矩阵与卷积使用各自的地址范围和缓存策略。
+            // 每个任务均更新 DMA 配置，矩阵与卷积使用各自的地址范围。
             .conv_cfg_valid          (run_vector ? vector_dma_cfg_valid : exec_dma_job_init),
             .conv_cfg_ready          (conv_cfg_ready),
             .conv_enable             (run_vector ? vector_dma_conv_enable : run_conv),

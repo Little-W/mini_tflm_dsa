@@ -35,8 +35,10 @@ VERILATOR_FLAGS := -sv -Wall $(TRACE_FLAGS) --timing --top-module tb_npu_top \
 	-DTB_AXI_READ_OUTSTANDING=$(AXI_READ_OUTSTANDING)
 
 NPU_TOP_SRC ?= $(NPU_RTL_DIR)/top/npu_top.sv
-NPU_SV := $(shell find $(NPU_RTL_DIR) -mindepth 2 -type f \( -name "*.sv" -o -name "*.v" \) ! -name "npu_top.sv" | sort)
-SRCS := $(TB) $(PROJECT_ROOT)/test/dep_modules/ddr_axi_mem_model.sv $(NPU_TOP_SRC) $(NPU_SV) $(RTL_ROOT)/common/pseudo_dual_port_ram.v
+NPU_PACKAGES := $(NPU_RTL_DIR)/conv/conv_im2col_pkg.sv $(NPU_RTL_DIR)/conv/conv_im2col_frontend_pkg.sv $(NPU_RTL_DIR)/conv/vector_engine_pkg.sv $(NPU_RTL_DIR)/conv/vector_engine_control_pkg.sv $(NPU_RTL_DIR)/writeback/requant_pkg.sv
+NPU_SV := $(filter-out $(NPU_PACKAGES),$(shell find $(NPU_RTL_DIR) -mindepth 2 -type f \( -name "*.sv" -o -name "*.v" \) ! -name "npu_top.sv" | sort))
+COMMON_RTL := $(sort $(foreach dir,arithmetic compare logic memory,$(wildcard $(RTL_ROOT)/common/$(dir)/*.v $(RTL_ROOT)/common/$(dir)/*.sv)))
+SRCS := $(NPU_PACKAGES) $(TB) $(PROJECT_ROOT)/test/dep_modules/ddr_axi_mem_model.sv $(NPU_TOP_SRC) $(NPU_SV) $(COMMON_RTL)
 
 SRCS += $(filter-out $(PROJECT_ROOT)/test/monitors/pico_% $(PROJECT_ROOT)/test/monitors/soc_%,$(wildcard $(PROJECT_ROOT)/test/monitors/*_observer.sv))
 
@@ -52,7 +54,7 @@ SIZES ?= 4 8 16
 CACHE_BLOCKS_LIST ?= 2 4 8
 SIM_ARGS ?= +DDR_RAND_LAT=1 +DDR_CMD_MAX_LAT=3 +DDR_W_MAX_LAT=2 +DDR_RSP_MAX_LAT=8
 
-INCLUDES = -I. -I$(PROJECT_ROOT)/rtl/npu/ps_compact
+INCLUDES = -I. -I$(PROJECT_ROOT)/include -I$(PROJECT_ROOT)/rtl/npu/ps_compact
 
 all: run
 

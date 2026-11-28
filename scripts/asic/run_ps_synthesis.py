@@ -160,9 +160,16 @@ def main():
     filelist.write_text('\n'.join(prepared_lines)+'\n')
     common_sources={}
     if args.common_root:
-        name='rtl/npu/writeback/vec_requant.sv'
-        common=args.common_root.resolve()/name
-        shutil.copy2(common,out/'sources'/name)
+        candidates=('rtl/npu/writeback/requant/vec_requant.sv','rtl/npu/writeback/vec_requant.sv')
+        name=next((item for item in candidates if (root/item).is_file()),None)
+        common_name=next((item for item in candidates if (args.common_root.resolve()/item).is_file()),None)
+        if name is None or common_name is None:
+            parser.error('Cannot find vec_requant.sv in source-root or common-root')
+        common=args.common_root.resolve()/common_name
+        target=out/'sources'/name
+        if set(re.findall(r'^\s*module\s+(\w+)', common.read_text(), re.M)) != set(re.findall(r'^\s*module\s+(\w+)', target.read_text(), re.M)):
+            parser.error('common-root vec_requant module definitions differ from source-root')
+        shutil.copy2(common,target)
         common_sources[str(common)]=hashlib.sha256(common.read_bytes()).hexdigest()
     parameters=dict(WEIGHT_WIDTH=16,DATA_WIDTH=16,SIZE=16,BUS_WIDTH=64,REG_WIDTH=32,ADDR_WIDTH=19,
         SHARED_BANK_BYTES=profile['bank_bytes'],SHARED_BANK_COUNT=args.shared_bank_count,

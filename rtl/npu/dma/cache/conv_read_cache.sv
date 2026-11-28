@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// Shared input cache. Policy 3 uses convolution-window lifetime and geometric
-// lookahead; policies 0-2 provide fixed-capacity replacement comparisons.
+// Shared input cache using convolution-window lifetime and geometric lookahead.
 `default_nettype none
 
-/* 按所选替换策略组织共享输入缓存，提供窗口预取和正式读取响应。 */ module conv_read_cache #(
+/* 提供窗口预取和正式读取响应。 */ module conv_read_cache #(
   parameter int SETS=128,
   parameter int WAYS=2,
   parameter int LINE_BYTES=16,
   parameter int BUS_WIDTH=32,
   parameter int READ_WIDTH=32,
   parameter int DMA_MAX_BYTES=256*(BUS_WIDTH/8),
-  parameter int CACHE_POLICY=3,
   parameter int DEMAND_DEPTH=4,
   parameter int SI=$clog2(SETS),
   parameter int LB=$clog2(LINE_BYTES),
@@ -77,17 +75,11 @@
   input wire logic prefetch_ref_index_valid = 1'b0 /* 预取参考位置携带有效窗口索引 */,
   input wire logic [31:0] prefetch_ref_index = 32'd0 /* 预取参考位置的窗口索引 */,
   input wire logic [31:0] prefetch_ref_epoch = 32'd0 /* 预取参考位置的窗口代次 */);
-  generate if (CACHE_POLICY==3) begin : g_window
+  generate begin : g_window
     conv_windowed_cache #(.SETS(SETS),.WAYS(WAYS),.LINE_BYTES(LINE_BYTES),
       .DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(READ_WIDTH),.DMA_MAX_BYTES(DMA_MAX_BYTES),
       .p_defer_retire_shift(p_defer_retire_shift),
       .p_preview_request(p_preview_request)) u_window (.*);
-  end else begin : g_reference
-    conv_read_cache_reference #(.SETS(SETS),.WAYS(WAYS),.LINE_BYTES(LINE_BYTES),
-      .CACHE_POLICY(CACHE_POLICY),.BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(READ_WIDTH),.DMA_MAX_BYTES(DMA_MAX_BYTES)) u_reference (.*);
-    assign prefetch_ready=1'b0;
-    assign rsp_success = rsp_valid && !rsp_error;
-    assign rsp_failure = rsp_valid && rsp_error;
   end endgenerate
 endmodule
 

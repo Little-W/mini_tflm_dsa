@@ -58,7 +58,7 @@ foreach source_file $design_sources {
         lappend rtl_files $source_file
     }
 }
-foreach source_file [lsort [glob -nocomplain -directory [file join $repo_root rtl common] *.v *.sv]] {
+foreach source_file [rtl_sources_recursive [file join $repo_root rtl common]] {
     if {$source_file ni $rtl_files} { lappend rtl_files $source_file }
 }
 

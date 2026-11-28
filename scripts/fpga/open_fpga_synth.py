@@ -45,7 +45,7 @@ CASES = {
     'vector_writeback': {
         'top': 'vector_writeback',
         'options': ['-GTILE=16', '-GBUS_WIDTH=64'],
-        'sources': ['rtl/npu/conv/vector_writeback.sv'],
+        'sources': ['rtl/npu/conv/vector/writeback/vector_writeback.sv'],
         'configuration': '16 result lanes, 64-bit bus',
     },
     'conv_cache_ram': {
@@ -58,11 +58,11 @@ CASES = {
         'top': 'vector_engine',
         'options': ['-D', 'SYNTHESIS=1', '-GTILE=16', '-GBUS_WIDTH=64', '-GPE_COUNT=8'],
         'sources': ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/vector_engine_pkg.sv',
-                    'rtl/npu/conv/vector_config_check.sv', 'rtl/npu/conv/vector_writeback.sv',
-                    'rtl/npu/conv/vector_round_shift.sv', 'rtl/npu/conv/vector_scalar_multiplier.sv',
-                    'rtl/npu/conv/vector_pe.sv', 'rtl/npu/conv/vector_softmax.sv',
-                    'rtl/npu/conv/vector_quant_params.sv',
-                    'rtl/npu/conv/vector_engine.sv'],
+                    'rtl/npu/conv/vector/vector_config_check.sv', 'rtl/npu/conv/vector/writeback/vector_writeback.sv',
+                    'rtl/npu/conv/vector/vector_round_shift.sv', 'rtl/npu/conv/vector/vector_scalar_multiplier.sv',
+                    'rtl/npu/conv/vector/vector_pe.sv', 'rtl/npu/conv/vector/softmax/vector_softmax.sv',
+                    'rtl/npu/conv/vector/operand/vector_quant_params.sv',
+                    'rtl/npu/conv/vector/vector_engine.sv'],
         'configuration': '16 result lanes, 8 vector processing elements, 64-bit bus',
     },
 }
@@ -82,6 +82,22 @@ NATIVE_COMBINATIONAL_HELPERS = {
         'conv_im2col_formatter_reduce', 'conv_im2col_formatter_mux'),
 }
 NATIVE_HELPER_FRAGMENTS = {'rtl/npu/conv/conv_im2col_stream.sv'}
+for _source, _directory in (
+    ('rtl/common/add_equal.sv', 'compare'),
+    ('rtl/common/onehot_mux.sv', 'logic'),
+):
+    NATIVE_COMBINATIONAL_HELPERS[_source.replace('rtl/common/', f'rtl/common/{_directory}/', 1)] = NATIVE_COMBINATIONAL_HELPERS[_source]
+# 保留历史路径，并为当前目录下的同一组模块注册路径。
+for _source, _modules in tuple(NATIVE_COMBINATIONAL_HELPERS.items()):
+    if _source.startswith('rtl/npu/conv/'):
+        _moved = _source.replace('rtl/npu/conv/', 'rtl/npu/conv/im2col/', 1)
+        NATIVE_COMBINATIONAL_HELPERS[_moved] = _modules
+        if _source in NATIVE_HELPER_FRAGMENTS:
+            NATIVE_HELPER_FRAGMENTS.add(_moved)
+        _nested = _source.replace('rtl/npu/conv/', 'rtl/npu/conv/im2col/stream/', 1)
+        NATIVE_COMBINATIONAL_HELPERS[_nested] = _modules
+        if _source in NATIVE_HELPER_FRAGMENTS:
+            NATIVE_HELPER_FRAGMENTS.add(_nested)
 # 独立文件和历史组合文件使用同一组模块名称，保持两种源码组织的读取方式。
 for _source, _modules in tuple(NATIVE_COMBINATIONAL_HELPERS.items()):
     for _module in _modules:
@@ -90,6 +106,18 @@ for _source, _modules in tuple(NATIVE_COMBINATIONAL_HELPERS.items()):
             NATIVE_COMBINATIONAL_HELPERS[_separate] = (_module,)
             if _source in NATIVE_HELPER_FRAGMENTS:
                 NATIVE_HELPER_FRAGMENTS.add(_separate)
+# 数据流子模块按比较、求和和格式化功能分目录，历史布局继续保留。
+for _directory, _modules in (
+    ('group_ranges', ('conv_channel_range_compare', 'conv_channel_outside_interval', 'conv_channel_wrap_threshold')),
+    ('sample_sum', ('conv_im2col_sample_sum_group', 'conv_im2col_sample_sum_carry',
+                    'conv_im2col_sample_sum_select', 'conv_im2col_sample_sum')),
+    ('formatter_mux', ('conv_im2col_formatter_reduce', 'conv_im2col_formatter_mux')),
+):
+    for _module in _modules:
+        _path = f'rtl/npu/conv/im2col/stream/{_directory}/{_module}.sv'
+        NATIVE_COMBINATIONAL_HELPERS[_path] = (_module,)
+        if _directory != 'group_ranges':
+            NATIVE_HELPER_FRAGMENTS.add(_path)
 NATIVE_TERMINAL_FUNCTION_SHA256 = {
     'combine': 'bbf2e7b872d159da8079ca33c2c39b9ada0b7c66c79cda70cce0bbc08107615e',
     'choose': '705e19fbe986f5a58a9f0e73e505ec51a70b8e591e6b7fd2033bd07336c8c84b',
@@ -124,8 +152,10 @@ _soc_parameters = {
 }
 def _soc_cpu_source(root):
     """项目维护的 CPU 源保留上游接口；历史源码目录使用固定子模块。"""
-    project_cpu = 'rtl/soc/picorv32_npu.v'
-    return project_cpu if (root / project_cpu).exists() else 'picorv32/picorv32.v'
+    for project_cpu in ('rtl/soc/cpu/picorv32_npu.v', 'rtl/soc/picorv32_npu.v'):
+        if (root / project_cpu).exists():
+            return project_cpu
+    return 'picorv32/picorv32.v'
 
 
 _soc_sources = _npu_sources + [str(path.relative_to(ROOT))
@@ -354,6 +384,13 @@ def native_terminal_function_assignments(source):
 
 def native_helper_frontend(source_names, options, top, folder):
     """Import helper interfaces with Slang and derive their full native definitions."""
+    # 拆分后的父模块通过依赖关系引用独立辅助模块；历史组合文件仍直接读取。
+    stream = 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    if stream in source_names:
+        resolver = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'rtl/source_files.py'))
+        dependencies = resolver['with_dependencies']([ROOT / stream], ROOT)
+        source_names = list(dict.fromkeys([*source_names, *(
+            str(path.relative_to(ROOT)) for path in dependencies if path.is_relative_to(ROOT))]))
     declarations = {path: set(re.findall(r'^\s*module\s+(?:automatic\s+|static\s+)?([A-Za-z_]\w*)\b',
                                         (ROOT / path).read_text(), re.MULTILINE))
                     for path in NATIVE_COMBINATIONAL_HELPERS if path in source_names}
@@ -603,9 +640,6 @@ def main():
     CASES['soc_top']['sources'] = npu_sources + [str(path.relative_to(ROOT))
         for folder in ('rtl/axi_top', 'rtl/soc') for path in sorted((ROOT / folder).rglob('*'))
         if path.suffix in ('.v', '.sv')] + ['rtl/soc_top.sv', _soc_cpu_source(ROOT), 'picorv32/picosoc/simpleuart.v']
-    vector_parameters = 'rtl/npu/conv/vector_quant_params.sv'
-    if (ROOT / vector_parameters).exists():
-        CASES['vector_engine']['sources'].append(vector_parameters)
     if args.case_config:
         CASES.update(json.loads(args.case_config.read_text()))
     unknown_cases = set(args.cases) - CASES.keys()
@@ -614,6 +648,14 @@ def main():
     dependency_reader = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'rtl/source_files.py'))
     for name in args.cases:
         case = CASES[name]
+        # 历史源码树仍使用迁移前的向量模块路径。
+        for index, source in enumerate(case['sources']):
+            if source.startswith('rtl/npu/conv/vector/') and not (ROOT / source).exists():
+                name = Path(source).name
+                for legacy in (f'rtl/npu/conv/vector/{name}', f'rtl/npu/conv/{name}'):
+                    if (ROOT / legacy).is_file():
+                        case['sources'][index] = legacy
+                        break
         case['sources'] = list(dict.fromkeys([name for name in case['sources'] if not name.startswith('rtl/common/')] + common))
         sources = dependency_reader['with_dependencies']([ROOT / name for name in case['sources']], ROOT)
         case['sources'] = [str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
