@@ -381,8 +381,9 @@ foreach path $include_dirs {{ puts "INCLUDE\\t[file normalize $path]" }}
         excluded = {ROOT / 'rtl/axi_top/axil_top_with_ram.sv'}
         self.assertTrue(excluded.issubset(set(required)))
         required = set(required) - excluded
-        memory_sources = {ROOT / 'test/models/soc_axi_ram.sv': ROOT / 'rtl/soc/soc_axi_ram.sv'}
-        for simulation_source, production_source in memory_sources.items():
+        # 仿真清单使用行为存储模型，器件工程使用对应的可综合共享存储模块。
+        replacements = {ROOT / 'test/models/soc_axi_ram.sv': ROOT / 'rtl/soc/soc_axi_ram.sv'}
+        for simulation_source, production_source in replacements.items():
             self.assertIn(simulation_source, required)
             required.remove(simulation_source)
             required.add(production_source)
@@ -393,7 +394,7 @@ foreach path $include_dirs {{ puts "INCLUDE\\t[file normalize $path]" }}
         self.assertIn(ROOT / 'rtl/soc_top.sv', actual)
         report = dict(command_model_only=True, dut_axil_sources=len(required),
                       vivado_sources=len(actual), excluded_simulation_wrappers=sorted(map(str, excluded)),
-                      simulation_memory_sources={str(source): str(target) for source, target in memory_sources.items()},
+                      production_replacements={str(key): str(value) for key, value in replacements.items()},
                       required_sources=sorted(map(str, required)), vivado_source_sha256={str(path): digest(path) for path in actual})
         (case / 'source_coverage.json').write_text(json.dumps(report, indent=2) + '\n')
 
