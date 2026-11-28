@@ -1,0 +1,67 @@
+{
+  "passed": true,
+  "scope": "Registered descriptor, request and row-address modes; actual WAIT_WORD and DESCRIPTOR_CHECK with an active first-word read. All other Boolean inputs are unrestricted.",
+  "assumptions": [],
+  "excluded_conditions": [
+    "wr_last",
+    "incoming_context",
+    "descriptor_accept_fire",
+    "descriptor_read_fire",
+    "tile_commit",
+    "tile_ready"
+  ],
+  "proved_exclusions": 12,
+  "proved_operation_modes": 2,
+  "reachable_future_sources": 6,
+  "cases": [
+    {
+      "name": "wait_word_exclusion",
+      "passed": true
+    },
+    {
+      "name": "wait_word_reachable_column",
+      "passed": true
+    },
+    {
+      "name": "wait_word_reachable_row",
+      "passed": true
+    },
+    {
+      "name": "wait_word_reachable_tap",
+      "passed": true
+    },
+    {
+      "name": "descriptor_check_pending_exclusion",
+      "passed": true
+    },
+    {
+      "name": "descriptor_check_pending_reachable_column",
+      "passed": true
+    },
+    {
+      "name": "descriptor_check_pending_reachable_row",
+      "passed": true
+    },
+    {
+      "name": "descriptor_check_pending_reachable_tap",
+      "passed": true
+    }
+  ],
+  "source_sha256": {
+    "rtl/common/onehot_mux.sv": "fa3b1c624d2c706d4926b2e0ecb33344ca60425b5c5e4347fc0b426a9f6d8b4a",
+    "rtl/common/onehot_mux_group.sv": "3926dfaa2f26fb717acc09adcd4cddd54a8eab7cf29c77629d8c03ecbdbde972",
+    "rtl/npu/conv/conv_descriptor_phase_context.sv": "1d9791d900c3fda59830f292d7582af14fbcf4faec95f7355f26e7bac0eab9f8",
+    "rtl/npu/conv/conv_descriptor_response_admission.sv": "6dbbaeeee0be05bbf34144d8be4a36c9fd637fdf4272704e4ca21a643139beb9",
+    "rtl/npu/conv/conv_im2col_descriptor.sv": "d2da33693e3a51ea238e7f5f5615981f4d886ccd4d5f8255ea6e4eac0273ad49",
+    "rtl/npu/conv/conv_im2col_frontend.sv": "86a1044e098cf0cd729b5e20fa425ab13a6b0dc01f6cc1f1f0b35dabd3756602",
+    "rtl/npu/conv/conv_im2col_frontend_pkg.sv": "133f1bc893333aefa9d10084f4514348688579d716722ad64be72051616feb2c",
+    "rtl/npu/conv/conv_im2col_stream.sv": "a350a6bfa82c934fd6a94eea8135183934b03397eb35606931a34d09adc289dd",
+    "rtl/npu/conv/conv_im2col_stream_control.sv": "424768398ae350e0ae65f9482278ba79f08ed3e7f832f89cadadb4c82bb34657",
+    "rtl/npu/conv/conv_stream_column_request.sv": "6d892b3467a674b306940af0cf498619b73023921fd951aa2a23e8f802a6e6ba",
+    "rtl/npu/conv/conv_stream_request_eligible.sv": "cbbef9771a4c3d2036021846f15c009c0747f9f54e32c12f00a72b38d4845f1b",
+    "rtl/npu/conv/conv_stream_row_request.sv": "d35c9421fa28ad66387138825fe016df87f4c5933b50b6ad861a7ee60f2ec743",
+    "rtl/npu/conv/conv_stream_row_request_context.sv": "90ca5cf5eba673fac97d5abf14bc245cb2188c3274007bb76074ad346018fec7",
+    "rtl/npu/conv/conv_stream_tap_request.sv": "64fcd52a89559bf6bb5aabc873f8a60bfd8edc6fb462aab47e50336de79017eb"
+  },
+  "reproduction": "source task_env.sh; python3 test/frontend_pipeline/check_future_request_scope.py --out build/future_request_scope"
+}

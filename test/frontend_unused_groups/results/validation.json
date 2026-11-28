@@ -1,0 +1,3269 @@
+{
+  "passed": true,
+  "reference_revision": "737cf568",
+  "source_sha256": {
+    "rtl/common/conditional_increment.sv": "e3658ca4248eabed6e7c1b9b84a4490e914db68fc009bcf6446120accae140ef",
+    "rtl/npu/conv/conv_group_range_select.sv": "2f80d7032140e9ae495cb08d1e12045d65e8aa7cd7488e5999668f9e74d31f84",
+    "rtl/npu/conv/conv_stream_epoch_sum.sv": "a2c1c691fe92827b13ef5f4a3dc537e455377d136600b5382eec4cb7ca950d1c",
+    "rtl/npu/conv/conv_im2col_geometry.sv": "0dded46d556aa3148f5019c3102b53fc365531d77aa11ab92bb8859ade0adb96",
+    "rtl/npu/conv/conv_im2col_stream.sv": "a350a6bfa82c934fd6a94eea8135183934b03397eb35606931a34d09adc289dd"
+  },
+  "report_sha256": "5bb4c0252ff067a0e1a92117690e7c84bcc855c2d5ae55a10d9b5e1530c08168",
+  "formal_properties": 134,
+  "four_state_comparisons": 213068,
+  "parameter_scope": {
+    "increment_width_group_pairs": [
+      [
+        1,
+        4
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        5,
+        4
+      ],
+      [
+        8,
+        4
+      ],
+      [
+        16,
+        4
+      ],
+      [
+        17,
+        6
+      ],
+      [
+        28,
+        5
+      ],
+      [
+        29,
+        5
+      ],
+      [
+        28,
+        6
+      ],
+      [
+        29,
+        6
+      ],
+      [
+        32,
+        6
+      ],
+      [
+        32,
+        4
+      ],
+      [
+        33,
+        4
+      ],
+      [
+        64,
+        4
+      ],
+      [
+        5,
+        1
+      ],
+      [
+        7,
+        3
+      ],
+      [
+        17,
+        8
+      ]
+    ],
+    "increment_native_groups": [
+      0,
+      1
+    ],
+    "lanes": [
+      1,
+      2,
+      3,
+      4,
+      7,
+      8,
+      16
+    ],
+    "modes": [
+      "generic",
+      "fpga"
+    ]
+  },
+  "input_assumptions": [],
+  "selection_encoding_assumptions": [],
+  "excluded_outputs": [],
+  "excluded_state": [],
+  "cases": [
+    {
+      "name": "increment_w1_g4_n0",
+      "mode": "generic",
+      "output_bits": 1,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "value": 1,
+          "enable": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "ea2cbd1f3152bcbc6e1386c2960915480d3b69fe3aade3e6a1e48d88cedd0cbd",
+      "four_state_log_sha256": "a5aab90b8ad0ebb4112189503755d1842e02056a65dfb645d0089ead9cc04dde"
+    },
+    {
+      "name": "increment_w1_g4_n0",
+      "mode": "fpga",
+      "output_bits": 1,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "value": 1,
+          "enable": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "f5c8b6025f42ab996284450cca0b43d625cc0c85b844147386053a99353f654d",
+      "four_state_log_sha256": "a5aab90b8ad0ebb4112189503755d1842e02056a65dfb645d0089ead9cc04dde"
+    },
+    {
+      "name": "increment_w1_g4_n1",
+      "mode": "generic",
+      "output_bits": 1,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "value": 1,
+          "enable": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "6592e532ffc9311c670f1bc6d29ea282c9fd4849c594719ac0362d98226ccc7c",
+      "four_state_log_sha256": "0e406bd71e864e0648081f1d122519d0096c53623c21440904d0bf4dbc966f57"
+    },
+    {
+      "name": "increment_w1_g4_n1",
+      "mode": "fpga",
+      "output_bits": 1,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "value": 1,
+          "enable": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "80705daa1fc5124ada34946f1e3aecaefb9a3d39cc9905bf4e88175c548501bc",
+      "four_state_log_sha256": "0e406bd71e864e0648081f1d122519d0096c53623c21440904d0bf4dbc966f57"
+    },
+    {
+      "name": "increment_w2_g4_n0",
+      "mode": "generic",
+      "output_bits": 2,
+      "formal_passed": true,
+      "four_state_comparisons": 610,
+      "coverage": {
+        "input_bits": 3,
+        "port_widths": {
+          "value": 2,
+          "enable": 1
+        },
+        "fully_covered_bits": 3,
+        "bit_values": {
+          "0": 514,
+          "1": 519,
+          "X": 391,
+          "Z": 406
+        }
+      },
+      "formal_log_sha256": "02a4843432314306df332049a8b86c243b20864a27ca1dbcd3352ed0e04ce5b1",
+      "four_state_log_sha256": "dd26d8292fa75c171b3ad0870f94605f43d7580366a11231b455036ff4c0d2d1"
+    },
+    {
+      "name": "increment_w2_g4_n0",
+      "mode": "fpga",
+      "output_bits": 2,
+      "formal_passed": true,
+      "four_state_comparisons": 610,
+      "coverage": {
+        "input_bits": 3,
+        "port_widths": {
+          "value": 2,
+          "enable": 1
+        },
+        "fully_covered_bits": 3,
+        "bit_values": {
+          "0": 514,
+          "1": 519,
+          "X": 391,
+          "Z": 406
+        }
+      },
+      "formal_log_sha256": "5b697c3f6d4b5f266df9e38e1879514cf194517e0cf5a630ce2a4c8f0c1b17d4",
+      "four_state_log_sha256": "dd26d8292fa75c171b3ad0870f94605f43d7580366a11231b455036ff4c0d2d1"
+    },
+    {
+      "name": "increment_w2_g4_n1",
+      "mode": "generic",
+      "output_bits": 2,
+      "formal_passed": true,
+      "four_state_comparisons": 610,
+      "coverage": {
+        "input_bits": 3,
+        "port_widths": {
+          "value": 2,
+          "enable": 1
+        },
+        "fully_covered_bits": 3,
+        "bit_values": {
+          "0": 514,
+          "1": 519,
+          "X": 391,
+          "Z": 406
+        }
+      },
+      "formal_log_sha256": "a2efe13391902c5e527db17f2d2b390382c44a30f0346d8370e1d4356e7735c1",
+      "four_state_log_sha256": "f6a7ff35c7eeae791e1f32a91f52b385d9a81c20552354a5e35ba0d05a2436d6"
+    },
+    {
+      "name": "increment_w2_g4_n1",
+      "mode": "fpga",
+      "output_bits": 2,
+      "formal_passed": true,
+      "four_state_comparisons": 610,
+      "coverage": {
+        "input_bits": 3,
+        "port_widths": {
+          "value": 2,
+          "enable": 1
+        },
+        "fully_covered_bits": 3,
+        "bit_values": {
+          "0": 514,
+          "1": 519,
+          "X": 391,
+          "Z": 406
+        }
+      },
+      "formal_log_sha256": "e7ee8313071ec7d77bf1ef663ed971e77f4cd29c1b97a2db3c859571e4de5ff3",
+      "four_state_log_sha256": "f6a7ff35c7eeae791e1f32a91f52b385d9a81c20552354a5e35ba0d05a2436d6"
+    },
+    {
+      "name": "increment_w3_g4_n0",
+      "mode": "generic",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 642,
+      "coverage": {
+        "input_bits": 4,
+        "port_widths": {
+          "value": 3,
+          "enable": 1
+        },
+        "fully_covered_bits": 4,
+        "bit_values": {
+          "0": 758,
+          "1": 767,
+          "X": 508,
+          "Z": 535
+        }
+      },
+      "formal_log_sha256": "637a9309e5cd3150e0ab2de03307e5fc205a69eb591bd2cf4f420d561c0f33ef",
+      "four_state_log_sha256": "af1c482005eeb4883cc3021857075e3a6a29e595414d091f9ae2d69ee54c9bc9"
+    },
+    {
+      "name": "increment_w3_g4_n0",
+      "mode": "fpga",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 642,
+      "coverage": {
+        "input_bits": 4,
+        "port_widths": {
+          "value": 3,
+          "enable": 1
+        },
+        "fully_covered_bits": 4,
+        "bit_values": {
+          "0": 758,
+          "1": 767,
+          "X": 508,
+          "Z": 535
+        }
+      },
+      "formal_log_sha256": "ae64f8ea070b7d8be429d534875766da5ae8eb4fd3dcd3d447762acf7b5d5056",
+      "four_state_log_sha256": "af1c482005eeb4883cc3021857075e3a6a29e595414d091f9ae2d69ee54c9bc9"
+    },
+    {
+      "name": "increment_w3_g4_n1",
+      "mode": "generic",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 642,
+      "coverage": {
+        "input_bits": 4,
+        "port_widths": {
+          "value": 3,
+          "enable": 1
+        },
+        "fully_covered_bits": 4,
+        "bit_values": {
+          "0": 758,
+          "1": 767,
+          "X": 508,
+          "Z": 535
+        }
+      },
+      "formal_log_sha256": "c30114bd0237eed934f25f4c8db3ea2558537645e71fb0ca3a981c4e315388fa",
+      "four_state_log_sha256": "77438f086e79ab1a21fdd465687654fe4a2c350da11e86ff7b265e28018ac3e9"
+    },
+    {
+      "name": "increment_w3_g4_n1",
+      "mode": "fpga",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 642,
+      "coverage": {
+        "input_bits": 4,
+        "port_widths": {
+          "value": 3,
+          "enable": 1
+        },
+        "fully_covered_bits": 4,
+        "bit_values": {
+          "0": 758,
+          "1": 767,
+          "X": 508,
+          "Z": 535
+        }
+      },
+      "formal_log_sha256": "bb0aa51e3d58d325e0429b45e9de3619239fa17c23654c4e6e4f22cc49bb6276",
+      "four_state_log_sha256": "77438f086e79ab1a21fdd465687654fe4a2c350da11e86ff7b265e28018ac3e9"
+    },
+    {
+      "name": "increment_w4_g4_n0",
+      "mode": "generic",
+      "output_bits": 4,
+      "formal_passed": true,
+      "four_state_comparisons": 674,
+      "coverage": {
+        "input_bits": 5,
+        "port_widths": {
+          "value": 4,
+          "enable": 1
+        },
+        "fully_covered_bits": 5,
+        "bit_values": {
+          "0": 944,
+          "1": 1100,
+          "X": 653,
+          "Z": 673
+        }
+      },
+      "formal_log_sha256": "e6f41b2d06442e758ce5f8606653a267c85d37e1c380d4aea57a665e1c477f4d",
+      "four_state_log_sha256": "a6dd0d0e0470744deba2d28b133181026c83d43bd8ca05200e88f3c314e0698c"
+    },
+    {
+      "name": "increment_w4_g4_n0",
+      "mode": "fpga",
+      "output_bits": 4,
+      "formal_passed": true,
+      "four_state_comparisons": 674,
+      "coverage": {
+        "input_bits": 5,
+        "port_widths": {
+          "value": 4,
+          "enable": 1
+        },
+        "fully_covered_bits": 5,
+        "bit_values": {
+          "0": 944,
+          "1": 1100,
+          "X": 653,
+          "Z": 673
+        }
+      },
+      "formal_log_sha256": "3b2c9cc8691da8f18b8b3ff6783b0d0cdae848f6850a69dd5f12023338a82a98",
+      "four_state_log_sha256": "a6dd0d0e0470744deba2d28b133181026c83d43bd8ca05200e88f3c314e0698c"
+    },
+    {
+      "name": "increment_w4_g4_n1",
+      "mode": "generic",
+      "output_bits": 4,
+      "formal_passed": true,
+      "four_state_comparisons": 674,
+      "coverage": {
+        "input_bits": 5,
+        "port_widths": {
+          "value": 4,
+          "enable": 1
+        },
+        "fully_covered_bits": 5,
+        "bit_values": {
+          "0": 944,
+          "1": 1100,
+          "X": 653,
+          "Z": 673
+        }
+      },
+      "formal_log_sha256": "de21afa9b763afa145d75a073de120707417e3ba1dead0739a57b818c1fc9ca6",
+      "four_state_log_sha256": "9d15a1e7110285556b780c23f036735017c9e65d6e4aae229a228063d0e72165"
+    },
+    {
+      "name": "increment_w4_g4_n1",
+      "mode": "fpga",
+      "output_bits": 4,
+      "formal_passed": true,
+      "four_state_comparisons": 674,
+      "coverage": {
+        "input_bits": 5,
+        "port_widths": {
+          "value": 4,
+          "enable": 1
+        },
+        "fully_covered_bits": 5,
+        "bit_values": {
+          "0": 944,
+          "1": 1100,
+          "X": 653,
+          "Z": 673
+        }
+      },
+      "formal_log_sha256": "8ecd3874cd1626a541dbb5643bb9cd455f12810c2dadfc6c2aadc5c63159585a",
+      "four_state_log_sha256": "9d15a1e7110285556b780c23f036735017c9e65d6e4aae229a228063d0e72165"
+    },
+    {
+      "name": "increment_w5_g4_n0",
+      "mode": "generic",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "5ba4aac02dd553baaee75a377aed0fa2ed80be3c23002eb26dc423604b759cd7",
+      "four_state_log_sha256": "8ab26c693b2bd4931c60d97d4d2aee21338919511cd8e3cf15bf025bd92bbb31"
+    },
+    {
+      "name": "increment_w5_g4_n0",
+      "mode": "fpga",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "7cc3f1608ffc50f3292778ed42b0ed0677281457c76f503578fb27c99f8f773f",
+      "four_state_log_sha256": "8ab26c693b2bd4931c60d97d4d2aee21338919511cd8e3cf15bf025bd92bbb31"
+    },
+    {
+      "name": "increment_w5_g4_n1",
+      "mode": "generic",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "40df001ad6ef612f42dedeae50f700757c78beffd78f2bebc6cb55fa4b296840",
+      "four_state_log_sha256": "6b977372975569ba0ffe15c2be181dd10ffd5fb7dda3d5a77fa6e19a620b0de9"
+    },
+    {
+      "name": "increment_w5_g4_n1",
+      "mode": "fpga",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "c1823922fb274b509617f63d529618d1c2765b1e8371b3189be6a780440e993b",
+      "four_state_log_sha256": "6b977372975569ba0ffe15c2be181dd10ffd5fb7dda3d5a77fa6e19a620b0de9"
+    },
+    {
+      "name": "increment_w8_g4_n0",
+      "mode": "generic",
+      "output_bits": 8,
+      "formal_passed": true,
+      "four_state_comparisons": 802,
+      "coverage": {
+        "input_bits": 9,
+        "port_widths": {
+          "value": 8,
+          "enable": 1
+        },
+        "fully_covered_bits": 9,
+        "bit_values": {
+          "0": 2439,
+          "1": 2329,
+          "X": 1234,
+          "Z": 1216
+        }
+      },
+      "formal_log_sha256": "8a758cc1a03bb293fbaea62afe3de244ac29636cc00cce4181c721c925b16e4a",
+      "four_state_log_sha256": "3cde7a49306d318259c993849f0331184d51d25826c0d9172e0c63c727deb5d5"
+    },
+    {
+      "name": "increment_w8_g4_n0",
+      "mode": "fpga",
+      "output_bits": 8,
+      "formal_passed": true,
+      "four_state_comparisons": 802,
+      "coverage": {
+        "input_bits": 9,
+        "port_widths": {
+          "value": 8,
+          "enable": 1
+        },
+        "fully_covered_bits": 9,
+        "bit_values": {
+          "0": 2439,
+          "1": 2329,
+          "X": 1234,
+          "Z": 1216
+        }
+      },
+      "formal_log_sha256": "ddc0122c50e59edd3c9bbdbeb121e24e3674a4c70f0988e9f0b505f0390ffea4",
+      "four_state_log_sha256": "3cde7a49306d318259c993849f0331184d51d25826c0d9172e0c63c727deb5d5"
+    },
+    {
+      "name": "increment_w8_g4_n1",
+      "mode": "generic",
+      "output_bits": 8,
+      "formal_passed": true,
+      "four_state_comparisons": 802,
+      "coverage": {
+        "input_bits": 9,
+        "port_widths": {
+          "value": 8,
+          "enable": 1
+        },
+        "fully_covered_bits": 9,
+        "bit_values": {
+          "0": 2439,
+          "1": 2329,
+          "X": 1234,
+          "Z": 1216
+        }
+      },
+      "formal_log_sha256": "0fe418499c788134c1c74b6e06bf7a3a4274748ed212de317cf3ff7a81b330d3",
+      "four_state_log_sha256": "53a611d4b079c7e205fdc79890834982ebff6e3031f71ca558e90c2f71ca53e1"
+    },
+    {
+      "name": "increment_w8_g4_n1",
+      "mode": "fpga",
+      "output_bits": 8,
+      "formal_passed": true,
+      "four_state_comparisons": 802,
+      "coverage": {
+        "input_bits": 9,
+        "port_widths": {
+          "value": 8,
+          "enable": 1
+        },
+        "fully_covered_bits": 9,
+        "bit_values": {
+          "0": 2439,
+          "1": 2329,
+          "X": 1234,
+          "Z": 1216
+        }
+      },
+      "formal_log_sha256": "805ca480800695ed254d528c13a40ead34e2c12dd441a4eda98affa137ac98bc",
+      "four_state_log_sha256": "53a611d4b079c7e205fdc79890834982ebff6e3031f71ca558e90c2f71ca53e1"
+    },
+    {
+      "name": "increment_w16_g4_n0",
+      "mode": "generic",
+      "output_bits": 16,
+      "formal_passed": true,
+      "four_state_comparisons": 1058,
+      "coverage": {
+        "input_bits": 17,
+        "port_widths": {
+          "value": 16,
+          "enable": 1
+        },
+        "fully_covered_bits": 17,
+        "bit_values": {
+          "0": 6791,
+          "1": 6600,
+          "X": 2292,
+          "Z": 2303
+        }
+      },
+      "formal_log_sha256": "f84ff41769106bcd6adc4d219f36c23a9c4de26de8d4af20bfd23fd3f59ec085",
+      "four_state_log_sha256": "96304d14502a7f215faa1eaf10a2a21739ef480d61da19524fba63800f45dd50"
+    },
+    {
+      "name": "increment_w16_g4_n0",
+      "mode": "fpga",
+      "output_bits": 16,
+      "formal_passed": true,
+      "four_state_comparisons": 1058,
+      "coverage": {
+        "input_bits": 17,
+        "port_widths": {
+          "value": 16,
+          "enable": 1
+        },
+        "fully_covered_bits": 17,
+        "bit_values": {
+          "0": 6791,
+          "1": 6600,
+          "X": 2292,
+          "Z": 2303
+        }
+      },
+      "formal_log_sha256": "75c382c9b8bc639c3de39956c12f93aac09239bde2d65b6afbd613f0aea79a1d",
+      "four_state_log_sha256": "96304d14502a7f215faa1eaf10a2a21739ef480d61da19524fba63800f45dd50"
+    },
+    {
+      "name": "increment_w16_g4_n1",
+      "mode": "generic",
+      "output_bits": 16,
+      "formal_passed": true,
+      "four_state_comparisons": 1058,
+      "coverage": {
+        "input_bits": 17,
+        "port_widths": {
+          "value": 16,
+          "enable": 1
+        },
+        "fully_covered_bits": 17,
+        "bit_values": {
+          "0": 6791,
+          "1": 6600,
+          "X": 2292,
+          "Z": 2303
+        }
+      },
+      "formal_log_sha256": "bc4458a8f23895fb9c500772a4f7a7bdfba438940dfd5295654535ca3eb5f631",
+      "four_state_log_sha256": "ab0b28b36482fddbd79993c76ef45e806e1c134daf611ef8ef260ee1300ea5c9"
+    },
+    {
+      "name": "increment_w16_g4_n1",
+      "mode": "fpga",
+      "output_bits": 16,
+      "formal_passed": true,
+      "four_state_comparisons": 1058,
+      "coverage": {
+        "input_bits": 17,
+        "port_widths": {
+          "value": 16,
+          "enable": 1
+        },
+        "fully_covered_bits": 17,
+        "bit_values": {
+          "0": 6791,
+          "1": 6600,
+          "X": 2292,
+          "Z": 2303
+        }
+      },
+      "formal_log_sha256": "2aea9f99f35c1124d44c4c7627768aeff3b4132b3b013aa80186118f5e32cb45",
+      "four_state_log_sha256": "ab0b28b36482fddbd79993c76ef45e806e1c134daf611ef8ef260ee1300ea5c9"
+    },
+    {
+      "name": "increment_w17_g6_n0",
+      "mode": "generic",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "ee929456444502dca2877bbdd555f6d3ab757aab7dd45138579a425372a0f111",
+      "four_state_log_sha256": "11c124686f70c2df6289614af9f71cc949ee753e7bda59258a03a87e155c9396"
+    },
+    {
+      "name": "increment_w17_g6_n0",
+      "mode": "fpga",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "3d848c3cae608b16400f10c0fc3b38e60ece541ea1d65ff1376fd6257d7e2d49",
+      "four_state_log_sha256": "11c124686f70c2df6289614af9f71cc949ee753e7bda59258a03a87e155c9396"
+    },
+    {
+      "name": "increment_w17_g6_n1",
+      "mode": "generic",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "8f5f8e5659a1027012c0b36fdac7e84cb3b5fa6aeff2113d39b1b1235dd8432b",
+      "four_state_log_sha256": "d8fe00052e836d099ca220d818355dfe790fbb7a78d303272ea9d32095b96ac8"
+    },
+    {
+      "name": "increment_w17_g6_n1",
+      "mode": "fpga",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "0d0916f01bbe257dcba2ff1a578068b1f658bc61bc042c66345f5fb877558f71",
+      "four_state_log_sha256": "d8fe00052e836d099ca220d818355dfe790fbb7a78d303272ea9d32095b96ac8"
+    },
+    {
+      "name": "increment_w28_g5_n0",
+      "mode": "generic",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "c083b8bdf531a3c667c6a114f16e3b20907b12f6aa03523750d21a4e1e8b2d40",
+      "four_state_log_sha256": "1cdf3852c55d75361512303dd9649e6fcb2166c6dd9d0c9227e5f67fdd0be8dd"
+    },
+    {
+      "name": "increment_w28_g5_n0",
+      "mode": "fpga",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "b90076af07b09f213d526c6eb146ff3ef8cb56a9d38fda3b0edaa6556ba37ed9",
+      "four_state_log_sha256": "1cdf3852c55d75361512303dd9649e6fcb2166c6dd9d0c9227e5f67fdd0be8dd"
+    },
+    {
+      "name": "increment_w28_g5_n1",
+      "mode": "generic",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "0b473f61db863dcc15bb4f9abd0a78dcff4ab621994519c6c23f9ca83838c843",
+      "four_state_log_sha256": "35512676365ff015ed1bef0ef57eda93d9baf3c6274d43ca81499db1676fb7c1"
+    },
+    {
+      "name": "increment_w28_g5_n1",
+      "mode": "fpga",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "138dfcf8032d379d0acad1985fee9f71a3e76acad8467d89da8460ded5fa1ef7",
+      "four_state_log_sha256": "35512676365ff015ed1bef0ef57eda93d9baf3c6274d43ca81499db1676fb7c1"
+    },
+    {
+      "name": "increment_w29_g5_n0",
+      "mode": "generic",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "add02569042516154abf7f2cb9b085c947afe9e0bc56e98b4d194200c1c26879",
+      "four_state_log_sha256": "863e8ecbf53130e7d74bfc36f47fca4c246b2747e657bbe0b4a9206d01eb5fd7"
+    },
+    {
+      "name": "increment_w29_g5_n0",
+      "mode": "fpga",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "2f58da34436ae08bd3727e83b3d17c34df1af1f9ce83556a321661168cac3c48",
+      "four_state_log_sha256": "863e8ecbf53130e7d74bfc36f47fca4c246b2747e657bbe0b4a9206d01eb5fd7"
+    },
+    {
+      "name": "increment_w29_g5_n1",
+      "mode": "generic",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "3ea898dc5c2d90800b0d3a26a504971e93e9cc05d53c6296743bc66a411f57fc",
+      "four_state_log_sha256": "182b718195437e7afab687f50e3c64f0dcf9edee3e8ba6095c1b16b1412b9f23"
+    },
+    {
+      "name": "increment_w29_g5_n1",
+      "mode": "fpga",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "c0b9503ac09f1a85deb7c021a8d913fe4d1a6e9b94838e29ab1030c42a2586a7",
+      "four_state_log_sha256": "182b718195437e7afab687f50e3c64f0dcf9edee3e8ba6095c1b16b1412b9f23"
+    },
+    {
+      "name": "increment_w28_g6_n0",
+      "mode": "generic",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "05bcbde0c71c4f5b102a62af2cd8f41863c7b04290aeedcc13040fd867646886",
+      "four_state_log_sha256": "fadee9cfe78c524f37c6ec6a819c073cfcce7f7fcca538031b2d6504d8af52f9"
+    },
+    {
+      "name": "increment_w28_g6_n0",
+      "mode": "fpga",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "9f8f5ed3cec0b330aec2640d1f0c7a624dd985bab99f2ec49e1cf2a6c30357de",
+      "four_state_log_sha256": "fadee9cfe78c524f37c6ec6a819c073cfcce7f7fcca538031b2d6504d8af52f9"
+    },
+    {
+      "name": "increment_w28_g6_n1",
+      "mode": "generic",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "dbf188eba77512f3ccc094acb25969085121d6043b16605139d71e9321ca4954",
+      "four_state_log_sha256": "4d69fd6a5d8c7e41413fb7189817894ce3fea616527b625a8ec15f8787ae547b"
+    },
+    {
+      "name": "increment_w28_g6_n1",
+      "mode": "fpga",
+      "output_bits": 28,
+      "formal_passed": true,
+      "four_state_comparisons": 1442,
+      "coverage": {
+        "input_bits": 29,
+        "port_widths": {
+          "value": 28,
+          "enable": 1
+        },
+        "fully_covered_bits": 29,
+        "bit_values": {
+          "0": 16122,
+          "1": 17863,
+          "X": 3917,
+          "Z": 3916
+        }
+      },
+      "formal_log_sha256": "93672dc0f25c0e83695f9dbfcff2e5f9009057ca37e965cfc569b706adf23058",
+      "four_state_log_sha256": "4d69fd6a5d8c7e41413fb7189817894ce3fea616527b625a8ec15f8787ae547b"
+    },
+    {
+      "name": "increment_w29_g6_n0",
+      "mode": "generic",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "a1dcf806903b4531cbe3261f99ffd5407f74a336a683c647f019f2cdd08de904",
+      "four_state_log_sha256": "f822d60dabbca99cf0c7bf1deb1907a636e2b9e14ca8fd37c2147d3cb0fabef5"
+    },
+    {
+      "name": "increment_w29_g6_n0",
+      "mode": "fpga",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "7eec33af8e7d96ab37ddb533a52984cbea2a685874537d4a13d2dc1d2a0ad939",
+      "four_state_log_sha256": "f822d60dabbca99cf0c7bf1deb1907a636e2b9e14ca8fd37c2147d3cb0fabef5"
+    },
+    {
+      "name": "increment_w29_g6_n1",
+      "mode": "generic",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "e4600b057a4ffdd3028b6f71e0e158265c05e7be975f259d84538496a305379d",
+      "four_state_log_sha256": "5873c39054ca93f1c89a2e0572eeceb5dd5cfb2f53f654e62531ddceaebd34c1"
+    },
+    {
+      "name": "increment_w29_g6_n1",
+      "mode": "fpga",
+      "output_bits": 29,
+      "formal_passed": true,
+      "four_state_comparisons": 1474,
+      "coverage": {
+        "input_bits": 30,
+        "port_widths": {
+          "value": 29,
+          "enable": 1
+        },
+        "fully_covered_bits": 30,
+        "bit_values": {
+          "0": 17265,
+          "1": 18847,
+          "X": 4049,
+          "Z": 4059
+        }
+      },
+      "formal_log_sha256": "934572e387b06b2c83a3d1e5aa70105ecb19ae2fa40c75d5ef80c4baa44a109c",
+      "four_state_log_sha256": "5873c39054ca93f1c89a2e0572eeceb5dd5cfb2f53f654e62531ddceaebd34c1"
+    },
+    {
+      "name": "increment_w32_g6_n0",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "1f94c79b1b755d270dcd0e43a9a1b66a92eeeb9b98d53e6053e3888930679ff8",
+      "four_state_log_sha256": "19ba2f98c182b742fc2aab8d1863d726743472933b898263a9f8e5ed1406d8b2"
+    },
+    {
+      "name": "increment_w32_g6_n0",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "c74f70677bf7b4741f6593f2d5a0a1198379ec32f64fb709d251e0b0e6ccdfb6",
+      "four_state_log_sha256": "19ba2f98c182b742fc2aab8d1863d726743472933b898263a9f8e5ed1406d8b2"
+    },
+    {
+      "name": "increment_w32_g6_n1",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "12baffad86f2594f293029d7425537e12372087821d7f6fb68b9f1aa174d102f",
+      "four_state_log_sha256": "1e31561238cd6bc4b865208feb1fa6fc8ccdb1b9d5f072257aeac38d39e156e6"
+    },
+    {
+      "name": "increment_w32_g6_n1",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "84e450dc5f711bdccbbccacc19391a92b3996d14a324b17f4c52a5c8f0890742",
+      "four_state_log_sha256": "1e31561238cd6bc4b865208feb1fa6fc8ccdb1b9d5f072257aeac38d39e156e6"
+    },
+    {
+      "name": "increment_w32_g4_n0",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "30f4fa960bfa5e3dc2089af5582893162c8ffa2a511b49bd894abd3a222242b1",
+      "four_state_log_sha256": "0d79f74cfedec7dadd8123d002bfd78f861b6a6b09317bb0a0ae8b63e4fb365b"
+    },
+    {
+      "name": "increment_w32_g4_n0",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "0565653555096de5366861f63a41aa4771590dda3a22353e41dbb79ff5402d7d",
+      "four_state_log_sha256": "0d79f74cfedec7dadd8123d002bfd78f861b6a6b09317bb0a0ae8b63e4fb365b"
+    },
+    {
+      "name": "increment_w32_g4_n1",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "4baaff4c635a82cc3ba97e9e7cb09809a072416b45d0ff6ab35b00fb2c87385d",
+      "four_state_log_sha256": "5e9c0b928dc5da353803ea7d117a82b48eee04dfeaa06d56ed6673c0c1b424f7"
+    },
+    {
+      "name": "increment_w32_g4_n1",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1570,
+      "coverage": {
+        "input_bits": 33,
+        "port_widths": {
+          "value": 32,
+          "enable": 1
+        },
+        "fully_covered_bits": 33,
+        "bit_values": {
+          "0": 19916,
+          "1": 22933,
+          "X": 4476,
+          "Z": 4485
+        }
+      },
+      "formal_log_sha256": "9af232a60d91ebd5a67aab25702d48417940917ea62c99ee8e1c51d5cdd12e24",
+      "four_state_log_sha256": "5e9c0b928dc5da353803ea7d117a82b48eee04dfeaa06d56ed6673c0c1b424f7"
+    },
+    {
+      "name": "increment_w33_g4_n0",
+      "mode": "generic",
+      "output_bits": 33,
+      "formal_passed": true,
+      "four_state_comparisons": 1602,
+      "coverage": {
+        "input_bits": 34,
+        "port_widths": {
+          "value": 33,
+          "enable": 1
+        },
+        "fully_covered_bits": 34,
+        "bit_values": {
+          "0": 20795,
+          "1": 24432,
+          "X": 4625,
+          "Z": 4616
+        }
+      },
+      "formal_log_sha256": "f16b8d6703363639de48023d2ef1a9d6be0284886877824d18a87773820f5462",
+      "four_state_log_sha256": "baf778fbcb855103cf4f89cc70cf36b1e39e3454270e5caefb736c5080281dfe"
+    },
+    {
+      "name": "increment_w33_g4_n0",
+      "mode": "fpga",
+      "output_bits": 33,
+      "formal_passed": true,
+      "four_state_comparisons": 1602,
+      "coverage": {
+        "input_bits": 34,
+        "port_widths": {
+          "value": 33,
+          "enable": 1
+        },
+        "fully_covered_bits": 34,
+        "bit_values": {
+          "0": 20795,
+          "1": 24432,
+          "X": 4625,
+          "Z": 4616
+        }
+      },
+      "formal_log_sha256": "4a5dab473adc48622e0210ff92a199fa5d8adf0bab9e74b62d405699c1449da8",
+      "four_state_log_sha256": "baf778fbcb855103cf4f89cc70cf36b1e39e3454270e5caefb736c5080281dfe"
+    },
+    {
+      "name": "increment_w33_g4_n1",
+      "mode": "generic",
+      "output_bits": 33,
+      "formal_passed": true,
+      "four_state_comparisons": 1602,
+      "coverage": {
+        "input_bits": 34,
+        "port_widths": {
+          "value": 33,
+          "enable": 1
+        },
+        "fully_covered_bits": 34,
+        "bit_values": {
+          "0": 20795,
+          "1": 24432,
+          "X": 4625,
+          "Z": 4616
+        }
+      },
+      "formal_log_sha256": "10459b12a77b0d9d31f0344f571aa504649f01f46e0684c3c4d7c2e792619b97",
+      "four_state_log_sha256": "86709a9341f48541848ee4ef109413276391a6934aaf882dcc9c68cde3f752af"
+    },
+    {
+      "name": "increment_w33_g4_n1",
+      "mode": "fpga",
+      "output_bits": 33,
+      "formal_passed": true,
+      "four_state_comparisons": 1602,
+      "coverage": {
+        "input_bits": 34,
+        "port_widths": {
+          "value": 33,
+          "enable": 1
+        },
+        "fully_covered_bits": 34,
+        "bit_values": {
+          "0": 20795,
+          "1": 24432,
+          "X": 4625,
+          "Z": 4616
+        }
+      },
+      "formal_log_sha256": "6db6ccde2f487c96e6bfc1d9696b1882b47c8fa254a7f7709bc454e7557f15b4",
+      "four_state_log_sha256": "86709a9341f48541848ee4ef109413276391a6934aaf882dcc9c68cde3f752af"
+    },
+    {
+      "name": "increment_w64_g4_n0",
+      "mode": "generic",
+      "output_bits": 64,
+      "formal_passed": true,
+      "four_state_comparisons": 2594,
+      "coverage": {
+        "input_bits": 65,
+        "port_widths": {
+          "value": 64,
+          "enable": 1
+        },
+        "fully_covered_bits": 65,
+        "bit_values": {
+          "0": 73979,
+          "1": 76878,
+          "X": 8897,
+          "Z": 8856
+        }
+      },
+      "formal_log_sha256": "31d22966c9bcf944413586eac21cbb737fa1f058f90920f57e6465cd4640a898",
+      "four_state_log_sha256": "252bfd32396807a66cb1499aa608b86a7abdec1168d60b01253214d708f91913"
+    },
+    {
+      "name": "increment_w64_g4_n0",
+      "mode": "fpga",
+      "output_bits": 64,
+      "formal_passed": true,
+      "four_state_comparisons": 2594,
+      "coverage": {
+        "input_bits": 65,
+        "port_widths": {
+          "value": 64,
+          "enable": 1
+        },
+        "fully_covered_bits": 65,
+        "bit_values": {
+          "0": 73979,
+          "1": 76878,
+          "X": 8897,
+          "Z": 8856
+        }
+      },
+      "formal_log_sha256": "bd0befd56bb132f474a033c0a460fd404aae6363f518786b3b06b76a56c65815",
+      "four_state_log_sha256": "252bfd32396807a66cb1499aa608b86a7abdec1168d60b01253214d708f91913"
+    },
+    {
+      "name": "increment_w64_g4_n1",
+      "mode": "generic",
+      "output_bits": 64,
+      "formal_passed": true,
+      "four_state_comparisons": 2594,
+      "coverage": {
+        "input_bits": 65,
+        "port_widths": {
+          "value": 64,
+          "enable": 1
+        },
+        "fully_covered_bits": 65,
+        "bit_values": {
+          "0": 73979,
+          "1": 76878,
+          "X": 8897,
+          "Z": 8856
+        }
+      },
+      "formal_log_sha256": "0631214936ceccad02fb331dfa56cc9135305f007a1636e2b97a8f8255bc78a1",
+      "four_state_log_sha256": "fe892fb174e7daeac55a85f84c695d6df0fc3c897d9fd19b058af1eb0298cf60"
+    },
+    {
+      "name": "increment_w64_g4_n1",
+      "mode": "fpga",
+      "output_bits": 64,
+      "formal_passed": true,
+      "four_state_comparisons": 2594,
+      "coverage": {
+        "input_bits": 65,
+        "port_widths": {
+          "value": 64,
+          "enable": 1
+        },
+        "fully_covered_bits": 65,
+        "bit_values": {
+          "0": 73979,
+          "1": 76878,
+          "X": 8897,
+          "Z": 8856
+        }
+      },
+      "formal_log_sha256": "3f6d24db61235239fc745aabfe96c2e346271ddef7b888e6ce12da839a10e605",
+      "four_state_log_sha256": "fe892fb174e7daeac55a85f84c695d6df0fc3c897d9fd19b058af1eb0298cf60"
+    },
+    {
+      "name": "increment_w5_g1_n0",
+      "mode": "generic",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "8acf64976b018606a1c9950b48589cb7f0c4fede7fc1681d67e0dd8019afb828",
+      "four_state_log_sha256": "a93eb892ae06d42cc61db856dca4b0ea69d6060fa7b295d0c05755cb23bd4d7d"
+    },
+    {
+      "name": "increment_w5_g1_n0",
+      "mode": "fpga",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "70c8e54d9bdc8fac43228f7c5682e746f219bf8e2dd507198106a2cbfcfa1d0e",
+      "four_state_log_sha256": "a93eb892ae06d42cc61db856dca4b0ea69d6060fa7b295d0c05755cb23bd4d7d"
+    },
+    {
+      "name": "increment_w5_g1_n1",
+      "mode": "generic",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "1d2be96ee0cd35685074233bbab39582b39a3463bd7e699492a984286bb7a36f",
+      "four_state_log_sha256": "906c6a0084ef90d6a511da5ef48126174f949422bcb71f267fbb0eafbdd4c6e7"
+    },
+    {
+      "name": "increment_w5_g1_n1",
+      "mode": "fpga",
+      "output_bits": 5,
+      "formal_passed": true,
+      "four_state_comparisons": 706,
+      "coverage": {
+        "input_bits": 6,
+        "port_widths": {
+          "value": 5,
+          "enable": 1
+        },
+        "fully_covered_bits": 6,
+        "bit_values": {
+          "0": 1197,
+          "1": 1419,
+          "X": 820,
+          "Z": 800
+        }
+      },
+      "formal_log_sha256": "852b71a3b592e964156325e8257ddea1e4131e570a859f82cd5b70798459430b",
+      "four_state_log_sha256": "906c6a0084ef90d6a511da5ef48126174f949422bcb71f267fbb0eafbdd4c6e7"
+    },
+    {
+      "name": "increment_w7_g3_n0",
+      "mode": "generic",
+      "output_bits": 7,
+      "formal_passed": true,
+      "four_state_comparisons": 770,
+      "coverage": {
+        "input_bits": 8,
+        "port_widths": {
+          "value": 7,
+          "enable": 1
+        },
+        "fully_covered_bits": 8,
+        "bit_values": {
+          "0": 1965,
+          "1": 2026,
+          "X": 1082,
+          "Z": 1087
+        }
+      },
+      "formal_log_sha256": "1e28b75438f4b8ecf5b3f0a36f4c1cfa644f4cb03df8442b9aa7ce83bd7dd85b",
+      "four_state_log_sha256": "0b3971392d049b1c6fe918981beb3a075cdb41511ff2676c633d2961605231ca"
+    },
+    {
+      "name": "increment_w7_g3_n0",
+      "mode": "fpga",
+      "output_bits": 7,
+      "formal_passed": true,
+      "four_state_comparisons": 770,
+      "coverage": {
+        "input_bits": 8,
+        "port_widths": {
+          "value": 7,
+          "enable": 1
+        },
+        "fully_covered_bits": 8,
+        "bit_values": {
+          "0": 1965,
+          "1": 2026,
+          "X": 1082,
+          "Z": 1087
+        }
+      },
+      "formal_log_sha256": "c2d95552f3160bfdfc78dbee6ccf84f8f87604550dc9905dc97133c0e5a91d52",
+      "four_state_log_sha256": "0b3971392d049b1c6fe918981beb3a075cdb41511ff2676c633d2961605231ca"
+    },
+    {
+      "name": "increment_w7_g3_n1",
+      "mode": "generic",
+      "output_bits": 7,
+      "formal_passed": true,
+      "four_state_comparisons": 770,
+      "coverage": {
+        "input_bits": 8,
+        "port_widths": {
+          "value": 7,
+          "enable": 1
+        },
+        "fully_covered_bits": 8,
+        "bit_values": {
+          "0": 1965,
+          "1": 2026,
+          "X": 1082,
+          "Z": 1087
+        }
+      },
+      "formal_log_sha256": "408e6332f0e8d854717930616bdb2a5b1331cdc4a7c498165c0dfc7a520586ca",
+      "four_state_log_sha256": "c9d3b779b52c450f319d4f5bbe5080d50a83e9fbe7c6c9cbecf0434ff978a6b8"
+    },
+    {
+      "name": "increment_w7_g3_n1",
+      "mode": "fpga",
+      "output_bits": 7,
+      "formal_passed": true,
+      "four_state_comparisons": 770,
+      "coverage": {
+        "input_bits": 8,
+        "port_widths": {
+          "value": 7,
+          "enable": 1
+        },
+        "fully_covered_bits": 8,
+        "bit_values": {
+          "0": 1965,
+          "1": 2026,
+          "X": 1082,
+          "Z": 1087
+        }
+      },
+      "formal_log_sha256": "e5de45762fd133cbf6027d966272d49abb1b1d4e9b45812e6cf1da34c080a9b9",
+      "four_state_log_sha256": "c9d3b779b52c450f319d4f5bbe5080d50a83e9fbe7c6c9cbecf0434ff978a6b8"
+    },
+    {
+      "name": "increment_w17_g8_n0",
+      "mode": "generic",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "a9b9909c0b9f20111044c417402c990a0ebaf14f5a708dfe5598662846ce1d8a",
+      "four_state_log_sha256": "66c46705987d2cf8d51be3bad5285373050a6090e10a11226cb0c6578e4037ac"
+    },
+    {
+      "name": "increment_w17_g8_n0",
+      "mode": "fpga",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "4ff28bb81c856ad90e0c1db2ca027e6df976501c05ab202a31648a55aac41b1a",
+      "four_state_log_sha256": "66c46705987d2cf8d51be3bad5285373050a6090e10a11226cb0c6578e4037ac"
+    },
+    {
+      "name": "increment_w17_g8_n1",
+      "mode": "generic",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "1457f1eb2896f7447c89f53763833f2044a5c46e185662f5cefc007fba30353d",
+      "four_state_log_sha256": "818b8dae6615377caf21757fb1f4684181656a7a85ca10b3b1f219d2bdd0ed40"
+    },
+    {
+      "name": "increment_w17_g8_n1",
+      "mode": "fpga",
+      "output_bits": 17,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "value": 17,
+          "enable": 1
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "79301be6ee25fb1426cdafc5038c6785ed1e090ed14deef5198c23bc52183d68",
+      "four_state_log_sha256": "818b8dae6615377caf21757fb1f4684181656a7a85ca10b3b1f219d2bdd0ed40"
+    },
+    {
+      "name": "select_c1_w1",
+      "mode": "generic",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "selected": 1,
+          "data": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "84e4e7313269bf815a173df49aad8b76e6ef831f04af13db320171a6a13ca897",
+      "four_state_log_sha256": "76c8e1be237588a0606c3161b5ad83306c869640f054a67962b92faf6fa309e0"
+    },
+    {
+      "name": "select_c1_w1",
+      "mode": "fpga",
+      "output_bits": 3,
+      "formal_passed": true,
+      "four_state_comparisons": 578,
+      "coverage": {
+        "input_bits": 2,
+        "port_widths": {
+          "selected": 1,
+          "data": 1
+        },
+        "fully_covered_bits": 2,
+        "bit_values": {
+          "0": 299,
+          "1": 314,
+          "X": 271,
+          "Z": 272
+        }
+      },
+      "formal_log_sha256": "26ff58f44e19787836b1247efc546b6fbb941433c5a3bb3ca7770055f29262cf",
+      "four_state_log_sha256": "76c8e1be237588a0606c3161b5ad83306c869640f054a67962b92faf6fa309e0"
+    },
+    {
+      "name": "select_c2_w4",
+      "mode": "generic",
+      "output_bits": 12,
+      "formal_passed": true,
+      "four_state_comparisons": 834,
+      "coverage": {
+        "input_bits": 10,
+        "port_widths": {
+          "selected": 2,
+          "data": 8
+        },
+        "fully_covered_bits": 10,
+        "bit_values": {
+          "0": 3029,
+          "1": 2593,
+          "X": 1380,
+          "Z": 1338
+        }
+      },
+      "formal_log_sha256": "51f37473004202d83ad055b2fd723db978bcf4905b78965af4db3f502e16ffc5",
+      "four_state_log_sha256": "3355f4a1894326399a12267ee2716243b9927a328fec2c4a2854b3f7f6d4b51f"
+    },
+    {
+      "name": "select_c2_w4",
+      "mode": "fpga",
+      "output_bits": 12,
+      "formal_passed": true,
+      "four_state_comparisons": 834,
+      "coverage": {
+        "input_bits": 10,
+        "port_widths": {
+          "selected": 2,
+          "data": 8
+        },
+        "fully_covered_bits": 10,
+        "bit_values": {
+          "0": 3029,
+          "1": 2593,
+          "X": 1380,
+          "Z": 1338
+        }
+      },
+      "formal_log_sha256": "3af1ec6adc05e29bb2888995a4b859324c1ed4991d6dde1861e698e1f5e7a6ab",
+      "four_state_log_sha256": "3355f4a1894326399a12267ee2716243b9927a328fec2c4a2854b3f7f6d4b51f"
+    },
+    {
+      "name": "select_c3_w5",
+      "mode": "generic",
+      "output_bits": 15,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "selected": 3,
+          "data": 15
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "0d980c47c8fe54bdddc316eb02fb9652ae286ae20ebe214d62b9b1437a3ab2e8",
+      "four_state_log_sha256": "d0428d15d880754178213e97f05b71ea41917b6a3aa8aa7f1ae1d89a83c52dcf"
+    },
+    {
+      "name": "select_c3_w5",
+      "mode": "fpga",
+      "output_bits": 15,
+      "formal_passed": true,
+      "four_state_comparisons": 1090,
+      "coverage": {
+        "input_bits": 18,
+        "port_widths": {
+          "selected": 3,
+          "data": 15
+        },
+        "fully_covered_bits": 18,
+        "bit_values": {
+          "0": 7349,
+          "1": 7410,
+          "X": 2436,
+          "Z": 2425
+        }
+      },
+      "formal_log_sha256": "bb60c5c1edf20fbc0920472bfca69578568b1535713c71078878f0fa88a9f975",
+      "four_state_log_sha256": "d0428d15d880754178213e97f05b71ea41917b6a3aa8aa7f1ae1d89a83c52dcf"
+    },
+    {
+      "name": "select_c4_w7",
+      "mode": "generic",
+      "output_bits": 21,
+      "formal_passed": true,
+      "four_state_comparisons": 1538,
+      "coverage": {
+        "input_bits": 32,
+        "port_widths": {
+          "selected": 4,
+          "data": 28
+        },
+        "fully_covered_bits": 32,
+        "bit_values": {
+          "0": 19175,
+          "1": 21381,
+          "X": 4322,
+          "Z": 4338
+        }
+      },
+      "formal_log_sha256": "0ca898581caf80b8a15aad76b764efa770028d59365b6218e0be98117fafa0d4",
+      "four_state_log_sha256": "7492931907ed3d1ad9b279a085198fe52bdd3d5d400a3fae5f57e370dece9970"
+    },
+    {
+      "name": "select_c4_w7",
+      "mode": "fpga",
+      "output_bits": 21,
+      "formal_passed": true,
+      "four_state_comparisons": 1538,
+      "coverage": {
+        "input_bits": 32,
+        "port_widths": {
+          "selected": 4,
+          "data": 28
+        },
+        "fully_covered_bits": 32,
+        "bit_values": {
+          "0": 19175,
+          "1": 21381,
+          "X": 4322,
+          "Z": 4338
+        }
+      },
+      "formal_log_sha256": "084a5f679957f4ae2d8627d832cdd996bb4dd2235a3e20b007381fb6a2810444",
+      "four_state_log_sha256": "7492931907ed3d1ad9b279a085198fe52bdd3d5d400a3fae5f57e370dece9970"
+    },
+    {
+      "name": "select_c5_w32",
+      "mode": "generic",
+      "output_bits": 96,
+      "formal_passed": true,
+      "four_state_comparisons": 5794,
+      "coverage": {
+        "input_bits": 165,
+        "port_widths": {
+          "selected": 5,
+          "data": 160
+        },
+        "fully_covered_bits": 165,
+        "bit_values": {
+          "0": 456954,
+          "1": 454185,
+          "X": 22452,
+          "Z": 22419
+        }
+      },
+      "formal_log_sha256": "e158814ab109a2206944f22fe93dee828466b04bc587ee0868c83ac50e668d26",
+      "four_state_log_sha256": "95692c5275a26c75d467e1fbe665884ce3ab7d92d81f78b7165ca500e6b7607f"
+    },
+    {
+      "name": "select_c5_w32",
+      "mode": "fpga",
+      "output_bits": 96,
+      "formal_passed": true,
+      "four_state_comparisons": 5794,
+      "coverage": {
+        "input_bits": 165,
+        "port_widths": {
+          "selected": 5,
+          "data": 160
+        },
+        "fully_covered_bits": 165,
+        "bit_values": {
+          "0": 456954,
+          "1": 454185,
+          "X": 22452,
+          "Z": 22419
+        }
+      },
+      "formal_log_sha256": "40dbf7f0bfcda80047fbe7b2090799add8a06cc480b184904f1ef160054a15a4",
+      "four_state_log_sha256": "95692c5275a26c75d467e1fbe665884ce3ab7d92d81f78b7165ca500e6b7607f"
+    },
+    {
+      "name": "select_c8_w9",
+      "mode": "generic",
+      "output_bits": 27,
+      "formal_passed": true,
+      "four_state_comparisons": 3074,
+      "coverage": {
+        "input_bits": 80,
+        "port_widths": {
+          "selected": 8,
+          "data": 72
+        },
+        "fully_covered_bits": 80,
+        "bit_values": {
+          "0": 110539,
+          "1": 113521,
+          "X": 10942,
+          "Z": 10918
+        }
+      },
+      "formal_log_sha256": "7c20503c2320bb7bc69ae12998544bb6e29040118ae6ffdfbde395adc163eac6",
+      "four_state_log_sha256": "d385f42aeae337e946fe36b968e2f7ba03a107cac25ccf58b51cde848cd57d79"
+    },
+    {
+      "name": "select_c8_w9",
+      "mode": "fpga",
+      "output_bits": 27,
+      "formal_passed": true,
+      "four_state_comparisons": 3074,
+      "coverage": {
+        "input_bits": 80,
+        "port_widths": {
+          "selected": 8,
+          "data": 72
+        },
+        "fully_covered_bits": 80,
+        "bit_values": {
+          "0": 110539,
+          "1": 113521,
+          "X": 10942,
+          "Z": 10918
+        }
+      },
+      "formal_log_sha256": "3f281c9f38f79e82a216f3caf0fd5381310c358840119fd2e4af7a9e1978f5c7",
+      "four_state_log_sha256": "d385f42aeae337e946fe36b968e2f7ba03a107cac25ccf58b51cde848cd57d79"
+    },
+    {
+      "name": "select_c9_w7",
+      "mode": "generic",
+      "output_bits": 21,
+      "formal_passed": true,
+      "four_state_comparisons": 2818,
+      "coverage": {
+        "input_bits": 72,
+        "port_widths": {
+          "selected": 9,
+          "data": 63
+        },
+        "fully_covered_bits": 72,
+        "bit_values": {
+          "0": 91147,
+          "1": 92106,
+          "X": 9823,
+          "Z": 9820
+        }
+      },
+      "formal_log_sha256": "67375ce073e8c43319673f6ebd9e699c69c176edf1d0012018be406a909e41fa",
+      "four_state_log_sha256": "baf90d8fc7ff7a70116385f9187a180154a7e8a1eba35f7fdc1a38d6c61d5a2c"
+    },
+    {
+      "name": "select_c9_w7",
+      "mode": "fpga",
+      "output_bits": 21,
+      "formal_passed": true,
+      "four_state_comparisons": 2818,
+      "coverage": {
+        "input_bits": 72,
+        "port_widths": {
+          "selected": 9,
+          "data": 63
+        },
+        "fully_covered_bits": 72,
+        "bit_values": {
+          "0": 91147,
+          "1": 92106,
+          "X": 9823,
+          "Z": 9820
+        }
+      },
+      "formal_log_sha256": "65e2ed0d593ac412f03bb3ac5007ad1b4ea8330ed14a7146a4cb26f3908c1ab4",
+      "four_state_log_sha256": "baf90d8fc7ff7a70116385f9187a180154a7e8a1eba35f7fdc1a38d6c61d5a2c"
+    },
+    {
+      "name": "select_c17_w8",
+      "mode": "generic",
+      "output_bits": 24,
+      "formal_passed": true,
+      "four_state_comparisons": 5410,
+      "coverage": {
+        "input_bits": 153,
+        "port_widths": {
+          "selected": 17,
+          "data": 136
+        },
+        "fully_covered_bits": 153,
+        "bit_values": {
+          "0": 394924,
+          "1": 391182,
+          "X": 20836,
+          "Z": 20788
+        }
+      },
+      "formal_log_sha256": "347aed103ee26e7d9e3ae5506934a596c62b6b49592f4fb1e9969477c555d97d",
+      "four_state_log_sha256": "79db8e82acc5c5f4a7f4d834fe0ec7634dc3dc8017fb8ad7e059b4afb3802aac"
+    },
+    {
+      "name": "select_c17_w8",
+      "mode": "fpga",
+      "output_bits": 24,
+      "formal_passed": true,
+      "four_state_comparisons": 5410,
+      "coverage": {
+        "input_bits": 153,
+        "port_widths": {
+          "selected": 17,
+          "data": 136
+        },
+        "fully_covered_bits": 153,
+        "bit_values": {
+          "0": 394924,
+          "1": 391182,
+          "X": 20836,
+          "Z": 20788
+        }
+      },
+      "formal_log_sha256": "08d5c3baac75b5bb285a832fd0b721d88f29cc210356ba327883ed63c6cd4bd1",
+      "four_state_log_sha256": "79db8e82acc5c5f4a7f4d834fe0ec7634dc3dc8017fb8ad7e059b4afb3802aac"
+    },
+    {
+      "name": "epoch_l1",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1666,
+      "coverage": {
+        "input_bits": 36,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 2
+        },
+        "fully_covered_bits": 36,
+        "bit_values": {
+          "0": 23844,
+          "1": 26350,
+          "X": 4904,
+          "Z": 4878
+        }
+      },
+      "formal_log_sha256": "d10da27fea1d14a54ed2967e01c3d506c5f918fa1e78fc330728dca3a5cbd0fa",
+      "four_state_log_sha256": "00006e4a2751b41a5e5f77e0b695fd742616fcca0b58f72cf82d1c16d13e2d66"
+    },
+    {
+      "name": "epoch_l1",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1666,
+      "coverage": {
+        "input_bits": 36,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 2
+        },
+        "fully_covered_bits": 36,
+        "bit_values": {
+          "0": 23844,
+          "1": 26350,
+          "X": 4904,
+          "Z": 4878
+        }
+      },
+      "formal_log_sha256": "0ca637428a3248c93ff73bd59e0cb93f5519aa3bedf89548ff06086dd3916d5e",
+      "four_state_log_sha256": "00006e4a2751b41a5e5f77e0b695fd742616fcca0b58f72cf82d1c16d13e2d66"
+    },
+    {
+      "name": "geometry_l1",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2178,
+      "coverage": {
+        "input_bits": 52,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 2,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 52,
+        "bit_values": {
+          "0": 49772,
+          "1": 49328,
+          "X": 7121,
+          "Z": 7035
+        }
+      },
+      "formal_log_sha256": "c0732c8abd38b93c38b0b8abbbec5c844a1b4d861b83e082854e728d4b5cd9a8",
+      "four_state_log_sha256": "0a916d8a3084dddb17a92771d9887dddad5aabea8d1462f1a77b546abd107c78"
+    },
+    {
+      "name": "geometry_l1",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2178,
+      "coverage": {
+        "input_bits": 52,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 2,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 52,
+        "bit_values": {
+          "0": 49772,
+          "1": 49328,
+          "X": 7121,
+          "Z": 7035
+        }
+      },
+      "formal_log_sha256": "eb287c4f7af9fe96f7722781694fc2945faa67af73e841ae35b4d6f6071cab7b",
+      "four_state_log_sha256": "0a916d8a3084dddb17a92771d9887dddad5aabea8d1462f1a77b546abd107c78"
+    },
+    {
+      "name": "byte_l1",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1634,
+      "coverage": {
+        "input_bits": 35,
+        "port_widths": {
+          "address": 32,
+          "selected": 2,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 35,
+        "bit_values": {
+          "0": 22230,
+          "1": 25452,
+          "X": 4761,
+          "Z": 4747
+        }
+      },
+      "formal_log_sha256": "01c854aa1459ff9c1468c6109f962728eeef6e6894821c1a877e7351670cad63",
+      "four_state_log_sha256": "ccd2f743ce9c2a5dd3f727cfc1d711de2bf8dbee3b866ba916f375f446ed36eb"
+    },
+    {
+      "name": "byte_l1",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1634,
+      "coverage": {
+        "input_bits": 35,
+        "port_widths": {
+          "address": 32,
+          "selected": 2,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 35,
+        "bit_values": {
+          "0": 22230,
+          "1": 25452,
+          "X": 4761,
+          "Z": 4747
+        }
+      },
+      "formal_log_sha256": "dc1cccd4ba0b4c812ce47c5e6aea4d673d861d6feb0d7fb1175e870bdc1e0f2b",
+      "four_state_log_sha256": "ccd2f743ce9c2a5dd3f727cfc1d711de2bf8dbee3b866ba916f375f446ed36eb"
+    },
+    {
+      "name": "epoch_l2",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1698,
+      "coverage": {
+        "input_bits": 37,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 3
+        },
+        "fully_covered_bits": 37,
+        "bit_values": {
+          "0": 25386,
+          "1": 27384,
+          "X": 5044,
+          "Z": 5012
+        }
+      },
+      "formal_log_sha256": "ab6d25f2a102a2a20955008f6070b0c63832225ad79f71c59de299d02b499e49",
+      "four_state_log_sha256": "c5ed5aae61a425a039e7c1c4eaac97e007c058bf120c5c2474b7118a533d69a9"
+    },
+    {
+      "name": "epoch_l2",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1698,
+      "coverage": {
+        "input_bits": 37,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 3
+        },
+        "fully_covered_bits": 37,
+        "bit_values": {
+          "0": 25386,
+          "1": 27384,
+          "X": 5044,
+          "Z": 5012
+        }
+      },
+      "formal_log_sha256": "0f37d48efe0d00008e5864dae653d8e12e58286febd4e220a3b83ae03caae410",
+      "four_state_log_sha256": "c5ed5aae61a425a039e7c1c4eaac97e007c058bf120c5c2474b7118a533d69a9"
+    },
+    {
+      "name": "geometry_l2",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2210,
+      "coverage": {
+        "input_bits": 53,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 3,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 53,
+        "bit_values": {
+          "0": 51584,
+          "1": 51141,
+          "X": 7255,
+          "Z": 7150
+        }
+      },
+      "formal_log_sha256": "91620f6bd73352b2f5e69d5f1d90a15e2a243e6dc5ad1a4075f06b6db1c9f9cb",
+      "four_state_log_sha256": "195c49d50c37017ebb6f4fe585cd75a1dae86fda70d7c03457ea17b0c7376ec3"
+    },
+    {
+      "name": "geometry_l2",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2210,
+      "coverage": {
+        "input_bits": 53,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 3,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 53,
+        "bit_values": {
+          "0": 51584,
+          "1": 51141,
+          "X": 7255,
+          "Z": 7150
+        }
+      },
+      "formal_log_sha256": "81d29aa06df84eccdee621291d792a72f3e20b58ad9b843f3d3a09de8c309a31",
+      "four_state_log_sha256": "195c49d50c37017ebb6f4fe585cd75a1dae86fda70d7c03457ea17b0c7376ec3"
+    },
+    {
+      "name": "byte_l2",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1666,
+      "coverage": {
+        "input_bits": 36,
+        "port_widths": {
+          "address": 32,
+          "selected": 3,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 36,
+        "bit_values": {
+          "0": 23844,
+          "1": 26350,
+          "X": 4904,
+          "Z": 4878
+        }
+      },
+      "formal_log_sha256": "c6dc40cac20ff989d994bba6b9e1dd88ab9ec26a14baba1703f72e6e56a46470",
+      "four_state_log_sha256": "7bdfabe76497931db8c1c1df2df2047d42bbb71ea62ec5fa2c7cb7d0b645212d"
+    },
+    {
+      "name": "byte_l2",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1666,
+      "coverage": {
+        "input_bits": 36,
+        "port_widths": {
+          "address": 32,
+          "selected": 3,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 36,
+        "bit_values": {
+          "0": 23844,
+          "1": 26350,
+          "X": 4904,
+          "Z": 4878
+        }
+      },
+      "formal_log_sha256": "1b87d687311c294193a335f7a8c9f2053a4ef4497d2608a51fc9e1ab339b936b",
+      "four_state_log_sha256": "7bdfabe76497931db8c1c1df2df2047d42bbb71ea62ec5fa2c7cb7d0b645212d"
+    },
+    {
+      "name": "epoch_l3",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1730,
+      "coverage": {
+        "input_bits": 38,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 4
+        },
+        "fully_covered_bits": 38,
+        "bit_values": {
+          "0": 26810,
+          "1": 28586,
+          "X": 5192,
+          "Z": 5152
+        }
+      },
+      "formal_log_sha256": "bdef6e60a1be162a326960413c234540a2ea0cf7811cf0df0c1569801dcb8543",
+      "four_state_log_sha256": "ac27d0304ee067d1f77e1752c91c05ed4843a91a61dc8ff4cd1d72810034358f"
+    },
+    {
+      "name": "epoch_l3",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1730,
+      "coverage": {
+        "input_bits": 38,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 4
+        },
+        "fully_covered_bits": 38,
+        "bit_values": {
+          "0": 26810,
+          "1": 28586,
+          "X": 5192,
+          "Z": 5152
+        }
+      },
+      "formal_log_sha256": "3091c43ef24fbb349eba3276b72dfa3ebdcbbaf10a8428763c9d084343cce610",
+      "four_state_log_sha256": "ac27d0304ee067d1f77e1752c91c05ed4843a91a61dc8ff4cd1d72810034358f"
+    },
+    {
+      "name": "geometry_l3",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2242,
+      "coverage": {
+        "input_bits": 54,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 4,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 54,
+        "bit_values": {
+          "0": 53217,
+          "1": 53160,
+          "X": 7385,
+          "Z": 7306
+        }
+      },
+      "formal_log_sha256": "d43d1322c6ce6e0814f865a4f52846f489ac1e900264ee458f4f785b25a41d37",
+      "four_state_log_sha256": "14957da4311c7258dcbc15ee0ba0313a56038c649ee9559bb8dbc968dad279f0"
+    },
+    {
+      "name": "geometry_l3",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2242,
+      "coverage": {
+        "input_bits": 54,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 4,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 54,
+        "bit_values": {
+          "0": 53217,
+          "1": 53160,
+          "X": 7385,
+          "Z": 7306
+        }
+      },
+      "formal_log_sha256": "b9bca3e16a8f5eef440f29541c943182bca2bc0367b2c8f80c514ddf11761e67",
+      "four_state_log_sha256": "14957da4311c7258dcbc15ee0ba0313a56038c649ee9559bb8dbc968dad279f0"
+    },
+    {
+      "name": "byte_l3",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1698,
+      "coverage": {
+        "input_bits": 37,
+        "port_widths": {
+          "address": 32,
+          "selected": 4,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 37,
+        "bit_values": {
+          "0": 25386,
+          "1": 27384,
+          "X": 5044,
+          "Z": 5012
+        }
+      },
+      "formal_log_sha256": "cb14e8f30e12b59c769e3010d7cefd0f50d3bc7b72d3f6266b8af99fc087b188",
+      "four_state_log_sha256": "b1f67dcd0fe4ff308ffe00a8e86e2a17966642735d7a7a8c8cc299c9b2d079c1"
+    },
+    {
+      "name": "byte_l3",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1698,
+      "coverage": {
+        "input_bits": 37,
+        "port_widths": {
+          "address": 32,
+          "selected": 4,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 37,
+        "bit_values": {
+          "0": 25386,
+          "1": 27384,
+          "X": 5044,
+          "Z": 5012
+        }
+      },
+      "formal_log_sha256": "615a19637d41a7acb438fa7d19bb25a100d43a4b3e3b3afe7beb082e1f93b8c8",
+      "four_state_log_sha256": "b1f67dcd0fe4ff308ffe00a8e86e2a17966642735d7a7a8c8cc299c9b2d079c1"
+    },
+    {
+      "name": "epoch_l4",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1762,
+      "coverage": {
+        "input_bits": 39,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 5
+        },
+        "fully_covered_bits": 39,
+        "bit_values": {
+          "0": 28281,
+          "1": 29818,
+          "X": 5338,
+          "Z": 5281
+        }
+      },
+      "formal_log_sha256": "f846ed6335c998e9e72abb4c2068cf35fa36cd7a544a9f490df9bf3b2960301e",
+      "four_state_log_sha256": "48a2b9a0fc42f86d926b90643ef6526f4c682b7ff20ca324855bde2dce9e84c3"
+    },
+    {
+      "name": "epoch_l4",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1762,
+      "coverage": {
+        "input_bits": 39,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 5
+        },
+        "fully_covered_bits": 39,
+        "bit_values": {
+          "0": 28281,
+          "1": 29818,
+          "X": 5338,
+          "Z": 5281
+        }
+      },
+      "formal_log_sha256": "8ae77941d8c172a0abc7ec1c2b92e993d89db590a6417c2f58af4c44eca8caae",
+      "four_state_log_sha256": "48a2b9a0fc42f86d926b90643ef6526f4c682b7ff20ca324855bde2dce9e84c3"
+    },
+    {
+      "name": "geometry_l4",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2274,
+      "coverage": {
+        "input_bits": 55,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 5,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 55,
+        "bit_values": {
+          "0": 54653,
+          "1": 55447,
+          "X": 7532,
+          "Z": 7438
+        }
+      },
+      "formal_log_sha256": "f43f977c18080efd4ef9d96e0798f8de2fbf7d3141b22bdc5d519425e54956f0",
+      "four_state_log_sha256": "094bb66e1c742e782e2563cc018818aa3faeda0b965d70d77cee53892d9804e7"
+    },
+    {
+      "name": "geometry_l4",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2274,
+      "coverage": {
+        "input_bits": 55,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 5,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 55,
+        "bit_values": {
+          "0": 54653,
+          "1": 55447,
+          "X": 7532,
+          "Z": 7438
+        }
+      },
+      "formal_log_sha256": "9e1ef2d00f11379be5e387ed3d54357041e895a1caa902e338c8b5a0e96004eb",
+      "four_state_log_sha256": "094bb66e1c742e782e2563cc018818aa3faeda0b965d70d77cee53892d9804e7"
+    },
+    {
+      "name": "byte_l4",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1730,
+      "coverage": {
+        "input_bits": 38,
+        "port_widths": {
+          "address": 32,
+          "selected": 5,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 38,
+        "bit_values": {
+          "0": 26810,
+          "1": 28586,
+          "X": 5192,
+          "Z": 5152
+        }
+      },
+      "formal_log_sha256": "3e1db2e498c22f261df00adab37adeeb9bc1edfd91df4349325c7474dd4785cf",
+      "four_state_log_sha256": "97c5ee720791f45ad192815f1edfcbf77309f5554b06c6cb3dfbf0bbd3ad461b"
+    },
+    {
+      "name": "byte_l4",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1730,
+      "coverage": {
+        "input_bits": 38,
+        "port_widths": {
+          "address": 32,
+          "selected": 5,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 38,
+        "bit_values": {
+          "0": 26810,
+          "1": 28586,
+          "X": 5192,
+          "Z": 5152
+        }
+      },
+      "formal_log_sha256": "e33bde7e2b07ae1524e875302a15d2ab8c1b3d1283cb3ca497d8b1a3c7f8466a",
+      "four_state_log_sha256": "97c5ee720791f45ad192815f1edfcbf77309f5554b06c6cb3dfbf0bbd3ad461b"
+    },
+    {
+      "name": "epoch_l7",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1858,
+      "coverage": {
+        "input_bits": 42,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 8
+        },
+        "fully_covered_bits": 42,
+        "bit_values": {
+          "0": 32797,
+          "1": 33794,
+          "X": 5781,
+          "Z": 5664
+        }
+      },
+      "formal_log_sha256": "4ca2c088c2edc3c9c6a7f6821f97523fd3f0e7dc70a64baf3f00d3551d14db06",
+      "four_state_log_sha256": "92f62d01712ae87967eedf685118a3a870febdc9df9121c0b631f734ce94e03e"
+    },
+    {
+      "name": "epoch_l7",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1858,
+      "coverage": {
+        "input_bits": 42,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 8
+        },
+        "fully_covered_bits": 42,
+        "bit_values": {
+          "0": 32797,
+          "1": 33794,
+          "X": 5781,
+          "Z": 5664
+        }
+      },
+      "formal_log_sha256": "35a1b164de079f148f5ecdb4d0abdafc34da7c28b8dd09d4321bceeb1d0918f7",
+      "four_state_log_sha256": "92f62d01712ae87967eedf685118a3a870febdc9df9121c0b631f734ce94e03e"
+    },
+    {
+      "name": "geometry_l7",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2370,
+      "coverage": {
+        "input_bits": 58,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 8,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 58,
+        "bit_values": {
+          "0": 60412,
+          "1": 61207,
+          "X": 7959,
+          "Z": 7882
+        }
+      },
+      "formal_log_sha256": "17a3dc0e11848d9bff0d48a15e058423e9fe478fafd793928661547e3ad38720",
+      "four_state_log_sha256": "4f631946fc0e065e6d4fa2bd94a7b32bf41da1943a403ea9a47ac7cb0366d76b"
+    },
+    {
+      "name": "geometry_l7",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2370,
+      "coverage": {
+        "input_bits": 58,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 8,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 58,
+        "bit_values": {
+          "0": 60412,
+          "1": 61207,
+          "X": 7959,
+          "Z": 7882
+        }
+      },
+      "formal_log_sha256": "d7667dc624ff10c6d5079e5a4d320c7c91796dae6cd1b25beb5e9c6137d22da1",
+      "four_state_log_sha256": "4f631946fc0e065e6d4fa2bd94a7b32bf41da1943a403ea9a47ac7cb0366d76b"
+    },
+    {
+      "name": "byte_l7",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1826,
+      "coverage": {
+        "input_bits": 41,
+        "port_widths": {
+          "address": 32,
+          "selected": 8,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 41,
+        "bit_values": {
+          "0": 31199,
+          "1": 32496,
+          "X": 5630,
+          "Z": 5541
+        }
+      },
+      "formal_log_sha256": "43967dc6a6c60835b8d589f243e0e78d34995da4b4ccb9d95fe50ac137afe0ca",
+      "four_state_log_sha256": "e5a130f84b8cd4723e9cbabd76815bb6bfe6dfb472f5407832c45bb15fd07c00"
+    },
+    {
+      "name": "byte_l7",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1826,
+      "coverage": {
+        "input_bits": 41,
+        "port_widths": {
+          "address": 32,
+          "selected": 8,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 41,
+        "bit_values": {
+          "0": 31199,
+          "1": 32496,
+          "X": 5630,
+          "Z": 5541
+        }
+      },
+      "formal_log_sha256": "be460c52f546122a60c2e4cd376b091118d993138da55e14983875757cb02fb7",
+      "four_state_log_sha256": "e5a130f84b8cd4723e9cbabd76815bb6bfe6dfb472f5407832c45bb15fd07c00"
+    },
+    {
+      "name": "epoch_l8",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1890,
+      "coverage": {
+        "input_bits": 43,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 9
+        },
+        "fully_covered_bits": 43,
+        "bit_values": {
+          "0": 34086,
+          "1": 35450,
+          "X": 5939,
+          "Z": 5795
+        }
+      },
+      "formal_log_sha256": "b6f1ecd9b239a40bfa44f04b8667b557b9782a01971b8b6bb1334cc95dda7bc2",
+      "four_state_log_sha256": "9c110ac1aa58c23804dc094bb0afaa407dc39f7f4bfff538880e9f371ef753ae"
+    },
+    {
+      "name": "epoch_l8",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 1890,
+      "coverage": {
+        "input_bits": 43,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 9
+        },
+        "fully_covered_bits": 43,
+        "bit_values": {
+          "0": 34086,
+          "1": 35450,
+          "X": 5939,
+          "Z": 5795
+        }
+      },
+      "formal_log_sha256": "bd16b70db341771774426fccd1d7caf2fdff308d96709a7d71a4de9c78f74d7f",
+      "four_state_log_sha256": "9c110ac1aa58c23804dc094bb0afaa407dc39f7f4bfff538880e9f371ef753ae"
+    },
+    {
+      "name": "geometry_l8",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2402,
+      "coverage": {
+        "input_bits": 59,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 9,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 59,
+        "bit_values": {
+          "0": 62402,
+          "1": 63209,
+          "X": 8090,
+          "Z": 8017
+        }
+      },
+      "formal_log_sha256": "29d06597a5f48ae4296cabfd020c983509b5fb8311ff6f1e665e65fc68e9e45e",
+      "four_state_log_sha256": "680b7a5ade7a791822ff3ea252abd296eb111485edb99e0379fd475511c4486f"
+    },
+    {
+      "name": "geometry_l8",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2402,
+      "coverage": {
+        "input_bits": 59,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 9,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 59,
+        "bit_values": {
+          "0": 62402,
+          "1": 63209,
+          "X": 8090,
+          "Z": 8017
+        }
+      },
+      "formal_log_sha256": "72654faf7a9ee5db74aab29a505cb9000596978e50043d1b11fccc41e0af6043",
+      "four_state_log_sha256": "680b7a5ade7a791822ff3ea252abd296eb111485edb99e0379fd475511c4486f"
+    },
+    {
+      "name": "byte_l8",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1858,
+      "coverage": {
+        "input_bits": 42,
+        "port_widths": {
+          "address": 32,
+          "selected": 9,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 42,
+        "bit_values": {
+          "0": 32797,
+          "1": 33794,
+          "X": 5781,
+          "Z": 5664
+        }
+      },
+      "formal_log_sha256": "af8ffc3433044feb34c58cc885b270c4c082d52522e528b507eb6dea8d4ee9af",
+      "four_state_log_sha256": "4df2ac4aaaba8837a3ba4b6625b50a16a7c5e8864126de183e8537a1b38c7ff2"
+    },
+    {
+      "name": "byte_l8",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 1858,
+      "coverage": {
+        "input_bits": 42,
+        "port_widths": {
+          "address": 32,
+          "selected": 9,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 42,
+        "bit_values": {
+          "0": 32797,
+          "1": 33794,
+          "X": 5781,
+          "Z": 5664
+        }
+      },
+      "formal_log_sha256": "1e109bf63ad906dfa5d3c8d418b971e1943c9b91407a175c35ff9a3caf9163ab",
+      "four_state_log_sha256": "4df2ac4aaaba8837a3ba4b6625b50a16a7c5e8864126de183e8537a1b38c7ff2"
+    },
+    {
+      "name": "epoch_l16",
+      "mode": "generic",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 2146,
+      "coverage": {
+        "input_bits": 51,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 17
+        },
+        "fully_covered_bits": 51,
+        "bit_values": {
+          "0": 47400,
+          "1": 48166,
+          "X": 6988,
+          "Z": 6892
+        }
+      },
+      "formal_log_sha256": "925a20817cc711862a5cee8cbc6ed0b603e426b5b510af153f1b46f5a1c7146f",
+      "four_state_log_sha256": "5b7564242aaeb8eb942fae0680265147579420f0886589660018ed5e415e9cdf"
+    },
+    {
+      "name": "epoch_l16",
+      "mode": "fpga",
+      "output_bits": 36,
+      "formal_passed": true,
+      "four_state_comparisons": 2146,
+      "coverage": {
+        "input_bits": 51,
+        "port_widths": {
+          "offset": 16,
+          "channel": 18,
+          "selected": 17
+        },
+        "fully_covered_bits": 51,
+        "bit_values": {
+          "0": 47400,
+          "1": 48166,
+          "X": 6988,
+          "Z": 6892
+        }
+      },
+      "formal_log_sha256": "ed7e96b13f09ff31d34a99f779ce863d8e1898e69783c7409aba555fee4b9304",
+      "four_state_log_sha256": "5b7564242aaeb8eb942fae0680265147579420f0886589660018ed5e415e9cdf"
+    },
+    {
+      "name": "geometry_l16",
+      "mode": "generic",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2658,
+      "coverage": {
+        "input_bits": 67,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 17,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 67,
+        "bit_values": {
+          "0": 79192,
+          "1": 80583,
+          "X": 9172,
+          "Z": 9139
+        }
+      },
+      "formal_log_sha256": "975a4a3e48cef91e19e999ee2d932155266af0a476096c8a5681e83d6a49aafe",
+      "four_state_log_sha256": "b3761934d31b0bca37d893603b8387335e734d1d12600c6884221c29099b5f4b"
+    },
+    {
+      "name": "geometry_l16",
+      "mode": "fpga",
+      "output_bits": 50,
+      "formal_passed": true,
+      "four_state_comparisons": 2658,
+      "coverage": {
+        "input_bits": 67,
+        "port_widths": {
+          "offset": 16,
+          "channel": 32,
+          "selected": 17,
+          "format_s16": 1,
+          "short_pixel": 1
+        },
+        "fully_covered_bits": 67,
+        "bit_values": {
+          "0": 79192,
+          "1": 80583,
+          "X": 9172,
+          "Z": 9139
+        }
+      },
+      "formal_log_sha256": "423395ca8a8e9bc6e102b2112d683e67a90b4a6f6c06dee8f61cef023792f0ec",
+      "four_state_log_sha256": "b3761934d31b0bca37d893603b8387335e734d1d12600c6884221c29099b5f4b"
+    },
+    {
+      "name": "byte_l16",
+      "mode": "generic",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 2114,
+      "coverage": {
+        "input_bits": 50,
+        "port_widths": {
+          "address": 32,
+          "selected": 17,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 50,
+        "bit_values": {
+          "0": 45665,
+          "1": 46432,
+          "X": 6861,
+          "Z": 6742
+        }
+      },
+      "formal_log_sha256": "3bc9ddb47a3bc3fef2f5e923308a6e04fc2b81a51d2b8b09f3d15e041c4933f0",
+      "four_state_log_sha256": "c7fcf570287683abdb823f359b730349aca679f4a24bddac4ddd12ff5c77b704"
+    },
+    {
+      "name": "byte_l16",
+      "mode": "fpga",
+      "output_bits": 32,
+      "formal_passed": true,
+      "four_state_comparisons": 2114,
+      "coverage": {
+        "input_bits": 50,
+        "port_widths": {
+          "address": 32,
+          "selected": 17,
+          "format_s16": 1
+        },
+        "fully_covered_bits": 50,
+        "bit_values": {
+          "0": 45665,
+          "1": 46432,
+          "X": 6861,
+          "Z": 6742
+        }
+      },
+      "formal_log_sha256": "4e64ce545d507be8988679b3fa75f0a647a71c4aa24318620821b827cd1f3a56",
+      "four_state_log_sha256": "c7fcf570287683abdb823f359b730349aca679f4a24bddac4ddd12ff5c77b704"
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+{
+  "input_constraints": [],
+  "profiles": [
+    {
+      "parameters": {
+        "p_size": 16,
+        "p_count_width": 5,
+        "p_word_shift": 3,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 8,
+        "p_count_width": 4,
+        "p_word_shift": 3,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 19952,
+          "input_bits": 338,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 19952,
+          "input_bits": 338,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 16,
+        "p_count_width": 5,
+        "p_word_shift": 4,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 32,
+        "p_count_width": 6,
+        "p_word_shift": 5,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20288,
+          "input_bits": 344,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20288,
+          "input_bits": 344,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 7,
+        "p_count_width": 8,
+        "p_word_shift": 2,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20624,
+          "input_bits": 350,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20624,
+          "input_bits": 350,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 2,
+        "p_count_width": 2,
+        "p_word_shift": 1,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 19616,
+          "input_bits": 332,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 19616,
+          "input_bits": 332,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 16,
+        "p_count_width": 1,
+        "p_word_shift": 3,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 19448,
+          "input_bits": 329,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 19448,
+          "input_bits": 329,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 16,
+        "p_count_width": 5,
+        "p_word_shift": 3,
+        "p_enabled": 0
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 8,
+        "p_count_width": 4,
+        "p_word_shift": 4,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 19952,
+          "input_bits": 338,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 19952,
+          "input_bits": 338,
+          "backgrounds": 14
+        }
+      ]
+    },
+    {
+      "parameters": {
+        "p_size": 16,
+        "p_count_width": 5,
+        "p_word_shift": 31,
+        "p_enabled": 1
+      },
+      "sat_passed": true,
+      "four_state": [
+        {
+          "mode": "generic",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        },
+        {
+          "mode": "synthesis",
+          "passed": true,
+          "checks": 20120,
+          "input_bits": 341,
+          "backgrounds": 14
+        }
+      ]
+    }
+  ],
+  "passed": true,
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_format_match.sv": "dd4ab0e32b631d1fd6a77f0e90b1be2004d6b7b281793df7c2655cfe15bbf652",
+    "/workspace/scratch/30bff11e002a/lookahead_format_reports/format/format_constant_functions.sv": "77a802afcb829fa3f3dfb873c27aade73a8120ee09771563b4c80a2dca8a99d7",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_row_lookahead.sv": "124ed3c637a3fa20a918b6a15ae21ff8fe591ac23c3b93992b512cc7c20e783c",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/test/request_write_timing/reference/conv_im2col_row_lookahead_reference.sv": "4bd0f1c859554fa0be8321c3aadc7547e26cb6e4c086fa45eb16daa6711f4915"
+  }
+}

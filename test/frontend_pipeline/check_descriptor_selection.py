@@ -19,6 +19,72 @@ def digest(path):
 
 
 def cases():
+    for lanes in (1,2,4,8,16):
+        names=['i_static_lane','i_word_s8','i_word_s16','i_boundary_s8','i_boundary_s16']
+        ports=[(name,lanes,f'[{lanes-1}:0]') for name in names]+[('i_word_output',1,''),('i_input_s16',1,'')]
+        body=f"conv_stream_word_boundary #(.p_lanes({lanes})) u_boundary("+','.join('.'+n for n in names)+""",
+.i_word_output,.i_input_s16,.o_boundary(actual));
+assign expected=i_input_s16 ? |(i_static_lane&i_boundary_s16&({"""+str(lanes)+"""{!i_word_output}}|i_word_s16)) :
+    |(i_static_lane&i_boundary_s8&({"""+str(lanes)+"""{!i_word_output}}|i_word_s8));"""
+        yield(f'word_boundary{lanes}',ports,body,'')
+        word_bytes=max(4,lanes);shift=word_bytes.bit_length()-1
+        tags=1+(2*lanes+word_bytes-1)//word_bytes;tag_width=(tags-1).bit_length()
+        ports=[('i_offset',shift,f'[{shift-1}:0]'),('i_input_s16',1,''),
+            ('i_select',lanes+1,f'[{lanes}:0]'),('i_boundary',lanes+1,f'[{lanes}:0]'),
+            ('i_equal',tags,f'[{tags-1}:0]'),('i_wait',1,''),('i_valid',1,''),('i_aligned',1,'')]
+        body=f"""logic [{lanes}:0][{tag_width-1}:0] step_tag;
+logic [{lanes}:0] step_hit;
+for(genvar step=0;step<={lanes};step++)begin:g_step
+  logic [{shift+1}:0] offset_sum;
+  assign offset_sum={{2'b0,i_offset}}+(i_input_s16 ? {shift+2}'(2*step) : {shift+2}'(step));
+  assign step_tag[step]={tag_width}'(offset_sum[{shift+1}:{shift}]);
+  assign step_hit[step]=i_wait ? !i_boundary[step] : i_valid && i_aligned && i_equal[step_tag[step]];
+end
+assign expected=|(i_select&step_hit);
+conv_stream_step_hit #(.p_steps({lanes+1}),.p_tags({tags})) u_hit(.i_select,.i_tag(step_tag),.i_boundary,
+.i_equal,.i_wait,.i_valid,.i_aligned,.i_reference(expected),.o_hit(actual));"""
+        yield(f'step_hit{lanes}',ports,body,'')
+    yield ('static_ready', [('i_config_phase',3,'[2:0]'),('i_address_phase',2,'[1:0]'),
+        ('i_configured',1,''),('i_error',1,''),('i_pending',5,'[4:0]')],
+        """conv_descriptor_static_ready u_ready(.i_config_phase,.i_address_phase,.i_configured,.i_error,.i_pending,.o_ready(actual));
+assign expected=i_config_phase==0 && i_address_phase==0 && i_configured && !i_error && !(|i_pending);""",
+        "if(sample%8==0)begin i_config_phase=0;i_address_phase=0;i_configured=1;i_error=0;i_pending=0;end")
+    yield ('output_context', [('i_saved',1,''),('i_response',1,''),('i_success',1,'')],
+        """conv_descriptor_output_context u_context(.i_saved,.i_response,.i_success,.o_context(actual));
+assign expected=i_saved || i_response && i_success;""", '')
+    geometry = (ROOT/'rtl/npu/conv/conv_im2col_geometry.sv').read_text()
+    start = geometry.index('  for (genvar wrap = 0; wrap < 2; wrap++) begin : g_next_word_match')
+    live = geometry[start:geometry.index('  // 双核位置步长',start)]
+    for shift in (2,3,4):
+        ports = [('i_base',32,'[31:0]'),('i_delta',64,'[1:0][31:0]'),('i_wrap',1,''),
+                 ('i_live_address',32,'[31:0]'),('i_saved_address',32,'[31:0]'),
+                 ('i_wait',1,''),('i_valid',1,''),('i_forward',1,'')]
+        body = f"localparam int p_word_shift={shift};\n" + """
+wire [31:0] i_tap_group_base=i_base;
+wire [31:0] i_tap_step_bytes=i_delta[0],i_tap_wrap_bytes=i_delta[1];
+wire o_tap_wrap=i_wrap;
+wire [31:p_word_shift] next_word_i_target=i_live_address[31:p_word_shift];
+wire [31:0] o_next_tap_addr=i_base+(i_wrap ? i_delta[1] : i_delta[0]);
+wire [31:0] selected_word=i_forward ? {i_live_address[31:p_word_shift],{p_word_shift{1'b0}}} : i_saved_address;
+logic [1:0] next_word_match;
+logic o_next_word_o_equal,saved_equal;
+""" + live + """
+conv_word_address_match #(.p_word_shift(p_word_shift)) u_saved(
+  .i_base,.i_delta,.i_wrap,.i_target(i_saved_address[31:p_word_shift]),.o_equal(saved_equal));
+assign expected=i_wait ? o_next_word_o_equal : i_valid &&
+    selected_word=={o_next_tap_addr[31:p_word_shift],{p_word_shift{1'b0}}};
+conv_word_source_hit u_source(.i_live(o_next_word_o_equal),.i_saved(saved_equal),
+  .i_wait,.i_valid,.i_forward,.i_saved_aligned(i_saved_address[p_word_shift-1:0]=='0),
+  .i_reference(expected),.o_hit(actual));
+"""
+        yield (f'word_movement{shift}',ports,body,
+            f"""if(sample%8==0)begin
+      i_base=32'h1000;i_delta='0;i_live_address=32'h1000;i_saved_address=32'h1000;i_valid=1;
+    end
+    if(sample%8==1)begin
+      i_saved_address=(i_base+(i_wrap ? i_delta[1] : i_delta[0])) & (32'hffffffff << {shift});
+      i_forward=0;i_wait=0;i_valid=1;
+    end""")
     for width in (1, 2, 3, 4, 5, 16, 17, 28, 29, 32, 33, 64):
         yield (f'match{width}', [('i_a', width, f'[{width-1}:0]'), ('i_b', width, f'[{width-1}:0]')],
             f'''conv_descriptor_match #(.p_width({width}),.p_preserve_groups(1'b1),.p_reduce_group_width(6)) u_match(
@@ -89,7 +155,7 @@ conv_incoming_word_hit u_hit(.i_select(incoming_word_choice),.i_candidate(candid
     padding_flags = text[start:text.index('  for (genvar candidate = 0; candidate < 10;', start)]
     start = text.index('  for (genvar candidate = 0; candidate < 9; candidate++) begin : g_padding_choice')
     padding_choice = text[start:text.index('  always_comb begin', start)]
-    start = text.index('  (* keep_hierarchy = "yes" *) onehot_mux #(.p_choices(9)')
+    start = text.index('  conv_descriptor_padding_select u_incoming_padding (')
     padding_mux = text[start:text.index('  );', start)+5]
     start = text.index('  always_comb begin\n    o_incoming_padding = incoming_padding_reference;')
     padding_output = text[start:text.index('`else', start)].replace('o_incoming_padding','actual')
@@ -203,6 +269,7 @@ endmodule
             four_state_log_sha256=digest(simulation)))
         print('DESCRIPTOR_SELECTION_PASS '+name, flush=True)
     hashes['rtl/npu/conv/conv_im2col_descriptor.sv'] = digest(ROOT/'rtl/npu/conv/conv_im2col_descriptor.sv')
+    hashes['rtl/npu/conv/conv_im2col_geometry.sv'] = digest(ROOT/'rtl/npu/conv/conv_im2col_geometry.sv')
     if any(digest(ROOT/name)!=value for name,value in hashes.items()):
         raise RuntimeError('验证期间生产源码发生变化')
     (out/'summary.json').write_text(json.dumps(dict(passed=True, cases=records, source_sha256=hashes,

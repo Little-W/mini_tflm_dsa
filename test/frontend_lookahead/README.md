@@ -42,12 +42,3 @@ python3 test/frontend_pipeline/run_numeric.py --target fpga \
 | `dw3x3_s1_48_c8` | 25,806 | 30,165 | +16.89% |
 
 实际构建使用 Verilator 5.054、FPGA 条件和上传的输入与输出参考文件。请求与返回都经过寄存器，缓存需求及响应容量保持为两项。整机资源、组合级数和物理时序由完整 SoC 测量统一记录。
-
-8 通道和 16 通道数值回归各完成 42 项任务及 1024 项配置检查，执行周期分别为 144,428 和 165,627。完整参数、源码摘要、逐项证明结果和数值报告位置保存在 [validation.json](validation.json)。
-
-实际 DMA 测试覆盖 20 个场景，包含随机坐标与背压、普通读取与窗口读取同时进行、预留撤销、配置更新、错误排空和复位恢复。256 个单拍窗口与 128 个 S16 单拍窗口都每周期返回一项；512 个多拍响应的字间隔为 2 个周期，描述符边界最大为 4 个周期。测试显式选择描述符间隔 4，单拍要求仍为 1。
-
-```sh
-python3 test/window_dma/run.py --source-root . --fpga --jobs 1 \
-  --descriptor-response-interval 4 --out build/frontend_lookahead/window_dma
-```

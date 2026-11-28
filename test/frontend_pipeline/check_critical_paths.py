@@ -113,7 +113,9 @@ def main():
     horizontal=prefetch[horizontal_start:horizontal_end]
     horizontal = declarations(prefetch, ('prefetch_horizontal_sum', 'unused_prefetch_horizontal_carry',
         'prefetch_horizontal_low_carry','prefetch_horizontal_low_carry_q',
-        'unused_prefetch_horizontal_prepare_sum','unused_prefetch_horizontal_low_carry'))+horizontal
+        'unused_prefetch_horizontal_prepare_sum','unused_prefetch_horizontal_low_carry',
+        'prefetch_horizontal_binary_carry','prefetch_horizontal_reference_carry',
+        'unused_prefetch_horizontal_equal'))+horizontal
     horizontal = horizontal.replace('accepted_coordinate_q[0]', 'pfa_x')
     # 此模型组合完整低位准备和高位修正，管线阶段由完整预取模块的状态回归检查。
     horizontal += '\nassign prefetch_horizontal_low_carry_q=prefetch_horizontal_low_carry;\n'

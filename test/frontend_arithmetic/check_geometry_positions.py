@@ -8,6 +8,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import runpy
 import shlex
 import sys
 
@@ -21,7 +22,9 @@ def model(source):
                      r'assign fast_wrap_value\[2\] = .*?;', source, re.S)
     if zero is None or wrap is None:
         raise ValueError('位置分组比较语句未找到')
-    block = zero.group(0) + '\n' + wrap.group(0)
+    width = re.search(r'  conv_output_width_nonzero u_output_width_nonzero \(.*?\n  \);', source, re.S)
+    block = ('logic output_width_nonzero;\n' + width.group(0) + '\n' if width else '')
+    block += zero.group(0) + '\n' + wrap.group(0)
     block = block.replace('i_c.output_w', 'output_width')
     return '''module match_proof(input logic [39:0] i_a, i_b, output logic equivalent);
 logic [31:0] p_decode;
@@ -48,20 +51,27 @@ def main():
     hashes = {str(path): digest(path) for path in (source, helper)}
     generated = out/'position_comparisons.sv'
     generated.write_text(model(source.read_text()))
+    resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
+    sources = resolve([helper, generated], ROOT)
+    hashes.update({str(path): digest(path) for path in sources})
     script, formal_log = out/'position_comparisons.ys', out/'formal.log'
-    script.write_text(slang_command()+'--top match_proof '+shlex.join(map(str, [helper, generated]))+
+    script.write_text(slang_command()+'--top match_proof '+shlex.join(map(str, sources))+
                      '\nprep -top match_proof -flatten\ncheck -assert\n'
                      'sat -verify -prove equivalent 1 -show-inputs -show-outputs\n')
     run([sys.executable, ROOT/'scripts/fpga/open_fpga_synth.py', '--worker', script], formal_log)
     if 'SAT proof finished - no model found: SUCCESS!' not in formal_log.read_text():
         raise ValueError('位置比较形式证明未完成')
-    simulation_helper = out/helper.name
-    simulation_helper.write_text(helper.read_text().replace('parameter int unsigned', 'parameter integer'))
+    simulation_sources = []
+    for path in sources:
+        target = out/('simulation_'+path.name)
+        target.write_text(path.read_text().replace('parameter int unsigned', 'parameter integer')
+                          .replace('localparam int unsigned', 'localparam integer'))
+        simulation_sources.append(target)
     generated_bench = out/'tb.sv'
     generated_bench.write_text(bench(40))
     binary = out/'simulation.vvp'
-    run(['iverilog', '-g2012', '-s', 'tb', '-o', binary, simulation_helper,
-         generated, generated_bench], out/'compile.log')
+    run(['iverilog', '-g2012', '-s', 'tb', '-o', binary,
+         *simulation_sources, generated_bench], out/'compile.log')
     simulation_log = out/'simulation.log'
     run(['vvp', binary], simulation_log)
     expected = 2+32*(4*40+3)

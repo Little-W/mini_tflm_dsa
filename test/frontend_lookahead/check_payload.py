@@ -19,13 +19,24 @@ def digest(path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
+    parser.add_argument('--control-select',action='store_true',help='使用发出及连续上下文标志选择候选')
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']([
         ROOT/'rtl/npu/conv/conv_im2col_request_payload.sv'],ROOT)
     hashes={str(p):digest(p) for p in sources};results=[]
     for shift in (1,2,3,4,5,6,7):
+        if args.control_select:
+            source_declaration='''logic [2:0] source;
+  always_comb begin
+    source=3'b001;
+    if(stimulus[194])source=stimulus[193] ? 3'b100 : 3'b010;
+  end'''
+            control_ports='.i_issue(stimulus[194]),.i_continuing(stimulus[193])'
+        else:
+            source_declaration='wire [2:0] source=stimulus[194:192];'
+            control_ports=".i_issue(1'b0),.i_continuing(1'b0)"
         instance=f'''
-  wire [2:0] source=stimulus[194:192];
+  {source_declaration}
   wire [31:0] address=stimulus[191:160],pixel=stimulus[159:128];
   wire [31:0] seed_address=stimulus[127:96],seed_pixel=stimulus[95:64];
   wire [31:0] saved_address=stimulus[63:32],saved_pixel=stimulus[31:0];
@@ -34,8 +45,8 @@ def main():
   wire [63:0] following={{next_word,{{{shift}{{1'b0}}}},next_pixel}};
   wire [63:0] actual;
   logic [63:0] expected;
-  conv_im2col_request_payload #(.p_word_shift({shift})) dut(
-    .i_select(source),.i_address(address),.i_pixel(pixel),
+  conv_im2col_request_payload #(.p_word_shift({shift}),.p_control_select({int(args.control_select)})) dut(
+    .i_select(source),{control_ports},.i_address(address),.i_pixel(pixel),
     .i_seed_address(seed_address),.i_seed_pixel(seed_pixel),
     .i_saved_address(saved_address),.i_saved_pixel(saved_pixel),
     .o_address(actual[63:32]),.o_pixel(actual[31:0])
@@ -114,7 +125,7 @@ endmodule
             with simulation.open('w') as output:
                 subprocess.run(['vvp',binary],stdout=output,stderr=subprocess.STDOUT,check=True,timeout=180)
             assert 'REQUEST_PAYLOAD_PASS' in simulation.read_text()
-            result=dict(mode=mode,word_shift=shift,passed=True,input_bits=195,output_bits=64,
+            result=dict(mode=mode,word_shift=shift,control_select=args.control_select,passed=True,input_bits=195,output_bits=64,
                 input_constraints=[],four_state_checks=8192,every_input_bit_all_four_states=True,
                 formal_log_sha256=digest(formal_log),four_state_log_sha256=digest(simulation))
             results.append(result);print(json.dumps(result),flush=True)

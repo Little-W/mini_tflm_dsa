@@ -1,0 +1,235 @@
+{
+  "passed": true,
+  "design": "三个运行地址候选先归并，描述符和当前地址仅参与最终选择",
+  "reference_context_commit": "f292e57fcf08d4562f06e879a8e198cd3c408736",
+  "formal_count": 16,
+  "helper_formal": [
+    {
+      "width": 1,
+      "passed": true,
+      "log_sha256": "c020274d3f6d1d29aa430fec80ac2cb496df01e526d410bd1eb06cb581b526f3"
+    },
+    {
+      "width": 16,
+      "passed": true,
+      "log_sha256": "65ce17e11c24997b616a2bb6367c5f1c724414ae41d743010bab41ed6c39fd77"
+    },
+    {
+      "width": 32,
+      "passed": true,
+      "log_sha256": "67f4fb0b23ec75d14f473362c35695f5e6c6f6b594dfd09ee5e37778bc72e693"
+    },
+    {
+      "width": 64,
+      "passed": true,
+      "log_sha256": "421fd1af0c4c38b61360051504fdadac7c43969066db690dda8bf36306508296"
+    }
+  ],
+  "context_formal": [
+    {
+      "coordinate_width": 33,
+      "line_bytes": 16,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "11e89856f67aa88e67d296ceaaa2279a3a4f0fa435b793e3f35e2ceebeddfa53"
+    },
+    {
+      "coordinate_width": 33,
+      "line_bytes": 16,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "2418f139cdca9a0267301f8f45358bdb640adacd98d63d9cd767e7d30677462b"
+    },
+    {
+      "coordinate_width": 33,
+      "line_bytes": 128,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "31b1327e22a50da53ecdb8c5b29512fd09364b62faef6abf907208f5ec7d007a"
+    },
+    {
+      "coordinate_width": 33,
+      "line_bytes": 128,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "0bde5ed67f6b1cfe35cd213305d2731a928edb2d0389e818651e0b7d6de4f25f"
+    },
+    {
+      "coordinate_width": 35,
+      "line_bytes": 16,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "f1b2513c5f60121ca9176c2f584443a129f5baba8e3db6afb22dda03e0068468"
+    },
+    {
+      "coordinate_width": 35,
+      "line_bytes": 16,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "b2b5523a11e17648b95c44aebc51a96d2bce0a38e2dda3e19cb7ac50595ced32"
+    },
+    {
+      "coordinate_width": 35,
+      "line_bytes": 128,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "e9a0c2b01852c403c4214e2faa29dd52b1fc80f5d6c049f94a896fef277283c8"
+    },
+    {
+      "coordinate_width": 35,
+      "line_bytes": 128,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "2a10dc748aeac714a2cc7adf222b714a71334e6ad0becad5442bb4d70ce66072"
+    },
+    {
+      "coordinate_width": 40,
+      "line_bytes": 16,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "0ed9c3d54f696e09bb558606e655ae20715c5fad8a63f5f8d1db286e7b9cb8aa"
+    },
+    {
+      "coordinate_width": 40,
+      "line_bytes": 16,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "2d66603db29660d42d08290147cbf3d869f37d16e8ce0a56f3c68f185a37fcdc"
+    },
+    {
+      "coordinate_width": 40,
+      "line_bytes": 128,
+      "register_descriptor": 0,
+      "passed": true,
+      "log_sha256": "5e434e20cf7d9c52b3a87e9261ded2091f939039594614607dc6ffed20bb318e"
+    },
+    {
+      "coordinate_width": 40,
+      "line_bytes": 128,
+      "register_descriptor": 1,
+      "passed": true,
+      "log_sha256": "4f6cc31d9b53e8ae4d83794d5173e6723e00b58257a5ef76c06985229b5bad74"
+    }
+  ],
+  "scalar_exhaustive_four_state": 1048576,
+  "wide_four_state_samples": 8192,
+  "wide_input_bits": 325,
+  "context_four_state_samples": 8192,
+  "context_four_state_coverage": {
+    "input_bits": 1943,
+    "port_widths": {
+      "i_configuration": 292,
+      "i_descriptor": 1,
+      "i_row_metadata": 1,
+      "i_tap": 1,
+      "i_row": 1,
+      "i_stream": 1,
+      "i_select": 10,
+      "i_address_candidate": 320,
+      "i_pixel_candidate": 320,
+      "i_y_candidate": 350,
+      "i_incoming_address": 32,
+      "i_incoming_pixel": 32,
+      "i_incoming_y": 35,
+      "i_cache_address_reference": 32,
+      "i_next_tap_address": 32,
+      "i_next_row_address": 32,
+      "i_stream_address": 32,
+      "i_address": 32,
+      "i_pixel": 96,
+      "i_y": 105,
+      "i_epoch_sum": 128,
+      "i_short_pixel": 1,
+      "i_index_shift": 5,
+      "i_index_valid": 1,
+      "i_next_position": 1,
+      "i_next_tile": 1,
+      "i_row_wrap": 1,
+      "i_window_y": 16,
+      "i_output_y": 32
+    },
+    "fully_covered_bits": 1943,
+    "bit_values": {
+      "0": 6963949,
+      "1": 6959379,
+      "X": 996864,
+      "Z": 996864
+    }
+  },
+  "total_four_state_samples": 1064960,
+  "mapping": {
+    "reference": {
+      "resources": {
+        "logic_lut_cells": 96,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 96,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 197,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 197,
+          "LUT2": 32,
+          "LUT4": 32,
+          "LUT6": 32
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "graph_complete": true,
+      "longest_register_path_cells": 2,
+      "descriptor_select_depth": 2,
+      "descriptor_data_depth": 2,
+      "mapped_sha256": "aaf990afdb6067a9484d46418d851a02b18f064fc21dfa38f58ce5e0af22d63b",
+      "metrics_sha256": "6aef34340223fd184a0b7c6f955ab12268951e21e2c9f16719c6ebdd963aa417"
+    },
+    "current": {
+      "resources": {
+        "logic_lut_cells": 64,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 64,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 197,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 197,
+          "LUT5": 32,
+          "LUT6": 32
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "graph_complete": true,
+      "longest_register_path_cells": 2,
+      "descriptor_select_depth": 1,
+      "descriptor_data_depth": 1,
+      "mapped_sha256": "42b1ed7bad5cad094f082f4fe1be3de2539cf8d727c36a27dd4319998cd97644",
+      "metrics_sha256": "0d66356dd692082ed4bac6acea1937de07d457a4c5564cdaf1bd0618d58c3106"
+    }
+  },
+  "assumptions": [],
+  "source_sha256": {
+    "rtl/npu/conv/conv_request_address_select.sv": "be369087094d1d3eebc4c3a07abaf67b478a9c11f8eaaa469ad91c8461a8b9ef",
+    "rtl/npu/conv/conv_group_range_select.sv": "2f80d7032140e9ae495cb08d1e12045d65e8aa7cd7488e5999668f9e74d31f84",
+    "rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+    "rtl/npu/conv/conv_im2col_request_context.sv": "932938a767b4b831dfc03db931d8f03a6ec04a4f0840551e50deaa397f3c34cf",
+    "test/frontend_pipeline/request_context_reference.sv": "75845ac7594b2f9e7fcb5c3f00789ebea02f59051528d5761f030cb7f04e5652",
+    "rtl/npu/conv/conv_im2col_address_sources.sv": "c2a17720285d1fcaf75ea83d30950651661789359aee045fa5fd67565c191361",
+    "rtl/npu/conv/conv_im2col_request_index.sv": "e0e22306ca8228282d89b4627fb460415ab8ec3440e3f9b5e6e855b590d2d76b",
+    "rtl/common/onehot_mux.sv": "fa3b1c624d2c706d4926b2e0ecb33344ca60425b5c5e4347fc0b426a9f6d8b4a",
+    "rtl/npu/conv/conv_request_pixel_select.sv": "0ab7eb5e52573c49dbb18f9ac353cc79e5fc774f65c59759adafdc9f37a2252d",
+    "rtl/common/onehot_mux_group.sv": "3926dfaa2f26fb717acc09adcd4cddd54a8eab7cf29c77629d8c03ecbdbde972"
+  },
+  "report_sha256": {
+    "helper": "5b0e4faea3b6aeed88a9e8cc48fee653544ec1cc9f4f8b4dca01421828ed09c3",
+    "context": "6ed105551f64db8c7d832885c13244dae108df4e215674727fd745139d1c2514",
+    "mapping": "7b8c239799a03df9b95dfdb64f41c9be9e002bca7aafe99eedd46b5521ba9444"
+  }
+}

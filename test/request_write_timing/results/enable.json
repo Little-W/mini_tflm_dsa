@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "input_constraints": [],
+  "exhaustive_four_state": true,
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_request_write_enable.sv": "b9a77fb4dedbb25b4bbfe4682aea22c0d39d25707eacdf7aa262b238750c1ed5"
+  },
+  "results": [
+    {
+      "mode": "generic",
+      "formal_passed": true,
+      "four_state_patterns": 4096,
+      "field_groups": 2,
+      "formal_log_sha256": "a10c29a0c8149e2c553d0a0cc8042361267927315915885998f023e9763fc03b",
+      "four_state_log_sha256": "1740795ecc1cb150a459c0e845c3102b6e38cd0c82a2352e4b249a98d1374ce1"
+    },
+    {
+      "mode": "fpga",
+      "formal_passed": true,
+      "four_state_patterns": 4096,
+      "field_groups": 2,
+      "formal_log_sha256": "86ac47fdc9a6ff98da502e49bfab4e5dd4ccb0cc7c8ed601fb74f9c43258a86d",
+      "four_state_log_sha256": "d31e23d8e5b180976cd8e8e3b6219f2494d7e819f8025fcbb19057a974197240"
+    }
+  ]
+}

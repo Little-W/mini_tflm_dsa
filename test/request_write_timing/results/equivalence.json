@@ -1,0 +1,696 @@
+{
+  "input_constraints": [],
+  "compared": "complete public outputs and all stored state",
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_request_pipeline.sv": "4ce23b1a20eef228600a5cffd5968922d6fb2e987615ee7d06c8b96d388fa7ea",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/test/request_write_timing/reference/conv_im2col_request_pipeline_reference.sv": "30ba835c94e3be7e468ec3f2d4012f881e3dbff5eaa5b9d8a359a2e6e0af126c",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/test/request_write_timing/reference/conv_im2col_row_lookahead_reference.sv": "4bd0f1c859554fa0be8321c3aadc7547e26cb6e4c086fa45eb16daa6711f4915",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/test/request_write_timing/reference/conv_im2col_request_payload_reference.sv": "d153b67248f786a70ea3e5c69c10a67d3d7d751c66abbad1e712d43da8c7b049",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_request_payload.sv": "8c877f0bd85f7e967ea52e950fe4caf80a526fe96e13c2e909c30cd472c15f5f",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_request_write_enable.sv": "b9a77fb4dedbb25b4bbfe4682aea22c0d39d25707eacdf7aa262b238750c1ed5",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_row_lookahead.sv": "124ed3c637a3fa20a918b6a15ae21ff8fe591ac23c3b93992b512cc7c20e783c",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_request_index_register.sv": "7368218c982f97b468fa7b87c2f70e5e7f7ca9b7b847e1469b5fcc871512e329",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/conditional_increment.sv": "55e0f5f89311c0f80409edad956b22dffcc9b7b9a7ca50c4b081970c61ca9b5e",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/onehot_mux.sv": "fa3b1c624d2c706d4926b2e0ecb33344ca60425b5c5e4347fc0b426a9f6d8b4a",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_format_match.sv": "dd4ab0e32b631d1fd6a77f0e90b1be2004d6b7b281793df7c2655cfe15bbf652",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_lookahead_issue.sv": "dbe137632c81c7c3da957ef2bab359813598718e57beab26a4eb3ed23a667b27",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/onehot_mux_group.sv": "3926dfaa2f26fb717acc09adcd4cddd54a8eab7cf29c77629d8c03ecbdbde972",
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+  },
+  "formal": [
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 8,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "4cc9f602bebc2b813d480e9b3de8475f6d65dbff70d322a419a78d37a37d4aac"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 8,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "3230fc3f4449ecfb93d4744a7bfef2085ba1bf77209ec85916575ec3cdce2e6f"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "034c6030edf8fd2f26779ef2092dc2381b017b5b3d8e5adce5981ad42c6279e2"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "c32c9f6532f1ebda9654358bdaeda7b2f457ab10dc932848306e927c492161bc"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 32,
+        "p_word_shift": 5,
+        "p_response_depth": 4,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "5ea513fc39ccdd15e6d7a66a72686fb39423b1d4ed9eedfd278d71f16b9ead75"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 32,
+        "p_word_shift": 5,
+        "p_response_depth": 4,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 527,
+      "log_sha256": "698a629527fbe3120e3701911a4869805af076c71dbaca688e3733a409ffa10a"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 0
+      },
+      "passed": true,
+      "compared_bits": 202,
+      "log_sha256": "07f7954aeebda4634a2b807193fa39847d7bd50298f20635efabc5644f620796"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 0
+      },
+      "passed": true,
+      "compared_bits": 202,
+      "log_sha256": "673b1da842bbf986ad88d598fb3e694822f5f8872bcb7b945c6c41237d735d4f"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 0,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 201,
+      "log_sha256": "d8b9382c317b59f5e288f3467115d2a9b894de0957c430f731e969f30c9929fc"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 0,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 201,
+      "log_sha256": "c530449c14a3086a1ab6ce966382a9ffcf800a65b087a1972b2021f2cc0cb0c9"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 1,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 202,
+      "log_sha256": "752ebe4f9527f152d9162ca458b5a1709f755f9b809cd9a07a71eee25d7e3d4b"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 1,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 202,
+      "log_sha256": "d4e7f1ff0bd4024d2f9403cb49e4a83e18a2ede405b482d1e4216f9d9fbca181"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 529,
+      "log_sha256": "b4a1012ec7ba54a05d0bca0ba95fba9b4e4220f540d9a1803cda3fb271b3d19f"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "compared_bits": 529,
+      "log_sha256": "110ff9464080950abb662cc644d9d2b145ed697ba70b16eebf9d1d8ea78b967b"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1,
+        "p_count_width": 6
+      },
+      "passed": true,
+      "compared_bits": 529,
+      "log_sha256": "80eb4fdcdca3cffd1deb85fe16a61559ba105ddac7a3dc7550efaefdbccc76c8"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1,
+        "p_count_width": 6
+      },
+      "passed": true,
+      "compared_bits": 529,
+      "log_sha256": "5c66b10fa5c4ea75e5ae0334fa2c421cf03ea407814ec23d0fea923683f1fbd6"
+    }
+  ],
+  "four_state": [
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 8,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23576,
+      "input_bits": 641,
+      "state_bits": 226,
+      "issues": 2131,
+      "captures": 15021,
+      "metadata_writes": 15012,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "94d9ed8647c974575637564d508ee6fd0813f6cfe5d3806e445ca894ec94168f"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 8,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23576,
+      "input_bits": 641,
+      "state_bits": 226,
+      "issues": 2131,
+      "captures": 15021,
+      "metadata_writes": 15012,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "94d9ed8647c974575637564d508ee6fd0813f6cfe5d3806e445ca894ec94168f"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 8,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23576,
+      "input_bits": 641,
+      "state_bits": 226,
+      "issues": 2131,
+      "captures": 15021,
+      "metadata_writes": 15012,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "94d9ed8647c974575637564d508ee6fd0813f6cfe5d3806e445ca894ec94168f"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2148,
+      "captures": 15099,
+      "metadata_writes": 15081,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "0c30eced0e520f3151c5ecb0ec6e242c1af1dc768fd084766ca4e4619f327348"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2148,
+      "captures": 15099,
+      "metadata_writes": 15081,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "0c30eced0e520f3151c5ecb0ec6e242c1af1dc768fd084766ca4e4619f327348"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2148,
+      "captures": 15099,
+      "metadata_writes": 15081,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "0c30eced0e520f3151c5ecb0ec6e242c1af1dc768fd084766ca4e4619f327348"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 32,
+        "p_word_shift": 5,
+        "p_response_depth": 4,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15212,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "4a36babc2fc4135144ae1d069673dc535eb03159f7a84b9034b2bfbe6abdf4ab"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 32,
+        "p_word_shift": 5,
+        "p_response_depth": 4,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15212,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "4a36babc2fc4135144ae1d069673dc535eb03159f7a84b9034b2bfbe6abdf4ab"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 32,
+        "p_word_shift": 5,
+        "p_response_depth": 4,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15212,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "4a36babc2fc4135144ae1d069673dc535eb03159f7a84b9034b2bfbe6abdf4ab"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 0
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "89a9298443b10e3c975b31b2203eb848a3777b60edc3ede4922dbc8bb92bd54e"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 0
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "89a9298443b10e3c975b31b2203eb848a3777b60edc3ede4922dbc8bb92bd54e"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 0
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "89a9298443b10e3c975b31b2203eb848a3777b60edc3ede4922dbc8bb92bd54e"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 0,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 21918,
+      "metadata_writes": 21918,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "ba179648789a12d704de2889c3c144e720190fcf6e959ea22901480d63f5c673"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 0,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 21918,
+      "metadata_writes": 21918,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "ba179648789a12d704de2889c3c144e720190fcf6e959ea22901480d63f5c673"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 0,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 21918,
+      "metadata_writes": 21918,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "ba179648789a12d704de2889c3c144e720190fcf6e959ea22901480d63f5c673"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 1,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "6d07cb3bfc899232af2f09e1ccea1a65043c32b9a3d0a6d4c632c859763b895b"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 1,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "6d07cb3bfc899232af2f09e1ccea1a65043c32b9a3d0a6d4c632c859763b895b"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 1,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 0,
+      "captures": 18971,
+      "metadata_writes": 18971,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "6d07cb3bfc899232af2f09e1ccea1a65043c32b9a3d0a6d4c632c859763b895b"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2151,
+      "captures": 15096,
+      "metadata_writes": 15078,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b56a5f4a378891695442828434790760fa6264b8b108c1057b793743150ad0e0"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2151,
+      "captures": 15096,
+      "metadata_writes": 15078,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b56a5f4a378891695442828434790760fa6264b8b108c1057b793743150ad0e0"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 3,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1
+      },
+      "passed": true,
+      "checks": 23720,
+      "input_bits": 647,
+      "state_bits": 227,
+      "issues": 2151,
+      "captures": 15096,
+      "metadata_writes": 15078,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b56a5f4a378891695442828434790760fa6264b8b108c1057b793743150ad0e0"
+    },
+    {
+      "mode": "generic",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1,
+        "p_count_width": 6
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15209,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b3a96442300ff024d8340fe28785ddf26fcdfbc76b408fa6ed0703452314dbfc"
+    },
+    {
+      "mode": "fpga",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1,
+        "p_count_width": 6
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15209,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b3a96442300ff024d8340fe28785ddf26fcdfbc76b408fa6ed0703452314dbfc"
+    },
+    {
+      "mode": "synthesis",
+      "parameters": {
+        "p_size": 16,
+        "p_word_shift": 4,
+        "p_response_depth": 2,
+        "p_registered": 1,
+        "p_lookahead": 1,
+        "p_count_width": 6
+      },
+      "passed": true,
+      "checks": 23864,
+      "input_bits": 653,
+      "state_bits": 228,
+      "issues": 2173,
+      "captures": 15209,
+      "metadata_writes": 15177,
+      "every_input_and_state_bit_all_four_states": true,
+      "log_sha256": "b3a96442300ff024d8340fe28785ddf26fcdfbc76b408fa6ed0703452314dbfc"
+    }
+  ],
+  "passed": true
+}

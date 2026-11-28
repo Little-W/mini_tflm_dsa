@@ -1,0 +1,2604 @@
+{
+  "selection": {
+    "passed": true,
+    "cases": [
+      {
+        "name": "word_boundary1",
+        "formal_passed": true,
+        "formal_log_sha256": "dab5ceeeb71ef240f768151e3da6ce705d221f5305e50621613d87bfd3e3d982",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 7,
+          "port_widths": {
+            "i_static_lane": 1,
+            "i_word_s8": 1,
+            "i_word_s16": 1,
+            "i_boundary_s8": 1,
+            "i_boundary_s16": 1,
+            "i_word_output": 1,
+            "i_input_s16": 1
+          },
+          "fully_covered_bits": 7,
+          "bit_values": {
+            "0": 24218,
+            "1": 23910,
+            "X": 4608,
+            "Z": 4608
+          }
+        },
+        "four_state_log_sha256": "2ad5dfb84e62cf7f04dc097648c4c29e907fff16d83997a1fbe4d5461b0c7793"
+      },
+      {
+        "name": "step_hit1",
+        "formal_passed": true,
+        "formal_log_sha256": "1b9e19c03b7d9c69b475d8a1f69621fe9ab1c7bd042440ef9f096302b6db7a65",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 12,
+          "port_widths": {
+            "i_offset": 2,
+            "i_input_s16": 1,
+            "i_select": 2,
+            "i_boundary": 2,
+            "i_equal": 2,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_aligned": 1
+          },
+          "fully_covered_bits": 12,
+          "bit_values": {
+            "0": 42047,
+            "1": 41921,
+            "X": 7168,
+            "Z": 7168
+          }
+        },
+        "four_state_log_sha256": "c97bb562552c1d963b2acc834c71c8fc2dfb5fb5ac263df1acc27efd05d95528"
+      },
+      {
+        "name": "word_boundary2",
+        "formal_passed": true,
+        "formal_log_sha256": "0eeaec678cdb93ca5438f8bfa36eeca4429c59f8e52b85e7eb33a4c5c001adfd",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 12,
+          "port_widths": {
+            "i_static_lane": 2,
+            "i_word_s8": 2,
+            "i_word_s16": 2,
+            "i_boundary_s8": 2,
+            "i_boundary_s16": 2,
+            "i_word_output": 1,
+            "i_input_s16": 1
+          },
+          "fully_covered_bits": 12,
+          "bit_values": {
+            "0": 42047,
+            "1": 41921,
+            "X": 7168,
+            "Z": 7168
+          }
+        },
+        "four_state_log_sha256": "7a9b55dc1144e80d08fcdc7c8dbc8c85be77b2200a064a31b0aec983e50f6f17"
+      },
+      {
+        "name": "step_hit2",
+        "formal_passed": true,
+        "formal_log_sha256": "ba926c385545e1a899c922b160ad27e1503552f4b9f4dff23bc8f1f14d7de478",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 14,
+          "port_widths": {
+            "i_offset": 2,
+            "i_input_s16": 1,
+            "i_select": 3,
+            "i_boundary": 3,
+            "i_equal": 2,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_aligned": 1
+          },
+          "fully_covered_bits": 14,
+          "bit_values": {
+            "0": 49278,
+            "1": 49026,
+            "X": 8192,
+            "Z": 8192
+          }
+        },
+        "four_state_log_sha256": "89acf4e45426758f98a70da9abea61b4d71f7ab5d54b910c701ad4e1ff634454"
+      },
+      {
+        "name": "word_boundary4",
+        "formal_passed": true,
+        "formal_log_sha256": "c5b9a51a9003e968fd193e1b1142c88988a7ef4ef65199be39591277e7dfbd44",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 22,
+          "port_widths": {
+            "i_static_lane": 4,
+            "i_word_s8": 4,
+            "i_word_s16": 4,
+            "i_boundary_s8": 4,
+            "i_boundary_s16": 4,
+            "i_word_output": 1,
+            "i_input_s16": 1
+          },
+          "fully_covered_bits": 22,
+          "bit_values": {
+            "0": 77907,
+            "1": 77741,
+            "X": 12288,
+            "Z": 12288
+          }
+        },
+        "four_state_log_sha256": "f330a5d5aad7fcfb76615db39ab8ac1c771fc2f37e78029d690505f158c37ea3"
+      },
+      {
+        "name": "step_hit4",
+        "formal_passed": true,
+        "formal_log_sha256": "71debba6558479b46b0d43488e73797e0d97eab53f978c0b3beef9568e42d685",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 19,
+          "port_widths": {
+            "i_offset": 2,
+            "i_input_s16": 1,
+            "i_select": 5,
+            "i_boundary": 5,
+            "i_equal": 3,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_aligned": 1
+          },
+          "fully_covered_bits": 19,
+          "bit_values": {
+            "0": 67367,
+            "1": 66777,
+            "X": 10752,
+            "Z": 10752
+          }
+        },
+        "four_state_log_sha256": "ae45691c2f7af44c29f1e62a2495c1bf8b10f32c75e3f5e5f0ec0bc27ce06e13"
+      },
+      {
+        "name": "word_boundary8",
+        "formal_passed": true,
+        "formal_log_sha256": "7c26972aaff96634d612ecb19ebd1b849a91d87aee22dc05483d14cf9532bce3",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 42,
+          "port_widths": {
+            "i_static_lane": 8,
+            "i_word_s8": 8,
+            "i_word_s16": 8,
+            "i_boundary_s8": 8,
+            "i_boundary_s16": 8,
+            "i_word_output": 1,
+            "i_input_s16": 1
+          },
+          "fully_covered_bits": 42,
+          "bit_values": {
+            "0": 149467,
+            "1": 149541,
+            "X": 22528,
+            "Z": 22528
+          }
+        },
+        "four_state_log_sha256": "62a94895aa470bd143c92ee82bbdfdf61032e152ae712fe4f96e07504bfb6d11"
+      },
+      {
+        "name": "step_hit8",
+        "formal_passed": true,
+        "formal_log_sha256": "9ec57c1117f002ca5375709378ea03afa87f8af14c1421d212ca28c4dee73264",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 28,
+          "port_widths": {
+            "i_offset": 3,
+            "i_input_s16": 1,
+            "i_select": 9,
+            "i_boundary": 9,
+            "i_equal": 3,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_aligned": 1
+          },
+          "fully_covered_bits": 28,
+          "bit_values": {
+            "0": 99388,
+            "1": 99268,
+            "X": 15360,
+            "Z": 15360
+          }
+        },
+        "four_state_log_sha256": "01e2b2c6ba6d6a6456fb0569a48db7cad674d89458ba54c8b079ab85f7a2358d"
+      },
+      {
+        "name": "word_boundary16",
+        "formal_passed": true,
+        "formal_log_sha256": "88126a5f3cf00d712903be07e96c2b23812461b022f6b29353d71439eea61c48",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 82,
+          "port_widths": {
+            "i_static_lane": 16,
+            "i_word_s8": 16,
+            "i_word_s16": 16,
+            "i_boundary_s8": 16,
+            "i_boundary_s16": 16,
+            "i_word_output": 1,
+            "i_input_s16": 1
+          },
+          "fully_covered_bits": 82,
+          "bit_values": {
+            "0": 293083,
+            "1": 292645,
+            "X": 43008,
+            "Z": 43008
+          }
+        },
+        "four_state_log_sha256": "1c64db3fba798fff8a70a5b738471c518dcddf74dcab2d5cb79c3563c2d5eef5"
+      },
+      {
+        "name": "step_hit16",
+        "formal_passed": true,
+        "formal_log_sha256": "f574362061f90891b46ab2c9925de8cbcf6ca194ab4d2d7f8bc32a759ee2b75b",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 45,
+          "port_widths": {
+            "i_offset": 4,
+            "i_input_s16": 1,
+            "i_select": 17,
+            "i_boundary": 17,
+            "i_equal": 3,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_aligned": 1
+          },
+          "fully_covered_bits": 45,
+          "bit_values": {
+            "0": 160290,
+            "1": 160222,
+            "X": 24064,
+            "Z": 24064
+          }
+        },
+        "four_state_log_sha256": "2f7696bbc3e327bdc73c9f9124005ad2fc586ba707f7fb36f250716735dfefcd"
+      },
+      {
+        "name": "static_ready",
+        "formal_passed": true,
+        "formal_log_sha256": "a26ab3cb8a6bd4a95a48c2b91717ba0b53b31e817d659f2a6cbd3c56776d12f3",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 12,
+          "port_widths": {
+            "i_config_phase": 3,
+            "i_address_phase": 2,
+            "i_configured": 1,
+            "i_error": 1,
+            "i_pending": 5
+          },
+          "fully_covered_bits": 12,
+          "bit_values": {
+            "0": 44034,
+            "1": 39934,
+            "X": 7168,
+            "Z": 7168
+          }
+        },
+        "four_state_log_sha256": "be9a257c26d56ef041a7509ef0c881bd7012fe92e5dfff3f8a2f2318d4fbcf57"
+      },
+      {
+        "name": "output_context",
+        "formal_passed": true,
+        "formal_log_sha256": "2af9351c89fdc56bcdae51f2518e5669cc1663f4c5df11873844bf0adc136b0e",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 3,
+          "port_widths": {
+            "i_saved": 1,
+            "i_response": 1,
+            "i_success": 1
+          },
+          "fully_covered_bits": 3,
+          "bit_values": {
+            "0": 9781,
+            "1": 9675,
+            "X": 2560,
+            "Z": 2560
+          }
+        },
+        "four_state_log_sha256": "ffe1a03ccc894509ea45df49667ea10114e153ca50339ecd1e8b4447d9e51f30"
+      },
+      {
+        "name": "word_movement2",
+        "formal_passed": true,
+        "formal_log_sha256": "ba8f693aecc3ae32ca03da8eeedc94a335e778d8d16cb8fd899318a9b9c43850",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 164,
+          "port_widths": {
+            "i_base": 32,
+            "i_delta": 64,
+            "i_wrap": 1,
+            "i_live_address": 32,
+            "i_saved_address": 32,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 164,
+          "bit_values": {
+            "0": 626409,
+            "1": 547095,
+            "X": 84992,
+            "Z": 84992
+          }
+        },
+        "four_state_log_sha256": "bf61bfd0693605cf8cdbe13f41439b05241a7ef293c0d9b6426d7dbbe73867d8"
+      },
+      {
+        "name": "word_movement3",
+        "formal_passed": true,
+        "formal_log_sha256": "b1839b86ea1855f658a0545106052b152c59272e376279a80800538faf81c09e",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 164,
+          "port_widths": {
+            "i_base": 32,
+            "i_delta": 64,
+            "i_wrap": 1,
+            "i_live_address": 32,
+            "i_saved_address": 32,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 164,
+          "bit_values": {
+            "0": 627189,
+            "1": 546315,
+            "X": 84992,
+            "Z": 84992
+          }
+        },
+        "four_state_log_sha256": "ec85262432af321cbf7ab3cfd4e18366ab5a995a1e2c511c42293aac3c8f3eb0"
+      },
+      {
+        "name": "word_movement4",
+        "formal_passed": true,
+        "formal_log_sha256": "02d3660d4fa4b4131512207f8d3f4ee687b6adfca722ed62d2df1b85f7a427be",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 164,
+          "port_widths": {
+            "i_base": 32,
+            "i_delta": 64,
+            "i_wrap": 1,
+            "i_live_address": 32,
+            "i_saved_address": 32,
+            "i_wait": 1,
+            "i_valid": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 164,
+          "bit_values": {
+            "0": 627937,
+            "1": 545567,
+            "X": 84992,
+            "Z": 84992
+          }
+        },
+        "four_state_log_sha256": "56357ecfb408446855e2de9f771625caaebffd08b783302fb708e6f8f6a421cc"
+      },
+      {
+        "name": "match1",
+        "formal_passed": true,
+        "formal_log_sha256": "c48f3e75379731b90d85bab3fe487738527d65c5696e101bd6f130db91852183",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 2,
+          "port_widths": {
+            "i_a": 1,
+            "i_b": 1
+          },
+          "fully_covered_bits": 2,
+          "bit_values": {
+            "0": 6694,
+            "1": 5594,
+            "X": 2048,
+            "Z": 2048
+          }
+        },
+        "four_state_log_sha256": "20ca16967d7670ccac7d9ad2b4b3666d943cc501fd74b39066b5148f402147bb"
+      },
+      {
+        "name": "match2",
+        "formal_passed": true,
+        "formal_log_sha256": "b389cbddc2ab7c9c2cc1b48c54cb628bae30ca078053650d333133680d3f6a21",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 4,
+          "port_widths": {
+            "i_a": 2,
+            "i_b": 2
+          },
+          "fully_covered_bits": 4,
+          "bit_values": {
+            "0": 14366,
+            "1": 12258,
+            "X": 3072,
+            "Z": 3072
+          }
+        },
+        "four_state_log_sha256": "8ffd5f072781537c98d1c95cb17ba9c371e7d0a058ab41df31d2636c0a2c5f16"
+      },
+      {
+        "name": "match3",
+        "formal_passed": true,
+        "formal_log_sha256": "e6ca2b2634be9851a8eb2c399eb26a5d06433d677d0a68ba27404eee02ea73dc",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 6,
+          "port_widths": {
+            "i_a": 3,
+            "i_b": 3
+          },
+          "fully_covered_bits": 6,
+          "bit_values": {
+            "0": 22133,
+            "1": 18827,
+            "X": 4096,
+            "Z": 4096
+          }
+        },
+        "four_state_log_sha256": "8726f6bdfbd365149a23207e90d2c7b90f0843453cf38b3575f7556c43ce3d2f"
+      },
+      {
+        "name": "match4",
+        "formal_passed": true,
+        "formal_log_sha256": "a7cb9f2d65fee1c6b89a7daeea98bdf99bfc1bd12c1c02cb160b5511b32ad0e4",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 8,
+          "port_widths": {
+            "i_a": 4,
+            "i_b": 4
+          },
+          "fully_covered_bits": 8,
+          "bit_values": {
+            "0": 29842,
+            "1": 25454,
+            "X": 5120,
+            "Z": 5120
+          }
+        },
+        "four_state_log_sha256": "f044a817e9104044c541e1788925ffe3cf421d7bfc516da30d599d1872145ff1"
+      },
+      {
+        "name": "match5",
+        "formal_passed": true,
+        "formal_log_sha256": "79920c0068043283003071e4dc3530c17682df4d1bf41aa93b76d5b26aa061fd",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 10,
+          "port_widths": {
+            "i_a": 5,
+            "i_b": 5
+          },
+          "fully_covered_bits": 10,
+          "bit_values": {
+            "0": 37421,
+            "1": 32211,
+            "X": 6144,
+            "Z": 6144
+          }
+        },
+        "four_state_log_sha256": "56c79f51d04b28a1cf9ea1c2f74f81bf9d2b4fc5b25415a918bda110cffa0980"
+      },
+      {
+        "name": "match16",
+        "formal_passed": true,
+        "formal_log_sha256": "dcc6af1fb7d9eef15a8b22f59fb85e54264c266de0628ee7de96a6d67197b882",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 32,
+          "port_widths": {
+            "i_a": 16,
+            "i_b": 16
+          },
+          "fully_covered_bits": 32,
+          "bit_values": {
+            "0": 121878,
+            "1": 105450,
+            "X": 17408,
+            "Z": 17408
+          }
+        },
+        "four_state_log_sha256": "43d9a548edafb32bbb1f8f3e3f84cb866371c93059086eaed879a09f747662bb"
+      },
+      {
+        "name": "match17",
+        "formal_passed": true,
+        "formal_log_sha256": "4b9e20de8853401755adf51961f19003489f1dc1bc5f97635061e1e23aedcf41",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 34,
+          "port_widths": {
+            "i_a": 17,
+            "i_b": 17
+          },
+          "fully_covered_bits": 34,
+          "bit_values": {
+            "0": 129574,
+            "1": 112090,
+            "X": 18432,
+            "Z": 18432
+          }
+        },
+        "four_state_log_sha256": "7141b83a2c786d4a3e288e85e03f849f783ba006f8a2b445b07d56ec2745700d"
+      },
+      {
+        "name": "match28",
+        "formal_passed": true,
+        "formal_log_sha256": "ac0f7e3da0e96d225d5820957064c8c4beac6113a2062bf2f4ecca13277643b0",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 56,
+          "port_widths": {
+            "i_a": 28,
+            "i_b": 28
+          },
+          "fully_covered_bits": 56,
+          "bit_values": {
+            "0": 213782,
+            "1": 185578,
+            "X": 29696,
+            "Z": 29696
+          }
+        },
+        "four_state_log_sha256": "eb414a56ed60a5c31b8690941a562c6710bf15950ac67fe3e537e787415430cc"
+      },
+      {
+        "name": "match29",
+        "formal_passed": true,
+        "formal_log_sha256": "e0bd2249ae07c7a599e86e4a5a16b713f08de506f24576b6f4d3520495088e35",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 58,
+          "port_widths": {
+            "i_a": 29,
+            "i_b": 29
+          },
+          "fully_covered_bits": 58,
+          "bit_values": {
+            "0": 221421,
+            "1": 192275,
+            "X": 30720,
+            "Z": 30720
+          }
+        },
+        "four_state_log_sha256": "933378592062febb74d5f176a2b14da7f2226c34233376e212b1d859d17ab055"
+      },
+      {
+        "name": "match32",
+        "formal_passed": true,
+        "formal_log_sha256": "d01ce02fd203649b7f29fee0f763f4973b5bc63a68f99fb2c4d624a154945521",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 64,
+          "port_widths": {
+            "i_a": 32,
+            "i_b": 32
+          },
+          "fully_covered_bits": 64,
+          "bit_values": {
+            "0": 244516,
+            "1": 212188,
+            "X": 33792,
+            "Z": 33792
+          }
+        },
+        "four_state_log_sha256": "ccc39030caccc8d5a7d693bc629eec0edf16c589aef0719a1e42167cc8efd438"
+      },
+      {
+        "name": "match33",
+        "formal_passed": true,
+        "formal_log_sha256": "4073fc862ce80d47901f921094f613fb1a991aac2eb4824cb44b32bae1d425b7",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 66,
+          "port_widths": {
+            "i_a": 33,
+            "i_b": 33
+          },
+          "fully_covered_bits": 66,
+          "bit_values": {
+            "0": 252695,
+            "1": 218345,
+            "X": 34816,
+            "Z": 34816
+          }
+        },
+        "four_state_log_sha256": "358b1e05b5b6cde78efb85e44f460c12c3e0f7511a5254b1992eb141366b28cc"
+      },
+      {
+        "name": "match64",
+        "formal_passed": true,
+        "formal_log_sha256": "fa5db7ff2db8685b010bdfac2c9619bff3e16ddc7027a66ff41fe49a3df0eaee",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 128,
+          "port_widths": {
+            "i_a": 64,
+            "i_b": 64
+          },
+          "fully_covered_bits": 128,
+          "bit_values": {
+            "0": 490034,
+            "1": 425422,
+            "X": 66560,
+            "Z": 66560
+          }
+        },
+        "four_state_log_sha256": "7156d64c1c91da86021f3620c09ff4feb7e7839e5d1525a7a598eb6489caa974"
+      },
+      {
+        "name": "saved_match1_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "bf39a25e9c9e0f8ae8b6c7bb9bdadad4602716a44f3069021273adba6ceac3d1",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 3,
+          "port_widths": {
+            "i_a": 1,
+            "i_saved": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 3,
+          "bit_values": {
+            "0": 10301,
+            "1": 9155,
+            "X": 2560,
+            "Z": 2560
+          }
+        },
+        "four_state_log_sha256": "7e5d5035a054a321592575ea6faf014b2d1c4ee71f1645a55b592ac5382d8bc8"
+      },
+      {
+        "name": "saved_match1_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "27bfb29c5c280d6e49badbef884db9e99099a4117352e6d1d77d886d95e5d66a",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 3,
+          "port_widths": {
+            "i_a": 1,
+            "i_saved": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 3,
+          "bit_values": {
+            "0": 9779,
+            "1": 9677,
+            "X": 2560,
+            "Z": 2560
+          }
+        },
+        "four_state_log_sha256": "ad52785b6a95e191c323e9fcf85c739148640ac922261cead4988e26a4570f3c"
+      },
+      {
+        "name": "saved_match1_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "57259abbe35692209d99be68b7062e2bc25c1ae8b00ca0782062fcc22c81dea3",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 3,
+          "port_widths": {
+            "i_a": 1,
+            "i_saved": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 3,
+          "bit_values": {
+            "0": 10301,
+            "1": 9155,
+            "X": 2560,
+            "Z": 2560
+          }
+        },
+        "four_state_log_sha256": "c2739bd9436b20e309bc8a6a56bc767a751db7fcb3a6c81c0a6edf2486f8a0c6"
+      },
+      {
+        "name": "saved_match1_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "040ec49bd61f385c2cf4dd774fa687b413f4833b1c9687a5edecef151c69f84c",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 3,
+          "port_widths": {
+            "i_a": 1,
+            "i_saved": 1,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 3,
+          "bit_values": {
+            "0": 9779,
+            "1": 9677,
+            "X": 2560,
+            "Z": 2560
+          }
+        },
+        "four_state_log_sha256": "821be68518a9f9619b656a3d0e965d4044132e39ebd198b9c373a36efcd6129a"
+      },
+      {
+        "name": "saved_match2_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "4d3ca24ceba34da96a64b4cf3dd056ac4d314871ca9406c6bb11104cde8d7335",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 5,
+          "port_widths": {
+            "i_a": 2,
+            "i_saved": 2,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 5,
+          "bit_values": {
+            "0": 17937,
+            "1": 15855,
+            "X": 3584,
+            "Z": 3584
+          }
+        },
+        "four_state_log_sha256": "9c43c7417bc47c0c9c803c69e08d3a825e4dab35ee280901e898a44d000eaef5"
+      },
+      {
+        "name": "saved_match2_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "c67ca0a1087ab6fe8b12490d8df7a896048ddc850e163023aae09dd03d93f9a2",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 5,
+          "port_widths": {
+            "i_a": 2,
+            "i_saved": 2,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 5,
+          "bit_values": {
+            "0": 17464,
+            "1": 16328,
+            "X": 3584,
+            "Z": 3584
+          }
+        },
+        "four_state_log_sha256": "ab002c6e0e8970e38a6c7b10e043c041a2d1e1af93c9f5c87dd638d496d09faa"
+      },
+      {
+        "name": "saved_match2_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "94e9d560aeaf1d7d5a670f2a3df5c1a430cebf629310211f7e70b0f128e45aa7",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 5,
+          "port_widths": {
+            "i_a": 2,
+            "i_saved": 2,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 5,
+          "bit_values": {
+            "0": 17423,
+            "1": 16369,
+            "X": 3584,
+            "Z": 3584
+          }
+        },
+        "four_state_log_sha256": "aefed4631f621418dde042a52efb60e8ef3224cc4d4627364c9ab76189b235d7"
+      },
+      {
+        "name": "saved_match2_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "cc6fbb2fa325666992cc698072e89b161130d94dde50b9a5a1ec3751e727b538",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 5,
+          "port_widths": {
+            "i_a": 2,
+            "i_saved": 2,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 5,
+          "bit_values": {
+            "0": 16932,
+            "1": 16860,
+            "X": 3584,
+            "Z": 3584
+          }
+        },
+        "four_state_log_sha256": "f89d595bdef19c28479de9201616a9512b830e24b8233696ca07a61ed0090da8"
+      },
+      {
+        "name": "saved_match5_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "ba24b9c8d7a74a56fa40b2a1c39d91d599aa57bbca6a5ce417d3ad8a50a678d9",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 11,
+          "port_widths": {
+            "i_a": 5,
+            "i_saved": 5,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 11,
+          "bit_values": {
+            "0": 40904,
+            "1": 35896,
+            "X": 6656,
+            "Z": 6656
+          }
+        },
+        "four_state_log_sha256": "729b03c455b9f21a33b8044b2a7b6e2022b3c71c33682b0ea51b5eb9979d0ac4"
+      },
+      {
+        "name": "saved_match5_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "a9f5ce320b1e309a73e8b56011a9d876e2cad19338032430e6b88e8d3829add9",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 11,
+          "port_widths": {
+            "i_a": 5,
+            "i_saved": 5,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 11,
+          "bit_values": {
+            "0": 40391,
+            "1": 36409,
+            "X": 6656,
+            "Z": 6656
+          }
+        },
+        "four_state_log_sha256": "5dc8bac2952fa94d1aa08c59a02fe137d36fd7e822c690b0321c4cd4ce7fa8ac"
+      },
+      {
+        "name": "saved_match5_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "0edc75ae310bd410a9ec287b8e92bc3cbc3ef7adf7841bd8abbe4ec7a6c74f9f",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 11,
+          "port_widths": {
+            "i_a": 5,
+            "i_saved": 5,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 11,
+          "bit_values": {
+            "0": 40439,
+            "1": 36361,
+            "X": 6656,
+            "Z": 6656
+          }
+        },
+        "four_state_log_sha256": "c3ca5e5287dd49a8915e28866afe93614250ec478eac6431ca550295aa6c12e5"
+      },
+      {
+        "name": "saved_match5_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "3240e341b873e9eff16c79f3911721be2d48313481f600e8759126de6608451c",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 11,
+          "port_widths": {
+            "i_a": 5,
+            "i_saved": 5,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 11,
+          "bit_values": {
+            "0": 39913,
+            "1": 36887,
+            "X": 6656,
+            "Z": 6656
+          }
+        },
+        "four_state_log_sha256": "8a4176a2212d956b85a6a7d844f9cd441d1c868b81c740ce55b6630c5a7ae8ba"
+      },
+      {
+        "name": "saved_match16_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "fb3b03b7600640c1a27c4e766b7b0338097f1266f45cf6ca536676da4deb3601",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 33,
+          "port_widths": {
+            "i_a": 16,
+            "i_saved": 16,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 33,
+          "bit_values": {
+            "0": 125661,
+            "1": 108835,
+            "X": 17920,
+            "Z": 17920
+          }
+        },
+        "four_state_log_sha256": "7a6c4eb96655fed109e56f2f6c176e893b13ed9d71aa4bf41c3ff31ca60a0541"
+      },
+      {
+        "name": "saved_match16_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "02b6f95b4b64f6b2325598661eae6a22f40504eb2508785b5d320200074369dd",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 33,
+          "port_widths": {
+            "i_a": 16,
+            "i_saved": 16,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 33,
+          "bit_values": {
+            "0": 125138,
+            "1": 109358,
+            "X": 17920,
+            "Z": 17920
+          }
+        },
+        "four_state_log_sha256": "8614bc7ce4606b04e37584b7b32fc998bec74835eb36385e1560c0a386c3bd98"
+      },
+      {
+        "name": "saved_match16_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "1d63e0db424e743599b0deb0563513547fefaa9f21a1f24a72ae3708d2e607f0",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 33,
+          "port_widths": {
+            "i_a": 16,
+            "i_saved": 16,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 33,
+          "bit_values": {
+            "0": 125153,
+            "1": 109343,
+            "X": 17920,
+            "Z": 17920
+          }
+        },
+        "four_state_log_sha256": "d4aea1587cfb4164463dcd376243e627d0902d30ad7741264f21d3d5671d67d2"
+      },
+      {
+        "name": "saved_match16_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "3c48d280330671c3af9ef5c75c78e3c3dec10bbb0b96b2ef5a251ad5e1e2fdc3",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 33,
+          "port_widths": {
+            "i_a": 16,
+            "i_saved": 16,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 33,
+          "bit_values": {
+            "0": 124640,
+            "1": 109856,
+            "X": 17920,
+            "Z": 17920
+          }
+        },
+        "four_state_log_sha256": "2cee933ea839f63156bf8394f18388555bb07f321ee27cd94ce425069d0cbe88"
+      },
+      {
+        "name": "saved_match28_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "6674732480444ada3938598526e897028f4969db0e4f12e89e9db26736c9dc5c",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 57,
+          "port_widths": {
+            "i_a": 28,
+            "i_saved": 28,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 57,
+          "bit_values": {
+            "0": 217731,
+            "1": 188797,
+            "X": 30208,
+            "Z": 30208
+          }
+        },
+        "four_state_log_sha256": "dce6a8f49825bfe3b840de48b54f622c2d7c43b7aaed6d02c0c045f8dbd65d7f"
+      },
+      {
+        "name": "saved_match28_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "8204a82329dffe895bc2ef949b77e2d6dcad821ee831b20fa7e0ccf259c4e7e2",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 57,
+          "port_widths": {
+            "i_a": 28,
+            "i_saved": 28,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 57,
+          "bit_values": {
+            "0": 217168,
+            "1": 189360,
+            "X": 30208,
+            "Z": 30208
+          }
+        },
+        "four_state_log_sha256": "8d0728cef7dfa116b9b9f1690188a8a417427ca432f08d764194290ef9504b66"
+      },
+      {
+        "name": "saved_match28_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "d6b822aa707eae2f22533473d6d271b90dba8830e2ce0b933fc033691a3f55f2",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 57,
+          "port_widths": {
+            "i_a": 28,
+            "i_saved": 28,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 57,
+          "bit_values": {
+            "0": 217226,
+            "1": 189302,
+            "X": 30208,
+            "Z": 30208
+          }
+        },
+        "four_state_log_sha256": "ec66edb6f508fedfc206f58634a3d9cb154896ba6c5770bd82964d6b69323472"
+      },
+      {
+        "name": "saved_match28_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "4bbb73783049e77d2aed1532209f3577ae6b3fad3d7f195647f0755fe7b2c068",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 57,
+          "port_widths": {
+            "i_a": 28,
+            "i_saved": 28,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 57,
+          "bit_values": {
+            "0": 216616,
+            "1": 189912,
+            "X": 30208,
+            "Z": 30208
+          }
+        },
+        "four_state_log_sha256": "d8d98f8465213dada961e51f9654edd90bda0be7a028edb72bf3e0a32882bbf8"
+      },
+      {
+        "name": "saved_match29_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "feaa181d2eca2f02506b0baa4b909fc57783cfe47f62b4565e71b621dd300a00",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 59,
+          "port_widths": {
+            "i_a": 29,
+            "i_saved": 29,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 59,
+          "bit_values": {
+            "0": 225005,
+            "1": 195859,
+            "X": 31232,
+            "Z": 31232
+          }
+        },
+        "four_state_log_sha256": "656831457808ee9d746bf299618ebc65df6a266eba04b553619af2082aadbe4b"
+      },
+      {
+        "name": "saved_match29_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "950844c9604356f13378abc643df7d99fa17387c519c8d750cebddd0085fd365",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 59,
+          "port_widths": {
+            "i_a": 29,
+            "i_saved": 29,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 59,
+          "bit_values": {
+            "0": 224477,
+            "1": 196387,
+            "X": 31232,
+            "Z": 31232
+          }
+        },
+        "four_state_log_sha256": "312936ddf2ca1476a1cdb0ada59b7300b6db9f94680b31975231a23d812dfbe8"
+      },
+      {
+        "name": "saved_match29_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "fcce249c8615e2c055f23e006d5ab2dd78a22394d499755f0838e7ee6010df72",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 59,
+          "port_widths": {
+            "i_a": 29,
+            "i_saved": 29,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 59,
+          "bit_values": {
+            "0": 224452,
+            "1": 196412,
+            "X": 31232,
+            "Z": 31232
+          }
+        },
+        "four_state_log_sha256": "f8c65170d58adbec3cff23d0b2f45df1b5b022a59deab80a9629054cb4f2e82b"
+      },
+      {
+        "name": "saved_match29_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "2edb70fcc8c60fa1abbfdc5b747e8328d86466796a7f59de6f99fa43f1a1eb96",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 59,
+          "port_widths": {
+            "i_a": 29,
+            "i_saved": 29,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 59,
+          "bit_values": {
+            "0": 223933,
+            "1": 196931,
+            "X": 31232,
+            "Z": 31232
+          }
+        },
+        "four_state_log_sha256": "3ea279f847f3ee27a01b827eadc18cad6882d3875f15d0d4216e7ee97ac8e177"
+      },
+      {
+        "name": "saved_match32_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "c2c8e862af380872416f85235d244d36607a513c942936d279d403c40bfe12a8",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 65,
+          "port_widths": {
+            "i_a": 32,
+            "i_saved": 32,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 65,
+          "bit_values": {
+            "0": 248648,
+            "1": 215224,
+            "X": 34304,
+            "Z": 34304
+          }
+        },
+        "four_state_log_sha256": "bc85d7ffb7dabbb11707cbc312c85a19b998879dfc788c3f8d75c8ce502532e6"
+      },
+      {
+        "name": "saved_match32_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "ba73ebef3161a365782942eaf492ed7889b5136d02d63851c8d43c8ae4035ebf",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 65,
+          "port_widths": {
+            "i_a": 32,
+            "i_saved": 32,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 65,
+          "bit_values": {
+            "0": 248105,
+            "1": 215767,
+            "X": 34304,
+            "Z": 34304
+          }
+        },
+        "four_state_log_sha256": "dec300d79a3d1c9dd7b26e8b31b08394c90b1d4c36c65a4ba4591c8e41db976c"
+      },
+      {
+        "name": "saved_match32_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "331b967097933bb4d91f48be5348fa8f73fcee1dddf86bde8cf2877a63d3d1b5",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 65,
+          "port_widths": {
+            "i_a": 32,
+            "i_saved": 32,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 65,
+          "bit_values": {
+            "0": 248083,
+            "1": 215789,
+            "X": 34304,
+            "Z": 34304
+          }
+        },
+        "four_state_log_sha256": "67bee2cf23b93ac0c1b36ad6bd4b8083edc74917d4f2086917e01ef91498abe8"
+      },
+      {
+        "name": "saved_match32_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "f44685c7464f772049f65223da046225ba4e9cff266182f90e5a17b845366bb2",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 65,
+          "port_widths": {
+            "i_a": 32,
+            "i_saved": 32,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 65,
+          "bit_values": {
+            "0": 247514,
+            "1": 216358,
+            "X": 34304,
+            "Z": 34304
+          }
+        },
+        "four_state_log_sha256": "be2b25d0bc5d4877259d886fb06c6753faa084496742c04f5a406bb43aefdaa8"
+      },
+      {
+        "name": "saved_match35_step0",
+        "formal_passed": true,
+        "formal_log_sha256": "8184caf22560230ea487ca52e4dcb5902b6df8da9bedef622ea4b72609c170bd",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 71,
+          "port_widths": {
+            "i_a": 35,
+            "i_saved": 35,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 71,
+          "bit_values": {
+            "0": 271124,
+            "1": 235756,
+            "X": 37376,
+            "Z": 37376
+          }
+        },
+        "four_state_log_sha256": "e846eb876583f8de0d72ee1735646b973933e2882f6168af6a3575ae22238cf3"
+      },
+      {
+        "name": "saved_match35_step1",
+        "formal_passed": true,
+        "formal_log_sha256": "46b0951a8ea57497e365654256a778c288939aef387770162662dd1af149f8fa",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 71,
+          "port_widths": {
+            "i_a": 35,
+            "i_saved": 35,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 71,
+          "bit_values": {
+            "0": 270627,
+            "1": 236253,
+            "X": 37376,
+            "Z": 37376
+          }
+        },
+        "four_state_log_sha256": "d3167fc8709a1297fef0bd70ebf1a8b1fbbe95a8c6eb78ebc21b3f9fb3341ed8"
+      },
+      {
+        "name": "saved_match35_step2",
+        "formal_passed": true,
+        "formal_log_sha256": "b78622458668f141df69263ef9299fad0b92ccd8d707fba27ffbd6f81b6116e0",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 71,
+          "port_widths": {
+            "i_a": 35,
+            "i_saved": 35,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 71,
+          "bit_values": {
+            "0": 270578,
+            "1": 236302,
+            "X": 37376,
+            "Z": 37376
+          }
+        },
+        "four_state_log_sha256": "72d232d0867cefaffb0505f7df5a53800ae8d4b57bef95c676f36814860b5b65"
+      },
+      {
+        "name": "saved_match35_step3",
+        "formal_passed": true,
+        "formal_log_sha256": "1d5a4771df59d8564c40fbe21bfd0896dfef797de28a05f0a27d022d624cf2c3",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 71,
+          "port_widths": {
+            "i_a": 35,
+            "i_saved": 35,
+            "i_forward": 1
+          },
+          "fully_covered_bits": 71,
+          "bit_values": {
+            "0": 270077,
+            "1": 236803,
+            "X": 37376,
+            "Z": 37376
+          }
+        },
+        "four_state_log_sha256": "e93a5f66d6ba3a2bb209576db937b5c0c03d66614a823dc1d93eaa35f7b480b5"
+      },
+      {
+        "name": "coordinate_limit17",
+        "formal_passed": true,
+        "formal_log_sha256": "01c33e486cb4919e785f4be7dd96fd49b5a9a06742d38e735e5ff21f718833cd",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 33,
+          "port_widths": {
+            "i_coordinate": 17,
+            "i_limit": 16
+          },
+          "fully_covered_bits": 33,
+          "bit_values": {
+            "0": 122460,
+            "1": 112036,
+            "X": 17920,
+            "Z": 17920
+          }
+        },
+        "four_state_log_sha256": "af60d960af37dfb39b3bd293d9eb5a4763d35b46afe88bef829c1ea837c14b98"
+      },
+      {
+        "name": "coordinate_limit32",
+        "formal_passed": true,
+        "formal_log_sha256": "157b135eba3f891529f30af76284c02420532bafcfd28b206f850456de7e0a81",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 48,
+          "port_widths": {
+            "i_coordinate": 32,
+            "i_limit": 16
+          },
+          "fully_covered_bits": 48,
+          "bit_values": {
+            "0": 191673,
+            "1": 150343,
+            "X": 25600,
+            "Z": 25600
+          }
+        },
+        "four_state_log_sha256": "c14242efdaddf02930f856f7ef1a1957116d178a5fc9429e84579aba728ae0cf"
+      },
+      {
+        "name": "coordinate_limit35",
+        "formal_passed": true,
+        "formal_log_sha256": "b7e48fa527dd58620e57d77f1d31a9a672e5fff1d3bdffcbb4dc185a2dd930a7",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 51,
+          "port_widths": {
+            "i_coordinate": 35,
+            "i_limit": 16
+          },
+          "fully_covered_bits": 51,
+          "bit_values": {
+            "0": 205383,
+            "1": 158137,
+            "X": 27136,
+            "Z": 27136
+          }
+        },
+        "four_state_log_sha256": "fc51c83ea8ed1ed19e681a379e9c478c45eba570ee84ad46a789f6360bf0a3dd"
+      },
+      {
+        "name": "borrow4",
+        "formal_passed": true,
+        "formal_log_sha256": "daf99ffa3ef5e410d3588933702471271223564a8158338d74802489106ca7b2",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 8,
+          "port_widths": {
+            "i_a": 4,
+            "i_b": 4
+          },
+          "fully_covered_bits": 8,
+          "bit_values": {
+            "0": 27747,
+            "1": 27549,
+            "X": 5120,
+            "Z": 5120
+          }
+        },
+        "four_state_log_sha256": "795e4030569615b95b2ba1f233d501a1659c73d8c98d1e657a58a6be1b59f317"
+      },
+      {
+        "name": "borrow5",
+        "formal_passed": true,
+        "formal_log_sha256": "4f9603e155316e3dbd12306f8dd98584e049b9d2990a08edcc21e25c93f88a1f",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 10,
+          "port_widths": {
+            "i_a": 5,
+            "i_b": 5
+          },
+          "fully_covered_bits": 10,
+          "bit_values": {
+            "0": 34912,
+            "1": 34720,
+            "X": 6144,
+            "Z": 6144
+          }
+        },
+        "four_state_log_sha256": "000200fe96c570af0b3efa8e3691fca2d0796a44d9856d1934d6e3e78870d3da"
+      },
+      {
+        "name": "borrow6",
+        "formal_passed": true,
+        "formal_log_sha256": "57be49414d36eca6692895d7fa0b9e3bd71de9640863382ce922a157e8240d16",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 12,
+          "port_widths": {
+            "i_a": 6,
+            "i_b": 6
+          },
+          "fully_covered_bits": 12,
+          "bit_values": {
+            "0": 42047,
+            "1": 41921,
+            "X": 7168,
+            "Z": 7168
+          }
+        },
+        "four_state_log_sha256": "4768d84344d8a7fb4606c5a4b4fe4ba505be2680f9711684991fdd7554b26ea4"
+      },
+      {
+        "name": "admission0",
+        "formal_passed": true,
+        "formal_log_sha256": "5bf649870763c02625ddb671cb0f7215350cad11c203154aac9fa9f007b36a23",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 9,
+          "port_widths": {
+            "i_idle_context": 1,
+            "i_output_context": 1,
+            "i_early_output": 1,
+            "i_chunk_end": 1,
+            "i_prepared_valid": 1,
+            "i_fast": 1,
+            "i_configure": 1,
+            "i_commit_context": 2
+          },
+          "fully_covered_bits": 9,
+          "bit_values": {
+            "0": 31312,
+            "1": 31152,
+            "X": 5632,
+            "Z": 5632
+          }
+        },
+        "four_state_log_sha256": "337eb71e3cb5c3c2b58d83747c242233cd6da467b8d89f353bff3dbb3221f65a"
+      },
+      {
+        "name": "admission1",
+        "formal_passed": true,
+        "formal_log_sha256": "d9d4b54c66ccc78c024113673297f4a53d1860efd934fd40e2aa152155be690e",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 9,
+          "port_widths": {
+            "i_idle_context": 1,
+            "i_output_context": 1,
+            "i_early_output": 1,
+            "i_chunk_end": 1,
+            "i_prepared_valid": 1,
+            "i_fast": 1,
+            "i_configure": 1,
+            "i_commit_context": 2
+          },
+          "fully_covered_bits": 9,
+          "bit_values": {
+            "0": 31312,
+            "1": 31152,
+            "X": 5632,
+            "Z": 5632
+          }
+        },
+        "four_state_log_sha256": "e9d9b60d874008343b872e6277436ca57ffc031284f406a1e5ad190c125afe78"
+      },
+      {
+        "name": "word_choice",
+        "formal_passed": true,
+        "formal_log_sha256": "33d26a67f0f14fd4f9149ea4056a5ac013baaa6f8e7187fd7407b7d2f7594d48",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 47,
+          "port_widths": {
+            "incoming_window_context": 1,
+            "incoming_position_same_tap": 1,
+            "incoming_position_previous_row": 1,
+            "incoming_position_forward_tap": 1,
+            "incoming_position_backward_tap": 1,
+            "o_incoming_next_tile_fast": 1,
+            "o_incoming_skip_tap": 1,
+            "incoming_q_equal": 1,
+            "i_incoming_tap_wrap": 1,
+            "i_kx0_q": 16,
+            "candidate": 20,
+            "response_forward": 1,
+            "saved_valid": 1
+          },
+          "fully_covered_bits": 47,
+          "bit_values": {
+            "0": 171458,
+            "1": 163390,
+            "X": 25088,
+            "Z": 25088
+          }
+        },
+        "four_state_log_sha256": "5b3236b8418be9346412152d73e4bc6ebd9a3988a6382f49d8e1f4266a5e28e7"
+      },
+      {
+        "name": "padding_choice",
+        "formal_passed": true,
+        "formal_log_sha256": "f0cc5273e52ba74d9ae3be6812faf71385c8da527e4ee2770e2842c0f7818a4d",
+        "four_state_comparisons": 8192,
+        "coverage": {
+          "input_bits": 34,
+          "port_widths": {
+            "incoming_window_context": 1,
+            "incoming_position_same_tap": 1,
+            "incoming_position_previous_row": 1,
+            "incoming_position_forward_tap": 1,
+            "incoming_position_backward_tap": 1,
+            "o_incoming_next_tile_fast": 1,
+            "o_incoming_skip_tap": 1,
+            "incoming_q_equal": 1,
+            "i_incoming_tap_wrap": 1,
+            "i_kx0_q": 16,
+            "prepared_padding_value": 9
+          },
+          "fully_covered_bits": 34,
+          "bit_values": {
+            "0": 121018,
+            "1": 120646,
+            "X": 18432,
+            "Z": 18432
+          }
+        },
+        "four_state_log_sha256": "3f502289ddb01739c928c6def17c297edcc740e33485b255e69028d8ab47d411"
+      }
+    ],
+    "source_sha256": {
+      "rtl/npu/conv/conv_stream_word_boundary.sv": "d49f12907310b82de62725e15cb8837deea0acd4c08c90df6ad5204f5b0a5872",
+      "rtl/common/onehot_mux.sv": "fa3b1c624d2c706d4926b2e0ecb33344ca60425b5c5e4347fc0b426a9f6d8b4a",
+      "rtl/common/onehot_mux_group.sv": "3926dfaa2f26fb717acc09adcd4cddd54a8eab7cf29c77629d8c03ecbdbde972",
+      "rtl/npu/conv/conv_stream_step_hit.sv": "36fea44d966f4e1b5a86c9dca1a0b3d1dea1ed61a8bede134060e89d09b0c909",
+      "rtl/npu/conv/conv_descriptor_static_ready.sv": "73de69b29d299ecd8c0cea159a9936b0844a8c85f33c3a7cd7c0a8aad368bcca",
+      "rtl/npu/conv/conv_descriptor_output_context.sv": "af68ea7c253b79b757e0c4520e3693adae0cd0455227e91841a62682bc03be0b",
+      "rtl/common/add_equal.sv": "d67c3931ccbfe2dc8d3a180d56aeb317cbeef17d94b57ee17215ad06ff06270b",
+      "rtl/npu/conv/conv_word_address_match.sv": "7861a555e32fd1e3a68ca8c33c826a17a7d63e400940ec7b9df850915486cf76",
+      "rtl/npu/conv/conv_word_source_hit.sv": "f6e6ceea08c6bda41dcf7ca1766546b55de1582617d4a249d705aa9b280b58e3",
+      "rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "rtl/npu/conv/conv_descriptor_match.sv": "aa3344344055efe0d4ea8ee38541aff93fdfc220c15c29b3f907998ad34757ab",
+      "rtl/npu/conv/conv_saved_word_step_match.sv": "96b3887b2f36c48e3a181e5cd5ab6cff0104740718d420624cb30f6f393f6693",
+      "rtl/npu/conv/conv_word_step_match.sv": "b53a8132fa2c827283b7426a96fcf4fe20d3c14bcd8068bf73ca249ed16a58d7",
+      "rtl/common/increment_equal.sv": "2d571f3b6f1283de82636c4dd6b311946e765677092cdf0875b5b4452cb3e286",
+      "rtl/common/increment_equal_pair.sv": "a04d367685a00d366ca292aa283b59509d3e51c907120a97f8277c1895678b1c",
+      "rtl/npu/conv/conv_coordinate_limit.sv": "9b61a10afd59a65ad8e35fe9e4da0e452965cf4a42dde8910e615c21a1a745ea",
+      "rtl/common/parallel_unsigned_compare.sv": "088b8112bb70e478127dd4efc8c93de9d6f6bd2a10699b03b3a1a8fe9c3e56d3",
+      "rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+      "rtl/common/borrow_select_subtract.sv": "513bf38e5a5b6371ef503a61face7e3f88aeb5b6b95a0dd6640d729eeb26e7a2",
+      "rtl/npu/conv/conv_descriptor_admission.sv": "a97d521bd3810e3114f8e848f5f6c17f69fada3790d6981060f2e5b37fb88b1d",
+      "rtl/npu/conv/conv_descriptor_admission_terms.sv": "c001f024227fd62ed01096d17da91b07c24440b88be5ffa7e3c30cd1bf38f81a",
+      "rtl/npu/conv/conv_descriptor_qualify.sv": "0ef2583dd5a4fead71c71f18ad35cc9e9640311a52f047a08034f1061e03bcf6",
+      "rtl/npu/conv/conv_incoming_word_hit.sv": "51c159aaf477058e5f72f531de21336102c21e9fa2829724c1baf1112782fc74",
+      "rtl/npu/conv/conv_im2col_descriptor.sv": "e54c5e1ec90e0567ca3734dd6d6081ab8ce2cc7f91f21b0e1fcea668bb177d3c",
+      "rtl/npu/conv/conv_im2col_geometry.sv": "2941a229c3c09eeb4d46886125581743842faff7f3a83610927c3a7d25517508"
+    },
+    "formal_properties": 69,
+    "four_state_comparisons": 565248
+  },
+  "saved_group_context": {
+    "passed": true,
+    "source_sha256": {
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_context.sv": "935a2b5cff1736e407803a025ca99c9f3db101ec35a99a100b0875dbb1305352",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_fits.sv": "8ac8951df85f38be9b9342f61f78bf9063135d0b17cb3c19495504ae876328f6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_low5.sv": "7321741b1d1b2aba7851d1ab0300ad00dc74e56ef1ab3ec25f66a51ea154c62c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_range_result.sv": "a05a328f446ee2da18df6966f4b1833903bdb2fbf260eb7784906d22fd6dbe75",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal.sv": "2d571f3b6f1283de82636c4dd6b311946e765677092cdf0875b5b4452cb3e286",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare.sv": "088b8112bb70e478127dd4efc8c93de9d6f6bd2a10699b03b3a1a8fe9c3e56d3",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv": "d67c3931ccbfe2dc8d3a180d56aeb317cbeef17d94b57ee17215ad06ff06270b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_high_compare.sv": "d5f08b353deb6efdac141b73096abea0d0ea22cd58daba948677860ab226bd94",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_difference.sv": "8852ca3acadabbe374ecd0b6038f0a7af2b20e3fcce9dec2912e1972fac9b910",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_flag_select.sv": "c390f128990f1e7bbc76f38bd328b616093d714845f23e0f361f32787c3c8573",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_less_select.sv": "6550d1a33e5fd6ba2a530534463e526965d3ceaf4b23f039978151791e839184",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal_pair.sv": "a04d367685a00d366ca292aa283b59509d3e51c907120a97f8277c1895678b1c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+    },
+    "cases": [
+      {
+        "low_width": 1,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "97b198435471cff88937996ca6b3d5ab943d44acf657f1379c31c15ee9821649",
+        "simulation_sha256": "220ba2098e8d5f716173119b61da899abe08b252ef8fb712890c7bf7e1a480e0"
+      },
+      {
+        "low_width": 1,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "125d1b0a57e27028ad68be5001fc9e9606a8c2cc15ac114ec65e4e60bca1e5f4",
+        "simulation_sha256": "387ebfa5ad817329ccf38f80f5a3bd9caba20f93dece5052513b0b9a85df4e15"
+      },
+      {
+        "low_width": 2,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "bd94f12a8c0a0958f1910e487de994df1e10c1d99e76ea3b5a329a4d21c984ee",
+        "simulation_sha256": "6af74244aed3430062ac2ea463425ad091a04aa07e863c449eafdbe72e542d09"
+      },
+      {
+        "low_width": 2,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "41b90b68f5f9f100dd9db7bca17e91e289a0e69492d17cd5b20b58b529886217",
+        "simulation_sha256": "5fabf02028bf4737b7c9c4d303a29c01b859bdcf8fd022adc6490d1127328396"
+      },
+      {
+        "low_width": 5,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "3e9638c3414cc5ed43a212471bf6ad5367416881f41ac07b9cbc4a1e60e85b76",
+        "simulation_sha256": "5d69402c922fc640cd4f53bd9921f1e07287559b5ed903cdf41fd3f6b5debabb"
+      },
+      {
+        "low_width": 5,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "978b7453c5538a81667585ade4ec4f0d23a33d68c411722f3c39d7b7c35405c7",
+        "simulation_sha256": "fe45ea0b2e25a5b992cb7cd4d64dade148419db586825f555b77b344434b29da"
+      },
+      {
+        "low_width": 6,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "0f23ad72469bdbce4d8b5363c316a75bc6d6a3194396e600bd0039170c015079",
+        "simulation_sha256": "975ccada98592cd83e7f6ab2087a61a68aa4183f5373135b30023716e65b70ee"
+      },
+      {
+        "low_width": 6,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "d543daa29776cc6b13f5887c87072c0e02ec5b3769e417e7cb73e50630cd61b0",
+        "simulation_sha256": "13fbd7d0985105404c67b8560f1d86192d2c5381a793966c98217baae6115f16"
+      },
+      {
+        "low_width": 8,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "3b51cefd1ba188c6349781a4c976437ad7c844e9e6ac7e445c66353f14bce7fa",
+        "simulation_sha256": "75ab14f3b89ee05ac285f20d889457e43fe154823c02404696023a4785976e4b"
+      },
+      {
+        "low_width": 8,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "412cf9e4f012080d19980348c181b83f0c200a23664e2946aa8d50c60dd5f11c",
+        "simulation_sha256": "e8340509d00eafb09df317d33acd39cfc0534904470cdf4b75b9d0e921c3e4ed"
+      },
+      {
+        "low_width": 15,
+        "registered": 0,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1162,
+        "formal_sha256": "a5f53ed8c151aab585e2c06b984a32212f78c773191fab63e0adf22072c9d858",
+        "simulation_sha256": "b2837fcc24e55733578b30bd27639afc443d083f73659f4ef2bf74fb81eea0c1"
+      },
+      {
+        "low_width": 15,
+        "registered": 1,
+        "passed": true,
+        "four_state_checks": 12289,
+        "unknown_checks": 1040,
+        "formal_sha256": "fd186e9494f03a812f7fc575e4120d7b0419301c568cbbfc0a8b2ab4501f6434",
+        "simulation_sha256": "1ea689c89702cfc15f33e0e30bfd37c20ab00f1eb8bceea9746b357465047af5"
+      }
+    ],
+    "four_state_checks": 147468,
+    "unrestricted_16_bit_channels": true,
+    "latency_preserved": true,
+    "current_column_range_connected": true
+  },
+  "numeric": {
+    "scope": "frontend and optional standalone tile adapter RTL; original npu_top not integrated",
+    "size": 16,
+    "cache_sets": 16,
+    "cache_ways": 2,
+    "line_bytes": 128,
+    "cache_data_bytes": 4096,
+    "tile_path": false,
+    "bus_width": 64,
+    "lanes": 8,
+    "policy": 3,
+    "prefetch": true,
+    "windowed": true,
+    "narrow_mode": 2,
+    "native_sched_r": 0,
+    "native_sched_groups": 0,
+    "expected_geometry_predictions": -1,
+    "max_cycles": 100000000,
+    "vector_file": "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/rtl_s16_sets16_ways2_line128_bus64_lanes8_policy3_pf1_win1_narrow2_vectors.txt",
+    "vector_sha256": "f7282840d1be30c892fd4b6bfb81b91ba6dbcd35d13b5ff0e1bfef58afa649a0",
+    "status": "PASS",
+    "simulator": "/workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/verilator_numeric.py",
+    "log": "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/rtl_s16_sets16_ways2_line128_bus64_lanes8_policy3_pf1_win1_narrow2.log",
+    "warnings": [
+      "%Warning-PINCONNECTEMPTY: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_ia_tile_path.sv:71:86: Instance pin connected by name with empty reference: 'wr_last'",
+      "%Warning-PINCONNECTEMPTY: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:936:93: Instance pin connected by name with empty reference: 'busy'",
+      "%Warning-GENUNNAMED: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:1252:45: Unnamed generate block 'genblk17' (IEEE 1800-2023 27.6)",
+      "%Warning-GENUNNAMED: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv:44:29: Unnamed generate block 'genblk1' (IEEE 1800-2023 27.6)",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:97:28: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:98:27: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:99:22: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:105:53: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:107:30: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:108:24: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:116:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:117:24: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:182:17: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:182:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:182:40: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:182:51: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:195:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:196:16: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:196:33: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:196:49: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:196:66: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:196:84: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:197:55: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:198:81: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:200:41: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:201:40: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:202:24: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:213:19: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:213:30: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:213:46: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:213:69: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:218:27: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:218:54: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:219:36: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:229:60: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:235:45: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:236:24: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:238:24: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:240:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:240:48: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:242:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:244:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:247:84: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:248:30: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:248:54: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:248:74: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:256:39: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:256:50: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:260:35: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:261:95: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:50:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:16: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:28: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:41: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:53: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:65: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:51:84: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:52:19: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:52:36: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:52:53: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:52:70: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:53:17: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:53:39: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:53:54: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:53:70: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:54:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:54:42: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:54:63: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:54:82: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:55:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:55:35: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:55:53: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:55:70: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:56:20: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:56:39: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:57:20: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:57:45: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:58:59: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:60:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:61:59: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:63:58: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:64:59: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:65:67: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:66:57: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:69:60: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:70:61: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:72:62: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:74:21: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:76:21: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:78:62: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:79:88: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:81:19: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:82:47: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:83:59: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:84:69: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:86:30: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:88:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:89:31: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:92:20: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:94:18: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:95:23: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:96:29: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:97:71: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:98:71: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:100:62: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:101:23: Blocking assignment '=' in sequential logic process",
+      "%Warning-BLKSEQ: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:103:28: Blocking assignment '=' in sequential logic process",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:37:97: Signal is not used: 'stat_prefetch_bytes'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:37:117: Signal is not used: 'stat_prefetch_late'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:50:46: Signal is not used: 'first_output_cycle'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv:30:27: Signal is not used: 'cfg_sched_r'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv:144:16: Signal is not used: 'ky'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv:218:9: Signal is not used: 'stream_next_request'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv:219:9: Signal is not used: 'next_row_request'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_context.sv:10:42: Bits of signal are not used: 'i_configuration'[291:196,179:3,1:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_row_request.sv:14:42: Bits of signal are not used: 'i_configuration'[291:260,227:132,83:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_row_request.sv:30:34: Bits of signal are not used: 'i_wrap_pixels'[32]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_row_request.sv:46:36: Bits of signal are not used: 'double_coordinate'[34:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_wrap_state.sv:10:45: Bits of signal are not used: 'i_state'[25:23,18:10,0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:28:42: Bits of signal are not used: 'i_cfg'[51:20,3,0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:29:45: Bits of signal are not used: 'i_state'[25:17,15:14,12:4,2]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:30:42: Bits of signal are not used: 'i_c'[19:3,1:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:32:27: Bits of signal are not used: 'i_q0'[31:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:33:27: Bits of signal are not used: 'i_tap0'[31:5]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:52:27: Bits of signal are not used: 'i_addr'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:53:27: Bits of signal are not used: 'i_saved_word_addr'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:57:27: Bits of signal are not used: 'i_decode_outer'[31:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:71:43: Bits of signal are not used: 'i_pfa_y'[34:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:77:43: Bits of signal are not used: 'i_request_y'[34:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:81:34: Bits of signal are not used: 'i_row_wrap_pixels'[32]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:82:34: Bits of signal are not used: 'i_tap_wrap_pixels'[32]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:186:15: Bits of signal are not used: 'cfg_address_propagate'[0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:234:21: Bits of signal are not used: 'epoch_i_a'[127:96]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:235:21: Bits of signal are not used: 'epoch_i_b'[127:96]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:260:19: Bits of signal are not used: 'committing_tile'[552:545,512:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:268:21: Signal is not used: 'movement_step_delta'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:268:42: Signal is not used: 'movement_wrap_delta'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv:269:15: Signal is not used: 'movement_wrap_select'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:38:45: Bits of signal are not used: 'i_state'[26:22,17:1]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:47:49: Bits of signal are not used: 'i_group_range_next'[53:18,8:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:85:26: Bits of signal are not used: 'i_bound_valid'[3:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:211:15: Bits of signal are not used: 'incoming_fast_i_flags'[5]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:301:20: Bits of signal are not used: 'incoming_group_equal'[3:2]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:786:11: Signal is not driven, nor used: 'high_zero_equal'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:786:28: Signal is not driven, nor used: 'high_one_equal'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv:1048:40: Signal is not used: 'high_i_b'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:34:42: Bits of signal are not used: 'i_cfg'[291:212,195:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:47:42: Bits of signal are not used: 'i_c'[291:212,195:20,3,1:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:73:39: Signal is not used: 'i_byte_offset_sum'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:87:32: Signal is not used: 'i_incoming_address_candidates'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:178:16: Signal is not used: 'group_remaining'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:200:9: Signal is not used: 'request_increment_reference_carry'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:218:19: Bits of signal are not used: 'committing_tile'[551,549:444,433:330,297:164,131:68,58:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:231:33: Signal is not used: 'group_range_stream_value'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:242:33: Signal is not used: 'range_decode_value'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:246:8: Bits of signal are not used: 'stream_static_state'[19]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:370:18: Signal is not used: 'first_channel'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:371:18: Signal is not used: 'requested_columns'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:468:23: Bits of signal are not used: 'step_boundary_s8'[0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:468:41: Bits of signal are not used: 'step_boundary_s16'[0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:482:32: Bits of signal are not used: 'offset_sum'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:1010:17: Signal is not used: 'range_source_select'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:1011:17: Signal is not used: 'range_data_select'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv:1246:36: Signal is not used: 'next_available'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv:19:42: Bits of signal are not used: 'i_c'[291:260,51:3]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv:51:27: Bits of signal are not used: 'i_incoming_ky'[31:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv:56:32: Bits of signal are not used: 'i_retirement_result'[31:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv:63:32: Bits of signal are not used: 'i_epoch_o_sum'[127:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv:73:32: Bits of signal are not used: 'i_shared_channel_product'[47:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:7:45: Bits of signal are not used: 'i_state'[26:10,8,6:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:9:26: Signal is not used: 'i_select'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:10:32: Signal is not used: 'i_kernel_candidate'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:11:32: Signal is not used: 'i_group_candidate'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:16:26: Bits of signal are not used: 'i_kernel_decode'[5:2]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:17:27: Bits of signal are not used: 'i_decode_inner'[31:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:18:27: Bits of signal are not used: 'i_initial_kernel_column'[31:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:21:27: Signal is not used: 'i_group_base'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:22:27: Signal is not used: 'i_next_row_group'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv:23:27: Signal is not used: 'i_next_tap_address'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv:17:17: Parameter is not used: 'WB'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv:18:17: Parameter is not used: 'WI'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv:20:17: Parameter is not used: 'DA'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv:21:17: Parameter is not used: 'TAGW'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_runtime_registers.sv:32:27: Bits of signal are not used: 'i_addr'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_runtime_registers.sv:61:32: Bits of signal are not used: 'i_group_range_channel'[95:48,31:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_runtime_registers.sv:154:19: Bits of signal are not used: 'prepared_tile'[550,548:547,480:449,131:100,67:0]",
+      "%Warning-PROCASSINIT: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:152:35: Procedural assignment to declaration with initial value: 'descriptor_cancel_count'",
+      "%Warning-PROCASSINIT: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:153:32: Procedural assignment to declaration with initial value: 'check_cancelled_active'",
+      "%Warning-PROCASSINIT: /workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv:153:65: Procedural assignment to declaration with initial value: 'check_cancelled_prepared'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_extent.sv:23:15: Signal is not driven, nor used: 'tile_q_byte_before'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_extent.sv:24:15: Signal is not driven, nor used: 'tile_q_byte_equal'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_extent.sv:27:9: Signal is not driven, nor used: 'tile_q_before_reference'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step.sv:7:17: Parameter is not used: 'p_preserve_range'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step.sv:22:45: Bits of signal are not used: 'difference_sum'[15:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_sum.sv:26:42: Bits of signal are not used: 'high_zero'[14]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_sum.sv:26:53: Bits of signal are not used: 'high_one_encoded'[14]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_sum.sv:49:29: Bits of signal are not used: 'low_sum'[5:4]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_address_match.sv:15:16: Bits of signal are not used: 'reference_address'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_sum_le.sv:19:26: Bits of signal are not used: 'group_propagate'[0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_decode_select.sv:7:45: Bits of signal are not used: 'i_state'[26:7,0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv:15:32: Bits of signal are not used: 'i_channel_source'[95:80]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv:17:32: Bits of signal are not used: 'i_active_lane'[8]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv:18:32: Bits of signal are not used: 'i_column_lane'[8]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv:63:27: Signal is not used: 'channel_wrap'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv:101:17: Signal is not used: 'remaining_before_step'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_addresses.sv:12:22: Bits of signal are not used: 'i_addr'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_addresses.sv:22:22: Signal is not used: 'i_next_row_addr'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_addresses.sv:41:16: Bits of signal are not used: 'comparison_word_addr'[2:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_commit.sv:21:38: Bits of signal are not used: 'i_c'[291:260,227:116,51:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_commit.sv:24:30: Bits of signal are not used: 'i_tap_wrap_pixels'[32]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_commit.sv:63:15: Bits of signal are not used: 'committing_operation'[6,0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/conditional_increment.sv:15:41: Bits of signal are not used: 'group_propagate'[5]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_index.sv:18:27: Signal is not used: 'i_saved_pixel'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_index.sv:21:27: Signal is not used: 'i_current_index'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_index.sv:30:43: Bits of signal are not used: 'request_y_full'[15:0]",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:12:17: Parameter is not used: 'CACHE_POLICY'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:20:17: Parameter is not used: 'TAGW'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:29:20: Signal is not used: 'cfg_geometry'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:91:71: Signal is not used: 'hint_lookup_tag'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:93:46: Signal is not used: 'valid_hint'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:167:16: Bits of signal are not used: 'fill_addr'[6:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:167:49: Bits of signal are not used: 'fill_epoch'[31:10]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:215:16: Bits of signal are not used: 'span_request_bytes_wide'[32:16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:253:59: Bits of signal are not used: 'work_request'[102:7,2:1]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:254:14: Bits of signal are not used: 'processing_request'[134:103,70:39,6:3,0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:255:9: Signal is not used: 'lookup_input_valid'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:276:47: Bits of function variable are not used: 'index'[31:4]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:292:23: Signal is not used: 'offer_read_next_set'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:293:23: Signal is not used: 'offer_next_set'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:422:18: Parameter is not used: 'RAM_BANK_SHIFT'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:429:9: Signal is not used: 'lookup_saved_fill_set_match'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:1059:11: Signal is not used: 'lookup_valid_raw'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:1060:24: Signal is not used: 'lookup_source_tags'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv:1061:17: Signal is not used: 'lookup_source_valid'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step_four_state.sv:19:16: Bits of signal are not used: 'difference_sum'[15:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_low_carry.sv:14:28: Signal is not used: 'low_generate'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_low_carry.sv:14:42: Bits of signal are not used: 'low_propagate'[0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_increment.sv:15:24: Bits of signal are not used: 'group_all'[4]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_carry_bit.sv:11:34: Signal is not used: 'i_low'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_add.sv:21:28: Bits of signal are not used: 'high_sum'[16]",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:138:39: Parameter is not used: 'F_REQ'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:170:15: Signal is not used: 'fill_state'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:173:18: Signal is not used: 'clear_set'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:201:18: Signal is not used: 'fill_way'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:202:9: Signal is not used: 'select_launch'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:203:16: Bits of signal are not used: 'range_below'[11:2]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:207:9: Signal is not used: 'span_rsp_valid'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:208:9: Signal is not used: 'span_rsp_ready'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:209:9: Signal is not used: 'span_last'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:210:16: Signal is not used: 'span_addr'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:226:21: Bits of signal are not used: 'retire_decode_input'[31:0]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:240:9: Signal is not used: 'response_snapshot_ready'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:242:9: Signal is not used: 'direct_response_snapshot_ready'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:269:9: Signal is not used: 'bypass_launch'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:278:20: Signal is not used: 'lookup_valid_next'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:389:47: Bits of function variable are not used: 'index'[31:4]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:642:9: Signal is not used: 'work_fire_parallel'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv:886:44: Bits of signal are not used: 'lookup_candidate_conflict'[2]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_axi_span_reader.sv:69:32: Bits of signal are not used: 'cursor_high_zero'[16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_axi_span_reader.sv:69:50: Bits of signal are not used: 'cursor_high_one'[16]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_busy.sv:9:60: Signal is not used: 'i_hit'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv:25:20: Signal is not used: 'i_lookup_saved_fill_match'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv:62:11: Signal is not used: 'valid_clear_write'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv:62:30: Signal is not used: 'valid_fill_write'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv:62:48: Signal is not used: 'valid_fill_data'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv:260:51: Bits of signal are not used: 'tags_raw_data'[124:25]",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv:8:19: Parameter is not used: 'p_keep_bits'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv:9:19: Parameter is not used: 'p_keep_groups'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_preview_set_match.sv:12:22: Bits of signal are not used: 'i_request_index'[31:4]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_decode.sv:14:16: Bits of signal are not used: 'selected_payload'[31:23]",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv:19:11: Signal is not used: 'complete_equal'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal.sv:7:19: Parameter is not used: 'p_preserve_pairs'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_mux.sv:8:19: Parameter is not used: 'p_preserve_groups'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_increment_match.sv:7:19: Parameter is not used: 'p_keep_pairs'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_wrap_threshold.sv:9:37: Signal is not used: 'i_channel_low'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv:12:19: Parameter is not used: 'p_keep_carry'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv:180:35: Signal is not used: 'result_bit'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv:118:33: Signal is not used: 'high_group_prefix'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/regfile.v:13:26: Parameter is not used: 'p_ram_style'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/regfile.v:16:19: Parameter is not used: 'p_asic_force_sram'",
+      "%Warning-UNUSEDSIGNAL: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/regfile.v:34:30: Signal is not used: 'read_accept'",
+      "%Warning-UNUSEDPARAM: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare.sv:7:19: Parameter is not used: 'p_preserve_groups'",
+      "%Warning-CMPCONST: /workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range",
+      "%Warning-SYNCASYNCNET: /workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv:23:9: Signal flopped as both synchronous and async: 'tb_conv_im2col_frontend.rst_n'"
+    ],
+    "command": [
+      "/workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/verilator_numeric.py",
+      "--binary",
+      "--timing",
+      "--assert",
+      "-Wall",
+      "-Wno-fatal",
+      "-DCONV_ASSERT",
+      "-DNPU_SIM_ASSERT",
+      "--top-module",
+      "tb_conv_im2col_frontend",
+      "-GSIZE=16",
+      "-GCACHE_SETS=16",
+      "-GCACHE_WAYS=2",
+      "-GLINE_BYTES=128",
+      "-GUSE_TILE_PATH=0",
+      "-GLANES=8",
+      "-GBUS_WIDTH=64",
+      "-GNARROW_MODE=2",
+      "-GCACHE_POLICY=3",
+      "-GPREFETCH=1",
+      "-GWINDOWED=1",
+      "-GNATIVE_SCHED_R=0",
+      "-GNATIVE_SCHED_GROUPS=0",
+      "-GEXPECT_GEOMETRY_PREDICTIONS=-1",
+      "-GMAX_CYCLES=100000000",
+      "--Mdir",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/objects/rtl_s16_sets16_ways2_line128_bus64_lanes8_policy3_pf1_win1_narrow2",
+      "-j",
+      "2",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_pkg.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_sdp_ram.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_next_use_predictor.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_axi_span_reader.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_ia_write_adapter.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_ia_tile_path.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/regfile.v",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_check.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache_reference.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_admission.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_output_context.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_read_state.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_static_ready.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_full_address_add.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor_state.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_error_update.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_context.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_row_request.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_runtime_registers.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_state_control.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream_position.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_tile_context.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_wrap_state.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_request_index_register.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_compare.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_high_group.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_native_differences.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_native_sums.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_set_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_valid_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_eligibility.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_hit_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_next_line.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_offer_duplicate.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_offer_match_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_check.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_epoch_value.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_priority.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_busy.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_hold.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_victim_qualification.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/zero_reduce.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_admission_terms.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_geometry_movement_add.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_increment_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_limit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_addresses.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_commit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_extent.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_fits.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_steps.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_position.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_qualify.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_window_target.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_word_status.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_mux.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_error_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_base_address.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_history_row_increment.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_history_wrap_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_sum.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_address_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_sum_le.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/conditional_increment.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_range_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_address_sources.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_index.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_runtime_coordinate_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_runtime_wrap_difference.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_cfg_skip_group.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_count_threshold.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_context.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_decode_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_range_choice.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_control.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_sample_offsets.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream_control.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_incoming_word_hit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_saved_word_step_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_address_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_chunk_end.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_format_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_group_end.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_group_value.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_request_eligible.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_step_hit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_word_boundary.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_word_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_low.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_range_result.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_remaining_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_byte_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_source_hit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_wrap_update_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_hit_finish.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_rank_hit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_rank_table.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_valid_forward.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_increment_bit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_check_ready.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_demand_lookup.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_input_set_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_hit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_qualification.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_preview_set_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_queued_preview.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_queued_read_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_qualification.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_response_data_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_decode.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_fields.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_response.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_tag_qualification.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_work_lookup.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch_merge.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch_ready.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_valid.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_leaf.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_merge.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_bit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_reduce.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal_pair.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_add.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_address_add.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_kernel_step_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_row_range_result.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_mux_group.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_range_result.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step_four_state.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_upper_group.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_carry_bit.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_increment.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_low_carry.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/all_reduce.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_request_pixel_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/borrow_select_subtract.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_range_compare.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_high_compare.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_lane_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor_request.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_column_request.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_row_request.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_tap_request.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_step_match.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_chunk_end_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_chunk_lane.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_low5.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_rank_hit_write.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_qualifier.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_shift.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_registered_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_range.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_equal.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_outside_interval.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_wrap_threshold.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_high_compare.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_difference.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_flag_select.sv",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_less_select.sv",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_ia_tile_path_observer.sv",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_read_cache_observer.sv",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_read_cache_reference_observer.sv",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_windowed_cache_observer.sv"
+    ],
+    "target": "fpga",
+    "register_descriptor": 1,
+    "cache_response_depth": 2,
+    "slot_width": 6,
+    "build_jobs": 1,
+    "source_sha256": {
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend_pkg.sv": "133f1bc893333aefa9d10084f4514348688579d716722ad64be72051616feb2c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_sdp_ram.sv": "10db112047f1f1a9b8af336ce519034c7c19bbc473d9c18c84a33941e7dc3ff7",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_next_use_predictor.sv": "453e48fc6464597f7a38b233f2ccd6c0f9d35d832c002cce9586faa6ef608386",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_axi_span_reader.sv": "beb487464fc23329db537f5d2b2a50995b08ddbe57bd561dbe11bb5d68ebf271",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache.sv": "487e7a6a847c670da18d9c9a3d460a036cbdd96a0d56df17c4af006df313f7d4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_frontend.sv": "675120d7cd4149d5f811a0a52ce9fda4b80a450f16f64296044bbf11823b6069",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_ia_write_adapter.sv": "3d6d3436e3c2b396585018e47d57520defe09e89f0cd23af054331a5e38d5891",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_ia_tile_path.sv": "3876ff2066ddc33f925499568a20f06f044c99da9a118b9a8488a9a076c0887a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/test/frontend_pipeline/tb_frontend_pipeline.sv": "d27f76f3ef08f64f85860d21953115942af6eaf1fe05b2bceb7d500b4cfd255f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/regfile.v": "c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_check.sv": "0cf8746851306c47859ad3fb1eb18d6cdfc3126b955c3df893940db5cce094db",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_add.sv": "8d684073809f8382ef4837dc456a06bd432047cb28379bd0cd32df2e08d9b63e",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_read_cache_reference.sv": "c40cf7aa266096f2737bcbcdcd0a54d4dc68b562d390963617c25e319a98ed43",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_windowed_cache.sv": "888dce1b2d33f10cc0442a0463bbf8f92715c425528179775c08f1c2f91ee4ec",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_admission.sv": "a97d521bd3810e3114f8e848f5f6c17f69fada3790d6981060f2e5b37fb88b1d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_output_context.sv": "af68ea7c253b79b757e0c4520e3693adae0cd0455227e91841a62682bc03be0b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_read_state.sv": "c5ad1fb492bd23b79bff1d9c9a7dd4fab3bb7881e7d3b7982c51d8f57a2023aa",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_static_ready.sv": "73de69b29d299ecd8c0cea159a9936b0844a8c85f33c3a7cd7c0a8aad368bcca",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_full_address_add.sv": "0aa0d6a4d004c7f66fcf4dc2ece3faac85098a21d48c9d2d9aa7b592db37cd80",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor.sv": "e54c5e1ec90e0567ca3734dd6d6081ab8ce2cc7f91f21b0e1fcea668bb177d3c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor_state.sv": "486e10adbd6e872f1eaeb34d82b029a4241d540eb45b57db6ba801d34b51ed38",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_error_update.sv": "f56b9e68551f2b3a588b70f1f51ddbde29bb2c618fbc84430eb7e676b5f5527a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_geometry.sv": "2941a229c3c09eeb4d46886125581743842faff7f3a83610927c3a7d25517508",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_payload_select.sv": "a993b22ec770c8bd998dae0142075734b73b07ae192a20035a5b3582624ca261",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_prefetch.sv": "a93b0d984607533855944b948ade42f638aa406e8ea1be4c9b873abe459d289b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_context.sv": "7ca0f4b5d293d1e82793ca9fa81d28cbfa99086190a9d836d531e0cfb55230d3",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_row_request.sv": "b691716173e00399394ef6890335c8d789f5e1fdb2efa33e8494be1ecd8ca20f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_runtime_registers.sv": "08cd2686a79d2d7eb6c3160468563d7ffe2bc128de395e5ee9117f414baa221f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_state_control.sv": "ef4b493418cd93e561528d47ff61eaaa7090a2a42bb563ce01882a3cc5742652",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream.sv": "64b4f41efad04396e4f953842c9f460cc90f3ae9a0b289d71b16d5644b9c0210",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream_position.sv": "083d686a4a016fbbb763e5930217b3d86e25060520670894e7daa20890526b55",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_tile_context.sv": "c701d19ad64d6b24eb9fb008e0891621ccc51f8f76149f615afeded69b8f68cc",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_wrap_state.sv": "15ce7dde4a003e2a3550bda45a4b14838e8f11a6fe38109ab42efacff62d0bbe",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_request_index_register.sv": "6556886c35414db237eb444949c4b5c94b07783c81a130049073d6339ddb96e3",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_high_group.sv": "7163c9b27bf15f564b784cddbc0a702425109eb7725482f1eaf7900d9be0e52f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_prefix_native_sums.sv": "a0441a90eefe2c4ac3b0f1507615e0e30e10c5db3ecf28d2a135087209aa7970",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_set_match.sv": "c7d020c5a64776392c562e19984dc5208311c6d3599c07db850353cb9f3b11c6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_valid_select.sv": "985de58213a31734ec32827a5e35f7f83ebf9f29d599cc7fc3d44a4dc045a68c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_eligibility.sv": "3e98c96a4dcec4d6cdad01bfe2e8096876f4a80b39a7c815f91c9583a6a5a42a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_hit_select.sv": "08dd08cd7a3326978d6cb8e0bd70e2b29cc9028f236d5f82667a4378cf342e1f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_way.sv": "9cdc93c0b9977f1c8812cc75ff9a3018579cfaf37652b19841736821e05640d7",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_next_line.sv": "085e6e3b58bc2dfaef5c3b31c545f14bc4912bf8c7b0f8eb7d21c9e3af93d2b4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_offer_duplicate.sv": "4a3543831b8437c31915acf633dd88f9657e180160bbf8cef52f1477277755e7",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_offer_match_select.sv": "706601f7c65ce2fdb557748b26d8e288e2f9bec43a3c9f3735f0b5934d73802f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_check.sv": "91108abe165d6c45b186884f53684e508153039ff8fc339a6131064978f9095e",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_epoch_value.sv": "22f7f09d079fb6eb54954da33abf4e5f8a2cd621c7f73495f017ebf915804bb9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_priority.sv": "f64ef30ee0f6a1e492b7793145c307202c0dd657c53c31067c1bec22446f62d9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_path.sv": "db798c8b0898ee6ba9ced6d9e49a9fefbf6f38181f0baa355a1a0e0512c9c82c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_busy.sv": "3f07f535e67595d25786d3c53355ddb89d670f878368b1ccdf2016437e1b7526",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch.sv": "ad9494d01f16ca84fbe8aa229ac3c8e3081450dd62facb82bca63f4312a4dc23",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_equal.sv": "39891ed1ba58a2d75b978ab15e168b0007e617a2cc11828beb9acab861848708",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_hold.sv": "5866d46dab05eece475e6cf478564d2607fc62f3fc565184ddf97924e54dce59",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_victim_qualification.sv": "406ffaa31df797c903c82b821581ca821766bce77c744fa5d0c540a8174b152d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare.sv": "088b8112bb70e478127dd4efc8c93de9d6f6bd2a10699b03b3a1a8fe9c3e56d3",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_admission_terms.sv": "c001f024227fd62ed01096d17da91b07c24440b88be5ffa7e3c30cd1bf38f81a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_match.sv": "aa3344344055efe0d4ea8ee38541aff93fdfc220c15c29b3f907998ad34757ab",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_geometry_movement_add.sv": "3375dcbc394f3b2e11c4526a076f21778397f4408329885aa7bc3218fa0e3cdf",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal.sv": "d67c3931ccbfe2dc8d3a180d56aeb317cbeef17d94b57ee17215ad06ff06270b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_increment_match.sv": "9fba1d51140668415a718ea5e61208b07c4ed75817153fe5d3be5934e3ccf94f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_limit.sv": "9b61a10afd59a65ad8e35fe9e4da0e452965cf4a42dde8910e615c21a1a745ea",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_addresses.sv": "40485b2f8f3ca5763f3b5532d3538f3d7a2b42ae83f02b5152e5da8119f13518",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_commit.sv": "1d12f995220e4d34a444b4d94bb112f753a560223fd883f6ebf3f4f3383b8b75",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_extent.sv": "b350f3dcf0686ab85f607f548e372581f057ee47e7293d5b67f5efe7b6ac706a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_fits.sv": "8ac8951df85f38be9b9342f61f78bf9063135d0b17cb3c19495504ae876328f6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_steps.sv": "e0d058e3d8a75f8a4caebf3e2e4be43e00d1d6875b7bfe321481a8494805551d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_position.sv": "d1853188da82a2d6e70350ac4eb6cf55869d106bea9f768b0bd7d6864d5da854",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_qualify.sv": "0ef2583dd5a4fead71c71f18ad35cc9e9640311a52f047a08034f1061e03bcf6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_window_target.sv": "b04712c820d04cc1e8f41ba2226a1dfdfab319f997b6c6d7509ce427668f3355",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_word_status.sv": "9fa1a227366f3b9129d8c402d44dbc64a747e47bced3de9181c81855a8beb0ea",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_mux.sv": "fa3b1c624d2c706d4926b2e0ecb33344ca60425b5c5e4347fc0b426a9f6d8b4a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_error_select.sv": "3fcee486cfe12a5a49bb48e229d6ab0f1dface692618cc6e07450ed43da383ce",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_range.sv": "57251406cfe2c052992bfd12d03754f529725f903fea1a62407d91d00d74c03f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step.sv": "63d0fcf4293091ca4c0d43dd1a9b5477477cd57786cc7371238da5d1243f6c04",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_base_address.sv": "5ea7d974fef56d9aca6498646776274f1f2fe6803edbf6dd3536f52929778ada",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_history_row_increment.sv": "1f84b13f968d0a369d2423159daaeee6951ec2324863c3bfe04310b4b8ff273c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_history_wrap_select.sv": "94dc277c573d2856f71e40f4c255ba3bba38f86a5a04ad9c3fae840efa6f7a72",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_sum.sv": "229853c3e1e696b614c9dea8dc6ffabbefa107e7bc222550db4ec4ea75556771",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_address_match.sv": "7861a555e32fd1e3a68ca8c33c826a17a7d63e400940ec7b9df850915486cf76",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal.sv": "2d571f3b6f1283de82636c4dd6b311946e765677092cdf0875b5b4452cb3e286",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/unsigned_sum_le.sv": "55f7fa8466d4360e44033ffe8803a7372e4374a30a3ddead5cbc180ef486d23f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/conditional_increment.sv": "55e0f5f89311c0f80409edad956b22dffcc9b7b9a7ca50c4b081970c61ca9b5e",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_range_select.sv": "369bdc07587ef11f269f62d6f8c27b813187cdfaeb20810e32637e71c7aed473",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_address_sources.sv": "c2a17720285d1fcaf75ea83d30950651661789359aee045fa5fd67565c191361",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_index.sv": "e0e22306ca8228282d89b4627fb460415ab8ec3440e3f9b5e6e855b590d2d76b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_runtime_coordinate_select.sv": "31375689c9037be158ff41d4af35ad973271d2c023e1a1b1d1ac76862431f20d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_runtime_wrap_difference.sv": "b5ae0965eff2bf389d1b6cf5aaa49ab802c17a946c540c6790d9f9d6b36359b8",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_cfg_skip_group.sv": "3565979a3e67d90c47298229387648263c914f93a99dc078390edbf2cc455f8f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_count_threshold.sv": "ed2a752ad9ef8eb35220047247c18e161322e42ca44af68bd9bbdee76da17bcc",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_group_context.sv": "935a2b5cff1736e407803a025ca99c9f3db101ec35a99a100b0875dbb1305352",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_decode_select.sv": "11bc3bc93d621716b09ea4f17e3ef644127ec4a489a7ca6e6d25162178d745a9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_range_choice.sv": "1747e5bbb00a463dc382525d451a27462be93b21c6b8f274ab3c64baaee987c9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_group_ranges.sv": "e31b35cca64083622304f5bff75b3bbf0ed9870c1f2d4ec7658e5c8724ba5aa9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_request_control.sv": "3b1d75bd6c894ea28a9af7bd3296a32760376afb60dbedb3c73697d3262492de",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_sample_offsets.sv": "2eaccd077b1f2dda5310bbb264c38af3e9d0f944859b204a17edc492eb5e7feb",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_stream_control.sv": "424768398ae350e0ae65f9482278ba79f08ed3e7f832f89cadadb4c82bb34657",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_incoming_word_hit.sv": "51c159aaf477058e5f72f531de21336102c21e9fa2829724c1baf1112782fc74",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_saved_word_step_match.sv": "96b3887b2f36c48e3a181e5cd5ab6cff0104740718d420624cb30f6f393f6693",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_address_select.sv": "7de66b0f26e316ba142613874b45b3a739f80de14d41a947c3d5e05b2454ca4d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_chunk_end.sv": "da122dea818e00e7c6cc0480d7c776fc5f87d56ae28843138e76f89518aa3a15",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_format_range.sv": "49e02355261cc4cc08ef3ba59f60e36809536bf6f3d67ed7532444197d22eb0f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_group_end.sv": "c4721b4445c1e0fe5f3a86e77cb759d4843d3f8c596b3e89ea71536a5184e387",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_group_value.sv": "e72c9cae0638706c2a773c2f166a79bc7eb4bd67509dd1351118189d74138c83",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_request_eligible.sv": "cbbef9771a4c3d2036021846f15c009c0747f9f54e32c12f00a72b38d4845f1b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_step_hit.sv": "36fea44d966f4e1b5a86c9dca1a0b3d1dea1ed61a8bede134060e89d09b0c909",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_word_boundary.sv": "d49f12907310b82de62725e15cb8837deea0acd4c08c90df6ad5204f5b0a5872",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_word_select.sv": "73f464aa12ee0d39c837f399e6ac9bde55b65c02d306ec4de7241171b699cd01",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_low.sv": "e3aed46bb61f664b4e89ad315cb3a29bb20448bbc5ec60c9fd8b19d684ddff8d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_range_result.sv": "a05a328f446ee2da18df6966f4b1833903bdb2fbf260eb7784906d22fd6dbe75",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_remaining_range.sv": "41d420fbb8c4f957f69ee49e9dd2e7e5b1ae741d37c05fd2344cf7e94207f22d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_byte_range.sv": "9564c3ab097b4cdee40a26a1cbc0dea6f3956a189e4c13055b436c11bf01652b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_source_hit.sv": "f6e6ceea08c6bda41dcf7ca1766546b55de1582617d4a249d705aa9b280b58e3",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_wrap_update_select.sv": "4b0b74e7442ab8c755e1033299ef0c19e91576d89c7282f8b5be858fdd4c97d4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_hit_finish.sv": "6f5becf5311c5e06bcd63eb559ce6257d7ea360736d7db7d05bebadd60e0ed47",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_metadata_rank_hit.sv": "781f7c39c5a0c6f55e339d510da50a85b87603ff65cc2ccc765aa719c6ac549f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_rank_table.sv": "84f93cde64ca69a8ccbc7d50010ca1d99175eab36aa39570be19850a8031741f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_valid_forward.sv": "8e6a8bb990146a64042aa50d1508d525880b12b73952860abb526273fe406f93",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_increment_bit.sv": "06fd91fe53bda84ed7d684a38a9a8e708153d27f7523116c2888e8933ae54867",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_prefetch_check_ready.sv": "23d320ce3cba0ff6fae567715bdcc88dbea9687f7d3980fa43b0541c3021c780",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_demand_lookup.sv": "92bd3e8ab5f255c433554846eeea76ba1c9ea10a47f679881f0b8a385e98a263",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_input_set_match.sv": "62725c6f0df2f968b3413a3becc223bf4d7af1ef93f608ba87e15f4dc58f6106",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_hit.sv": "862d08d3b5e6c18a41c1264aa28167b91b0a8292bf486b14b47b8de84b1f6a41",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_qualification.sv": "77e43f4878f35f21741250c0131c18062d4ee1845385d5b9472a7b414429328f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_preview_set_match.sv": "a27aa9f045f7663d317654117b3af9a16439c35cf020cee8ed59420427013707",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_queued_preview.sv": "28d8ffa7b4e085e86fc54bce1fd4aae50389366ddd7c5732a496a198291e4f6b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_queued_read_select.sv": "04e2c5ee6bb357d2923d9fafe949efdf132ce215da9d350f7643faf268a9f3ab",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_request_qualification.sv": "331aa9db1cde1f902019dbe2eb384b0323d947d8e6c7019469e7dc403df85b6a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_response_data_select.sv": "dfbcd05ebc8c4b9121f9e9c382cbe4292b952485639cc271a8e8d10e11437dc4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_decode.sv": "9da5f3c8293d3c2862c363ca585925337c7c95bed9f73ad5ee2f2848598c9c5b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_fields.sv": "9d92a945fcc4f28cd71218e7122020e3639d1839936cd7a66815310e88761ef0",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_response.sv": "a40b6f2f337c9fe172d82cc325e9abbb02ce1d3714138a28a7b54e83ec8b9f16",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_tag_qualification.sv": "e4b373c83445e7d2e049aee151508fbc17d69bb61daf3ebcbbd037c1f07c8ce4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_work_lookup.sv": "22a09fa2f0556aa22ce8a4a442b2771e75f877c740cf04e6407d6e16ceb0bf7f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch_merge.sv": "36c93f779cec8de3a700689423d968e3c6fd984768ab2638c81177fc4bc1fc2d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_select_launch_ready.sv": "37f5e7fb67c91db26b2952357fd025d2f8d75dfdf7b5f1419420f72718b27e04",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_valid.sv": "b18465e6b77944db971c396354e6a1a69dbe9c866e479fd90a27ac425f326670",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/increment_equal_pair.sv": "a04d367685a00d366ca292aa283b59509d3e51c907120a97f8277c1895678b1c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_add.sv": "24861728e67755f42697b9e13b5bb10d07c233b68272c5730b05e4e25108bf85",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_address_add.sv": "c8f8b8382f936bb5d07bebe32753e5c289c8edcc3aa0945c552a25f4f3c3d62d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_kernel_step_equal.sv": "93b7f5e3c02da4bf72d625bebf3c4c3f42e51f6631f696d343ab30299dc30e31",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_descriptor_row_range_result.sv": "6fb839f16a2b06085767fb2140196c994dacbaa4c9f43813f4a2e38767946660",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/onehot_mux_group.sv": "3926dfaa2f26fb717acc09adcd4cddd54a8eab7cf29c77629d8c03ecbdbde972",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_range_result.sv": "01464bd323304a9dc4b4f5dd8d0bb3923024c9f657a813f0b80234f4a494882b",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_step_four_state.sv": "24046e5b095909ed6b6c784011c735ea608a9672e9da7be8b526da9be032daae",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_coordinate_upper_group.sv": "cd458520b861a599e796dfb6002026518c8eb5105c8c49867c575aacc72f64d0",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_carry_bit.sv": "6e8311bda18e9602891d2e23609b07529aea3910481eade2360b55971d15d137",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_increment.sv": "ae5939435b25be8e33b4e9da57a0c4384dc7e1adb074e77e498c92a2161242d2",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_epoch_low_carry.sv": "5e7052e7dddfaec36265d7946b7c45ec125db54ce52a7fc31e22a4b521acdb61",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_request_pixel_select.sv": "0ab7eb5e52573c49dbb18f9ac353cc79e5fc774f65c59759adafdc9f37a2252d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/borrow_select_subtract.sv": "513bf38e5a5b6371ef503a61face7e3f88aeb5b6b95a0dd6640d729eeb26e7a2",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_range_compare.sv": "a8759b67b24ab0fd1040bd8b9d49e3126afa0d3f76f0816e792321cd4b9cee05",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_high_compare.sv": "781899eccc90137c61c06ae591bb1b08f5e3a63136861d89a6d5f493df596b43",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_group_lane_range.sv": "29ec778ee0abedccddc69d5d73219f0a899fc51cbb39becd282a0c5238d59ac6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_descriptor_request.sv": "42a38aaa21c86a4a680ab2171d4c930e692f1b3d7dd6d24a9f413164cbd7230c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_column_request.sv": "6d892b3467a674b306940af0cf498619b73023921fd951aa2a23e8f802a6e6ba",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_row_request.sv": "d35c9421fa28ad66387138825fe016df87f4c5933b50b6ad861a7ee60f2ec743",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_stream_tap_request.sv": "64fcd52a89559bf6bb5aabc873f8a60bfd8edc6fb462aab47e50336de79017eb",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_word_step_match.sv": "b53a8132fa2c827283b7426a96fcf4fe20d3c14bcd8068bf73ca249ed16a58d7",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_chunk_end_select.sv": "8e79644831e19ca1f421d93d0af0eb53fd815376b02885ebb2e0a7881bcc2ca6",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_im2col_chunk_lane.sv": "9b98e433d04824a6848af73ecfc1e4fa0ed8df9ddb32fc18e35cb667105ecb74",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_group_low5.sv": "7321741b1d1b2aba7851d1ab0300ad00dc74e56ef1ab3ec25f66a51ea154c62c",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_rank_hit_write.sv": "44abc4b06848557df15d161fde542611ba680e91753235d02ecff6e4428432d0",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_lookup_qualifier.sv": "e6f84aeaf5a15df5292c829e8024aaf19946ad6f65665cb4497ded380fbc47b2",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_select.sv": "61287b6cb35ca84ad526638d389612f41829072136917758827c8085ce348a8d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_retire_shift.sv": "befbf3af9885a94dd475f33bfba3f4c21a372d70d810e15dfd0411df711322fa",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_registered_equal.sv": "d9a597cfb7d8a4fa9b356046add7441b86009292ba347d4501af4bd689b8e5a4",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/dma/cache/conv_cache_snapshot_range.sv": "8dce8cc425d6974959d332ebe10fb03e881863a2eab9493fd1d0f08d22c20918",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/common/parallel_equal.sv": "bd902e83432624c38e1345a523d5c4269b71db871bfab78754aa68f318c5239d",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_outside_interval.sv": "4d9442ebffb971567074fc41188d25ac53b8dcdd0b0c007dbbb8b8764b7b71b9",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_channel_wrap_threshold.sv": "467c9d3ae0009a5942955c4c00569a8cb15621fc6fe14434f5b7e857943ddca7",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_high_compare.sv": "d5f08b353deb6efdac141b73096abea0d0ea22cd58daba948677860ab226bd94",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_difference.sv": "8852ca3acadabbe374ecd0b6038f0a7af2b20e3fcce9dec2912e1972fac9b910",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_flag_select.sv": "c390f128990f1e7bbc76f38bd328b616093d714845f23e0f361f32787c3c8573",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/rtl/npu/conv/conv_tile_low_less_select.sv": "6550d1a33e5fd6ba2a530534463e526965d3ceaf4b23f039978151791e839184",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_ia_tile_path_observer.sv": "5aa4616e9cedaec0abb7c058a759579e66e12d54ca918cb8128a6a214ebd299a",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_im2col_frontend_observer.sv": "055b33902d826ede2e844f0a85204802efaefcd47669800ddea76146b7487103",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_read_cache_observer.sv": "7b8e1f9f4ea9a58e56e06be861b99bede1139bb02335008a1efc63e4d22493d7",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_read_cache_reference_observer.sv": "95c8896e35d5913ef94a39b9b5a5093c0b6b29d972963614c8155bc507ecba8c",
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/stream_group_numeric8/support/conv_windowed_cache_observer.sv": "dd11d0be0ad4eb771e307ece257409d148c87d70a3604b71a1127d8f0d343334",
+      "/workspace/scratch/30bff11e002a/conv_timing_work/include/conv_im2col_prepared_tile.svh": "82fad7a236b4bf174779c7618c9023258d64253c4d117124df15eb69e7af73dd"
+    },
+    "frontend_sha256": "675120d7cd4149d5f811a0a52ce9fda4b80a450f16f64296044bbf11823b6069"
+  },
+  "cycles": 144428,
+  "numeric_jobs": 42,
+  "configuration_checks": 1024,
+  "clock_edges_preserved": true,
+  "new_flip_flops": 0,
+  "complete_frontend": {
+    "parameters": {
+      "SIZE": 16,
+      "LANES": 8,
+      "BUS_WIDTH": 64,
+      "SLOT_W": 6,
+      "CACHE_SETS": 16,
+      "CACHE_WAYS": 2,
+      "LINE_BYTES": 128,
+      "CACHE_POLICY": 3,
+      "REGISTER_DESCRIPTOR": 1,
+      "REGISTER_ROW_ADDRESS": 1,
+      "REGISTER_CACHE_REQUEST": 1,
+      "CACHE_RESPONSE_DEPTH": 2,
+      "DMA_MAX_BYTES": 2048
+    },
+    "resources": {
+      "logic_lut_cells": 16445,
+      "distributed_ram_lut_sites_nominal": 136,
+      "shift_register_lut_sites_nominal": 0,
+      "lut_sites_nominal_before_packing": 16581,
+      "physical_lut_sites_after_placement": null,
+      "flip_flops": 7393,
+      "dsp48e1": 82,
+      "ramb36e1": 1,
+      "ramb18e1": 24,
+      "carry4": 835,
+      "unclassified_distributed_ram_types": [],
+      "cell_counts": {
+        "CARRY4": 835,
+        "DSP48E1": 82,
+        "FDCE": 2251,
+        "FDPE": 98,
+        "FDRE": 5004,
+        "FDSE": 40,
+        "INV": 793,
+        "LUT1": 179,
+        "LUT2": 2953,
+        "LUT3": 1948,
+        "LUT4": 2018,
+        "LUT5": 3496,
+        "LUT6": 5851,
+        "MUXF7": 683,
+        "RAM32M": 34,
+        "RAMB18E1": 24,
+        "RAMB36E1": 1
+      },
+      "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+    },
+    "longest_register_path_cells": 12,
+    "register_path_requirement": {
+      "maximum_combinational_cells": 10,
+      "observed_combinational_cells": 12,
+      "graph_complete": true,
+      "met": false,
+      "scope": "Clocked storage outputs to synchronous data and control inputs",
+      "timing_frequency_validation": "Requires primitive and routing delays for the target device"
+    },
+    "path_groups": [
+      {
+        "cells": 12,
+        "start": "u_stream.o_addr [4]",
+        "end": "u_descriptor_read_state.compare_valid_q"
+      },
+      {
+        "cells": 11,
+        "start": "u_stream.o_addr [4]",
+        "end": "request_pending"
+      },
+      {
+        "cells": 11,
+        "start": "u_descriptor.g_target[2].g_direct.u_match.target_q [2]",
+        "end": "u_descriptor_read_state.prepared_shape_q"
+      },
+      {
+        "cells": 11,
+        "start": "u_runtime_registers.o_configuration [196]",
+        "end": "u_descriptor_read_state.o_prepared_pending"
+      },
+      {
+        "cells": 11,
+        "start": "u_stream.o_addr [4]",
+        "end": "u_descriptor_read_state.o_prepared_pending"
+      },
+      {
+        "cells": 11,
+        "start": "u_descriptor.prepared_tile_q [8]",
+        "end": "u_runtime_registers.o_row_base_addr [17]"
+      },
+      {
+        "cells": 11,
+        "start": "u_runtime_registers.o_configuration [123]",
+        "end": "u_wrap_state.o_wrap [0]"
+      }
+    ]
+  },
+  "source_sha256": {
+    "rtl/npu/conv/conv_stream_word_boundary.sv": "d49f12907310b82de62725e15cb8837deea0acd4c08c90df6ad5204f5b0a5872",
+    "rtl/npu/conv/conv_stream_step_hit.sv": "36fea44d966f4e1b5a86c9dca1a0b3d1dea1ed61a8bede134060e89d09b0c909",
+    "rtl/npu/conv/conv_descriptor_group_fits.sv": "8ac8951df85f38be9b9342f61f78bf9063135d0b17cb3c19495504ae876328f6",
+    "rtl/npu/conv/conv_descriptor_group_context.sv": "935a2b5cff1736e407803a025ca99c9f3db101ec35a99a100b0875dbb1305352",
+    "rtl/npu/conv/conv_im2col_stream.sv": "64b4f41efad04396e4f953842c9f460cc90f3ae9a0b289d71b16d5644b9c0210",
+    "rtl/npu/conv/conv_im2col_descriptor.sv": "e54c5e1ec90e0567ca3734dd6d6081ab8ce2cc7f91f21b0e1fcea668bb177d3c",
+    "rtl/npu/conv/conv_im2col_frontend.sv": "675120d7cd4149d5f811a0a52ce9fda4b80a450f16f64296044bbf11823b6069"
+  },
+  "base_commit": "9ac1b4a91b22e890acbd1df9425e600645792bb9"
+}

@@ -1,0 +1,895 @@
+{
+  "passed": true,
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv": "e1adb8596ad153e7603f0f92ade986ded7b779026839895a14298a5dfdce6901",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv": "9ce83e92019ec99ac44ad67ae10ebbd971b039b8f41c808efd1d9cd619a62c6b",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/npu/conv/conv_descriptor_word_span.sv": "522f4444ecad66301eee2b874a856e938266d794bba3d4c16da4987659036bf2",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal.sv": "6e5beaeb5b16341ccbf1ee59fa1ad036270db172a1246f00bf16de1d94f501e5",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare.sv": "5267508f46a72772f8c953848f5a579fa88bddcd9a4a15fa5fddd11dca9cabaa",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv": "89b66f0fd87d38162770da0f2047bb3e1269543aed368c98613e92029c01aac1",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv": "7b46736edf66b51872576727b29a7c11aaeeef55bb048cad3efd577d2a78ab8a"
+  },
+  "cases": {
+    "word8_reference": {
+      "resources": {
+        "logic_lut_cells": 10,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 10,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 36,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 10,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "CARRY4": 10,
+          "FDRE": 36,
+          "LUT2": 4,
+          "LUT5": 1,
+          "LUT6": 5
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 11,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2461",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2457",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$abc$3873$lut$aiger$o5",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[0]",
+                "output_net": "$techmap3876$abc$3873$lut$aiger$o55.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[0]",
+                "output_port": "CO[3]",
+                "input_net": "$techmap3876$abc$3873$lut$aiger$o55.A[0]",
+                "output_net": "$abc$3873$aiger$i80",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i80",
+                "output_net": "$abc$3873$aiger$i88",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i88",
+                "output_net": "$abc$3873$aiger$i96",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[3].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i96",
+                "output_net": "$abc$3873$aiger$i104",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[4].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i104",
+                "output_net": "$abc$3873$aiger$i112",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[5].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i112",
+                "output_net": "$abc$3873$aiger$i128",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[6].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i128",
+                "output_net": "$abc$3873$aiger$i136",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[7].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$3873$aiger$i136",
+                "output_net": "$techmap3883$abc$3873$lut$aiger$o96.A[2]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$abc$3873$lut$aiger$o96",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap3883$abc$3873$lut$aiger$o96.A[2]",
+                "output_net": "$abc$3873$aiger$o96",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$2.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[1]",
+                "output_port": "O[2]",
+                "input_net": "$abc$3873$aiger$o96",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.46|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:33.114-33.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 11,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2461",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2457",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$abc$3873$lut$aiger$o5",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[0]",
+                "output_net": "$techmap3876$abc$3873$lut$aiger$o55.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[0]",
+                "output_port": "CO[3]",
+                "input_net": "$techmap3876$abc$3873$lut$aiger$o55.A[0]",
+                "output_net": "$abc$3873$aiger$i80",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i80",
+                "output_net": "$abc$3873$aiger$i88",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i88",
+                "output_net": "$abc$3873$aiger$i96",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[3].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i96",
+                "output_net": "$abc$3873$aiger$i104",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[4].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i104",
+                "output_net": "$abc$3873$aiger$i112",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[5].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i112",
+                "output_net": "$abc$3873$aiger$i128",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[6].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3873$aiger$i128",
+                "output_net": "$abc$3873$aiger$i136",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[7].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$3873$aiger$i136",
+                "output_net": "$techmap3883$abc$3873$lut$aiger$o96.A[2]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$abc$3873$lut$aiger$o96",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap3883$abc$3873$lut$aiger$o96.A[2]",
+                "output_net": "$abc$3873$aiger$o96",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$2.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[1]",
+                "output_port": "O[2]",
+                "input_net": "$abc$3873$aiger$o96",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_reference.sv:12.16-12.46|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:33.114-33.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 11,
+        "endpoint_port_maximum_depth_histogram": {
+          "11": 1
+        },
+        "report_limits": {
+          "paths": 20,
+          "groups": 12,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 161,
+        "visited_graph_nodes": 161,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapping_functionally_verified": true
+    },
+    "word8_current": {
+      "resources": {
+        "logic_lut_cells": 15,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 15,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 36,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 36,
+          "LUT4": 1,
+          "LUT5": 4,
+          "LUT6": 10
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 3,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2255",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[3]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [3]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2248",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$flatten\\u_span.$abc$3923$lut$aiger$o4",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[3]",
+                "output_net": "u_span.g_split.high_full_group[0]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$flatten\\u_span.\\g_split.u_high_full.$abc$3921$lut$aiger$o0",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.high_full_group[0]",
+                "output_net": "u_span.g_split.high_full",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30|rtl/npu/conv/conv_descriptor_word_span.sv:46.43"
+              },
+              {
+                "cell": "$flatten\\u_span.$auto$abc_ops_reintegrate.cc:722:reintegrate$3924",
+                "type": "LUT5",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.high_full",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 3,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2255",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[3]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [3]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2248",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$flatten\\u_span.$abc$3923$lut$aiger$o4",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[3]",
+                "output_net": "u_span.g_split.high_full_group[0]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$flatten\\u_span.\\g_split.u_high_full.$abc$3921$lut$aiger$o0",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.high_full_group[0]",
+                "output_net": "u_span.g_split.high_full",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30|rtl/npu/conv/conv_descriptor_word_span.sv:46.43"
+              },
+              {
+                "cell": "$flatten\\u_span.$auto$abc_ops_reintegrate.cc:722:reintegrate$3924",
+                "type": "LUT5",
+                "input_port": "I1[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.high_full",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word8_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 3,
+        "endpoint_port_maximum_depth_histogram": {
+          "3": 1
+        },
+        "report_limits": {
+          "paths": 20,
+          "groups": 12,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 86,
+        "visited_graph_nodes": 86,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapping_functionally_verified": true
+    },
+    "word16_reference": {
+      "resources": {
+        "logic_lut_cells": 11,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 11,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 37,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 10,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "CARRY4": 10,
+          "FDRE": 37,
+          "LUT2": 5,
+          "LUT4": 1,
+          "LUT6": 5
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 11,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2462",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2457",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$abc$3889$lut$aiger$o5",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[0]",
+                "output_net": "$techmap3895$abc$3889$lut$aiger$o55.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[0]",
+                "output_port": "CO[3]",
+                "input_net": "$techmap3895$abc$3889$lut$aiger$o55.A[0]",
+                "output_net": "$abc$3889$aiger$i82",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i82",
+                "output_net": "$abc$3889$aiger$i90",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i90",
+                "output_net": "$abc$3889$aiger$i98",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[3].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i98",
+                "output_net": "$abc$3889$aiger$i106",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[4].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i106",
+                "output_net": "$abc$3889$aiger$i114",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[5].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i114",
+                "output_net": "$abc$3889$aiger$i130",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[6].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i130",
+                "output_net": "$abc$3889$aiger$i138",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[7].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$3889$aiger$i138",
+                "output_net": "$techmap3900$abc$3889$lut$aiger$o96.A[2]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$abc$3889$lut$aiger$o96",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap3900$abc$3889$lut$aiger$o96.A[2]",
+                "output_net": "$abc$3889$aiger$o96",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$2.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[1]",
+                "output_port": "O[2]",
+                "input_net": "$abc$3889$aiger$o96",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:33.114-33.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 11,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2462",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "bytes_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "bytes_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2457",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$abc$3889$lut$aiger$o5",
+                "type": "LUT2",
+                "input_port": "I0[0]",
+                "output_port": "O[0]",
+                "input_net": "bytes_q[0]",
+                "output_net": "$techmap3895$abc$3889$lut$aiger$o55.A[0]",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:43.26-44.30"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[0].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[0]",
+                "output_port": "CO[3]",
+                "input_net": "$techmap3895$abc$3889$lut$aiger$o55.A[0]",
+                "output_net": "$abc$3889$aiger$i82",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:176.11-184.5"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i82",
+                "output_net": "$abc$3889$aiger$i90",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[2].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i90",
+                "output_net": "$abc$3889$aiger$i98",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[3].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i98",
+                "output_net": "$abc$3889$aiger$i106",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[4].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i106",
+                "output_net": "$abc$3889$aiger$i114",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[5].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i114",
+                "output_net": "$abc$3889$aiger$i130",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[6].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "CO[3]",
+                "input_net": "$abc$3889$aiger$i130",
+                "output_net": "$abc$3889$aiger$i138",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$auto$alumacc.cc:578:replace_alu$2392.genblk1.slice[7].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "CI[0]",
+                "output_port": "O[0]",
+                "input_net": "$abc$3889$aiger$i138",
+                "output_net": "$techmap3900$abc$3889$lut$aiger$o96.A[2]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.37|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:186.14-194.8"
+              },
+              {
+                "cell": "$abc$3889$lut$aiger$o96",
+                "type": "LUT6",
+                "input_port": "I2[0]",
+                "output_port": "O[0]",
+                "input_net": "$techmap3900$abc$3889$lut$aiger$o96.A[2]",
+                "output_net": "$abc$3889$aiger$o96",
+                "source": "/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$2.genblk1.slice[1].genblk1.carry4",
+                "type": "CARRY4",
+                "input_port": "S[1]",
+                "output_port": "O[2]",
+                "input_net": "$abc$3889$aiger$o96",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_reference.sv:12.16-12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:33.114-33.153|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:46.13-46.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:90.17-90.86|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:125.21-125.104|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:122.21-122.74|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/cmp2lcu.v:77.35-77.85|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/arith_map.v:79.11-86.5"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 11,
+        "endpoint_port_maximum_depth_histogram": {
+          "11": 1
+        },
+        "report_limits": {
+          "paths": 20,
+          "groups": 12,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 164,
+        "visited_graph_nodes": 164,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapping_functionally_verified": true
+    },
+    "word16_current": {
+      "resources": {
+        "logic_lut_cells": 17,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 17,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 37,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 37,
+          "LUT3": 1,
+          "LUT4": 1,
+          "LUT5": 5,
+          "LUT6": 10
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "paths": {
+        "register_to_register_paths": [
+          {
+            "combinational_cells": 3,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2248",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "offset_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "offset_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2247",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$flatten\\u_span.$abc$4000$lut$aiger3999$47",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "offset_q[0]",
+                "output_net": "$flatten\\u_span.$techmap4015$abc$4000$lut$aiger$o0.A[4]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$flatten\\u_span.$abc$4000$lut$aiger$o0",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$flatten\\u_span.$techmap4015$abc$4000$lut$aiger$o0.A[4]",
+                "output_net": "u_span.g_split.low_carry",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_span.$auto$abc_ops_reintegrate.cc:722:reintegrate$4001",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.low_carry",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "distinct_register_path_groups": [
+          {
+            "combinational_cells": 3,
+            "startpoint": {
+              "cell": "$auto$ff.cc:337:slice$2248",
+              "type": "FDRE",
+              "port": "Q",
+              "net": "offset_q[0]",
+              "detail": "register output",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "offset_q [0]"
+            },
+            "endpoint": {
+              "cell": "$auto$ff.cc:337:slice$2247",
+              "type": "FDRE",
+              "port": "D",
+              "net": "result",
+              "category": "data",
+              "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:11.1|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/ff_map.v:68.41-68.95",
+              "register_origin": "o_inside"
+            },
+            "path": [
+              {
+                "cell": "$flatten\\u_span.$abc$4000$lut$aiger3999$47",
+                "type": "LUT6",
+                "input_port": "I5[0]",
+                "output_port": "O[0]",
+                "input_net": "offset_q[0]",
+                "output_net": "$flatten\\u_span.$techmap4015$abc$4000$lut$aiger$o0.A[4]",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:61.26-63.41"
+              },
+              {
+                "cell": "$flatten\\u_span.$abc$4000$lut$aiger$o0",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "$flatten\\u_span.$techmap4015$abc$4000$lut$aiger$o0.A[4]",
+                "output_net": "u_span.g_split.low_carry",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              },
+              {
+                "cell": "$flatten\\u_span.$auto$abc_ops_reintegrate.cc:722:reintegrate$4001",
+                "type": "LUT5",
+                "input_port": "I4[0]",
+                "output_port": "O[0]",
+                "input_net": "u_span.g_split.low_carry",
+                "output_net": "result",
+                "source": "../performance_diagnostics/descriptor_word_span_grouped_mapping/word16_current.sv:12.47|/workspace/scratch/30bff11e002a/task_tools/python/pyosys/share/xilinx/lut_map.v:56.26-58.30"
+              }
+            ]
+          }
+        ],
+        "longest_register_path_cells": 3,
+        "endpoint_port_maximum_depth_histogram": {
+          "3": 1
+        },
+        "report_limits": {
+          "paths": 20,
+          "groups": 12,
+          "minimum_combinational_cells": 0
+        },
+        "graph_nodes": 90,
+        "visited_graph_nodes": 90,
+        "combinational_cycle_nodes": [],
+        "unclassified_cell_types": {},
+        "graph_complete": true,
+        "dsp_without_output_register": [],
+        "path_method": "Connected bit graph from clocked storage to synchronous data/control inputs. Each LUT output follows its INIT truth table after binding constants and repeated signals; unknown truth tables retain all possible dependencies. CARRY4 dependencies follow carry direction, and asynchronous memory outputs depend on read addresses. DSP register parameters define clocked boundaries. Arithmetic between an input port and an internal register, between internal registers, or between an internal register and an output port contributes one DSP cell for that connected segment. Direct registered outputs contribute zero arithmetic cells. Identified ONE48, TWO24 and FOUR12 A:B/C ALU modes preserve low-to-high carry direction within each SIMD lane for P and PCOUT; other DSP dependencies remain conservative, including the A:B ALU bypass. Counts describe structural depth; primitive and routing delays require device timing analysis."
+      },
+      "mapping_functionally_verified": true
+    }
+  },
+  "clock_target_ps": 6667,
+  "wire_delay_ps": 300
+}

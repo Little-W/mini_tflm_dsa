@@ -1,0 +1,292 @@
+{
+  "passed": true,
+  "arithmetic": {
+    "passed": true,
+    "word_shifts": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8,
+      16,
+      31,
+      32
+    ],
+    "external_input_assumptions": [],
+    "source_sha256": {
+      "/workspace/scratch/30bff11e002a/performance_diagnostics/descriptor_word_span_grouped_check/model.sv": "82116f942e80951b2c2620a930b52f2d9c69463f4a8fe6a1ba4f87500c1c326f",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/npu/conv/conv_descriptor_word_span.sv": "522f4444ecad66301eee2b874a856e938266d794bba3d4c16da4987659036bf2",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal.sv": "6e5beaeb5b16341ccbf1ee59fa1ad036270db172a1246f00bf16de1d94f501e5",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare.sv": "5267508f46a72772f8c953848f5a579fa88bddcd9a4a15fa5fddd11dca9cabaa",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504",
+      "/workspace/scratch/30bff11e002a/conv_word_span_work/test/descriptor_word_span/check.py": "4c73b394d779d968925cf5e8aebf29a61079415477bee9ed4818661f45e8f09b"
+    },
+    "results": [
+      {
+        "mode": "generic",
+        "formal_profiles": 10,
+        "passed": true,
+        "samples": 12288,
+        "checks": 122880,
+        "input_bits": 64,
+        "symbols": 4,
+        "inside": 712,
+        "outside": 6904,
+        "log_sha256": "2da902d1d2f4e43a0478fed5277bd38b54c383866dd3313bdaef67d513e93fde"
+      },
+      {
+        "mode": "synthesis",
+        "formal_profiles": 10,
+        "passed": true,
+        "samples": 12288,
+        "checks": 122880,
+        "input_bits": 64,
+        "symbols": 4,
+        "inside": 712,
+        "outside": 6904,
+        "log_sha256": "2da902d1d2f4e43a0478fed5277bd38b54c383866dd3313bdaef67d513e93fde"
+      }
+    ]
+  },
+  "complete_read_state": {
+    "passed": true,
+    "initial_state": "zero initialized comparison registers; unrestricted input values and update events",
+    "formal": [
+      {
+        "word_bytes": 4,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "358146ad2f49812b158afe47c8c6390e5ef3ad9e9ea6f3b28ee7766345174f11"
+      },
+      {
+        "word_bytes": 4,
+        "lanes": 8,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "f794bf98b5b3a2bbc0f8365d65cc13c73943240704bc85ba5d3ab23691398d17"
+      },
+      {
+        "word_bytes": 4,
+        "lanes": 16,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "0fd0a7eec38a4ba1c8e40b94de1e1a6c564a174f4d129de12fa5f9a536c086df"
+      },
+      {
+        "word_bytes": 4,
+        "lanes": 16,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "d831bb9c2728b5599275e7e732340927afcb559f4bc0d3b70f0f78b5d82bc996"
+      },
+      {
+        "word_bytes": 8,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "4cb3b248acee49ff7c633c203c3ced40fb5750870322d7041f023a81eec32b89"
+      },
+      {
+        "word_bytes": 8,
+        "lanes": 8,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "60103848a4f08591e779772559576d3cd40b98c93c3030b40c3bb6f4fb9b2901"
+      },
+      {
+        "word_bytes": 8,
+        "lanes": 16,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "e84b6e9a0b4c410c43ba597ad7e70c56e7aaec689bc047f319b9bf607b99033a"
+      },
+      {
+        "word_bytes": 8,
+        "lanes": 16,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "e103d0c35ba68f7b5e43964c5878f03555110b0256db7da07adf4e52d53a1c19"
+      },
+      {
+        "word_bytes": 16,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "1a7b2bc2ec54da930ee728830526480e22f01a2a28d00ccf20340d0ea2840cfb"
+      },
+      {
+        "word_bytes": 16,
+        "lanes": 8,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "fb10bf652859471cba6a44c888c1078be3892b7cdc5c6c9b899ee34207c682e6"
+      },
+      {
+        "word_bytes": 16,
+        "lanes": 16,
+        "narrow_lanes": 4,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "f72081f517b2f71d80caf1f6093e8f427b99fc7eddf0e3a087a93c2351e02b87"
+      },
+      {
+        "word_bytes": 16,
+        "lanes": 16,
+        "narrow_lanes": 8,
+        "enabled": 1,
+        "passed": true,
+        "log_sha256": "23e384079fa8a2cba4ad30992979d465c6b573ffe7d170c767b9db9e65681f70"
+      },
+      {
+        "word_bytes": 4,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 0,
+        "passed": true,
+        "log_sha256": "ae0b61e85cd8e6a28e28ef618ad377f5e39148e63dca7022af78f1691a1a269b"
+      },
+      {
+        "word_bytes": 8,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 0,
+        "passed": true,
+        "log_sha256": "668a49ec17b06bcc28d521179d06ddb6fbc96e1371332adc330bd9e43c8e42bc"
+      },
+      {
+        "word_bytes": 16,
+        "lanes": 8,
+        "narrow_lanes": 4,
+        "enabled": 0,
+        "passed": true,
+        "log_sha256": "0019a5911baf083618dffa27dd988e39c37788ab435ad8e0d39bc3b1658c797c"
+      }
+    ],
+    "four_state": [
+      {
+        "profile": "generic",
+        "comparisons": 16384,
+        "passed": true,
+        "coverage": {
+          "input_bits": 80,
+          "port_widths": {
+            "i_configure": 1,
+            "i_error": 1,
+            "i_accept": 1,
+            "i_commit": 1,
+            "i_read_fire": 1,
+            "i_response_consumed": 1,
+            "i_prepared_valid": 1,
+            "i_request_write": 1,
+            "i_request_pending": 1,
+            "i_incoming_address": 32,
+            "i_columns": 32,
+            "i_one_row": 1,
+            "i_narrow": 1,
+            "i_input_s16": 1,
+            "i_fast": 1,
+            "i_padding": 1,
+            "i_group_fits": 1,
+            "i_word_hit": 1
+          },
+          "fully_covered_bits": 80,
+          "bit_values": {
+            "0": 690155,
+            "1": 448533,
+            "X": 86016,
+            "Z": 86016
+          }
+        },
+        "cancellations": 1998,
+        "update_events": {
+          "accepted_writes": 8260,
+          "held_writes": 8124,
+          "request_writes": 8092,
+          "request_holds": 8292,
+          "accept_commit": 6156
+        },
+        "log_sha256": "8881b8d7690e90c5a1f231bdf1608127c37d1c0e08a12a33d384ceaf274ee91d"
+      },
+      {
+        "profile": "synthesis",
+        "comparisons": 16384,
+        "passed": true,
+        "coverage": {
+          "input_bits": 80,
+          "port_widths": {
+            "i_configure": 1,
+            "i_error": 1,
+            "i_accept": 1,
+            "i_commit": 1,
+            "i_read_fire": 1,
+            "i_response_consumed": 1,
+            "i_prepared_valid": 1,
+            "i_request_write": 1,
+            "i_request_pending": 1,
+            "i_incoming_address": 32,
+            "i_columns": 32,
+            "i_one_row": 1,
+            "i_narrow": 1,
+            "i_input_s16": 1,
+            "i_fast": 1,
+            "i_padding": 1,
+            "i_group_fits": 1,
+            "i_word_hit": 1
+          },
+          "fully_covered_bits": 80,
+          "bit_values": {
+            "0": 690155,
+            "1": 448533,
+            "X": 86016,
+            "Z": 86016
+          }
+        },
+        "cancellations": 1998,
+        "update_events": {
+          "accepted_writes": 8260,
+          "held_writes": 8124,
+          "request_writes": 8092,
+          "request_holds": 8292,
+          "accept_commit": 6156
+        },
+        "log_sha256": "8881b8d7690e90c5a1f231bdf1608127c37d1c0e08a12a33d384ceaf274ee91d"
+      }
+    ],
+    "source_sha256": {
+      "rtl/npu/conv/conv_descriptor_read_state.sv": "cd299d0f6f9865afe61dda527456b922c802cdf36cdb76cdc39f201c5024573c",
+      "test/frontend_pipeline/descriptor_read_state_reference.sv": "31424be89f83f00498dd555c728a50ebc3b854647042eafa64c0848c6accc31c",
+      "rtl/npu/conv/conv_descriptor_match.sv": "2403039e2535cce9cf701bdfb7f7aa45c115dbdaa8988d5092aa28c1a30db8c2",
+      "rtl/npu/conv/conv_descriptor_word_span.sv": "522f4444ecad66301eee2b874a856e938266d794bba3d4c16da4987659036bf2",
+      "rtl/common/add_equal.sv": "6e5beaeb5b16341ccbf1ee59fa1ad036270db172a1246f00bf16de1d94f501e5",
+      "rtl/common/all_reduce.sv": "d981deb99313b0ddc8568ca50b3d95f1616ea13b52e483de15f59e516a9fdc00",
+      "rtl/common/parallel_unsigned_compare.sv": "5267508f46a72772f8c953848f5a579fa88bddcd9a4a15fa5fddd11dca9cabaa",
+      "rtl/common/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233",
+      "rtl/common/add_equal_bit.sv": "2394c2344ff357f96b48161bd933a36eec4d432f9304433c3f6cae5e7af7c93b",
+      "rtl/common/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+      "rtl/common/parallel_unsigned_compare_leaf.sv": "8099aa6fbe2745aa4f65877479142ce1754b4a3c28b155ccc11d336308526b6c",
+      "rtl/common/parallel_unsigned_compare_merge.sv": "2f0d37974f98b03ac8a5bf413ce6dec5f605fb5916b79dbbab00101b73ff870a",
+      "rtl/common/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+      "rtl/common/parallel_prefix_native_differences.sv": "78a9f54f05564ba8d1fcf2a9a0d812f713e83ef51b87afbd8f8098646dfb2504"
+    }
+  }
+}

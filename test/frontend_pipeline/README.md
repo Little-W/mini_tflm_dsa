@@ -240,11 +240,109 @@ python3 test/frontend_address_arithmetic/run.py \
 
 接收条件将空闲阶段、输出末拍和提前准备分开计算，列末及快速复用标志参与最后的组合选择。短通道剩余数量采用分组借位，范围与数据格式提前准备。配置、描述符、缓存请求和输出的寄存边沿保持一致。
 
-`check_descriptor_selection.py` 包含完整标签匹配、固定步长、坐标范围、借位、接收资格和填充选择的 54 项形式证明，以及 442368 次四态比较。每个输入位均覆盖 0、1、X、Z。8 通道、64 位总线、4 KiB 缓存和两项需求队列配置完成 42 项数值任务及 1024 项配置检查，总周期为 144428。完整候选地址、来源译码与保存字转发连接在 4、8、16 字节配置下通过 3 项形式证明和 49152 次四态比较；请求上下文通过 12 项形式证明及 8192 次四态比较。详细参数和源码摘要见 [descriptor_parallel_validation.json](descriptor_parallel_validation.json)。
+`check_descriptor_selection.py` 包含完整标签匹配、固定步长、坐标范围、借位、接收资格和填充选择的 54 项形式证明，以及 442368 次四态比较。每个输入位均覆盖 0、1、X、Z。8 通道、64 位总线、4 KiB 缓存和两项需求队列配置完成 42 项数值任务及 1024 项配置检查，总周期为 144428。详细参数和源码摘要见 [descriptor_parallel_validation.json](descriptor_parallel_validation.json)。
 
 ```bash
 python3 test/frontend_pipeline/check_descriptor_selection.py --out build/frontend_pipeline/descriptor_selection
 python3 test/frontend_pipeline/check_candidate_word_hit.py --out build/frontend_pipeline/candidate_word_hit
 python3 test/frontend_pipeline/check_address_select.py --out build/frontend_pipeline/address_select
 python3 test/frontend_pipeline/check_remaining_range.py --out build/frontend_pipeline/remaining_range
+```
+
+## 接收静态条件与推进字匹配
+
+`conv_descriptor_static_ready` 将配置准备和后台等待分为两个六位条件。保存字输出与缓存响应许可分别准备，`conv_descriptor_admission_terms` 在末级合并输出许可。正常步长和回绕步长分别完成目标字比较，`conv_word_source_hit` 同时选择运行返回、描述符转发及原保存字。数据字比较和接收判断均使用现有寄存边沿。
+
+完整检查包含 59 项形式证明和 483328 次四态比较，覆盖每个输入位的四种状态。8 通道生产前端完成 42 项任务及 1024 项配置检查，总周期保持 144428。包含缓存的完整前端映射使用 16432 个逻辑 LUT 和 136 个 LUT RAM 位置，名义合计 16568，最长组合路径为 13 级。完整 SoC 的资源与布局后时序由独立整机报告给出。详细结果见 [admission_word_validation.json](admission_word_validation.json)。
+
+## 流式字边界与保存的组范围
+
+`conv_stream_word_boundary` 先按输入格式形成各通道的字末条件，再使用已经保存的通道范围选择结果。`conv_stream_step_hit` 并行计算每个固定步长的数据字匹配，当前传输长度只参与末级分组选择。描述符的当前列范围复用 `conv_descriptor_group_context` 已保存的三个高段关系，低段计算与该关系并行进行。三个处理均沿用现有寄存器和传输周期。
+
+选择与比较检查包含 69 项形式证明及 565248 次逐位覆盖 0、1、X、Z 的比较。保存范围与当前列检查的完整连接另外通过 12 项无输入限制的时序归纳，以及 147468 次时钟边沿前后的四态比较。8 通道、64 位读取、4 KiB 缓存和两项需求队列配置完成 42 项数值任务及 1024 项配置检查，总周期为 144428。
+
+完整前端映射使用 16445 个逻辑 LUT 和 136 个 LUT RAM 位置，名义合计 16581，最长组合路径为 12 级。新增结构使用现有高段状态，触发器总数保持 7393。参数、输入摘要、完整路径分组和测试结果见 [stream_group_validation.json](stream_group_validation.json)。
+
+```bash
+python3 test/descriptor_group_context/run.py --out build/frontend_pipeline/saved_group_context
+python3 test/frontend_pipeline/check_descriptor_selection.py --out build/frontend_pipeline/stream_group_selection
+python3 test/frontend_pipeline/measure_frontend.py --out build/frontend_pipeline/stream_group_mapping
+```
+
+## 首地址保存与原始字标签
+
+描述符在接收边沿保存已经完成的完整首地址。提交模块通过 `p_prepared_address_complete` 选择该保存字段，其余坐标、通道组地址和元数据继续使用各自的准备结果。首地址可与提前请求保存的标签和偏移共享寄存器，接收、提交及输出周期保持一致。
+
+`conv_descriptor_addresses` 可直接提供原保存字和运行字的匹配结果，`conv_incoming_word_hit` 将描述符字转发与缓存响应选择合并。`add_equal` 的可选 `p_bit_hierarchy` 保留每位关系的独立映射边界，描述符比较使用这一参数。输入含未知值时，相关模块保留完整参考表达式的传播结果。
+
+完整候选与首地址连接通过 3 项形式证明和 49152 次四态比较；完整提交模块通过 12 项形式证明和 16384 次四态比较。读取状态通过 15 项时序归纳与 32768 次四态比较，组范围通过 12 项时序归纳与 147468 次四态比较。组合选择的 69 项证明及 565248 次逐位四态比较全部通过。8 通道实际前端完成 42 项数值任务和 1024 项配置检查，总周期为 144428。
+
+完整前端映射得到 16340 个逻辑 LUT、136 个 LUT RAM 位置和 7361 个触发器；名义 LUT 合计 16476。当前超过十级的三类路径为接收请求所需的组范围，以及预取横向坐标的两个计算段。详细参数和结果见 [prepared_address_validation.json](prepared_address_validation.json)。
+
+## 当前描述符的完整组范围
+
+描述符的起始通道和列数在提交边沿共同确定完整组范围，慢速通道解码在 `K_DECODE` 边沿更新同一结果。连续接收读取这一位保存状态，配置接收清除旧状态，无效描述符保持现有上下文。通道、列数或组宽含未知位时，输出采用完整范围表达式。
+
+`check_saved_group_range.py` 检查 SIZE 为 4、16、32、256、32768 的寄存和直连两种模式，包括高段关系、通道解码、连续接收与配置更新。十组完整状态归纳和 559620 次四态比较通过。8 通道、64 位读取、4 KiB 缓存和两项需求队列配置完成 42 项数值任务及 1024 项配置检查，总周期为 144428。
+
+该版本同时包含预取低半字进位比较。完整前端使用 16365 个逻辑 LUT、136 个 LUT RAM 位置和 7362 个触发器，名义 LUT 合计 16501。组范围检查与请求接收之间已经形成寄存边界；最长连接路径为 12 级，剩余超过十级的路径涉及输出接收条件和预取高段坐标。参数、源码摘要和结果见 [saved_range_validation.json](saved_range_validation.json)。
+
+```bash
+python3 test/conv_descriptor_timing/check_saved_group_range.py --out build/frontend_pipeline/saved_group_range
+```
+
+## 描述符阶段与响应末级选择
+
+`conv_descriptor_phase_context` 分别处理运行状态和描述符检查状态。空闲、保存字、填充和缓存等待阶段并行形成条件，数据字命中只参与最后的合并。`conv_descriptor_response_admission` 分别准备普通接收、已准备描述符的提交以及空槽的提前接收；配置许可、任务错误、缓存响应和快速复用标志在相应的末级合并。描述符的可选 `p_parallel_commit` 接收该完整提交结果，默认接口继续使用自身的提交条件。
+
+固定步长的字命中先独立计算，再按实际传输长度分组选择。描述符完整比较可保留分组结果，并允许最终相等结果与使用资格共同映射。各接口及现有寄存器的更新周期保持一致。
+
+本组检查通过 36 项形式证明及 654136 次四态结果比较，包含寄存和直连接收、提交、完整读取归属、窗口目标和固定步长选择。每个输入位均覆盖 0、1、X、Z。完整前端使用 16 行、8 通道、64 位读取、4 KiB 缓存、两项需求队列和全部请求寄存阶段，完成 42 项数值任务与 1024 项配置检查。
+
+固定参考提交 `7b642350` 与当前候选均使用上传环境中的 Verilator 5.054、相同输入和参数。两者总周期均为 141478，配置检查共 9148 周期，129 条输出及性能统计逐条一致。详细参数、源码摘要和结果见 [response_admission_validation.json](response_admission_validation.json)。
+
+```bash
+python3 test/frontend_pipeline/check_response_admission.py --out build/frontend_pipeline/response_admission
+python3 test/frontend_pipeline/check_stream_step_hit.py --out build/frontend_pipeline/stream_step_hit
+python3 test/frontend_pipeline/check_descriptor_read_state.py --out build/frontend_pipeline/descriptor_read_state
+python3 test/frontend_pipeline/check_window_match.py --out build/frontend_pipeline/window_match
+```
+
+## 下一行请求的末级资格
+
+`conv_stream_row_request_context` 先归并下一行地址、块结束、行边界、行基址、坐标模式和填充条件，再准备各输出阶段的许可。下一行缓存字的命中结果只参与最终请求资格，读取地址与坐标继续在既有边沿保存。
+
+寄存行地址和直接行地址两种模式均通过实际流式连接的形式证明，16384 次四态比较覆盖每个输入位的 0、1、X、Z。独立输入与输出寄存器映射中，字命中到请求结果从 3 级缩短至 1 级，逻辑 LUT 从 2 个增加至 4 个。
+
+使用 Verilator 5.054 和 SoC 前端参数完成 42 项数值任务及 1024 项配置检查，总周期为 141478。相同输入下的 129 条输出和性能统计与固定参考提交 `c0e10825` 逐条一致。参数、源码摘要及映射结果见 [row_request_context_validation.json](row_request_context_validation.json)。
+
+```bash
+python3 test/frontend_pipeline/check_row_request_context.py --out build/frontend_pipeline/row_request_context
+python3 test/frontend_pipeline/measure_row_request_context.py --out build/frontend_pipeline/row_request_context_mapping
+```
+
+## 填充结果与缓存请求资格
+
+`conv_descriptor_padding_select` 并行形成普通核位置和空间窗口的填充结果，下一空间分块的资格只参与最后选择。`conv_im2col_descriptor_request` 提前归并描述符形状，`conv_im2col_request_control` 分别形成当前读取和输出推进请求，再与描述符请求合并。现有寄存器、请求时刻和描述符优先顺序保持一致。
+
+描述符选择通过 69 项形式证明和 565248 次四态比较；完整缓存请求资格在六种分块尺寸和三种接口配置下通过 18 项形式证明和 147456 次四态比较。每个输入位均覆盖 0、1、X、Z。
+
+使用上传环境的 Verilator 5.054、8 通道、64 位读取、4 KiB 缓存和两项需求队列，完成 42 项数值任务及 1024 项配置检查，总周期为 141478。相同输入下的 129 条输出和性能统计与固定参考提交 `7afc55f3` 逐条一致。详细参数与源码摘要见 [padding_request_validation.json](padding_request_validation.json)。
+
+```bash
+python3 test/frontend_pipeline/check_descriptor_selection.py --out build/frontend_pipeline/descriptor_selection
+python3 test/frontend_pipeline/check_request_qualification.py --out build/frontend_pipeline/request_qualification
+```
+
+## 算术候选的保留范围
+
+`borrow_select_subtract` 按组声明差值和输出借位。第一组的输入借位固定为零，仅保留借位为零的计算边界；后续组继续保留两种借位候选。配置跳步与连续字地址的参照加法保留完整四态表达式，内部节点允许综合工具按实际使用情况简化。
+
+完整差值及地址结果通过 23 项形式证明和 188416 次四态比较，输入宽度覆盖 1 至 33 位，包含三种减法分组宽度。每个输入位均覆盖 0、1、X、Z。独立输入与输出寄存器映射包含四种减法宽度、33 位配置地址和 29 位字地址，逻辑 LUT 从 161 个减少至 127 个，最长组合路径保持为 8 级。完整前端资源由其联合映射报告记录。
+
+参数、源码摘要及逐项结果见 [arithmetic_preservation_validation.json](arithmetic_preservation_validation.json)。
+
+```bash
+python3 test/frontend_pipeline/check_arithmetic_preservation.py --out build/frontend_pipeline/arithmetic_preservation
+python3 test/frontend_pipeline/measure_arithmetic_preservation.py --reference-revision d0abcbb0 --out build/frontend_pipeline/arithmetic_preservation_mapping
 ```

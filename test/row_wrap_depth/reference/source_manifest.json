@@ -1,0 +1,7 @@
+{
+  "reference_revision": "be1dead26654b1021cea04a43abe8da834148625",
+  "source_sha256": {
+    "rtl/npu/conv/conv_im2col_geometry.sv": "0dded46d556aa3148f5019c3102b53fc365531d77aa11ab92bb8859ade0adb96",
+    "rtl/npu/conv/conv_im2col_frontend.sv": "86a1044e098cf0cd729b5e20fa425ab13a6b0dc01f6cc1f1f0b35dabd3756602"
+  }
+}

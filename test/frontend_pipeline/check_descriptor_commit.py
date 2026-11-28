@@ -35,13 +35,30 @@ def main():
         if m:ports.append(m.groups())
     parameter_text=text[text.index('#(')+2:text.index(') (')]
     parameters=re.findall(r'^\s*parameter (?:int|bit) (\w+)',parameter_text,re.M)
+    reference_parameters=set(re.findall(r'^\s*parameter (?:int|bit) (\w+)',REFERENCE.read_text(),re.M))
     connections=','.join('.'+n+'('+n+')'for d,t,n in ports if d=='input')
     declarations='\n'.join(t+' '+prefix+n+';'for prefix in ('actual_','reference_')for d,t,n in ports if d=='output')
+    declarations+='''
+localparam int p_prepared_count_w=p_tile_count_w;
+localparam int p_prepared_slot_w=p_slot_w;
+localparam int p_prepared_coord_w=p_coord_w;
+`include "conv_im2col_prepared_tile.svh"
+prepared_tile_t prepared_input,completed_reference,actual_prepared;
+assign prepared_input=i_prepared_tile_packed;
+assign completed_reference=reference_o_committing_tile_packed;
+always_comb begin
+  actual_prepared=prepared_input;
+  if(p_prepared_address_complete)actual_prepared.address=completed_reference.address;
+end
+'''
     instance_params=','.join('.'+n+'('+n+')'for n in parameters)
     model=out/'comparison.sv'
     model.write_text('module commit_comparison #('+parameter_text+') (\n'+
         ',\n'.join('input wire '+t+' '+n for d,t,n in ports if d=='input')+',\noutput logic o_equivalent\n);\n'+
-        declarations+'\n'+'\n'.join(module+' #('+instance_params+') u_'+prefix+'('+connections+','+
+        declarations+'\n'+'\n'.join(module+' #('+','.join('.'+n+'('+n+')'for n in parameters
+        if prefix=='actual_' or n in reference_parameters)+') u_'+prefix+'('+
+        (connections.replace('.i_prepared_tile_packed(i_prepared_tile_packed)',
+         '.i_prepared_tile_packed(actual_prepared)')if prefix=='actual_'else connections)+','+
         ','.join('.'+n+'('+prefix+n+')'for d,t,n in ports if d=='output')+');'
         for module,prefix in [('conv_descriptor_commit','actual_'),('conv_descriptor_commit_reference','reference_')])+\
         '\nassign o_equivalent='+' && '.join('actual_'+n+' === reference_'+n for d,t,n in ports if d=='output')+';\nendmodule\n')
@@ -51,16 +68,19 @@ def main():
     proofs=[]
     for width in (33,35,40):
         for registered in (0,1):
-            name=f'coord{width}_register{registered}';script,log=out/(name+'.ys'),out/(name+'.log')
-            script.write_text(shlex.join(['read_slang','--top','commit_comparison','-DSYNTHESIS=1',
-                '-I'+str(ROOT/'include'),f'-Gp_coord_w={width}',f'-Gp_register_descriptor={registered}',
-                '-Gp_lanes=8','-Gp_slot_w=6','-Gp_line_bytes=128',*map(str,sources)])+
-                '\nsetattr -mod -unset keep_hierarchy\nsetattr -unset keep_hierarchy\n'+
-                'prep -top commit_comparison -flatten\nsat -verify -prove o_equivalent 1\n')
-            execute(script,log)
-            if 'SUCCESS!'not in log.read_text():raise RuntimeError('完整描述符提交形式证明未完成')
-            proofs.append(dict(coordinate_width=width,register_descriptor=registered,passed=True,log_sha256=digest(log)))
-            print('DESCRIPTOR_COMMIT_FORMAL_PASS '+name,flush=True)
+            for complete in (0,1):
+                name=f'coord{width}_register{registered}_complete{complete}';script,log=out/(name+'.ys'),out/(name+'.log')
+                script.write_text(shlex.join(['read_slang','--top','commit_comparison','-DSYNTHESIS=1',
+                    '-I'+str(ROOT/'include'),f'-Gp_coord_w={width}',f'-Gp_register_descriptor={registered}',
+                    f'-Gp_prepared_address_complete={complete}',
+                    '-Gp_lanes=8','-Gp_slot_w=6','-Gp_line_bytes=128',*map(str,sources)])+
+                    '\nsetattr -mod -unset keep_hierarchy\nsetattr -unset keep_hierarchy\n'+
+                    'prep -top commit_comparison -flatten\nsat -verify -prove o_equivalent 1\n')
+                execute(script,log)
+                if 'SUCCESS!'not in log.read_text():raise RuntimeError('完整描述符提交形式证明未完成')
+                proofs.append(dict(coordinate_width=width,register_descriptor=registered,
+                    prepared_address_complete=complete,passed=True,log_sha256=digest(log)))
+                print('DESCRIPTOR_COMMIT_FORMAL_PASS '+name,flush=True)
     # Icarus 使用同宽度直接赋值表示 packed struct 类型转换。
     simulation=[]
     for source in sources:
@@ -72,9 +92,10 @@ def main():
     for line in parameter_text.splitlines():
         m=re.match(r'\s*(?:localparam|parameter) (int|bit) (\w+)\s*=\s*(.+)',line)
         if m:
-            typ,name,value=m.groups();value=value.rstrip(',')
+            typ,name,value=m.groups();value=value.split('//',1)[0].strip().rstrip(',')
             value={'p_lanes':'8','p_slot_w':'6','p_line_bytes':'128'}.get(name,value)
-            constants.append('localparam '+typ+' '+name+'='+value+';')
+            qualifier='parameter 'if name=='p_prepared_address_complete'else 'localparam '
+            constants.append(qualifier+typ+' '+name+'='+value+';')
     names=','.join(n for d,t,n in ports if d=='input')
     widths=coverage.expanded_widths(out,'\n'.join(constants),
         '\n'.join(t+' '+n+';' for d,t,n in ports if d=='input'),
@@ -109,16 +130,21 @@ endmodule
     tb=tb.replace('  #1;if(equivalent',coverage.sample('p_inputs')+'  #1;if(equivalent',1)
     tb=tb.replace(' $display("DESCRIPTOR_COMMIT_FOUR_STATE_PASS',coverage.finish('p_inputs')+' $display("DESCRIPTOR_COMMIT_FOUR_STATE_PASS',1)
     bench.write_text(tb)
-    binary,log=out/'four_state.vvp',out/'four_state.log'
-    with log.open('w')as stream:
-        subprocess.run(['iverilog','-g2012','-DSYNTHESIS=1','-I'+str(ROOT/'include'),'-s','commit_four_state',
-                        '-o',str(binary),*map(str,simulation),str(bench)],stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=120)
-        subprocess.run(['vvp',str(binary)],stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=180)
-    if 'DESCRIPTOR_COMMIT_FOUR_STATE_PASS'not in log.read_text():raise RuntimeError('完整描述符提交四态比较未完成')
+    four=[]
+    for complete in (0,1):
+        binary,log=out/f'four_state_complete{complete}.vvp',out/f'four_state_complete{complete}.log'
+        with log.open('w')as stream:
+            subprocess.run(['iverilog','-g2012','-DSYNTHESIS=1','-I'+str(ROOT/'include'),'-s','commit_four_state',
+                            f'-Pcommit_four_state.p_prepared_address_complete={complete}',
+                            '-o',str(binary),*map(str,simulation),str(bench)],stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=120)
+            subprocess.run(['vvp',str(binary)],stdout=stream,stderr=subprocess.STDOUT,check=True,timeout=180)
+        if 'DESCRIPTOR_COMMIT_FOUR_STATE_PASS'not in log.read_text():raise RuntimeError('完整描述符提交四态比较未完成')
+        four.append(dict(prepared_address_complete=complete,samples=8192,
+            coverage=coverage.result(log,widths),log_sha256=digest(log)))
     if any(digest(ROOT/name)!=value for name,value in hashes.items()):raise RuntimeError('验证过程中提交模块源码发生变化')
-    report=dict(passed=True,formal=proofs,four_state_samples=8192,four_state_coverage=coverage.result(log,widths),four_state_log_sha256=digest(log),source_sha256=hashes)
+    report=dict(passed=True,formal=proofs,four_state_samples=16384,four_state=four,source_sha256=hashes)
     (out/'summary.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-    print('DESCRIPTOR_COMMIT_PASS formal=6 four_state=8192',flush=True)
+    print('DESCRIPTOR_COMMIT_PASS formal=12 four_state=16384',flush=True)
 
 
 if __name__=='__main__':main()

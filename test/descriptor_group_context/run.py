@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""验证通道高段关系与原通道状态在相同边沿更新。"""
+"""验证通道高段关系的同步保存及其与当前列范围检查的完整连接。"""
 from __future__ import annotations
 
 import argparse
@@ -32,11 +32,14 @@ def model():
  parameter int p_low_width=5, parameter bit p_register_descriptor=0)(
  input logic clk,rst_n,i_configure,i_commit,i_invalid,i_fast,i_commit_window,i_decode_write,
  input logic [15:0] i_config_group,i_commit_channel,i_window_channel,i_decode_channel,
+ input logic [p_low_width-1:0] i_columns,
  output logic [15:0] o_channel,o_group,
  output logic [2:0] o_actual,o_expected,
  output logic o_equivalent);
  localparam int p_high_width=16-p_low_width;
  logic [15:0] channel,group_size;
+ logic fits_actual,fits_expected,reference_next,low_within,remaining_wrap;
+ logic [p_low_width:0] column_end;
  always_ff @(posedge clk or negedge rst_n)begin
   if(!rst_n)begin channel<=0;group_size<=0;end
   else if(i_configure)group_size<=i_config_group;
@@ -60,19 +63,35 @@ def model():
   .i_a(channel[15:p_low_width]),.i_target(group_size[15:p_low_width]),.o_equal(o_expected[2]));
  assign o_channel=channel;
  assign o_group=group_size;
- assign o_equivalent=o_actual===o_expected;
+ conv_descriptor_group_fits #(.p_low_width(p_low_width),.p_saved_high(1'b1)) u_fits(
+  .i_channel(channel),.i_group(group_size),.i_columns,.i_high_relation(o_actual),.o_fits(fits_actual));
+ add_equal #(.p_width(p_high_width)) u_reference_next(
+  .i_a(channel[15:p_low_width]),.i_b({p_high_width{1'b0}}),.i_carry_in(1'b1),
+  .i_target(group_size[15:p_low_width]),.o_equal(reference_next));
+ assign column_end={1'b0,channel[p_low_width-1:0]}+{1'b0,i_columns};
+ assign low_within=column_end[p_low_width-1:0]<=group_size[p_low_width-1:0];
+ assign remaining_wrap=(!(channel[15:p_low_width]<group_size[15:p_low_width]) &&
+  !(channel[15:p_low_width]==group_size[15:p_low_width])) ||
+  ((channel[15:p_low_width]==group_size[15:p_low_width]) &&
+   channel[p_low_width-1:0]>group_size[p_low_width-1:0]);
+ assign fits_expected=remaining_wrap ||
+  ((channel[15:p_low_width]<group_size[15:p_low_width]) &&
+   (!column_end[p_low_width] || !reference_next || low_within)) ||
+  ((channel[15:p_low_width]==group_size[15:p_low_width]) && !column_end[p_low_width] && low_within);
+ assign o_equivalent=(o_actual===o_expected)&&(fits_actual===fits_expected);
 endmodule
 
 module proof #(parameter int p_low_width=5,parameter bit p_register_descriptor=0)(
  input logic clk,rst_n,i_configure,i_commit,i_invalid,i_fast,i_commit_window,i_decode_write,
  input logic [15:0] i_config_group,i_commit_channel,i_window_channel,i_decode_channel,
+ input logic [p_low_width-1:0] i_columns,
  output logic proven);
  logic [15:0] channel,group_size;
  logic [2:0] actual,expected;
  logic equivalent,consistent,state_known;
  group_model #(.p_low_width(p_low_width),.p_register_descriptor(p_register_descriptor)) u_model(
   .clk,.rst_n,.i_configure,.i_commit,.i_invalid,.i_fast,.i_commit_window,.i_decode_write,
-  .i_config_group,.i_commit_channel,.i_window_channel,.i_decode_channel,
+  .i_config_group,.i_commit_channel,.i_window_channel,.i_decode_channel,.i_columns,
   .o_channel(channel),.o_group(group_size),.o_actual(actual),.o_expected(expected),.o_equivalent(equivalent));
  assign consistent=u_model.u_actual.range_flags==expected;
  assign state_known=(^{channel,group_size,u_model.u_actual.range_flags})!==1'bx;
@@ -90,7 +109,7 @@ module group_mapping #(parameter bit p_candidate=0)(
  logic unused_equivalent,low_borrow,low_less,default_allows,fits;
  always_ff @(posedge clk)columns<=i_columns;
  group_model u_model(.clk,.rst_n,.i_configure,.i_commit,.i_invalid,.i_fast,.i_commit_window,.i_decode_write,
-  .i_config_group,.i_commit_channel,.i_window_channel,.i_decode_channel,
+  .i_config_group,.i_commit_channel,.i_window_channel,.i_decode_channel,.i_columns(columns),
   .o_channel,.o_group,.o_actual(actual),.o_expected(expected),.o_equivalent(unused_equivalent));
  assign selected=p_candidate?actual:expected;
  conv_tile_group_low5 u_low(.i_group(o_group[4:0]),.i_first(o_channel[4:0]),.i_columns(columns),
@@ -107,6 +126,7 @@ def bench(width, registered):
     return f"""module tb;
  logic clk=0,rst_n=0,i_configure=0,i_commit=0,i_invalid=0,i_fast=0,i_commit_window=0,i_decode_write=0;
  logic [15:0] i_config_group=0,i_commit_channel=0,i_window_channel=0,i_decode_channel=0;
+ logic [{width-1}:0] i_columns=0;
  logic [15:0] o_channel,o_group;
  logic [2:0] o_actual,o_expected;
  logic o_equivalent;
@@ -124,6 +144,9 @@ def bench(width, registered):
    i_configure=(sample%5==0);i_commit=(sample%3==0);i_invalid=(sample%7==0);
    i_fast=(sample%4!=0);i_commit_window=(sample%2==0);i_decode_write=(sample%3!=0);
    i_config_group=$urandom;i_commit_channel=$urandom;i_window_channel=$urandom;i_decode_channel=$urandom;
+   i_columns=$urandom;
+   if(sample%11==0)i_columns[sample%{width}]=1'bx;
+   if(sample%17==0)i_columns[sample%{width}]=1'bz;
    if(sample%4==0)i_config_group=o_channel;
    if(sample%4==1)i_decode_channel=o_group;
    if(sample%13==0)i_commit_channel='1;
@@ -155,6 +178,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     helper = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))
     sources = helper["with_dependencies"]([ROOT / "rtl/npu/conv/conv_descriptor_group_context.sv",
+        ROOT / "rtl/npu/conv/conv_descriptor_group_fits.sv",
         ROOT / "rtl/npu/conv/conv_tile_group_low5.sv", ROOT / "rtl/npu/conv/conv_tile_group_range_result.sv"], ROOT)
     hashes = {str(path): digest(path) for path in helper["input_files"](sources, ROOT)}
     generated = out / "model.sv"
@@ -195,7 +219,8 @@ def main():
     (out / "mapping_cases.json").write_text(json.dumps(mapping, ensure_ascii=False, indent=2)+"\n")
     report = {"passed": True, "source_sha256": hashes, "cases": results,
               "four_state_checks": sum(case["four_state_checks"] for case in results),
-              "unrestricted_16_bit_channels": True, "latency_preserved": True}
+              "unrestricted_16_bit_channels": True, "latency_preserved": True,
+              "current_column_range_connected": True}
     (out / "summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n")
 
 

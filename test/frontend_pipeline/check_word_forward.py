@@ -34,7 +34,7 @@ def main():
     ports = re.findall(r'\b(input|output) logic\s+((?:\[[^\]]+\])*)\s*(\w+)\s*(?:,|//)', header)
     inputs = [(width, name) for direction, width, name in ports if direction == 'input']
     outputs = [(width, name) for direction, width, name in ports
-               if direction == 'output' and name != 'o_word_candidates']
+               if direction == 'output' and name not in ('o_word_candidates', 'o_next_row_saved_match')]
     assert len(inputs) == 22 and len(outputs) == 5, ports
     params = 'parameter int p_word_shift=3, parameter bit p_register_descriptor=1,p_preview_registered=1, parameter integer p_forced_forward=-1'
     parameter_connections = '.p_word_shift(p_word_shift),.p_register_descriptor(p_register_descriptor),.p_preview_registered(p_preview_registered)'

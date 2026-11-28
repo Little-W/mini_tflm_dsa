@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -24,15 +25,21 @@ def model(source: str) -> str:
     columns = re.search(r"^  assign prepared_columns = .*;$", source, re.M)
     if columns is None:
         raise ValueError("Prepared column expression is unavailable")
-    return """module comparison #(parameter int p_size=16)(
+    return """module comparison #(parameter int p_size=16,parameter bit p_register_descriptor=0)(
 input logic i_clk,i_rst_n,input logic [1:0] i_event,
 input logic i_valid,i_window_select,input logic [15:0] i_group,i_channel,i_window_channel,
 input logic [$clog2(p_size+1)-1:0] i_tile_cols,output logic equivalent);
 localparam int p_tile_count_w=$clog2(p_size+1);
-localparam bit p_register_descriptor=0;
+localparam int p_rw=p_tile_count_w;
 localparam logic [3:0] K_DECODE=4'b0100;
 typedef struct packed {logic [15:0] group_c;} cfg_t;
 cfg_t i_c;
+typedef struct packed {
+ logic invalid;
+ logic [31:0] channel;
+ logic [p_tile_count_w-1:0] columns;
+} prepared_t;
+prepared_t committing_tile;
 logic [15:0] i_ch0_q,accepted_channel;
 logic [p_tile_count_w-1:0] i_cols_q,prepared_columns;
 wire [31:0] i_ch0={16'b0,i_ch0_q};
@@ -47,9 +54,32 @@ wire [3:0] i_state={1'b0,phase==2,2'b0};
 logic i_row_base_valid;
 wire i_coordinate_address_valid=i_row_base_valid;
 logic incoming_group_fits,incoming_group_fits_reference;
+logic [2:0] i_initial_group_relation;
+wire high_context_valid;
+assign committing_tile.invalid=!i_valid;
+assign committing_tile.channel={16'b0,i_window_channel};
+assign committing_tile.columns=prepared_columns;
+if(p_tile_count_w<16)begin:g_relation
+ conv_descriptor_group_context #(.p_low_width(p_tile_count_w),
+  .p_register_descriptor(p_register_descriptor)) u_context(
+  .clk(i_clk),.rst_n(i_rst_n),.i_configure(i_cfg_valid&&i_cfg_ready),
+  .i_config_group(i_group),.i_group(i_c.group_c),.i_channel(i_ch0_q),
+  .i_commit(o_tile_commit),.i_invalid(!i_valid),.i_fast(i_event==3),
+  .i_commit_channel(i_window_channel),.i_window_channel(i_window_channel),
+  .i_commit_window(o_incoming_next_position_fast),.i_decode_write(phase==1),.i_decode_channel(i_channel),
+  .o_high_before(i_initial_group_relation[0]),.o_high_equal(i_initial_group_relation[1]),
+  .o_high_next_equal(i_initial_group_relation[2]));
+ assign high_context_valid=i_initial_group_relation=={
+  ((16-p_tile_count_w)'(i_ch0_q[15:p_tile_count_w]+1)==i_c.group_c[15:p_tile_count_w]),
+  (i_ch0_q[15:p_tile_count_w]==i_c.group_c[15:p_tile_count_w]),
+  (i_ch0_q[15:p_tile_count_w]<i_c.group_c[15:p_tile_count_w])};
+end else begin
+ assign i_initial_group_relation='0;
+ assign high_context_valid=1'b1;
+end
 always_comb begin
   accepted_channel=i_ch0_q;
-  if(o_incoming_next_position_fast)accepted_channel=o_window_next_ch;
+  if(p_register_descriptor || o_incoming_next_position_fast)accepted_channel=o_window_next_ch;
 end
 always_ff @(posedge i_clk or negedge i_rst_n)begin
   if(!i_rst_n)begin
@@ -77,8 +107,8 @@ end
 wire mathematical_fit=32'(i_cols_q)<=32'(i_c.group_c)-i_ch0;
 `ifdef SYNTHESIS
 assign equivalent=!i_rst_n ||
-  (incoming_group_fits_reference==mathematical_fit &&
-   (!i_row_base_valid || incoming_group_fits==mathematical_fit));
+  (high_context_valid && incoming_group_fits_reference==mathematical_fit &&
+   ((!i_row_base_valid && phase!=3) || incoming_group_fits==mathematical_fit));
 `else
 assign equivalent=!i_rst_n || !i_row_base_valid ||
   incoming_group_fits===incoming_group_fits_reference;
@@ -87,7 +117,7 @@ endmodule
 """
 
 
-BENCH = """module tb #(parameter int p_size=16);
+BENCH = """module tb #(parameter int p_size=16,parameter bit p_register_descriptor=0);
 logic i_clk=0,i_rst_n=0;
 logic [1:0] i_event;
 logic i_valid,i_window_select;
@@ -95,7 +125,7 @@ logic [15:0] i_group,i_channel,i_window_channel;
 logic [$clog2(p_size+1)-1:0] i_tile_cols;
 wire equivalent;
 integer checks=0;
-comparison #(.p_size(p_size)) dut(.*);
+comparison #(.p_size(p_size),.p_register_descriptor(p_register_descriptor)) dut(.*);
 task automatic tick;
   #1;i_clk=1;#1;i_clk=0;
   if(equivalent!==1'b1)$fatal(1,"Saved group range mismatch size=%0d check=%0d",p_size,checks);
@@ -163,32 +193,38 @@ def main() -> None:
     model_file.write_text(model(sources[1].read_text()))
     bench = out / "bench.sv"
     bench.write_text(BENCH)
-    helper = out / "add_equal.sv"
-    helper.write_text(sources[0].read_text().replace("parameter int unsigned", "parameter integer"))
+    resolver=runpy.run_path(str(root/'scripts/rtl/source_files.py'))
+    actual_sources=resolver['with_dependencies']([sources[0],model_file],root)
+    hashes.update({str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in resolver['input_files'](actual_sources,root)if p.is_relative_to(root)})
     worker = [sys.executable, str(ROOT / "scripts/fpga/open_fpga_synth.py"), "--worker"]
     report = {"passed": False, "sources_sha256": hashes, "saved_state_bits": 1,
-              "proof_depth": 10, "reset_at_step": 1, "value_assumptions": [], "cases": []}
-    for size in (4, 16, 32, 256, 32768):
-        script = out / f"size{size}.ys"
-        script.write_text(f"read_slang --top comparison -Gp_size={size} -D SYNTHESIS=1 " +
-                          shlex.join(map(str, (sources[0], model_file))) + "\n" +
+              "formal_method": "temporal_induction", "maximum_induction_steps": 10,
+              "inductive_invariants": ["saved_high_relations", "decoded_group_fit"],
+              "reset_at_step": 1, "value_assumptions": [], "cases": []}
+    for size,registered in ((s,r)for s in (4,16,32,256,32768)for r in (0,1)):
+        name=f'size{size}_registered{registered}'
+        script = out / (name+'.ys')
+        script.write_text(f"read_slang --top comparison -Gp_size={size} -Gp_register_descriptor={registered} -D SYNTHESIS=1 " +
+                          shlex.join(map(str, actual_sources)) + "\n" +
                           "prep -top comparison -flatten\nsetattr -unset keep\nasync2sync\nopt\ncheck -assert\n" +
-                          "sat -seq 10 -set-def-inputs -set-at 1 i_rst_n 0 -prove equivalent 1 -verify\n")
+                          "sat -seq 2 -tempinduct -maxsteps 10 -set-init-zero -set-def-inputs -set-at 1 i_rst_n 0 -prove equivalent 1 -verify\n")
         log = script.with_suffix(".log")
         run(worker + [str(script)], log, 180)
-        binary = out / f"size{size}.vvp"
+        if 'Induction step proven: SUCCESS!' not in log.read_text():raise RuntimeError('组范围时序归纳未完成')
+        binary = out / (name+'.vvp')
         run([shutil.which("iverilog") or "iverilog", "-g2012", "-s", "tb",
-             f"-Ptb.p_size={size}", "-o", str(binary), str(helper), str(model_file), str(bench)],
-            out / f"size{size}.build.log", 60)
-        run([shutil.which("vvp") or "vvp", str(binary)], out / f"size{size}.run.log", 120)
-        output = (out / f"size{size}.run.log").read_text().strip()
+             f"-Ptb.p_size={size}", f'-Ptb.p_register_descriptor={registered}',
+             "-o", str(binary), *map(str,actual_sources), str(bench)],
+            out / (name+'.build.log'), 60)
+        run([shutil.which("vvp") or "vvp", str(binary)], out / (name+'.run.log'), 180)
+        output = (out / (name+'.run.log')).read_text().strip()
         if "SAVED_GROUP_RANGE_FOUR_STATE_PASS" not in output:
             raise AssertionError(output)
-        report["cases"].append({"size": size, "passed": True, "four_state": output,
+        report["cases"].append({"size": size, "registered":registered,"passed": True, "four_state": output,
                                 "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest()})
         print(output, flush=True)
-    report["sources_unchanged"] = hashes == {
-        name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in zip(SOURCES, sources)}
+    report["sources_unchanged"] = all(hashlib.sha256((root/name).read_bytes()).hexdigest()==value for name,value in hashes.items())
     if not report["sources_unchanged"]:
         raise RuntimeError("Saved group range sources changed during validation")
     report["passed"] = True

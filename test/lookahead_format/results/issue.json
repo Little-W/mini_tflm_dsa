@@ -1,0 +1,21 @@
+{
+  "input_constraints": [],
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/cache_queued_work/rtl/npu/conv/conv_im2col_lookahead_issue.sv": "dbe137632c81c7c3da957ef2bab359813598718e57beab26a4eb3ed23a667b27"
+  },
+  "modes": [
+    {
+      "mode": "generic",
+      "sat_passed": true,
+      "four_state_passed": true,
+      "four_state_patterns": 4096
+    },
+    {
+      "mode": "synthesis",
+      "sat_passed": true,
+      "four_state_passed": true,
+      "four_state_patterns": 4096
+    }
+  ],
+  "passed": true
+}

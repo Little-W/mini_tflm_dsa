@@ -1,0 +1,205 @@
+{
+  "passed": true,
+  "mapping": {
+    "mode": "physical-cost",
+    "delay_target_ps": 6667,
+    "wire_delay_ps": 300,
+    "max_lut_inputs": 8
+  },
+  "source_sha256": {
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/admission_parallel_final_mapping/reg0_reference.sv": "c8cff0f7b5c1aab18173215154c27c2435b06ec3bd022d232e63ba0727bebea3",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/test/descriptor_admission_late/reference.sv": "b22f9123c91145f41e8ab3c324e43313a40fd46f66a5509c9e7fed65d249745a",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/admission_parallel_final_mapping/reg0_current.sv": "0e371ec32d2b2392319a3c0ad8cd74258d43c6b7d8261b93d7ec981ef43ce058",
+    "/workspace/scratch/30bff11e002a/conv_word_span_work/rtl/npu/conv/conv_descriptor_response_admission.sv": "46507899657d9b5fd8ff979746393faac154b4b96dceeb3b1a7e6e9feb4c1c93",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/admission_parallel_final_mapping/reg1_reference.sv": "8ae1e8908d4b059d1cd2ead06c81ca6fb381dac1f9a00f817b21464b91a85650",
+    "/workspace/scratch/30bff11e002a/performance_diagnostics/admission_parallel_final_mapping/reg1_current.sv": "1753393212e97b9375f93eaef9d0afc67188aa9f4c1938876f7fa149b31f0614"
+  },
+  "cases": {
+    "reg0_reference": {
+      "resources": {
+        "logic_lut_cells": 11,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 11,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 14,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 14,
+          "LUT2": 3,
+          "LUT3": 3,
+          "LUT4": 1,
+          "LUT5": 2,
+          "LUT6": 2,
+          "MUXF7": 1
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "longest_register_path_cells": 3,
+      "graph_complete": true,
+      "combinational_cycle_nodes": [],
+      "input_to_output_depth": {
+        "i_static_ready": 1,
+        "i_idle_context": 3,
+        "i_saved_output": 3,
+        "i_response_output": 3,
+        "i_early_output": 0,
+        "i_row_last": 0,
+        "i_chunk_end": 3,
+        "i_prepared_valid": 1,
+        "i_error": 1,
+        "i_fast": 0,
+        "i_configure": 3,
+        "i_success": 2,
+        "i_failure": 0,
+        "i_commit_context[0]": 2,
+        "i_commit_context[1]": 2,
+        "i_commit_context[2]": 2
+      },
+      "mapping_functionally_verified": true
+    },
+    "reg0_current": {
+      "resources": {
+        "logic_lut_cells": 11,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 11,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 14,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 14,
+          "LUT2": 1,
+          "LUT3": 4,
+          "LUT4": 1,
+          "LUT5": 4,
+          "LUT6": 1
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "longest_register_path_cells": 2,
+      "graph_complete": true,
+      "combinational_cycle_nodes": [],
+      "input_to_output_depth": {
+        "i_static_ready": 1,
+        "i_idle_context": 2,
+        "i_saved_output": 2,
+        "i_response_output": 2,
+        "i_early_output": 0,
+        "i_row_last": 0,
+        "i_chunk_end": 2,
+        "i_prepared_valid": 2,
+        "i_error": 2,
+        "i_fast": 0,
+        "i_configure": 1,
+        "i_success": 2,
+        "i_failure": 0,
+        "i_commit_context[0]": 2,
+        "i_commit_context[1]": 2,
+        "i_commit_context[2]": 2
+      },
+      "mapping_functionally_verified": true
+    },
+    "reg1_reference": {
+      "resources": {
+        "logic_lut_cells": 12,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 12,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 18,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 18,
+          "LUT2": 1,
+          "LUT3": 2,
+          "LUT4": 1,
+          "LUT5": 5,
+          "LUT6": 3,
+          "MUXF7": 1
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "longest_register_path_cells": 4,
+      "graph_complete": true,
+      "combinational_cycle_nodes": [],
+      "input_to_output_depth": {
+        "i_static_ready": 1,
+        "i_idle_context": 4,
+        "i_saved_output": 4,
+        "i_response_output": 4,
+        "i_early_output": 2,
+        "i_row_last": 2,
+        "i_chunk_end": 4,
+        "i_prepared_valid": 3,
+        "i_error": 2,
+        "i_fast": 1,
+        "i_configure": 4,
+        "i_success": 2,
+        "i_failure": 1,
+        "i_commit_context[0]": 4,
+        "i_commit_context[1]": 4,
+        "i_commit_context[2]": 4
+      },
+      "mapping_functionally_verified": true
+    },
+    "reg1_current": {
+      "resources": {
+        "logic_lut_cells": 12,
+        "distributed_ram_lut_sites_nominal": 0,
+        "shift_register_lut_sites_nominal": 0,
+        "lut_sites_nominal_before_packing": 12,
+        "physical_lut_sites_after_placement": null,
+        "flip_flops": 18,
+        "dsp48e1": 0,
+        "ramb36e1": 0,
+        "ramb18e1": 0,
+        "carry4": 0,
+        "unclassified_distributed_ram_types": [],
+        "cell_counts": {
+          "FDRE": 18,
+          "LUT2": 1,
+          "LUT3": 3,
+          "LUT4": 1,
+          "LUT5": 4,
+          "LUT6": 3
+        },
+        "counting_method": "Each LUT primitive is counted once before packing; LUT RAM and SRL use their architectural LUT storage requirements. Packing may combine compatible logic LUTs or insert routing LUTs. A placed design supplies physical_lut_sites_after_placement."
+      },
+      "longest_register_path_cells": 4,
+      "graph_complete": true,
+      "combinational_cycle_nodes": [],
+      "input_to_output_depth": {
+        "i_static_ready": 1,
+        "i_idle_context": 3,
+        "i_saved_output": 3,
+        "i_response_output": 3,
+        "i_early_output": 2,
+        "i_row_last": 2,
+        "i_chunk_end": 2,
+        "i_prepared_valid": 4,
+        "i_error": 4,
+        "i_fast": 1,
+        "i_configure": 1,
+        "i_success": 2,
+        "i_failure": 2,
+        "i_commit_context[0]": 4,
+        "i_commit_context[1]": 4,
+        "i_commit_context[2]": 4
+      },
+      "mapping_functionally_verified": true
+    }
+  }
+}
