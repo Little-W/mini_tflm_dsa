@@ -2,6 +2,7 @@
 `default_nettype none
 
 // 描述符、当前读取和输出推进并行决定请求资格，末端统一归并。
+(* keep_hierarchy = "yes" *)
 module conv_im2col_request_control #(
   parameter int p_size = 16,
   parameter int p_rw = $clog2(p_size+1),
@@ -26,25 +27,28 @@ module conv_im2col_request_control #(
   input wire logic i_tap_selected, // 选择下一卷积核读取请求
   output logic o_cache_req_valid // 当前缓存读取请求有效
 );
-  logic descriptor_request;
-  logic fetch_request;
-  logic output_request;
-  logic descriptor_eligible;
+  (* keep = "true" *) logic descriptor_data_ready;
+  (* keep = "true" *) logic fetch_request;
+  (* keep = "true" *) logic output_request;
+  (* keep = "true" *) logic descriptor_eligible;
 
   conv_im2col_descriptor_request #(
     .p_size(p_size), .p_rw(p_rw), .p_register_descriptor(p_register_descriptor),
     .p_preview_registered(p_preview_registered)
   ) u_descriptor_request (
-    .i_tile_valid(i_tile_valid), .i_tile_ready(i_tile_ready), .i_incoming_fast(i_incoming_fast),
+    .i_tile_valid(1'b1), .i_tile_ready(1'b1), .i_incoming_fast(1'b1),
     .i_tile_rows(i_tile_rows), .i_tile_cols(i_tile_cols),
     .i_tile_q_before_end(i_tile_q_before_end), .i_tile_rows_in_range(i_tile_rows_in_range),
     .o_eligible(descriptor_eligible)
   );
-  assign descriptor_request = descriptor_eligible && !i_incoming_padding && !i_incoming_word_hit;
+  // 地址范围独立准备，接收能力和快速描述符许可直接参与最后六输入归并。
+  assign descriptor_data_ready = i_tile_valid && !i_incoming_padding && !i_incoming_word_hit;
   assign fetch_request = i_fetch && !i_current_word_hit;
   assign output_request = i_wr_valid && i_wr_ready &&
       (i_stream_request_eligible || i_row_request_eligible || i_tap_selected);
-  assign o_cache_req_valid = descriptor_request || fetch_request || output_request;
+  assign o_cache_req_valid =
+      (i_tile_ready && i_incoming_fast && descriptor_data_ready && descriptor_eligible) ||
+      fetch_request || output_request;
 endmodule
 
 `default_nettype wire

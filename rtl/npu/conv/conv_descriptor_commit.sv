@@ -8,6 +8,7 @@ module conv_descriptor_commit #(
   parameter int p_lanes = 2,
   parameter int p_line_bytes = 16,
   parameter bit p_register_descriptor = 1'b1,
+  parameter bit p_prepared_address_complete = 1'b0, // 准备项已经保存完整首地址
   parameter int p_coord_w = 35,
   localparam int p_lane_bytes = p_lanes <= 4 ? 4 : (1 << $clog2(p_lanes)),
   localparam int p_cache_read_bytes = p_lane_bytes < p_line_bytes ? p_lane_bytes : p_line_bytes,
@@ -244,7 +245,9 @@ module conv_descriptor_commit #(
     endcase
   end
   for (genvar address_port = 0; address_port < 2; address_port++) begin : g_commit_address
-    if (p_register_descriptor) begin : g_registered
+    if (p_register_descriptor && p_prepared_address_complete && address_port == 0) begin : g_complete
+      assign committing_address[address_port] = prepared_tile_q.address;
+    end else if (p_register_descriptor) begin : g_registered
       logic [31:0] address_i_a, address_i_b;
       logic address_i_carry;
       logic [31:0] address_sum;
@@ -252,7 +255,7 @@ module conv_descriptor_commit #(
       assign address_i_a = address_port == 0 ? prepared_tile_q.address : prepared_tile_q.group_address;
       assign address_i_b = committing_address_delta;
       assign address_i_carry = committing_address_carry;
-      // 登记描述符在提交周期计算地址，与先前的数据字匹配独立执行。
+      // 提交阶段计算尚未完成的地址，与数据字匹配独立执行。
       conv_descriptor_address_add #(.p_width(32)) u_address_sum (
         .i_a(address_i_a), .i_b(address_i_b), .i_carry(address_i_carry), .o_sum(address_sum)
       );

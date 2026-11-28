@@ -87,6 +87,7 @@ module conv_im2col_stream #(
   input wire logic [9:0][31:0] i_incoming_address_candidates, // 输入描述符的十种字节地址候选
   input wire logic [15:0] i_current_q_remainder, // 小范围归约解码的组内余数
   input wire logic i_next_word_o_equal, // 下一字节位置命中保存的数据字
+  input wire logic i_next_saved_word_equal, // 下一核位置与原保存字标签匹配
   input wire logic [9:0][1:0] i_incoming_word_candidates, // 十个来源与保存字及运行字的匹配结果
   input wire logic [9:0] i_incoming_word_select, // 描述符来源的完整互斥选择位
   input wire logic i_incoming_word_o_equal, // 输入描述符命中保存的数据字
@@ -110,12 +111,14 @@ module conv_im2col_stream #(
   input wire logic i_committing_saved_word_hit, // 提交描述符命中保存的数据字
   input wire logic i_committing_live_word_hit, // 提交描述符命中当前返回的数据字
   input wire logic [1:0] i_next_row_word_match, // 下一行与保存字及运行字的标签匹配
+  input wire logic i_next_row_saved_match, // 下一行与原保存字标签的独立匹配结果
   input wire logic [1:0] i_incoming_advanced_word_match, // 窗口分块及跳核候选的数据字匹配
   input wire logic i_group_shape_o_valid, // 通道组形状支持直接位选择解码
   output logic signed [15:0] o_wr_data [p_lanes], // 各输出通道的有符号样本
   output logic [p_lanes-1:0] o_wr_mask, // 各输出通道的有效掩码
   output logic [5:0][15:0] o_group_range_channel, // 六种通道范围候选的起始通道
   output logic [16:0] o_initial_group_remaining, // 当前分块起点的完整剩余通道数
+  output logic [2:0] o_initial_group_relation, // 当前起始通道高段的加一相等、相等、小于标志
   output logic [5:0][p_saved_group_lanes:0] o_group_range_next, // 六种起始通道对应的组末范围标志
   output logic [32:0] o_cfg_next_group, // 配置对应的下一组地址增量
   output logic [32:0] o_cfg_skip_group, // 配置对应的跳核地址增量
@@ -131,6 +134,7 @@ module conv_im2col_stream #(
   output logic o_stream_next_request, // 流式推进发起下一读取
   output logic o_next_row_request, // 跨行推进发起下一读取
   output logic o_request_stream_context, // 当前请求采用流式上下文
+  output logic o_future_request, // 当前输出推进后需要读取下一个完整数据字
   output logic o_request_row_context, // 当前请求采用下一行上下文
   output logic o_request_tap_context, // 当前请求采用下一卷积核上下文
   output logic o_active_after_chunk, // 本次推进后仍处于有效归约范围
@@ -224,6 +228,8 @@ module conv_im2col_stream #(
   logic unused_channel_position_carry;
   logic stream_request_eligible;
   logic row_request_eligible;
+  logic [5:0] row_request_condition;
+  logic [2:0] row_request_phase;
   logic channel_word_equal;
   logic [p_saved_group_lanes:0] group_range_stream_value;
   logic [p_saved_group_lanes:0] group_range_row_value;
@@ -401,6 +407,7 @@ module conv_im2col_stream #(
         .i_decode_write(range_decode_write), .i_decode_channel(context_decode_channel),
         .o_high_before(high_before), .o_high_equal(high_equal), .o_high_next_equal(high_next_equal)
       );
+      assign o_initial_group_relation = {high_next_equal, high_equal, high_before};
       conv_tile_group_range_result u_result (
         .i_high_before(high_before), .i_high_equal(high_equal), .i_high_next_equal(high_next_equal),
         .i_low_borrow(low_borrow), .i_low_less(low_less), .i_default_allows(default_allows),
@@ -452,13 +459,15 @@ module conv_im2col_stream #(
           {1'b0, first_channel} + requested_columns <= {1'b0, i_c.group_c};
     end
   end
-
+  if (!(p_tile_count_w < 16 && p_rw <= p_tile_count_w)) begin : g_initial_relation_unused
+    assign o_initial_group_relation = '0;
+  end
   assign o_incoming_tap_wrap = i_incoming_tap_wrap_q;
 
   if (p_lanes <= 16 && p_lanes <= p_cache_read_bytes) begin : g_short_word_advance
     localparam int p_tag_count = 1 + (2*p_lanes + (1 << p_word_shift) - 1) / (1 << p_word_shift);
     localparam int p_tag_index_width = $clog2(p_tag_count);
-    logic [p_lanes-1:0] crossing_s8, crossing_s16;
+    logic [p_lanes:0][p_tag_index_width-1:0] selected_word_tag;
     logic [p_lanes:0] step_boundary_s8, step_boundary_s16;
     logic [p_tag_count-1:0] shared_word_equal;
 
@@ -500,19 +509,22 @@ module conv_im2col_stream #(
       assign step_boundary_s16[step] = boundary_s16;
       assign step_word_boundary[step] = i_c.input_s16 ? boundary_s16 : boundary_s8;
       assign saved_word_equal = shared_word_equal[p_tag_index_width'(offset_sum[p_word_shift+1:p_word_shift])];
+      assign selected_word_tag[step] = p_tag_index_width'(offset_sum[p_word_shift+1:p_word_shift]);
       assign step_saved_hit[step] = i_state[$clog2(WAIT_WORD)] ? !step_word_boundary[step] :
         i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && saved_word_equal;
     end
-    // 固定步长的跨字条件随通道号递增，任意有效通道越界即可确定跨字。
-    for (genvar lane = 0; lane < p_lanes; lane++) begin : g_crossing_lane
-      assign crossing_s8[lane] = lane_context_allowed[lane] && column_lane_allowed_q[lane] &&
-          (!i_word_output_q || word_lane_s8[lane]) && step_boundary_s8[lane+1];
-      assign crossing_s16[lane] = lane_context_allowed[lane] && column_lane_allowed_q[lane] &&
-          (!i_word_output_q || word_lane_s16[lane]) && step_boundary_s16[lane+1];
-    end
-    // 两种格式先分别归并字末条件，格式寄存位只参与最终选择。
-    assign word_boundary = i_c.input_s16 ? (|crossing_s16) : (|crossing_s8);
-    assign next_byte_saved_hit = |(o_chunk_selected & step_saved_hit);
+    conv_stream_word_boundary #(.p_lanes(p_lanes)) u_boundary (
+      .i_static_lane(lane_context_allowed & column_lane_allowed_q[p_lanes-1:0]),
+      .i_word_s8(word_lane_s8), .i_word_s16(word_lane_s16),
+      .i_boundary_s8(step_boundary_s8[p_lanes:1]), .i_boundary_s16(step_boundary_s16[p_lanes:1]),
+      .i_word_output(i_word_output_q), .i_input_s16(i_c.input_s16), .o_boundary(word_boundary)
+    );
+    conv_stream_step_hit #(.p_steps(p_lanes+1), .p_tags(p_tag_count)) u_step_hit (
+      .i_select(o_chunk_selected), .i_tag(selected_word_tag), .i_boundary(step_word_boundary),
+      .i_equal(shared_word_equal), .i_wait(i_state[$clog2(WAIT_WORD)]),
+      .i_valid(i_word_valid), .i_aligned(i_word_addr[p_word_shift-1:0] == '0),
+      .i_reference(|(o_chunk_selected & step_saved_hit)), .o_hit(next_byte_saved_hit)
+    );
   end else begin : g_wide_word_advance
     assign word_boundary = i_byte_offset_sum >= (p_word_shift+2)'(p_cache_read_bytes);
     assign next_byte_saved_hit = i_state[$clog2(WAIT_WORD)] ?
@@ -531,7 +543,7 @@ module conv_im2col_stream #(
     .i_value(request_increment_i_value), .i_enable(request_increment_i_enable),
     .o_result(request_increment_o_result)
   );
-  parallel_prefix_add #(.p_width(32-p_word_shift), .p_group_width(8), .p_preserve_groups(1'b1)) u_stream_request_reference (
+  parallel_prefix_add #(.p_width(32-p_word_shift), .p_group_width(8)) u_stream_request_reference (
     .i_a(request_increment_i_value), .i_b((32-p_word_shift)'(1)), .i_carry(1'b0),
     .o_sum(request_increment_reference), .o_carry(request_increment_reference_carry)
   );
@@ -572,14 +584,16 @@ module conv_im2col_stream #(
     .i_active_after(o_active_after_chunk), .i_group_after(group_after_chunk),
     .i_word_boundary(word_boundary), .o_eligible(stream_request_eligible)
   );
-  assign row_request_eligible = (!p_register_row_address || i_row_request_valid) && o_chunk_reaches_end && !i_row_last_q &&
-      i_row_base_valid && !i_geometry_tile &&
-      !(p_register_row_address ? i_row_request_padding : i_next_row_padding) && !next_row_word_hit;
+  assign row_request_condition = {(!p_register_row_address || i_row_request_valid), o_chunk_reaches_end,
+      !i_row_last_q, i_row_base_valid, !i_geometry_tile, !(p_register_row_address ? i_row_request_padding : i_next_row_padding)};
+  assign row_request_phase = {i_state[$clog2(WAIT_WORD)], i_state[$clog2(ZERO_STREAM)], i_state[$clog2(STREAM)]};
+  conv_stream_row_request_context u_row_request_context (
+    .i_condition(row_request_condition), .i_phase(row_request_phase), .i_word_hit(next_row_word_hit),
+    .o_eligible(row_request_eligible), .o_context(o_request_row_context)
+  );
   assign o_stream_next_request = i_wr_valid && i_wr_ready && stream_request_eligible;
   // 请求坐标由运行阶段提前选择，传输握手控制请求有效信号。
   assign o_request_stream_context = stream_context;
-  assign o_request_row_context =
-      (stream_context || i_state[$clog2(ZERO_STREAM)]) && row_request_eligible;
   assign o_request_tap_context = p_register_cache_request &&
       (stream_context || i_state[$clog2(ZERO_STREAM)]) &&
       !o_chunk_reaches_end && o_group_end_o_equal;
@@ -587,11 +601,15 @@ module conv_im2col_stream #(
   assign o_current_word_hit = p_register_descriptor ?
     (i_descriptor_check ? i_committing_saved_word_hit || i_committing_live_word_hit : addr_word_hit_q) :
     i_word_valid && i_word_addr == {o_addr[31:p_word_shift], {p_word_shift{1'b0}}};
-  conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b1), .p_reduce_group_width(6)) u_next_tap_word_match (
-    .i_a(i_word_addr), .i_b({i_next_tap_addr[31:p_word_shift], {p_word_shift{1'b0}}}), .o_equal(next_tap_word_equal)
+  assign next_tap_word_equal = i_word_addr == {i_next_tap_addr[31:p_word_shift], {p_word_shift{1'b0}}};
+  conv_word_source_hit u_next_tap_hit (
+    .i_live(i_next_word_o_equal), .i_saved(i_next_saved_word_equal),
+    .i_wait(i_state[$clog2(WAIT_WORD)]), .i_valid(i_word_valid),
+    .i_forward(p_register_descriptor && i_descriptor_check && i_committing_saved_word_hit),
+    .i_saved_aligned(i_saved_word_addr[p_word_shift-1:0] == '0),
+    .i_reference(i_state[$clog2(WAIT_WORD)] ? i_next_word_o_equal : i_word_valid && next_tap_word_equal),
+    .o_hit(next_tap_saved_hit)
   );
-  assign next_tap_saved_hit = i_state[$clog2(WAIT_WORD)] ? i_next_word_o_equal :
-    i_word_valid && next_tap_word_equal;
   // 字地址先保存，再在检查周期比较标签与有效位。
 
   conv_descriptor_match #(.p_width(32-p_word_shift), .p_preserve_groups(1'b1), .p_reduce_group_width(6)) u_channel_word_match (
@@ -599,8 +617,15 @@ module conv_im2col_stream #(
   );
   assign channel_saved_hit = i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && channel_word_equal;
   // 当前行最后一拍被接收时，下一行的地址已经由独立加法器准备完成。
-  assign next_row_word_hit = i_state[$clog2(WAIT_WORD)] ? i_next_row_word_match[1] :
-      i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && i_next_row_word_match[0];
+  conv_word_source_hit u_next_row_hit (
+    .i_live(i_next_row_word_match[1]), .i_saved(i_next_row_saved_match),
+    .i_wait(i_state[$clog2(WAIT_WORD)]), .i_valid(i_word_valid),
+    .i_forward(p_register_descriptor && i_descriptor_check && i_committing_saved_word_hit),
+    .i_saved_aligned(i_saved_word_addr[p_word_shift-1:0] == '0),
+    .i_reference(i_state[$clog2(WAIT_WORD)] ? i_next_row_word_match[1] :
+      i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && i_next_row_word_match[0]),
+    .o_hit(next_row_word_hit)
+  );
   // 下一行地址准备完成时，当前输出的接收边沿同时提交下一次读取。
   assign o_next_row_request = i_wr_valid && i_wr_ready && row_request_eligible;
   // 运行字与当前响应分别提供复用资格，每个提前请求保存独立的描述符归属。
@@ -611,10 +636,11 @@ module conv_im2col_stream #(
     (i_descriptor_response_forward ? i_incoming_live_word_o_equal :
       (i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && i_incoming_word_o_equal));
   if (p_register_descriptor) begin : g_parallel_incoming_hit
-    conv_incoming_word_hit u_hit (
+    conv_incoming_word_hit #(.p_fold_saved_forward(1'b1)) u_hit (
       .i_select(i_incoming_word_select), .i_candidate(i_incoming_word_candidates),
       .i_response_forward(i_descriptor_response_forward),
       .i_saved_valid(i_word_valid && i_word_addr[p_word_shift-1:0] == '0),
+      .i_word_forward(i_descriptor_check && i_committing_saved_word_hit),
       .i_reference(incoming_word_hit_reference), .o_hit(o_incoming_word_hit)
     );
   end else begin : g_direct_incoming_hit
@@ -1444,6 +1470,7 @@ module conv_im2col_stream #(
   // 接收条件只改变 FETCH 和 WAIT_WORD 两个状态位。
   assign stream_read_accepted = i_cache_req_ready &&
       (stream_request_selected || (stream_row_selected && row_request_eligible));
+  assign o_future_request = stream_request_selected || (stream_row_selected && row_request_eligible);
   for (genvar state_bit = 0; state_bit < $bits(st_t); state_bit++) begin : g_stream_accept_state
     if (state_bit == $clog2(FETCH)) begin : g_fetch
       assign stream_accepted_state[state_bit] = stream_static_state[state_bit] && !stream_read_accepted;

@@ -4,7 +4,8 @@
 module conv_descriptor_match #(
   parameter int unsigned p_width = 32,
   parameter bit p_preserve_groups = 1'b0,
-  parameter int unsigned p_reduce_group_width = 0 // 末级归并每组包含的相等条件数量
+  parameter int unsigned p_reduce_group_width = 0, // 末级归并每组包含的相等条件数量
+  parameter bit p_preserve_result = 1'b1 // 保留完整等值结果，关闭时允许与使用资格共同映射
 ) (
   input wire logic [p_width-1:0] i_a, // 第一比较字段
   input wire logic [p_width-1:0] i_b, // 第二比较字段
@@ -22,7 +23,7 @@ module conv_descriptor_match #(
     if (p_reduce_group_width > 0) begin : g_bounded_reduction
       localparam int p_reduce_groups = (p_groups + p_reduce_group_width - 1) / p_reduce_group_width;
       (* keep = "true" *) logic [p_reduce_groups-1:0] reduce_equal;
-      (* keep = "true" *) logic complete_equal;
+      (* keep = p_preserve_result *) logic complete_equal;
       for (genvar group_index = 0; group_index < p_reduce_groups; group_index++) begin : g_reduce
         localparam int p_first = group_index * p_reduce_group_width;
         localparam int p_count = p_groups-p_first < p_reduce_group_width ? p_groups-p_first : p_reduce_group_width;

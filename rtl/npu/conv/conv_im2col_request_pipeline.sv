@@ -2,14 +2,15 @@
 `default_nettype none
 
 // 同步保存完整缓存请求及预读字段，并利用已有请求和响应寄存级提前读取连续像素。
-// 队列接收、取消、地址、索引和元数据采用同一写入条件，输出停顿时保持待发送项。
+// 地址与索引在请求保存边沿更新，连续读取期间保留当前事件的元数据。
 module conv_im2col_request_pipeline #(
   parameter int unsigned p_size = 16,
   parameter int unsigned p_count_width = $clog2(p_size+1),
   parameter int unsigned p_word_shift = 4,
   parameter int unsigned p_response_depth = 2,
   parameter bit p_registered = 1'b1,
-  parameter bit p_lookahead = 1'b1
+  parameter bit p_lookahead = 1'b1,
+  parameter bit p_future_request = 1'b0 // 在等待阶段提前保存同一运行项的下一次读取
 ) (
   input wire logic i_clk, // 请求流水级时钟
   input wire logic i_rst_n, // 低有效异步复位
@@ -33,6 +34,9 @@ module conv_im2col_request_pipeline #(
   input wire logic [15:0] i_y, // 请求对应的输入行坐标
   input wire logic [31:0] i_progress, // 请求对应的输出行进度
   input wire logic i_stream, // 当前运行项正在等待或输出缓存数据
+  input wire logic i_wait, // 当前运行项等待已发出的数据字
+  input wire logic i_future, // 当前输出推进后需要读取下一个完整数据字
+  input wire logic i_advance, // 当前运行输出已被下游接收
   input wire logic i_row_eligible, // 下一分块行已经具备读取资格
   input wire logic i_row_wrap, // 下一分块行跨越输出图像行边界
   input wire logic i_narrow, // 当前分块限制输出通道数量
@@ -51,7 +55,7 @@ module conv_im2col_request_pipeline #(
   input wire logic [31:0] i_seed_pixel, // 已准备的下一分块行完整像素位置
   output logic o_request_valid, // 本周期需要进入请求流水级的项目有效
   output logic o_request_ready, // 运行状态可继续其缓存请求步骤
-  output logic o_capture_ready, // 本周期允许同时保存请求数据和元数据
+  output logic o_capture_ready, // 本周期允许保存请求地址与索引格式
   output logic o_cache_valid, // 缓存端口的正式请求有效
   output logic o_pending, // 请求寄存器中保存了有效项目
   output logic o_preview_valid, // 已保存地址与索引可以用于同步预读
@@ -69,31 +73,60 @@ module conv_im2col_request_pipeline #(
   logic [31:0] selected_pixel, selected_reference;
   logic [2:0] request_select;
   logic preview_next;
+  logic metadata_write;
+  logic lookahead_preissued_candidate;
+  logic unused_lookahead_preissued;
+  logic future_issue, future_preissued, request_preissued;
 
   assign capture_ready = !o_pending || i_cache_ready || i_cancel;
+  conv_im2col_future_request #(.p_enabled(p_future_request && p_registered && p_response_depth > 1)) u_future (
+    .i_clk, .i_rst_n, .i_clear({i_configure, i_error, i_response_failure, i_tile_commit}),
+    .i_wait, .i_selected(i_future),
+    .i_row_reserved(lookahead_active || lookahead_issue || lookahead_preissued),
+    .i_capture_ready(capture_ready), .i_consume(i_advance),
+    .o_issue(future_issue), .o_preissued(future_preissued)
+  );
   conv_im2col_row_lookahead #(
     .p_size(p_size), .p_count_width(p_count_width), .p_word_shift(p_word_shift),
     .p_enabled(p_lookahead && p_registered && p_response_depth > 1)
   ) u_lookahead (
-    .i_clk, .i_rst_n, .i_clear(i_configure || i_error || i_response_failure || i_tile_commit),
+    .i_clk, .i_rst_n, .i_clear(i_configure || i_error || i_response_failure || i_tile_commit || future_preissued),
     .i_configuration, .i_stream, .i_row_eligible, .i_row_wrap, .i_narrow, .i_past_active,
     .i_row, .i_rows, .i_column, .i_columns, .i_active_columns, .i_channel, .i_initial_channel,
     .i_next_row, .i_next_input_x, .i_output_x, .i_capture_ready(capture_ready),
-    .o_active(lookahead_active), .o_issue(lookahead_issue), .o_preissued(lookahead_preissued),
+    .o_active(lookahead_active), .o_issue(lookahead_issue), .o_preissued(unused_lookahead_preissued),
+    .o_preissued_candidate(lookahead_preissued_candidate),
     .o_continuing(lookahead_continuing)
   );
+  conv_im2col_request_preissued u_preissued (
+    .i_candidate(lookahead_preissued_candidate),
+    .i_clear({i_configure, i_error, i_response_failure, i_tile_commit}),
+    .o_preissued(lookahead_preissued)
+  );
+  assign request_preissued = lookahead_preissued || future_preissued;
   assign o_request_valid = !i_error &&
-      (lookahead_issue || (i_request_valid && !lookahead_preissued));
-  assign o_request_ready = p_registered ? capture_ready || lookahead_preissued : i_cache_ready;
-  assign o_capture_ready = capture_ready && (!lookahead_active || o_request_valid);
+      (lookahead_issue || future_issue || (i_request_valid && !request_preissued));
+  assign o_request_ready = p_registered ? capture_ready || request_preissued : i_cache_ready;
+  // 地址与事件字段并行取得最终写入许可，连续读取期间保留同一事件的元数据。
+  conv_im2col_request_write_enable u_capture_enable (
+    .i_capture_ready(capture_ready), .i_lookahead_active(lookahead_active), .i_error,
+    .i_lookahead_issue(lookahead_issue), .i_request_valid,
+    .i_lookahead_preissued(lookahead_preissued), .o_write(o_capture_ready)
+  );
+  conv_im2col_request_write_enable #(.p_metadata(1'b1)) u_metadata_enable (
+    .i_capture_ready(capture_ready), .i_lookahead_active(lookahead_active), .i_error,
+    .i_lookahead_issue(lookahead_issue), .i_request_valid,
+    .i_lookahead_preissued(lookahead_preissued), .o_write(metadata_write)
+  );
   assign o_cache_valid = p_registered ? o_pending && !i_cancel : o_request_valid;
   always_comb begin
     request_select = 3'b001;
     if (lookahead_issue)
       request_select = lookahead_continuing ? 3'b100 : 3'b010;
   end
-  conv_im2col_request_payload #(.p_word_shift(p_word_shift)) u_payload (
-    .i_select(request_select), .i_address, .i_pixel, .i_seed_address, .i_seed_pixel,
+  conv_im2col_request_payload #(.p_word_shift(p_word_shift), .p_control_select(1'b1)) u_payload (
+    .i_select(request_select), .i_issue(lookahead_issue), .i_continuing(lookahead_continuing),
+    .i_address, .i_pixel, .i_seed_address, .i_seed_pixel,
     .i_saved_address(o_address), .i_saved_pixel(saved_pixel),
     .o_address(selected_address), .o_pixel(selected_pixel)
   );
@@ -120,13 +153,15 @@ module conv_im2col_request_pipeline #(
     if (o_capture_ready) begin
       o_address <= selected_address;
       o_index_valid <= i_index_valid;
-      if (!(lookahead_active && lookahead_issue)) begin
-        o_geometry <= i_geometry;
-        o_event_first <= i_event_first;
-        o_epoch <= i_epoch;
-        o_y <= i_y;
-        o_progress <= i_progress;
-      end
+    end
+  end
+  always_ff @(posedge i_clk) begin
+    if (metadata_write) begin
+      o_geometry <= i_geometry;
+      o_event_first <= i_event_first;
+      o_epoch <= i_epoch;
+      o_y <= i_y;
+      o_progress <= i_progress;
     end
   end
   conv_request_index_register u_request_index_register (

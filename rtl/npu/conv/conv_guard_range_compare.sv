@@ -5,7 +5,8 @@
 // 含未知位的地址使用字节分组关系，保持区间判断的四态传播规则。
 (* keep_hierarchy = "yes" *)
 module conv_guard_range_compare #(
-    parameter int unsigned p_width = 33
+    parameter int unsigned p_width = 33,
+    parameter bit p_preserve_equal_output = 1'b1 // 保留完整相等结果所需的归并边界
 ) (
     input wire logic [p_width-1:0] i_a, // 待检查的请求地址或页号
     input wire logic [p_width-1:0] i_b, // 对应区间的边界地址或页号
@@ -16,7 +17,8 @@ module conv_guard_range_compare #(
     logic reference_o_less, reference_o_equal;
 
     parallel_unsigned_compare #(
-        .p_width(p_width), .p_preserve_groups(1'b1), .p_infer_arithmetic(1'b0)
+        .p_width(p_width), .p_preserve_groups(1'b1), .p_infer_arithmetic(1'b0),
+        .p_preserve_equal_output(p_preserve_equal_output)
     ) u_parallel (
         .i_a(i_a), .i_b(i_b),
         .o_less(parallel_o_less), .o_equal(parallel_o_equal)

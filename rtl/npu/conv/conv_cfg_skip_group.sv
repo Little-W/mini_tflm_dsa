@@ -17,7 +17,7 @@ module conv_cfg_skip_group (
   assign high_increment = high_base + 16'd1;
   assign arithmetic_sum = {
       low_sum[16] ? high_increment : high_base, low_sum[15:0], i_reduction[0]};
-  parallel_prefix_add #(.p_width(33), .p_group_width(8), .p_preserve_groups(1'b1)) u_reference (
+  parallel_prefix_add #(.p_width(33), .p_group_width(8)) u_reference (
     .i_a({1'b0, i_reduction}), .i_b({16'd0, i_group_channels, 1'b0}), .i_carry(1'b0),
     .o_sum(reference_sum), .o_carry(unused_reference_carry)
   );

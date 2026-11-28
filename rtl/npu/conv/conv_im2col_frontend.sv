@@ -62,7 +62,6 @@ module conv_im2col_frontend #(
   input wire logic [1:0] rresp, // AXI 读返回状态。
   input wire logic rlast // AXI 读突发的最后一拍。
 );
-
   import conv_im2col_pkg::*;
   import conv_im2col_frontend_pkg::*;
   localparam int p_lane_bytes = LANES <= 4 ? 4 : (1 << $clog2(LANES));
@@ -108,6 +107,7 @@ module conv_im2col_frontend #(
   logic group_nonzero_q;
   logic [5:0][15:0] group_range_channel;
   logic [16:0] initial_group_remaining;
+  logic [2:0] initial_group_relation;
   logic [16:0] window_group_remaining_q;
   logic [5:0][p_saved_group_lanes:0] group_range_next;
   logic [31:0] p0;
@@ -183,8 +183,13 @@ module conv_im2col_frontend #(
   logic descriptor_check;
   logic descriptor_accept_fire;
   logic descriptor_read_fire;
-  logic descriptor_early_context;
-  logic [2:0] tile_base_context;
+  logic [3:0] phase_i_current;
+  logic [2:0] phase_i_word_source;
+  logic phase_i_check, phase_i_read_pending, phase_o_early;
+  logic admission_i_idle, admission_i_saved, admission_i_response, admission_i_early;
+  logic admission_i_chunk_end, admission_i_prepared, admission_i_fast, admission_i_configure;
+  logic admission_i_success, admission_i_failure, admission_o_ready, admission_o_commit;
+  logic [2:0] tile_base_context, phase_o_base, phase_o_unready_base, unused_phase_commit, unused_unready_commit;
   logic descriptor_response_available;
   logic descriptor_preview_safe;
   logic prepared_single_word;
@@ -209,7 +214,7 @@ module conv_im2col_frontend #(
   logic cache_rsp_success;
   logic cache_rsp_failure;
   logic cache_req_valid;
-  logic stream_cache_req_valid;
+  logic stream_cache_req_valid, stream_future_request;
   logic stream_cache_rsp_ready;
   logic incoming_geometry;
   logic request_tap_context;
@@ -283,7 +288,7 @@ module conv_im2col_frontend #(
   logic [15:0] last_y;
   logic [15:0] last_x;
   logic p_fast_valid;
-  logic p_fast_wrap;
+  logic p_fast_wrap, output_width_nonzero, cfg_output_width_nonzero;
   logic [31:0] p_fast_y;
   logic [31:0] p_fast_x;
   logic incoming_fast;
@@ -346,7 +351,7 @@ module conv_im2col_frontend #(
   logic [6:0] bound_valid;
   logic [2:0] skip_bound_valid;
   logic [2:0] window_padding;
-  logic next_word_o_equal;
+  logic next_word_o_equal, next_saved_word_equal;
   logic incoming_word_o_equal;
   logic incoming_live_word_o_equal;
   logic [1:0] address_step_phase;
@@ -410,6 +415,7 @@ module conv_im2col_frontend #(
   logic cfg_kernel_last;
   logic cfg_incoming_kernel_last;
   logic [1:0] next_row_word_match;
+  logic next_row_saved_match;
   logic [1:0] incoming_advanced_word_match;
   logic group_shape_o_valid;
   logic kernel_shape_o_valid;
@@ -485,7 +491,6 @@ module conv_im2col_frontend #(
     .o_prepared_word_ready(prepared_word_ready), .o_single_word(prepared_single_word),
     .o_request_cancel(request_cancel)
   );
-
   conv_im2col_geometry #(
     .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_cw(CW)
   ) u_geometry (
@@ -527,7 +532,7 @@ module conv_im2col_frontend #(
     .i_tap_group_base(tap_group_base),
     .i_row_group_base(row_group_base),
     .o_next_row_group_base(next_row_group_base),
-    .i_addr(addr),
+    .i_addr(addr), .i_saved_word_addr(word_addr),
     .i_chunk_count(chunk_count),
     .i_chunk_selected(chunk_selected),
     .i_decode_index(decode_index),
@@ -581,7 +586,7 @@ module conv_im2col_frontend #(
     .o_bound_valid(bound_valid),
     .o_skip_bound_valid(skip_bound_valid),
     .o_window_padding(window_padding),
-    .o_next_word_o_equal(next_word_o_equal),
+    .o_next_word_o_equal(next_word_o_equal), .o_next_saved_word_equal(next_saved_word_equal),
     .i_address_step_phase(address_step_phase),
     .i_row_wrap_dx(row_wrap_dx),
     .i_tap_wrap_dx(tap_wrap_dx),
@@ -635,9 +640,8 @@ module conv_im2col_frontend #(
     .o_shared_coordinate_product(shared_coordinate_product),
     .o_shared_channel_product(shared_channel_product)
   );
-
   conv_im2col_descriptor #(
-    .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_cache_policy(CACHE_POLICY), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_rw(RW)
+    .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_cache_policy(CACHE_POLICY), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_parallel_commit(REGISTER_DESCRIPTOR), .p_rw(RW)
   ) u_descriptor (
     .i_clk(clk),
     .i_rst_n(rst_n),
@@ -646,6 +650,7 @@ module conv_im2col_frontend #(
     .i_tile_valid(tile_valid),
     .i_tile_ready(tile_ready),
     .i_tile_finish(finishing_tile),
+    .i_commit_request(admission_o_commit),
     .i_tile_p0(tile_p0),
     .i_tile_q0(tile_q0),
     .i_tile_rows(tile_rows),
@@ -664,6 +669,7 @@ module conv_im2col_frontend #(
     .i_last_group_channel_q(last_group_channel_q),
     .i_group_nonzero_q(group_nonzero_q),
     .i_initial_group_remaining(initial_group_remaining),
+    .i_initial_group_relation(initial_group_relation),
     .o_window_group_remaining_q(window_group_remaining_q),
     .i_group_range_next(group_range_next),
     .i_p0(p0),
@@ -762,12 +768,11 @@ module conv_im2col_frontend #(
     .o_committing_padding(committing_padding),
     .o_descriptor_padding(descriptor_padding),
     .o_descriptor_word_data_q(descriptor_word_data_q),
-    .o_next_row_word_match(next_row_word_match),
+    .o_next_row_word_match(next_row_word_match), .o_next_row_saved_match(next_row_saved_match),
     .o_incoming_advanced_word_match(incoming_advanced_word_match),
     .o_kernel_decode_column(kernel_decode_column),
     .o_kernel_decode_last(kernel_decode_last)
   );
-
   conv_im2col_stream #(
     .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_bus_width(BUS_WIDTH), .p_narrow_lanes(NARROW_LANES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_register_row_address(REGISTER_ROW_ADDRESS), .p_rw(RW)
   ) u_stream (
@@ -796,6 +801,7 @@ module conv_im2col_frontend #(
     .i_last_group_channel_q(last_group_channel_q),
     .o_group_range_channel(group_range_channel),
     .o_initial_group_remaining(initial_group_remaining),
+    .o_initial_group_relation(initial_group_relation),
     .i_window_group_remaining_q(window_group_remaining_q),
     .o_group_range_next(group_range_next),
     .i_q0(q0),
@@ -831,7 +837,7 @@ module conv_im2col_frontend #(
     .o_cache_rsp_ready(stream_cache_rsp_ready),
     .o_stream_next_request(stream_next_request),
     .o_next_row_request(next_row_request),
-    .o_request_stream_context(request_stream_context),
+    .o_request_stream_context(request_stream_context), .o_future_request(stream_future_request),
     .o_request_row_context(request_row_context),
     .o_request_tap_context(request_tap_context),
     .o_active_after_chunk(active_after_chunk),
@@ -858,7 +864,7 @@ module conv_im2col_frontend #(
     .i_incoming_addr(incoming_addr),
     .i_incoming_address_candidates(incoming_address_candidates),
     .i_current_q_remainder(current_q_remainder),
-    .i_next_word_o_equal(next_word_o_equal),
+    .i_next_word_o_equal(next_word_o_equal), .i_next_saved_word_equal(next_saved_word_equal),
     .i_incoming_word_o_equal(incoming_word_o_equal),
     .i_incoming_word_candidates(incoming_word_candidates), .i_incoming_word_select(incoming_pixel_select),
     .i_incoming_live_word_o_equal(incoming_live_word_o_equal),
@@ -880,13 +886,12 @@ module conv_im2col_frontend #(
     .i_stream_transfer_accept(stream_transfer_accept),
     .i_committing_saved_word_hit(committing_saved_word_hit),
     .i_committing_live_word_hit(committing_live_word_hit),
-    .i_next_row_word_match(next_row_word_match),
+    .i_next_row_word_match(next_row_word_match), .i_next_row_saved_match(next_row_saved_match),
     .i_incoming_advanced_word_match(incoming_advanced_word_match),
     .i_group_shape_o_valid(group_shape_o_valid),
     .o_group_end_o_equal(group_end_o_equal),
     .o_stream_advance_state(stream_advance_state)
   );
-
   conv_im2col_prefetch #(
     .p_size(SIZE), .p_line_bytes(LINE_BYTES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_rw(RW)
   ) u_prefetch (
@@ -1016,7 +1021,6 @@ module conv_im2col_frontend #(
     .o_output_y(request_output_y), .o_index(req_index), .o_request_pixel(request_pixel_value),
     .o_epoch(req_epoch), .o_index_valid(req_index_valid)
   );
-
   for (genvar axis = 0; axis < 2; axis++) begin : g_address_bounds
     logic [COORD_W-1:0] coordinate;
     logic [15:0] limit_value;
@@ -1034,19 +1038,20 @@ module conv_im2col_frontend #(
     .o_less(address_reduction_valid), .o_equal(unused_address_reduction_equal)
   );
   assign address_position_valid = (&address_axis_valid) && address_reduction_valid;
-
   assign row_pair_dx_sum = row_wrap_dx + $signed(33'(c.stride_w));
   assign row_wrap_pixel_sum = row_y_pixels + row_wrap_dx;
   assign tap_wrap_pixel_sum = tap_y_pixels + tap_wrap_dx;
-
   // 输出行边界先归并，运行控制仅选择对应候选结果。
-  assign row_wrap_candidate[0] = cfg.output_w != 16'd0 && cfg_output_last;
+  conv_output_width_nonzero u_output_width_nonzero (
+    .i_width(c.output_w), .o_nonzero(output_width_nonzero));
+  conv_output_width_nonzero u_cfg_output_width_nonzero (
+    .i_width(cfg.output_w), .o_nonzero(cfg_output_width_nonzero));
+  assign row_wrap_candidate[0] = cfg_output_width_nonzero && cfg_output_last;
   assign row_wrap_candidate[1] = committing_tile.output_wrap;
-  assign row_wrap_candidate[2] = c.output_w != 16'd0 && (16'(0) == last_output_col_q);
-  assign row_wrap_candidate[3] = c.output_w != 16'd0 && row_next_o_equal;
+  assign row_wrap_candidate[2] = output_width_nonzero && (16'(0) == last_output_col_q);
+  assign row_wrap_candidate[3] = output_width_nonzero && row_next_o_equal;
   assign row_wrap_candidate[4] = p_fast_wrap;
-  assign row_wrap_candidate[5] = c.output_w != 16'd0 && (16'(decode_inner) == last_output_col_q);
-
+  assign row_wrap_candidate[5] = output_width_nonzero && (16'(decode_inner) == last_output_col_q);
   // 核列边界并行计算，写入资格仅选择已经归并的单个位。
   assign tap_wrap_candidate[0] = cfg.kernel_w != 16'd0 && cfg_kernel_last;
   assign tap_wrap_candidate[1] = cfg.kernel_w != 16'd0 && cfg_incoming_kernel_last;
@@ -1057,9 +1062,7 @@ module conv_im2col_frontend #(
   assign tap_wrap_candidate[6] = kernel_width_valid_q && kernel_decode_last;
   assign tap_wrap_candidate[7] = kernel_width_valid_q && (16'(k_decode_value[1:0]) == last_kernel_col_q);
   assign tap_wrap_candidate[8] = kernel_width_valid_q && (16'(decode_inner) == last_kernel_col_q);
-
   // 配置接收并行检查各组状态，缓存就绪参与末级条件。
-
   assign cfg_idle_groups[0] = {request_pending, !state[$clog2(IDLE)], cfg_prepare_phase[2], 3'b000};
   assign cfg_idle_groups[1] = {cfg_prepare_phase[1:0], address_step_phase, prefetch_phase[1:0]};
   assign cfg_idle_groups[2] = {prefetch_phase[3:2], pred_busy, pred_cfg_busy, pred_cfg_pending, cache_cfg_pending};
@@ -1098,33 +1101,44 @@ module conv_im2col_frontend #(
   assign descriptor_response_available = descriptor_response_forward &&
       (!REGISTER_DESCRIPTOR || cache_rsp_success);
   // 描述符就绪的静态条件共用，配置有效只参与最终接收选择。
-  assign tile_ready_static = cfg_prepare_phase==0 && configured && !error &&
-                              !pred_busy && !pred_cfg_busy && !pred_cfg_pending && !cache_cfg_pending &&
-                              !cache_hint_pending && address_step_phase==0;
-  assign tile_admission_ready = tile_ready_static && !cfg_valid;
-  conv_im2col_tile_context u_tile_context (
-    .i_static_ready(tile_ready_static), .i_idle(state[$clog2(IDLE)]),
-    .i_stream(operation_state[$clog2(STREAM)]), .i_zero_stream(operation_state[$clog2(ZERO_STREAM)]),
-    .i_wait_word(operation_state[$clog2(WAIT_WORD)]), .i_write_ready(wr_ready),
-    .i_row_last(row_last_q), .i_chunk_end(chunk_reaches_end), .o_base(tile_base_context), .o_ready(tile_context_ready)
+  conv_descriptor_static_ready u_static_ready (
+    .i_config_phase(cfg_prepare_phase), .i_address_phase(address_step_phase),
+    .i_configured(configured), .i_error(error),
+    .i_pending({pred_busy, pred_cfg_busy, pred_cfg_pending, cache_cfg_pending, cache_hint_pending}),
+    .o_ready(tile_ready_static)
   );
+  assign tile_admission_ready = tile_ready_static && !cfg_valid;
+  assign tile_base_context = phase_o_base & {3{tile_ready_static}};
+  assign tile_context_ready[0] = tile_base_context[0] || (tile_base_context[1] && chunk_reaches_end);
+  assign tile_context_ready[1] = tile_base_context[2] && chunk_reaches_end;
   // 返回成功只合并已经准备的描述符接收资格。
   assign tile_ready_context = tile_context_ready[0] ||
       (cache_rsp_success && tile_context_ready[1]);
   // 准备队列为空且运行项只剩最后一拍时，描述符准备可与缓存等待或输出背压重叠。
-  // 运行项完成后再提交准备项，保持请求返回、地址和输出元数据的先后次序。
-  assign descriptor_early_context = REGISTER_DESCRIPTOR && !tile_prepared_valid &&
-      tile_ready_static && row_last_q &&
-      (operation_state[$clog2(WAIT_WORD)] || operation_state[$clog2(STREAM)] ||
-       operation_state[$clog2(ZERO_STREAM)]) && !cache_rsp_failure;
-  conv_descriptor_admission #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_descriptor_admission (
-    .i_idle_context(tile_base_context[0]),
-    .i_output_context(tile_base_context[1] || (cache_rsp_success && tile_base_context[2])),
-    .i_early_output(descriptor_early_context), .i_chunk_end(chunk_reaches_end),
-    .i_prepared_valid(tile_prepared_valid),
-    .i_commit_context({tile_prepared_valid && !error && wr_valid && wr_ready && row_last_q,
-                       tile_prepared_valid && !error && operation_state[$clog2(IDLE)]}),
-    .i_fast(incoming_fast), .i_configure(cfg_valid), .o_ready(tile_ready)
+  assign phase_i_current = {state[$clog2(WAIT_WORD)], state[$clog2(ZERO_STREAM)], state[$clog2(STREAM)], state[$clog2(IDLE)]};
+  assign {phase_i_check, phase_i_read_pending} = {descriptor_check, active_read_pending};
+  assign phase_i_word_source = {committing_live_word_hit, committing_saved_word_hit, descriptor_padding};
+  conv_descriptor_phase_context u_phase_context (
+    .i_current(phase_i_current), .i_check(phase_i_check), .i_read_pending(phase_i_read_pending),
+    .i_word_source(phase_i_word_source),
+    .i_write_ready(wr_ready), .i_row_last(row_last_q),
+    .o_base(phase_o_base), .o_commit(unused_phase_commit), .o_early(phase_o_early),
+    .o_unready_base(phase_o_unready_base), .o_unready_commit(unused_unready_commit)
+  );
+  assign {admission_i_idle, admission_i_saved, admission_i_response} =
+      {phase_o_unready_base[0], phase_o_unready_base[1], phase_o_unready_base[2]};
+  assign admission_i_early = phase_o_early;
+  assign {admission_i_chunk_end, admission_i_prepared, admission_i_fast, admission_i_configure} =
+      {chunk_reaches_end, tile_prepared_valid, incoming_fast, cfg_valid};
+  assign {admission_i_success, admission_i_failure} = {cache_rsp_success, cache_rsp_failure};
+  assign tile_ready = admission_o_ready;
+  conv_descriptor_run_admission #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_admission (
+    .i_static_ready(tile_ready_static), .i_row_last(row_last_q), .i_write_ready(wr_ready),
+    .i_idle_context(admission_i_idle), .i_saved_output(admission_i_saved), .i_response_output(admission_i_response),
+    .i_early_output(admission_i_early), .i_chunk_end(admission_i_chunk_end),
+    .i_prepared_valid(admission_i_prepared), .i_error(error), .i_check(phase_i_check),
+    .i_fast(admission_i_fast), .i_configure(admission_i_configure),
+    .i_success(admission_i_success), .i_failure(admission_i_failure), .o_ready(admission_o_ready), .o_commit(admission_o_commit)
   );
   assign busy = !cfg_ready;
   assign wr_valid = operation_state[$clog2(STREAM)] || operation_state[$clog2(ZERO_STREAM)] ||
@@ -1136,7 +1150,6 @@ module conv_im2col_frontend #(
   assign {unused_row_index_carry, next_row_idx} = {1'b0, row_idx} + (TILE_COUNT_W+1)'(1);
   assign next_row_last = 32'(next_row_idx) + 32'd1 == 32'(rows_q);
   assign wr_last = row_last_q && chunk_reaches_end;
-
   assign pred_start = state[$clog2(ADDRESS)] && geometry_tile && col_idx==0 &&
     address_position_valid &&
     !pred_busy && !cache_hint_pending;
@@ -1245,7 +1258,7 @@ module conv_im2col_frontend #(
       tile_q0[3:0] == 0 && tile_group < groups_q;
   conv_im2col_request_pipeline #(
     .p_size(SIZE), .p_count_width(TILE_COUNT_W), .p_word_shift(p_word_shift),
-    .p_response_depth(CACHE_RESPONSE_DEPTH), .p_registered(REGISTER_CACHE_REQUEST), .p_lookahead(REGISTER_ROW_ADDRESS)
+    .p_response_depth(CACHE_RESPONSE_DEPTH), .p_registered(REGISTER_CACHE_REQUEST), .p_lookahead(REGISTER_ROW_ADDRESS), .p_future_request(REGISTER_DESCRIPTOR && REGISTER_ROW_ADDRESS)
   ) u_request_pipeline (
     .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error),
     .i_response_failure(cache_rsp_failure), .i_tile_commit(tile_commit), .i_configuration(c),
@@ -1255,7 +1268,7 @@ module conv_im2col_frontend #(
     .i_geometry(incoming_context ? incoming_geometry : geometry_tile),
     .i_event_first((incoming_context ? incoming_geometry : geometry_tile) && cache_req_addr[3:0]==0),
     .i_epoch(req_epoch), .i_y(request_y[15:0]), .i_progress(request_output_y),
-    .i_stream(request_stream_context), .i_row_eligible(request_row_context), .i_row_wrap(row_wrap),
+    .i_stream(request_stream_context), .i_wait(operation_state[$clog2(WAIT_WORD)]), .i_future(stream_future_request), .i_advance(stream_operation_accept), .i_row_eligible(request_row_context), .i_row_wrap(row_wrap),
     .i_narrow(narrow_output), .i_past_active(past_active_q), .i_row(row_idx), .i_rows(rows_q),
     .i_column(col_idx), .i_columns(cols_q), .i_active_columns(active_cols_q),
     .i_channel(ch_q), .i_initial_channel(ch0_q), .i_next_row(next_row_idx),

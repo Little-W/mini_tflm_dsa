@@ -16,7 +16,10 @@ module conv_tile_remaining_range #(
   (* keep = 1 *) logic [p_high_groups-1:0] high_group_nonzero;
   (* keep = 1 *) logic high_nonzero, low_covers;
   logic fits;
-  parallel_unsigned_compare #(.p_width(p_width), .p_preserve_groups(1'b1)) u_low (
+  parallel_unsigned_compare #(
+    .p_width(p_width), .p_preserve_groups(1'b1),
+    .p_preserve_equal_output(1'b0), .p_preserve_partial_less(1'b0)
+  ) u_low (
     .i_a(i_remaining[p_width-1:0]), .i_b(i_columns),
     .o_less(low_less), .o_equal(unused_low_equal)
   );

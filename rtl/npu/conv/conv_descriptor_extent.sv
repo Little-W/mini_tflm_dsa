@@ -66,7 +66,8 @@ module conv_descriptor_extent #(
       .i_a(i_tile_p0[31:p_row_low_w]), .i_b(i_position_count[31:p_row_low_w]),
       .o_less(high_before_parallel), .o_equal(high_equal_parallel)
     );
-    conv_descriptor_match #(.p_width(p_row_high_w)) u_high_last (
+    conv_descriptor_match #(.p_width(p_row_high_w), .p_preserve_groups(1'b1),
+      .p_reduce_group_width(6), .p_preserve_result(1'b0)) u_high_last (
       .i_a(i_tile_p0[31:p_row_low_w]), .i_b(i_position_high_minus_one_q),
       .o_equal(high_before_end_by_one)
     );

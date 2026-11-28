@@ -5,9 +5,10 @@
 module conv_descriptor_addresses #(
   parameter int unsigned p_word_shift = 2,
   parameter bit p_register_descriptor = 1'b1,
-  parameter bit p_preview_registered = 1'b0
+  parameter bit p_preview_registered = 1'b0,
+  parameter bit p_raw_word_candidates = 1'b0 // 输出保存字原标签的候选比较，转发在使用方合并
 ) (
-  input wire logic [31:0] i_word_addr, // 当前保存数据字的地址
+  input wire logic [31:0] i_word_addr, // 运行寄存器保存的数据字地址
   input wire logic i_word_forward, // 检查周期使用当前描述符首地址对应的数据字
   input wire logic [31:0] i_addr, // 当前运行通道地址
   input wire logic [31:0] i_row_base_addr, // 当前输出行的字节基址
@@ -33,6 +34,7 @@ module conv_descriptor_addresses #(
   output logic o_incoming_word_equal, // 待接收描述符命中保存的数据字
   output logic o_incoming_live_word_equal, // 待接收描述符命中当前运行数据字
   output logic [1:0] o_next_row_word_match, // 下一行与保存字及运行字的匹配结果
+  output logic o_next_row_saved_match, // 下一行与运行寄存器内原保存字标签的匹配结果
   output logic [9:0][1:0] o_word_candidates, // 十个来源与保存字及运行字分别匹配的结果
   output logic [1:0] o_incoming_advanced_word_match // 窗口分块及跳核候选的数据字匹配结果
 );
@@ -63,6 +65,7 @@ module conv_descriptor_addresses #(
   assign o_incoming_live_word_equal = match_incoming_live_word_equal;
   assign o_next_row_word_match = {match_next_row_word_match[1],
       comparison_forward ? match_next_row_word_match[1] : match_next_row_word_match[0]};
+  assign o_next_row_saved_match = match_next_row_word_match[0];
   assign o_incoming_advanced_word_match = {match_incoming_advanced_word_match[1],
       comparison_forward ? match_incoming_advanced_word_match[1] : match_incoming_advanced_word_match[0]};
 
@@ -176,7 +179,8 @@ module conv_descriptor_addresses #(
       assign high_i_b = incoming_address_i_b[candidate][0][31:p_word_shift];
       assign high_i_target = target == 0 ? comparison_word_addr[31:p_word_shift] : i_addr[31:p_word_shift];
       assign high_i_carry = low_sum[p_word_shift];
-      add_equal #(.p_width(32-p_word_shift), .p_preserve_bits(1'b1), .p_late_carry(1'b1)) u_match (
+      add_equal #(.p_width(32-p_word_shift), .p_preserve_bits(1'b1), .p_late_carry(1'b1),
+          .p_bit_hierarchy(1'b1)) u_match (
         .i_a(high_i_a), .i_b(high_i_b), .i_target(high_i_target),
         .i_carry_in(high_i_carry), .o_equal(incoming_candidate_word_match[candidate][target])
       );
@@ -196,7 +200,8 @@ module conv_descriptor_addresses #(
       assign byte_step = wrap == 0 ? i_row_step_bytes : i_row_wrap_bytes;
       assign low_sum = {1'b0, i_row_base_addr[p_word_shift-1:0]} +
           {1'b0, byte_step[p_word_shift-1:0]};
-      add_equal #(.p_width(32-p_word_shift), .p_preserve_bits(1'b1), .p_late_carry(1'b1)) u_match (
+      add_equal #(.p_width(32-p_word_shift), .p_preserve_bits(1'b1), .p_late_carry(1'b1),
+          .p_bit_hierarchy(1'b1)) u_match (
         .i_a(i_row_base_addr[31:p_word_shift]), .i_b(byte_step[31:p_word_shift]),
         .i_target(high_i_target), .i_carry_in(low_sum[p_word_shift]), .o_equal(row_match[wrap])
       );
@@ -233,7 +238,7 @@ module conv_descriptor_addresses #(
     end else if (candidate > 6) begin : g_window_step
       assign raw_word_candidates[candidate] = incoming_candidate_word_match[candidate-3];
     end
-    assign o_word_candidates[candidate] = {raw_word_candidates[candidate][1],
+    assign o_word_candidates[candidate] = p_raw_word_candidates ? raw_word_candidates[candidate] : {raw_word_candidates[candidate][1],
         comparison_forward ? raw_word_candidates[candidate][1] : raw_word_candidates[candidate][0]};
   end
 

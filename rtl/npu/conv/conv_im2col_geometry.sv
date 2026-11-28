@@ -50,6 +50,7 @@ module conv_im2col_geometry #(
   input wire logic [31:0] i_tap_group_base, // 当前卷积核位置的通道组地址。
   input wire logic [31:0] i_row_group_base, // 当前输出行起点的通道组地址。
   input wire logic [31:0] i_addr, // 当前请求的字节地址。
+  input wire logic [31:0] i_saved_word_addr, // 运行寄存器保存的数据字地址
   input wire logic [p_chunk_count_w-1:0] i_chunk_count, // 当前输出传输包含的列数。
   input wire logic [p_lanes:0] i_chunk_selected, // 当前传输列数的并行选择位。
   input wire logic [31:0] i_decode_index, // 通用除法解码的当前计数。
@@ -131,6 +132,7 @@ module conv_im2col_geometry #(
   output logic [2:0] o_skip_bound_valid, // 跨分组位置对应的范围有效位。
   output logic [2:0] o_window_padding, // 三个窗口位置对应的填充标志。
   output logic o_next_word_o_equal, // 下一读取位置到达缓存字边界。
+  output logic o_next_saved_word_equal, // 下一核位置与原保存字标签相同
   output logic signed [p_coord_w-1:0] o_tap_pair_dx, // 相邻核位置对的有符号输入列位移。
   output logic [31:0] o_tap_pair_pixels, // 相邻核位置对的像素位移。
   output logic [31:0] o_tap_pair_bytes, // 相邻核位置对的字节位移。
@@ -278,6 +280,7 @@ module conv_im2col_geometry #(
   logic output_shape_o_valid;
   logic output_shape_check_o_valid;
   logic [4:0] output_width_shift;
+  logic output_width_nonzero;
   logic [16:0] retire_bias_q;
   logic [30:0] retire_scaled_last;
   logic [16:0] retire_compare_delta;
@@ -403,7 +406,7 @@ module conv_im2col_geometry #(
     logic [7:0] range_cross, range_cross_q;
     logic [10:0] range_valid;
     logic row_y_valid, tap_y_valid;
-    logic [1:0] y_low_valid, unused_y_equal;
+    logic [1:0] y_coordinate_valid;
     logic [6:0] prepared_valid;
 
     assign range_delta[0] = p_coord_w'(i_c.stride_w);
@@ -448,13 +451,13 @@ module conv_im2col_geometry #(
       );
     end
     for (genvar source = 0; source < 2; source++) begin : g_current_y_bound
-      parallel_unsigned_compare #(.p_width(16), .p_preserve_groups(1'b1)) u_compare (
-        .i_a(source == 0 ? i_row_base_iy[15:0] : i_iy[15:0]), .i_b(i_c.input_h),
-        .o_less(y_low_valid[source]), .o_equal(unused_y_equal[source])
+      conv_coordinate_limit #(.p_width(p_coord_w)) u_range (
+        .i_coordinate(source == 0 ? i_row_base_iy : i_iy), .i_limit(i_c.input_h),
+        .o_valid(y_coordinate_valid[source])
       );
     end
-    assign row_y_valid = !(|i_row_base_iy[p_coord_w-1:16]) && y_low_valid[0];
-    assign tap_y_valid = !(|i_iy[p_coord_w-1:16]) && y_low_valid[1];
+    assign row_y_valid = y_coordinate_valid[0];
+    assign tap_y_valid = y_coordinate_valid[1];
     assign prepared_valid[0] = o_row_wrap ? range_valid[1] : range_valid[0];
     assign prepared_valid[1] = o_row_wrap ? range_valid[2] : row_y_valid;
     assign prepared_valid[2] = o_tap_wrap ? range_valid[4] : range_valid[3];
@@ -546,6 +549,11 @@ module conv_im2col_geometry #(
 
   // 数据字匹配比较读取范围以外的高位，字内偏移单独提供进位。
   assign next_word_i_target = i_addr[31:p_word_shift];
+  conv_word_address_match #(.p_word_shift(p_word_shift)) u_next_saved_word_match (
+    .i_base(i_tap_group_base), .i_delta({i_tap_wrap_bytes, i_tap_step_bytes}),
+    .i_wrap(o_tap_wrap), .i_target(i_saved_word_addr[31:p_word_shift]),
+    .o_equal(o_next_saved_word_equal)
+  );
   for (genvar wrap = 0; wrap < 2; wrap++) begin : g_next_word_match
     logic [31:0] byte_step;
     logic [p_word_shift:0] low_sum;
@@ -998,8 +1006,11 @@ module conv_im2col_geometry #(
     .i_a(p_sum_wrap_i_target), .i_b(i_last_x),
     .o_less(history_wrap_after), .o_equal(unused_history_wrap_equal)
   );
+  conv_output_width_nonzero u_output_width_nonzero (
+    .i_width(i_c.output_w), .o_nonzero(output_width_nonzero)
+  );
   conv_history_wrap_select u_history_wrap (
-    .i_width_nonzero(i_c.output_w != 16'd0), .i_sum_last_equal(p_sum_last_o_equal),
+    .i_width_nonzero(output_width_nonzero), .i_sum_last_equal(p_sum_last_o_equal),
     .i_last_after(history_last_after), .i_sum_wrap_equal(p_sum_wrap_o_equal),
     .i_last_col_high(o_last_output_col_q[15]), .i_wrap_after(history_wrap_after),
     .o_wrap(history_wrap_selected)
@@ -1059,7 +1070,7 @@ module conv_im2col_geometry #(
   assign fast_position_data = fast_position_pair[0] | fast_position_pair[1];
   // 四种列末结果先完成各自比较，位置来源只参与末级选择。
   assign fast_wrap_source = {fast_position_source, !(|fast_position_source)};
-  assign fast_wrap_value[0] = i_c.output_w != 16'd0 && o_last_output_col_q == 16'd0;
+  assign fast_wrap_value[0] = output_width_nonzero && o_last_output_col_q == 16'd0;
   (* keep = "true" *) logic [5:0] power_wrap_group;
   logic cached_column_last;
   // 掩码位置的末列比较按三位并行形成关系，组结果只归并一次。
@@ -1074,14 +1085,14 @@ module conv_im2col_geometry #(
     .i_a(p_cache_x), .i_b(o_last_output_col_q), .o_equal(cached_column_last)
   );
   assign fast_wrap_value[1] = &power_wrap_group;
-  assign fast_wrap_value[2] = i_c.output_w != 16'd0 && cached_column_last;
+  assign fast_wrap_value[2] = output_width_nonzero && cached_column_last;
   assign fast_wrap_value[3] = selected_history.wrap;
   onehot_mux #(.p_choices(4), .p_width(1)) u_fast_wrap (
     .i_select(fast_wrap_source), .i_data(fast_wrap_value), .o_data(fast_wrap_selected)
   );
   always_comb begin
     o_p_fast_valid=0;o_p_fast_y=0;o_p_fast_x=0;
-    o_p_fast_wrap = i_c.output_w != 16'd0 && o_last_output_col_q == 16'd0;
+    o_p_fast_wrap = output_width_nonzero && o_last_output_col_q == 16'd0;
     if (!position_nonzero) o_p_fast_valid=1;
     else if (output_shape_o_valid) begin
       // 二次幂输出宽度通过移位和掩码直接得到行列坐标。
@@ -1091,7 +1102,7 @@ module conv_im2col_geometry #(
     end
     else if (p_cache_hit) begin
       o_p_fast_valid=1;o_p_fast_y=32'(p_cache_y);o_p_fast_x=32'(p_cache_x);
-      o_p_fast_wrap = i_c.output_w != 16'd0 && p_cache_x == o_last_output_col_q;
+      o_p_fast_wrap = output_width_nonzero && p_cache_x == o_last_output_col_q;
     end else if (selected_history.valid) begin
       o_p_fast_valid = 1'b1;
       o_p_fast_y = selected_history.row_advance ? 32'(history_next_y) : 32'(i_last_y);
@@ -1414,7 +1425,7 @@ module conv_im2col_geometry #(
     if (candidate == 3 && p_lanes <= 16) begin : g_stream_shared
       logic [17:0] stream_channel_sum;
       // 高段和值由所有短步长共用，低段及其进位区间先行计算。
-      conv_stream_epoch_sum #(.p_lanes(p_lanes)) u_stream_epoch (
+      conv_stream_epoch_sum #(.p_lanes(p_lanes), .p_preserve_low_output(1'b0)) u_stream_epoch (
         .i_offset(i_c.group_offset), .i_channel(i_ch[17:0]),
         .i_selected(i_chunk_selected), .o_sum(stream_channel_sum)
       );

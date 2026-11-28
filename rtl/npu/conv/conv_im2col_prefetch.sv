@@ -161,6 +161,9 @@ module conv_im2col_prefetch #(
   logic signed [32:0] pf_window_dx_next;
   logic prefetch_horizontal_low_carry;
   logic prefetch_horizontal_low_carry_q;
+  logic prefetch_horizontal_binary_carry;
+  logic prefetch_horizontal_reference_carry;
+  logic unused_prefetch_horizontal_equal;
   logic [15:0] unused_prefetch_horizontal_prepare_sum;
   logic unused_prefetch_horizontal_low_carry;
   logic [31:0] prefetch_fragment_y;
@@ -291,8 +294,22 @@ module conv_im2col_prefetch #(
   end
   parallel_prefix_add #(.p_width(16), .p_group_width(4), .p_preserve_groups(1'b0)) u_prefetch_horizontal_prepare (
     .i_a(accepted_coordinate_q[0][15:0]), .i_b(pf_horizontal_delta[15:0]), .i_carry(1'b0),
-    .o_sum(unused_prefetch_horizontal_prepare_sum), .o_carry(prefetch_horizontal_low_carry)
+    .o_sum(unused_prefetch_horizontal_prepare_sum), .o_carry(prefetch_horizontal_reference_carry)
   );
+  // 低半字加法溢出等价于坐标大于位移反码，三位比较组并行归并进位。
+  parallel_unsigned_compare #(.p_width(16), .p_preserve_groups(1'b1),
+      .p_infer_arithmetic(1'b0), .p_preserve_equal_output(1'b0),
+      .p_preserve_partial_less(1'b0)) u_prefetch_horizontal_carry (
+    .i_a(~pf_horizontal_delta[15:0]), .i_b(accepted_coordinate_q[0][15:0]),
+    .o_less(prefetch_horizontal_binary_carry), .o_equal(unused_prefetch_horizontal_equal)
+  );
+  // 未知输入使用完整分组进位关系，保持各位产生与传播的四态结果。
+  always_comb begin
+    case (^{accepted_coordinate_q[0][15:0], pf_horizontal_delta[15:0]})
+      1'b0, 1'b1: prefetch_horizontal_low_carry = prefetch_horizontal_binary_carry;
+      default: prefetch_horizontal_low_carry = prefetch_horizontal_reference_carry;
+    endcase
+  end
 
   assign pf_horizontal_delta = pf_window_ahead_q ?
       $signed(p_coord_w'(pf_window_dx_q)) : $signed(p_coord_w'(pf_fragment_dx_q));
@@ -364,6 +381,19 @@ module conv_im2col_prefetch #(
     pf_coordinate_valid=accepted_coordinate_q[0]>=0 && accepted_coordinate_q[1]>=0 && accepted_coordinate_q[0]<$signed(p_coord_w'(i_c.input_w)) &&
       accepted_coordinate_q[1]<$signed(p_coord_w'(i_c.input_h)) &&
       (!pf_window_ahead_q || (pf_window_row_valid_q && pf_window_x>=0 && pf_window_y>=0));
+    // 输入范围成立时横坐标高段为零，窗口符号仅需位移高段和已保存的低段进位。
+    // 含未知位的坐标、行宽或算术输入使用完整关系式，保留原有四态传播。
+    case (^{accepted_coordinate_q[0], pf_horizontal_delta, prefetch_horizontal_low_carry_q, i_c.input_w})
+      1'b0, 1'b1: pf_coordinate_valid=
+          accepted_coordinate_q[0]>=0 && accepted_coordinate_q[1]>=0 &&
+          accepted_coordinate_q[0]<$signed(p_coord_w'(i_c.input_w)) &&
+          accepted_coordinate_q[1]<$signed(p_coord_w'(i_c.input_h)) &&
+          (!pf_window_ahead_q || (pf_window_row_valid_q &&
+           !(pf_horizontal_delta[p_coord_w-1] ^
+             ((&pf_horizontal_delta[p_coord_w-2:16]) && prefetch_horizontal_low_carry_q)) &&
+           pf_window_y>=0));
+      default: ;
+    endcase
     pf_channel=i_epoch_o_sum[4];
     // 两路缓存分别保存当前和后续通道片段，引用标签采用实际物理地址。
     pf_next_fragment=i_fragment_image_fits && reference_q.index_valid && tile_extent_q[0]==1 &&

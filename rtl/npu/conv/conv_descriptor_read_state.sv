@@ -37,28 +37,33 @@ module conv_descriptor_read_state #(
   output logic o_single_word, // 准备项可在一个输出拍和一个数据字内完成
   output logic o_request_cancel // 当前请求复用前一准备项的数据字
 );
-  localparam int p_word_bytes = 1 << p_word_shift;
   logic prepared_shape_q;
   logic [p_word_shift-1:0] prepared_offset_q;
   logic [31:0] prepared_bytes_q;
+  logic prepared_word_fits;
   logic compare_valid_q, tag_equal;
   logic [31:p_word_shift] previous_tag_q;
+  (* keep = "true" *) logic incoming_shape_ready;
+  // 列范围与数据格式独立于填充比较准备，填充结果只参与保存前的最后选择。
+  assign incoming_shape_ready = i_fast && i_one_row && i_columns <= 32'(p_lanes) &&
+      (!i_narrow || i_columns <= 32'(p_narrow_lanes)) && i_group_fits;
 
   // 首地址低位和传输字节数在接收边沿保存，范围加法位于寄存器之后。
-  assign o_single_word = prepared_shape_q &&
-      (32'(prepared_offset_q) + prepared_bytes_q <= 32'(p_word_bytes));
+  conv_descriptor_word_span #(.p_word_shift(p_word_shift)) u_word_span (
+    .i_offset(prepared_offset_q), .i_bytes(prepared_bytes_q), .o_inside(prepared_word_fits)
+  );
+  assign o_single_word = prepared_shape_q && prepared_word_fits;
   always_ff @(posedge i_clk) begin
     if (i_accept) begin
       o_prepared_tag <= i_incoming_address[31:p_word_shift];
       prepared_offset_q <= i_incoming_address[p_word_shift-1:0];
       prepared_bytes_q <= i_columns << i_input_s16;
-      prepared_shape_q <= i_fast && !i_padding && i_one_row &&
-          i_columns <= 32'(p_lanes) && (!i_narrow || i_columns <= 32'(p_narrow_lanes)) && i_group_fits;
+      prepared_shape_q <= incoming_shape_ready && !i_padding;
       o_prepared_word_ready <= i_word_hit;
     end else if (o_request_cancel) o_prepared_word_ready <= 1'b1;
     if (i_request_write) previous_tag_q <= o_prepared_tag;
   end
-  conv_descriptor_match #(.p_width(32-p_word_shift), .p_preserve_groups(1'b1), .p_reduce_group_width(6)) u_request_match (
+  conv_descriptor_match #(.p_width(32-p_word_shift), .p_preserve_groups(1'b1), .p_reduce_group_width(6), .p_preserve_result(1'b0)) u_request_match (
     .i_a(i_request_tag), .i_b(previous_tag_q), .o_equal(tag_equal)
   );
   assign o_request_cancel = p_enabled && compare_valid_q && i_request_pending && tag_equal;

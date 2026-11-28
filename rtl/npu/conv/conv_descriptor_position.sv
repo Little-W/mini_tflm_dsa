@@ -34,7 +34,9 @@ module conv_descriptor_position #(
   logic        reference_match_o_equal;
   logic        saved_equal;
   localparam int p_equal_groups = (32 + 2) / 3;
+  localparam int p_reduce_groups = (p_equal_groups + 5) / 6;
   (* keep = "true" *) logic [p_equal_groups-1:0] position_group_equal;
+  logic [p_reduce_groups-1:0] position_reduce_equal;
 
   //! 1. 准备空间终点
   //! -----------------
@@ -79,7 +81,15 @@ module conv_descriptor_position #(
     assign position_group_equal[group_index] =
         position_end[p_first +: p_width] == i_target[p_first +: p_width];
   end
-  assign saved_equal = &position_group_equal;
+  // 六个三位比较结果组成一个归并组，完整比较只连接两组结果。
+  for (genvar group_index = 0; group_index < p_reduce_groups; group_index++) begin : g_position_reduce
+    localparam int p_first = group_index * 6;
+    localparam int p_count = p_equal_groups - p_first < 6 ? p_equal_groups - p_first : 6;
+    all_reduce #(.p_width(p_count)) u_reduce (
+      .i_value(position_group_equal[p_first +: p_count]), .o_all(position_reduce_equal[group_index])
+    );
+  end
+  assign saved_equal = &position_reduce_equal;
   assign reference_match_i_a = i_position;
   assign reference_match_i_b = 32'(i_rows);
   assign reference_match_i_target = i_target;

@@ -15,12 +15,14 @@ module conv_descriptor_admission_terms #(
   output logic [3:0] o_terms // 空闲普通、空闲快速、输出普通和输出快速四项许可
 );
   logic ordinary;
+  (* keep = "true" *) logic early_fast;
   assign ordinary = !p_register_descriptor || !i_prepared;
+  assign early_fast = (i_idle && i_commit_context[1]) ||
+      (i_early && (ordinary || (|i_commit_context)));
   assign o_terms[0] = !i_configure && i_idle && ordinary;
   assign o_terms[1] = !i_configure && i_idle && i_commit_context[0];
   assign o_terms[2] = !i_configure && i_output && ordinary;
-  assign o_terms[3] = !i_configure && ((i_idle && i_commit_context[1]) ||
-      (i_output && (|i_commit_context)) || (i_early && (ordinary || (|i_commit_context))));
+  assign o_terms[3] = !i_configure && (early_fast || (i_output && (|i_commit_context)));
 endmodule
 
 `default_nettype wire

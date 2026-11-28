@@ -4,6 +4,7 @@
 // 共享当前通道与配置偏移的分段和值，按传输步长选择完整十八位通道索引。
 module conv_stream_epoch_sum #(
   parameter int p_lanes = 8,
+  parameter bit p_preserve_low_output = 1'b1, // 保留低位和值的分组选择结果
   localparam int p_low_width = p_lanes > 1 ? $clog2(p_lanes+1) : 1,
   localparam int p_high_width = 18-p_low_width
 ) (
@@ -63,7 +64,10 @@ module conv_stream_epoch_sum #(
     assign reference_step[step] = sum_bits + carry_bits;
   end
   // 同一高段进位的所有步长先归并，完整高段只保留三个共享候选。
-  conv_group_range_select #(.p_choices(p_lanes+1), .p_width(p_low_width+3)) u_step (
+  conv_group_range_select #(
+    .p_choices(p_lanes+1), .p_width(p_low_width+3),
+    .p_preserve_outputs({3'b111, {p_low_width{p_preserve_low_output}}})
+  ) u_step (
     .i_select(i_selected), .i_data(step_candidate), .o_data({high_selected, selected_low})
   );
   assign prepared_sum[p_low_width-1:0] = selected_low;

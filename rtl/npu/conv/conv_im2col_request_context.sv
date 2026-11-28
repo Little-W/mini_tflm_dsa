@@ -77,7 +77,7 @@ module conv_im2col_request_context #(
     onehot_mux #(.p_choices(5), .p_width(32)) u_cache_address (
       .i_select(cache_select), .i_data(address_candidate), .o_data(cache_address_selected)
     );
-    conv_group_range_select #(.p_choices(5), .p_width(32)) u_saved_address (
+    conv_request_address_select #(.p_width(32)) u_saved_address (
       .i_select(request_select), .i_data(address_candidate), .o_data(request_address_selected)
     );
     always_comb begin

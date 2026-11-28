@@ -8,6 +8,7 @@ module conv_im2col_descriptor #(
   parameter int p_line_bytes=16,
   parameter int p_cache_policy=3,
   parameter bit p_register_descriptor=1'b1,
+  parameter bit p_parallel_commit=1'b0,
   parameter int p_rw=$clog2(p_size+1),
   localparam int p_lane_bytes=p_lanes <= 4 ? 4 : (1 << $clog2(p_lanes)),
   localparam int p_cache_read_bytes=p_lane_bytes < p_line_bytes ? p_lane_bytes : p_line_bytes,
@@ -27,6 +28,7 @@ module conv_im2col_descriptor #(
   input wire logic i_tile_valid, // 输入描述符有效
   input wire logic i_tile_ready, // 当前允许接收描述符
   input wire logic i_tile_finish, // 当前分块在本周期完成
+  input wire logic i_commit_request, // 已完成空闲及缓存响应条件合并的准备项提交资格
   input wire logic [31:0] i_tile_p0, // 输入描述符的空间起点
   input wire logic [31:0] i_tile_q0, // 输入描述符的归约起点
   input wire logic [p_rw-1:0] i_tile_rows, // 输入描述符的有效行数
@@ -43,6 +45,7 @@ module conv_im2col_descriptor #(
   input wire logic [15:0] i_last_group_channel_q, // 通道组末位置的保存值
   input wire logic i_group_nonzero_q, // 保存的通道组非零标志
   input wire logic [16:0] i_initial_group_remaining, // 当前描述符起点的剩余通道数
+  input wire logic [2:0] i_initial_group_relation, // 当前起始通道已保存的高段范围关系
   input wire logic [5:0][p_saved_group_lanes:0] i_group_range_next, // 各候选通道位置的组内范围标志
   input wire logic [31:0] i_p0, // 当前描述符的空间起点
   input wire logic [31:0] i_q0, // 当前描述符的归约起点
@@ -144,6 +147,7 @@ module conv_im2col_descriptor #(
   output logic o_descriptor_padding, // 提交描述符当前输入位置需要填充
   output logic [p_cache_read_width-1:0] o_descriptor_word_data_q, // 提交描述符保存的数据字内容
   output logic [1:0] o_next_row_word_match, // 下一行与保存字及运行字的标签匹配
+  output logic o_next_row_saved_match, // 下一行与原保存字标签的独立匹配结果
   output logic [9:0][1:0] o_incoming_word_candidates, // 十个描述符来源与保存字及运行字的匹配结果
   output logic [1:0] o_incoming_advanced_word_match, // 窗口分块及跳核候选的数据字匹配
   output logic [15:0] o_kernel_decode_column, // 按卷积核宽度掩码解出的核列
@@ -255,6 +259,7 @@ module conv_im2col_descriptor #(
   logic [p_incoming_data_width-1:0] incoming_data_selected;
   logic [4:0][p_incoming_data_width-1:0] incoming_data_pair;
   logic [31:0] incoming_address_selected;
+  logic [31:0] prepared_complete_address;
   logic [9:0][63:0] incoming_kernel_values;
   logic [63:0] incoming_kernel_selected;
   logic incoming_padding_selected;
@@ -404,7 +409,7 @@ module conv_im2col_descriptor #(
   assign o_incoming_advanced_word_match = addresses_o_incoming_advanced_word_match;
   conv_descriptor_addresses #(
     .p_word_shift(p_word_shift), .p_register_descriptor(p_register_descriptor),
-    .p_preview_registered(p_register_descriptor)
+    .p_preview_registered(p_register_descriptor), .p_raw_word_candidates(p_register_descriptor)
   ) u_addresses (
     .i_word_addr(addresses_i_word_addr), .i_word_forward(i_word_forward),
     .i_addr(addresses_i_addr),
@@ -430,7 +435,7 @@ module conv_im2col_descriptor #(
     .o_candidate_address(addresses_o_candidate_address),
     .o_incoming_word_equal(addresses_o_incoming_word_equal),
     .o_incoming_live_word_equal(addresses_o_incoming_live_word_equal),
-    .o_next_row_word_match(addresses_o_next_row_word_match),
+    .o_next_row_word_match(addresses_o_next_row_word_match), .o_next_row_saved_match(o_next_row_saved_match),
     .o_incoming_advanced_word_match(addresses_o_incoming_advanced_word_match),
     .o_word_candidates(o_incoming_word_candidates)
   );
@@ -451,42 +456,24 @@ module conv_im2col_descriptor #(
   assign incoming_wrap_padding = !i_bound_valid[5] || !i_bound_valid[6];
   // 组内范围按描述符列数拆分，低位进位只选择已完成的高位关系。
   if (p_tile_count_w < 16) begin : g_incoming_group_range
-    localparam int p_high_w = 16 - p_tile_count_w;
-    logic [p_tile_count_w:0] column_end_low;
-    logic high_before, high_equal, low_within, remaining_wrap;
-    logic [p_high_w-1:0] high_next_i_a, high_next_i_b, high_next_i_target;
-    logic high_next_i_carry_in, high_next_o_equal;
-    assign column_end_low = {1'b0, i_ch0_q[p_tile_count_w-1:0]} + {1'b0, i_cols_q};
-    assign high_before = i_ch0_q[15:p_tile_count_w] < i_c.group_c[15:p_tile_count_w];
-    assign high_equal = i_ch0_q[15:p_tile_count_w] == i_c.group_c[15:p_tile_count_w];
-    assign low_within = column_end_low[p_tile_count_w-1:0] <= i_c.group_c[p_tile_count_w-1:0];
-    assign remaining_wrap = (!high_before && !high_equal) ||
-      (high_equal && i_ch0_q[p_tile_count_w-1:0] > i_c.group_c[p_tile_count_w-1:0]);
-    assign high_next_i_a = i_ch0_q[15:p_tile_count_w];
-    assign high_next_i_b = '0;
-    assign high_next_i_carry_in = 1'b1;
-    assign high_next_i_target = i_c.group_c[15:p_tile_count_w];
-    add_equal #(.p_width(p_high_w)) u_high_next (
-      .i_a(high_next_i_a),
-      .i_b(high_next_i_b),
-      .i_carry_in(high_next_i_carry_in),
-      .i_target(high_next_i_target),
-      .o_equal(high_next_o_equal)
+    conv_descriptor_group_fits #(
+      .p_low_width(p_tile_count_w), .p_saved_high(p_register_descriptor && p_rw <= p_tile_count_w)
+    ) u_fits (
+      .i_channel(i_ch0_q), .i_group(i_c.group_c), .i_columns(i_cols_q),
+      .i_high_relation(i_initial_group_relation), .o_fits(incoming_group_fits_reference)
     );
-    // 低位进位和高位关系并行合并，范围结果参与快速接收判断。
-    assign incoming_group_fits_reference = remaining_wrap ||
-      (high_before && (!column_end_low[p_tile_count_w] || !high_next_o_equal || low_within)) ||
-      (high_equal && !column_end_low[p_tile_count_w] && low_within);
   end else begin : g_incoming_group_range_wide
     assign incoming_group_fits_reference = 32'(i_cols_q) <= 32'(i_c.group_c) - i_ch0;
   end
   // 组范围资格随已解出的通道或接收描述符保存，连续接收直接使用当前任务的结果。
-  if (!p_register_descriptor && p_tile_count_w < 16) begin : g_saved_group_range
+  if (p_tile_count_w < 16) begin : g_saved_group_range
     logic fits_q;
     logic [1:0][15:0] candidate_channel;
+    logic [p_tile_count_w-1:0] candidate_columns;
     logic [1:0] candidate_fits;
     logic accepted_fits;
-    assign candidate_channel = {o_window_next_ch, i_ch0_q};
+    assign candidate_channel = {o_window_next_ch, p_register_descriptor ? 16'(committing_tile.channel) : i_ch0_q};
+    assign candidate_columns = p_register_descriptor ? committing_tile.columns : prepared_columns;
     for (genvar source = 0; source < 2; source++) begin : g_candidate
       localparam int p_high_w = 16 - p_tile_count_w;
       logic [p_tile_count_w-1:0] remaining_low;
@@ -509,15 +496,15 @@ module conv_im2col_descriptor #(
       assign remaining_wrap = (!high_before && !high_equal) || (high_equal && low_borrow);
       assign all_columns_fit = remaining_wrap ||
           (high_before && (!low_borrow || !high_next_equal));
-      assign candidate_fits_value = all_columns_fit || prepared_columns <= remaining_low;
+      assign candidate_fits_value = all_columns_fit || candidate_columns <= remaining_low;
 `ifdef SYNTHESIS
       assign candidate_fits[source] = candidate_fits_value;
 `else
       logic [16:0] candidate_end;
-      assign candidate_end = {1'b0, candidate_channel[source]} + 17'(prepared_columns);
+      assign candidate_end = {1'b0, candidate_channel[source]} + 17'(candidate_columns);
       // 未知输入保留完整加法和关系运算的事件仿真传播。
       always_comb begin
-        case (^{candidate_channel[source], prepared_columns, i_c.group_c})
+        case (^{candidate_channel[source], candidate_columns, i_c.group_c})
           1'b0, 1'b1: candidate_fits[source] = candidate_fits_value;
           default: candidate_fits[source] = i_c.group_c < candidate_channel[source] ||
               candidate_end <= {1'b0, i_c.group_c};
@@ -527,27 +514,27 @@ module conv_im2col_descriptor #(
     end
     always_comb begin
       accepted_fits = candidate_fits[0];
-      if (o_incoming_next_position_fast) accepted_fits = candidate_fits[1];
+      if (!p_register_descriptor && o_incoming_next_position_fast) accepted_fits = candidate_fits[1];
     end
     always_ff @(posedge i_clk or negedge i_rst_n) begin
       if (!i_rst_n) fits_q <= 1'b0;
       else if (i_cfg_valid && i_cfg_ready) fits_q <= 1'b0;
       else if (o_tile_commit) begin
-        if (!channel_descriptor_valid) begin end
+        if (p_register_descriptor ? committing_tile.invalid : !channel_descriptor_valid) begin end
         else fits_q <= accepted_fits;
       end
       else if (i_state[$clog2(K_DECODE)]) fits_q <= incoming_group_fits_reference;
     end
-`ifdef SYNTHESIS
-    assign incoming_group_fits = fits_q;
-`else
+    // 当前列和通道含未知位时使用完整比较；有效上下文读取同边沿保存的范围。
     always_comb begin
       case (^{i_ch0_q, i_cols_q, i_c.group_c})
         1'b0, 1'b1: incoming_group_fits = fits_q;
         default: incoming_group_fits = incoming_group_fits_reference;
       endcase
-    end
+`ifdef SYNTHESIS
+      if (!p_register_descriptor) incoming_group_fits = fits_q;
 `endif
+    end
 `ifdef NPU_SIM_ASSERT
     always @(posedge i_clk) begin
       if (i_rst_n && i_row_base_valid && i_coordinate_address_valid)
@@ -734,7 +721,7 @@ module conv_im2col_descriptor #(
               incoming_single_row, incoming_window_position_match, i_incoming_tile_group_fits[0]}),
     .i_window(2'b00), .o_valid(incoming_window_context)
   );
-  (* keep_hierarchy = "yes" *) onehot_mux #(.p_choices(4), .p_width(1), .p_preserve_groups(1'b1)) u_window_match (
+  onehot_mux #(.p_choices(4), .p_width(1)) u_window_match (
     .i_select(window_match_select),
     .i_data({incoming_tap_match_o_equal[3:1], incoming_position_same_tap}),
     .o_data(incoming_window_match)
@@ -959,7 +946,6 @@ module conv_im2col_descriptor #(
   assign window_shift_padding = incoming_position_same_tap ? window_next_padding :
     incoming_position_previous_row ? window_previous_padding :
     incoming_position_forward_tap ? window_forward_padding : window_backward_padding;
-
   always_comb begin
     incoming_tap=i_tap0;o_incoming_ch=i_ch0;o_incoming_kx=i_kx0;o_incoming_ky=i_ky0;
     o_incoming_ix=i_row_base_ix;o_incoming_iy=i_row_base_iy;
@@ -1269,10 +1255,12 @@ module conv_im2col_descriptor #(
       .i_select(prepared_word_select), .i_data(o_incoming_address_candidates), .o_data(incoming_address_selected)
     );
   end else assign incoming_address_selected = '0;
-  // 各填充候选完成范围判断后，由独立的分组选择模块归并。
-  (* keep_hierarchy = "yes" *) onehot_mux #(.p_choices(9), .p_width(1), .p_preserve_groups(1'b1)) u_incoming_padding (
-    .i_select(prepared_padding_select), .i_data(prepared_padding_value),
-    .o_data(incoming_padding_selected)
+  // 窗口和普通核位置的填充结果并行准备，空间分块资格只参与最后选择。
+  conv_descriptor_padding_select u_incoming_padding (
+    .i_window_context(incoming_window_context),
+    .i_position({incoming_position_previous_row, incoming_position_backward_tap, incoming_position_forward_tap, incoming_position_same_tap}),
+    .i_next_tile(o_incoming_next_tile_fast), .i_skip_tap(o_incoming_skip_tap), .i_same_q(incoming_q_equal),
+    .i_tap_wrap(i_incoming_tap_wrap), .i_padding(prepared_padding_value), .o_padding(incoming_padding_selected)
   );
   // 核位置与像素保存完整起点，提交阶段由操作类型选择任务内固定步长。
   always_comb begin
@@ -1298,6 +1286,11 @@ module conv_im2col_descriptor #(
       prepared_address = {i_next_row_group_base, i_next_row_addr};
   end
   // 提交算术读取完整准备字段，直连模式直接输出当拍准备结果。
+  conv_descriptor_prepared_address u_prepared_address (
+    .i_base(prepared_address[0]), .i_candidate(o_incoming_addr), .i_operation(prepared_word_select),
+    .i_tap_step_bytes(i_tap_step_bytes), .i_tap_wrap_bytes(i_tap_wrap_bytes),
+    .i_tap_pair_bytes(i_tap_pair_bytes), .o_address(prepared_complete_address)
+  );
   assign commit_i_prepared_tile_packed = prepared_tile_q;
   assign commit_i_preparing_tile_packed = preparing_tile;
   assign commit_i_c = i_c;
@@ -1320,7 +1313,7 @@ module conv_im2col_descriptor #(
   conv_descriptor_commit #(
     .p_size(p_size), .p_slot_w(p_slot_w), .p_lanes(p_lanes),
     .p_line_bytes(p_line_bytes), .p_register_descriptor(p_register_descriptor),
-    .p_coord_w(p_coord_w)
+    .p_coord_w(p_coord_w), .p_prepared_address_complete(p_register_descriptor)
   ) u_commit (
     .i_prepared_tile_packed(commit_i_prepared_tile_packed),
     .i_preparing_tile_packed(commit_i_preparing_tile_packed),
@@ -1377,7 +1370,7 @@ module conv_im2col_descriptor #(
     preparing_tile.input_x = p_register_descriptor ? prepared_coordinate_x : o_incoming_ix;
     preparing_tile.input_y = p_register_descriptor ? prepared_coordinate_y : o_incoming_iy;
     preparing_tile.pixel = p_register_descriptor ? prepared_pixel_base : o_incoming_pixel;
-    preparing_tile.address = p_register_descriptor ? prepared_address[0] : o_incoming_addr;
+    preparing_tile.address = p_register_descriptor ? prepared_complete_address : o_incoming_addr;
     preparing_tile.group_address = p_register_descriptor ? prepared_address[1] : incoming_group_base;
     preparing_tile.channel_range = o_incoming_next_position_fast ? window_next_channel_range : i_group_range_next[1];
     preparing_tile.output_position_update = o_incoming_next_position_fast || o_incoming_next_tile_fast;
@@ -1389,7 +1382,8 @@ module conv_im2col_descriptor #(
   assign tile_capture = i_tile_valid && i_tile_ready;
   // 当前分块释放状态时提交已准备描述符，保持原有接收与提交周期。
   assign o_tile_commit = p_register_descriptor ?
-    (o_tile_prepared_valid && !i_error && (i_state[$clog2(IDLE)] || i_tile_finish)) : tile_capture;
+    (p_parallel_commit ? i_commit_request :
+     (o_tile_prepared_valid && !i_error && (i_state[$clog2(IDLE)] || i_tile_finish))) : tile_capture;
   // 检查阶段读取已保存地址，描述符输入队列可以同时保存后续准备项。
   assign o_committing_saved_word_hit = p_register_descriptor ? registered_saved_word_hit :
       descriptor_saved_word_valid_q && committing_saved_word_match;
