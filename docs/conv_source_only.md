@@ -82,7 +82,6 @@ git submodule update --init picorv32
 make conv-model conv-driver conv-pcr-guard
 make conv-dma VERILATOR=/path/to/verilator
 make conv-cosim VERILATOR=/path/to/verilator
-make conv-replacement VERILATOR=/path/to/verilator
 make conv-gemm-regression VERILATOR=/path/to/verilator
 make conv-soc-perf VERILATOR=/path/to/verilator \
   CONV_RISCV_GCC=/path/to/riscv64-unknown-elf-gcc

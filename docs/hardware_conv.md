@@ -333,7 +333,7 @@ SIZE=4/8/16 的逐地址计数均确认：上述 75 B 稠密输入的每个字�
 | 旧 GEMM / WS / IS / PCR | 固定原 commit 与修改后各 20 例；输出、周期、AR 请求 / 字节、R 拍数、W 字节逐项比较 | 全部相同；[复现入口](../test/conv_regression/run.py) |
 | 数据 RAM 逻辑推断 | 一个 1024×32 `$mem_v2`；1 同步读 + 1 同步写，4 个独立字节写使能 | PASS；[复现入口](../test/conv_ram_inference/README.md) |
 | 几何预测器最终 RTL | 31 配置、13046 向量；未来事件、拒绝条件、done 时序 | PASS；[复现入口](../test/conv_replacement/predictor_test.py) |
-| 选择性存入最终 RTL | 39 事务；未来替换、临时 line、延迟 hint、错误排空、范围和 LRU 回退 | PASS；[复现入口](../test/conv_replacement/run_cache_policy.py) |
+| 选择性存入历史 RTL | 39 事务；未来替换、临时 line、延迟 hint、错误排空、范围和 LRU 回退 | PASS |
 | 专用替换最终 NPU | 6 构建 / 25 命令；10 层覆盖新默认 1 KiB，3 困难层多容量 / 策略对照 | PASS；[复现入口](../test/conv_replacement/README.md) |
 | 专用替换后的 C/RTL | SIZE=4、新默认 1 KiB；固定 / 随机等待各 6 例，原 NMSIS、AXI-Lite、NPU 与生产 RAM；覆盖新默认容量与几何未启用路径，SIZE=16 几何快路由上述 25 条 NPU 命令覆盖 | PASS；[复现入口](../test/conv_cosim/README.md) |
 | 最终源码原功能回归 | SIZE 4/8/16 共 18 例，加 PCR WS/IS 两例；原 20 项全部重跑，输出、周期及总线指标与最初基线相同 | PASS；[复现入口](../test/conv_regression/run.py) |
@@ -394,7 +394,6 @@ make conv-reuse VERILATOR=/absolute/path/to/verilator
 make conv-input-audit VERILATOR=/absolute/path/to/verilator
 make conv-capacity VERILATOR=/absolute/path/to/verilator
 make conv-real-cnn VERILATOR=/absolute/path/to/verilator
-make conv-replacement VERILATOR=/absolute/path/to/verilator
 make conv-npu VERILATOR=/absolute/path/to/verilator CONV_SIZES='4 8 16'
 make conv-cosim VERILATOR=/absolute/path/to/verilator
 make conv-axil-protocol VERILATOR=/absolute/path/to/verilator
@@ -403,9 +402,7 @@ make conv-gemm-regression VERILATOR=/absolute/path/to/verilator
 make conv-ram-inference YOSYS=yowasp-yosys
 ```
 
-标准集成使用 `CONV_CACHE_SETS=128`、`CONV_CACHE_POLICY=3`。测试脚本可显式选择
-实验参数：`CONV_CACHE_SETS=32 CONV_CACHE_POLICY=2` 为 1 KiB 几何替换；
-`CONV_CACHE_SETS=128 CONV_CACHE_POLICY=0` 为 4 KiB LRU。
+标准集成使用窗口缓存，缓存组数可通过 `CONV_CACHE_SETS` 配置。
 
 不同测试的统计范围分别标出：模型输出、独立前端任务、整 NPU 任务、硬件命令
 与软件回退输出不能相加当作同一类覆盖。测试执行时在 `build/` 或指定目录生成

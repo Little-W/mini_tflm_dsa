@@ -4,7 +4,7 @@
 `cb45d0e`。该算法的前端、预测器与原图 cache 位于共享 `block_dma`。
 以下 next-use 公式适用于 WS；对应实验的 IS 使用同一缓存的 LRU。
 
-当前标准配置使用策略 3 的 **4 KiB 共享窗口缓存**，参数为 128 sets、2 ways、
+当前标准配置使用 **4 KiB 共享窗口缓存**，参数为 128 sets、2 ways、
 16 B line。其 WS、IS 和 DW 的集合映射、预取及队列见
 [矩阵调度与共享窗口缓存](scheduling_and_window_cache.md)。请求接口见
 [DMA 设计说明](block_dma_im2col.md)。实验向量在运行时生成，方法见
@@ -207,7 +207,7 @@ XOR 本身不是充分条件：模型中 Gesture op7 的 2 KiB LRU，从低位�
 源码中有 15 处乘法表达式，操作数与中间位宽不同，不能等同为 15 个物理 64×64
 乘法器，也不能未经综合就当作免费移位。现有 Yosys 在 `return` 语法处停止，尚未
 执行预测器的优化 / 资源统计；这里只提供声明状态与运算结构审查，不提供 gate、
-DSP、面积或 Fmax 数字。详见 [成本审查](../test/conv_replacement/cost/README.md)。
+DSP、面积或 Fmax 数字。
 
 ## 模型对照与验证层级
 
@@ -238,10 +238,8 @@ op16 和 MobileNetV2 op52 的同时驻留需求分别至少为 76、72、192 条
 
 - [实际模型参数与数值生成](../test/conv_models/README.md)
 - [完整请求轨迹生成](../test/conv_replacement/trace_model.py)
-- [同容量策略模型](../test/conv_replacement/focus.py)
 - [几何 oracle](../test/conv_replacement/geometry_oracle.py)
 - [真实预测器 RTL 单测](../test/conv_replacement/predictor_test.py)：31 配置，13046 个现场生成向量。
-- [真实缓存 RTL 专项](../test/conv_replacement/run_cache_policy.py)：39 事务，296 B、24 AR。
 
 ## IA 内前端阶段的真实 NPU 对照
 
@@ -279,8 +277,7 @@ op16 和 MobileNetV2 op52 的同时驻留需求分别至少为 76、72、192 条
 四个单输出通道组的 1×1 层仍每字节只读一次；新策略可把没有后续使用的数据留在
 临时缓冲，降低当前 line 后续 word 的返回开销，周期分别为 14781、65455、33953、
 140550。三个不满足对齐条件的 C1/C8 层在 1 KiB 的输出、访存和周期与原 LRU 完全
-相同。当前 DMA 版本的数值与逐字节访问对照由
-[替换策略 runner](../test/conv_replacement/README.md) 重新生成并执行。
+相同。当前 DMA 版本的验证入口见 [DMA 测试](../test/conv_dma/README.md)。
 
 该阶段默认配置另执行了真实 NMSIS C → AXI-Lite → NPU → SoC RAM 协同仿真，
 当前复现入口见 [C/RTL 测试](../test/conv_cosim/README.md)。
@@ -295,13 +292,10 @@ R 拍数及 W 字节均与最初基线一致。当前
 ## 复现
 
 ```bash
-make conv-replacement VERILATOR=/absolute/path/to/verilator
-# 几何替换实验：1 KiB，策略 2。
-make conv-npu CONV_CACHE_SETS=32 CONV_CACHE_POLICY=2 VERILATOR=/absolute/path/to/verilator
-# 原 4 KiB LRU 参数对照。
-make conv-npu CONV_CACHE_SETS=128 CONV_CACHE_POLICY=0 VERILATOR=/absolute/path/to/verilator
+python3 test/conv_replacement/trace_model.py
+python3 test/conv_replacement/geometry_oracle.py
+python3 test/conv_replacement/predictor_test.py --verilator /absolute/path/to/verilator
+make conv-npu CONV_CACHE_SETS=32 VERILATOR=/absolute/path/to/verilator
 ```
 
-`conv-replacement` 包含轨迹核对、几何 oracle、预测器 RTL、缓存专项及最终 25 条
-原 NPU 命令。缓存容量和策略是 elaboration 参数；运行时几何参数动态选择适用的
-硬件路径，不会在运行时改变已综合的 RAM 大小。
+预测器测试使用生成的几何向量；当前卷积 NPU 测试使用窗口缓存。
