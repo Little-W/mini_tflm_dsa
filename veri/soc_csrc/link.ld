@@ -2,10 +2,11 @@ OUTPUT_ARCH("riscv")
 ENTRY(_start)
 
 __ram_length = DEFINED(__ram_length) ? __ram_length : 2048K;
+__ram_origin = DEFINED(__ram_origin) ? __ram_origin : 0;
 
 MEMORY
 {
-  ram (rwx) : ORIGIN = 0x00000000, LENGTH = __ram_length
+  ram (rwx) : ORIGIN = __ram_origin, LENGTH = __ram_length
 }
 
 SECTIONS
@@ -17,6 +18,7 @@ SECTIONS
     *(.text*)
     *(.rodata*)
   } > ram
+  ASSERT(_start == ORIGIN(ram), "reset vector must begin at RAM base")
 
   .preinit_array : {
     PROVIDE_HIDDEN(__preinit_array_start = .);

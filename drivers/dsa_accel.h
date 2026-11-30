@@ -50,6 +50,7 @@
 #define NPU_CTRL_CFG_16X8       (1u << 5)
 
 #define NPU_STATUS_DONE      (1u << 2)
+#define NPU_STATUS_BUSY      (1u << 1)
 #define NPU_STATUS_ERR_SHIFT 3u
 #define NPU_STATUS_ERR_MASK  (3u << NPU_STATUS_ERR_SHIFT)
 
@@ -124,6 +125,32 @@ static inline uint32_t dsa_reg_read(uint32_t byte_offset)
 #define DSA_SUCCESS         0x00000000u
 #define DSA_ERR_NULL_PTR    0x00000002u
 #define DSA_ERR_INVALID_DIM 0x00000003u
+#define DSA_ERR_IRQ_BUSY    0x80000002u
+#define DSA_ERR_IRQ_UNSUPPORTED 0x80000003u
+
+/* PicoRV32 NPU interrupt completion, one outstanding completion at a time.
+ * Serialize all NPU accesses across tasks. Disable this interrupt before using
+ * any synchronous polling driver, and consume its result before re-enabling.
+ * The callback runs in interrupt context and must not submit NPU work or call
+ * these APIs; its result pointer is valid only for the duration of the call.
+ * Each completion masks IRQ 3 until explicitly enabled again.
+ * When submitting a task through registers, set NPU_CTRL_IRQ_ENABLE in CTRL.
+ * Keep IRQ enabled until the outstanding operation completes; the caller owns
+ * the NPU until its completion is consumed. Protect that ownership across
+ * tasks with the platform's lock. No IRQ API is callable from the callback.
+ * Define DSA_PICORV32_IRQ when compiling dsa_accel.c for a platform that
+ * connects IRQ 3 and uses the PicoRV32 q-register IRQ mode.
+ * enable returns 0 on success and -1 when a result remains unconsumed or the
+ * target is unsupported. take_result returns 1, 0, or -1 for a null pointer.
+ */
+typedef struct {
+    uint32_t status;
+    uint32_t wb_data;
+} dsa_irq_result_t;
+typedef void (*dsa_irq_callback_t)(const dsa_irq_result_t *result, void *context);
+int dsa_irq_enable(dsa_irq_callback_t callback, void *context);
+void dsa_irq_disable(void);
+int dsa_irq_take_result(dsa_irq_result_t *result);
 
 /* ========== 数据类型枚举 ========== */
 typedef enum {
@@ -189,7 +216,18 @@ typedef struct {
 /* Pure schedule selection; use dsa_matrix_query once during preparation. */
 uint32_t dsa_matmul_plan(const dsa_matmul_config_t *config,
     const dsa_matrix_limits_t *limits, dsa_schedule_t *schedule);
+/* On a PicoRV32 IRQ build, reject polling while IRQ 3 is enabled or an IRQ
+ * completion is outstanding. Other synchronous NPU APIs require the caller to
+ * disable IRQ 3 and serialize access across tasks. */
 uint32_t dsa_matmul_execute(const dsa_matmul_config_t *config);
+/* Start a matrix operation and return immediately. Completion is reported by
+ * the callback and dsa_irq_take_result; decode errors from result.status using
+ * NPU_STATUS_ERR_MASK and NPU_STATUS_ERR_SHIFT. Return DSA_SUCCESS if started.
+ * Serialize this call with every other NPU user for the full operation. A
+ * busy device, pending DONE, enabled IRQ, or unconsumed result returns
+ * DSA_ERR_IRQ_BUSY without acknowledging or replacing that completion. */
+uint32_t dsa_matmul_start_irq(const dsa_matmul_config_t *config,
+                              dsa_irq_callback_t callback, void *context);
 uint32_t dsa_build_cfg_word(const dsa_matmul_config_t *config);
 void dsa_matmul_config_init(dsa_matmul_config_t *config);
 void dsa_matmul_select_reuse(uint32_t K, uint32_t N, uint32_t M,

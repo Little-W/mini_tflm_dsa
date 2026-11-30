@@ -380,8 +380,11 @@
         .ENABLE_MUL(CPU_ENABLE_MUL),
         .ENABLE_FAST_MUL(CPU_ENABLE_FAST_MUL),
         .ENABLE_DIV(CPU_ENABLE_DIV),
-        .ENABLE_IRQ(0),
+        .ENABLE_IRQ(1),
+        // NPU completion is a level held until software clears its status.
+        .LATCHED_IRQ(32'hffff_fff7),
         .PROGADDR_RESET(CPU_RAM_BASE),
+        .PROGADDR_IRQ(CPU_RAM_BASE + 32'h10),
         .STACKADDR(CPU_RAM_BASE + (CPU_MEM_DP * 4))
     ) u_picorv32 (
         .clk(clk),
@@ -407,7 +410,7 @@
         .pcpi_rd(32'b0),
         .pcpi_wait(1'b0),
         .pcpi_ready(1'b0),
-        .irq(32'b0),
+        .irq({28'b0, npu_irq, 3'b0}),
         .eoi(),
         .trace_valid(),
         .trace_data()

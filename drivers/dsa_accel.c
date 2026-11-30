@@ -41,6 +41,87 @@ static void dsa_memory_barrier(void) {
 #endif
 }
 
+#if defined(DSA_PICORV32_IRQ) && defined(__riscv) && (__riscv_xlen == 32)
+#define DSA_CPU_IRQ_NPU (1u << 3)
+static volatile uint32_t dsa_irq_result_valid;
+static volatile uint32_t dsa_irq_matmul_active;
+static volatile dsa_irq_result_t dsa_irq_result;
+static dsa_irq_callback_t dsa_irq_callback;
+static void *dsa_irq_context;
+
+/* PicoRV32 maskirq atomically replaces the mask and returns its old value. */
+static uint32_t dsa_irq_set_mask(uint32_t mask) {
+    register uint32_t a0 __asm__("a0") = mask;
+    __asm__ volatile (".word 0x0605650b" : "+r" (a0) :: "memory");
+    return a0;
+}
+
+int dsa_irq_enable(dsa_irq_callback_t callback, void *context) {
+    uint32_t old_mask = dsa_irq_set_mask(~0u);
+    if (dsa_irq_result_valid) {
+        dsa_irq_set_mask(old_mask);
+        return -1;
+    }
+    dsa_irq_callback = callback;
+    dsa_irq_context = context;
+    dsa_memory_barrier();
+    dsa_irq_set_mask(old_mask & ~DSA_CPU_IRQ_NPU);
+    return 0;
+}
+
+void dsa_irq_disable(void) {
+    uint32_t old_mask = dsa_irq_set_mask(~0u);
+    dsa_irq_set_mask(old_mask | DSA_CPU_IRQ_NPU);
+}
+
+int dsa_irq_take_result(dsa_irq_result_t *result) {
+    uint32_t old_mask;
+    int valid;
+    if (!result) return -1;
+    old_mask = dsa_irq_set_mask(~0u);
+    valid = (int)dsa_irq_result_valid;
+    if (valid) {
+        result->status = dsa_irq_result.status;
+        result->wb_data = dsa_irq_result.wb_data;
+        dsa_irq_result_valid = 0u;
+    }
+    dsa_irq_set_mask(old_mask);
+    return valid;
+}
+
+void dsa_irq_handler(uint32_t pending) {
+    uint32_t status;
+    dsa_irq_result_t result;
+    uint32_t old_mask;
+    if (!(pending & DSA_CPU_IRQ_NPU)) return;
+    status = dsa_reg_read(NPU_REG_STATUS);
+    if (!(status & NPU_STATUS_DONE)) return;
+    old_mask = dsa_irq_set_mask(~0u);
+    dsa_irq_set_mask(old_mask | DSA_CPU_IRQ_NPU);
+    result.status = status;
+    result.wb_data = dsa_reg_read(NPU_REG_WB_DATA);
+    dsa_irq_result.status = result.status;
+    dsa_irq_result.wb_data = result.wb_data;
+    dsa_irq_result_valid = 1u;
+    dsa_irq_matmul_active = 0u;
+    dsa_reg_write(NPU_REG_STATUS, NPU_STATUS_DONE);
+    dsa_memory_barrier();
+    if (dsa_irq_callback) dsa_irq_callback(&result, dsa_irq_context);
+}
+#else
+int dsa_irq_enable(dsa_irq_callback_t callback, void *context) {
+    (void)callback;
+    (void)context;
+    return -1;
+}
+
+void dsa_irq_disable(void) { }
+
+int dsa_irq_take_result(dsa_irq_result_t *result) {
+    return result ? 0 : -1;
+}
+#endif
+
 static inline uint32_t eval_reuse_time(uint32_t x_int, uint32_t y_int,
                                 uint32_t z_int, uint32_t a,
                                 uint32_t b) {
@@ -273,20 +354,9 @@ static uint32_t configure_mmio_registers(const dsa_matmul_config_t *config,
     return DSA_SUCCESS;
 }
 
-uint32_t dsa_matmul_execute(const dsa_matmul_config_t *config)
-{
-    uint32_t status,ctrl,cfg_word,result,dataflow_mode;
-    uint32_t timeout=DSA_MATMUL_TIMEOUT;
-    if (!config) return DSA_ERR_NULL_PTR;
-    status=configure_mmio_registers(config,&dataflow_mode);
-    if (status!=DSA_SUCCESS) return status;
-
-    cfg_word = dsa_build_cfg_word(config);
-    (void)cfg_word;
-
-    dsa_reg_write(NPU_REG_STATUS, NPU_STATUS_DONE);
-
-    ctrl = NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE;
+static uint32_t dsa_matmul_ctrl(const dsa_matmul_config_t *config,
+                                uint32_t dataflow_mode) {
+    uint32_t ctrl = NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE;
     if (config->lhs_dtype == DSA_DTYPE_S16) {
         ctrl |= NPU_CTRL_CFG_16BITS_IA;
     }
@@ -304,6 +374,63 @@ uint32_t dsa_matmul_execute(const dsa_matmul_config_t *config)
     }
     if (config->lhs_tile_packed) ctrl |= NPU_CTRL_LHS_TILE_PACKED;
     if (config->rhs_tile_packed) ctrl |= NPU_CTRL_RHS_TILE_PACKED;
+    return ctrl;
+}
+
+uint32_t dsa_matmul_start_irq(const dsa_matmul_config_t *config,
+                              dsa_irq_callback_t callback, void *context) {
+#if defined(DSA_PICORV32_IRQ) && defined(__riscv) && (__riscv_xlen == 32)
+    uint32_t status, dataflow_mode, old_mask;
+    if (!config) return DSA_ERR_NULL_PTR;
+    old_mask = dsa_irq_set_mask(~0u);
+    if (dsa_irq_matmul_active || dsa_irq_result_valid ||
+        !(old_mask & DSA_CPU_IRQ_NPU)) {
+        dsa_irq_set_mask(old_mask);
+        return DSA_ERR_IRQ_BUSY;
+    }
+    dsa_irq_set_mask(old_mask);
+    status = dsa_reg_read(NPU_REG_STATUS);
+    if (status & (NPU_STATUS_BUSY | NPU_STATUS_DONE)) return DSA_ERR_IRQ_BUSY;
+    status = configure_mmio_registers(config, &dataflow_mode);
+    if (status != DSA_SUCCESS) return status;
+    dsa_irq_matmul_active = 1u;
+    if (dsa_irq_enable(callback, context) != 0) {
+        dsa_irq_matmul_active = 0u;
+        return DSA_ERR_IRQ_BUSY;
+    }
+    dsa_memory_barrier();
+    dsa_reg_write(NPU_REG_CTRL, dsa_matmul_ctrl(config, dataflow_mode));
+    return DSA_SUCCESS;
+#else
+    (void)config;
+    (void)callback;
+    (void)context;
+    return DSA_ERR_IRQ_UNSUPPORTED;
+#endif
+}
+
+uint32_t dsa_matmul_execute(const dsa_matmul_config_t *config)
+{
+    uint32_t status,ctrl,cfg_word,result,dataflow_mode;
+    uint32_t timeout=DSA_MATMUL_TIMEOUT;
+    if (!config) return DSA_ERR_NULL_PTR;
+#if defined(DSA_PICORV32_IRQ) && defined(__riscv) && (__riscv_xlen == 32)
+    {
+        uint32_t old_mask = dsa_irq_set_mask(~0u);
+        uint32_t conflict = !(old_mask & DSA_CPU_IRQ_NPU) ||
+                            dsa_irq_matmul_active || dsa_irq_result_valid;
+        dsa_irq_set_mask(old_mask);
+        if (conflict) return DSA_ERR_IRQ_BUSY;
+    }
+#endif
+    status=configure_mmio_registers(config,&dataflow_mode);
+    if (status!=DSA_SUCCESS) return status;
+
+    cfg_word = dsa_build_cfg_word(config);
+    (void)cfg_word;
+
+    dsa_reg_write(NPU_REG_STATUS, NPU_STATUS_DONE);
+    ctrl = dsa_matmul_ctrl(config, dataflow_mode);
     dsa_memory_barrier();
     dsa_reg_write(NPU_REG_CTRL, ctrl);
 
