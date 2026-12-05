@@ -262,43 +262,10 @@
   // A temporary valid gap can appear between cached IA slots.  Only the
   // explicit tile_done marker is allowed to publish a bank to the writer.
   wire finish_write_bank = in_valid && in_tile_done;
-  logic [BANK_COUNT_WIDTH-1:0] co_count_partial [5];
-  logic [BANK_COUNT_WIDTH-1:0] co_count_sum [5], co_count_carry [5];
-  logic [BANK_COUNT_WIDTH-1:0] co_count_constant;
   logic [BANK_COUNT_WIDTH-1:0] co_count_after;
-  // 释放块数的部分积与当前数量同时归并，只在最后一级传播算术进位。
-  for (genvar term = 0; term < 5; term++) begin : g_count_partial
-    assign co_count_partial[term] = ~((BANK_COUNT_WIDTH'(coalesce_cols[4:0]) << term) &
-        {BANK_COUNT_WIDTH{coalesce_rows[term]}});
-  end
-  assign co_count_constant = BANK_COUNT_WIDTH'(5) +
+  // 合并结束时复用已截断的块数，同时计入本周期完成的写入。
+  assign co_count_after = ready_bank_count_q - co_tiles +
       BANK_COUNT_WIDTH'(finish_write_bank && !write_bank_blocked);
-  assign co_count_sum[0] = ready_bank_count_q ^ co_count_partial[0] ^ co_count_partial[1];
-  assign co_count_carry[0] = ((ready_bank_count_q & co_count_partial[0]) |
-      (ready_bank_count_q & co_count_partial[1]) | (co_count_partial[0] & co_count_partial[1])) << 1;
-  assign co_count_sum[1] = co_count_partial[2] ^ co_count_partial[3] ^ co_count_partial[4];
-  assign co_count_carry[1] = ((co_count_partial[2] & co_count_partial[3]) |
-      (co_count_partial[2] & co_count_partial[4]) | (co_count_partial[3] & co_count_partial[4])) << 1;
-  assign co_count_sum[2] = co_count_sum[0] ^ co_count_carry[0] ^ co_count_sum[1];
-  assign co_count_carry[2] = ((co_count_sum[0] & co_count_carry[0]) |
-      (co_count_sum[0] & co_count_sum[1]) | (co_count_carry[0] & co_count_sum[1])) << 1;
-  assign co_count_sum[3] = co_count_sum[2] ^ co_count_carry[2] ^ co_count_carry[1];
-  assign co_count_carry[3] = ((co_count_sum[2] & co_count_carry[2]) |
-      (co_count_sum[2] & co_count_carry[1]) | (co_count_carry[2] & co_count_carry[1])) << 1;
-  assign co_count_sum[4] = co_count_sum[3] ^ co_count_carry[3] ^ co_count_constant;
-  assign co_count_carry[4] = ((co_count_sum[3] & co_count_carry[3]) |
-      (co_count_sum[3] & co_count_constant) | (co_count_carry[3] & co_count_constant)) << 1;
-  always_comb begin
-    co_count_after = co_count_sum[4] + co_count_carry[4];
-`ifndef SYNTHESIS
-    case (^{ready_bank_count_q, coalesce_rows[4:0], coalesce_cols[4:0],
-        finish_write_bank, write_bank_blocked})
-      1'b0, 1'b1: begin end
-      default: co_count_after = ready_bank_count_q - co_tiles +
-          BANK_COUNT_WIDTH'(finish_write_bank && !write_bank_blocked);
-    endcase
-`endif
-  end
 
   always_ff @(posedge clk) begin
     if (!rst_n) write_bank_mask_q <= {{(BANKS-1){1'b0}}, 1'b1};

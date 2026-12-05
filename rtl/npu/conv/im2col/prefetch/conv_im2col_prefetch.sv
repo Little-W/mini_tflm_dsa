@@ -42,7 +42,7 @@ module conv_im2col_prefetch #(
   input wire logic [31:0] i_request_index_q, // 已保存需求请求的窗口索引。
   input wire logic [31:0] i_request_epoch_q, // 已保存需求请求的代次编号。
   input wire logic i_short_pixel_q, // 当前像素的字节数小于预取使用的缓存行范围。
-  input wire logic [15:0] i_retire_last_row_q, // 窗口回收判断使用的最后一个输出行索引。
+  input wire logic [15:0] i_last_output_row_q, // 最后一个输出行索引。
   input wire logic [15:0] i_second_last_row_q, // 已保存的倒数第二个输出行索引。
   input wire logic [15:0] i_last_output_col_q, // 已保存的最后一个输出列坐标。
   input wire logic [15:0] i_second_last_col_q, // 已保存的倒数第二个输出列坐标。
@@ -53,7 +53,7 @@ module conv_im2col_prefetch #(
   input wire logic signed [p_coord_w-1:0] i_incoming_ix, // 输入描述符解码得到的有符号输入横坐标。
   input wire logic [31:0] i_req_index, // 当前请求的窗口索引。
   input wire logic [31:0] i_req_epoch, // 当前请求的代次编号。
-  input wire logic [1:0][31:0] i_retirement_result, // 需求与预取所对应的两个退役位置结果。
+  input wire logic [1:0][31:0] i_rank_result, // 需求与预取对应的完整窗口顺序。
   input wire logic i_req_index_valid, // 当前请求的窗口索引有效。
   input wire logic [4:0] i_window_index_shift_q, // 窗口索引换算采用的已保存移位量。
   input wire logic [31:0] i_pf_step_base, // 预取扫描的基础步进量。
@@ -84,11 +84,11 @@ module conv_im2col_prefetch #(
   output logic [31:0] o_pf0_y, // 预取坐标推进后保存的输入纵坐标。
   output logic [31:0] o_pf1_pixel, // 预取位置对应的线性像素索引。
   output logic [31:0] o_pf1_channel, // 地址形成阶段保存的预取通道位置。
-  output logic [31:0] o_pf1_retire, // 预取请求对应的退役位置。
+  output logic [31:0] o_pf1_rank, // 预取请求对应的完整窗口顺序。
   output logic [31:0] o_pf1_ref_addr, // 发起本次预取的需求请求地址。
   output logic [31:0] o_pf1_ref_index, // 发起本次预取的需求窗口索引。
   output logic [31:0] o_pf1_ref_epoch, // 发起本次预取的需求代次编号。
-  output logic [31:0] o_pf1_ref_retire, // 发起本次预取的需求退役位置。
+  output logic [31:0] o_pf1_ref_rank, // 发起本次预取的需求窗口顺序。
   output logic o_pf1_ref_index_valid, // 保存的需求窗口索引有效。
   output logic o_pf1_fragment, // 当前预取采用卷积核行片段方式。
   output logic o_pf1_coordinate_valid // 已保存的预取坐标处于有效输入范围。
@@ -177,7 +177,7 @@ module conv_im2col_prefetch #(
   } prefetch_reference_t;
   prefetch_reference_t reference_q;
   logic [31:0] channel_q [2];
-  logic [31:0] reference_retire_q;
+  logic [31:0] reference_rank_q;
   logic fragment_q;
   logic coordinate_valid_q;
   logic signed [p_coord_w-1:0] accepted_coordinate_q [2];
@@ -193,7 +193,7 @@ module conv_im2col_prefetch #(
   assign o_pf1_ref_epoch = reference_q.epoch;
   assign o_pf1_ref_index = reference_q.index;
   assign o_pf1_ref_index_valid = reference_q.index_valid;
-  assign o_pf1_ref_retire = reference_retire_q;
+  assign o_pf1_ref_rank = reference_rank_q;
   assign o_pfa_channel = channel_q[0];
   assign o_pfa_y = accepted_coordinate_q[1];
 
@@ -494,7 +494,7 @@ module conv_im2col_prefetch #(
                             pf_wrap_once ? 17'(i_c.stride_h) : 17'd0;
           pf_window_row_valid_q<=pf_wrap_twice ?
               (i_c.output_h>1 && output_coordinate_q[1]<32'(i_second_last_row_q)) :
-              (!pf_wrap_once || output_coordinate_q[1]<32'(i_retire_last_row_q));
+              (!pf_wrap_once || output_coordinate_q[1]<32'(i_last_output_row_q));
         end
         3: begin
           prefetch_horizontal_low_carry_q <= prefetch_horizontal_low_carry;
@@ -503,13 +503,13 @@ module conv_im2col_prefetch #(
           projected_coordinate_q[0] <= pf_x;
           projected_coordinate_q[1] <= pf_y;
           channel_q[1] <= pf_channel;
-          reference_retire_q <= i_retirement_result[1];
+          reference_rank_q <= i_rank_result[1];
           fragment_q <= pf_next_fragment;
           coordinate_valid_q <= pf_coordinate_valid;
         end
         6: begin
           o_pf1_pixel <= i_prefetch_pixel_sum;
-          o_pf1_retire <= i_retirement_result[1];
+          o_pf1_rank <= i_rank_result[1];
           coordinate_valid_q <= coordinate_valid_q &&
               projected_coordinate_q[0] < 32'(i_c.input_w) &&
               projected_coordinate_q[1] < 32'(i_c.input_h);

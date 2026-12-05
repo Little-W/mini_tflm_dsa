@@ -17,7 +17,6 @@
   parameter int DEPTH=WAYS*SETS*(LINE_BYTES/4),
   parameter int DA=$clog2(DEPTH),
   parameter int TAGW=32-LB-SI,
-  parameter bit p_defer_retire_shift=1'b0,
   parameter bit p_preview_request=1'b0
 ) (
   input wire logic clk /* 工作时钟 */, rst_n /* 低有效复位 */,
@@ -60,7 +59,7 @@
   input wire logic req_window_index_valid = 1'b0 /* 正式请求携带有效窗口索引 */,
   input wire logic [31:0] req_window_index = 32'd0 /* 正式请求的窗口索引 */,
   input wire logic [31:0] req_window_epoch = 32'd0 /* 正式请求的窗口代次 */,
-  input wire logic [31:0] req_window_retire = 32'hffff_ffff /* 正式请求对应缓存行的释放顺序 */,
+  input wire logic [31:0] req_window_rank = 32'hffff_ffff /* 正式请求对应缓存行的完整窗口顺序 */,
   input wire logic [31:0] req_window_progress = 32'd0 /* 当前窗口遍历的执行进度 */,
   input wire logic prefetch_valid = 1'b0 /* 预取请求有效 */,
   output logic prefetch_ready /* 缓存可接收预取请求 */,
@@ -68,7 +67,7 @@
   input wire logic prefetch_window_index_valid = 1'b0 /* 预取请求携带有效窗口索引 */,
   input wire logic [31:0] prefetch_window_index = 32'd0 /* 预取目标的窗口索引 */,
   input wire logic [31:0] prefetch_window_epoch = 32'd0 /* 预取目标的窗口代次 */,
-  input wire logic [31:0] prefetch_window_retire = 32'hffff_ffff /* 预取缓存行的释放顺序 */,
+  input wire logic [31:0] prefetch_window_rank = 32'hffff_ffff /* 预取缓存行的完整窗口顺序 */,
   input wire logic prefetch_next_fragment = 1'b0 /* 预取候选为当前数据的后续片段 */,
   input wire logic prefetch_ref_valid = 1'b0 /* 预取参考位置有效 */,
   input wire logic [31:0] prefetch_ref_addr = 32'd0 /* 预取参考位置的字节地址 */,
@@ -78,7 +77,6 @@
   generate begin : g_window
     conv_windowed_cache #(.SETS(SETS),.WAYS(WAYS),.LINE_BYTES(LINE_BYTES),
       .DEMAND_DEPTH(DEMAND_DEPTH),.BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(READ_WIDTH),.DMA_MAX_BYTES(DMA_MAX_BYTES),
-      .p_defer_retire_shift(p_defer_retire_shift),
       .p_preview_request(p_preview_request)) u_window (.*);
   end endgenerate
 endmodule

@@ -115,7 +115,7 @@ capacity-check:
 	  $(CAPACITY_INSPECT_MEASURE_ARGS) --verilator '$(CAPACITY_VERILATOR)'
 
 capacity-test:
-	$(PYTHON) -m unittest discover -s '$(NPU_CONFIG_ROOT)/test/capacity' -p 'test_*.py' -v
+	$(PYTHON) -m unittest discover -s '$(NPU_CONFIG_ROOT)/verif/capacity/unit' -p 'test_*.py' -v
 
 npu-config-force:
 endif

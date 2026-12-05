@@ -79,6 +79,7 @@ module bias_loader_ctrl #(
   logic                 bias_switch_d;
   logic                 tail_pending;
   count_t remaining_blocks;
+  count_t prepared_group_blocks;
   count_t bounded_load_count;
   load_count_t bounded_load_count_narrow;
   count_t load_tail_offset;
@@ -175,14 +176,7 @@ module bias_loader_ctrl #(
     case (state)
       S_INIT_MARK: o_current_block_idx_nxt = '0;
       S_NEXT_MARK: o_current_block_idx_nxt = load_block_idx;
-      S_INIT_GROUP: begin
-        o_group_blocks_needed_nxt = (geometry_count == '0) ? '0 :
-            (current_is_last_group ? geometry_count : step_blocks);
-      end
-      S_NEXT_GROUP: begin
-        o_group_blocks_needed_nxt = (geometry_count == '0) ? '0 :
-            (current_is_last_group ? remaining_blocks : step_blocks);
-      end
+      S_INIT_GROUP, S_NEXT_GROUP: o_group_blocks_needed_nxt = prepared_group_blocks;
       default: begin
       end
     endcase
@@ -213,6 +207,7 @@ module bias_loader_ctrl #(
       tail_pending          <= 1'b0;
       bias_switch_d          <= 1'b0;
       remaining_blocks      <= '0;
+      prepared_group_blocks <= '0;
       load_tail_offset      <= '0;
       load_window_last      <= 1'b0;
       tail_base_addr        <= '0;
@@ -242,6 +237,7 @@ module bias_loader_ctrl #(
         dma_row_offset      <= '0;
         tail_pending        <= 1'b0;
         remaining_blocks    <= '0;
+        prepared_group_blocks <= '0;
         load_tail_offset    <= '0;
         load_window_last    <= 1'b0;
         tail_base_addr      <= '0;
@@ -273,6 +269,9 @@ module bias_loader_ctrl #(
           end
 
           S_INIT_MARK: begin
+            // 在分组标记边沿保存下一状态使用的块数。
+            prepared_group_blocks <= (geometry_count == '0) ? '0 :
+                ((last_group_start_idx == '0) ? geometry_count : step_blocks);
             current_is_last_group <= (geometry_count == '0) ||
                                      (last_group_start_idx == '0);
             load_block_idx        <= '0;
@@ -367,6 +366,9 @@ module bias_loader_ctrl #(
           end
 
           S_NEXT_MARK: begin
+            // 使用本边沿的剩余块数和末组条件准备下一组大小。
+            prepared_group_blocks <= (geometry_count == '0) ? '0 :
+                ((load_block_idx >= last_group_start_idx) ? count_t'(arithmetic_o_sum) : step_blocks);
             current_is_last_group <= (geometry_count == '0) ||
                                      (load_block_idx >= last_group_start_idx);
             remaining_blocks      <= count_t'(arithmetic_o_sum);

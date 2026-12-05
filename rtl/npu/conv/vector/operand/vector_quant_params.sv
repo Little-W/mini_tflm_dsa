@@ -29,7 +29,6 @@ module vector_quant_params #(
     localparam int p_rows = (p_entries + p_banks - 1) / p_banks;
     localparam int p_row_width = (p_rows <= 1) ? 1 : $clog2(p_rows);
     localparam int p_word_index_width = p_dma_index_width + 1;
-    localparam int p_read_ports = p_parallel_output ? p_rows : 1;
     logic [p_word_index_width-1:0] write_index [0:p_banks-1];
     logic [37:0] write_data [0:p_banks-1];
     logic [37:0] bank_read_data [0:p_banks-1];
@@ -52,10 +51,6 @@ module vector_quant_params #(
         logic regfile_i_wr_en;
         logic [p_row_width-1:0] regfile_i_wr_addr;
         logic [37:0] regfile_i_wr_data;
-        logic [37:0] regfile_i_wr_mask;
-        logic [p_read_ports-1:0] regfile_i_rd_en;
-        logic [p_read_ports-1:0][p_row_width-1:0] regfile_i_rd_addr;
-        logic [p_read_ports-1:0][37:0] regfile_o_rd_data;
 
         always_comb begin
             regfile_i_wr_en = 1'b0;
@@ -71,39 +66,49 @@ module vector_quant_params #(
                 end
             end
         end
-        assign regfile_i_wr_mask = {{6{i_wr_shift}}, {32{i_wr_multiplier}}};
-        assign regfile_i_rd_en = '1;
         if (p_parallel_output) begin : g_parallel_read
-            // 固定地址读取直接连接原存储项，全部通道共用同一份参数状态。
+            logic [37:0] channel_data [p_rows];
+            // 每个固定通道独立存储，乘数与移位参数分别按使能更新。
             for (genvar row = 0; row < p_rows; row++) begin : g_row
-                assign regfile_i_rd_addr[row] = p_row_width'(row);
-                assign bank_parallel_data[bank_index][row] = regfile_o_rd_data[row];
+                always_ff @(posedge clk) begin
+                    if (regfile_i_wr_en && (regfile_i_wr_addr == p_row_width'(row))) begin
+                        if (i_wr_multiplier) begin
+                            channel_data[row][31:0] <= regfile_i_wr_data[31:0];
+                        end
+                        if (i_wr_shift) begin
+                            channel_data[row][37:32] <= regfile_i_wr_data[37:32];
+                        end
+                    end
+                end
+                assign bank_parallel_data[bank_index][row] = channel_data[row];
             end
-            assign bank_read_data[bank_index] = regfile_o_rd_data[p_row_width'(i_rd_index / p_banks)];
+            assign bank_read_data[bank_index] = channel_data[p_row_width'(i_rd_index / p_banks)];
         end else begin : g_single_read
+            logic [0:0][p_row_width-1:0] regfile_i_rd_addr;
+            logic [0:0][37:0] regfile_o_rd_data;
             assign regfile_i_rd_addr[0] = p_row_width'(i_rd_index / p_banks);
             assign bank_read_data[bank_index] = regfile_o_rd_data[0];
             for (genvar row = 0; row < p_rows; row++) begin : g_row
                 assign bank_parallel_data[bank_index][row] = '0;
             end
+            regfile #(
+                .p_data_width(38),
+                .p_depth(p_rows),
+                .p_addr_width(p_row_width),
+                .p_write_unit(1),
+                .p_read_ports(1),
+                .p_sync_read(1'b0)
+            ) u_regfile (
+                .clk(clk),
+                .i_wr_en(regfile_i_wr_en),
+                .i_wr_addr(regfile_i_wr_addr),
+                .i_wr_data(regfile_i_wr_data),
+                .i_wr_mask({{6{i_wr_shift}}, {32{i_wr_multiplier}}}),
+                .i_rd_en(1'b1),
+                .i_rd_addr(regfile_i_rd_addr),
+                .o_rd_data(regfile_o_rd_data)
+            );
         end
-        regfile #(
-            .p_data_width(38),
-            .p_depth(p_rows),
-            .p_addr_width(p_row_width),
-            .p_write_unit(1),
-            .p_read_ports(p_read_ports),
-            .p_sync_read(1'b0)
-        ) u_regfile (
-            .clk(clk),
-            .i_wr_en(regfile_i_wr_en),
-            .i_wr_addr(regfile_i_wr_addr),
-            .i_wr_data(regfile_i_wr_data),
-            .i_wr_mask(regfile_i_wr_mask),
-            .i_rd_en(regfile_i_rd_en),
-            .i_rd_addr(regfile_i_rd_addr),
-            .o_rd_data(regfile_o_rd_data)
-        );
     end
 
     //! 2. 当前量化通道的异步读取

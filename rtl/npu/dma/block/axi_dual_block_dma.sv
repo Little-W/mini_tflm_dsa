@@ -22,7 +22,8 @@
     parameter int unsigned CONV_CACHE_SETS = 128,
     parameter int unsigned CONV_CACHE_WAYS = 2,
     parameter int unsigned CONV_LINE_BYTES = 16,
-    parameter bit p_prepared_image_columns = 1'b0
+    parameter bit p_prepared_image_columns = 1'b0,
+    parameter bit p_s16_window_coalesce = 1'b0 // 合并十六位窗口的分段响应
 ) (
     input wire logic clk /* 工作时钟 */,
     input wire logic rst_n /* 低有效复位 */,
@@ -51,6 +52,22 @@
     input  wire conv_im2col_pkg::conv_cfg_t conv_cfg = '0 /* 图像尺寸、卷积核、步长及填充等任务参数 */,
     input  wire logic [31:0] conv_sched_r = 32'd0 /* 卷积调度的行复用块数 */,
     input  wire logic [31:0] conv_sched_groups = 32'd0 /* 卷积调度的分组总数 */,
+    input wire logic coord_hint_valid = 1'b0 /* 提前坐标候选有效 */,
+    output logic coord_hint_ready /* 可以接收提前坐标候选 */,
+    output logic coord_hint_ready_early /* 不包含全体取消条件的提前接收资格 */,
+    input wire logic [15:0] coord_hint_id = '0 /* 提前候选事务编号 */,
+    input wire logic [15:0] coord_hint_config = '0 /* 提前候选配置编号 */,
+    input wire logic [31:0] coord_hint_p0 = '0 /* 提前候选输出位置 */,
+    input wire logic [31:0] coord_hint_q0 = '0 /* 提前候选通道位置 */,
+    input wire logic coord_final_valid = 1'b0 /* 完整候选描述符有效 */,
+    output logic coord_final_ready /* 可以接收完整候选 */,
+    input wire logic [15:0] coord_final_id = '0 /* 完整候选事务编号 */,
+    input wire logic [15:0] coord_final_config = '0 /* 完整候选配置编号 */,
+    input wire logic [191:0] coord_final_fields = '0 /* 完整候选描述符字段 */,
+    input wire logic coord_cancel_valid = 1'b0 /* 指定候选已撤销 */,
+    input wire logic [15:0] coord_cancel_id = '0 /* 撤销候选的事务编号 */,
+    input wire logic [15:0] coord_cancel_config = '0 /* 撤销候选的配置编号 */,
+    input wire logic coord_cancel_all = 1'b0 /* 清除全部候选 */,
     input  wire logic [31:0] conv_range_base [4] = '{default:'0} /* 各允许访问区域的首字节地址 */,
     input  wire logic [32:0] conv_range_end [4] = '{default:'0} /* 各允许访问区域的不包含末端地址 */,
     output logic conv_error /* 图像展开读取出现配置或传输错误 */, conv_busy /* 图像展开前端仍有活动请求 */,
@@ -220,6 +237,10 @@
     logic [CONV_RW-1:0] rows_q, cols_q;
     logic [SLOT_W-1:0] slot_q;
     logic win_frontend_valid,win_frontend_active,win_frontend_rsp_ready,win_queue_req_ready;
+    logic window_merge_input_ready,window_merge_valid,window_merge_last,window_merge_error,unused_window_merge_busy;
+    logic [CONV_CW-1:0] window_merge_col;
+    logic signed [15:0] window_merge_data [WINDOW_LANES];
+    logic [WINDOW_LANES-1:0] window_merge_mask;
     logic [31:0] win_frontend_p0,win_frontend_q0,win_frontend_cols;
     logic win_cols_valid;
     logic [CONV_CW-1:0] win_response_col;
@@ -245,9 +266,34 @@
         .frontend_valid(win_frontend_valid),.frontend_active(win_frontend_active),.frontend_ready(fe_tile_ready),
         .frontend_p0(win_frontend_p0),.frontend_q0(win_frontend_q0),.frontend_cols(win_frontend_cols),
         .frontend_cols_valid(win_cols_valid),
-        .frontend_rsp_valid(fe_output_valid && fe_output_window),.frontend_rsp_ready(win_frontend_rsp_ready),
-        .frontend_rsp_col(fe_output_col),.frontend_rsp_data(fe_output_data),.frontend_rsp_mask(fe_output_mask),
-        .frontend_rsp_last(fe_output_last),.frontend_error(fe_window_error));
+        .frontend_rsp_valid(window_merge_valid),.frontend_rsp_ready(win_frontend_rsp_ready),
+        .frontend_rsp_col(window_merge_col),.frontend_rsp_data(window_merge_data),.frontend_rsp_mask(window_merge_mask),
+        .frontend_rsp_last(window_merge_last),.frontend_error(window_merge_error));
+    // 十六位窗口跨缓存字时合并相邻输出，八位模式保留原传输时序。
+    if (p_s16_window_coalesce) begin : g_s16_window_merge
+        logic job_input_s16;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) job_input_s16 <= 1'b0;
+            else if (cfg_fire) job_input_s16 <= conv_cfg.input_s16;
+        end
+        s16_window_coalesce #(.LANES(WINDOW_LANES),.COL_W(CONV_CW)) u_window_merge (
+            .clk,.rst_n,.clear(cfg_fire || abort),.input_s16(job_input_s16),
+            .in_valid(fe_output_valid && fe_output_window),.in_ready(window_merge_input_ready),
+            .in_col(fe_output_col),.in_data(fe_output_data),.in_mask(fe_output_mask),
+            .in_last(fe_output_last),.in_error(fe_window_error),
+            .out_valid(window_merge_valid),.out_ready(win_frontend_rsp_ready),.out_col(window_merge_col),
+            .out_data(window_merge_data),.out_mask(window_merge_mask),.out_last(window_merge_last),
+            .out_error(window_merge_error),.busy(unused_window_merge_busy));
+    end else begin : g_window_passthrough
+        assign window_merge_input_ready=win_frontend_rsp_ready;
+        assign window_merge_valid=fe_output_valid && fe_output_window;
+        assign window_merge_col=fe_output_col;
+        assign window_merge_data=fe_output_data;
+        assign window_merge_mask=fe_output_mask;
+        assign window_merge_last=fe_output_last;
+        assign window_merge_error=fe_window_error;
+        assign unused_window_merge_busy=1'b0;
+    end
     logic accept_read, accept_linear, accept_image, image_start_ready, image_resource_ready;
     logic configuration_available_q;
     logic win_payload_select;
@@ -374,7 +420,7 @@
 
     // 图像输出在同一边沿保存数据与位置，普通矩阵和独立窗口共用这一寄存边界。
     // 独立窗口暂停接收时保持整项内容；接收当前项的同时可保存下一项。
-    assign fe_output_ready = !fe_output_window || win_frontend_rsp_ready;
+    assign fe_output_ready = !fe_output_window || window_merge_input_ready;
     assign fe_input_ready = !fe_output_valid || fe_output_ready;
     assign fe_output_drained = !fe_output_valid || fe_output_ready;
     // 已保存的数据先完成发送，随后窗口队列按描述符顺序返回终止错误。
@@ -514,6 +560,10 @@
         ) u_frontend (
             .clk, .rst_n, .cfg_valid(cfg_fire && conv_enable), .cfg_ready(fe_cfg_ready),
             .cfg(conv_cfg), .cfg_sched_r(conv_sched_r), .cfg_sched_groups(conv_sched_groups),
+            .coord_hint_valid, .coord_hint_ready, .coord_hint_ready_early, .coord_hint_id, .coord_hint_config,
+            .coord_hint_p0, .coord_hint_q0, .coord_final_valid, .coord_final_ready,
+            .coord_final_id, .coord_final_config, .coord_final_fields,
+            .coord_cancel_valid, .coord_cancel_id, .coord_cancel_config, .coord_cancel_all,
             .tile_valid(frontend_i_tile_valid), .tile_ready(fe_tile_ready),
             .tile_p0(frontend_i_tile_p0), .tile_q0(frontend_i_tile_q0),
             .tile_rows(frontend_i_tile_rows), .tile_cols(frontend_i_tile_cols),
@@ -582,6 +632,7 @@
             .idle(mux_idle)
         );
     end else begin : g_linear_only
+        assign coord_hint_ready=1'b1; assign coord_hint_ready_early=1'b1; assign coord_final_ready=1'b1;
         assign fe_cfg_ready=1'b1; assign fe_tile_ready=1'b0;
         assign fe_wr_valid=1'b0; assign fe_wr_last=1'b0; assign fe_done=1'b0; assign fe_tile_error=1'b0;
         assign fe_error=1'b0; assign fe_busy=1'b0;

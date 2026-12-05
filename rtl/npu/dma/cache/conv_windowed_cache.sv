@@ -17,7 +17,6 @@ module conv_windowed_cache #(
   parameter int DEPTH=WAYS*SETS*(LINE_BYTES/4),
   parameter int DA=$clog2(DEPTH),
   parameter int TAGW=32-LB-SI,
-  parameter bit p_defer_retire_shift=1'b0,
   parameter bit p_preview_request=1'b0
 ) (
   input wire logic clk /* 工作时钟 */, rst_n /* 低有效复位 */ , // 工作时钟；低有效复位
@@ -60,7 +59,7 @@ module conv_windowed_cache #(
   input wire logic req_window_index_valid = 1'b0, // 正式请求窗口索引有效
   input wire logic [31:0] req_window_index = 32'd0, // 正式请求窗口索引
   input wire logic [31:0] req_window_epoch = 32'd0, // 正式请求窗口代次
-  input wire logic [31:0] req_window_retire = 32'hffff_ffff, // 正式请求释放顺序
+  input wire logic [31:0] req_window_rank = 32'hffff_ffff, // 正式请求完整窗口顺序
   input wire logic [31:0] req_window_progress = 32'd0, // 正式请求进度
   input wire logic prefetch_valid = 1'b0, // 预取请求有效
   output logic prefetch_ready, // 预取请求可接收
@@ -68,7 +67,7 @@ module conv_windowed_cache #(
   input wire logic prefetch_window_index_valid = 1'b0, // 预取窗口索引有效
   input wire logic [31:0] prefetch_window_index = 32'd0, // 预取窗口索引
   input wire logic [31:0] prefetch_window_epoch = 32'd0, // 预取窗口代次
-  input wire logic [31:0] prefetch_window_retire = 32'hffff_ffff, // 预取释放顺序
+  input wire logic [31:0] prefetch_window_rank = 32'hffff_ffff, // 预取完整窗口顺序
   input wire logic prefetch_next_fragment = 1'b0, // 预取的下一片段有效
   input wire logic prefetch_ref_valid = 1'b0, // 预取参考位置有效
   input wire logic [31:0] prefetch_ref_addr = 32'd0, // 预取参考字节地址
@@ -94,7 +93,7 @@ module conv_windowed_cache #(
   logic [WAYS-1:0] valid_next, valid_select, valid_hint;
   logic [EPOCH_W-1:0] select_epochs [WAYS];
   logic [31:0] select_ranks [WAYS];
-  logic [31:0] demand_addr, demand_epoch, demand_retire, demand_progress;
+  logic [31:0] demand_addr, demand_epoch, demand_window_rank, demand_progress;
   logic [SI-1:0] demand_set;
   logic response_error;
   logic demand_filled;
@@ -110,7 +109,7 @@ module conv_windowed_cache #(
   logic [WI-1:0] lookup_way;
   logic req_fire, lookup_range, work_range, demand_range;
   logic pf_pending;
-  logic [31:0] pf_addr, pf_index, pf_epoch, pf_retire;
+  logic [31:0] pf_addr, pf_index, pf_epoch, pf_window_rank;
   logic pf_index_valid;
   logic [SI-1:0] pf_set;
   logic pf_hit, pf_hit_raw, pf_hit_q, pf_hit_checked, pf_in_flight;
@@ -129,8 +128,6 @@ module conv_windowed_cache #(
   logic [63:0] prefetch_keys_i_wr_data;
 `ifndef ASIC_SYNTHESIS
   logic [0:0] prefetch_keys_i_wr_mask;
-  logic [PF_DEPTH-1:0] prefetch_keys_i_rd_en;
-  logic [PF_DEPTH-1:0][PF_AW-1:0] prefetch_keys_i_rd_addr;
 `endif
   logic [PF_DEPTH-1:0][63:0] prefetch_keys_o_rd_data;
   logic [63:0] pf_selected_keys;
@@ -138,12 +135,12 @@ module conv_windowed_cache #(
   logic [PF_AW-1:0] prefetch_payload_i_wr_addr, prefetch_payload_i_rd_addr;
   logic [64:0] prefetch_payload_i_wr_data, prefetch_payload_o_rd_data;
   logic [0:0] prefetch_payload_i_wr_mask;
-  logic prefetch_retire_i_wr_en;
-  logic [PF_AW-1:0] prefetch_retire_i_wr_addr;
-  logic [31:0] prefetch_retire_i_wr_data;
-  logic [0:0] prefetch_retire_i_wr_mask, prefetch_retire_i_rd_en;
-  logic [0:0][PF_AW-1:0] prefetch_retire_i_rd_addr;
-  logic [0:0][31:0] prefetch_retire_o_rd_data;
+  logic prefetch_rank_i_wr_en;
+  logic [PF_AW-1:0] prefetch_rank_i_wr_addr;
+  logic [31:0] prefetch_rank_i_wr_data;
+  logic [0:0] prefetch_rank_i_wr_mask, prefetch_rank_i_rd_en;
+  logic [0:0][PF_AW-1:0] prefetch_rank_i_rd_addr;
+  logic [0:0][31:0] prefetch_rank_o_rd_data;
   logic prefetch_index_i_wr_en;
   logic [PF_AW-1:0] prefetch_index_i_wr_addr;
   logic [32:0] prefetch_index_i_wr_data;
@@ -157,24 +154,24 @@ module conv_windowed_cache #(
   (* keep = "true" *) logic [PF_DEPTH-1:0] pf_pick_by_slot;
   logic offer_valid, offer_capture, offer_consume;
   logic offer_checked, offer_duplicate_q, offer_select_next_q;
-  logic [31:0] offer_addr_q, offer_index_q, offer_epoch_q, offer_retire_q;
-  logic [31:0] offer_next_addr_q, offer_next_index_q, offer_next_epoch_q, offer_next_retire_q;
+  logic [31:0] offer_addr_q, offer_index_q, offer_epoch_q, offer_rank_q;
+  logic [31:0] offer_next_addr_q, offer_next_index_q, offer_next_epoch_q, offer_next_rank_q;
   logic offer_index_valid_q, offer_next_index_valid_q, offer_next_fragment_q, offer_fresh_q;
   logic offer_range_q, offer_next_range_q, offer_choose_next;
   wire offer_in_range = offer_select_next_q ? offer_next_range_q : offer_range_q;
   logic [SI-1:0] offer_set_q, offer_next_set_q;
-  logic [31:0] pf_offer_addr, pf_offer_index, pf_offer_epoch, pf_offer_retire;
+  logic [31:0] pf_offer_addr, pf_offer_index, pf_offer_epoch, pf_offer_rank;
   logic pf_offer_index_valid;
-  logic [31:0] fill_addr, fill_first, fill_end, fill_epoch, fill_retire, fill_rank;
+  logic [31:0] fill_addr, fill_first, fill_end, fill_epoch, fill_window_rank, fill_rank;
   logic [SI-1:0] fill_set;
   logic [WI-1:0] fill_way;
   logic fill_prefetch, fill_bad;
-  logic [31:0] select_addr, select_epoch, select_retire, select_rank;
+  logic [31:0] select_addr, select_epoch, select_window_rank, select_rank;
   logic [SI-1:0] select_set;
   logic [WI-1:0] select_way, select_way_next;
   logic select_prefetch, select_launch, select_launch_candidate;
   logic select_stage_valid, select_decision_valid, candidate_prefetch;
-  logic [31:0] candidate_addr, candidate_epoch, candidate_retire, candidate_rank, candidate_progress;
+  logic [31:0] candidate_addr, candidate_epoch, candidate_window_rank, candidate_rank, candidate_progress;
   logic [SI-1:0] candidate_set;
   logic candidate_metadata_busy, select_metadata_busy;
   logic [31:0] select_progress, farthest;
@@ -247,7 +244,7 @@ module conv_windowed_cache #(
   localparam int DQ_AW=DEMAND_DEPTH<=1 ? 1 : $clog2(DEMAND_DEPTH);
   localparam int DQ_CW=$clog2(DEMAND_DEPTH+1);
   typedef struct packed {
-    logic [31:0] address, epoch, retire, progress;
+    logic [31:0] address, epoch, rank, progress;
     logic [SI-1:0] set_index;
     logic geometry, event_first, in_range;
   } demand_t;
@@ -255,7 +252,6 @@ module conv_windowed_cache #(
   demand_t   processing_request;
   logic lookup_input_valid, preview_active, preview_source_select;
 
-  logic [1:0][31:0]  retire_decode_output;
   logic [SI-1:0] lookup_read_set, lookup_snapshot_set;
   logic [31:2] lookup_read_word;
   logic lookup_snapshot_valid, lookup_ready;
@@ -435,7 +431,7 @@ module conv_windowed_cache #(
     .p_sets(SETS), .p_ways(WAYS), .p_line_bytes(LINE_BYTES),
     .p_bus_width(BUS_WIDTH), .p_read_width(READ_WIDTH), .p_demand_depth(DEMAND_DEPTH),
     .p_set_width(SI), .p_line_shift(LB), .p_word_width(WB), .p_way_width(WI),
-    .p_defer_retire_shift(p_defer_retire_shift), .p_preview_request(p_preview_request)
+    .p_preview_request(p_preview_request)
   ) u_request_path (
     .clk(clk), .rst_n(rst_n),
     .i_cfg_valid(cfg_valid), .i_cfg_ready(cfg_ready),
@@ -448,7 +444,7 @@ module conv_windowed_cache #(
     .o_rsp_error(rsp_error), .o_rsp_success(rsp_success),
     .o_rsp_failure(rsp_failure), .i_req_window_index_valid(req_window_index_valid),
     .i_req_window_index(req_window_index), .i_req_window_epoch(req_window_epoch),
-    .i_req_window_retire(req_window_retire), .i_req_window_progress(req_window_progress),
+    .i_req_window_rank(req_window_rank), .i_req_window_progress(req_window_progress),
     .i_fg_state(fg_state), .i_fill_state(fill_state),
     .i_configured(configured), .i_clearing(clearing),
     .i_clear_set(clear_set), .i_base_q(base_q),
@@ -464,7 +460,7 @@ module conv_windowed_cache #(
     .o_work_tag_hits(work_tag_hits), .o_demand_tag_hits(demand_tag_hits),
     .o_lookup_way(lookup_way), .o_req_fire(req_fire),
     .o_lookup_range(lookup_range), .o_work_range(work_range),
-    .i_demand_range(demand_range), .i_offer_retire_q(offer_retire_q),
+    .i_demand_range(demand_range),
     .i_fill_set(fill_set), .i_fill_way(fill_way),
     .i_select_launch(select_launch), .i_range_below(range_below),
     .i_ram_wen(ram_wen), .o_spec_read_conflict(spec_read_conflict),
@@ -474,7 +470,7 @@ module conv_windowed_cache #(
     .o_incoming_request(incoming_request), .o_work_request(work_request),
     .o_processing_request(processing_request), .o_lookup_input_valid(lookup_input_valid),
     .o_preview_active(preview_active), .o_preview_source_select(preview_source_select),
-    .o_retire_decode_output(retire_decode_output), .o_lookup_read_set(lookup_read_set),
+    .o_lookup_read_set(lookup_read_set),
     .o_lookup_snapshot_set(lookup_snapshot_set), .o_lookup_read_word(lookup_read_word),
     .o_lookup_snapshot_valid(lookup_snapshot_valid), .o_lookup_ready(lookup_ready),
     .o_work_lookup_ready(work_lookup_ready), .o_demand_lookup_ready(demand_lookup_ready),
@@ -544,9 +540,6 @@ module conv_windowed_cache #(
       .i_offer_work(pf_offer_matches_work), .i_offer_demand(pf_offer_matches_demand),
       .i_slot_work(slot_work_epoch_matches), .o_value(slot_epoch_next)
     );
-`ifndef ASIC_SYNTHESIS
-    assign prefetch_keys_i_rd_addr[slot] = PF_AW'(slot);
-`endif
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
         pf_slot_valid[slot] <= 1'b0;
@@ -592,7 +585,6 @@ module conv_windowed_cache #(
   assign pf_selected_keys = prefetch_key_entries[pf_read_slot];
 `else
   assign prefetch_keys_i_wr_mask = 1'b1;
-  assign prefetch_keys_i_rd_en = '1;
   // 活动预取项使用独立读取端口，固定位置比较继续并行读取各项关键字段。
   // 两份存储共用同一写入事件，同步接收寄存级并入行为级块存储器读取。
   regfile #(
@@ -603,38 +595,37 @@ module conv_windowed_cache #(
     .i_wr_data(prefetch_keys_i_wr_data), .i_wr_mask(prefetch_keys_i_wr_mask),
     .i_rd_en(1'b1), .i_rd_addr(pf_read_slot), .o_rd_data(pf_selected_keys)
   );
-  regfile #(
-    .p_data_width(64), .p_depth(PF_DEPTH), .p_addr_width(PF_AW),
-    .p_write_unit(64), .p_read_ports(PF_DEPTH), .p_sync_read(1'b0)
-  ) u_prefetch_keys (
-    .clk(clk), .i_wr_en(prefetch_keys_i_wr_en), .i_wr_addr(prefetch_keys_i_wr_addr),
-    .i_wr_data(prefetch_keys_i_wr_data), .i_wr_mask(prefetch_keys_i_wr_mask),
-    .i_rd_en(prefetch_keys_i_rd_en), .i_rd_addr(prefetch_keys_i_rd_addr), .o_rd_data(prefetch_keys_o_rd_data)
-  );
+  // 固定槽位直接保存比较字段，各槽位只在自身接收预取描述时更新。
+  for (genvar slot=0; slot<PF_DEPTH; slot++) begin : g_fixed_prefetch_key
+    always_ff @(posedge clk) begin
+      if (prefetch_keys_i_wr_en && prefetch_keys_i_wr_addr == PF_AW'(slot))
+        prefetch_keys_o_rd_data[slot] <= prefetch_keys_i_wr_data;
+    end
+  end
 `endif
   assign prefetch_payload_i_wr_en = pf_push;
   assign prefetch_payload_i_wr_addr = pf_push_slot;
-  assign prefetch_payload_i_wr_data = {pf_offer_index_valid, pf_offer_index, pf_offer_retire};
+  assign prefetch_payload_i_wr_data = {pf_offer_index_valid, pf_offer_index, pf_offer_rank};
   assign prefetch_payload_i_wr_mask = 1'b1;
   assign prefetch_payload_i_rd_en = 1'b1;
   assign prefetch_payload_i_rd_addr = pf_read_slot;
   // 缓存行释放序号与索引独立存储，原有接收寄存级并入释放序号的块 RAM。
   // 两个存储体共用地址和写使能，完整保留每项 65 位描述及其读取周期。
-  assign prefetch_retire_i_wr_en = prefetch_payload_i_wr_en;
-  assign prefetch_retire_i_wr_addr = prefetch_payload_i_wr_addr;
-  assign prefetch_retire_i_wr_data = prefetch_payload_i_wr_data[31:0];
-  assign prefetch_retire_i_wr_mask = prefetch_payload_i_wr_mask;
-  assign prefetch_retire_i_rd_en[0] = prefetch_payload_i_rd_en;
-  assign prefetch_retire_i_rd_addr[0] = prefetch_payload_i_rd_addr;
-  assign prefetch_payload_o_rd_data[31:0] = prefetch_retire_o_rd_data[0];
+  assign prefetch_rank_i_wr_en = prefetch_payload_i_wr_en;
+  assign prefetch_rank_i_wr_addr = prefetch_payload_i_wr_addr;
+  assign prefetch_rank_i_wr_data = prefetch_payload_i_wr_data[31:0];
+  assign prefetch_rank_i_wr_mask = prefetch_payload_i_wr_mask;
+  assign prefetch_rank_i_rd_en[0] = prefetch_payload_i_rd_en;
+  assign prefetch_rank_i_rd_addr[0] = prefetch_payload_i_rd_addr;
+  assign prefetch_payload_o_rd_data[31:0] = prefetch_rank_o_rd_data[0];
   regfile #(
     .p_data_width(32), .p_depth(PF_DEPTH), .p_addr_width(PF_AW),
     .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("block")
-  ) u_prefetch_retire (
-    .clk(clk), .i_wr_en(prefetch_retire_i_wr_en), .i_wr_addr(prefetch_retire_i_wr_addr),
-    .i_wr_data(prefetch_retire_i_wr_data), .i_wr_mask(prefetch_retire_i_wr_mask),
-    .i_rd_en(prefetch_retire_i_rd_en), .i_rd_addr(prefetch_retire_i_rd_addr),
-    .o_rd_data(prefetch_retire_o_rd_data)
+  ) u_prefetch_rank (
+    .clk(clk), .i_wr_en(prefetch_rank_i_wr_en), .i_wr_addr(prefetch_rank_i_wr_addr),
+    .i_wr_data(prefetch_rank_i_wr_data), .i_wr_mask(prefetch_rank_i_wr_mask),
+    .i_rd_en(prefetch_rank_i_rd_en), .i_rd_addr(prefetch_rank_i_rd_addr),
+    .o_rd_data(prefetch_rank_o_rd_data)
   );
   assign prefetch_index_i_wr_en = prefetch_payload_i_wr_en;
   assign prefetch_index_i_wr_addr = prefetch_payload_i_wr_addr;
@@ -725,7 +716,7 @@ module conv_windowed_cache #(
 
   assign pf_offer_addr = offer_select_next_q ? offer_next_addr_q : offer_addr_q;
   assign pf_offer_epoch = offer_select_next_q ? offer_next_epoch_q : offer_epoch_q;
-  assign pf_offer_retire = offer_select_next_q ? offer_next_retire_q : retire_decode_output[1];
+  assign pf_offer_rank = offer_select_next_q ? offer_next_rank_q : offer_rank_q;
   assign pf_offer_index = offer_select_next_q ? offer_next_index_q : offer_index_q;
   assign pf_offer_index_valid = offer_select_next_q ? offer_next_index_valid_q : offer_index_valid_q;
 
@@ -738,7 +729,7 @@ module conv_windowed_cache #(
     candidate_addr = candidate_prefetch ? pf_addr : demand_addr;
     candidate_set = candidate_prefetch ? pf_set : demand_set;
     candidate_epoch = candidate_prefetch ? pf_epoch : demand_epoch;
-    candidate_retire = candidate_prefetch ? pf_retire : demand_retire;
+    candidate_window_rank = candidate_prefetch ? pf_window_rank : demand_window_rank;
     candidate_progress = demand_progress;
     candidate_rank = (!candidate_prefetch && hint_pending_q &&
         hint_tag==demand_addr[31:LB] && hint_effective_valid) ? hint_effective_value : INF;
@@ -1044,8 +1035,8 @@ module conv_windowed_cache #(
   end
   always_ff @(posedge clk) pf_hit_q <= pf_hit_raw;
 
-  wire [31:0] metadata_hit_rank=windowed_q ? retire_decode_output[0] : hint_next;
-  wire [31:0] metadata_fill_rank=windowed_q ? fill_retire : fill_rank;
+  wire [31:0] metadata_hit_rank=windowed_q ? processing_request.rank : hint_next;
+  wire [31:0] metadata_fill_rank=windowed_q ? fill_window_rank : fill_rank;
   logic metadata_work_ready, metadata_demand_ready;
   conv_cache_metadata_eligibility #(.p_conditions(4)) u_work_metadata_ready (
     .i_conditions({lookup_range, !bypass_q, fg_state != FG_MISS, work_lookup_ready}),
@@ -1215,13 +1206,13 @@ module conv_windowed_cache #(
       offer_next_range_q <= !range_below[8] && range_below[9];
       offer_index_q <= prefetch_window_index;
       offer_epoch_q <= prefetch_window_epoch;
-      offer_retire_q <= prefetch_window_retire;
+      offer_rank_q <= prefetch_window_rank;
       offer_index_valid_q <= prefetch_window_index_valid;
       offer_next_fragment_q <= prefetch_next_fragment;
       offer_next_addr_q <= reference_next_address;
       offer_next_index_q <= reference_index;
       offer_next_epoch_q <= reference_next_epoch;
-      offer_next_retire_q <= INF;
+      offer_next_rank_q <= INF;
       offer_next_index_valid_q <= reference_index_valid;
       offer_set_q <= initial_pf_set;
       offer_next_set_q <= next_pf_set;
@@ -1265,7 +1256,7 @@ module conv_windowed_cache #(
       select_addr <= candidate_addr;
       select_set <= candidate_set;
       select_epoch <= candidate_epoch;
-      select_retire <= candidate_retire;
+      select_window_rank <= candidate_window_rank;
       select_progress <= candidate_progress;
       select_rank <= candidate_rank;
     end
@@ -1286,7 +1277,7 @@ module conv_windowed_cache #(
       fill_set <= bypass_q ? SI'(0) : select_set;
       fill_way <= bypass_q ? WI'(0) : select_way;
       fill_epoch <= bypass_q ? demand_epoch : select_epoch;
-      fill_retire <= bypass_q ? demand_retire : select_retire;
+      fill_window_rank <= bypass_q ? demand_window_rank : select_window_rank;
       fill_rank <= bypass_q ? INF : select_rank;
       fill_prefetch <= !bypass_q && select_prefetch;
     end
@@ -1304,7 +1295,7 @@ module conv_windowed_cache #(
         pf_addr<=pf_selected_keys[63:32];
         pf_index<=prefetch_payload_o_rd_data[63:32];
         pf_epoch<=pf_selected_keys[31:0];
-        pf_retire<=prefetch_payload_o_rd_data[31:0];
+        pf_window_rank<=prefetch_payload_o_rd_data[31:0];
         pf_index_valid<=prefetch_payload_o_rd_data[64];
       end
     end
@@ -1313,7 +1304,7 @@ module conv_windowed_cache #(
     if (!rst_n) begin
       fg_state<=FG_IDLE;fill_state<=F_IDLE;configured<=0;clearing<=0;clear_set<=0;
       base_q<=0;end_q<=0;bypass_q<=0;windowed_q<=0;prefetch_q<=0;
-      demand_addr<=0;demand_set<=0;demand_epoch<=0;demand_retire<=INF;demand_progress<=0;
+      demand_addr<=0;demand_set<=0;demand_epoch<=0;demand_window_rank<=INF;demand_progress<=0;
       demand_range<=0;
       demand_filled<=0;demand_fill_set<=0;demand_fill_way<=0;
       response_error<=0;pf_head<=0;pf_tail<=0;pf_count<=0;pf_active_valid<=0;
@@ -1336,7 +1327,7 @@ module conv_windowed_cache #(
         if (req_fire) begin
           demand_addr<=work_request.address;demand_set<=work_request.set_index;
           demand_range<=work_range;
-          demand_epoch<=processing_request.epoch;demand_retire<=retire_decode_output[0];
+          demand_epoch<=processing_request.epoch;demand_window_rank<=processing_request.rank;
           demand_progress<=processing_request.progress;demand_filled<=0;response_error<=0;
           if (!lookup_range) begin response_error<=1;fg_state<=FG_RESP;end
           else if (lookup_hit) begin
@@ -1419,9 +1410,17 @@ module conv_windowed_cache #(
       assert({1'b0,cfg_base}+{1'b0,cfg_bytes}<33'h1_0000_0000);
     end
     if (ram_ren) assert(lookup_range);
-    assert(outstanding_count<=DQ_CW'(DEMAND_DEPTH));
-    assert(request_count<=DQ_CW'(DEMAND_DEPTH));
-    assert(response_count<=DQ_CW'(DEMAND_DEPTH));
+    if (!(cfg_valid && cfg_ready)) begin
+      if (accepted_request && !consumed_response)
+        assert({1'b0,outstanding_count} < (DQ_CW+1)'(DEMAND_DEPTH))
+          else $error("outstanding request count overflow");
+      if (request_push && !request_pop)
+        assert({1'b0,request_count} < (DQ_CW+1)'(DEMAND_DEPTH))
+          else $error("request queue count overflow");
+      if (response_push && !response_pop)
+        assert({1'b0,response_count} < (DQ_CW+1)'(DEMAND_DEPTH))
+          else $error("response queue count overflow");
+    end
     if (consumed_response) assert(outstanding_count!=0 || accepted_request);
     if (preview_active) begin
       assert(work_request.address == incoming_request.address);

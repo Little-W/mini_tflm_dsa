@@ -2,12 +2,13 @@
 // 按阶段检查描述符；调用方在 done 有效前保持 cfg 稳定。
 module vector_config_check #(
   parameter int TILE=16,
+  parameter int PE_COUNT=(TILE<8 ? TILE : 8),
   parameter int MAX_TAPS=49,
   parameter int POOL_MAX_TAPS=256
 ) (
-  input logic clk /* 模块工作时钟。 */,rst_n /* 低有效复位输入。 */,start /* 启动一次向量任务配置检查。 */,
-  input logic i_input_range, // 为输入张量读取方式选择受检地址区间。
-  input vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
+  input wire logic clk /* 模块工作时钟。 */,rst_n /* 低有效复位输入。 */,start /* 启动一次向量任务配置检查。 */,
+  input wire logic i_input_range, // 为输入张量读取方式选择受检地址区间。
+  input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
   output logic ready /* 能够接收新的配置检查请求。 */,done /* 本次配置检查完成。 */,error /* 配置字段、尺寸或地址范围检查失败。 */,
   output logic [31:0] kernel_count /* 卷积核或池化窗口包含的位置总数。 */,position_count /* 输出图像的空间位置总数。 */,
   output logic [63:0] input_bytes /* 输入数据需要占用的总字节数。 */,output_bytes /* 输出数据需要占用的总字节数。 */,weight_bytes /* 深度卷积权重需要占用的总字节数。 */,
@@ -66,6 +67,11 @@ module vector_config_check #(
   logic static_fields_ok, static_fields_ok_q;
   logic kernel_limit_ok_q;
   logic activation_range_ok;
+  logic activation_range_s16_ok;
+  assign activation_range_s16_ok =
+      (cfg.activation_min[31:16] == {16{cfg.activation_min[15]}}) &&
+      (cfg.activation_max[31:16] == {16{cfg.activation_max[15]}}) &&
+      ($signed(cfg.activation_min[15:0]) <= $signed(cfg.activation_max[15:0]));
   logic [31:0] selected_base,range_base_q;
   logic [63:0] selected_bytes,range_bytes_q;
   logic selected_enable,range_enable_q,range_size_ok;
@@ -87,7 +93,7 @@ module vector_config_check #(
   logic [24:0] range_end_high;
   assign product_upper = multiply_high + {16'd0,multiply_low[31:16]};
   assign range_end_high = {1'b0, range_base_q[31:8]} +
-      {1'b0, range_bytes_q[31:8]} + range_end_carry;
+      {1'b0, range_bytes_q[31:8]} + {24'd0, range_end_carry};
   // 两端均为有效 INT8 值时，仅比较低八位的有符号次序。
   assign activation_range_ok =
       (cfg.activation_min[31:8] == {24{cfg.activation_min[7]}}) &&
@@ -135,18 +141,27 @@ module vector_config_check #(
     if (spatial) begin
       static_fields_ok=static_fields_ok && cfg.image.input_h!=0 && cfg.image.input_w!=0 && cfg.image.input_c!=0 &&
         cfg.image.output_h!=0 && cfg.image.output_w!=0 && cfg.image.kernel_h!=0 && cfg.image.kernel_w!=0 &&
-        cfg.image.stride_h!=0 && cfg.image.stride_w!=0 &&
-        cfg.image.dilation_h!=0 && cfg.image.dilation_w!=0 && !cfg.image.input_s16 && !cfg.vector_s16 &&
-        activation_range_ok;
+        cfg.image.stride_h!=0 && cfg.image.stride_w!=0 && cfg.image.dilation_h!=0 && cfg.image.dilation_w!=0 &&
+        !cfg.image.input_s16 && (cfg.vector_s16 ? ((depthwise || cfg.op==AVGPOOL_S8 || cfg.op==MAXPOOL_S8) &&
+        activation_range_s16_ok && !cfg.input_base[0] && !cfg.output_base[0]) : activation_range_ok);
       if (depthwise) begin
-        static_fields_ok=static_fields_ok && input_offset_valid(cfg.image.input_offset) &&
-          output_offset_valid(cfg.output_offset) &&
+        static_fields_ok=static_fields_ok && (cfg.vector_s16 ?
+          (cfg.image.input_offset==0 && cfg.output_offset==0) :
+          (input_offset_valid({{16{cfg.image.input_offset[15]}},cfg.image.input_offset}) &&
+           output_offset_valid(cfg.output_offset))) &&
           cfg.multiplier_base[1:0]==0 && cfg.shift_base[1:0]==0;
-        if (cfg.bias_base!=0) static_fields_ok=static_fields_ok && cfg.bias_base[1:0]==0;
+        if (cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8;
+        if (cfg.bias_base!=0) static_fields_ok=static_fields_ok &&
+            (cfg.vector_s16 ? cfg.bias_base[2:0]==0 : cfg.bias_base[1:0]==0);
       end else begin
         static_fields_ok=static_fields_ok && cfg.image.input_offset==0 && cfg.output_offset==0 &&
           cfg.image.dilation_h==1 && cfg.image.dilation_w==1 &&
           cfg.image.pad_top<cfg.image.kernel_h && cfg.image.pad_left<cfg.image.kernel_w;
+        // 全局池化由软件处理，普通空间池化支持十六位输入和输出。
+        if(cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8 &&
+            !(cfg.image.output_h==1 && cfg.image.output_w==1 &&
+              cfg.image.kernel_h==cfg.image.input_h && cfg.image.kernel_w==cfg.image.input_w &&
+              cfg.image.pad_top==0 && cfg.image.pad_left==0);
       end
     end else begin
       static_fields_ok=static_fields_ok && cfg.length!=0 && (add_s8 || softmax_s8 || cfg.output_base[1:0]==0);
@@ -183,7 +198,8 @@ module vector_config_check #(
         selected_enable=depthwise || binary_vector || softmax_s8;
       end
       3: begin
-        selected_base=cfg.bias_base;selected_bytes={46'd0,cfg.image.input_c,2'b00};
+        selected_base=cfg.bias_base;
+        selected_bytes=cfg.vector_s16 && depthwise ? {45'd0,cfg.image.input_c,3'b000} : {46'd0,cfg.image.input_c,2'b00};
         selected_enable=depthwise && cfg.bias_base!=0;
       end
       4: begin
@@ -228,8 +244,8 @@ module vector_config_check #(
           1: position_count<=product_q[31:0];
           2: input_pixels<=product_q[31:0];
           3: weight_bytes<={16'd0,product_q};
-          4: input_bytes<={16'd0,product_q};
-          5: output_bytes<={16'd0,product_q};
+          4: input_bytes<={16'd0,product_q} << cfg.vector_s16;
+          5: output_bytes<={16'd0,product_q} << cfg.vector_s16;
           default: ;
         endcase
         if (phase==7) state<=FIELDS;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
-// 操作数与操作码在同一使能边沿保存，各模式共用乘加和极值比较。
+// 向量处理单元：在使能边沿保存操作数和操作码，输出乘加、极值及扩展乘法结果。
 module vector_pe #(
   parameter bit ENABLE_EXTENDED_MULTIPLY=1'b1,
   parameter bit p_accumulator_preselected=1'b0
@@ -24,7 +24,7 @@ module vector_pe #(
   logic result_multiply, result_zero, result_compare;
   logic compare_select;
 
-  // 乘法和求和所需的常量在寄存前选择，暂停时全部操作数共同保持。
+  // 求和模式使用常量一，暂停时操作数和操作码共同保持。
   always_ff @(posedge clk) begin
     if (i_en) begin
       op <= i_op;
@@ -47,6 +47,7 @@ module vector_pe #(
       endcase
     end
   end
+  // 对保存的操作数执行乘加，并保留结果的低三十二位。
   assign mac_value = $signed(a) * $signed(b) + $signed({acc[31], acc});
   assign product_ss = mac_value[31:0];
   generate

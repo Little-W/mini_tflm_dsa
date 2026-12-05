@@ -172,6 +172,7 @@ module axi_linear_block_dma #(
 
     localparam int unsigned p_context_data_width = $bits(response_context_t) - RD_TAG_WIDTH;
     logic [RD_TAG_WIDTH-1:0] rd_context_tag_q [RD_CTX_DEPTH];
+    logic rd_context_cross [RD_CTX_DEPTH];
     logic context_storage_i_wr_en;
     logic [RD_CTX_PTR_W-1:0] context_storage_i_wr_addr;
     logic [p_context_data_width-1:0] context_storage_i_wr_data;
@@ -213,6 +214,7 @@ module axi_linear_block_dma #(
     row_count_t rd_rsp_row_cnt;
     logic [REG_WIDTH-1:0] rd_rsp_row_addr_cur, rd_rsp_row_addr_direct;
     logic rd_rsp_from_context;
+    logic rd_rsp_cross;
     beat_count_t rd_rsp_beat_cnt;
     logic [BUS_WIDTH-1:0] rd_rsp_prev_data, rd_rsp_data_r;
     row_count_t rd_rsp_row_r;
@@ -243,8 +245,7 @@ module axi_linear_block_dma #(
     wire rd_unaligned_mode = rd_cfg_base_addr[ADDR_LSB-1:0] != '0 ||
                              rd_cfg_row_stride[ADDR_LSB-1:0] != '0;
     wire [ADDR_LSB-1:0] rd_rsp_offset = rd_rsp_row_addr_cur[ADDR_LSB-1:0];
-    // 地址跨字判断独立完成，返回数据的列范围只读取该一位条件。
-    (* keep = "true" *) wire rd_rsp_cross = rd_rsp_offset != '0;
+    // 当前行的跨字状态随地址保存，完成判断直接读取该状态。
     wire rd_rsp_emit = !rd_rsp_cross || rd_rsp_beat_cnt != '0;
     // 两种字节排列分别判断最后一拍，行地址低位只选择已经完成的比较结果。
     // 线性读取对应一个有效字，跨字读取再接收一拍以组成完整数据。
@@ -440,6 +441,12 @@ module axi_linear_block_dma #(
             rd_context_tag_q[rd_context_tail] <= rd_incoming.response.tag;
         end
     end
+    // 与描述符基地址同周期记录跨字状态，队首切换时读取下一项。
+    always_ff @(posedge clk) begin
+        if (rst_n && rd_accept_start) begin
+            rd_context_cross[rd_context_tail] <= rd_base_addr[ADDR_LSB-1:0] != '0;
+        end
+    end
 
     // AXI 未完成计数包含全部已接收逻辑命令对应的物理突发。
     always_ff @(posedge clk) begin
@@ -469,10 +476,11 @@ module axi_linear_block_dma #(
     logic [12:0] rd_plan_page_beats;
     logic rd_plan_page_limited, rd_plan_burst_limited;
     beat_count_t rd_plan_limited;
-     logic [REG_WIDTH:0] rd_plan_next_addr_sum;
-     logic [REG_WIDTH:0] rd_cmd_start_addr_sum;
-     logic [REG_WIDTH:0] rd_cmd_next_addr_sum;
-     logic [REG_WIDTH:0] rd_rsp_next_addr_sum;
+    logic [REG_WIDTH:0] rd_plan_next_addr_sum;
+    // 命令起始地址和后续行地址分别提前求和，接收条件仅选择已计算的结果。
+    (* keep = "true" *) logic [REG_WIDTH:0] rd_cmd_start_addr_sum;
+    (* keep = "true" *) logic [REG_WIDTH:0] rd_cmd_next_addr_sum;
+    logic [REG_WIDTH:0] rd_rsp_next_addr_sum;
     logic [REG_WIDTH-1:0] merge_i_stride_a, merge_i_stride_b, merge_i_stride_target;
     logic merge_i_carry, merge_o_stride_equal;
     logic [REG_WIDTH-1:0] rd_merged_beats;
@@ -586,6 +594,7 @@ module axi_linear_block_dma #(
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_rsp_row_cnt <= '0; rd_rsp_row_addr_direct <= '0; rd_rsp_from_context <= 1'b0;
+            rd_rsp_cross <= 1'b0;
             rd_rsp_beat_cnt <= '0; rd_rsp_prev_data <= '0;
             rd_done_r <= 1'b0; rd_response_error <= 1'b0; rd_completed_error <= 1'b0;
         end else begin
@@ -600,10 +609,14 @@ module axi_linear_block_dma #(
                 rd_rsp_from_context <= rd_context_count > context_count_t'(1);
                 if (rd_context_count <= context_count_t'(1)) begin
                     rd_rsp_row_addr_direct <= rd_accept_issuer ? rd_base_addr : REG_WIDTH'(0);
+                    rd_rsp_cross <= rd_accept_issuer ? (rd_base_addr[ADDR_LSB-1:0] != '0) : 1'b0;
+                end else begin
+                    rd_rsp_cross <= rd_context_cross[rd_context_head_nxt];
                 end
             end else if (!rd_active && rd_accept_issuer && rd_context_space_q) begin
                 rd_rsp_row_cnt <= '0; rd_rsp_row_addr_direct <= rd_base_addr;
                 rd_rsp_from_context <= 1'b0;
+                rd_rsp_cross <= rd_base_addr[ADDR_LSB-1:0] != '0;
                 rd_rsp_beat_cnt <= '0; rd_rsp_prev_data <= '0;
                 rd_response_error <= 1'b0;
             end else if (rd_r_hs) begin
@@ -614,6 +627,7 @@ module axi_linear_block_dma #(
                     rd_rsp_row_cnt <= rd_rsp_row_cnt + row_count_t'(1);
                     rd_rsp_row_addr_direct <= rd_rsp_next_addr_sum[REG_WIDTH-1:0];
                     rd_rsp_from_context <= 1'b0;
+                    rd_rsp_cross <= rd_rsp_next_addr_sum[ADDR_LSB-1:0] != '0;
                 end else rd_rsp_beat_cnt <= rd_rsp_beat_cnt + beat_count_t'(1);
             end
         end

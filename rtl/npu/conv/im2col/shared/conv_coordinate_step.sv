@@ -45,12 +45,9 @@ module conv_coordinate_step #(
   assign difference_xor = i_base[15:0] ^ i_delta[15:0] ^ ~i_limit;
   assign difference_majority = (i_base[15:0] & i_delta[15:0]) |
       ((i_base[15:0] | i_delta[15:0]) & ~i_limit);
-  // 输入进位为一的差值采用反码编码，两路普通加法可同时映射为并行算术。
-  parallel_prefix_native_sums #(.p_low_width(17), .p_high_width(17)) u_low_arithmetic (
-    .i_low_a({1'b0, i_base[15:0]}), .i_low_b({1'b0, i_delta[15:0]}),
-    .i_high_a(~{1'b0, difference_xor}), .i_high_b(~{difference_majority, 1'b0}),
-    .o_low_sum(low_sum), .o_high_sum(difference_encoded)
-  );
+  // 低位和值与范围差值并行计算，未使用的范围结果可独立优化。
+  assign low_sum = {1'b0, i_base[15:0]} + {1'b0, i_delta[15:0]};
+  assign difference_encoded = ~{1'b0, difference_xor} + ~{difference_majority, 1'b0};
   assign difference_sum = ~difference_encoded;
   assign high_zero_sum = i_base[p_width-1:16] + i_delta[p_width-1:16];
   assign high_one_sum = ~(~i_base[p_width-1:16] + ~i_delta[p_width-1:16]);

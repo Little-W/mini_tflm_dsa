@@ -289,7 +289,29 @@
             endcase
         end
     end
-    assign incoming_request_fits = (frame_init && frame_final) || frame_capacity_match[frame_id];
+    logic [p_capacity_rows_width:0] selected_available_rows;
+    logic selected_capacity_match;
+    assign selected_available_rows = frame_available_rows_q[frame_id];
+    // 每次请求先选择帧容量，再检查该帧的有效行数与预留行数。
+    always_comb begin
+        selected_capacity_match = frame_capacity_match[frame_id];
+        case (^frame_id)
+            1'b0, 1'b1: if (32'(frame_id) < FRAME_COUNT) begin
+                case (^{frame_rows, frame_reserve_rows, selected_available_rows})
+                    1'b0, 1'b1: selected_capacity_match = compare_rows_bounded &&
+                        !selected_available_rows[p_capacity_rows_width] &&
+                        p_compare_rows_width'(frame_rows) <= selected_available_rows[p_compare_rows_width-1:0] &&
+                        p_compare_rows_width'(frame_reserve_rows) <= selected_available_rows[p_compare_rows_width-1:0];
+                    default: selected_capacity_match = incoming_rows_bounded &&
+                        !selected_available_rows[p_capacity_rows_width] &&
+                        p_capacity_rows_width'(frame_rows) <= selected_available_rows[p_capacity_rows_width-1:0] &&
+                        p_capacity_rows_width'(frame_reserve_rows) <= selected_available_rows[p_capacity_rows_width-1:0];
+                endcase
+            end
+            default: ;
+        endcase
+    end
+    assign incoming_request_fits = (frame_init && frame_final) || selected_capacity_match;
     logic complete_now;
     logic complete_eligible, prepare_eligible;
     (* keep = "true" *) logic prepare_state_eligible;
@@ -677,16 +699,17 @@
             default: begin end
         endcase
     end
+    // 非初始帧先发出首行读取，再允许命令接收与重放触发同拍发生。
     ps_frame_ready_select u_frame_ready (
         .i_request(frame_request), .i_fault(capacity_fault),
-        .i_existing(ready_existing), .i_idle(ready_prepare_idle),
-        .i_completing(ready_prepare_complete), .i_data_idle(complete_data_idle),
+        .i_existing(ready_existing), .i_idle(ready_prepare_idle && request_q.init),
+        .i_completing(ready_prepare_complete && request_q.init), .i_data_idle(complete_data_idle),
         .o_ready(ready_selected)
     );
     always_comb begin
         ready_result = frame_request && !capacity_fault &&
             ((command_present && !command_accepted && (frame_init_q || read_index!=0)) ||
-             (prepare_start && (request_q.init || prefetch_prepare)));
+             (prepare_start && request_q.init));
         case (^{frame_request, capacity_fault, command_present, command_accepted,
             frame_init_q, read_index, request_q.init, configuration_ready, request_pending_q,
             request_q.legal, request_fits_q, input_ended, replay_armed, replay_active,

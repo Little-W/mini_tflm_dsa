@@ -7,8 +7,6 @@ module vector_engine_control #(
   parameter int p_dma_size = 4*p_tile,
   parameter int p_pe_count = (p_tile < 8) ? p_tile : 8,
   parameter int p_window_lanes = 4,
-  parameter bit p_shared_quant_enable = 1'b0,
-  parameter int p_quant_lanes = p_shared_quant_enable ? p_tile : 1,
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
@@ -26,6 +24,7 @@ module vector_engine_control #(
   input wire logic rst_n, // 低有效复位输入。
   input wire logic i_start, // 提交一个新的向量计算任务。
   input wire vector_engine_pkg::vector_engine_cfg_t i_cfg, // 当前待接收的向量任务配置。
+  input wire logic i_s16_pool_active, i_s16_pool_allow, i_s16_pool_fault, i_s16_pool_done, i_s16_pool_backend_busy,
   output logic o_ready, // 向量控制器能够接收新任务。
   output logic o_done_valid, // 当前向量任务的完成响应有效。
   input wire logic i_done_ready, // 调用方接收当前任务的完成响应。
@@ -34,7 +33,6 @@ module vector_engine_control #(
   input wire logic i_dma_cfg_ready, // 共享 DMA 能够接收当前读取配置。
   input wire logic i_win_rsp_last, // 当前返回数据结束本次窗口请求。
   input wire logic i_win_busy, // 卷积窗口前端仍有正在处理的请求。
-  input wire logic signed [31:0] i_quant_req_accumulator [p_tile], // 已完成深度卷积累加的逐通道量化输入。
   input wire logic i_storage_error, // 共享操作数存储报告错误。
   output logic o_rd_req, // 向共享 DMA 仲裁器申请读取资源。
   input wire logic i_rd_granted, // 共享 DMA 仲裁器授予读取资源。
@@ -144,20 +142,10 @@ module vector_engine_control #(
   input wire logic i_config_check_ready, // 配置检查器能够接收新任务。
   input wire logic i_config_check_done, // 当前向量配置检查完成。
   input wire logic i_config_check_error, // 当前向量配置检查失败。
-  output logic signed [31:0] o_q_accumulator, // 当前量化流水输入的累加结果。
-  output logic signed [31:0] o_q_multiplier, // 与当前量化输入共同保存的乘数。
-  output logic signed [63:0] o_q_rounded, // 量化乘积经过右移舍入后的完整中间值。
-  input wire logic signed [31:0] i_q_clamped_data, // 量化结果经过偏移和激活限幅后的数值。
-  output logic [6:0] o_q_valid, // 量化流水七个阶段各自的有效标志。
-  output logic [7:0] o_q_clamped_q, // 已保存的八位量化限幅结果。
-  output logic [p_tile_index_w-1:0] o_q_issue, // 当前准备送入量化流水的通道索引。
-  output logic [p_tile_index_w-1:0] o_q_count, // 本批量化请求需要处理的通道数量。
   input wire logic i_dw_issue_fire, // 本周期接受一组深度卷积乘加输入。
   input wire logic i_dw_group_last, // 当前深度卷积输入为本次通道分块的末组。
   input wire logic i_dw_tap_advance, // 深度卷积计算推进到下一卷积核位置。
   input wire logic i_dw_snapshot_fire, // 保存一个输出位置的完整深度卷积累加结果。
-  input wire logic i_dw_quant_start, // 开始处理一批深度卷积量化输入。
-  input wire logic i_dw_quant_input_active, // 本周期存在有效的深度卷积量化输入。
   input wire logic i_dw_group_pending, // 仍有深度卷积通道组等待完成。
   input wire logic i_dw_work_pending, // 深度卷积计算或量化仍有待完成工作。
   output logic [31:0] o_write_origin, // 当前结果分块的写回起始字节地址。
@@ -183,6 +171,7 @@ module vector_engine_control #(
   input wire logic i_window_fetch_advance, // 预取窗口已提交或越过无效坐标，可以推进扫描。
   input wire logic i_window_response_fault, // 窗口返回的错误标志或元素数量检查失败。
   output logic [31:0] o_fetch_position, // 窗口预取当前的线性输出位置。
+  output logic o_fetch_position_valid, // 当前预取位置尚未到达输出空间末尾。
   output logic [15:0] o_fetch_ox, // 窗口预取当前的输出横坐标。
   output logic signed [33:0] o_fetch_x, // 窗口预取当前的有符号输入横坐标。
   output logic signed [33:0] o_fetch_y, // 窗口预取当前的有符号输入纵坐标。
@@ -217,11 +206,7 @@ module vector_engine_control #(
   input wire logic [31:0] i_position_next, // 当前线性输出位置加一后的结果。
   input wire logic [31:0] i_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire logic signed [31:0] i_serial_acc_read_data, // 当前串行归约或量化读取的累加结果。
-  input wire logic signed [31:0] i_params_o_multiplier, // 当前串行量化通道的有符号乘数。
-  input wire logic [5:0] i_params_o_right_shift, // 当前串行量化通道的右移位数。
-  input wire logic signed [63:0] i_rounding_result, // 右移舍入模块返回的完整计算结果。
-  output logic [5:0] o_q_right [3], // 随量化数据推进的三个右移位数记录。
-  output logic [p_tile_index_w-1:0] o_q_index [7] // 随量化数据推进的七个通道索引记录。
+  input wire logic signed [63:0] i_rounding_result // 右移舍入模块返回的完整计算结果。
 );
 
   logic start;
@@ -234,7 +219,6 @@ module vector_engine_control #(
   logic dma_cfg_ready;
   logic win_rsp_last;
   logic win_busy;
-  logic signed [31:0] quant_req_accumulator [p_tile];
   logic rd_req;
   logic rd_granted;
   logic rd_done;
@@ -343,20 +327,10 @@ module vector_engine_control #(
   logic config_check_ready;
   logic config_check_done;
   logic config_check_error;
-  logic signed [31:0] q_accumulator;
-  logic signed [31:0] q_multiplier;
-  logic signed [63:0] q_rounded;
-  logic signed [31:0] q_clamped_data;
-  logic [6:0] q_valid;
-  logic [7:0] q_clamped_q;
-  logic [p_tile_index_w-1:0] q_issue;
-  logic [p_tile_index_w-1:0] q_count;
   logic dw_issue_fire;
   logic dw_group_last;
   logic dw_tap_advance;
   logic dw_snapshot_fire;
-  logic dw_quant_start;
-  logic dw_quant_input_active;
   logic dw_group_pending;
   logic dw_work_pending;
   logic [31:0] write_origin;
@@ -382,6 +356,8 @@ module vector_engine_control #(
   logic window_fetch_advance;
   logic window_response_fault;
   logic [31:0] fetch_position;
+  logic [31:0] fetch_position_last;
+  logic fetch_position_valid, fetch_first_valid, fetch_next_valid;
   logic [15:0] fetch_ox;
   logic signed [17:0] fetch_x;
   logic signed [17:0] fetch_y;
@@ -416,11 +392,7 @@ module vector_engine_control #(
   logic [31:0] position_next;
   logic [31:0] write_origin_next;
   logic signed [31:0] serial_acc_read_data;
-  logic signed [31:0] params_o_multiplier;
-  logic [5:0] params_o_right_shift;
   logic signed [63:0] rounding_result;
-  logic [5:0] q_right [3];
-  logic [p_tile_index_w-1:0] q_index [7];
 
   // 端口与内部保存值之间使用显式连续连接。
   assign start = i_start;
@@ -433,7 +405,6 @@ module vector_engine_control #(
   assign dma_cfg_ready = i_dma_cfg_ready;
   assign win_rsp_last = i_win_rsp_last;
   assign win_busy = i_win_busy;
-  assign quant_req_accumulator = i_quant_req_accumulator;
   assign o_rd_req = rd_req;
   assign rd_granted = i_rd_granted;
   assign rd_done = i_rd_done;
@@ -541,20 +512,10 @@ module vector_engine_control #(
   assign config_check_ready = i_config_check_ready;
   assign config_check_done = i_config_check_done;
   assign config_check_error = i_config_check_error;
-  assign o_q_accumulator = q_accumulator;
-  assign o_q_multiplier = q_multiplier;
-  assign o_q_rounded = q_rounded;
-  assign q_clamped_data = i_q_clamped_data;
-  assign o_q_valid = q_valid;
-  assign o_q_clamped_q = q_clamped_q;
-  assign o_q_issue = q_issue;
-  assign o_q_count = q_count;
   assign dw_issue_fire = i_dw_issue_fire;
   assign dw_group_last = i_dw_group_last;
   assign dw_tap_advance = i_dw_tap_advance;
   assign dw_snapshot_fire = i_dw_snapshot_fire;
-  assign dw_quant_start = i_dw_quant_start;
-  assign dw_quant_input_active = i_dw_quant_input_active;
   assign dw_group_pending = i_dw_group_pending;
   assign dw_work_pending = i_dw_work_pending;
   assign o_write_origin = write_origin;
@@ -580,6 +541,9 @@ module vector_engine_control #(
   assign window_fetch_advance = i_window_fetch_advance;
   assign window_response_fault = i_window_response_fault;
   assign o_fetch_position = fetch_position;
+  assign o_fetch_position_valid = fetch_position_valid;
+  assign fetch_first_valid = |position_count[31:0];
+  assign fetch_next_valid = fetch_position != fetch_position_last;
   assign o_fetch_ox = fetch_ox;
   assign o_fetch_x = 34'(fetch_x);
   assign o_fetch_y = 34'(fetch_y);
@@ -614,11 +578,7 @@ module vector_engine_control #(
   assign position_next = i_position_next;
   assign write_origin_next = i_write_origin_next;
   assign serial_acc_read_data = i_serial_acc_read_data;
-  assign params_o_multiplier = i_params_o_multiplier;
-  assign params_o_right_shift = i_params_o_right_shift;
   assign rounding_result = i_rounding_result;
-  assign o_q_right = q_right;
-  assign o_q_index = q_index;
 
 
   logic [p_tap_count_w-1:0] ky;
@@ -626,7 +586,6 @@ module vector_engine_control #(
   logic add_multiply_wait;
   logic param_bad_seen;
   logic load_completion_error;
-  logic q_active;
   logic [p_tap_count_w-1:0] fetch_tap;
   logic [p_tap_count_w-1:0] fetch_kx;
   logic [p_tap_count_w-1:0] pool_offset;
@@ -759,7 +718,7 @@ module vector_engine_control #(
         if (read_done_q && (read_error_q || !pool_read_complete_saved)) error_local = 2'b10;
       end
       vector_engine_control_pkg::QUANT_INIT: begin
-        if (!writeback_busy && avg_pool && valid_taps == 0) error_local = 2'b01;
+        if (!writeback_busy && (avg_pool || i_s16_pool_active) && valid_taps == 0) error_local = 2'b01;
       end
       vector_engine_control_pkg::SOFT_RUN: begin
         if (soft_done && soft_error != 0) error_local = soft_error;
@@ -782,6 +741,7 @@ module vector_engine_control #(
     endcase
   end
   assign error_override = (writeback_done && writeback_error) || window_response_fault ||
+      (i_s16_pool_active && i_s16_pool_fault) ||
       (p_shared_storage_enable && i_storage_error && state != vector_engine_control_pkg::IDLE &&
        !state_failed && state != vector_engine_control_pkg::DONE);
   vector_engine_error_select u_error_select (
@@ -837,23 +797,10 @@ module vector_engine_control #(
       vector_offset<=0;{compute_pool_group,compute_index}<=compute_index_value(0);quant_index<=0;reduce_index<=0;
       reduce_acc<=0; param_bad_seen<=0;load_completion_error<=1'b0;
       add_stage<=0;add_multiply_wait<=0;add_scaled_a<=0;add_rounded<=0;
-      q_accumulator<=0;
-      q_multiplier<=0;
-      q_rounded<=0;
-      for (int stage=0; stage<3; stage++) begin
-        q_right[stage]<='0;
-      end
-      q_valid<=0;
-      for (int stage=0; stage<7; stage++) begin
-        q_index[stage]<='0;
-      end
-      q_clamped_q<=0;
-      q_issue<=0;
-      q_count<=0;
-      q_active<=0;
       read_bank<=0;wf_bank<=0;
       window_received<=0;soft_lut_data<=0;soft_lut_index_q<=0;avg_negative<=0;
       fetch_position<=0;fetch_tap<=0;fetch_ox<=0;fetch_kx<=0;
+      fetch_position_last<=0;fetch_position_valid<=0;
       fetch_x<=0;fetch_y<=0;fetch_origin_x<=0;fetch_origin_y<=0;
       write_origin<=0;write_total<=0;
       input_range_mode<=0;
@@ -861,29 +808,6 @@ module vector_engine_control #(
       pool_elements<=0;pool_row_columns<=0;pool_row_remaining<=0;pool_input_index<=0;
       fetch_tap_offset<=0;position_offset<=0;pool_byte_offset<=0;
     end else begin
-      // 量化流水独立于空间位置状态运行，连续像素可在同一流水内交叠。
-      if (depthwise && !p_shared_quant_enable && state!=vector_engine_control_pkg::IDLE && !state_failed && state!=vector_engine_control_pkg::DONE) begin
-        q_active <= dw_quant_input_active || (|q_valid) || dw_quant_start;
-        q_valid <= {q_valid[5:0],dw_quant_input_active};
-        if (dw_quant_start) begin
-          q_count <= p_tile_index_w'(active);
-          q_issue <= '0;
-        end else if (dw_quant_input_active) begin
-          q_accumulator <= quant_req_accumulator[$clog2(p_tile)'(q_issue)];
-          q_multiplier <= params_o_multiplier;
-          q_right[0] <= params_o_right_shift;
-          q_index[0] <= q_issue;
-          q_issue <= q_issue+1'b1;
-        end
-        for (int stage=1; stage<3; stage++) begin
-          if (q_valid[stage-1]) q_right[stage] <= q_right[stage-1];
-        end
-        for (int stage=1; stage<7; stage++) begin
-          if (q_valid[stage-1]) q_index[stage] <= q_index[stage-1];
-        end
-        if (q_valid[4]) q_rounded <= rounding_result;
-        if (q_valid[5]) q_clamped_q <= q_clamped_data[7:0];
-      end
       if (softmax_s8) begin
         if (state==vector_engine_control_pkg::SOFT_LUT_WAIT && rd_raw_valid) soft_lut_data<=rd_raw_data[31:0];
       end
@@ -896,6 +820,13 @@ module vector_engine_control #(
       if (window_fetch_advance) begin
         if (fetch_tap+1==taps) begin
           fetch_position<=fetch_position_next;fetch_tap<=0;fetch_tap_offset<=0;fetch_kx<=0;
+          fetch_position_valid<=fetch_next_valid;
+`ifndef SYNTHESIS
+          case (^{fetch_position, position_count[31:0]})
+            1'b0, 1'b1: ;
+            default: fetch_position_valid<=fetch_position_next < position_count[31:0];
+          endcase
+`endif
           if (fetch_ox==output_last_column) begin
             fetch_ox<=0;
             fetch_origin_x<=$signed({{2{(|c.image.pad_left)}}, padding_x_negative});
@@ -928,7 +859,7 @@ module vector_engine_control #(
       if (param_bad) param_bad_seen<=1;
       if (pool_response_fire) begin
         pool_received<=pool_received+(p_input_index_w+1)'(pool_beat_count);
-        if (pool_row_remaining<=p_bus_bytes) pool_row_remaining<=pool_row_columns;
+        if (32'(pool_row_remaining)<=p_bus_bytes) pool_row_remaining<=pool_row_columns;
         else pool_row_remaining<=pool_row_remaining-(p_input_index_w+1)'(p_bus_bytes);
       end
       case (state)
@@ -937,7 +868,6 @@ module vector_engine_control #(
           input_range_mode<=0;
         end
         vector_engine_control_pkg::CHECK: begin
-          q_active<=0;q_valid<=0;
           read_bank<=0;wf_bank<=0;window_received<=0;
           param_bad_seen<=0;
           if (config_check_ready) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::CHECK_WAIT);
@@ -945,7 +875,8 @@ module vector_engine_control #(
         vector_engine_control_pkg::CHECK_WAIT: if (config_check_done) begin
           if (config_check_error) begin {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);end
           else begin
-            taps<=32'(kernel_count);tap_last_modulo<=tap_last_config;
+            taps<=p_tap_count_w'(32'(kernel_count));tap_last_modulo<=tap_last_config;
+            fetch_position_last<=position_count[31:0]-32'd1;
             channel_base<=0;input_range_mode<=global_pool;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::CONFIGURE);
           end
         end
@@ -956,6 +887,13 @@ module vector_engine_control #(
           input_origin_x<=$signed({{2{(|c.image.pad_left)}}, padding_x_negative});input_origin_y<=$signed({{2{(|c.image.pad_top)}}, padding_y_negative});
           read_bank<=0;wf_bank<=0;window_received<=0;
           fetch_position<=0;fetch_tap<=0;fetch_tap_offset<=0;fetch_ox<=0;fetch_kx<=0;
+          fetch_position_valid<=fetch_first_valid;
+`ifndef SYNTHESIS
+          case (^position_count[31:0])
+            1'b0, 1'b1: ;
+            default: fetch_position_valid<=32'd0 < position_count[31:0];
+          endcase
+`endif
           fetch_x<=$signed({{2{(|c.image.pad_left)}}, padding_x_negative});fetch_y<=$signed({{2{(|c.image.pad_top)}}, padding_y_negative});
           fetch_origin_x<=$signed({{2{(|c.image.pad_left)}}, padding_x_negative});fetch_origin_y<=$signed({{2{(|c.image.pad_top)}}, padding_y_negative});
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(depthwise ? vector_engine_control_pkg::LOAD_REQ : vector_engine_control_pkg::OUTPUT_INIT);
@@ -1035,8 +973,8 @@ module vector_engine_control #(
         vector_engine_control_pkg::POOL_LOAD_PREP: begin
           pool_pixels<=pool_next_pixels;pool_received<=0;pool_pixel<=0;pool_input_index<=0;
           pool_elements<=pool_next_elements;
-          pool_row_columns<=channels==active ? pool_next_elements : (p_input_index_w+1)'(active);
-          pool_row_remaining<=channels==active ? pool_next_elements : (p_input_index_w+1)'(active);
+          pool_row_columns<=channels==32'(active) ? pool_next_elements : (p_input_index_w+1)'(active);
+          pool_row_remaining<=channels==32'(active) ? pool_next_elements : (p_input_index_w+1)'(active);
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::POOL_LOAD_REQ);
         end
         vector_engine_control_pkg::POOL_LOAD_REQ: if (rd_granted) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::POOL_LOAD_WAIT);
@@ -1051,18 +989,19 @@ module vector_engine_control #(
           end
           else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::TAP_NEXT);
         vector_engine_control_pkg::WINDOW_WAIT: if (input_ready[read_bank]) begin {compute_pool_group,compute_index}<=compute_index_value(0);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE);end
-        vector_engine_control_pkg::EXECUTE: if (!vector_hadamard || !writeback_busy) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE_COMMIT);
+        vector_engine_control_pkg::EXECUTE: if ((!vector_hadamard || !writeback_busy) && (!i_s16_pool_active || i_s16_pool_allow)) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE_COMMIT);
         vector_engine_control_pkg::EXECUTE_COMMIT: begin
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE);
-          if (!compute_group_last_q) {compute_pool_group,compute_index}<=compute_index_value(compute_index+32'(p_pe_count));
+          if (!compute_group_last_q) {compute_pool_group,compute_index}<=compute_index_value(p_tile_index_w'(32'(compute_index)+32'(p_pe_count)));
           else if (global_pool) begin
             pool_byte_offset<=pool_byte_offset_next;
             if (pool_pixel_has_more_q) begin
               pool_pixel<=pool_pixel+1;pool_input_index<=pool_input_index+(p_input_index_w+1)'(active);
               {compute_pool_group,compute_index}<=compute_index_value(0);
             end
-            else if (pool_taps_remaining>pool_pixels) begin
-              pool_offset<=pool_offset+pool_pixels;
+            else if ((p_tap_count_w>p_input_index_w+1 ? p_tap_count_w : p_input_index_w+1)'(pool_taps_remaining) >
+                     (p_tap_count_w>p_input_index_w+1 ? p_tap_count_w : p_input_index_w+1)'(pool_pixels)) begin
+              pool_offset<=pool_offset+p_tap_count_w'(pool_pixels);
               pool_taps_remaining<=pool_taps_remaining-p_tap_count_w'(pool_pixels);
               {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::POOL_LOAD_PREP);
             end
@@ -1081,7 +1020,7 @@ module vector_engine_control #(
             end
           end
           else if (vector_hadamard) begin
-            write_origin<=write_origin_next;write_total<=active<<2;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
+            write_origin<=write_origin_next;write_total<=32'(active)<<2;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
           end else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::VECTOR_NEXT);
         end
         vector_engine_control_pkg::ADD_MULT: begin
@@ -1109,7 +1048,7 @@ module vector_engine_control #(
           if (compute_index+1<active) begin
             {compute_pool_group,compute_index}<=compute_index_value(compute_index+1'b1);add_stage<=0;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::ADD_MULT);
           end else begin
-            write_origin<=write_origin_next;write_total<=active;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
+            write_origin<=write_origin_next;write_total<=32'(active);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
           end
         end
         vector_engine_control_pkg::TAP_NEXT: if (tap_last_wide) begin quant_index<=0;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::QUANT_INIT);end
@@ -1119,7 +1058,10 @@ module vector_engine_control #(
             {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::TAP_CHECK);
           end
         vector_engine_control_pkg::QUANT_INIT: begin
-          if (!writeback_busy) begin
+          if (i_s16_pool_active) begin
+            if(valid_taps==0) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);
+            else if(i_s16_pool_done) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::OUTPUT_NEXT);
+          end else if (!writeback_busy) begin
             if (avg_pool) begin
               if (valid_taps==0) begin {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);end else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::AVG_START);
             end else begin
@@ -1134,19 +1076,19 @@ module vector_engine_control #(
         vector_engine_control_pkg::AVG_POWER_CLAMP: {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::AVG_POWER_STORE);
         vector_engine_control_pkg::AVG_POWER_STORE: begin
           if (quant_index+1<active) begin quant_index<=quant_index+1;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::AVG_START);end
-          else begin write_origin<=write_origin_next;write_total<=active;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
+          else begin write_origin<=write_origin_next;write_total<=32'(active);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
         end
         vector_engine_control_pkg::AVG_WAIT: if (avg_done) begin
           if (quant_index+1<active) begin quant_index<=quant_index+1;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::QUANT_INIT);end
           else begin write_origin<=write_origin_next;
-            write_total<=active;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
+            write_total<=32'(active);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
         end
         vector_engine_control_pkg::POOL_STORE: begin
           if (32'(compute_index)+32'(p_pe_count) < active) begin
             {compute_pool_group,compute_index}<=compute_index_value(compute_index + p_tile_index_w'(p_pe_count));
           end else begin
             write_origin <= write_origin_next;
-            write_total <= active;
+            write_total <= 32'(active);
             {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
           end
         end
@@ -1171,15 +1113,15 @@ module vector_engine_control #(
           else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DRAIN);
         end
         // 每个结果槽保存所属通道数，共享量化与写回可跨通道组继续完成。
-        vector_engine_control_pkg::DRAIN_TILE: if (!win_busy && input_reserved==0 && !q_active &&
+        vector_engine_control_pkg::DRAIN_TILE: if (!win_busy && input_reserved==0 &&
                        (depthwise ? !dw_group_pending : !writeback_busy && !dw_work_pending))
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::TILE_INIT);
-        vector_engine_control_pkg::DRAIN: if (!writeback_busy && !win_busy && input_reserved==0 && !q_active && !dw_work_pending && dma_cfg_ready)
+        vector_engine_control_pkg::DRAIN: if (!writeback_busy && !win_busy && input_reserved==0 && !dw_work_pending && dma_cfg_ready)
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DONE);
         vector_engine_control_pkg::SOFT_START: if (soft_ready) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::SOFT_RUN);
         vector_engine_control_pkg::SOFT_RUN: if (soft_done) begin
           if (soft_error!=0) begin {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);end
-          else begin write_origin<=write_origin_next;write_total<=active;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
+          else begin write_origin<=write_origin_next;write_total<=32'(active);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
         end else if (soft_lut_req_valid) begin
           soft_lut_data<=0;soft_lut_index_q<=soft_lut_index;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::SOFT_LUT_REQ);
         end
@@ -1200,18 +1142,17 @@ module vector_engine_control #(
         end
         vector_engine_control_pkg::VECTOR_REDUCE: begin
           reduce_acc<=reduce_next;
-          if (reduce_index+1<p_tile) reduce_index<=reduce_index+1;
+          if (32'(reduce_index)+1<p_tile) reduce_index<=reduce_index+1;
           else begin write_origin<=write_origin_next;write_total<=4;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);end
         end
-        vector_engine_control_pkg::FAILED: if (input_drain_ready) begin
-          q_active<=0;q_valid<=0;
+        vector_engine_control_pkg::FAILED: if (input_drain_ready && !i_s16_pool_backend_busy) begin
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DONE);
         end
         vector_engine_control_pkg::DONE: if (done_ready) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::IDLE);
         default: begin {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);end
       endcase
       if ((writeback_done && writeback_error) ||
-          window_response_fault) begin
+          window_response_fault || (i_s16_pool_active && i_s16_pool_fault)) begin
         {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);
       end
       if (p_shared_storage_enable && i_storage_error &&

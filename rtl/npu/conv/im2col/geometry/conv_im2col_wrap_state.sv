@@ -22,6 +22,7 @@ module conv_im2col_wrap_state (
   input wire logic i_row_wrap, // 输出位置沿列推进时换行。
   input wire logic i_tap_wrap, // 卷积核位置沿列推进时换行。
   input wire logic i_fast_position_valid, // 输出位置快速解码结果有效。
+  input wire logic i_prepared_reduction_valid, // 已完成的通道和卷积核坐标准备有效。
   input wire logic [31:0] i_decode_index, // 通用除法解码的当前计数。
   input wire logic [31:0] i_position, // 分块起始输出位置。
   input wire logic [31:0] i_tap, // 分块初始卷积核位置。
@@ -94,7 +95,10 @@ module conv_im2col_wrap_state (
       i_state[$clog2(Q_START)]: ;
       i_state[$clog2(Q_WAIT)]: ;
       i_state[$clog2(K_DECODE)]: begin
-        if (i_kernel_shape_valid) begin
+        if (i_prepared_reduction_valid) begin
+          wrap_update_candidate[3][5:4] = 2'b11;
+          wrap_update_candidate[3][2:1] = {2{i_tap_candidate[8]}};
+        end else if (i_kernel_shape_valid) begin
           wrap_update_candidate[3][5:4] = 2'b11;
           wrap_update_candidate[3][2:1] = {2{i_tap_candidate[6]}};
         end else if (i_kernel_width == 16'd3 && i_tap < 32'd9) begin

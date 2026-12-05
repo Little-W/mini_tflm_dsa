@@ -53,6 +53,7 @@ module conv_ia_tile_path #( // 将虚拟矩阵分块地址转换为卷积窗口�
   logic [32:0] next_row_address;
   assign next_row_address = {1'b0,row_address} + {1'b0,vstride};
   logic fe_cfg_ready,fe_tile_ready,fe_done,fe_error,fe_tile_error,fe_busy;
+  logic unused_coord_hint_ready, unused_coord_hint_ready_early, unused_coord_final_ready;
   logic fe_wr_valid,fe_wr_ready;
   logic [SW-1:0] fe_wr_slot;
   logic [CW-1:0] fe_wr_row,fe_wr_col;
@@ -65,6 +66,8 @@ module conv_ia_tile_path #( // 将虚拟矩阵分块地址转换为卷积窗口�
     .CACHE_SETS(CACHE_SETS),.CACHE_WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES),
     .BUS_WIDTH(BUS_WIDTH),.DMA_MAX_BYTES(DMA_MAX_BYTES)) u_front (
     .clk,.rst_n,.cfg_valid(init_cfg && cfg_ready),.cfg_ready(fe_cfg_ready),.cfg(conv_cfg),
+    .coord_hint_ready(unused_coord_hint_ready), .coord_hint_ready_early(unused_coord_hint_ready_early),
+    .coord_final_ready(unused_coord_final_ready),
     .tile_valid(state==ISSUE),.tile_ready(fe_tile_ready),.tile_p0(p0),.tile_q0(q0),
     .tile_rows(RW'(rows)),.tile_slot(slot),
     .wr_valid(fe_wr_valid),.wr_ready(fe_wr_ready),.wr_slot(fe_wr_slot),

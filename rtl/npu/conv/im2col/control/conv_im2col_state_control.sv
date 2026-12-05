@@ -14,6 +14,7 @@ module conv_im2col_state_control #(
   input wire logic i_saved_word_hit, // 描述符命中已保存的数据字。
   input wire logic i_live_word_hit, // 描述符命中当前返回的数据字。
   input wire logic i_fast_position_valid, // 输出位置快速解码结果有效。
+  input wire logic i_prepared_reduction_valid, // 已完成的通道和卷积核坐标准备有效。
   input wire logic i_group_shape_valid, // 每组通道数支持位移解码。
   input wire logic i_kernel_shape_valid, // 卷积核宽度支持位移解码。
   input wire logic [15:0] i_group_channels, // 每个通道组包含的通道数。
@@ -69,13 +70,13 @@ module conv_im2col_state_control #(
       i_state[$clog2(P_START)]: operation_value = P_WAIT;
       i_state[$clog2(P_WAIT)]: operation_value = Q_DECODE;
       i_state[$clog2(Q_DECODE)]: begin
-        if (i_reduction==0 || i_group_shape_valid || (i_group_channels==3 && i_reduction<27)) operation_value = K_DECODE;
+        if (i_prepared_reduction_valid || i_reduction==0 || i_group_shape_valid || (i_group_channels==3 && i_reduction<27)) operation_value = K_DECODE;
         else operation_value = Q_START;
       end
       i_state[$clog2(Q_START)]: operation_value = Q_WAIT;
       i_state[$clog2(Q_WAIT)]: operation_value = K_DECODE;
       i_state[$clog2(K_DECODE)]: begin
-        if (i_kernel_shape_valid || (i_kernel_width==3 && i_tap<9)) operation_value = COORD;
+        if (i_prepared_reduction_valid || i_kernel_shape_valid || (i_kernel_width==3 && i_tap<9)) operation_value = COORD;
         else operation_value = K_START;
       end
       i_state[$clog2(K_START)]: operation_value = K_WAIT;

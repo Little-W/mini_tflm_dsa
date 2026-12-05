@@ -1,7 +1,10 @@
 # Makefile for TensorFlow Lite Micro
 
-# TFLM 顶层目录
-TENSORFLOW_ROOT := $(shell pwd)/tflite-micro/
+# TFLM 与 NMSIS 路径相对于本 Makefile 定位。
+override TFLM_MAKE_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+override REPO_ROOT := $(abspath $(TFLM_MAKE_DIR)/../../..)
+TENSORFLOW_ROOT ?= $(TFLM_MAKE_DIR)/tflite-micro
+override TENSORFLOW_ROOT := $(abspath $(TENSORFLOW_ROOT))/
 
 RELATIVE_MAKEFILE_DIR := tensorflow/lite/micro/tools/make
 MAKEFILE_DIR := $(TENSORFLOW_ROOT)$(RELATIVE_MAKEFILE_DIR)
@@ -11,21 +14,36 @@ DOWNLOADS_DIR := $(MAKEFILE_DIR)/downloads
 USE_NMSIS_NN ?= 1
 DSA_NN_RUNTIME_CONTROL ?= 0
 DSA_NN_CONV_ENABLE ?= 1
-DSA_NN_VECTOR_ENABLE ?= $(if $(DSA_NN_DW_POOL_ENABLE),$(DSA_NN_DW_POOL_ENABLE),1)
+DSA_NN_VECTOR_ENABLE ?= 1
 DSA_NN_FC_ENABLE ?= 1
-NMSIS_NN_ROOT := $(abspath ../NMSIS/NN)
-NMSIS_CORE_ROOT := $(abspath ../NMSIS/Core)
+NMSIS_NN_ROOT ?= $(abspath $(TFLM_MAKE_DIR)/../NMSIS/NN)
+NMSIS_CORE_ROOT ?= $(abspath $(TFLM_MAKE_DIR)/../NMSIS/Core)
+override NMSIS_NN_ROOT := $(abspath $(NMSIS_NN_ROOT))
+override NMSIS_CORE_ROOT := $(abspath $(NMSIS_CORE_ROOT))
 NMSIS_NN_SOURCE_DIR := $(NMSIS_NN_ROOT)/Source
 
 # 构建目录：存放所有构建产物
-BUILD_DIR := build
+override BUILD_ROOT := $(shell realpath -m -- "$(REPO_ROOT)/build")
+BUILD_DIR ?= $(BUILD_ROOT)/verification/tflm/default
+override BUILD_DIR := $(shell realpath -m -- "$(BUILD_DIR)")
+ifeq ($(filter $(BUILD_ROOT)/%,$(BUILD_DIR)),)
+$(error BUILD_DIR must be a subdirectory of $(BUILD_ROOT))
+endif
+override TFLM_REQUESTED_TMP := $(if $(strip $(TMPDIR)),$(shell realpath -m -- "$(TMPDIR)"),)
+override TMPDIR := $(if $(filter $(BUILD_ROOT)/%,$(TFLM_REQUESTED_TMP)),$(TFLM_REQUESTED_TMP),$(BUILD_DIR)/tmp)
+export TMPDIR
+export PYTHONDONTWRITEBYTECODE := 1
 
 TARGET_FLAGS ?=
 AR ?= ar
 
 # 生成目录：存放生成的代码
-GENERATED_SUBDIR := gen
-GENERATED_DIR := $(BUILD_DIR)/$(GENERATED_SUBDIR)
+override GENERATED_SUBDIR := genfiles
+override GENERATED_DIR := $(BUILD_DIR)/$(GENERATED_SUBDIR)
+override TFLM_GENERATED_REAL := $(shell realpath -m -- "$(GENERATED_DIR)")
+ifeq ($(filter $(BUILD_DIR)/%,$(TFLM_GENERATED_REAL)),)
+$(error GENERATED_DIR must be a subdirectory of $(BUILD_DIR))
+endif
 
 # 公共头文件目录列表
 PUBLIC_INCLUDES := \
@@ -43,7 +61,7 @@ INCLUDES := \
   -I$(DOWNLOADS_DIR)/ruy \
   $(if $(filter 1 yes true TRUE,$(USE_NMSIS_NN)),-I$(NMSIS_NN_ROOT)/Include -I$(NMSIS_CORE_ROOT)/Include,) \
   $(PUBLIC_INCLUDES) \
-  -I$(TENSORFLOW_ROOT)../../..
+  -I$(REPO_ROOT)/drivers
 
 # 编译警告相关选项
 CC_WARNINGS := \
@@ -342,55 +360,56 @@ endif
 MICROLITE_CC_KERNEL_SRCS += $(MICROLITE_CC_SIGNAL_KERNEL_SRCS)
 
 # TFLM 库文件名
-MICROLITE_LIB_NAME := $(BUILD_DIR)/libtflite-micro.a
+override MICROLITE_LIB_NAME := $(BUILD_DIR)/libtflite-micro.a
 
 # 生成目标文件列表 - 将目标文件放到build目录中
-MICROLITE_OBJS := $(patsubst %.cc,$(BUILD_DIR)/%.o,$(MICROLITE_CC_SRCS))
-MICROLITE_OBJS += $(patsubst %.c,$(BUILD_DIR)/%.o,$(filter %.c,$(MICROLITE_CC_SRCS)))
-MICROLITE_KERNEL_OBJS := $(patsubst %.cc,$(BUILD_DIR)/%.o,$(MICROLITE_CC_KERNEL_SRCS))
-MICROLITE_NMSIS_OBJS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(NMSIS_NN_C_SRCS))
+MICROLITE_OBJS := $(addprefix $(BUILD_DIR)/,$(patsubst /%,%,$(patsubst %.cc,%.o,$(filter %.cc,$(MICROLITE_CC_SRCS)))))
+MICROLITE_OBJS += $(addprefix $(BUILD_DIR)/,$(patsubst /%,%,$(patsubst %.c,%.o,$(filter %.c,$(MICROLITE_CC_SRCS)))))
+MICROLITE_KERNEL_OBJS := $(addprefix $(BUILD_DIR)/,$(patsubst /%,%,$(patsubst %.cc,%.o,$(MICROLITE_CC_KERNEL_SRCS))))
+MICROLITE_NMSIS_OBJS := $(addprefix $(BUILD_DIR)/,$(patsubst /%,%,$(patsubst %.c,%.o,$(NMSIS_NN_C_SRCS))))
 
 # 默认目标
 all: $(MICROLITE_LIB_NAME) keyword_benchmark person_detection_benchmark
 
-$(BUILD_DIR)/$(NMSIS_NN_SOURCE_DIR)/ExtraAccFunctions/dsa_accel.o: $(NMSIS_NN_ROOT)/Include/dsa_accel.h $(TENSORFLOW_ROOT)../../../gempact_tiling.h $(TENSORFLOW_ROOT)../../../dsa_conv.h $(TENSORFLOW_ROOT)../../../dsa_conv_impl.h $(TENSORFLOW_ROOT)../../../dsa_vector.h $(TENSORFLOW_ROOT)../../../dsa_vector_impl.h
+$(BUILD_DIR)/$(patsubst /%,%,$(NMSIS_NN_SOURCE_DIR))/ExtraAccFunctions/dsa_accel.o: $(NMSIS_NN_ROOT)/Include/dsa_accel.h $(REPO_ROOT)/drivers/gempact_tiling.h $(REPO_ROOT)/drivers/dsa_conv.h $(REPO_ROOT)/drivers/dsa_conv_impl.h $(REPO_ROOT)/drivers/dsa_vector.h $(REPO_ROOT)/drivers/dsa_vector_impl.h
 
 # 生成数据文件目标
-generate_all_data: $(KEYWORD_BENCHMARK_GENERATED) $(PERSON_DETECTION_GENERATED)
+generate_all_data: generate_data
 
 # 创建生成目录
 $(GENERATED_DIR):
-	mkdir -p $@
+	mkdir -p "$@"
 
 # 创建构建目录结构
-$(BUILD_DIR):
-	mkdir -p $@
+$(BUILD_DIR) $(TMPDIR):
+	mkdir -p "$@"
 
 # 编译C++源文件到build目录
-$(BUILD_DIR)/%.o: %.cc | $(BUILD_DIR)
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD_DIR)/%.o: /%.cc | $(BUILD_DIR) $(TMPDIR)
+	@mkdir -p "$(dir $@)"
+	cd "$(BUILD_DIR)" && $(CXX) $(CXXFLAGS) -c "$(abspath $<)" -o "$(abspath $@)"
 
 # NMSIS-NN is third-party code and the CMake flow does not promote its
 # warnings to errors. Keep project code strict while allowing fallback kernels.
-$(BUILD_DIR)/$(NMSIS_NN_SOURCE_DIR)/%.o: $(NMSIS_NN_SOURCE_DIR)/%.c | $(BUILD_DIR)
-	@mkdir -p $(dir $@)
-	$(CC) $(NMSIS_CCFLAGS) -c $< -o $@
+$(BUILD_DIR)/$(patsubst /%,%,$(NMSIS_NN_SOURCE_DIR))/%.o: $(NMSIS_NN_SOURCE_DIR)/%.c | $(BUILD_DIR) $(TMPDIR)
+	@mkdir -p "$(dir $@)"
+	cd "$(BUILD_DIR)" && $(CC) $(NMSIS_CCFLAGS) -c "$(abspath $<)" -o "$(abspath $@)"
 
 # 编译C源文件到build目录
-$(BUILD_DIR)/%.o: %.c | $(BUILD_DIR)
-	@mkdir -p $(dir $@)
-	$(CC) $(CCFLAGS) -c $< -o $@
+$(BUILD_DIR)/%.o: /%.c | $(BUILD_DIR) $(TMPDIR)
+	@mkdir -p "$(dir $@)"
+	cd "$(BUILD_DIR)" && $(CC) $(CCFLAGS) -c "$(abspath $<)" -o "$(abspath $@)"
 
 # 创建TFLM静态库
-$(MICROLITE_LIB_NAME): $(MICROLITE_OBJS) $(MICROLITE_KERNEL_OBJS) $(MICROLITE_NMSIS_OBJS) | $(BUILD_DIR)
-	$(AR) rcs $@ $^
+$(MICROLITE_LIB_NAME): $(MICROLITE_OBJS) $(MICROLITE_KERNEL_OBJS) $(MICROLITE_NMSIS_OBJS) | $(BUILD_DIR) $(TMPDIR)
+	cd "$(BUILD_DIR)" && $(AR) rcs "$(abspath $@)" $^
 
 # 数据生成函数
 define generate_cc_array
 	@echo "Generating C++ for: $(1)..."
-	@mkdir -p $(dir $(2))
-	cd $(TENSORFLOW_ROOT) && python3 tensorflow/lite/micro/tools/generate_cc_arrays.py ../$(BUILD_DIR)/$(GENERATED_SUBDIR) $(3)
+	@mkdir -p "$(dir $(2))" "$(TMPDIR)"
+	cd "$(BUILD_DIR)" && python3 "$(TENSORFLOW_ROOT)tensorflow/lite/micro/tools/generate_cc_arrays.py" "$(2)" "$(1)"
+	cd "$(BUILD_DIR)" && python3 "$(TENSORFLOW_ROOT)tensorflow/lite/micro/tools/generate_cc_arrays.py" "$(patsubst %.cc,%.h,$(2))" "$(1)"
 endef
 
 # Keyword Benchmark
@@ -398,20 +417,20 @@ KEYWORD_BENCHMARK_SRCS := $(TENSORFLOW_ROOT)tensorflow/lite/micro/benchmarks/key
 KEYWORD_BENCHMARK_INPUTS := $(TENSORFLOW_ROOT)tensorflow/lite/micro/models/keyword_scrambled.tflite
 KEYWORD_BENCHMARK_GENERATED := $(GENERATED_DIR)/tensorflow/lite/micro/models/keyword_scrambled_model_data.cc
 
-$(KEYWORD_BENCHMARK_GENERATED): $(KEYWORD_BENCHMARK_INPUTS) | $(GENERATED_DIR)
+$(KEYWORD_BENCHMARK_GENERATED): $(KEYWORD_BENCHMARK_INPUTS) | $(GENERATED_DIR) $(TMPDIR)
 	$(call generate_cc_array,$<,$@,tensorflow/lite/micro/models/keyword_scrambled.tflite)
 
 # 编译基准测试为目标文件
 $(BUILD_DIR)/keyword_benchmark.o: $(KEYWORD_BENCHMARK_SRCS) $(KEYWORD_BENCHMARK_GENERATED) | $(BUILD_DIR)
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -Dmain=keyword_benchmark_main -c $(KEYWORD_BENCHMARK_SRCS) -o $@
+	@mkdir -p "$(dir $@)"
+	cd "$(BUILD_DIR)" && $(CXX) $(CXXFLAGS) -Dmain=keyword_benchmark_main -c "$(KEYWORD_BENCHMARK_SRCS)" -o "$(abspath $@)"
 
 $(BUILD_DIR)/keyword_benchmark_data.o: $(KEYWORD_BENCHMARK_GENERATED) | $(BUILD_DIR)
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $(KEYWORD_BENCHMARK_GENERATED) -o $@
+	@mkdir -p "$(dir $@)"
+	cd "$(BUILD_DIR)" && $(CXX) $(CXXFLAGS) -c "$(KEYWORD_BENCHMARK_GENERATED)" -o "$(abspath $@)"
 
 keyword_benchmark: $(MICROLITE_LIB_NAME) $(BUILD_DIR)/keyword_benchmark.o $(BUILD_DIR)/keyword_benchmark_data.o | $(BUILD_DIR)
-	$(CXX) $(BUILD_DIR)/keyword_benchmark.o $(BUILD_DIR)/keyword_benchmark_data.o -L$(BUILD_DIR) -ltflite-micro -o $(BUILD_DIR)/$@
+	cd "$(BUILD_DIR)" && $(CXX) $(BUILD_DIR)/keyword_benchmark.o $(BUILD_DIR)/keyword_benchmark_data.o -L$(BUILD_DIR) -ltflite-micro -o $(BUILD_DIR)/$@
 
 # Person Detection Benchmark
 PERSON_DETECTION_BENCHMARK_SRCS := $(TENSORFLOW_ROOT)tensorflow/lite/micro/benchmarks/person_detection_benchmark.cc
@@ -425,13 +444,13 @@ PERSON_DETECTION_GENERATED := \
   $(GENERATED_DIR)/tensorflow/lite/micro/examples/person_detection/testdata/no_person_image_data.cc \
   $(GENERATED_DIR)/tensorflow/lite/micro/models/person_detect_model_data.cc
 
-$(GENERATED_DIR)/tensorflow/lite/micro/examples/person_detection/testdata/person_image_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/examples/person_detection/testdata/person.bmp | $(GENERATED_DIR)
+$(GENERATED_DIR)/tensorflow/lite/micro/examples/person_detection/testdata/person_image_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/examples/person_detection/testdata/person.bmp | $(GENERATED_DIR) $(TMPDIR)
 	$(call generate_cc_array,$<,$@,tensorflow/lite/micro/examples/person_detection/testdata/person.bmp)
 
-$(GENERATED_DIR)/tensorflow/lite/micro/examples/person_detection/testdata/no_person_image_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/examples/person_detection/testdata/no_person.bmp | $(GENERATED_DIR)
+$(GENERATED_DIR)/tensorflow/lite/micro/examples/person_detection/testdata/no_person_image_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/examples/person_detection/testdata/no_person.bmp | $(GENERATED_DIR) $(TMPDIR)
 	$(call generate_cc_array,$<,$@,tensorflow/lite/micro/examples/person_detection/testdata/no_person.bmp)
 
-$(GENERATED_DIR)/tensorflow/lite/micro/models/person_detect_model_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/models/person_detect.tflite | $(GENERATED_DIR)
+$(GENERATED_DIR)/tensorflow/lite/micro/models/person_detect_model_data.cc: $(TENSORFLOW_ROOT)tensorflow/lite/micro/models/person_detect.tflite | $(GENERATED_DIR) $(TMPDIR)
 	$(call generate_cc_array,$<,$@,tensorflow/lite/micro/models/person_detect.tflite)
 
 # 确保生成文件的依赖关系
@@ -439,10 +458,10 @@ $(GENERATED_DIR)/tensorflow/lite/micro/models/person_detect_model_data.cc: $(TEN
 generate_data: $(KEYWORD_BENCHMARK_GENERATED) $(PERSON_DETECTION_GENERATED)
 
 person_detection_benchmark: $(MICROLITE_LIB_NAME) $(PERSON_DETECTION_GENERATED) | $(BUILD_DIR)
-	$(CXX) $(CXXFLAGS) -Dmain=person_detection_benchmark_main $(PERSON_DETECTION_BENCHMARK_SRCS) $(PERSON_DETECTION_GENERATED) -L$(BUILD_DIR) -ltflite-micro -o $(BUILD_DIR)/$@
+	cd "$(BUILD_DIR)" && $(CXX) $(CXXFLAGS) -Dmain=person_detection_benchmark_main $(PERSON_DETECTION_BENCHMARK_SRCS) $(PERSON_DETECTION_GENERATED) -L$(BUILD_DIR) -ltflite-micro -o $(BUILD_DIR)/$@
 
 # 清理目标
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf -- "$(BUILD_DIR)"
 
 .PHONY: all clean generate_data generate_all_data

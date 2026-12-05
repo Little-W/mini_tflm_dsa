@@ -1,7 +1,7 @@
 // Task-cold operand retention, with 64-byte read allocation and 16-byte sectors.
 // A: 256 KiB direct indexed. B: 32 KiB XOR indexed to avoid power-of-two
 // column-stride conflicts. Raw INT8 bytes are retained before zero-point logic.
-// External interface remains AXI32, with at most four ordered transactions.
+// AXI32 支持缓存；AXI64 保持完整数据透传，最多四个顺序事务。
 /* 缓存任务内的原始操作数数据，分别管理两类输入区域并支持顺序预取。 */ module operand_read_cache #(
     parameter int AW=32, DW=32, OUTSTANDING=4,
     parameter int A_BYTES=262144, B_BYTES=32768
@@ -36,6 +36,8 @@
     localparam int AVDEPTH=A_BYTES/64, BVDEPTH=B_BYTES/64;
     localparam int APAGE=(AVDEPTH<256)?AVDEPTH:256, BPAGE=(BVDEPTH<256)?BVDEPTH:256;
     localparam int APW=$clog2(APAGE), BPW=$clog2(BPAGE);
+    localparam int A_PAGE_W=(AVDEPTH/APAGE>1) ? $clog2(AVDEPTH/APAGE) : 1;
+    localparam int B_PAGE_W=(BVDEPTH/BPAGE>1) ? $clog2(BVDEPTH/BPAGE) : 1;
     wire [AVDEPTH-1:0] a_valid_bank[4];
     wire [BVDEPTH-1:0] b_valid_bank[4];
     logic flush_pending;
@@ -120,16 +122,16 @@
             b_tag_read<=b_tags[b_index(lookup_b_offset)];
         end
     end
-    wire hit_a=eligible_a && a_page_read[ar_a_offset[5:4]][ar_a_offset[AL-1:6]>>APW] &&
+    wire hit_a=eligible_a && a_page_read[ar_a_offset[5:4]][A_PAGE_W'(ar_a_offset[AL-1:6]>>APW)] &&
                a_tag_read==ar_a_offset[AW-1:AL];
-    wire hit_b=eligible_b && b_page_read[ar_b_offset[5:4]][(b_index(ar_b_offset)>>2)>>BPW] &&
+    wire hit_b=eligible_b && b_page_read[ar_b_offset[5:4]][B_PAGE_W'((b_index(ar_b_offset)>>2)>>BPW)] &&
                b_tag_read==ar_b_offset[AW-1:BL];
     wire hit=hit_a || hit_b;
     wire [AW-1:0] fetch64={req_addr[AW-1:6],6'b0};
     wire fast_issue=req_state==RQ_COMPARE && req_fast;
     wire issue_phase=req_state==RQ_ISSUE || fast_issue;
     wire issue_hit=fast_issue ? hit : hit_q;
-    wire push=issue_phase && count<OUTSTANDING && (issue_hit || m_arready) && !flush && !flush_pending;
+    wire push=issue_phase && count<CW'(OUTSTANDING) && (issue_hit || m_arready) && !flush && !flush_pending;
     wire [AW-1:0] fetch_addr=q_fetch[head]+(AW'(beat)<<2);
     wire [AW-1:0] fill_a=fetch_addr-a_base_q, fill_b=fetch_addr-b_base_q;
     wire requested=!q_wide[head] || (beat>=q_first[head] && beat<q_first[head]+4);
@@ -142,7 +144,7 @@
     wire [AW-1:0] b_offset=q_addr[head]-b_base_q;
     wire [AW-1:0] hit_next_offset=AW'(beat+8'd1)<<2;
 
-    assign m_arvalid=issue_phase && count<OUTSTANDING && !issue_hit && !flush && !flush_pending;
+    assign m_arvalid=issue_phase && count<CW'(OUTSTANDING) && !issue_hit && !flush && !flush_pending;
     // A requested sector can finish before the rest of its wide allocation.
     // Task retirement must wait for the physical RLAST and metadata commit;
     // flushing earlier would discard the owner of the remaining R beats.
@@ -154,7 +156,7 @@
     assign m_arsize=req_size;
     assign m_arburst=req_burst;
     assign s_rvalid=(count!=0) && (q_hit[head] ? hit_valid : (m_rvalid && requested));
-    assign s_rdata=q_hit[head] ? hit_data : m_rdata;
+    assign s_rdata=q_hit[head] ? DW'(hit_data) : m_rdata;
     assign s_rresp=q_hit[head] ? 2'b00 : m_rresp;
     assign s_rlast=q_hit[head] ? beat==q_len[head] :
                   (q_wide[head] ? beat==q_first[head]+3 : m_rlast);
@@ -184,8 +186,8 @@
         wire b_invalidate=push && !issue_hit && eligible_b && (wide || invalidate_b[5:4]==2'(bank));
         wire [AL-7:0] a_clear_index=a_victim[AL-1:6];
         wire [AL-7:0] a_fill_index=fill_a[AL-1:6];
-        wire [BI-3:0] b_clear_index=b_index(b_victim)>>2;
-        wire [BI-3:0] b_fill_index=b_index(fill_b)>>2;
+        wire [BI-3:0] b_clear_index=(BI-2)'(b_index(b_victim)>>2);
+        wire [BI-3:0] b_fill_index=(BI-2)'(b_index(fill_b)>>2);
         // A replacement is already recorded in the in-flight queue at push.
         // Its hazard check blocks matching lookups until the fill retires, so
         // physical valid-bit clearing may safely occur on the following edge.
@@ -225,7 +227,7 @@
             (* DONT_TOUCH="TRUE" *) logic flush_local;
             logic [BPAGE-1:0] valid;
             always_ff @(posedge clk) if(lookup_capture)
-                b_page_read[bank][page]<=valid[(b_index(lookup_b_offset)>>2)&(BPAGE-1)];
+                b_page_read[bank][page]<=valid[BPW'(b_index(lookup_b_offset)>>2)];
             (* DONT_TOUCH="TRUE" *) logic invalidate_q, fill_q;
             always_ff @(posedge clk) begin
                 if(!rst_n || flush) begin invalidate_q<=0; fill_q<=0; end
@@ -263,8 +265,8 @@
                 b_rd_addr = {b_index(b_offset), 2'b0};
             end else if (s_rready && !s_rlast) begin
                 a_rd_en = q_a[head]; b_rd_en = !q_a[head];
-                a_rd_addr = (a_offset[AL-1:0] + hit_next_offset) >> 2;
-                b_rd_addr = (int'(b_index(b_offset)) << 2) + int'(beat) + 1;
+                a_rd_addr = (AL-2)'((AW'(a_offset[AL-1:0]) + hit_next_offset) >> 2);
+                b_rd_addr = (BL-2)'((int'(b_index(b_offset)) << 2) + int'(beat) + 1);
             end
         end
     end
@@ -274,8 +276,9 @@
             if (b_rd_en) b_rd_data <= b_ram[b_rd_addr];
             if (a_rd_en || b_rd_en) hit_read_a <= a_rd_en;
             if (count != 0 && !q_hit[head] && m_rvalid && m_rready) begin
-                if (q_a[head]) a_ram[fill_a[AL-1:2]] <= m_rdata;
-                if (q_b[head]) b_ram[{b_index(fill_b),fill_b[3:2]}] <= m_rdata;
+                // 仅32位事务可回填缓存；64位总线只传递完整响应。
+                if (DW==32 && q_a[head]) a_ram[fill_a[AL-1:2]] <= m_rdata[31:0];
+                if (DW==32 && q_b[head]) b_ram[{b_index(fill_b),fill_b[3:2]}] <= m_rdata[31:0];
             end
         end
     end
@@ -301,7 +304,7 @@
                 ar_b_offset<=s_araddr-b_base_q;
                 eligible_a<=raw_a; eligible_b<=raw_b; wide<=raw_wide;
                 for(int j=0;j<4;j++) begin
-                    req_ai[j]<=AL'( (raw_wide?raw_fetch64:s_araddr)-a_base_q+AW'(j*16))>>4;
+                    req_ai[j]<=(AL-4)'(AL'( (raw_wide?raw_fetch64:s_araddr)-a_base_q+AW'(j*16))>>4);
                     req_bi[j]<=b_index((raw_wide?raw_fetch64:s_araddr)-b_base_q+AW'(j*16));
                 end
             end
@@ -361,8 +364,8 @@
         end
     end
 `ifdef NPU_SIM_ASSERT
-    initial assert(DW==32 && OUTSTANDING==4);
+    initial assert((DW==32 || DW==64) && OUTSTANDING==4);
     initial forever @(posedge clk) if(rst_n && !flush)
-        assert(count<=OUTSTANDING) else $fatal(1,"operand cache queue overflow");
+        assert(count<=CW'(OUTSTANDING)) else $fatal(1,"operand cache queue overflow");
 `endif
 endmodule

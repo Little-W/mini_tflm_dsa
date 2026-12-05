@@ -8,8 +8,6 @@ module vector_engine_address #(
   parameter int p_dma_size = 4*p_tile,
   parameter int p_pe_count = (p_tile < 8) ? p_tile : 8,
   parameter int p_window_lanes = 4,
-  parameter bit p_shared_quant_enable = 1'b0,
-  parameter int p_quant_lanes = p_shared_quant_enable ? p_tile : 1,
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
@@ -161,6 +159,7 @@ module vector_engine_address #(
   output logic o_window_response_fault, // 窗口返回的错误标志或元素数量检查失败。
   input wire logic i_window_write_pending, // 已接收窗口数据尚待写入输入存储。
   input wire logic [31:0] i_fetch_position, // 窗口预取当前的线性输出位置。
+  input wire logic i_fetch_position_valid, // 已保存的预取输出位置范围条件。
   input wire logic [15:0] i_fetch_ox, // 窗口预取当前的输出横坐标。
   input wire logic signed [33:0] i_fetch_x, // 窗口预取当前的有符号输入横坐标。
   input wire logic signed [33:0] i_fetch_y, // 窗口预取当前的有符号输入纵坐标。
@@ -315,6 +314,7 @@ module vector_engine_address #(
   logic window_response_fault;
   logic window_write_pending;
   logic [31:0] fetch_position;
+  logic fetch_position_valid;
   logic [15:0] fetch_ox;
   logic signed [33:0] fetch_x;
   logic signed [33:0] fetch_y;
@@ -468,6 +468,7 @@ module vector_engine_address #(
   assign o_window_response_fault = window_response_fault;
   assign window_write_pending = i_window_write_pending;
   assign fetch_position = i_fetch_position;
+  assign fetch_position_valid = i_fetch_position_valid;
   assign fetch_ox = i_fetch_ox;
   assign fetch_x = i_fetch_x;
   assign fetch_y = i_fetch_y;
@@ -540,6 +541,9 @@ module vector_engine_address #(
   logic window_request_idle;
   logic window_request_release_enabled;
   logic window_position_valid;
+`ifndef SYNTHESIS
+  logic window_position_comparison;
+`endif
   logic unused_window_position_equal;
   logic input_reservations_clear;
   logic [$clog2(p_window_lanes+1)-1:0] window_response_count;
@@ -739,7 +743,7 @@ module vector_engine_address #(
     end
   end
   // 单拍数量由已保存的行长度决定，完成条件在响应到达前并行计算。
-  assign pool_beat_count = pool_row_remaining>p_bus_bytes ? (p_bus_shift+1)'(p_bus_bytes) :
+  assign pool_beat_count = 32'(pool_row_remaining)>p_bus_bytes ? (p_bus_shift+1)'(p_bus_bytes) :
       (p_bus_shift+1)'(pool_row_remaining);
   assign pool_count_i_a = pool_received;
   assign pool_count_i_b = (p_input_index_w+1)'(pool_beat_count);
@@ -857,19 +861,30 @@ module vector_engine_address #(
       (p_input_index_w'(read_bank)<<($clog2(p_tile)-1)) : (p_input_index_w'(read_bank)<<$clog2(p_tile));
   assign input_response_base=active<=p_active_count_w'(p_tile/2) ?
       (p_input_index_w'(win_rsp_tag)<<($clog2(p_tile)-1)) : (p_input_index_w'(win_rsp_tag)<<$clog2(p_tile));
-  // 完整三十二位位置先独立比较，范围资格与返回释放条件分别准备。
+  // 预取位置资格与位置同步保存；仿真中对未知输入保持四态比较行为。
+`ifndef SYNTHESIS
   parallel_unsigned_compare #(.p_width(32)) u_window_position (
       .i_a(fetch_position), .i_b(32'(position_count)),
-      .o_less(window_position_valid), .o_equal(unused_window_position_equal)
+      .o_less(window_position_comparison), .o_equal(unused_window_position_equal)
   );
+  always_comb begin
+    window_position_valid = fetch_position_valid;
+    case (^{fetch_position,position_count[31:0]})
+      1'b0, 1'b1: ;
+      default: window_position_valid = window_position_comparison;
+    endcase
+  end
+`else
+  assign window_position_valid = fetch_position_valid;
+`endif
   assign window_slot_available = window_fetch_enabled &&
       window_position_valid && window_fetch_in_bounds;
   // 就绪标志保存当前窗口，预留标志保存下一窗口，两者分别记录数据和请求。
-  // 少于十六路 PE 的深度卷积可提前预约，其余配置在当前槽位消费完成时预约。
+  // 深度卷积可在当前窗口消费前预约后续窗口，其余操作等待槽位释放。
   assign input_slot_release = dw_issue_fire && dw_group_last && (wf_bank == read_bank);
   // 槽位范围、预留和故障资格先并行完成，权重返回触发的发射只参与末级选择。
   assign window_request_idle = window_slot_available && !window_response_fault &&
-      !input_reserved[wf_bank] && ((p_pe_count < 16 && depthwise) || !input_ready[wf_bank]);
+      !input_reserved[wf_bank] && (depthwise || !input_ready[wf_bank]);
   assign window_request_release_enabled = window_slot_available && !window_response_fault &&
       !input_reserved[wf_bank] && dw_group_last && (wf_bank == read_bank);
   vector_window_request_qualify u_window_request_qualify (
@@ -878,7 +893,7 @@ module vector_engine_address #(
   );
   assign win_req_p0=fetch_position;
   assign win_req_q0=window_request_offset;
-  assign win_req_cols=active;
+  assign win_req_cols=32'(active);
   assign win_req_tag=wf_bank;
   // 末组操作数捕获后，就绪标志在边沿清空，随后才接收对应槽位的后续数据。
   // 错误响应和失败状态持续接收待完成请求，使任务能够排空窗口队列。
@@ -942,7 +957,8 @@ module vector_engine_address #(
   for (genvar bank = 0; bank < 4; bank++) begin : g_input_reservation
     (* keep = 1 *) logic request_selected, release_selected;
     assign request_selected = window_slot_available && (wf_bank == 2'(bank)) &&
-        ((p_pe_count < 16 && depthwise) || !input_ready[bank] || input_slot_release);
+        ((p_pe_count < 16 && depthwise) || (depthwise && !window_response_fault) ||
+         !input_ready[bank] || input_slot_release);
     assign release_selected = input_reservations_clear ||
         (p_input_bank_storage ? window_response_last_q && window_response_tag == 2'(bank) :
          window_response_fire && win_rsp_last && win_rsp_tag == 2'(bank));
@@ -967,7 +983,7 @@ module vector_engine_address #(
   assign window_response_count = window_count_tree[1];
   always_comb begin
     cache_power_two_next=1'b1;
-    case (active)
+    case (32'(active))
       32'd1: cache_channel_shift_next=0;
       32'd2: cache_channel_shift_next=1;
       32'd4: cache_channel_shift_next=2;
@@ -1012,7 +1028,7 @@ module vector_engine_address #(
       compute_group_last_q <= 1'b0;
       pool_pixel_has_more_q <= 1'b0;
     end else if (state == vector_engine_control_pkg::EXECUTE) begin
-      compute_group_last_q <= compute_index + 32'(p_pe_count) >= active;
+      compute_group_last_q <= 32'(compute_index) + 32'(p_pe_count) >= 32'(active);
       pool_pixel_has_more_q <= pool_pixel + 1 < pool_pixels;
     end
   end
@@ -1029,7 +1045,7 @@ module vector_engine_address #(
     dma_conv_cfg.input_base = c.input_base;
     dma_conv_cfg.group_c = c.image.input_c;
     dma_conv_cfg.group_offset = 0;
-    dma_conv_cfg.input_s16 = 0;
+    dma_conv_cfg.input_s16 = c.vector_s16;
     dma_conv_cfg.windowed = spatial;
     dma_conv_cfg.prefetch_enable = 1;
     for (int i=0;i<4;i++) begin dma_range_base[i]=0; end
@@ -1081,6 +1097,7 @@ module vector_engine_address #(
       .o_less(parameter_bias_before_multiplier), .o_equal(unused_parameter_bias_equal)
   );
   assign parameter_three_rows_next = c.bias_base!=0 &&
+      !(depthwise && c.vector_s16) &&
       parameter_bias_before_multiplier && parameter_two_rows_next &&
       parameter_stride_equal;
   // 配置检查期间保存参数行描述符，随后各通道复用相同的步长与行数判断。
@@ -1134,7 +1151,8 @@ module vector_engine_address #(
           ({32{i_load_read_select[4]}} & c.input_base);
       read_select_i_load_offset =
           ({32{i_load_read_select[0]}} & {16'd0, channel_base}) |
-          ({32{|i_load_read_select[3:1]}} & {14'd0, channel_base, 2'b00}) |
+          ({32{i_load_read_select[1]}} & ((depthwise && c.vector_s16) ? {13'd0, channel_base, 3'b000} : {14'd0, channel_base, 2'b00})) |
+          ({32{|i_load_read_select[3:2]}} & {14'd0, channel_base, 2'b00}) |
           ({32{|i_load_read_select[5:4]}} & (vector_offset << c.vector_s16));
     end else begin
       case (load_kind)
@@ -1148,7 +1166,8 @@ module vector_engine_address #(
             vector_engine_control_pkg::LD_MULT: read_select_i_load_base = c.multiplier_base;
             default: read_select_i_load_base = c.shift_base;
           endcase
-          read_select_i_load_offset = {14'd0, channel_base, 2'b00};
+          read_select_i_load_offset = (depthwise && c.vector_s16 && load_kind==vector_engine_control_pkg::LD_BIAS) ?
+              {13'd0, channel_base, 3'b000} : {14'd0, channel_base, 2'b00};
         end
         vector_engine_control_pkg::LD_A: begin
           read_select_i_load_base = c.input_base;
@@ -1198,8 +1217,13 @@ module vector_engine_address #(
       end
       vector_engine_control_pkg::LD_BIAS, vector_engine_control_pkg::LD_MULT, vector_engine_control_pkg::LD_SHIFT: begin
         rd_use_16bits = 1'b0;
-        load_bytes = 32'(active) << 2;
-        rd_valid_cols = 32'(active) << 2;
+        if (depthwise && c.vector_s16 && load_kind==vector_engine_control_pkg::LD_BIAS) begin
+          load_bytes = 32'(active) << 3;
+          rd_valid_cols = 32'(active) << 3;
+        end else begin
+          load_bytes = 32'(active) << 2;
+          rd_valid_cols = 32'(active) << 2;
+        end
         if (load_kind==vector_engine_control_pkg::LD_BIAS && parameter_three_rows) begin
           rd_rows_to_read = 3;
           rd_row_stride = parameter_row_stride;
@@ -1230,9 +1254,13 @@ module vector_engine_address #(
     param_bad = 1'b0;
     for(int word=0;word<p_bus_width/32;word++) begin
       if(state==vector_engine_control_pkg::LOAD_WAIT && rd_raw_valid && ((32'(rd_col_base)>>2)+32'(word))<active)
-        param_bad |= (load_kind==vector_engine_control_pkg::LD_SHIFT && ($signed(rd_raw_data[word*32+:32])<-31 ||
-                     $signed(rd_raw_data[word*32+:32])>30)) ||
-                     (load_kind==vector_engine_control_pkg::LD_MULT && $signed(rd_raw_data[word*32+:32])<0);
+        if (depthwise && c.vector_s16)
+          param_bad |= load_kind==vector_engine_control_pkg::LD_SHIFT &&
+              ($signed(rd_raw_data[word*32+:32]) < -31 || $signed(rd_raw_data[word*32+:32]) > 7);
+        else
+          param_bad |= (load_kind==vector_engine_control_pkg::LD_SHIFT && ($signed(rd_raw_data[word*32+:32])<-31 ||
+                       $signed(rd_raw_data[word*32+:32])>30)) ||
+                       (load_kind==vector_engine_control_pkg::LD_MULT && $signed(rd_raw_data[word*32+:32])<0);
     end
   end
 
@@ -1242,9 +1270,15 @@ module vector_engine_address #(
     write_main_offset = 32'd0;
     write_channel_offset = 16'd0;
     if (spatial) begin
-      write_address_offset = position_offset + {16'd0, channel_base};
-      write_main_offset = position_offset;
-      write_channel_offset = channel_base;
+      if (c.vector_s16) begin
+        write_address_offset = (position_offset + {16'd0, channel_base}) << 1;
+        write_main_offset = write_address_offset;
+        write_channel_offset = 0;
+      end else begin
+        write_address_offset = position_offset + {16'd0, channel_base};
+        write_main_offset = position_offset;
+        write_channel_offset = channel_base;
+      end
     end else if (i_vector_hadamard) begin
       write_address_offset = vector_offset << 2;
       write_main_offset = vector_offset << 2;

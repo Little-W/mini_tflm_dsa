@@ -14,6 +14,23 @@
 ../../rtl/npu/conv/registered_multiplier_s32.sv
 ../../rtl/npu/conv/vector/operand/vector_quant_params.sv
 ../../rtl/npu/conv/vector/vector_engine.sv
+../../rtl/npu/conv/vector/s16_bias_loader.sv
+../../rtl/npu/conv/vector/s16_dw_backend.sv
+../../rtl/npu/conv/vector/s16_dw_issue_control.sv
+../../rtl/npu/conv/vector/s16_dw_vector_accum_grouped.sv
+../../rtl/npu/conv/vector/s16_output_dma_bridge.sv
+../../rtl/npu/conv/vector/s16_output_packer.sv
+../../rtl/npu/conv/vector/s16_shared_nmsis_param_path.sv
+../../rtl/npu/conv/vector/s16_snapshot_store.sv
+../../rtl/npu/conv/vector/s16_spatial_qualification.sv
+../../rtl/npu/conv/vector/s16_status_qualification.sv
+../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_divider.sv
+../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_parallel.sv
+../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_pipelined.sv
+../../rtl/npu/conv/vector/s16_pool/s16_pool_shared_finish.sv
+../../rtl/npu/conv/vector/s16_pool/s16_prefetch_coverage.sv
+../../rtl/npu/conv/vector/s16_pool/s16_spatial_pool_control.sv
+../../rtl/npu/conv/vector/s16_pool/s16_window_coverage.sv
 ../../rtl/npu/conv/vector/address/vector_window_bounds.sv
 ../../rtl/npu/conv/vector/address/vector_window_request_qualify.sv
 ../../rtl/npu/conv/vector/control/vector_engine_error_select.sv
@@ -41,6 +58,7 @@
 ../../rtl/npu/conv/tile_path/conv_ia_tile_path.sv
 ../../rtl/npu/conv/tile_path/conv_ia_write_adapter.sv
 ../../rtl/npu/dma/window/conv_window_queue.sv
+../../rtl/npu/dma/window/s16_window_coalesce.sv
 ../../rtl/npu/dma/window/conv_window_data_enable.sv
 ../../rtl/npu/dma/window/conv_window_data_select.sv
 ../../rtl/npu/conv/im2col/conv_im2col_frontend.sv
@@ -90,9 +108,6 @@
 ../../rtl/npu/dma/cache/prefetch/conv_cache_offer_duplicate.sv
 ../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv
 ../../rtl/npu/dma/cache/request/queue/conv_cache_queued_read_select.sv
-../../rtl/npu/dma/cache/request/queue/conv_cache_retire_decode.sv
-../../rtl/npu/dma/cache/request/queue/conv_cache_retire_select.sv
-../../rtl/npu/dma/cache/request/queue/conv_cache_retire_shift.sv
 ../../rtl/npu/dma/cache/metadata/conv_cache_metadata_way.sv
 ../../rtl/npu/dma/cache/metadata/conv_cache_rank_table.sv
 ../../rtl/npu/dma/cache/conv_sdp_ram.sv
@@ -100,6 +115,7 @@
 ../../rtl/npu/loaders/kernel/count/kernel_traversal_count.sv
 ../../rtl/npu/conv/im2col/descriptor/admission/conv_im2col_admission.sv
 ../../rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv
+../../rtl/npu/conv/im2col/request/pipeline/conv_im2col_rank_stage.sv
 ../../rtl/npu/conv/im2col/geometry/conv_output_width_nonzero.sv
 ../../rtl/npu/conv/im2col/descriptor/address/conv_descriptor_word_span.sv
 ../../rtl/npu/conv/im2col/descriptor/admission/conv_descriptor_phase_context.sv
@@ -245,6 +261,7 @@
 ../../rtl/npu/writeback/requant/requant_shift_pipeline.sv
 ../../rtl/npu/writeback/requant/requant_compute_lane.sv
 ../../rtl/npu/writeback/requant/requant_group_buffer.sv
+../../rtl/npu/writeback/requant/requant_shared_multiplier.sv
 ../../rtl/npu/writeback/writer/oa_writer.sv
 ../../rtl/npu/writeback/writer/oa_writer_compare.sv
 
@@ -266,6 +283,7 @@
 ../../rtl/npu/top/npu_frame_row_tiles.sv
 ../../rtl/npu/top/npu_packed_extent.sv
 ../../rtl/npu/top/npu_task_accept_qualify.sv
+../../rtl/npu/top/requant_group_wait_tracker.sv
 ../../rtl/npu/top/npu_output_pipeline.sv
 ../../rtl/npu/top/npu_matrix_engine.sv
 ../../rtl/npu/top/npu_frame_complete_select.sv

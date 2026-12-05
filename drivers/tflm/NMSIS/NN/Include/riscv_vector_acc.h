@@ -6,11 +6,7 @@
 #include "../../../../dsa_vector.h"
 
 #ifndef DSA_NN_VECTOR_ENABLE
-#ifdef DSA_NN_DW_POOL_ENABLE
-#define DSA_NN_VECTOR_ENABLE DSA_NN_DW_POOL_ENABLE
-#else
 #define DSA_NN_VECTOR_ENABLE 1
-#endif
 #endif
 
 #define DSA_NN_DW_CONV_MAX_CHANNELS 16u

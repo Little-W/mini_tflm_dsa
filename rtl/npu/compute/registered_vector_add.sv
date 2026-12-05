@@ -16,8 +16,7 @@ module registered_vector_add #(
     output wire logic signed [31:0] o_sum [p_lanes] // 寄存后各通道的三十二位模加结果。
 );
     logic valid_q, tile_done_q;
-    logic [16:0] low_sum_q [p_lanes];
-    logic [15:0] high_sum_q [p_lanes];
+    logic [32:0] packed_sum_q [p_lanes];
 
     assign o_valid = valid_q && !i_clear;
     assign o_tile_done = tile_done_q && o_valid;
@@ -59,16 +58,14 @@ module registered_vector_add #(
 
     for (genvar lane = 0; lane < p_lanes; lane++) begin : g_lane
         logic [31:0] lane_sum;
-        // 独立半字算术允许综合工具将两组结果放入同一 DSP。
-        (* use_dsp = "simd" *) logic [16:0] low_sum;
-        (* use_dsp = "simd" *) logic [15:0] high_sum;
-        assign low_sum = {1'b0, i_lhs[lane][15:0]} + {1'b0, i_rhs[lane][15:0]};
-        assign high_sum = i_lhs[lane][31:16] + i_rhs[lane][31:16];
-        // 两个十六位加法器共用输入使能，结果及进位共同保持。
+        // 间隔零位保存低半字进位，阻断该进位向高半字传播。
+        (* use_dsp = "yes" *) logic [32:0] packed_sum;
+        assign packed_sum = {i_lhs[lane][31:16], 1'b0, i_lhs[lane][15:0]} +
+                            {i_rhs[lane][31:16], 1'b0, i_rhs[lane][15:0]};
+        // 分段结果及进位在同一边沿保存，无效周期保持原值。
         always_ff @(posedge clk) begin
             if (i_valid && !i_clear) begin
-                low_sum_q[lane] <= low_sum;
-                high_sum_q[lane] <= high_sum;
+                packed_sum_q[lane] <= packed_sum;
             end
         end
 
@@ -83,7 +80,8 @@ module registered_vector_add #(
         end
 `endif
         always_comb begin
-            lane_sum = {high_sum_q[lane] + 16'(low_sum_q[lane][16]), low_sum_q[lane][15:0]};
+            lane_sum = {packed_sum_q[lane][32:17] + 16'(packed_sum_q[lane][16]),
+                        packed_sum_q[lane][15:0]};
 `ifndef SYNTHESIS
             if (four_state_q) begin
                 lane_sum = four_state_sum_q;

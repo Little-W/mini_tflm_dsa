@@ -57,6 +57,8 @@ module conv_im2col_stream #(
   input wire logic i_past_active_q, // 当前输出已经越过有效归约范围
   input wire logic i_narrow_output, // 输出受总线窄通道范围限制
   input wire logic [15:0] i_ch0_q, // 当前分块保存的组内起始通道
+  input wire logic i_prepared_reduction_valid, // 已准备的通道位置有效
+  input wire logic [15:0] i_prepared_channel, // 已准备的通道组内位置
   input wire logic [31:0] i_ch0, // 当前行使用的组内起始通道
   input wire logic [32:0] i_q_current, // 当前输出的完整归约位置
   input wire logic [31:0] i_channel_addr, // 当前通道的字节地址
@@ -655,7 +657,8 @@ module conv_im2col_stream #(
   assign o_group_range_channel[1] = i_ch0_q;
   assign o_group_range_channel[2] = i_q0[15:0] & i_last_group_channel_q;
   assign o_group_range_channel[3] = i_current_q_remainder;
-  assign o_group_range_channel[4] = 16'(i_decode_inner);
+  assign o_group_range_channel[4] = i_state[$clog2(Q_DECODE)] && i_prepared_reduction_valid ?
+      i_prepared_channel : 16'(i_decode_inner);
   assign o_group_range_channel[5] = next_channel;
 
   // 传输到组末的条件直接检查加法等式，保留第十七位的回绕语义。
@@ -847,7 +850,9 @@ module conv_im2col_stream #(
         end
       end
       i_state[$clog2(Q_DECODE)]: begin
-        if (!q_nonzero) begin
+        if (i_prepared_reduction_valid) begin
+          channel_update = i_prepared_channel;
+        end else if (!q_nonzero) begin
           channel_update = 16'd0;
         end else if (i_group_shape_o_valid) begin
           channel_update = o_group_range_channel[2];
@@ -933,7 +938,11 @@ module conv_im2col_stream #(
     unique case (1'b1)
       i_state[$clog2(P_DECODE)], i_state[$clog2(P_START)], i_state[$clog2(P_WAIT)]: ;
       i_state[$clog2(Q_DECODE)]: begin
-        if (!q_nonzero) begin
+        if (i_prepared_reduction_valid) begin
+          range_decode_write = 1'b1;
+          range_decode_value = o_group_range_next[4];
+          range_decode_select = 4'b1000;
+        end else if (!q_nonzero) begin
           range_decode_write = 1'b1;
           range_decode_value = o_group_range_next[0];
           range_decode_select = 4'b0001;
@@ -987,6 +996,7 @@ module conv_im2col_stream #(
     if (p_register_descriptor) begin : g_registered_choice
       conv_stream_group_selection #(.p_width(p_saved_group_lanes+1)) u_selection (
         .i_state(i_state), .i_q_nonzero(q_nonzero), .i_group_shape(i_group_shape_o_valid),
+        .i_prepared_valid(i_prepared_reduction_valid),
         .i_group_three(i_c.group_c == 16'd3), .i_q_before_limit(range_q_before_limit),
         .i_decode_match(decode_index_matches),
         .i_configure(range_update_select[1]), .i_commit(range_commit_context),
@@ -1053,7 +1063,8 @@ module conv_im2col_stream #(
       o_group_end_o_equal ? 16'd0 : next_channel;
   always_comb begin
     channel_decode_value = 16'd0;
-    if (q_nonzero) begin
+    if (i_prepared_reduction_valid) channel_decode_value = i_prepared_channel;
+    else if (q_nonzero) begin
       if (i_group_shape_o_valid) channel_decode_value = o_group_range_channel[2];
       else if (i_c.group_c == 16'd3 && q_before_limit)
         channel_decode_value = i_current_q_remainder;
@@ -1072,7 +1083,7 @@ module conv_im2col_stream #(
       end
       i_state[$clog2(Q_DECODE)]: begin
         channel_data_select = 4'b0010;
-        channel_phase_write = !q_nonzero || i_group_shape_o_valid ||
+        channel_phase_write = i_prepared_reduction_valid || !q_nonzero || i_group_shape_o_valid ||
             (i_c.group_c == 16'd3 && q_before_limit);
       end
       i_state[$clog2(Q_WAIT)]: begin
@@ -1097,6 +1108,7 @@ module conv_im2col_stream #(
     case (^{i_state, i_cache_rsp_valid, i_cache_rsp_error, i_wr_valid, i_wr_ready,
             o_chunk_reaches_end, i_row_last_q, i_col_idx, i_active_cols_q, o_chunk_count,
             active_remaining, o_group_end_o_equal, i_q0, i_group_shape_o_valid, i_c.group_c,
+            i_prepared_reduction_valid, i_prepared_channel,
             i_current_q_remainder, i_decode_index, i_decode_inner, i_channel_accept_fire,
             committing_tile.channel, o_ch_q, i_ch0, o_group_range_channel[2], next_channel,
             o_incoming_context, i_tile_admission_ready})

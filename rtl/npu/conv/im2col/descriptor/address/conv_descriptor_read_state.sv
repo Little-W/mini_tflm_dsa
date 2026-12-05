@@ -16,6 +16,7 @@ module conv_descriptor_read_state #(
   input wire logic i_accept, // 接收新的准备描述符
   input wire logic i_commit, // 准备描述符转入运行项
   input wire logic i_read_fire, // 新描述符的首字候选进入请求寄存器
+  input wire logic i_read_candidate, // 忽略快速路径和缓存字命中时的首字读取资格
   input wire logic i_response_consumed, // 当前运行项已经消费缓存响应
   input wire logic i_prepared_valid, // 当前存在尚未提交的准备描述符
   input wire logic i_request_write, // 请求寄存器本周期保存新候选
@@ -41,7 +42,7 @@ module conv_descriptor_read_state #(
   logic [p_word_shift-1:0] prepared_offset_q;
   logic [31:0] prepared_bytes_q;
   logic prepared_word_fits;
-  logic compare_valid_q, tag_equal;
+  logic compare_valid_q, compare_candidate_q, compare_fast_q, compare_hit_q, tag_equal;
   logic [31:p_word_shift] previous_tag_q;
   (* keep = "true" *) logic incoming_shape_ready;
   // 列范围与数据格式独立于填充比较准备，填充结果只参与保存前的最后选择。
@@ -67,20 +68,30 @@ module conv_descriptor_read_state #(
     .i_a(i_request_tag), .i_b(previous_tag_q), .o_equal(tag_equal)
   );
   assign o_request_cancel = p_enabled && compare_valid_q && i_request_pending && tag_equal;
+  // 分别保存独立资格和命中结果，在需要取消重复请求时合并。
+  assign compare_valid_q = compare_candidate_q && compare_fast_q && !compare_hit_q;
 
   // 接收新项时写入其标志，提交时读取旧准备项标志；重复请求不进入缓存队列。
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
       o_prepared_pending <= 1'b0;
       o_active_pending <= 1'b0;
-      compare_valid_q <= 1'b0;
+      compare_candidate_q <= 1'b0;
+      compare_fast_q <= 1'b0;
+      compare_hit_q <= 1'b0;
     end else if (i_configure || i_error) begin
       o_prepared_pending <= 1'b0;
       o_active_pending <= 1'b0;
-      compare_valid_q <= 1'b0;
+      compare_candidate_q <= 1'b0;
+      compare_fast_q <= 1'b0;
+      compare_hit_q <= 1'b0;
     end else begin
-      if (i_request_write) compare_valid_q <= p_enabled && i_read_fire && i_prepared_valid &&
-          o_single_word && (o_prepared_pending || o_prepared_word_ready);
+      if (i_request_write) begin
+        compare_candidate_q <= p_enabled && i_read_candidate && i_prepared_valid &&
+            o_single_word && (o_prepared_pending || o_prepared_word_ready);
+        compare_fast_q <= i_fast;
+        compare_hit_q <= i_word_hit;
+      end
       if (i_accept) o_prepared_pending <= i_read_fire;
       else if (i_commit || o_request_cancel) o_prepared_pending <= 1'b0;
       if (i_commit) o_active_pending <= o_prepared_pending && !o_request_cancel;

@@ -51,6 +51,23 @@
     input  wire logic cfg_prefetch_enable = 1'b0 /* 允许提前装载下一输入分组 */,
     input  wire logic [REG_WIDTH-1:0] cfg_global_reduction = '0 /* 完整任务的归约长度，用于分块地址和末段限制 */,
     output logic prefetch_idle /* 输入预取状态已空闲，可接收后续任务配置 */,
+    output logic o_coord_hint_valid /* 候选坐标有效，未经接收不得改变任务 */,
+    input wire logic i_coord_hint_ready = 1'b0 /* 坐标准备模块能够接收候选 */,
+    input wire logic i_coord_hint_ready_early = 1'b0 /* 不含全体取消条件的提前接收资格 */,
+    input wire logic i_coord_final_ready = 1'b0 /* 坐标准备模块能够接收完整描述 */,
+    input wire logic i_coord_abort = 1'b0 /* 任务中止时清除候选 */,
+    output logic [15:0] o_coord_hint_id /* 候选坐标的事务编号 */,
+    output logic [15:0] o_coord_hint_config /* 候选坐标对应的配置编号 */,
+    output logic [31:0] o_coord_hint_p0 /* 候选行坐标，未经接收不得改变任务 */,
+    output logic [31:0] o_coord_hint_q0 /* 候选归约坐标，未经接收不得改变任务 */,
+    output logic o_coord_final_valid /* 请求字段候选有效，未经接收不得改变任务 */,
+    output logic [15:0] o_coord_final_id /* 完整描述对应的事务编号 */,
+    output logic [15:0] o_coord_final_config /* 完整描述对应的配置编号 */,
+    output logic [191:0] o_coord_final_fields /* 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务 */,
+    output logic o_coord_cancel_valid /* 指定候选需要撤销 */,
+    output logic [15:0] o_coord_cancel_id /* 被撤销候选的事务编号 */,
+    output logic [15:0] o_coord_cancel_config /* 被撤销候选的配置编号 */,
+    output logic o_coord_cancel_all /* 清除全部候选及其准备结果 */,
     output logic load_ia_req /* 请求输入块 DMA 装载 */,
     input  wire logic load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
     input  wire logic send_ia_trigger /* 启动已就绪输入分组的行输出 */,
@@ -590,6 +607,7 @@
     endfunction
 
     logic ctrl_load_req, ctrl_load_granted, ctrl_request_valid;
+    logic [REG_WIDTH-1:0] coord_next_group_p0, coord_next_l1;
     logic request_offer, request_permission;
     logic [REG_WIDTH-1:0] request_base_addr, request_p0, request_q0;
     logic [REG_WIDTH-1:0] demand_p0_q, demand_q0_q;
@@ -813,6 +831,43 @@
         demand_lookup_match && !cache_flush && !init_cfg;
     (* keep = 1 *) wire cache_hit_event = demand_hit_allowed &&
         cache_tags_valid[request_lookup_slot_q] && request_tag_match;
+    logic coord_next_in_group, coord_next_group_valid, coord_context_change;
+    logic [15:0] coord_config_generation;
+    logic [31:0] coord_final_p0, coord_final_q0, coord_final_rows, coord_final_cols, coord_final_group;
+    logic [CACHE_SLOT_W-1:0] coord_final_slot;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) coord_config_generation <= '0;
+        else if (init_cfg || cache_flush) coord_config_generation <= coord_config_generation + 1'b1;
+    end
+    // 提前准备同组下一块或下一组首块；正式描述仍须核对坐标与配置。
+    ia_candidate_hint #(.p_size(SIZE), .p_slot_width(CACHE_SLOT_W)) u_coord_candidate (
+        .clk(clk), .rst_n(rst_n),
+        .i_cancel(init_cfg || cache_flush || cache_hit_event || i_coord_abort),
+        .i_context_change(coord_context_change),
+        .i_offer(ext_dma_start && !prefetch_start), .i_next_in_group(coord_next_in_group),
+        .i_next_group_valid(coord_next_group_valid),
+        .i_next_group_p0(32'(coord_next_group_p0 + p0_base_q)),
+        .i_next_group_q0(32'((coord_next_l1 << LOG2_SIZE) + q0_base_q)),
+        .i_im2col(ext_dma_im2col), .i_config_id(coord_config_generation),
+        .i_current_p0(32'(dma_descriptor.p0)), .i_current_q0(32'(dma_descriptor.q0)),
+        .o_hint_valid(o_coord_hint_valid), .i_hint_ready(i_coord_hint_ready),
+        .i_hint_ready_early(i_coord_hint_ready_early),
+        .o_hint_id(o_coord_hint_id), .o_hint_config_id(o_coord_hint_config),
+        .o_hint_p0(o_coord_hint_p0), .o_hint_q0(o_coord_hint_q0),
+        .i_actual_valid(tl_start && !cache_hit_event), .i_actual_im2col(demand_descriptor.im2col),
+        .i_actual_config_id(coord_config_generation), .i_actual_p0(32'(demand_descriptor.p0)),
+        .i_actual_q0(32'(demand_descriptor.q0)), .i_actual_rows(32'(demand_descriptor.rows)),
+        .i_actual_cols(32'(SIZE)), .i_actual_group(32'(demand_descriptor.group)),
+        .i_actual_slot(demand_descriptor.slot), .o_final_valid(o_coord_final_valid),
+        .i_final_ready(i_coord_final_ready), .o_final_id(o_coord_final_id),
+        .o_final_config_id(o_coord_final_config), .o_final_p0(coord_final_p0),
+        .o_final_q0(coord_final_q0), .o_final_rows(coord_final_rows), .o_final_cols(coord_final_cols),
+        .o_final_group(coord_final_group), .o_final_slot(coord_final_slot),
+        .o_cancel_all(o_coord_cancel_all), .o_cancel_valid(o_coord_cancel_valid),
+        .o_cancel_id(o_coord_cancel_id), .o_cancel_config_id(o_coord_cancel_config)
+    );
+    assign o_coord_final_fields = {coord_final_p0, coord_final_q0, coord_final_rows,
+        coord_final_cols, coord_final_group, 32'(coord_final_slot)};
     wire prefetch_cached = prefetch_lookup_ready && cache_tags_valid[prefetch_descriptor.slot] &&
         (&prefetch_tag_part_equal);
     wire prefetch_inflight = (fill_pending && fill_is_prefetch) || prefetch_start;
@@ -1216,6 +1271,7 @@
         .tl_busy        (tl_busy),
         .tl_tile_done   (tl_tile_done),
         .request_valid(ctrl_request_valid),
+        .o_coord_next_group_p0(coord_next_group_p0), .o_coord_next_l1(coord_next_l1),
         .request_base_addr(request_base_addr),
         .request_p0(request_p0), .request_q0(request_q0), .request_group(request_group),
         .request_q0_base(q0_base_q[REG_WIDTH-1:LOG2_SIZE]),
@@ -1225,6 +1281,8 @@
         .request_rows_matches(request_rows_matches),
         .request_rows(request_rows), .request_cols(request_cols),
         .request_burst_len_m1(request_burst_len_m1), .request_slot(request_slot),
+        .coord_next_in_group(coord_next_in_group), .coord_next_group_valid(coord_next_group_valid),
+        .coord_context_change(coord_context_change),
 
         .cache_l1_start     (cache_l1_start),
         .cache_l1_slot_start(cache_l1_slot_start),

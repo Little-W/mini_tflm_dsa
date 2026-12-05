@@ -62,6 +62,7 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv tile_path conv_ia_tile_path.sv] \
         [file join $npu_root conv tile_path conv_ia_write_adapter.sv] \
         [file join $npu_root dma window conv_window_queue.sv] \
+        [file join $npu_root dma window s16_window_coalesce.sv] \
         [file join $npu_root conv im2col conv_im2col_frontend.sv] \
         [file join $npu_root conv im2col geometry conv_im2col_geometry.sv] \
         [file join $npu_root conv im2col descriptor conv_im2col_descriptor.sv] \
@@ -76,6 +77,7 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $project_export_dir rtl clk_wiz_0_sim_stub.sv] \
         [file join $soc_root soc cpu picorv32_npu.v] \
         [file join $pico_root picosoc simpleuart.v] \
+        [file join $soc_root axi_top s16_status_capture.sv] \
         [file join $soc_root axi_top npu_axil_reg_if.sv] \
         [file join $soc_root axi_top npu_axil_top.sv] \
         [file join $npu_dma_root block axi_block_dma_arbiter.sv] \
@@ -182,10 +184,10 @@ proc require_files {files label} {
     }
 }
 
-# 存储封装和 CPU 主模块沿用 .v 文件名，并显式采用 SystemVerilog 解析。
+# 存储封装和 CPU 模块沿用 .v 文件名，并显式采用 SystemVerilog 解析。
 proc set_common_systemverilog {files} {
     foreach source $files {
-        if {[file tail $source] in {regfile.v pseudo_dual_port_ram.v picorv32_npu.v}} {
+        if {[file tail $source] in {regfile.v pseudo_dual_port_ram.v picorv32_npu.v picorv32_pcpi_div.v}} {
             set_property file_type SystemVerilog [get_files $source]
         }
     }

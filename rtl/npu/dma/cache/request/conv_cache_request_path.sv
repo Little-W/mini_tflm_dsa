@@ -14,7 +14,6 @@ module conv_cache_request_path #(
   parameter int p_line_shift = $clog2(p_line_bytes),
   parameter int p_word_width = $clog2(p_line_bytes/4),
   parameter int p_way_width = p_ways == 1 ? 1 : $clog2(p_ways),
-  parameter bit p_defer_retire_shift = 1'b0,
   parameter bit p_preview_request = 1'b0,
   localparam int p_queue_addr_width = p_demand_depth <= 1 ? 1 : $clog2(p_demand_depth),
   localparam int p_queue_count_width = $clog2(p_demand_depth+1),
@@ -43,7 +42,7 @@ module conv_cache_request_path #(
   input wire logic i_req_window_index_valid, // 正式请求窗口索引有效
   input wire logic [31:0] i_req_window_index, // 正式请求窗口索引
   input wire logic [31:0] i_req_window_epoch, // 正式请求窗口代次
-  input wire logic [31:0] i_req_window_retire, // 正式请求释放顺序
+  input wire logic [31:0] i_req_window_rank, // 正式请求的完整窗口顺序
   input wire logic [31:0] i_req_window_progress, // 正式请求进度
   input wire logic [1:0] i_fg_state, // 前台请求处理状态
   input wire logic [1:0] i_fill_state, // 缓存行填充状态
@@ -76,7 +75,6 @@ module conv_cache_request_path #(
   output logic o_lookup_range, // 当前工作查询位于输入区域
   output logic o_work_range, // 已保存工作请求位于输入区域
   input wire logic i_demand_range, // 当前缺失请求位于输入区域
-  input wire logic [31:0] i_offer_retire_q, // 已保存预取描述的释放顺序
   input wire logic [p_set_width-1:0] i_fill_set, // 当前填充组号
   input wire logic [p_way_width-1:0] i_fill_way, // 当前填充路号
   input wire logic i_select_launch, // 替换选择发出新填充
@@ -95,7 +93,6 @@ module conv_cache_request_path #(
   output logic o_lookup_input_valid, // 正式输入或预读输入可供查询
   output logic o_preview_active, // 当前工作项使用前一拍预读结果
   output logic o_preview_source_select, // 当前输入来源选择预读请求
-  output logic [1:0][31:0] o_retire_decode_output, // 工作请求与预取描述的释放序号
   output logic [p_set_width-1:0] o_lookup_read_set, // 当前存储读取组号
   output logic [p_set_width-1:0] o_lookup_snapshot_set, // 已保存存储读取组号
   output logic [31:2] o_lookup_read_word, // 当前存储读取字地址
@@ -135,11 +132,10 @@ module conv_cache_request_path #(
   localparam int SI=p_set_width, LB=p_line_shift, WB=p_word_width, WI=p_way_width;
   localparam int DQ_AW=p_queue_addr_width, DQ_CW=p_queue_count_width, WAY_AW=p_way_addr_width;
   localparam int RAM_BANK_SHIFT=$clog2((BUS_WIDTH > READ_WIDTH ? BUS_WIDTH : READ_WIDTH)/32);
-  localparam logic [31:0] INF=32'hffff_ffff;
   localparam logic [1:0] FG_IDLE=2'd0, FG_MISS=2'd1, FG_RESP=2'd2;
   localparam logic [1:0] F_IDLE=2'd0, F_REQ=2'd1, F_DATA=2'd2;
   typedef struct packed {
-    logic [31:0] address, epoch, retire, progress;
+    logic [31:0] address, epoch, rank, progress;
     logic [SI-1:0] set_index;
     logic geometry, event_first, in_range;
   } demand_t;
@@ -166,7 +162,7 @@ module conv_cache_request_path #(
   logic req_window_index_valid;
   logic [31:0] req_window_index;
   logic [31:0] req_window_epoch;
-  logic [31:0] req_window_retire;
+  logic [31:0] req_window_rank;
   logic [31:0] req_window_progress;
   logic [1:0] fg_state;
   logic [1:0] fill_state;
@@ -206,7 +202,6 @@ module conv_cache_request_path #(
   logic lookup_range;
   logic work_range;
   logic demand_range;
-  logic [31:0] offer_retire_q;
   logic [SI-1:0] fill_set;
   logic [WI-1:0] fill_way;
   logic select_launch;
@@ -233,8 +228,6 @@ module conv_cache_request_path #(
   logic preview_below_end;
   logic unused_preview_base_equal;
   logic unused_preview_end_equal;
-  logic [1:0][31:0] retire_decode_input;
-  logic [1:0][31:0] retire_decode_output;
   logic [SI-1:0] lookup_read_set;
   logic [SI-1:0] lookup_snapshot_set;
   logic [31:2] lookup_read_word;
@@ -308,7 +301,7 @@ module conv_cache_request_path #(
   assign req_window_index_valid = i_req_window_index_valid;
   assign req_window_index = i_req_window_index;
   assign req_window_epoch = i_req_window_epoch;
-  assign req_window_retire = i_req_window_retire;
+  assign req_window_rank = i_req_window_rank;
   assign req_window_progress = i_req_window_progress;
   assign fg_state = i_fg_state;
   assign fill_state = i_fill_state;
@@ -339,7 +332,6 @@ module conv_cache_request_path #(
   assign o_lookup_range = lookup_range;
   assign o_work_range = work_range;
   assign demand_range = i_demand_range;
-  assign offer_retire_q = i_offer_retire_q;
   assign fill_set = i_fill_set;
   assign fill_way = i_fill_way;
   assign select_launch = i_select_launch;
@@ -360,7 +352,6 @@ module conv_cache_request_path #(
   assign o_lookup_input_valid = lookup_input_valid;
   assign o_preview_active = preview_active;
   assign o_preview_source_select = preview_source_select;
-  assign o_retire_decode_output = retire_decode_output;
   assign o_lookup_read_set = lookup_read_set;
   assign o_lookup_snapshot_set = lookup_snapshot_set;
   assign o_lookup_read_word = lookup_read_word;
@@ -427,7 +418,7 @@ module conv_cache_request_path #(
   assign accepted_request=req_valid && req_ready;
   assign consumed_response=rsp_valid && rsp_ready;
   assign incoming_range = !range_below[0] && range_below[1];
-  assign incoming_request={req_addr,req_window_epoch,req_window_retire,req_window_progress,
+  assign incoming_request={req_addr,req_window_epoch,req_window_rank,req_window_progress,
                            cache_set(req_addr, windowed_q && req_window_index_valid, req_window_index),
                            req_geometry,req_event_first,incoming_range};
   // 完整请求保存时同步读取标签和数据，正式接收沿使用对应的读取快照。
@@ -522,40 +513,11 @@ module conv_cache_request_path #(
     processing_request = work_request;
     if ((DEMAND_DEPTH > 1 && p_preview_request) ? request_count == 0 : preview_active) begin
       processing_request.epoch = incoming_request.epoch;
-      processing_request.retire = incoming_request.retire;
+      processing_request.rank = incoming_request.rank;
       processing_request.progress = incoming_request.progress;
       processing_request.geometry = incoming_request.geometry;
       processing_request.event_first = incoming_request.event_first;
     end
-  end
-  assign retire_decode_input[0] = processing_request.retire;
-  assign retire_decode_input[1] = offer_retire_q;
-  if (p_defer_retire_shift) begin : g_retire_shift
-    // 接收元数据后完成行释放位置移位，需求和预取分别使用已有接收寄存级。
-    // 位[17:0]为被移位数，位[21:18]为右移量，位22表示禁止释放。
-    for (genvar retire_port = 0; retire_port < 2; retire_port++) begin : g_port
-      if (retire_port == 0) begin : g_demand
-        // 输入和保存请求分别完成移位，来源资格只选择完整释放序号。
-        conv_cache_retire_decode u_decode (
-          .i_use_incoming((DEMAND_DEPTH > 1 && p_preview_request) ?
-              request_count == 0 : preview_active),
-          .i_incoming(incoming_request.retire), .i_saved(work_request.retire),
-          .o_retire(retire_decode_output[retire_port])
-        );
-      end else begin : g_prefetch
-        logic [8:0] unused_padding;
-        logic disabled;
-        logic [3:0] shift;
-        logic [17:0] row_value;
-        logic [31:0] shifted_value;
-
-        assign {unused_padding, disabled, shift, row_value} = retire_decode_input[retire_port];
-        assign shifted_value = {14'd0, row_value} >> shift;
-        assign retire_decode_output[retire_port] = disabled ? INF : shifted_value;
-      end
-    end
-  end else begin : g_retire_value
-    assign retire_decode_output = retire_decode_input;
   end
   // 各个队列位置先比较字地址，最后根据队列状态选择一位结果。
   assign lookup_head_matches = {request_queue[request_head].address[31:2] == work_request.address[31:2],

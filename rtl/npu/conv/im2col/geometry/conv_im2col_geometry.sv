@@ -25,6 +25,10 @@ module conv_im2col_geometry #(
   input wire logic i_rst_n, // 低有效异步复位。
   input wire logic i_cfg_valid, // 新卷积配置有效。
   input wire logic i_cfg_ready, // 新卷积配置可被接收。
+  input wire logic i_error, // 当前任务发生错误，清除组起点坐标。
+  input wire logic i_prepared_position_valid, // 已按完整描述符核对的输出位置有效。
+  input wire logic [31:0] i_prepared_output_y, // 已准备的输出行坐标。
+  input wire logic [15:0] i_prepared_output_x, // 已准备的输出列坐标。
   input wire conv_im2col_pkg::conv_cfg_t i_cfg, // 待接收的卷积配置。
   input wire conv_im2col_frontend_pkg::st_t i_state, // 当前运行状态。
   input wire conv_im2col_pkg::conv_cfg_t i_c, // 已保存的卷积配置。
@@ -104,7 +108,7 @@ module conv_im2col_geometry #(
   output logic [31:0] o_next_row_group_base, // 下一输出行的通道组地址。
   output logic [2:0] o_decode_end_o_equal, // 三种除法解码对应的行末比较结果。
   output logic o_short_pixel_q, // 短像素模式下按窗口粒度缩放像素索引。
-  output logic [15:0] o_retire_last_row_q, // 窗口回收判断使用的最后输出行索引。
+  output logic [15:0] o_last_output_row_q, // 最后一个输出行索引。
   output logic [15:0] o_second_last_row_q, // 倒数第二个输出行索引。
   output logic [15:0] o_last_output_col_q, // 最后一个输出列索引。
   output logic [15:0] o_second_last_col_q, // 倒数第二个输出列索引。
@@ -116,8 +120,8 @@ module conv_im2col_geometry #(
   output logic [31:0] o_p_fast_y, // 历史快速解码得到的输出行坐标。
   output logic [31:0] o_p_fast_x, // 历史快速解码得到的输出列坐标。
   output logic [1:0] o_p_cache_select, // 需要保存的输出位置历史项。
-  output logic [31:0] o_request_retire, // 当前请求对应的窗口回收位置。
-  output logic [1:0][31:0] o_retirement_result, // 当前请求和预取请求的窗口回收位置。
+  output logic [31:0] o_request_rank, // 当前请求对应的完整窗口顺序。
+  output logic [1:0][31:0] o_rank_result, // 当前请求和预取请求的完整窗口顺序。
   output logic o_window_index_valid_q, // 窗口索引满足缓存配置的使用条件。
   output logic [4:0] o_window_index_shift_q, // 窗口索引的右移位数。
   output logic [31:0] o_pf_step_base, // 预取跨度计算的最小像素步长。
@@ -186,8 +190,8 @@ module conv_im2col_geometry #(
   logic [3:0] cfg_address_propagate;
   logic [16:0] channel_byte_offset;
   logic [2:0][31:0] decode_end_i_target;
-  logic retire_enabled_q;
-  logic [3:0] retire_shift_q;
+  logic window_rank_enabled_q;
+  logic [3:0] window_rank_shift_q;
   (* ram_style = "distributed" *) logic [63:0] p_cache_data [4];
   logic [63:0] p_cache_write_data;
   logic p_cache_write_enable;
@@ -226,7 +230,7 @@ module conv_im2col_geometry #(
   logic [15:0] p_sum_last_i_target;
   logic p_sum_last_i_carry_in;
   logic p_sum_last_o_equal;
-  logic [1:0][15:0] retirement_input;
+  logic [1:0][15:0] rank_input_y;
   logic [31:0] cfg_pixel_bytes;
   logic [31:0] cfg_line_pixels;
   logic [p_prefetch_count_width-1:0] prefetch_line_pixels;
@@ -281,13 +285,13 @@ module conv_im2col_geometry #(
   logic output_shape_check_o_valid;
   logic [4:0] output_width_shift;
   logic output_width_nonzero;
-  logic [16:0] retire_bias_q;
-  logic [30:0] retire_scaled_last;
-  logic [16:0] retire_compare_delta;
-  logic [15:0] retire_compare_q;
-  logic retire_all_bounded_q;
-  logic retire_no_bound_q;
-  logic prefetch_retire_pfa_q;
+  logic [16:0] window_rank_bias_q;
+  logic [30:0] window_rank_scaled_last;
+  logic [16:0] window_rank_compare_delta;
+  logic [15:0] window_rank_compare_q;
+  logic window_rank_all_bounded_q;
+  logic window_rank_no_bound_q;
+  logic prefetch_rank_pfa_q;
   logic [17:0] history_reduce_i_a;
   logic [17:0] history_reduce_i_b;
   logic [17:0] history_reduce_o_sum;
@@ -700,79 +704,104 @@ module conv_im2col_geometry #(
   endfunction
   // 配置准备阶段保存行偏移和限幅阈值，运行时的加法与范围判断并行。
 
-  assign retire_scaled_last = {15'd0, o_retire_last_row_q} << retire_shift_q;
-  assign retire_compare_delta = {1'b0, retire_compare_q} - {1'b0, i_c.pad_top};
+  assign window_rank_scaled_last = {15'd0, o_last_output_row_q} << window_rank_shift_q;
+  assign window_rank_compare_delta = {1'b0, window_rank_compare_q} - {1'b0, i_c.pad_top};
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
-      retire_bias_q <= 17'd0;
-      retire_compare_q <= 16'd0;
-      retire_all_bounded_q <= 1'b0;
-      retire_no_bound_q <= 1'b0;
+      window_rank_bias_q <= 17'd0;
+      window_rank_compare_q <= 16'd0;
+      window_rank_all_bounded_q <= 1'b0;
+      window_rank_no_bound_q <= 1'b0;
     end else begin
       if (o_cfg_prepare_phase == 3'd1) begin
-        retire_bias_q <= {1'b0, i_c.pad_top} +
-          (o_short_pixel_q ? (17'd1 << retire_shift_q) : 17'd0);
+        window_rank_bias_q <= {1'b0, i_c.pad_top} +
+          (o_short_pixel_q ? (17'd1 << window_rank_shift_q) : 17'd0);
         // 准备期间复用最终阈值寄存器，先保存低位及高位范围分类。
-        retire_compare_q <= retire_scaled_last[15:0];
-        retire_all_bounded_q <= !(|retire_scaled_last[30:16]);
-        retire_no_bound_q <= |retire_scaled_last[30:17];
+        window_rank_compare_q <= window_rank_scaled_last[15:0];
+        window_rank_all_bounded_q <= !(|window_rank_scaled_last[30:16]);
+        window_rank_no_bound_q <= |window_rank_scaled_last[30:17];
       end
       if (o_cfg_prepare_phase == 3'd2) begin
-        retire_compare_q <= retire_compare_delta[15:0];
-        retire_all_bounded_q <= retire_all_bounded_q && retire_compare_delta[16];
-        retire_no_bound_q <= retire_no_bound_q ||
-          (!retire_all_bounded_q && !retire_compare_delta[16]);
+        window_rank_compare_q <= window_rank_compare_delta[15:0];
+        window_rank_all_bounded_q <= window_rank_all_bounded_q && window_rank_compare_delta[16];
+        window_rank_no_bound_q <= window_rank_no_bound_q ||
+          (!window_rank_all_bounded_q && !window_rank_compare_delta[16]);
       end
     end
   end
 
   // 预取输入选择随原状态转换保存，计算端口直接使用已寄存的一位选择。
   always_ff @(posedge i_clk or negedge i_rst_n) begin
-    if (!i_rst_n) prefetch_retire_pfa_q <= 1'b0;
-    else if (i_cfg_valid && i_cfg_ready) prefetch_retire_pfa_q <= 1'b0;
-    else prefetch_retire_pfa_q <= i_prefetch_phase == 4'd3;
+    if (!i_rst_n) prefetch_rank_pfa_q <= 1'b0;
+    else if (i_cfg_valid && i_cfg_ready) prefetch_rank_pfa_q <= 1'b0;
+    else prefetch_rank_pfa_q <= i_prefetch_phase == 4'd3;
   end
 
   // 请求和预取各共用一个计算端口，全部结果仍在原请求接收周期使用。
-  assign retirement_input[0] = p_register_cache_request ?
+  assign rank_input_y[0] = p_register_cache_request ?
       i_request_y_q : i_request_y[15:0];
-  assign retirement_input[1] = prefetch_retire_pfa_q ? i_pfa_y[15:0] : i_pf0_y[15:0];
-  for (genvar row_port = 0; row_port < 2; row_port++) begin : g_retirement_port
-    logic [17:0] biased_row, retire_payload_row;
-    logic [3:0] retire_payload_shift;
+  assign rank_input_y[1] = prefetch_rank_pfa_q ? i_pfa_y[15:0] : i_pf0_y[15:0];
+  for (genvar row_port = 0; row_port < 2; row_port++) begin : g_rank_port
+    logic [17:0] biased_row, rank_row;
+    logic [3:0] rank_shift;
     logic limit_reached;
 
     logic unused_row_carry;
 
-    logic [17:0] retire_i_a, retire_i_b;
-    logic retire_i_carry;
-    assign retire_i_a = {2'b0, retirement_input[row_port]};
-    assign retire_i_b = {1'b0, retire_bias_q};
-    assign retire_i_carry = 1'b0;
+    logic [17:0] rank_i_a, rank_i_b;
+    logic rank_i_carry;
+    assign rank_i_a = {2'b0, rank_input_y[row_port]};
+    assign rank_i_b = {1'b0, window_rank_bias_q};
+    assign rank_i_carry = 1'b0;
     // 行偏移先完成定宽求和，移位使用缓存的接收寄存级。
     parallel_prefix_add #(.p_width(18), .p_group_width(4), .p_preserve_groups(1'b1)) u_row_bias (
-      .i_a(retire_i_a), .i_b(retire_i_b), .i_carry(retire_i_carry),
+      .i_a(rank_i_a), .i_b(rank_i_b), .i_carry(rank_i_carry),
       .o_sum(biased_row), .o_carry(unused_row_carry)
     );
-    assign limit_reached = retire_all_bounded_q ||
-      (!retire_no_bound_q && retirement_input[row_port] >= retire_compare_q);
-    assign retire_payload_row = limit_reached ? {2'b0, o_retire_last_row_q} : biased_row;
-    assign retire_payload_shift = limit_reached ? 4'd0 : retire_shift_q;
-    // 元数据低十八位保存被移位数，随后四位保存移位量，第22位表示禁止释放。
-    // 缓存接收寄存之后执行移位，高九位保留为零。
-    assign o_retirement_result[row_port] =
-        {9'd0, !retire_enabled_q, retire_payload_shift, retire_payload_row};
+    assign limit_reached = window_rank_all_bounded_q ||
+      (!window_rank_no_bound_q && rank_input_y[row_port] >= window_rank_compare_q);
+    assign rank_row = limit_reached ? {2'b0, o_last_output_row_q} : biased_row;
+    assign rank_shift = limit_reached ? 4'd0 : window_rank_shift_q;
+    // 在缓存请求保存前完成窗口顺序计算，无效窗口使用最大值。
+    assign o_rank_result[row_port] = window_rank_enabled_q ?
+        ({14'd0, rank_row} >> rank_shift) : 32'hffff_ffff;
   end
-  assign o_request_retire = o_retirement_result[0];
+  assign o_request_rank = o_rank_result[0];
 
   // 位置解码使用已接受的描述符，快速请求的资格条件保证输入位置与保存位置相同。
   // 解码行尾在减去输出宽度之前检查模加法等式，与坐标结果并行。
+  logic group_position_valid, group_position_pending, previous_reduction_valid;
+  logic [31:0] previous_reduction;
+  logic [63:0] group_position_data;
+  // 通道位置变化时记录该组首个输出位置，供后续组回到相同位置时复用。
+  always_ff @(posedge i_clk or negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      group_position_valid <= 1'b0;
+      group_position_pending <= 1'b0;
+      previous_reduction_valid <= 1'b0;
+      previous_reduction <= '0;
+      group_position_data <= '0;
+    end else if ((i_cfg_valid && i_cfg_ready) || i_error) begin
+      group_position_valid <= 1'b0;
+      group_position_pending <= 1'b0;
+      previous_reduction_valid <= 1'b0;
+    end else if (i_tile_commit && !committing_tile.invalid) begin
+      group_position_pending <= !previous_reduction_valid ||
+          committing_tile.reduction != previous_reduction;
+      previous_reduction <= committing_tile.reduction;
+      previous_reduction_valid <= 1'b1;
+    end else if (p_cache_write_enable && group_position_pending) begin
+      group_position_data <= p_cache_write_data;
+      group_position_valid <= 1'b1;
+      group_position_pending <= 1'b0;
+    end
+  end
   assign p_decode = i_p0;
   assign o_p_cache_select = 2'(p_decode >> p_cw);
   if (p_register_cache_request) begin : g_saved_position_lookup
     logic [1:0] lookup_index;
     logic [63:0] lookup_data;
-    logic lookup_hit;
+    logic lookup_hit, regular_hit, group_hit;
     logic hit_q;
     logic [31:0] coordinates_q;
 
@@ -784,7 +813,9 @@ module conv_im2col_geometry #(
     conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b1)) u_history_tag (
       .i_a(lookup_data[63:32]), .i_b(committing_tile.position), .o_equal(lookup_tag_equal)
     );
-    assign lookup_hit = i_p_cache_valid[lookup_index] && lookup_tag_equal;
+    assign regular_hit = i_p_cache_valid[lookup_index] && lookup_tag_equal;
+    assign group_hit = group_position_valid && group_position_data[63:32] == committing_tile.position;
+    assign lookup_hit = regular_hit || group_hit;
     always_ff @(posedge i_clk or negedge i_rst_n) begin
       if (!i_rst_n) hit_q <= 1'b0;
       else if (i_cfg_valid && i_cfg_ready) hit_q <= 1'b0;
@@ -793,7 +824,8 @@ module conv_im2col_geometry #(
     end
     // 当前坐标写入历史表时，同一项的保存结果同步更新。
     always_ff @(posedge i_clk) begin
-      if (i_tile_commit && !committing_tile.invalid) coordinates_q <= lookup_data[31:0];
+      if (i_tile_commit && !committing_tile.invalid)
+        coordinates_q <= regular_hit ? lookup_data[31:0] : group_position_data[31:0];
       else if (p_cache_write_enable) coordinates_q <= p_cache_write_data[31:0];
     end
     assign p_cache_hit = hit_q;
@@ -803,21 +835,29 @@ module conv_im2col_geometry #(
       if (i_rst_n) begin
         assert (!(i_tile_commit && !committing_tile.invalid && p_cache_write_enable));
         if (i_state[$clog2(P_DECODE)]) begin
-          assert (hit_q == (i_p_cache_valid[o_p_cache_select] &&
-              p_cache_data[o_p_cache_select][63:32] == i_p0));
-          if (hit_q) assert (coordinates_q == p_cache_data[o_p_cache_select][31:0]);
+          assert (hit_q == ((i_p_cache_valid[o_p_cache_select] &&
+              p_cache_data[o_p_cache_select][63:32] == i_p0) ||
+              (group_position_valid && group_position_data[63:32] == i_p0)));
+          if (hit_q) assert (coordinates_q ==
+              ((i_p_cache_valid[o_p_cache_select] &&
+                p_cache_data[o_p_cache_select][63:32] == i_p0) ?
+               p_cache_data[o_p_cache_select][31:0] : group_position_data[31:0]));
         end
       end
     end
 `endif
   end else begin : g_current_position_lookup
     logic [31:0] lookup_key;
-    assign {lookup_key, p_cache_y, p_cache_x} = p_cache_data[o_p_cache_select];
+    logic regular_hit, group_hit;
+    assign lookup_key = p_cache_data[o_p_cache_select][63:32];
+    assign group_hit = group_position_valid && group_position_data[63:32] == p_decode;
+    assign {p_cache_y, p_cache_x} = regular_hit ? p_cache_data[o_p_cache_select][31:0] : group_position_data[31:0];
     logic lookup_tag_equal;
     conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b1)) u_history_tag (
       .i_a(lookup_key), .i_b(p_decode), .o_equal(lookup_tag_equal)
     );
-    assign p_cache_hit = i_p_cache_valid[o_p_cache_select] && lookup_tag_equal;
+    assign regular_hit = i_p_cache_valid[o_p_cache_select] && lookup_tag_equal;
+    assign p_cache_hit = regular_hit || group_hit;
   end
   assign p_cache_write_enable = i_rst_n &&
       ((i_state[$clog2(P_DECODE)] && o_p_fast_valid) ||
@@ -1113,6 +1153,12 @@ module conv_im2col_geometry #(
     {o_p_fast_y, o_p_fast_x} = fast_position_data;
     o_p_fast_wrap = fast_wrap_selected;
 `endif
+    if (i_prepared_position_valid) begin
+      o_p_fast_valid = 1'b1;
+      o_p_fast_y = i_prepared_output_y;
+      o_p_fast_x = 32'(i_prepared_output_x);
+      o_p_fast_wrap = output_width_nonzero && i_prepared_output_x == o_last_output_col_q;
+    end
   end
 
   // 五位三通道解码使用完整的组合选择，同时输出商和余数。
@@ -1364,7 +1410,7 @@ module conv_im2col_geometry #(
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
 
-      retire_enabled_q<=0;o_short_pixel_q<=0;retire_shift_q<=0;o_retire_last_row_q<=0;
+      window_rank_enabled_q<=0;o_short_pixel_q<=0;window_rank_shift_q<=0;o_last_output_row_q<=0;
       o_window_index_valid_q<=0;o_window_index_shift_q<=0;
       o_second_last_row_q<=0;o_last_output_col_q<=0;o_second_last_col_q<=0;
       o_last_kernel_col_q <= 16'd0;
@@ -1375,7 +1421,7 @@ module conv_im2col_geometry #(
       o_kernel_width_valid_q <= 1'b0;
     end else if (i_cfg_valid && i_cfg_ready) begin
 
-      retire_enabled_q<=stride_shape_o_valid;
+      window_rank_enabled_q<=stride_shape_o_valid;
       o_short_pixel_q<=cfg_pixel_bytes<p_line_bytes;
       o_window_index_valid_q<=i_cfg.windowed && i_cfg.input_base[$clog2(p_line_bytes)-1:0]==0 &&
         ((cfg_pixel_bytes>=p_line_bytes && (cfg_pixel_bytes&(p_line_bytes-1))==0) ||
@@ -1394,8 +1440,8 @@ module conv_im2col_geometry #(
         o_window_index_shift_q <= cfg_pixel_bytes < p_line_bytes ?
           power_shift(32'(p_line_bytes)) - power_shift(cfg_pixel_bytes) : 5'd0;
       end
-      retire_shift_q<=4'(power_shift(32'(i_cfg.stride_h)));
-      o_retire_last_row_q<=i_cfg.output_h-16'd1;
+      window_rank_shift_q<=4'(power_shift(32'(i_cfg.stride_h)));
+      o_last_output_row_q<=i_cfg.output_h-16'd1;
       o_second_last_row_q<=i_cfg.output_h-16'd2;
       o_last_output_col_q<=i_cfg.output_w-16'd1;o_second_last_col_q<=i_cfg.output_w-16'd2;
       o_last_kernel_col_q <= i_cfg.kernel_w - 16'd1;

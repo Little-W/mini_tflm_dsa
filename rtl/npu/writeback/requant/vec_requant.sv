@@ -53,6 +53,7 @@ module vec_requant #(
 
     // 组级预留在输入首行之前完成，分时运算在整组输出后恢复接收许可。
     input wire logic i_group_start = 1'b0, // 请求预留下一组输入的量化处理容量。
+    input wire logic i_group_waiting = 1'b0, // 矩阵组等待预留时保持有效，直到预留请求完成。
     input wire logic [31:0] i_group_rows = 32'd0, // 当前请求预留的输入行数。
     output logic o_group_ready, // 量化器可接受下一组输入。
 
@@ -70,6 +71,27 @@ module vec_requant #(
     input wire logic signed [31:0] i_dw_maximum = 32'sd127, // 深度卷积量化结果的有符号上限。
     output logic o_dw_valid, // 深度卷积量化结果有效。
     output logic o_dw_tag, // 当前深度卷积结果对应的请求标签。
+    output logic o_dw_cancelled,
+    output logic [1:0] o_dw_cancelled_mask,
+
+    input wire logic i_s16_req_valid = 1'b0,
+    input wire logic i_s16_flush = 1'b0,
+    output logic o_s16_req_ready,
+    output logic o_s16_idle,
+    input wire logic [4:0] i_s16_req_tag = '0,
+    input wire logic signed [63:0] i_s16_req_value = 64'sd0,
+    input wire logic signed [31:0] i_s16_req_multiplier = 32'sd0,
+    input wire logic signed [6:0] i_s16_req_shift = 7'sd0,
+    input wire logic signed [15:0] i_s16_req_minimum = -16'sd32768,
+    input wire logic signed [15:0] i_s16_req_maximum = 16'sd32767,
+    output logic o_s16_rsp_valid,
+    input wire logic i_s16_rsp_ready = 1'b1,
+    output logic [4:0] o_s16_rsp_tag,
+    output logic signed [15:0] o_s16_rsp_data,
+    output logic o_s16_rsp_error,
+    output logic o_s16_cancelled,
+    output logic [4:0] o_s16_cancelled_tag,
+    output logic [31:0] o_s16_cancelled_mask,
 
     // 数据口
     input  wire logic               in_valid, // 常规输入累加结果向量有效。
@@ -1059,44 +1081,131 @@ module vec_requant #(
   // ----------------------------
   // 数据通路（并行逐拍输入，分时按批次组装输出行）
   // ----------------------------
-  logic accept_valid, dw_accept;
+  logic accept_valid, dw_accept, matrix_input_select;
   logic [VLEN-1:0] parallel_lane_valid;
+  logic s16_busy_q, s16_response_q, s16_error_q;
+  logic [4:0] s16_tag_q, s16_last_tag_q, s16_tag_pipe[p_pipeline_stages];
+  logic signed [31:0] s16_multiplier_q;
+  logic signed [6:0] s16_shift_q;
+  logic signed [15:0] s16_result_q;
+  logic [31:0] s16_tags_q;
+  logic [5:0] s16_count_q;
+  logic s16_accept, s16_step, s16_lane_valid, s16_lane_error, s16_response_fire;
+  logic signed [15:0] s16_lane_result;
   assign dw_accept = i_dw_valid && o_dw_ready;
   assign accept_valid = dw_accept ||
-      (in_valid && !i_dw_enable && (!cfg_per_channel_eff || quant_params_valid));
+      (in_valid && (!i_dw_enable || matrix_input_select) && !s16_busy_q && (!cfg_per_channel_eff || quant_params_valid));
+  assign s16_accept = i_s16_req_valid && o_s16_req_ready;
+  assign s16_step = !s16_response_q || i_s16_rsp_ready;
+  assign s16_response_fire = o_s16_rsp_valid && i_s16_rsp_ready;
+  assign o_s16_idle = !s16_busy_q;
+  assign o_s16_rsp_valid = s16_response_q && !init_cfg && !i_s16_flush;
+  assign o_s16_rsp_tag = s16_tag_q;
+  assign o_s16_rsp_data = s16_result_q;
+  assign o_s16_rsp_error = s16_error_q;
+
+  // Requests and tags advance together; clear cancels all outstanding tags.
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
+      s16_tag_q <= '0; s16_last_tag_q <= '0; s16_error_q <= 1'b0; s16_result_q <= '0;
+      o_s16_cancelled <= 1'b0; o_s16_cancelled_tag <= '0; o_s16_cancelled_mask <= '0;
+    end else if (init_cfg || (i_s16_flush && s16_busy_q)) begin
+      o_s16_cancelled <= s16_busy_q; o_s16_cancelled_tag <= s16_last_tag_q;
+      o_s16_cancelled_mask <= s16_tags_q;
+      s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
+    end else begin
+      o_s16_cancelled <= 1'b0; o_s16_cancelled_mask <= '0;
+      if (s16_accept) begin
+        s16_busy_q <= 1'b1; s16_multiplier_q <= i_s16_req_multiplier; s16_shift_q <= i_s16_req_shift;
+        s16_last_tag_q <= i_s16_req_tag;
+      end
+      if (s16_busy_q && s16_step) begin
+        s16_response_q <= s16_lane_valid;
+        if (s16_lane_valid) begin
+          s16_result_q <= s16_lane_result; s16_error_q <= s16_lane_error;
+          s16_tag_q <= s16_tag_pipe[p_pipeline_stages-1];
+        end
+      end
+      if (s16_response_fire) s16_tags_q[o_s16_rsp_tag] <= 1'b0;
+      if (s16_accept) s16_tags_q[i_s16_req_tag] <= 1'b1;
+      case ({s16_accept, s16_response_fire})
+        2'b10: s16_count_q <= s16_count_q + 1'b1;
+        2'b01: s16_count_q <= s16_count_q - 1'b1;
+        default: begin end
+      endcase
+      if (s16_response_fire && s16_count_q == 1 && !s16_accept) s16_busy_q <= 1'b0;
+    end
+  end
+  always_ff @(posedge clk) begin
+    if (s16_step) begin
+      s16_tag_pipe[0] <= i_s16_req_tag;
+      for (int stage = 1; stage < p_pipeline_stages; stage++) s16_tag_pipe[stage] <= s16_tag_pipe[stage-1];
+    end
+  end
 
   if (p_compute_lanes >= VLEN) begin : g_parallel_control
     logic [p_pipeline_stages-1:0] dw_owner_q, dw_tag_q, tile_done_q;
-    assign o_dw_ready = i_dw_enable && !init_cfg && !in_valid;
-    assign o_dw_valid = parallel_lane_valid[0] && dw_owner_q[p_pipeline_stages-1];
+    logic [p_pipeline_stages-1:0] parallel_pending_q;
+    logic [32:0] parallel_reserved_q;
+    logic parallel_group_accept;
+    logic [1:0] cancelled_slots;
+    always_comb begin
+      cancelled_slots = '0;
+      for (int stage = 0; stage < p_pipeline_stages-1; stage++) begin
+        if (dw_owner_q[stage]) cancelled_slots[dw_tag_q[stage]] = 1'b1;
+      end
+    end
+    assign o_dw_ready = i_dw_enable && !init_cfg && !in_valid && !i_group_start && !i_group_waiting && !s16_busy_q &&
+        (parallel_reserved_q == 0) && !(|(parallel_pending_q & ~dw_owner_q));
+    assign o_dw_valid = parallel_lane_valid[0] && dw_owner_q[p_pipeline_stages-1] && !s16_busy_q;
     assign o_dw_tag = dw_tag_q[p_pipeline_stages-1];
-    assign row_consume_valid = in_valid && !i_dw_enable;
+    assign matrix_input_select = parallel_reserved_q != 0 || i_group_start;
+    assign row_consume_valid = in_valid && (!i_dw_enable || matrix_input_select) && !s16_busy_q;
     assign row_consume_tile_done = in_tile_done;
     assign parameter_read_idx = input_group_idx_cur;
     // 当前末行使用已装载参数；下一参数组在参数装载完成后获得启动许可。
-    assign o_group_ready = !(cfg_control_per_channel && row_consume_valid &&
+    assign o_group_ready = !s16_busy_q && !(|dw_owner_q) && !(cfg_control_per_channel && row_consume_valid &&
         row_consume_tile_done && !next_same_quant_group_cur);
-    assign out_valid = parallel_lane_valid[0] && !dw_owner_q[p_pipeline_stages-1];
-    assign out_tile_done = tile_done_q[p_pipeline_stages-1] && !dw_owner_q[p_pipeline_stages-1];
+    assign parallel_group_accept = i_group_start && o_group_ready;
+    assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step && !in_valid && !i_group_start && !i_group_waiting &&
+        !(i_dw_enable && i_dw_valid) &&
+        (!s16_tags_q[i_s16_req_tag] || (s16_response_fire && o_s16_rsp_tag == i_s16_req_tag)) &&
+        (s16_busy_q || ((parallel_reserved_q == 0) && !(|parallel_pending_q)));
+    assign out_valid = parallel_lane_valid[0] && !dw_owner_q[p_pipeline_stages-1] && !s16_busy_q;
+    assign out_tile_done = tile_done_q[p_pipeline_stages-1] && !dw_owner_q[p_pipeline_stages-1] && !s16_busy_q;
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
         dw_owner_q <= '0;
         dw_tag_q <= '0;
         tile_done_q <= '0;
+        parallel_pending_q <= '0;
+        parallel_reserved_q <= '0;
+        o_dw_cancelled <= 1'b0;
+        o_dw_cancelled_mask <= '0;
       end else if (init_cfg) begin
         dw_owner_q <= '0;
         dw_tag_q <= '0;
         tile_done_q <= '0;
+        parallel_pending_q <= '0;
+        parallel_reserved_q <= '0;
+        o_dw_cancelled <= |cancelled_slots;
+        o_dw_cancelled_mask <= cancelled_slots;
       end else begin
+        o_dw_cancelled <= 1'b0;
+        o_dw_cancelled_mask <= '0;
         dw_owner_q <= {dw_owner_q[p_pipeline_stages-2:0], dw_accept};
         dw_tag_q <= {dw_tag_q[p_pipeline_stages-2:0], i_dw_tag};
         tile_done_q <= {tile_done_q[p_pipeline_stages-2:0], accept_valid && in_tile_done};
+        parallel_pending_q <= {parallel_pending_q[p_pipeline_stages-2:0], accept_valid};
+        if (parallel_group_accept && row_consume_valid)
+          parallel_reserved_q <= parallel_reserved_q + {1'b0, i_group_rows} - 33'd1;
+        else if (parallel_group_accept) parallel_reserved_q <= parallel_reserved_q + {1'b0, i_group_rows};
+        else if (row_consume_valid && parallel_reserved_q != 0) parallel_reserved_q <= parallel_reserved_q - 1'b1;
       end
     end
   end else begin : g_serial_control
-    assign o_dw_ready = 1'b0;
-    assign o_dw_valid = 1'b0;
-    assign o_dw_tag = 1'b0;
+    assign matrix_input_select = 1'b0;
   end
 
   logic [VLEN_CNT_W-1:0] input_row_idx_cur;
@@ -1137,7 +1246,7 @@ module vec_requant #(
   // 存储读地址、模式和整张量参数在数据输入级的同一边沿采样。
   always_ff @(posedge clk) begin
     if (!init_cfg) begin
-      ws_parameters_select_s0 <= i_dw_enable || ws_parameters_select;
+      ws_parameters_select_s0 <= dw_accept || ws_parameters_select;
       per_channel_s0 <= cfg_per_channel_eff;
       parameter_bank_s0 <= p_bank_index_width'(int'(input_group_idx_cur) % PARAM_BANKS);
       pt_product_multiplier_s0 <= pt_product_multiplier_r;
@@ -1154,13 +1263,13 @@ module vec_requant #(
       logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
-      logic lane_o_valid;
+      logic lane_o_valid, lane_o_wide_error;
       logic signed [7:0] lane_o_s8;
       logic signed [15:0] lane_o_s16;
       assign lane_multiplier = ws_parameters_select_s0 ?
           ws_multiplier_q : $signed(common_product_parameters_s0[38:7]);
       assign lane_amount = ws_parameters_select_s0 ? ws_amount_q : common_product_parameters_s0[6:0];
-      assign lane_i_lane_enable = i_dw_enable ? i_dw_mask[lane] :
+      assign lane_i_lane_enable = s16_accept ? (lane == 0) : dw_accept ? i_dw_mask[lane] :
           (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
       assign quant_multiplier_lane[lane] = p_parameter_output ?
           (ws_parameters_select ? ch_multiplier_lane_r[lane] : $signed(common_parameters[63:32])) : '0;
@@ -1168,36 +1277,44 @@ module vec_requant #(
           (ws_parameters_select ? ch_shift_lane_r[lane] : $signed(common_parameters[31:0])) : '0;
       always_ff @(posedge clk) begin
         if (!init_cfg) begin
-          ws_multiplier_q <= i_dw_enable ? i_dw_multiplier[lane] : ch_product_multiplier_lane_r[lane];
-          ws_amount_q <= i_dw_enable ? {1'b0, i_dw_right[lane]} : ch_product_amount_lane_r[lane];
+          ws_multiplier_q <= dw_accept ? i_dw_multiplier[lane] : ch_product_multiplier_lane_r[lane];
+          ws_amount_q <= dw_accept ? {1'b0, i_dw_right[lane]} : ch_product_amount_lane_r[lane];
         end
       end
-      assign lane_i_en = 1'b1;
-      assign lane_i_clear = init_cfg;
-      assign lane_i_valid = accept_valid;
-      assign lane_i_value = i_dw_enable ? i_dw_accumulator[lane] : in_vec_s32[lane];
-      assign lane_i_multiplier = lane_multiplier;
-      assign lane_i_amount = lane_amount;
-      assign lane_i_s16 = i_dw_enable ? 1'b0 : s16_mode;
-      assign lane_i_dst_offset = i_dw_enable ? i_dw_offset : dst_offset_r;
-      assign lane_i_activation_min = i_dw_enable ? i_dw_minimum : activation_min_r;
-      assign lane_i_activation_max = i_dw_enable ? i_dw_maximum : activation_max_r;
+      assign lane_i_en = s16_busy_q ? s16_step : 1'b1;
+      assign lane_i_clear = init_cfg || (i_s16_flush && s16_busy_q);
+      assign lane_i_valid = accept_valid || ((lane == 0) && s16_accept);
+      assign lane_i_value = dw_accept ? i_dw_accumulator[lane] : in_vec_s32[lane];
+      assign lane_i_multiplier = (s16_busy_q || s16_accept) ? s16_multiplier_q : lane_multiplier;
+      assign lane_i_amount = s16_busy_q ? 7'(15 - $signed(s16_shift_q)) : lane_amount;
+      assign lane_i_s16 = s16_accept ? 1'b1 : (dw_accept ? 1'b0 : s16_mode);
+      assign lane_i_dst_offset = dw_accept ? i_dw_offset : dst_offset_r;
+      assign lane_i_activation_min = s16_accept ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} :
+          (dw_accept ? i_dw_minimum : activation_min_r);
+      assign lane_i_activation_max = s16_accept ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} :
+          (dw_accept ? i_dw_maximum : activation_max_r);
       assign parallel_lane_valid[lane] = lane_o_valid;
       assign out_vec_s8[lane] = lane_o_s8;
       assign out_vec_s16[lane] = lane_o_s16;
+      if (lane == 0) begin : g_s16_result
+        assign s16_lane_valid = lane_o_valid;
+        assign s16_lane_error = lane_o_wide_error;
+        assign s16_lane_result = lane_o_s16;
+      end
       requant_compute_lane #(.p_delayed_parameters(1'b1)) u_lane (
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
-          .i_value(lane_i_value), .i_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
+          .i_value(lane_i_value), .i_wide_mode(s16_accept), .i_wide_value(i_s16_req_value), .i_wide_shift(i_s16_req_shift),
+          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
-          .o_valid(lane_o_valid), .o_s8(lane_o_s8), .o_s16(lane_o_s16)
+          .o_valid(lane_o_valid), .o_wide_error(lane_o_wide_error), .o_s8(lane_o_s8), .o_s16(lane_o_s16)
       );
     end
   end
 
   if (p_compute_lanes < VLEN) begin : g_serial_arithmetic
-    localparam int p_batches = VLEN / p_compute_lanes;
+    localparam int p_batches = (VLEN + p_compute_lanes - 1) / p_compute_lanes;
     localparam int p_batch_width = (p_batches <= 1) ? 1 : $clog2(p_batches);
     localparam int p_stages = p_pipeline_stages;
     logic [p_batch_width-1:0] batch_q;
@@ -1209,32 +1326,85 @@ module vec_requant #(
     logic row_o_group_ready, row_o_valid, row_o_tile_done;
     logic row_i_ready, row_i_output_valid;
     logic issue_valid, last_batch, parameters_ready_q;
+    logic dw_busy_q, dw_issue_done_q, dw_tag_q, dw_valid_q;
+    logic [p_stages-1:0] dw_owner_pipe_q;
+    logic [VLEN-1:0] dw_mask_q;
+    logic signed [31:0] dw_value_q [VLEN], dw_multiplier_q [VLEN];
+    logic [5:0] dw_right_q [VLEN];
+    logic signed [31:0] dw_offset_q, dw_minimum_q, dw_maximum_q;
+    logic conv_issue, dw_issue, dw_result;
     logic [p_bank_index_width-1:0] parameter_bank_q;
     logic signed [31:0] common_multiplier;
     logic [6:0] common_amount;
     logic lane_o_valid [p_compute_lanes];
+    logic lane_o_wide_error [p_compute_lanes];
     logic signed [7:0] lane_o_s8 [p_compute_lanes];
     logic signed [15:0] lane_o_s16 [p_compute_lanes];
 
-    assign row_i_group_start = i_group_start;
+    assign row_i_group_start = i_group_start && !dw_busy_q && !dw_valid_q && !s16_busy_q;
     assign row_i_group_rows = i_group_rows;
     assign row_i_clear = init_cfg;
-    assign row_i_valid = in_valid;
+    assign row_i_valid = in_valid && !dw_busy_q && !s16_busy_q;
     assign row_i_tile_done = in_tile_done;
     assign row_i_data = in_vec_s32;
-    assign o_group_ready = row_o_group_ready;
+    assign o_group_ready = row_o_group_ready && !dw_busy_q && !dw_valid_q && !s16_busy_q;
+    assign o_dw_ready = i_dw_enable && !init_cfg && !i_group_waiting && !dw_busy_q && !dw_valid_q && !s16_busy_q && row_o_group_ready &&
+        !row_o_valid && !in_valid && !i_group_start;
+    assign o_dw_valid = dw_valid_q;
+    assign o_dw_tag = dw_tag_q;
+    assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step && !in_valid && !i_group_start && !i_group_waiting &&
+        !(i_dw_enable && i_dw_valid) &&
+        (!s16_tags_q[i_s16_req_tag] || (s16_response_fire && o_s16_rsp_tag == i_s16_req_tag)) &&
+        (s16_busy_q || (!dw_busy_q && !dw_valid_q && row_o_group_ready && !row_o_valid));
+    assign s16_lane_valid = lane_o_valid[0];
+    assign s16_lane_error = lane_o_wide_error[0];
+    assign s16_lane_result = lane_o_s16[0];
     (* keep = 1 *) logic row_batch_ready;
     (* keep = 1 *) logic serial_parameters_available;
     assign serial_parameters_available = !cfg_control_per_channel || quant_params_valid;
-    assign issue_valid = row_o_valid && parameters_ready_q &&
-        serial_parameters_available && !init_cfg;
+    assign conv_issue = row_o_valid && parameters_ready_q &&
+        serial_parameters_available && !init_cfg && !dw_busy_q && !s16_busy_q;
+    assign dw_issue = dw_busy_q && !dw_issue_done_q && !init_cfg;
+    assign issue_valid = conv_issue || dw_issue || s16_accept;
     assign last_batch = batch_q == p_batch_width'(p_batches-1);
     // 行缓存和末批位置并行判断，初始化与参数许可在末端合并。
-    assign row_batch_ready = row_o_valid && parameters_ready_q && last_batch;
+    assign row_batch_ready = row_o_valid && parameters_ready_q && last_batch && !dw_busy_q && !s16_busy_q;
     assign row_consume_valid = row_batch_ready && serial_parameters_available && !init_cfg;
     assign row_consume_tile_done = row_o_tile_done;
     assign row_i_ready = row_consume_valid;
     assign row_i_output_valid = out_valid;
+
+    // Capture the complete depthwise request until all batches finish.
+    always_ff @(posedge clk or negedge rst_n) begin
+      if (!rst_n) begin
+        dw_busy_q <= 1'b0; dw_issue_done_q <= 1'b0; dw_tag_q <= 1'b0; dw_valid_q <= 1'b0;
+        o_dw_cancelled <= 1'b0; o_dw_cancelled_mask <= '0;
+        dw_mask_q <= '0; dw_offset_q <= '0; dw_minimum_q <= '0; dw_maximum_q <= '0;
+      end else if (init_cfg) begin
+        dw_busy_q <= 1'b0; dw_issue_done_q <= 1'b0; dw_valid_q <= 1'b0;
+        o_dw_cancelled <= dw_busy_q;
+        o_dw_cancelled_mask <= dw_busy_q ? (dw_tag_q ? 2'b10 : 2'b01) : 2'b00;
+      end else begin
+        o_dw_cancelled <= 1'b0; o_dw_cancelled_mask <= '0;
+        dw_valid_q <= dw_result;
+        if (dw_accept) begin
+          dw_busy_q <= 1'b1; dw_issue_done_q <= 1'b0; dw_tag_q <= i_dw_tag;
+          dw_mask_q <= i_dw_mask; dw_offset_q <= i_dw_offset;
+          dw_minimum_q <= i_dw_minimum; dw_maximum_q <= i_dw_maximum;
+        end
+        if (dw_issue && last_batch) dw_issue_done_q <= 1'b1;
+        if (dw_result) begin dw_busy_q <= 1'b0; dw_issue_done_q <= 1'b0; end
+      end
+    end
+    always_ff @(posedge clk) begin
+      if (dw_accept) begin
+        for (int lane = 0; lane < VLEN; lane++) begin
+          dw_value_q[lane] <= i_dw_accumulator[lane];
+          dw_multiplier_q[lane] <= i_dw_multiplier[lane];
+          dw_right_q[lane] <= i_dw_right[lane];
+        end
+      end
+    end
 
     requant_group_buffer #(.p_lanes(VLEN), .p_rows(p_input_rows)) u_group_buffer (
         .clk(clk), .rst_n(rst_n), .i_clear(row_i_clear),
@@ -1282,34 +1452,39 @@ module vec_requant #(
     for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_compute_lane
       logic lane_i_en, lane_i_clear, lane_i_valid, lane_i_lane_enable, lane_i_s16;
       logic [VLEN_IDX_W-1:0] element_index;
+      logic [31:0] element_index_full;
+      logic element_present;
       logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
 
-      assign element_index = VLEN_IDX_W'(batch_q * p_compute_lanes + lane);
+      assign element_index_full = 32'(batch_q) * p_compute_lanes + lane;
+      assign element_present = element_index_full < VLEN;
+      assign element_index = VLEN_IDX_W'(element_index_full);
       assign serial_element_index[lane] = element_index;
-      assign lane_i_en = 1'b1;
-      assign lane_i_clear = init_cfg;
-      assign lane_i_valid = issue_valid;
-      assign lane_i_lane_enable = 32'(element_index) <
-          (cfg_per_channel_eff ? lane_need_q : lane_need_cur);
-      assign lane_i_s16 = s16_mode;
-      assign lane_i_value = row_o_data[element_index];
-      assign lane_i_multiplier = ws_parameters_select ?
-          serial_product_multiplier[lane] : common_multiplier;
-      assign lane_i_amount = ws_parameters_select ?
-          serial_product_amount[lane] : common_amount;
-      assign lane_i_dst_offset = dst_offset_r;
-      assign lane_i_activation_min = activation_min_r;
-      assign lane_i_activation_max = activation_max_r;
+      assign lane_i_en = s16_busy_q ? s16_step : 1'b1;
+      assign lane_i_clear = init_cfg || (i_s16_flush && s16_busy_q);
+      assign lane_i_valid = conv_issue || dw_issue || ((lane == 0) && s16_accept);
+      assign lane_i_lane_enable = s16_accept ? (lane == 0) : element_present && (dw_busy_q ? dw_mask_q[element_index] :
+          (element_index_full < (cfg_per_channel_eff ? lane_need_q : lane_need_cur)));
+      assign lane_i_s16 = s16_accept ? 1'b1 : (dw_busy_q ? 1'b0 : s16_mode);
+      assign lane_i_value = element_present ? (dw_busy_q ? dw_value_q[element_index] : row_o_data[element_index]) : '0;
+      assign lane_i_multiplier = s16_accept ? i_s16_req_multiplier : (dw_busy_q ? dw_multiplier_q[element_index] :
+          (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier));
+      assign lane_i_amount = s16_accept ? 7'(15 - $signed(i_s16_req_shift)) : (dw_busy_q ? {1'b0, dw_right_q[element_index]} :
+          (ws_parameters_select ? serial_product_amount[lane] : common_amount));
+      assign lane_i_dst_offset = dw_busy_q ? dw_offset_q : dst_offset_r;
+      assign lane_i_activation_min = s16_accept ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : (dw_busy_q ? dw_minimum_q : activation_min_r);
+      assign lane_i_activation_max = s16_accept ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : (dw_busy_q ? dw_maximum_q : activation_max_r);
 
       requant_compute_lane u_lane (
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
-          .i_value(lane_i_value), .i_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
+          .i_value(lane_i_value), .i_wide_mode(s16_accept), .i_wide_value(i_s16_req_value), .i_wide_shift(i_s16_req_shift),
+          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(i_s16_req_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
-          .o_valid(lane_o_valid[lane]), .o_s8(lane_o_s8[lane]), .o_s16(lane_o_s16[lane])
+          .o_valid(lane_o_valid[lane]), .o_wide_error(lane_o_wide_error[lane]), .o_s8(lane_o_s8[lane]), .o_s16(lane_o_s16[lane])
       );
     end
 
@@ -1318,6 +1493,7 @@ module vec_requant #(
       if (!rst_n) begin
         batch_q <= '0;
         tile_done_pipe_q <= '0;
+        dw_owner_pipe_q <= '0;
         out_valid <= 1'b0;
         out_tile_done <= 1'b0;
         for (int stage = 0; stage < p_stages; stage++) batch_pipe_q[stage] <= '0;
@@ -1328,6 +1504,7 @@ module vec_requant #(
       end else if (init_cfg) begin
         batch_q <= '0;
         tile_done_pipe_q <= '0;
+        dw_owner_pipe_q <= '0;
         out_valid <= 1'b0;
         out_tile_done <= 1'b0;
         for (int stage = 0; stage < p_stages; stage++) batch_pipe_q[stage] <= '0;
@@ -1336,23 +1513,28 @@ module vec_requant #(
           out_vec_s16[lane] <= '0;
         end
       end else begin
-        if (issue_valid) batch_q <= last_batch ? '0 : batch_q + 1'b1;
+        if (issue_valid && !s16_accept) batch_q <= last_batch ? '0 : batch_q + 1'b1;
         batch_pipe_q[0] <= batch_q;
         for (int stage = 1; stage < p_stages; stage++)
           batch_pipe_q[stage] <= batch_pipe_q[stage-1];
         tile_done_pipe_q <= {tile_done_pipe_q[p_stages-2:0],
                             row_consume_valid && row_o_tile_done};
-        out_valid <= lane_o_valid[0] &&
+        dw_owner_pipe_q <= {dw_owner_pipe_q[p_stages-2:0], dw_issue};
+        out_valid <= lane_o_valid[0] && !s16_busy_q && !dw_owner_pipe_q[p_stages-1] &&
             (batch_pipe_q[p_stages-1] == p_batch_width'(p_batches-1));
-        out_tile_done <= lane_o_valid[0] && tile_done_pipe_q[p_stages-1];
-        if (lane_o_valid[0]) begin
+        out_tile_done <= lane_o_valid[0] && !s16_busy_q && !dw_owner_pipe_q[p_stages-1] && tile_done_pipe_q[p_stages-1];
+        if (lane_o_valid[0] && !s16_busy_q) begin
           for (int lane = 0; lane < p_compute_lanes; lane++) begin
-            out_vec_s8[batch_pipe_q[p_stages-1]*p_compute_lanes+lane] <= lane_o_s8[lane];
-            out_vec_s16[batch_pipe_q[p_stages-1]*p_compute_lanes+lane] <= lane_o_s16[lane];
+            if ((32'(batch_pipe_q[p_stages-1]) * p_compute_lanes + lane) < VLEN) begin
+              out_vec_s8[batch_pipe_q[p_stages-1]*p_compute_lanes+lane] <= lane_o_s8[lane];
+              out_vec_s16[batch_pipe_q[p_stages-1]*p_compute_lanes+lane] <= lane_o_s16[lane];
+            end
           end
         end
       end
     end
+    assign dw_result = lane_o_valid[0] && dw_owner_pipe_q[p_stages-1] &&
+        (batch_pipe_q[p_stages-1] == p_batch_width'(p_batches-1));
   end
 
 endmodule

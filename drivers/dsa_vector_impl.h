@@ -3,12 +3,64 @@
 #define DSA_VECTOR_IMPL_H
 
 #ifndef DSA_VECTOR_TIMEOUT
-#ifdef DSA_DW_POOL_TIMEOUT
-#define DSA_VECTOR_TIMEOUT DSA_DW_POOL_TIMEOUT
-#else
 #define DSA_VECTOR_TIMEOUT DSA_MATMUL_TIMEOUT
 #endif
-#endif
+static dsa_vector_s16_platform_t dsa_s16_platform;
+static int dsa_s16_locked, dsa_s16_ready;
+
+int dsa_vector_s16_set_platform(const dsa_vector_s16_platform_t *platform)
+{
+    if (dsa_s16_locked) return 0;
+    if (!platform) {
+        const dsa_vector_s16_platform_t empty = {0};
+        dsa_s16_platform = empty;
+        return 1;
+    }
+    if (!platform->acquire || !platform->release || !platform->map ||
+        !platform->prepare || !platform->finish) return 0;
+    dsa_s16_platform = *platform;
+    return 1;
+}
+
+int dsa_vector_s16_acquire(void)
+{
+    if (!dsa_s16_platform.acquire ||
+        dsa_s16_platform.acquire(dsa_s16_platform.context) != 0) return 0;
+    if (dsa_s16_locked) {
+        dsa_s16_platform.release(dsa_s16_platform.context);
+        return 0;
+    }
+    dsa_s16_locked = 1;
+    dsa_s16_ready = 0;
+    return 1;
+}
+
+int dsa_vector_s16_map(const void *pointer, size_t bytes, int device_writes, uint32_t *address)
+{
+    return dsa_s16_locked && !dsa_s16_ready && pointer && bytes && address &&
+        dsa_s16_platform.map(dsa_s16_platform.context, pointer, bytes, device_writes, address) == 0;
+}
+
+int dsa_vector_s16_prepare(void)
+{
+    if (!dsa_s16_locked || dsa_s16_ready || dsa_s16_platform.prepare(dsa_s16_platform.context) != 0)
+        return 0;
+    dsa_s16_ready = 1;
+    return 1;
+}
+
+int dsa_vector_s16_finish(void)
+{
+    return dsa_s16_locked && dsa_s16_ready && dsa_s16_platform.finish(dsa_s16_platform.context) == 0;
+}
+
+void dsa_vector_s16_release(void)
+{
+    if (dsa_s16_locked) {
+        dsa_s16_platform.release(dsa_s16_platform.context);
+        dsa_s16_locked = dsa_s16_ready = 0;
+    }
+}
 
 static int dsa_vector_dim(uint32_t value)
 {
@@ -51,6 +103,12 @@ uint32_t dsa_vector_capabilities(void)
         dsa_reg_read(NPU_REG_CONFIG_ABI) != 2u) return 0u;
     caps = dsa_reg_read(NPU_REG_VECTOR_CAPS);
     return (caps >> 24) == DSA_VECTOR_CAP_VERSION ? caps : 0u;
+}
+
+uint32_t dsa_vector_spatial_s16_capabilities(void)
+{
+    const uint32_t caps = dsa_vector_capabilities();
+    return (caps & DSA_VECTOR_CAP_EXTENDED) ? dsa_reg_read(NPU_REG_VECTOR_S16_CAPS) : 0u;
 }
 
 uint32_t dsa_vector_validate(const dsa_vector_config_t *c)
@@ -100,29 +158,34 @@ uint32_t dsa_vector_validate(const dsa_vector_config_t *c)
         return DSA_SUCCESS;
     }
 
-    if (c->vector_s16 || !dsa_vector_dim(c->input_h) ||
+    if ((c->vector_s16 && c->operation == DSA_VECTOR_OP_MINPOOL_S8) || !dsa_vector_dim(c->input_h) ||
         !dsa_vector_dim(c->input_w) || !dsa_vector_dim(c->input_c) ||
         !dsa_vector_dim(c->kernel_h) || !dsa_vector_dim(c->kernel_w) ||
         !dsa_vector_dim(c->output_h) || !dsa_vector_dim(c->output_w) ||
         !dsa_vector_dim(c->stride_h) || !dsa_vector_dim(c->stride_w) ||
         !dsa_vector_dim(c->dilation_h) || !dsa_vector_dim(c->dilation_w) ||
         c->pad_top > 65535u || c->pad_left > 65535u ||
-        c->activation_min < -128 || c->activation_max > 127 ||
+        c->activation_min < (c->vector_s16 ? -32768 : -128) ||
+        c->activation_max > (c->vector_s16 ? 32767 : 127) ||
         c->activation_min > c->activation_max) return DSA_ERR_INVALID_DIM;
 
     taps = (uint64_t)c->kernel_h * c->kernel_w;
-    input_bytes = (uint64_t)c->input_h * c->input_w * c->input_c;
-    output_bytes = (uint64_t)c->output_h * c->output_w * c->input_c;
-    if (taps > (c->operation == DSA_VECTOR_OP_DW_S8 ? DSA_DW_MAX_TAPS : DSA_POOL_MAX_TAPS) ||
+    input_bytes = (uint64_t)c->input_h * c->input_w * c->input_c * (c->vector_s16 ? 2u : 1u);
+    output_bytes = (uint64_t)c->output_h * c->output_w * c->input_c * (c->vector_s16 ? 2u : 1u);
+    if (taps > (c->operation == DSA_VECTOR_OP_DW_S8 ? DSA_DW_MAX_TAPS :
+                c->vector_s16 ? 65535u : DSA_POOL_MAX_TAPS) ||
+        (c->vector_s16 && ((c->input_base | c->output_base) & 1u)) ||
         !dsa_vector_span(c->input_base, input_bytes) ||
         !dsa_vector_span(c->output_base, output_bytes) ||
         !dsa_vector_separate(c->input_base, input_bytes, c->output_base, output_bytes))
         return DSA_ERR_INVALID_DIM;
 
     if (c->operation == DSA_VECTOR_OP_DW_S8) {
+        const uint64_t bias_bytes = (uint64_t)c->input_c * (c->vector_s16 ? 8u : 4u);
         parameters = (uint64_t)c->input_c * 4u;
         if (c->input_offset < -127 || c->input_offset > 128 ||
             c->output_offset < -128 || c->output_offset > 127 ||
+            (c->vector_s16 && (c->input_offset || c->output_offset)) ||
             !dsa_vector_span(c->rhs_base, taps * c->input_c) ||
             !dsa_vector_span(c->multiplier_base, parameters) ||
             !dsa_vector_span(c->shift_base, parameters) ||
@@ -130,10 +193,16 @@ uint32_t dsa_vector_validate(const dsa_vector_config_t *c)
             !dsa_vector_separate(c->multiplier_base, parameters, c->output_base, output_bytes) ||
             !dsa_vector_separate(c->shift_base, parameters, c->output_base, output_bytes) ||
             ((c->multiplier_base | c->shift_base | c->bias_base) & 3u) ||
-            (c->bias_base && (!dsa_vector_span(c->bias_base, parameters) ||
-             !dsa_vector_separate(c->bias_base, parameters, c->output_base, output_bytes))))
+            (c->vector_s16 && (c->bias_base & 7u)) ||
+            (c->bias_base && (!dsa_vector_span(c->bias_base, bias_bytes) ||
+             !dsa_vector_separate(c->bias_base, bias_bytes, c->output_base, output_bytes))))
             return DSA_ERR_INVALID_DIM;
     } else {
+        /* The INT16 global pooling datapath is not currently supported. */
+        if (c->vector_s16 && c->output_h == 1u && c->output_w == 1u &&
+            c->kernel_h == c->input_h && c->kernel_w == c->input_w &&
+            c->pad_top == 0u && c->pad_left == 0u &&
+            c->dilation_h == 1u && c->dilation_w == 1u) return DSA_ERR_UNSUPPORTED;
         /* With unit dilation and positive strides, checking the first and
          * final window in each axis also covers every intermediate window. */
         const int64_t last_y = (int64_t)(c->output_h - 1u) * c->stride_h - c->pad_top;
@@ -146,12 +215,21 @@ uint32_t dsa_vector_validate(const dsa_vector_config_t *c)
     return DSA_SUCCESS;
 }
 
-uint32_t dsa_vector_execute(const dsa_vector_config_t *c)
+uint32_t dsa_vector_execute_marked(const dsa_vector_config_t *c, int *started)
 {
     uint32_t status = dsa_vector_validate(c);
     uint32_t caps, required, ctrl, polls, result, tap_capacity;
+    if (started) *started = 0;
     if (status != DSA_SUCCESS) return status;
+    if (c->operation < DSA_VECTOR_OP_SUM && c->vector_s16 && (!dsa_s16_locked || !dsa_s16_ready))
+        return DSA_ERR_UNSUPPORTED;
     caps = dsa_vector_capabilities();
+    if (c->operation < DSA_VECTOR_OP_SUM && c->vector_s16) {
+        const uint32_t required_s16 = c->operation == DSA_VECTOR_OP_DW_S8 ?
+            DSA_VECTOR_CAP_DW_S16 : DSA_VECTOR_CAP_POOL_S16;
+        if (!(caps & DSA_VECTOR_CAP_EXTENDED) ||
+            !(dsa_reg_read(NPU_REG_VECTOR_S16_CAPS) & required_s16)) return DSA_ERR_UNSUPPORTED;
+    }
     required = c->operation == DSA_VECTOR_OP_SOFTMAX_S8 ? DSA_VECTOR_CAP_SOFTMAX_S8 :
                c->operation == DSA_VECTOR_OP_ADD_S8 ? DSA_VECTOR_CAP_ADD_S8 :
                c->operation == DSA_VECTOR_OP_DW_S8 ? DSA_VECTOR_CAP_DW_S8 :
@@ -209,6 +287,7 @@ uint32_t dsa_vector_execute(const dsa_vector_config_t *c)
     if (c->operation == DSA_VECTOR_OP_DW_S8) ctrl |= 1u << 2;
     if (c->bypass_cache) ctrl |= NPU_CTRL_CONV_BYPASS;
     dsa_memory_barrier();
+    if (started) *started = 1;
     dsa_reg_write(NPU_REG_CTRL, ctrl);
     for (polls = 0u; polls < DSA_VECTOR_TIMEOUT; ++polls) {
         status = dsa_reg_read(NPU_REG_STATUS);
@@ -217,8 +296,76 @@ uint32_t dsa_vector_execute(const dsa_vector_config_t *c)
     if (polls == DSA_VECTOR_TIMEOUT) return DSA_ERR_TIMEOUT;
     dsa_memory_barrier();
     result = (status & (3u << 3)) ? ((status >> 3) & 3u) : dsa_reg_read(NPU_REG_WB_DATA);
+    if (result == DSA_SUCCESS && c->operation < DSA_VECTOR_OP_SUM && c->vector_s16) {
+        const uint32_t wide_status = dsa_reg_read(NPU_REG_VECTOR_S16_STATUS);
+        if ((wide_status & (DSA_VECTOR_S16_STATUS_VALID | DSA_VECTOR_S16_STATUS_DRAINED)) !=
+                (DSA_VECTOR_S16_STATUS_VALID | DSA_VECTOR_S16_STATUS_DRAINED) ||
+            (wide_status & (DSA_VECTOR_S16_STATUS_RANGE_ERROR | DSA_VECTOR_S16_STATUS_BUS_ERROR |
+                            DSA_VECTOR_S16_STATUS_ABORTED))) result = DSA_ERR_INVALID_DIM;
+    }
     dsa_reg_write(NPU_REG_STATUS, 1u << 2);
     dsa_memory_barrier();
+    return result;
+}
+
+uint32_t dsa_vector_execute(const dsa_vector_config_t *c)
+{
+    return dsa_vector_execute_marked(c, 0);
+}
+
+uint32_t dsa_vector_s16_try(const dsa_vector_config_t *source,
+                            const dsa_vector_s16_buffers_t *b, int *started)
+{
+    dsa_vector_config_t c;
+    uint64_t in_bytes, out_bytes, taps, param_bytes, filter_bytes, bias_bytes, bound;
+    uint32_t result = DSA_ERR_UNSUPPORTED;
+    int did_start = 0;
+    if (!started) return DSA_ERR_NULL_PTR;
+    *started = 0;
+    if (!source || !b || !b->input || !b->output ||
+        ((uintptr_t)b->input & 1u) || ((uintptr_t)b->output & 1u) ||
+        !source->vector_s16 || source->operation > DSA_VECTOR_OP_MAXPOOL_S8 ||
+        !dsa_vector_dim(source->input_h) || !dsa_vector_dim(source->input_w) ||
+        !dsa_vector_dim(source->input_c) || !dsa_vector_dim(source->output_h) ||
+        !dsa_vector_dim(source->output_w) || !dsa_vector_dim(source->kernel_h) ||
+        !dsa_vector_dim(source->kernel_w)) return result;
+    c = *source;
+    taps = (uint64_t)c.kernel_h * c.kernel_w;
+    in_bytes = (uint64_t)c.input_h * c.input_w * c.input_c * 2u;
+    out_bytes = (uint64_t)c.output_h * c.output_w * c.input_c * 2u;
+    filter_bytes = taps * c.input_c;
+    param_bytes = (uint64_t)c.input_c * 4u;
+    bias_bytes = (uint64_t)c.input_c * 8u;
+    if (in_bytes > UINT32_MAX || out_bytes > UINT32_MAX || filter_bytes > UINT32_MAX ||
+        param_bytes > UINT32_MAX || bias_bytes > UINT32_MAX || !dsa_vector_s16_acquire()) return result;
+    if (!(dsa_vector_spatial_s16_capabilities() & (c.operation == DSA_VECTOR_OP_DW_S8 ?
+          DSA_VECTOR_CAP_DW_S16 : DSA_VECTOR_CAP_POOL_S16))) goto prestart;
+    if (!dsa_vector_s16_map(b->input, (size_t)in_bytes, 0, &c.input_base) ||
+        !dsa_vector_s16_map(b->output, (size_t)out_bytes, 1, &c.output_base)) goto prestart;
+    if (c.operation == DSA_VECTOR_OP_DW_S8) {
+        if (!b->filter || !b->multipliers || !b->shifts ||
+            ((uintptr_t)b->multipliers & 3u) || ((uintptr_t)b->shifts & 3u) ||
+            (b->bias && ((uintptr_t)b->bias & 7u)) ||
+            !dsa_vector_s16_map(b->filter, (size_t)filter_bytes, 0, &c.rhs_base) ||
+            !dsa_vector_s16_map(b->multipliers, (size_t)param_bytes, 0, &c.multiplier_base) ||
+            !dsa_vector_s16_map(b->shifts, (size_t)param_bytes, 0, &c.shift_base) ||
+            (b->bias && !dsa_vector_s16_map(b->bias, (size_t)bias_bytes, 0, &c.bias_base))) goto prestart;
+        if (!b->bias) c.bias_base = 0;
+        bound = taps * UINT64_C(32768) * UINT64_C(128);
+        if (bound > ((UINT64_C(1) << 47) - 1)) goto prestart;
+        for (uint32_t i = 0; i < c.input_c; ++i) {
+            if (b->multipliers[i] < 0 || b->shifts[i] < -31 || b->shifts[i] > 7 ||
+                (b->bias && (b->bias[i] < -(INT64_C(1)<<47) + (int64_t)bound ||
+                             b->bias[i] > ((INT64_C(1)<<47)-1) - (int64_t)bound))) goto prestart;
+        }
+    }
+    if (dsa_vector_validate(&c) != DSA_SUCCESS || !dsa_vector_s16_prepare()) goto prestart;
+    result = dsa_vector_execute_marked(&c, &did_start);
+    *started = did_start;
+    if (did_start && result != DSA_SUCCESS) return result;
+    if (did_start && !dsa_vector_s16_finish()) return DSA_ERR_UNSUPPORTED;
+prestart:
+    dsa_vector_s16_release();
     return result;
 }
 

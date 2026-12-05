@@ -9,8 +9,6 @@ module vector_engine #(
   parameter int DMA_SIZE = 4*TILE,
   parameter int PE_COUNT = (TILE < 8) ? TILE : 8,
   parameter int WINDOW_LANES = 4,
-  parameter bit SHARED_QUANT_ENABLE = 1'b0,
-  parameter int QUANT_LANES = SHARED_QUANT_ENABLE ? TILE : 1,
   parameter bit SHARED_STORAGE_ENABLE = 1'b0,
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
   parameter int MAX_TAPS = 49,
@@ -62,7 +60,9 @@ module vector_engine #(
   output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
   input wire logic quant_rsp_valid = 1'b0, // 共享量化返回数据有效
   input wire logic quant_rsp_tag = 1'b0, // 共享量化返回结果的存储编号
-  input wire logic signed [7:0] quant_rsp_data[TILE] = '{default:8'sd0}, // 共享量化返回的各通道字节
+  input wire logic quant_rsp_cancelled,
+  input wire logic [1:0] quant_rsp_cancelled_mask,
+  input wire logic signed [7:0] quant_rsp_data[TILE], // 共享量化返回的各通道字节
 
   // 权重地址以 16 字节为单位，部分和地址以 64 字节为单位；读取在下一周期返回。
   output logic o_weight_read_en, // 共享权重存储读取使能
@@ -116,7 +116,28 @@ module vector_engine #(
   input wire logic src_wready, // DMA 允许接收结果数据
   input wire logic wr_busy, // DMA 写入仍在进行
   input wire logic wr_done, // DMA 写入事务完成
-  input wire logic wr_error // DMA 写入事务发生错误
+  input wire logic wr_error, // DMA 写入事务发生错误
+  input wire logic [1023:0] i_s16_bias,
+  input wire logic i_s16_bias_ready, i_s16_snapshot_ready, i_s16_snapshot_retired, i_s16_backend_busy,
+  input wire logic [4:0] i_s16_param_index,
+  output logic o_s16_snapshot_valid,
+  output logic [1023:0] o_s16_snapshot_data,
+  output logic [4:0] o_s16_snapshot_count,
+  output logic [31:0] o_s16_snapshot_address,
+  output logic o_s16_snapshot_last, o_s16_accum_error, o_s16_range_event, o_s16_failed, o_s16_pool_fault,
+  output logic signed [31:0] o_s16_param_multiplier,
+  output logic signed [6:0] o_s16_param_shift,
+  output logic signed [15:0] o_s16_activation_min, o_s16_activation_max,
+  output logic o_s16_bias_load_start, o_s16_bias_load_valid, o_s16_bias_load_done, o_s16_bias_load_error,
+  input wire logic i_s16_pool_start_ready, i_s16_pool_data_ready, i_s16_pool_write_done,
+  input wire logic i_s16_pool_write_error, i_s16_pool_write_busy,
+  output logic o_s16_pool_start,
+  output logic [31:0] o_s16_pool_address,
+  output logic [4:0] o_s16_pool_count,
+  output logic o_s16_pool_valid,
+  output logic [4:0] o_s16_pool_channel,
+  output logic signed [15:0] o_s16_pool_data,
+  output logic o_s16_pool_last, o_s16_pool_cancel
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -133,6 +154,9 @@ module vector_engine #(
   localparam int AVG_SCALE_BITS = 8+$clog2(POOL_MAX_TAPS+1);
   localparam int ADD_INDEX_WIDTH=$clog2(TILE)>0 ? $clog2(TILE) : 1;
   localparam int POOL_SUM_WIDTH=8+$clog2(POOL_MAX_TAPS);
+  logic s16_dw_active,s16_issue_ready;
+  logic s16_pool_active,s16_pool_allow,s16_pool_fault,s16_pool_done,s16_pool_backend_busy;
+  logic s16_init_pending,s16_initialized,s16_initialize;
 
   logic read_done_q;
   logic read_error_q;
@@ -255,15 +279,7 @@ module vector_engine #(
   logic config_check_ready;
   logic config_check_done;
   logic config_check_error;
-  logic signed [31:0] q_accumulator;
-  logic signed [31:0] q_multiplier;
-  logic signed [63:0] q_rounded;
-  logic signed [31:0] q_clamped_data;
-  logic [6:0] q_valid;
-  logic [7:0] q_clamped_q;
   logic [7:0] serial_clamped_q;
-  logic [TILE_INDEX_W-1:0] q_issue;
-  logic [TILE_INDEX_W-1:0] q_count;
   logic dw_issue_fire;
   logic dw_commit_vld;
   logic dw_group_last;
@@ -277,10 +293,7 @@ module vector_engine #(
   logic dw_snapshot_data_ready;
   logic [31:0] dw_snapshot_address;
   logic dw_snapshot_last;
-  logic dw_quant_input_active;
-  logic dw_quant_slot;
   logic dw_quant_next_slot;
-  logic [6:0] dw_quant_slot_pipe;
   logic [1:0] dw_result_reserved;
   logic [1:0] dw_result_ready;
   logic [7:0] dw_result_bytes [2][TILE];
@@ -294,6 +307,7 @@ module vector_engine #(
   logic dw_work_pending;
   logic dw_shared_fire;
   logic [1:0] dw_shared_inflight;
+  logic shared_storage_or_quant_error;
   logic writeback_request_valid;
   logic writeback_request_last;
   logic [31:0] writeback_request_address;
@@ -350,6 +364,7 @@ module vector_engine #(
   logic window_response_fault;
   logic window_write_pending;
   logic [31:0] fetch_position;
+  logic fetch_position_valid;
   logic [15:0] fetch_ox;
   logic signed [33:0] fetch_x;
   logic signed [33:0] fetch_y;
@@ -401,6 +416,7 @@ module vector_engine #(
   logic pool_read_complete_saved;
   logic [31:0] position_next;
   logic [31:0] write_origin_next;
+  logic [31:0] s16_write_address;
   wire signed [15:0] input_lane [PE_COUNT];
   wire signed [15:0] rhs_lane [PE_COUNT];
   wire signed [7:0] weight_lane [PE_COUNT];
@@ -444,9 +460,6 @@ module vector_engine #(
   logic [TILE_INDEX_W-1:0] result_byte_index;
   logic [7:0] result_byte_data;
   logic [7:0] pool_lane_value [PE_COUNT];
-  logic [5:0] q_right [3];
-  logic [TILE_INDEX_W-1:0] q_index [7];
-  logic signed [63:0] activation_i_quantized_value;
   logic signed [63:0] activation_i_add_rounding_value;
   logic signed [7:0] activation_i_average_floor;
   logic signed [7:0] activation_i_average_rounded;
@@ -455,14 +468,30 @@ module vector_engine #(
   logic [1:0][31:0] activation_cfg_bounds;
   logic [3:0][31:0] activation_o_result;
 
+  assign s16_dw_active = depthwise && c.vector_s16 && TILE==16 && PE_COUNT==8;
+  assign s16_initialize=s16_dw_active && (state_output_init || s16_init_pending) && i_s16_bias_ready;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin s16_init_pending<=0;s16_initialized<=0;end
+    else if (state==CHECK || state==TILE_INIT || state_failed) begin s16_init_pending<=0;s16_initialized<=0;end
+    else if (s16_dw_active && state_output_init) begin
+      s16_init_pending<=!i_s16_bias_ready;s16_initialized<=i_s16_bias_ready;
+    end else if (s16_initialize) begin s16_init_pending<=0;s16_initialized<=1;end
+  end
+  assign o_s16_bias_load_start=s16_dw_active && state==LOAD_REQ && load_kind==LD_BIAS && rd_granted;
+  assign o_s16_bias_load_valid=s16_dw_active && state==LOAD_WAIT && load_kind==LD_BIAS && rd_raw_valid;
+  assign o_s16_bias_load_done=s16_dw_active && state==LOAD_WAIT && load_kind==LD_BIAS && rd_done;
+  assign o_s16_bias_load_error=rd_error;
+  assign o_s16_range_event = o_s16_accum_error || (s16_dw_active && param_bad);
+  assign o_s16_failed = state_failed;
+  assign o_s16_pool_fault = s16_pool_active && s16_pool_fault;
+  assign shared_storage_or_quant_error = i_storage_error || quant_rsp_cancelled;
+
   vector_engine_control #(
     .p_tile(TILE),
     .p_bus_width(BUS_WIDTH),
     .p_dma_size(DMA_SIZE),
     .p_pe_count(PE_COUNT),
     .p_window_lanes(WINDOW_LANES),
-    .p_shared_quant_enable(SHARED_QUANT_ENABLE),
-    .p_quant_lanes(QUANT_LANES),
     .p_shared_storage_enable(SHARED_STORAGE_ENABLE),
     .p_shared_storage_addr_width(SHARED_STORAGE_ADDR_WIDTH),
     .p_max_taps(MAX_TAPS),
@@ -472,6 +501,8 @@ module vector_engine #(
     .rst_n(rst_n),
     .i_start(start),
     .i_cfg(cfg),
+    .i_s16_pool_active(s16_pool_active),.i_s16_pool_allow(s16_pool_allow),
+    .i_s16_pool_fault(s16_pool_fault),.i_s16_pool_done(s16_pool_done),.i_s16_pool_backend_busy(s16_pool_backend_busy),
     .o_ready(ready),
     .o_done_valid(done_valid),
     .i_done_ready(done_ready),
@@ -480,8 +511,7 @@ module vector_engine #(
     .i_dma_cfg_ready(dma_cfg_ready),
     .i_win_rsp_last(win_rsp_last),
     .i_win_busy(win_busy),
-    .i_quant_req_accumulator(quant_req_accumulator),
-    .i_storage_error(i_storage_error),
+    .i_storage_error(shared_storage_or_quant_error),
     .o_rd_req(rd_req),
     .i_rd_granted(rd_granted),
     .i_rd_done(rd_done),
@@ -590,20 +620,10 @@ module vector_engine #(
     .i_config_check_ready(config_check_ready),
     .i_config_check_done(config_check_done),
     .i_config_check_error(config_check_error),
-    .o_q_accumulator(q_accumulator),
-    .o_q_multiplier(q_multiplier),
-    .o_q_rounded(q_rounded),
-    .i_q_clamped_data(q_clamped_data),
-    .o_q_valid(q_valid),
-    .o_q_clamped_q(q_clamped_q),
-    .o_q_issue(q_issue),
-    .o_q_count(q_count),
     .i_dw_issue_fire(dw_issue_fire),
     .i_dw_group_last(dw_group_last),
     .i_dw_tap_advance(dw_tap_advance),
     .i_dw_snapshot_fire(dw_snapshot_fire),
-    .i_dw_quant_start(dw_quant_start),
-    .i_dw_quant_input_active(dw_quant_input_active),
     .i_dw_group_pending(dw_group_pending),
     .i_dw_work_pending(dw_work_pending),
     .o_write_origin(write_origin),
@@ -621,7 +641,7 @@ module vector_engine #(
     .i_input_bank_mask(input_bank_mask),
     .i_input_ready(input_ready),
     .i_input_reserved(input_reserved),
-    .i_input_drain_ready(input_drain_ready),
+    .i_input_drain_ready(input_drain_ready && (!s16_dw_active || !i_s16_backend_busy)),
     .o_window_received(window_received),
     .i_window_count_o_sum(window_count_o_sum),
     .i_window_response_fire(window_response_fire),
@@ -629,6 +649,7 @@ module vector_engine #(
     .i_window_fetch_advance(window_fetch_advance),
     .i_window_response_fault(window_response_fault),
     .o_fetch_position(fetch_position),
+    .o_fetch_position_valid(fetch_position_valid),
     .o_fetch_ox(fetch_ox),
     .o_fetch_x(fetch_x),
     .o_fetch_y(fetch_y),
@@ -663,11 +684,7 @@ module vector_engine #(
     .i_position_next(position_next),
     .i_write_origin_next(write_origin_next),
     .i_serial_acc_read_data(serial_acc_read_data),
-    .i_params_o_multiplier(params_o_multiplier),
-    .i_params_o_right_shift(params_o_right_shift),
-    .i_rounding_result(rounding_result),
-    .o_q_right(q_right),
-    .o_q_index(q_index)
+    .i_rounding_result(rounding_result)
   );
   vector_engine_address #(
     .p_registered_read_phase(1'b1),
@@ -676,8 +693,6 @@ module vector_engine #(
     .p_dma_size(DMA_SIZE),
     .p_pe_count(PE_COUNT),
     .p_window_lanes(WINDOW_LANES),
-    .p_shared_quant_enable(SHARED_QUANT_ENABLE),
-    .p_quant_lanes(QUANT_LANES),
     .p_shared_storage_enable(SHARED_STORAGE_ENABLE),
     .p_shared_storage_addr_width(SHARED_STORAGE_ADDR_WIDTH),
     .p_max_taps(MAX_TAPS),
@@ -818,6 +833,7 @@ module vector_engine #(
     .o_window_response_fault(window_response_fault),
     .i_window_write_pending(window_write_pending),
     .i_fetch_position(fetch_position),
+    .i_fetch_position_valid(fetch_position_valid),
     .i_fetch_ox(fetch_ox),
     .i_fetch_x(fetch_x),
     .i_fetch_y(fetch_y),
@@ -850,8 +866,6 @@ module vector_engine #(
     .p_dma_size(DMA_SIZE),
     .p_pe_count(PE_COUNT),
     .p_window_lanes(WINDOW_LANES),
-    .p_shared_quant_enable(SHARED_QUANT_ENABLE),
-    .p_quant_lanes(QUANT_LANES),
     .p_shared_storage_enable(SHARED_STORAGE_ENABLE),
     .p_shared_storage_addr_width(SHARED_STORAGE_ADDR_WIDTH),
     .p_max_taps(MAX_TAPS),
@@ -872,7 +886,7 @@ module vector_engine #(
     .o_weight_write_addr(o_weight_write_addr),
     .o_weight_write_data(o_weight_write_data),
     .o_weight_write_mask(o_weight_write_mask),
-    .i_storage_error(i_storage_error),
+    .i_storage_error(shared_storage_or_quant_error),
     .i_rd_data(rd_data),
     .i_rd_valid(rd_valid),
     .i_rd_col_base(rd_col_base),
@@ -925,7 +939,7 @@ module vector_engine #(
     .i_pe_result(pe_result),
     .i_global_pool(global_pool),
     .i_kernel_count(kernel_count),
-    .i_q_issue(q_issue),
+    .i_q_issue(s16_dw_active ? TILE_INDEX_W'(i_s16_param_index) : '0),
     .i_dw_commit_vld(dw_commit_vld),
     .i_dw_tap_advance(dw_tap_advance),
     .i_dw_commit_index(dw_commit_index),
@@ -958,7 +972,7 @@ module vector_engine #(
 
   assign kernel_count = {32'd0,checked_kernel_count};
   assign position_count = {32'd0,checked_position_count};
-  vector_config_check #(.TILE(TILE),.MAX_TAPS(MAX_TAPS),.POOL_MAX_TAPS(POOL_MAX_TAPS)) u_config_check (
+  vector_config_check #(.TILE(TILE),.PE_COUNT(PE_COUNT),.MAX_TAPS(MAX_TAPS),.POOL_MAX_TAPS(POOL_MAX_TAPS)) u_config_check (
     .clk,.rst_n,.start(state==CHECK),.cfg(c),.ready(config_check_ready),
     .i_input_range(global_pool),
     .done(config_check_done),.error(config_check_error),
@@ -1042,11 +1056,15 @@ module vector_engine #(
                                6'(31-c.add.output_shift);
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
-  assign dw_issue_fire = state_dw_execute && !window_response_fault && dw_in_bounds && input_ready[read_bank] && weight_data_ready;
-  assign dw_tap_advance = state_dw_execute && (!dw_in_bounds || (dw_issue_fire && dw_group_last));
+  s16_dw_issue_control u_s16_issue_control (
+    .i_s16_active(s16_dw_active),
+    .i_issue_candidate(state_dw_execute && !window_response_fault && dw_in_bounds && input_ready[read_bank] && weight_data_ready),
+    .i_issue_ready(s16_issue_ready),.i_initialized(s16_initialized),.i_execute(state_dw_execute),
+    .i_tap_in_bounds(dw_in_bounds),.i_group_last(dw_group_last),.i_finish(state_dw_finish),.i_snapshot_pending(dw_snapshot_vld),
+    .i_snapshot_valid(o_s16_snapshot_valid),.i_backend_ready(i_s16_snapshot_ready),.i_accum_error(o_s16_accum_error),
+    .o_issue_fire(dw_issue_fire),.o_tap_advance(dw_tap_advance),.o_snapshot_fire(dw_snapshot_fire));
   // 最后一个通道组的 PE 结果可在完成边沿直接写入快照。
-  assign dw_snapshot_fire = state_dw_finish && !dw_snapshot_vld;
-  assign quant_req_valid = SHARED_QUANT_ENABLE && dw_snapshot_vld && dw_snapshot_data_ready &&
+  assign quant_req_valid = !s16_dw_active && dw_snapshot_vld && dw_snapshot_data_ready &&
       !dw_result_reserved[dw_quant_next_slot] && !state_failed;
   assign quant_req_tag = dw_quant_next_slot;
   assign quant_req_offset = c.output_offset;
@@ -1056,16 +1074,13 @@ module vector_engine #(
     assign quant_req_mask[lane] = active_lane_mask[lane];
   end
   assign dw_shared_fire = quant_req_valid && quant_req_ready;
-  assign dw_quant_start = SHARED_QUANT_ENABLE ? dw_shared_fire :
-      dw_snapshot_vld && dw_snapshot_data_ready && !dw_quant_input_active &&
-      !dw_result_reserved[dw_quant_next_slot] && !state_failed;
-  assign dw_quant_last_issue = SHARED_QUANT_ENABLE ? dw_shared_fire :
-      dw_quant_input_active && q_issue+1'b1>=q_count;
-  assign dw_quant_complete = SHARED_QUANT_ENABLE ? quant_rsp_valid :
-      depthwise && q_valid[6] && q_index[6]+1'b1>=q_count;
-  assign dw_group_pending = dw_snapshot_vld || dw_quant_input_active || (|q_valid);
+  assign dw_quant_start = !s16_dw_active && dw_shared_fire;
+  assign dw_quant_last_issue = s16_dw_active ? (i_s16_snapshot_retired && dw_snapshot_vld) : dw_shared_fire;
+  assign dw_quant_complete = !s16_dw_active && quant_rsp_valid;
+  assign dw_group_pending = dw_snapshot_vld || (s16_dw_active && i_s16_backend_busy);
   assign dw_work_pending = dw_group_pending || (|dw_result_reserved) || (dw_shared_inflight!=0);
-  assign pe_operand_en = dw_issue_fire || ((state == EXECUTE) && ((!vector_hadamard) || !writeback_busy));
+  assign pe_operand_en = dw_issue_fire || ((state == EXECUTE) && ((!vector_hadamard) || !writeback_busy) &&
+      (!s16_pool_active || s16_pool_allow));
   for (genvar lane=0;lane<PE_COUNT;lane++) begin : g_operand_select
     wire enabled=(TILE_INDEX_W+1)'(compute_index)+(TILE_INDEX_W+1)'(lane)<(TILE_INDEX_W+1)'(active);
     assign pe_a[lane]=enabled ? input_lane[lane] : 16'sd0;
@@ -1097,6 +1112,106 @@ module vector_engine #(
     );
   end
 
+  if (TILE==16 && PE_COUNT==8) begin : g_s16_depthwise
+    logic [127:0] activation_data;
+    logic [63:0] weight_data;
+    logic [7:0] lane_mask;
+    logic snapshot_overflow,snapshot_pending,snapshot_valid_internal;
+    // 写回启动前保存当前输出位置的地址。
+    always_ff @(posedge clk) s16_write_address <= write_origin_next;
+    for (genvar lane=0;lane<8;lane++) begin : g_lane
+      assign activation_data[16*lane+:16]=pe_a[lane];
+      assign weight_data[8*lane+:8]=pe_b[lane][7:0];
+      assign lane_mask[lane]=(32'(compute_index)+lane)<32'(active);
+    end
+    s16_dw_vector_accum_grouped u_accumulator (
+      .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
+      .i_initialize(s16_initialize),.i_bias(i_s16_bias),
+      .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(s16_issue_ready),
+      .i_issue_base(5'(compute_index)),.i_issue_mask(lane_mask),.i_activation(activation_data),.i_weight(weight_data),
+      .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld),.o_snapshot_valid(snapshot_valid_internal),
+      .i_snapshot_ready(i_s16_snapshot_ready && !snapshot_overflow),.o_snapshot_data(o_s16_snapshot_data),
+      .o_pending(snapshot_pending),.o_snapshot_overflow(snapshot_overflow));
+    assign o_s16_accum_error=s16_dw_active && snapshot_overflow;
+    assign o_s16_snapshot_valid=snapshot_valid_internal && !snapshot_overflow && !state_failed;
+    assign o_s16_snapshot_count=5'(active);
+    assign o_s16_snapshot_address=s16_write_address;
+    assign o_s16_snapshot_last=position_is_last;
+    assign o_s16_param_multiplier=params_o_multiplier;
+    assign o_s16_param_shift=7'sd31-$signed({1'b0,params_o_right_shift});
+    assign o_s16_activation_min=c.activation_min[15:0];
+    assign o_s16_activation_max=c.activation_max[15:0];
+  end else begin : g_s16_unsupported
+    assign s16_write_address='0;
+    assign s16_issue_ready=1'b0;
+    assign o_s16_snapshot_valid=1'b0;
+    assign o_s16_snapshot_data='0;
+    assign o_s16_snapshot_count='0;
+    assign o_s16_snapshot_address='0;
+    assign o_s16_snapshot_last=1'b0;
+    assign o_s16_accum_error=1'b0;
+    assign o_s16_param_multiplier='0;
+    assign o_s16_param_shift='0;
+    assign o_s16_activation_min='0;
+    assign o_s16_activation_max='0;
+  end
+  if (TILE==16 && PE_COUNT==8) begin : g_s16_spatial_pool
+    logic finish_ready, finish_busy, finish_started, result_valid, result_error;
+    logic control_fault, fallback;
+    logic [3:0] read_index;
+    logic [4:0] result_tag;
+    logic signed [15:0] result_data;
+    wire request_finish = s16_pool_active && state==QUANT_INIT && valid_taps!=0 &&
+        !finish_started && i_s16_pool_start_ready;
+    assign s16_pool_active = !depthwise && (avg_pool || max_pool) && c.vector_s16;
+    assign s16_pool_fault = control_fault || (result_valid && result_error) ||
+        (i_s16_pool_write_done && i_s16_pool_write_error);
+    assign s16_pool_done = i_s16_pool_write_done && !i_s16_pool_write_error;
+    assign s16_pool_backend_busy = i_s16_pool_write_busy;
+    assign o_s16_pool_start = request_finish && finish_ready;
+    assign o_s16_pool_address = s16_write_address;
+    assign o_s16_pool_count = 5'(active);
+    assign o_s16_pool_valid = result_valid && !result_error;
+    assign o_s16_pool_channel = {1'b0,result_tag[3:0]};
+    assign o_s16_pool_data = result_data;
+    assign o_s16_pool_cancel = s16_pool_active && state_failed;
+    always_ff @(posedge clk or negedge rst_n) begin
+      if(!rst_n) finish_started<=1'b0;
+      else if(state==CHECK || state==TILE_INIT || state==OUTPUT_INIT || state_failed) finish_started<=1'b0;
+      else if(o_s16_pool_start) finish_started<=1'b1;
+    end
+    s16_spatial_pool_control #(.p_channels(TILE),.p_window_lanes(WINDOW_LANES),
+        .p_max_taps(POOL_MAX_TAPS),.p_count_width(TAP_COUNT_W),.p_dividers(4)) u_pool_control (
+      .clk(clk),.rst_n(rst_n),.i_enable(1'b1),.i_flush(state==CHECK || state==TILE_INIT || state_failed),
+      .i_task_active(s16_pool_active),.i_global_pool(global_pool),.o_software_fallback(fallback),
+      .i_request_fire(win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
+      .i_request_position(win_req_p0),.i_request_active(active_lane_mask),
+      .i_response_fire(win_rsp_valid && win_rsp_ready),.i_response_slot(win_rsp_tag),
+      .i_response_column(win_rsp_col),.i_response_mask(win_rsp_mask),.i_response_last(win_rsp_last),
+      .i_response_error(win_rsp_error),.i_consume_fire(state_compute_commit && compute_group_last_q),
+      .i_consume_slot(read_bank),.i_consume_position(position),.o_consume_allow(s16_pool_allow),
+      .o_task_error(control_fault),.i_finish_start_valid(request_finish),.o_finish_start_ready(finish_ready),
+      .i_finish_active(active_lane_mask),.i_average(avg_pool),.i_valid_taps(valid_taps),
+      .i_activation_min(c.activation_min[15:0]),.i_activation_max(c.activation_max[15:0]),
+      .i_window_tag(1'b0),.o_acc_read_index(read_index),.i_acc_read_data(acc_buf[read_index]),
+      .o_valid(result_valid),.i_ready(i_s16_pool_data_ready),.o_data(result_data),.o_tag(result_tag),
+      .o_last(o_s16_pool_last),.o_error(result_error),.o_busy(finish_busy));
+  end else begin : g_s16_pool_unsupported
+    assign s16_pool_active=1'b0;
+    assign s16_pool_allow=1'b0;
+    assign s16_pool_fault=1'b0;
+    assign s16_pool_done=1'b0;
+    assign s16_pool_backend_busy=1'b0;
+    assign o_s16_pool_start=1'b0;
+    assign o_s16_pool_address='0;
+    assign o_s16_pool_count='0;
+    assign o_s16_pool_valid=1'b0;
+    assign o_s16_pool_channel='0;
+    assign o_s16_pool_data='0;
+    assign o_s16_pool_last=1'b0;
+    assign o_s16_pool_cancel=1'b0;
+  end
+
   logic [ADD_INDEX_WIDTH-1:0] add_next_input_index;
   assign add_next_input_index = ADD_INDEX_WIDTH'(compute_index)+ADD_INDEX_WIDTH'(1);
   assign add_first_lhs = p_input_bank_storage ? add_input_saved : input_buf[0][7:0];
@@ -1123,9 +1238,7 @@ module vector_engine #(
   // 标量量化、平均池化和向量归约共用累加数组的串行读取端口。
   always_comb begin
     serial_acc_read_index = quant_index;
-    if (depthwise) begin
-      serial_acc_read_index = q_issue;
-    end else if (!spatial) begin
+    if (!spatial) begin
       serial_acc_read_index = state == VECTOR_REDUCE ?
           reduce_index + TILE_INDEX_W'(1) : '0;
     end
@@ -1144,7 +1257,7 @@ module vector_engine #(
     if (!rst_n) reduce_rhs_q <= '0;
     else if (state == VECTOR_NEXT && !vector_has_more && !vector_hadamard && !add_s8)
       reduce_rhs_q <= serial_acc_read_data;
-    else if (state == VECTOR_REDUCE && reduce_index + 1 < TILE)
+    else if (state == VECTOR_REDUCE && 32'(reduce_index) + 1 < TILE)
       reduce_rhs_q <= serial_acc_read_data;
   end
   assign reduce_alu_i_max = vector_max;
@@ -1197,10 +1310,10 @@ module vector_engine #(
 
   assign multiplier_a=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_input_magnitude)) : $signed({24'd0,avg_estimate_q})) :
-      add_s8 ? add_operand : softmax_s8 ? soft_mul_a : q_accumulator;
+      add_s8 ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
   assign multiplier_b=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
-      add_s8 ? add_multiplier : softmax_s8 ? soft_mul_b : q_multiplier;
+      add_s8 ? add_multiplier : softmax_s8 ? soft_mul_b : 32'sd0;
   vector_scalar_multiplier u_scalar_multiplier (
     .clk(clk),.a(multiplier_a),.b(multiplier_b),.product(multiplier_product));
   assign soft_lut_req_ready=state==SOFT_LUT_REQ && rd_granted;
@@ -1243,11 +1356,10 @@ module vector_engine #(
 
   // 乘法器已完成的输出直接进入舍入输入寄存器，乘积与移位量同拍保存。
   assign rounding_input = avg_pool ? $signed(64'(serial_acc_read_data)) : multiplier_product;
-  assign rounding_amount = add_s8 ? add_right : avg_pool ? avg_shift : q_right[2];
+  assign rounding_amount = add_s8 ? add_right : avg_shift;
   vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
     .clk(clk),.value(rounding_input),.amount(rounding_amount),.result(rounding_result),.floor_value(rounding_floor));
   // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
-  assign activation_i_quantized_value = q_rounded;
   assign activation_i_add_rounding_value = rounding_result;
   assign activation_i_average_floor = rounding_floor[7:0];
   assign activation_i_average_rounded = rounding_result[7:0];
@@ -1255,7 +1367,6 @@ module vector_engine #(
   assign activation_cfg_output_offset = c.output_offset;
   assign activation_cfg_bounds[0] = c.activation_min;
   assign activation_cfg_bounds[1] = c.activation_max;
-  assign q_clamped_data = activation_o_result[0];
   assign add_clamped = activation_o_result[1];
   assign avg_power_result = activation_o_result[2];
   assign avg_div_result = activation_o_result[3];
@@ -1264,7 +1375,6 @@ module vector_engine #(
     .cfg_output_offset(activation_cfg_output_offset),
     .cfg_minimum(activation_cfg_bounds[0]),
     .cfg_maximum(activation_cfg_bounds[1]),
-    .i_quantized_value(activation_i_quantized_value),
     .i_add_rounding_value(activation_i_add_rounding_value),
     .i_average_floor(activation_i_average_floor),
     .i_average_rounded(activation_i_average_rounded),
@@ -1360,9 +1470,9 @@ module vector_engine #(
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
     logic read_pending, data_valid;
-    assign o_ps_write_en = rst_n && dw_snapshot_fire && !i_storage_error;
+    assign o_ps_write_en = rst_n && dw_snapshot_fire && !shared_storage_or_quant_error && !s16_dw_active;
     assign o_ps_write_addr = '0;
-    assign o_ps_read_en = read_pending && !state_failed && !i_storage_error;
+    assign o_ps_read_en = read_pending && !state_failed && !shared_storage_or_quant_error && !s16_dw_active;
     assign o_ps_read_addr = '0;
     assign dw_snapshot_data_ready = data_valid || i_ps_read_valid;
     for (genvar entry=0;entry<TILE;entry++) begin : g_channel
@@ -1380,7 +1490,7 @@ module vector_engine #(
       end else begin
         if (o_ps_read_en) read_pending <= 1'b0;
         if (i_ps_read_valid) data_valid <= 1'b1;
-        if (dw_snapshot_fire) begin
+        if (dw_snapshot_fire && !s16_dw_active) begin
           read_pending <= 1'b1;
           data_valid <= 1'b0;
         end
@@ -1408,11 +1518,8 @@ module vector_engine #(
     for (genvar entry=0;entry<TILE;entry++) begin : g_channel
       always_ff @(posedge clk) begin
         if (rst_n && depthwise && !state_failed) begin
-          if (SHARED_QUANT_ENABLE && quant_rsp_valid && quant_rsp_tag==1'(slot) && entry<dw_result_count[slot])
+          if (quant_rsp_valid && quant_rsp_tag==1'(slot) && entry<dw_result_count[slot])
             dw_result_bytes[slot][entry] <= quant_rsp_data[entry];
-          else if (!SHARED_QUANT_ENABLE && q_valid[6] &&
-                   dw_quant_slot_pipe[6]==1'(slot) && q_index[6]==TILE_INDEX_W'(entry))
-            dw_result_bytes[slot][entry] <= q_clamped_q;
         end
       end
     end
@@ -1424,10 +1531,7 @@ module vector_engine #(
       dw_snapshot_vld <= 1'b0;
       dw_snapshot_address <= '0;
       dw_snapshot_last <= 1'b0;
-      dw_quant_input_active <= 1'b0;
-      dw_quant_slot <= 1'b0;
       dw_quant_next_slot <= 1'b0;
-      dw_quant_slot_pipe <= '0;
       dw_result_reserved <= '0;
       dw_result_ready <= '0;
       dw_result_last <= '0;
@@ -1439,10 +1543,7 @@ module vector_engine #(
     end else if ((state==CHECK) || state_failed) begin
       dw_commit_vld <= 1'b0;
       dw_snapshot_vld <= 1'b0;
-      dw_quant_input_active <= 1'b0;
-      dw_quant_slot <= 1'b0;
       dw_quant_next_slot <= 1'b0;
-      dw_quant_slot_pipe <= '0;
       dw_result_reserved <= '0;
       dw_result_ready <= '0;
       dw_result_read_slot <= 1'b0;
@@ -1455,25 +1556,27 @@ module vector_engine #(
         dw_snapshot_last <= position_is_last;
       end
       if (dw_quant_last_issue) begin
-        dw_quant_input_active <= 1'b0;
         dw_snapshot_vld <= 1'b0;
       end
       if (dw_quant_start) begin
-        dw_quant_input_active <= !SHARED_QUANT_ENABLE;
-        dw_quant_slot <= dw_quant_next_slot;
         dw_result_reserved[dw_quant_next_slot] <= 1'b1;
         dw_result_address[dw_quant_next_slot] <= dw_snapshot_address;
         dw_result_count[dw_quant_next_slot] <= active;
         dw_result_last[dw_quant_next_slot] <= dw_snapshot_last;
         dw_quant_next_slot <= !dw_quant_next_slot;
       end
-      if (depthwise && !SHARED_QUANT_ENABLE) dw_quant_slot_pipe <= {dw_quant_slot_pipe[5:0],dw_quant_slot};
       if (dw_quant_complete)
-        dw_result_ready[SHARED_QUANT_ENABLE ? quant_rsp_tag : dw_quant_slot_pipe[6]] <= 1'b1;
+        dw_result_ready[quant_rsp_tag] <= 1'b1;
       if (dw_result_accept) begin
         dw_result_ready[dw_result_read_slot] <= 1'b0;
         dw_result_reserved[dw_result_read_slot] <= 1'b0;
         dw_result_read_slot <= !dw_result_read_slot;
+      end
+      if (quant_rsp_cancelled) begin
+        for (int slot=0;slot<2;slot++) if (quant_rsp_cancelled_mask[slot]) begin
+          dw_result_ready[slot] <= 1'b0;
+          dw_result_reserved[slot] <= 1'b0;
+        end
       end
     end
   end
@@ -1482,7 +1585,10 @@ module vector_engine #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dw_shared_inflight <= '0;
     else if (state==CHECK) dw_shared_inflight <= '0;
-    else if (SHARED_QUANT_ENABLE) begin
+    else if (quant_rsp_cancelled) begin
+      dw_shared_inflight <= dw_shared_inflight + 2'(dw_shared_fire) - 2'(quant_rsp_valid) -
+          2'(quant_rsp_cancelled_mask[0]) - 2'(quant_rsp_cancelled_mask[1]);
+    end else begin
       case ({dw_shared_fire,quant_rsp_valid})
         2'b10: dw_shared_inflight <= dw_shared_inflight+1'b1;
         2'b01: dw_shared_inflight <= dw_shared_inflight-1'b1;
@@ -1490,6 +1596,15 @@ module vector_engine #(
       endcase
     end
   end
+
+`ifdef NPU_SIM_ASSERT
+  always_ff @(posedge clk) if (rst_n && quant_rsp_cancelled && state!=CHECK) begin
+    assert (quant_rsp_cancelled_mask!='0);
+    if (!state_failed) assert ((quant_rsp_cancelled_mask & ~dw_result_reserved)=='0);
+    assert (3'(dw_shared_inflight)+3'(dw_shared_fire) >=
+        3'(quant_rsp_valid)+3'(quant_rsp_cancelled_mask[0])+3'(quant_rsp_cancelled_mask[1]));
+  end
+`endif
 
 endmodule
 

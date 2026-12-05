@@ -40,7 +40,7 @@ module vector_read_address_add #(
     for (genvar group_index = 0; group_index < 4; group_index++) begin : g_group
       localparam int unsigned p_groups = group_index == 0 ? 1 : group_index;
       parallel_prefix_high_group #(.p_bits(4), .p_groups(p_groups)) u_high (
-          .i_groups(group_index == 0 ? 1'b1 : p_groups'(group_propagate)),
+          .i_groups(group_index == 0 ? p_groups'(1) : p_groups'(group_propagate)),
           .i_sum(partial_high[group_index*4+:4]), .i_carry(partial_low[18]), .i_invert(1'b0),
           .o_sum(address_fast[18+group_index*4+:4])
       );

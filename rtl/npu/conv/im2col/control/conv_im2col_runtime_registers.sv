@@ -66,6 +66,11 @@ module conv_im2col_runtime_registers #(
   input wire logic [15:0] i_kernel_column_payload, // 当前操作需要保存的卷积核列。
   input wire logic [15:0] i_kernel_decode_column, // 按配置掩码得到的卷积核列。
   input wire logic i_kernel_shape_o_valid, // 卷积核宽度可按位移计算商和余数。
+  input wire logic i_prepared_reduction_valid, // 已完成的通道和卷积核坐标准备有效。
+  input wire logic [31:0] i_prepared_tap, // 已准备的卷积核线性位置。
+  input wire logic [15:0] i_prepared_channel, // 已准备的通道组内位置。
+  input wire logic [15:0] i_prepared_kernel_y, // 已准备的卷积核行。
+  input wire logic [15:0] i_prepared_kernel_x, // 已准备的卷积核列。
   input wire logic [4:0] i_kernel_width_shift, // 卷积核宽度对应的二进制位移量。
   input wire logic [32:0] i_next_q_current, // 当前传输之后的归约位置。
   input wire logic [31:0] i_next_row_addr, // 下一输出行起点的字节地址。
@@ -258,7 +263,13 @@ module conv_im2col_runtime_registers #(
       i_state[$clog2(Q_START)]: ;
       i_state[$clog2(Q_WAIT)]: ;
       i_state[$clog2(K_DECODE)]: begin
-        if (i_kernel_shape_o_valid) begin
+        if (i_prepared_reduction_valid) begin
+          state_coordinate_write[5:2] = '1;
+          state_coordinate_data[2] = i_prepared_kernel_y;
+          state_coordinate_data[3] = i_prepared_kernel_x;
+          state_coordinate_data[4] = i_prepared_kernel_y;
+          state_coordinate_data[5] = i_prepared_kernel_x;
+        end else if (i_kernel_shape_o_valid) begin
           state_coordinate_write[5:2] = '1;
           state_coordinate_data[2] = 16'(o_descriptor_index[2] >> i_kernel_width_shift);
           state_coordinate_data[3] = i_kernel_column_payload;
@@ -314,6 +325,25 @@ module conv_im2col_runtime_registers #(
     end
   end
 
+  // 配置准备与描述符提交共用分组位置寄存器，配置接收优先阻止同周期提交。
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      o_group_advance <= '0;
+    end else begin
+      if (i_cfg_prepare_phase == 3'd1) begin
+        o_group_advance <= i_initial_group;
+      end
+      case (1'b1)
+        (i_cfg_valid && i_cfg_ready): ;
+        i_tile_commit: if (!prepared_tile.invalid) begin
+          o_group_advance[0] <= prepared_tile.next_group;
+          o_group_advance[1] <= prepared_tile.skip_group;
+        end
+        default: ;
+      endcase
+    end
+  end
+
   // 保存前端配置、描述符和坐标状态。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -325,8 +355,6 @@ module conv_im2col_runtime_registers #(
       o_position_count <= 0;
       o_tensor_bytes <= 0;
       o_position_high_minus_one <= '1;
-      o_group_advance[0] <= 33'd0;
-      o_group_advance[1] <= 33'd0;
       o_descriptor_index[0] <= 0;
       o_descriptor_index[1] <= 0;
       o_descriptor_index[2] <= 0;
@@ -409,8 +437,6 @@ module conv_im2col_runtime_registers #(
       end
       if (i_cfg_prepare_phase == 3'd1) begin
         o_axis_pixels[0] <= {1'b0, i_shared_coordinate_product[3]};
-        // 配置已由前一边沿保存，分块接收前完成初始通道组位置计算。
-        o_group_advance <= i_initial_group;
       end
       if (i_cfg_prepare_phase == 3'd2) begin
         // 先保存无符号乘积，下一阶段计算有符号回绕位移。
@@ -465,8 +491,6 @@ module conv_im2col_runtime_registers #(
           o_descriptor_index[0] <= prepared_tile.position;
           o_descriptor_index[1] <= prepared_tile.reduction;
           o_reduction_index <= {1'b0,prepared_tile.reduction};
-          o_group_advance[0] <= prepared_tile.next_group;
-          o_group_advance[1] <= prepared_tile.skip_group;
           o_row_last <= prepared_tile.rows == p_count_width'(1);
           o_output_count[2] <= prepared_tile.rows;
           o_output_count[3] <= prepared_tile.columns;
@@ -572,7 +596,10 @@ module conv_im2col_runtime_registers #(
           o_history_valid[i_p_cache_select] <= 1;
         end
         i_state[$clog2(Q_DECODE)]: begin
-          if (o_descriptor_index[1]==0) begin
+          if (i_prepared_reduction_valid) begin
+            o_descriptor_index[2] <= i_prepared_tap;
+            o_initial_channel <= i_prepared_channel;
+          end else if (o_descriptor_index[1]==0) begin
             o_descriptor_index[2] <= 0;
             o_initial_channel <= 16'(0);
           end

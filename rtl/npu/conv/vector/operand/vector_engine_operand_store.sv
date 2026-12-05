@@ -7,8 +7,6 @@ module vector_engine_operand_store #(
   parameter int p_dma_size = 4*p_tile,
   parameter int p_pe_count = (p_tile < 8) ? p_tile : 8,
   parameter int p_window_lanes = 4,
-  parameter bit p_shared_quant_enable = 1'b0,
-  parameter int p_quant_lanes = p_shared_quant_enable ? p_tile : 1,
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
@@ -711,7 +709,7 @@ module vector_engine_operand_store #(
       logic [p_input_index_w-p_window_bank_w-1:0] selected_row;
       // 固定目标银行只需要选择当前行或进位后的下一行。
       assign selected_row = p_window_bank_w'(bank) < window_first_bank ?
-          window_row_next : window_start_index[p_input_index_w-1:p_window_bank_w];
+          (p_input_index_w-p_window_bank_w)'(window_row_next) : window_start_index[p_input_index_w-1:p_window_bank_w];
       always_comb begin
         selected_index = window_write_index[source_lane];
         case (^{window_start_index, window_first_bank})
@@ -968,7 +966,7 @@ module vector_engine_operand_store #(
       .p_dma_index_width(p_input_index_w),
       .p_read_index_width(p_tile_index_w),
       .p_active_width(p_active_count_w),
-      .p_parallel_output(p_shared_quant_enable)
+      .p_parallel_output(1'b1)
   ) u_quant_params (
       .clk(clk),
       .i_wr_en(params_i_wr_en),
@@ -1006,7 +1004,10 @@ module vector_engine_operand_store #(
   always_comb begin
     accumulator_init_data = 32'sd0;
     if (state_output_init) begin
-      if (max_pool) accumulator_init_data = -32'sd128;
+      if (max_pool) begin
+        if(c.vector_s16) accumulator_init_data = -32'sd32768;
+        else accumulator_init_data = -32'sd128;
+      end
       else if (min_pool) accumulator_init_data = 32'sd127;
     end else if (state_vector_init) begin
       if (vector_max) accumulator_init_data = 32'sh8000_0000;

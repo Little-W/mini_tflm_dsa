@@ -6,7 +6,6 @@ module npu_matrix_engine #(
     parameter int unsigned p_bias_dma_size = 32'd64,
     parameter int unsigned p_bus_width = 32'd64,
     parameter int unsigned p_data_width = 32'd16,
-    parameter bit p_dw_shared_quant_enable = 1'h0,
     parameter int unsigned p_enable_is_mode = 32'd1,
     parameter int unsigned p_enable_per_channel = 32'd1,
     parameter bit p_frame_exec_enabled = 1'h1,
@@ -82,6 +81,20 @@ module npu_matrix_engine #(
     input wire logic i_dw_quant_req_tag, // 深度卷积量化请求的返回标签。
     input wire logic i_dw_quant_req_valid, // 深度卷积量化请求有效。
     input wire logic [5:0] i_dw_quant_right [p_size], // 各深度卷积通道使用的右移位数。
+    input wire logic i_s16_quant_valid,
+    output logic o_s16_quant_ready,
+    input wire logic [4:0] i_s16_quant_tag,
+    input wire logic signed [63:0] i_s16_quant_acc,
+    input wire logic signed [31:0] i_s16_quant_multiplier,
+    input wire logic signed [6:0] i_s16_quant_shift,
+    input wire logic signed [15:0] i_s16_quant_min, i_s16_quant_max,
+    output logic o_s16_quant_valid,
+    input wire logic i_s16_quant_ready,
+    output logic [4:0] o_s16_quant_tag,
+    output logic signed [15:0] o_s16_quant_data,
+    output logic o_s16_quant_error,
+    input wire logic i_s16_quant_flush,
+    output logic o_s16_quant_idle,
     input wire logic i_ia_dma_busy, // 输入激活 DMA：正在执行传输。
     input wire logic i_ia_dma_done, // 输入激活 DMA：当前传输完成。
     input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_col_base, // 输入激活 DMA：返回数据的首个写入列号。
@@ -149,12 +162,30 @@ module npu_matrix_engine #(
     output logic [p_reg_width-1:0] o_cfg_w_reuse_q [0:2], // 各配置阶段保存的驻留分块复用数量。
     output logic o_controller_done_valid, // 矩阵调度控制器的完成响应有效。
     output logic [1:0] o_controller_err_code, // 矩阵调度控制器的完成错误码。
+    output logic o_coord_hint_valid, // 候选坐标有效，未经接收不得改变任务。
+    input wire logic i_coord_hint_ready = 1'b0, // 坐标准备模块能够接收候选。
+    input wire logic i_coord_hint_ready_early = 1'b0, // 不含全体取消条件的提前接收资格。
+    input wire logic i_coord_final_ready = 1'b0, // 坐标准备模块能够接收完整描述。
+    output logic [15:0] o_coord_hint_id, // 候选坐标事务编号。
+    output logic [15:0] o_coord_hint_config, // 候选坐标配置编号。
+    output logic [31:0] o_coord_hint_p0, // 候选行坐标，未经接收不得改变任务。
+    output logic [31:0] o_coord_hint_q0, // 候选归约坐标，未经接收不得改变任务。
+    output logic o_coord_final_valid, // 请求字段候选有效，未经接收不得改变任务。
+    output logic [15:0] o_coord_final_id, // 完整描述对应的事务编号。
+    output logic [15:0] o_coord_final_config, // 完整描述对应的配置编号。
+    output logic [191:0] o_coord_final_fields, // 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务。
+    output logic o_coord_cancel_valid, // 指定候选需要撤销。
+    output logic [15:0] o_coord_cancel_id, // 被撤销候选的事务编号。
+    output logic [15:0] o_coord_cancel_config, // 被撤销候选的配置编号。
+    output logic o_coord_cancel_all, // 清除全部候选及其准备结果。
     output logic [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
     output logic [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
     output logic o_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
     output logic o_dw_quant_req_ready, // 共享量化器可以接收深度卷积请求。
     output logic o_dw_quant_rsp_tag, // 深度卷积量化响应对应的请求标签。
     output logic o_dw_quant_rsp_valid, // 深度卷积量化结果有效。
+    output logic o_dw_quant_cancelled,
+    output logic [1:0] o_dw_quant_cancelled_mask,
     output logic o_exec_dma_job_init, // 初始化本任务的 DMA 执行状态。
     output logic o_frame_mode_q, // 当前任务采用帧调度方式。
     output logic o_frame_scheduler_ready, // 帧调度器允许接收新任务。
@@ -318,6 +349,7 @@ typedef struct packed {
     logic exec_bias_present;
     logic exec_frame_bias_phase;
     logic controller_issue_eligible;
+    logic controller_issue_without_quant, requant_wait_candidate, requant_group_waiting;
     logic controller_issue_prepared;
     logic controller_issue_qualified;
     (* keep = 1 *) logic frame_issue_incomplete;
@@ -415,6 +447,9 @@ typedef struct packed {
     logic frame_whole_rows_q;
     logic [p_reg_width-1:0] ia_base_eff;
     logic ia_calc_done;
+    logic ia_loader_o_coord_hint_valid, ia_loader_o_coord_final_valid;
+    logic [31:0] ia_loader_o_coord_hint_p0, ia_loader_o_coord_hint_q0;
+    logic [191:0] ia_loader_o_coord_final_fields;
     logic ia_data_valid;
     logic ia_is_init_data;
     logic ia_l1_switch;
@@ -484,6 +519,11 @@ typedef struct packed {
 
     // 矩阵任务必须连接共享 IA 存储，非法配置使用既有错误完成流程。
     assign matrix_storage_invalid = !p_shared_ram_enabled;
+    assign o_coord_hint_valid = ia_loader_o_coord_hint_valid;
+    assign o_coord_hint_p0 = ia_loader_o_coord_hint_p0;
+    assign o_coord_hint_q0 = ia_loader_o_coord_hint_q0;
+    assign o_coord_final_valid = ia_loader_o_coord_final_valid;
+    assign o_coord_final_fields = ia_loader_o_coord_final_fields;
     assign matrix_config_invalid = tiling_invalid || matrix_storage_invalid;
     assign matrix_frame_config_error = matrix_storage_invalid ? 2'b01 : frame_config_error;
     logic use_16bits;
@@ -532,6 +572,10 @@ typedef struct packed {
         end
     assign requant_output_group = o_frame_mode_q ? frame_exec_final : ia_output_pending;
     assign requant_group_start = send_ia_trigger && requant_output_group;
+    assign requant_wait_candidate = !i_run_vector && !i_abort_pending && requant_output_group && controller_issue_without_quant;
+    requant_group_wait_tracker u_requant_group_wait_tracker (
+        .clk(clk), .rst_n(rst_n), .i_candidate(requant_wait_candidate), .i_accept(requant_group_start),
+        .i_cancel(i_abort_pending || i_run_vector), .o_waiting(requant_group_waiting));
     assign requant_group_rows = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
 
     assign use_per_channel_eff = (p_enable_per_channel != 0)
@@ -818,6 +862,7 @@ typedef struct packed {
             .send_ia_trigger      (send_ia_trigger),
             .o_ia_issue_eligible(controller_issue_eligible),
             .o_ia_issue_prepared(controller_issue_prepared),
+            .o_ia_issue_without_quant(controller_issue_without_quant),
             .i_ia_issue_qualified(controller_issue_qualified),
             .ia_sending_done      (ia_sending_done),
             .ia_data_valid        (ia_data_valid),
@@ -875,6 +920,18 @@ typedef struct packed {
         .cfg_prefetch_enable(p_frame_prefetch_enable && o_frame_mode_q && frame_whole_rows_q),
         .cfg_global_reduction(run_n),
         .prefetch_idle(o_ia_prefetch_idle),
+        .o_coord_hint_valid(ia_loader_o_coord_hint_valid),
+        .i_coord_hint_ready(i_coord_hint_ready), .i_coord_hint_ready_early(i_coord_hint_ready_early),
+        .i_coord_final_ready(i_coord_final_ready),
+        .i_coord_abort(i_abort_pending), .o_coord_hint_id(o_coord_hint_id),
+        .o_coord_hint_config(o_coord_hint_config),
+        .o_coord_hint_p0(ia_loader_o_coord_hint_p0),
+        .o_coord_hint_q0(ia_loader_o_coord_hint_q0),
+        .o_coord_final_valid(ia_loader_o_coord_final_valid),
+        .o_coord_final_id(o_coord_final_id), .o_coord_final_config(o_coord_final_config),
+        .o_coord_final_fields(ia_loader_o_coord_final_fields),
+        .o_coord_cancel_valid(o_coord_cancel_valid), .o_coord_cancel_id(o_coord_cancel_id),
+        .o_coord_cancel_config(o_coord_cancel_config), .o_coord_cancel_all(o_coord_cancel_all),
         .cache_flush(i_operand_loader_flush_q),
         .cfg_p0_base(o_frame_mode_q ? frame_command_p0 : 32'd0),
         .cfg_q0_base(o_frame_mode_q ? frame_command_q0 : 32'd0),
@@ -1355,7 +1412,6 @@ typedef struct packed {
     npu_output_pipeline #(
         .p_bus_width(p_bus_width),
         .p_dim_count_width(DIM_COUNT_WIDTH),
-        .p_dw_shared_quant_enable(p_dw_shared_quant_enable),
         .p_enable_is_mode(p_enable_is_mode),
         .p_enable_per_channel(p_enable_per_channel),
         .p_ia_reuse_num_max(IA_REUSE_NUM_MAX),
@@ -1394,6 +1450,13 @@ typedef struct packed {
         .i_dw_quant_req_tag(i_dw_quant_req_tag),
         .i_dw_quant_req_valid(i_dw_quant_req_valid),
         .i_dw_quant_right(i_dw_quant_right),
+        .i_s16_quant_valid(i_s16_quant_valid), .o_s16_quant_ready(o_s16_quant_ready),
+        .i_s16_quant_tag(i_s16_quant_tag), .i_s16_quant_acc(i_s16_quant_acc),
+        .i_s16_quant_multiplier(i_s16_quant_multiplier), .i_s16_quant_shift(i_s16_quant_shift),
+        .i_s16_quant_min(i_s16_quant_min), .i_s16_quant_max(i_s16_quant_max),
+        .o_s16_quant_valid(o_s16_quant_valid), .i_s16_quant_ready(i_s16_quant_ready),
+        .o_s16_quant_tag(o_s16_quant_tag), .o_s16_quant_data(o_s16_quant_data),
+        .o_s16_quant_error(o_s16_quant_error), .i_s16_quant_flush(i_s16_quant_flush), .o_s16_quant_idle(o_s16_quant_idle),
         .i_exec_dst_base(exec_dst_base),
         .i_exec_init_oa(exec_init_oa),
         .i_exec_init_requant(exec_init_requant),
@@ -1429,6 +1492,7 @@ typedef struct packed {
         .i_run_16x8(run_16x8),
         .i_run_vector(i_run_vector),
         .i_send_ia_trigger(send_ia_trigger),
+        .i_requant_group_waiting(requant_group_waiting),
         .i_tile_calc_over(tile_calc_over),
         .i_use_per_channel_eff(use_per_channel_eff),
         .i_write_oa_granted(i_write_oa_granted),
@@ -1437,6 +1501,7 @@ typedef struct packed {
         .o_dw_quant_req_ready(o_dw_quant_req_ready),
         .o_dw_quant_rsp_tag(o_dw_quant_rsp_tag),
         .o_dw_quant_rsp_valid(o_dw_quant_rsp_valid),
+        .o_dw_quant_cancelled(o_dw_quant_cancelled), .o_dw_quant_cancelled_mask(o_dw_quant_cancelled_mask),
         .o_fifo_full_flag(fifo_full_flag),
         .o_fifo_issue_full_flag(fifo_issue_full_flag),
         .o_fifo_issue_blocked(fifo_issue_blocked),

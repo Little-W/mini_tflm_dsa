@@ -3,6 +3,7 @@
 #define DSA_VECTOR_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,6 +23,13 @@ extern "C" {
 #define NPU_REG_VECTOR_ADD_INPUT2_SHIFT 0x0d8u
 #define NPU_REG_VECTOR_ADD_LEFT_SHIFT   0x0dcu
 #define NPU_REG_SOFTMAX_MAX_DEPTH 0x0e0u
+#define NPU_REG_VECTOR_S16_CAPS  0x0f8u
+#define NPU_REG_VECTOR_S16_STATUS 0x114u
+#define DSA_VECTOR_S16_STATUS_RANGE_ERROR (1u << 0)
+#define DSA_VECTOR_S16_STATUS_DRAINED     (1u << 1)
+#define DSA_VECTOR_S16_STATUS_BUS_ERROR   (1u << 2)
+#define DSA_VECTOR_S16_STATUS_VALID       (1u << 3)
+#define DSA_VECTOR_S16_STATUS_ABORTED     (1u << 4)
 #define DSA_VECTOR_VECTOR_S16    (1u << 8)
 
 #define DSA_VECTOR_CAP_DW_S8     (1u << 0)
@@ -31,6 +39,9 @@ extern "C" {
 #define DSA_VECTOR_CAP_LARGE_POOL (1u << 4)
 #define DSA_VECTOR_CAP_ADD_S8     (1u << 5)
 #define DSA_VECTOR_CAP_SOFTMAX_S8 (1u << 6)
+#define DSA_VECTOR_CAP_EXTENDED   (1u << 7)
+#define DSA_VECTOR_CAP_DW_S16    (1u << 0)
+#define DSA_VECTOR_CAP_POOL_S16  (1u << 1)
 #define DSA_POOL_MAX_TAPS 256u
 #define DSA_VECTOR_CAP_VERSION  1u
 #define DSA_DW_MAX_TAPS     49u
@@ -101,14 +112,53 @@ typedef struct {
     dsa_vector_add_params_t add;
 } dsa_vector_config_t;
 
+/* The platform must serialize access to the device and all participating
+ * buffers. map must establish that the entire CPU range and returned bus
+ * range refer to the same memory and remain protected until release. It must
+ * also make mapped input arrays CPU-visible before their values are checked. */
+typedef struct {
+    void *context;
+    int (*acquire)(void *context);
+    void (*release)(void *context);
+    int (*map)(void *context, const void *pointer, size_t bytes,
+               int device_writes, uint32_t *bus_address);
+    int (*prepare)(void *context);
+    int (*finish)(void *context);
+} dsa_vector_s16_platform_t;
+
+/* Register only while no operation is active. The prepare/finish hooks perform
+ * required cache maintenance, including preserving adjacent output bytes. */
+int dsa_vector_s16_set_platform(const dsa_vector_s16_platform_t *platform);
+int dsa_vector_s16_acquire(void);
+int dsa_vector_s16_map(const void *pointer, size_t bytes, int device_writes, uint32_t *bus_address);
+int dsa_vector_s16_prepare(void);
+int dsa_vector_s16_finish(void);
+/* After a started operation fails, release only after the device is quiescent. */
+void dsa_vector_s16_release(void);
+typedef struct {
+    const int16_t *input;
+    const int8_t *filter;
+    const int64_t *bias;
+    const int32_t *multipliers, *shifts;
+    int16_t *output;
+} dsa_vector_s16_buffers_t;
+/* An unsuccessful call with started==0 may be retried in software.  After a
+ * started failure the platform lock remains held until explicit recovery. */
+uint32_t dsa_vector_s16_try(const dsa_vector_config_t *config,
+                            const dsa_vector_s16_buffers_t *buffers, int *started);
+
 void dsa_vector_config_init(dsa_vector_config_t *config);
 uint32_t dsa_vector_capabilities(void);
+uint32_t dsa_vector_spatial_s16_capabilities(void);
 /* Pure validation: does not access MMIO or tensor memory. */
 uint32_t dsa_vector_validate(const dsa_vector_config_t *config);
 /* Unsupported/busy returns precede START. A timeout leaves DMA state intact;
  * the caller must quiesce the device before reusing its buffers.
  */
 uint32_t dsa_vector_execute(const dsa_vector_config_t *config);
+/* started is set before the START write; an error after that point must not
+ * cause the same operation to be executed again in software. */
+uint32_t dsa_vector_execute_marked(const dsa_vector_config_t *config, int *started);
 
 #ifdef __cplusplus
 }

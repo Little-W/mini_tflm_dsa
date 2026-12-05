@@ -28,15 +28,14 @@ module npu_top #(
         SHARED_BANK_COUNT * SHARED_BANK_BYTES :
         IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + `GEMMORA_PS_POOL_BYTES,
     parameter bit FRAME_PREFETCH_ENABLE = 1'b1,
-    parameter int unsigned OPERAND_CACHE_ENABLE = 0,
     parameter int unsigned IM2COL_CACHE_BYTES = 4096,
     parameter int unsigned CONV_CACHE_WAYS = 2,
     parameter int unsigned CONV_LINE_BYTES = 128,
     parameter int unsigned CONV_CACHE_SETS = IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES),
-    parameter int unsigned ENABLE_DW_POOL = 1,
-    parameter int unsigned DW_PE_COUNT = (SIZE < 16) ? SIZE : 16,
-    parameter int unsigned ENABLE_VECTOR_ENGINE = ENABLE_DW_POOL,
-    parameter int unsigned VECTOR_PE_COUNT = DW_PE_COUNT,
+    parameter int unsigned ENABLE_VECTOR_ENGINE = 1,
+    parameter int unsigned VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
+    parameter bit ENABLE_VECTOR_S16_SPATIAL = 1'b1, // 按目标配置启用十六位空间运算。
+    parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
     parameter int unsigned WINDOW_LANES = VECTOR_PE_COUNT >= 16 ? 16 : BUS_WIDTH / 8,
     parameter int unsigned DW_MAX_TAPS = 49,
     parameter int unsigned POOL_MAX_TAPS = 256,
@@ -81,6 +80,17 @@ module npu_top #(
     output logic       done_valid,  // 任务完成有效信号
     input wire logic       done_ready,  // 任务完成接收就绪信号
     output logic [1:0] err_code,  // 完成状态码
+    input wire logic i_s16_start_ready, // 状态寄存器允许开始新任务。
+    input wire logic i_s16_status_valid, // 当前十六位任务的排空状态已发布。
+    output logic o_s16_task_active, // 当前任务使用十六位空间运算。
+    output logic o_s16_terminal, // 当前任务已结束或中止完成。
+    output logic o_s16_range_event, // 当前任务发生数值范围错误。
+    output logic o_s16_bus_event, // 当前任务发生总线或存储错误。
+    output logic o_s16_abort_event, // 当前任务正在中止。
+    output logic o_s16_dma_idle, // 共享DMA及输入缓存均已排空。
+    output logic o_s16_bridge_idle, // 偏置加载与结果写回均已排空。
+    output logic o_s16_internal_idle, // 共享存储、桥接器及量化流水均已排空。
+    output logic o_s16_core_reset_active, // 核心局部复位有效。
 
     // 张量起始地址
     input wire logic [REG_WIDTH-1:0] lhs_base,  // A 起始地址（MULT_LHS_PTR）
@@ -184,7 +194,6 @@ module npu_top #(
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
     localparam int unsigned REQUANT_COMPUTE_LANES =
     SHARED_RAM_ENABLED && SHARED_PHYSICAL_BANKS < 8 && SIZE > 2 && (SIZE % 2) == 0 ? 2 : SIZE;
-    localparam bit DW_SHARED_QUANT_ENABLE = REQUANT_COMPUTE_LANES == SIZE;
     localparam int unsigned SHARED_PHYSICAL_BANKS_WIDTH =
     ($clog2(SHARED_PHYSICAL_BANKS+1) > 0) ? $clog2(SHARED_PHYSICAL_BANKS+1) : 1;
     localparam int unsigned SHARED_MAX_IA_BANKS =
@@ -250,7 +259,10 @@ module npu_top #(
     logic vector_engine_ready;
     logic vector_engine_done;
     logic vector_start_fire;
+    logic vector_start_raw, task_accept_ready_raw;
+    logic s16_spatial_request, s16_spatial_allowed, s16_drain_busy, s16_any;
     logic vector_shared_store_o_idle;
+    logic vector_shared_store_o_ps_idle;
     logic vector_shared_store_o_error;
     logic [1:0] vector_engine_error;
     logic normal_done_valid;
@@ -260,6 +272,15 @@ module npu_top #(
     logic vector_dma_cfg_valid;
     logic vector_dma_conv_enable;
     logic vector_dma_range_enable;
+    assign s16_spatial_request = cfg_vector.vector_s16 &&
+        (cfg_vector.op == vector_engine_pkg::DW_S8 || cfg_vector.op == vector_engine_pkg::AVGPOOL_S8 ||
+         cfg_vector.op == vector_engine_pkg::MAXPOOL_S8);
+    s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
+        .p_shared_capable(SHARED_RAM_ENABLED), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT),
+        .p_bus_width(BUS_WIDTH), .p_window_lanes(WINDOW_LANES), .p_shared_banks(SHARED_PHYSICAL_BANKS))
+        u_s16_spatial_qualification (.o_allowed(s16_spatial_allowed));
+    assign sa_ready = task_accept_ready_raw && i_s16_start_ready;
+    assign vector_start_fire = vector_start_raw && i_s16_start_ready && (!s16_spatial_request || s16_spatial_allowed);
 
 `ifdef NPU_SIM_ASSERT
     initial begin : check_im2col_capacity
@@ -294,7 +315,8 @@ module npu_top #(
         end else begin
             if (calc_start && sa_ready) begin
                 run_vector <= cfg_vector_enable;
-                vector_rejected <= cfg_vector_enable && (!VECTOR_ENGINE_CAPABLE || cfg_conv_enable);
+                vector_rejected <= cfg_vector_enable && (!VECTOR_ENGINE_CAPABLE || cfg_conv_enable ||
+                    (s16_spatial_request && !s16_spatial_allowed));
             end else if (run_vector && done_valid && done_ready) begin
                 run_vector <= 1'b0;
                 vector_rejected <= 1'b0;
@@ -309,16 +331,17 @@ module npu_top #(
         end else if (abort_state != AB_IDLE || task_fault || (calc_start && sa_ready)) begin
             task_completion_pending <= 1'b0;
         end else if (task_completion_pending) begin
-            if (done_ready) task_completion_pending <= 1'b0;
+            if (done_valid && done_ready) task_completion_pending <= 1'b0;
         end else begin
             task_completion_pending <= run_vector ?
                 (vector_rejected || (vector_engine_done && vector_shared_store_o_idle)) : normal_done_valid;
         end
     end
-    assign done_valid = (abort_state == AB_DONE) ||
-                        ((abort_state == AB_IDLE) && !task_fault && task_completion_pending);
+    assign done_valid = ((abort_state == AB_DONE) ||
+                        ((abort_state == AB_IDLE) && !task_fault && task_completion_pending)) &&
+                        (!s16_any || i_s16_status_valid);
     assign task_completion_accept = task_completion_pending && done_ready &&
-        (abort_state == AB_IDLE) && !task_fault;
+        (abort_state == AB_IDLE) && !task_fault && (!s16_any || i_s16_status_valid);
     assign err_code = (abort_state == AB_DONE) ? abort_error_code :
                       run_vector ? (vector_rejected ? 2'b01 : vector_engine_error) : normal_err_code;
     for (genvar r = 0; r < 4; r++) begin : g_dma_ranges
@@ -386,10 +409,11 @@ module npu_top #(
                 end
                 AB_DRAIN: begin
                     if (dma_bus_error) abort_error_code <= 2'b11;
-                    if (dma_idle && !conv_busy && operand_cache_idle) abort_state <= AB_RESET;
+                    if (dma_idle && !conv_busy && operand_cache_idle && !s16_drain_busy &&
+                        (!run_vector || vector_shared_store_o_idle)) abort_state <= AB_RESET;
                 end
                 AB_RESET: abort_state <= AB_DONE;
-                AB_DONE: if (done_ready) begin
+                AB_DONE: if (done_valid && done_ready) begin
                     abort_state <= AB_IDLE;
                     abort_pending_q <= 1'b0;
                     run_conv <= 1'b0;
@@ -476,7 +500,69 @@ module npu_top #(
     logic shared_ram_capacity_fault;
 
     assign engine_i_done_ready = task_completion_accept && run_vector;
-    assign engine_i_storage_error = vector_shared_store_o_error || shared_ram_capacity_fault;
+    logic s16_dw_mode, s16_pool_mode, s16_bias_absent;
+    logic s16_range_error, s16_bus_error, s16_accum_error, s16_engine_range_event;
+    logic s16_engine_failed, s16_pool_fault, s16_backend_busy, s16_pool_write_busy;
+    logic s16_bias_fault, s16_bias_length_fault, s16_bias_ready, s16_bias_done, s16_bias_active;
+    logic s16_bias_start, s16_bias_valid, s16_bias_done_event, s16_bias_error;
+    logic [31:0] s16_bias_offset, s16_bias_expected;
+    logic signed [63:0] s16_loaded_bias [16];
+    logic [1023:0] s16_bias_data, s16_snapshot_data;
+    logic s16_snapshot_valid, s16_snapshot_ready, s16_snapshot_retired, s16_snapshot_last;
+    logic [4:0] s16_snapshot_count, s16_param_index;
+    logic [31:0] s16_snapshot_address;
+    logic signed [31:0] s16_param_multiplier;
+    logic signed [6:0] s16_param_shift;
+    logic signed [15:0] s16_activation_min, s16_activation_max;
+    logic s16_pool_start, s16_pool_start_ready, s16_pool_valid, s16_pool_data_ready;
+    logic s16_pool_last, s16_pool_cancel, s16_pool_write_done, s16_pool_write_error;
+    logic [31:0] s16_pool_address;
+    logic [4:0] s16_pool_count, s16_pool_channel;
+    logic signed [15:0] s16_pool_data;
+    logic s16_engine_ps_read, s16_engine_ps_write, s16_backend_ps_read, s16_backend_ps_write;
+    logic [SHARED_IA_ADDR_WIDTH-1:0] s16_engine_ps_raddr, s16_engine_ps_waddr;
+    logic [SHARED_IA_ADDR_WIDTH-1:0] s16_backend_ps_raddr, s16_backend_ps_waddr;
+    logic [511:0] s16_engine_ps_wdata, s16_backend_ps_wdata;
+    logic s16_engine_wr_req, s16_engine_wr_start, s16_engine_wvalid;
+    logic s16_backend_wr_req, s16_backend_wr_start, s16_backend_wvalid;
+    logic [31:0] s16_engine_wr_base, s16_engine_wr_stride, s16_engine_wr_rows;
+    logic [31:0] s16_backend_wr_base, s16_backend_wr_rows;
+    logic [7:0] s16_engine_wr_len, s16_backend_wr_len;
+    logic [BUS_WIDTH-1:0] s16_engine_wdata, s16_backend_wdata;
+    logic [BUS_WIDTH/8-1:0] s16_engine_wmask, s16_backend_wmask;
+    logic s16_ps_drain_ready, s16_ps_ram_active, s16_ps_ram_recent;
+    logic s16_shared_req_valid, s16_shared_req_ready, s16_shared_rsp_valid, s16_shared_rsp_ready;
+    logic s16_shared_rsp_error, s16_shared_flush, s16_shared_idle;
+    logic [4:0] s16_shared_req_tag, s16_shared_rsp_tag;
+    logic signed [63:0] s16_shared_req_acc;
+    logic signed [31:0] s16_shared_req_multiplier;
+    logic signed [6:0] s16_shared_req_shift;
+    logic signed [15:0] s16_shared_req_min, s16_shared_req_max, s16_shared_rsp_data;
+    logic s16_raw_storage_error;
+    assign s16_any = s16_dw_mode || s16_pool_mode;
+    assign s16_raw_storage_error = vector_shared_store_o_error || shared_ram_capacity_fault;
+`ifdef NPU_SIM_ASSERT
+    // 已接收的十六位任务在共享量化流水排空前保持向量任务标志。
+    assert property (@(posedge clk) disable iff (!rst_n)
+        (s16_any && !s16_shared_idle) |-> run_vector);
+`endif
+    assign engine_i_storage_error = s16_raw_storage_error ||
+        (s16_any && (s16_range_error || s16_bus_error)) ||
+        (s16_dw_mode && (s16_accum_error || s16_bias_fault || s16_bias_length_fault));
+    assign s16_drain_busy = s16_any && (s16_backend_busy || s16_pool_write_busy || s16_bias_active);
+    assign o_s16_task_active = s16_any;
+    s16_status_qualification u_s16_status_qualification (
+        .i_task_active(s16_any), .i_abort_idle(abort_state==AB_IDLE), .i_abort_done(abort_state==AB_DONE),
+        .i_task_fault(task_fault), .i_engine_done(vector_engine_done), .i_dma_idle(dma_idle),
+        .i_conv_busy(conv_busy), .i_operand_cache_idle(operand_cache_idle),
+        .o_terminal(o_s16_terminal), .o_dma_idle(o_s16_dma_idle));
+    assign o_s16_range_event = s16_any && (s16_engine_range_event || s16_range_error);
+    assign o_s16_bus_event = s16_any && (dma_bus_error || s16_raw_storage_error || s16_bus_error ||
+        s16_bias_fault || s16_bias_length_fault || s16_pool_fault);
+    assign o_s16_abort_event = s16_any && abort_pending;
+    assign o_s16_bridge_idle = !s16_backend_busy && !s16_pool_write_busy && !s16_bias_active;
+    assign o_s16_internal_idle = vector_shared_store_o_idle && o_s16_bridge_idle && s16_shared_idle;
+    assign o_s16_core_reset_active = !core_rst_n;
     logic [31:0] shared_ia_banks_q;
     logic shared_allocation_invalid;
     logic [1:0] ia_ram_write_en;
@@ -657,6 +743,95 @@ module npu_top #(
     logic dw_wr_busy;
     logic dw_wr_done;
     logic dw_wr_error;
+    // 任务类型在启动时保存，偏置偏移随DMA数据拍推进。
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            s16_dw_mode<=0; s16_pool_mode<=0; s16_bias_absent<=1;
+            s16_bias_offset<=0; s16_bias_expected<=0; s16_bias_done<=0;
+            s16_bias_length_fault<=0; s16_bias_active<=0;
+        end else begin
+            if (vector_start_fire) begin
+                s16_dw_mode<=s16_spatial_allowed && cfg_vector.vector_s16 && cfg_vector.op==vector_engine_pkg::DW_S8;
+                s16_pool_mode<=s16_spatial_allowed && cfg_vector.vector_s16 &&
+                    (cfg_vector.op==vector_engine_pkg::AVGPOOL_S8 || cfg_vector.op==vector_engine_pkg::MAXPOOL_S8);
+                s16_bias_absent<=cfg_vector.bias_base==0;
+                s16_bias_length_fault<=0; s16_bias_active<=0; s16_bias_done<=0;
+            end else if (done_valid && done_ready) begin
+                s16_dw_mode<=0; s16_pool_mode<=0;
+            end
+            if (s16_bias_start) begin
+                s16_bias_offset<=0; s16_bias_expected<={24'd0,s16_snapshot_count,3'b000};
+                s16_bias_done<=0; s16_bias_length_fault<=0; s16_bias_active<=1;
+            end else if (s16_bias_valid && s16_bias_active) begin
+                s16_bias_offset<=s16_bias_offset+32'(BUS_WIDTH/8);
+                if (s16_bias_offset+32'(BUS_WIDTH/8)>s16_bias_expected) s16_bias_length_fault<=1;
+            end
+            if (s16_bias_done_event) begin
+                s16_bias_active<=0;
+                if (s16_bias_error || s16_bias_offset+(s16_bias_valid ? 32'(BUS_WIDTH/8) : 32'd0)!=s16_bias_expected)
+                    s16_bias_length_fault<=1;
+                else s16_bias_done<=1;
+            end else if (abort_pending && dma_idle) s16_bias_active<=0;
+        end
+    end
+    // 对部分和存储的空闲状态寄存，避免形成组合反馈。
+    always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin s16_ps_drain_ready<=0; s16_ps_ram_recent<=0; end
+        else begin
+            s16_ps_ram_recent<=s16_ps_ram_active;
+            s16_ps_drain_ready<=vector_shared_store_o_ps_idle && !s16_ps_ram_recent && !s16_ps_ram_active &&
+                !engine_o_ps_read_en && !engine_o_ps_write_en;
+        end
+    end
+    for (genvar s16_lane=0; s16_lane<16; s16_lane++) begin : g_s16_bias_data
+        assign s16_bias_data[64*s16_lane+:64]=s16_bias_absent ? 64'd0 : s16_loaded_bias[s16_lane];
+    end
+    s16_bias_loader #(.p_bus_width(BUS_WIDTH)) u_s16_bias (
+        .clk(clk), .rst_n(core_rst_n), .i_flush(s16_engine_failed || abort_pending),
+        .i_start(s16_bias_start), .i_bias_present(1'b1), .i_active(s16_snapshot_count),
+        .i_valid(s16_bias_valid), .i_byte_offset(s16_bias_offset), .i_data(dw_rd_raw_data),
+        .i_error(s16_bias_done_event && s16_bias_error), .o_ready(s16_bias_ready),
+        .o_fault(s16_bias_fault), .o_bias(s16_loaded_bias));
+    assign engine_o_ps_read_en = s16_dw_mode ? s16_backend_ps_read : s16_engine_ps_read;
+    assign engine_o_ps_write_en = s16_dw_mode ? s16_backend_ps_write : s16_engine_ps_write;
+    assign engine_o_ps_read_addr = s16_dw_mode ? s16_backend_ps_raddr : s16_engine_ps_raddr;
+    assign engine_o_ps_write_addr = s16_dw_mode ? s16_backend_ps_waddr : s16_engine_ps_waddr;
+    assign engine_o_ps_write_data = s16_dw_mode ? s16_backend_ps_wdata : s16_engine_ps_wdata;
+    assign dw_wr_req = s16_any ? s16_backend_wr_req : s16_engine_wr_req;
+    assign dw_wr_start = s16_any ? s16_backend_wr_start : s16_engine_wr_start;
+    assign dw_wr_base_addr = s16_any ? s16_backend_wr_base : s16_engine_wr_base;
+    assign dw_wr_row_stride = s16_any ? 32'd0 : s16_engine_wr_stride;
+    assign dw_wr_rows_to_write = s16_any ? s16_backend_wr_rows : s16_engine_wr_rows;
+    assign dw_wr_burst_len_m1 = s16_any ? s16_backend_wr_len : s16_engine_wr_len;
+    assign dw_src_wdata = s16_any ? s16_backend_wdata : s16_engine_wdata;
+    assign dw_src_wmask = s16_any ? s16_backend_wmask : s16_engine_wmask;
+    assign dw_src_wvalid = s16_any ? s16_backend_wvalid : s16_engine_wvalid;
+    s16_dw_backend #(.p_bus_width(BUS_WIDTH),.p_addr_width(SHARED_IA_ADDR_WIDTH)) u_s16_backend (
+        .clk(clk),.rst_n(core_rst_n),.i_enable(s16_dw_mode),.i_flush(s16_engine_failed || abort_pending),
+        .i_dma_abort(abort_pending),.i_storage_error(s16_raw_storage_error),
+        .i_pool_mode(s16_pool_mode),.i_pool_start(s16_pool_start),.o_pool_start_ready(s16_pool_start_ready),
+        .i_pool_address(s16_pool_address),.i_pool_count(s16_pool_count),.i_pool_data_valid(s16_pool_valid),
+        .o_pool_data_ready(s16_pool_data_ready),.i_pool_channel(s16_pool_channel),.i_pool_data(s16_pool_data),
+        .i_pool_cancel(s16_pool_cancel),.o_pool_write_done(s16_pool_write_done),
+        .o_pool_write_error(s16_pool_write_error),.o_pool_write_busy(s16_pool_write_busy),
+        .i_snapshot_valid(s16_snapshot_valid),.o_snapshot_ready(s16_snapshot_ready),.i_snapshot_data(s16_snapshot_data),
+        .i_snapshot_count(s16_snapshot_count),.i_snapshot_address(s16_snapshot_address),.o_param_index(s16_param_index),
+        .i_param_multiplier(s16_param_multiplier),.i_param_shift(s16_param_shift),.i_activation_min(s16_activation_min),
+        .i_activation_max(s16_activation_max),.o_ps_write_en(s16_backend_ps_write),.o_ps_write_addr(s16_backend_ps_waddr),
+        .o_ps_write_data(s16_backend_ps_wdata),.o_ps_read_en(s16_backend_ps_read),.o_ps_read_addr(s16_backend_ps_raddr),
+        .i_ps_read_valid(engine_i_ps_read_valid),.i_ps_read_data(engine_i_ps_read_data),.i_ps_drain_ready(s16_ps_drain_ready),
+        .o_quant_req_valid(s16_shared_req_valid),.i_quant_req_ready(s16_shared_req_ready),.o_quant_req_tag(s16_shared_req_tag),
+        .o_quant_req_acc(s16_shared_req_acc),.o_quant_req_multiplier(s16_shared_req_multiplier),
+        .o_quant_req_shift(s16_shared_req_shift),.o_quant_req_min(s16_shared_req_min),.o_quant_req_max(s16_shared_req_max),
+        .i_quant_rsp_valid(s16_shared_rsp_valid),.o_quant_rsp_ready(s16_shared_rsp_ready),.i_quant_rsp_tag(s16_shared_rsp_tag),
+        .i_quant_rsp_data(s16_shared_rsp_data),.i_quant_rsp_error(s16_shared_rsp_error),
+        .o_quant_flush(s16_shared_flush),.i_quant_idle(s16_shared_idle),
+        .o_dw_wr_req(s16_backend_wr_req),.i_dw_wr_granted(dw_wr_granted),.o_dw_wr_start(s16_backend_wr_start),
+        .o_dw_wr_base(s16_backend_wr_base),.o_dw_wr_rows(s16_backend_wr_rows),.o_dw_wr_burst_len_m1(s16_backend_wr_len),
+        .o_dw_src_wdata(s16_backend_wdata),.o_dw_src_wmask(s16_backend_wmask),.o_dw_src_wvalid(s16_backend_wvalid),
+        .i_dw_src_wready(dw_src_wready),.i_dw_wr_busy(dw_wr_busy),.i_dw_wr_done(dw_wr_done),
+        .i_dw_wr_error(dw_wr_error),.i_dma_idle(dma_idle),.o_snapshot_retired(s16_snapshot_retired),
+        .o_busy(s16_backend_busy),.o_range_error(s16_range_error),.o_bus_error(s16_bus_error));
     logic dw_quant_req_valid;
     logic dw_quant_req_ready;
     logic dw_quant_req_tag;
@@ -669,6 +844,8 @@ module npu_top #(
     logic signed [31:0] dw_quant_maximum;
     logic dw_quant_rsp_valid;
     logic dw_quant_rsp_tag;
+    logic dw_quant_cancelled;
+    logic [1:0] dw_quant_cancelled_mask;
 
     generate if (VECTOR_ENGINE_CAPABLE) begin : g_vector_engine
         for (genvar lane = 0; lane < BUS_WIDTH/8; lane++) begin : g_data
@@ -676,7 +853,6 @@ module npu_top #(
         end
         vector_engine #(.BUS_WIDTH(BUS_WIDTH),.TILE(SIZE), .DMA_SIZE(SHARED_DMA_SIZE),
             .WINDOW_LANES(WINDOW_LANES),
-            .SHARED_QUANT_ENABLE(DW_SHARED_QUANT_ENABLE),
             .SHARED_STORAGE_ENABLE(SHARED_RAM_ENABLED),
             .SHARED_STORAGE_ADDR_WIDTH(SHARED_IA_ADDR_WIDTH),
             .PE_COUNT(VECTOR_PE_COUNT), .MAX_TAPS(DW_MAX_TAPS), .POOL_MAX_TAPS(POOL_MAX_TAPS)) u_engine (
@@ -688,10 +864,27 @@ module npu_top #(
             .i_weight_read_valid(engine_i_weight_read_valid), .i_weight_read_data(engine_i_weight_read_data),
             .o_weight_write_en(engine_o_weight_write_en), .o_weight_write_addr(engine_o_weight_write_addr),
             .o_weight_write_data(engine_o_weight_write_data), .o_weight_write_mask(engine_o_weight_write_mask),
-            .o_ps_read_en(engine_o_ps_read_en), .o_ps_read_addr(engine_o_ps_read_addr),
+            .o_ps_read_en(s16_engine_ps_read), .o_ps_read_addr(s16_engine_ps_raddr),
             .i_ps_read_valid(engine_i_ps_read_valid), .i_ps_read_data(engine_i_ps_read_data),
-            .o_ps_write_en(engine_o_ps_write_en), .o_ps_write_addr(engine_o_ps_write_addr),
-            .o_ps_write_data(engine_o_ps_write_data), .i_storage_error(engine_i_storage_error),
+            .o_ps_write_en(s16_engine_ps_write), .o_ps_write_addr(s16_engine_ps_waddr),
+            .o_ps_write_data(s16_engine_ps_wdata), .i_storage_error(engine_i_storage_error),
+            .i_s16_bias(s16_bias_data), .i_s16_bias_ready(s16_bias_absent || (s16_bias_ready && s16_bias_done && !s16_bias_fault && !s16_bias_length_fault)),
+            .i_s16_snapshot_ready(s16_snapshot_ready), .i_s16_snapshot_retired(s16_snapshot_retired),
+            .i_s16_backend_busy(s16_backend_busy), .i_s16_param_index(s16_param_index),
+            .o_s16_snapshot_valid(s16_snapshot_valid), .o_s16_snapshot_data(s16_snapshot_data),
+            .o_s16_snapshot_count(s16_snapshot_count), .o_s16_snapshot_address(s16_snapshot_address),
+            .o_s16_snapshot_last(s16_snapshot_last), .o_s16_accum_error(s16_accum_error),
+            .o_s16_range_event(s16_engine_range_event), .o_s16_failed(s16_engine_failed), .o_s16_pool_fault(s16_pool_fault),
+            .o_s16_param_multiplier(s16_param_multiplier), .o_s16_param_shift(s16_param_shift),
+            .o_s16_activation_min(s16_activation_min), .o_s16_activation_max(s16_activation_max),
+            .o_s16_bias_load_start(s16_bias_start), .o_s16_bias_load_valid(s16_bias_valid),
+            .o_s16_bias_load_done(s16_bias_done_event), .o_s16_bias_load_error(s16_bias_error),
+            .i_s16_pool_start_ready(s16_pool_start_ready), .i_s16_pool_data_ready(s16_pool_data_ready),
+            .i_s16_pool_write_done(s16_pool_write_done), .i_s16_pool_write_error(s16_pool_write_error),
+            .i_s16_pool_write_busy(s16_pool_write_busy), .o_s16_pool_start(s16_pool_start),
+            .o_s16_pool_address(s16_pool_address), .o_s16_pool_count(s16_pool_count),
+            .o_s16_pool_valid(s16_pool_valid), .o_s16_pool_channel(s16_pool_channel),
+            .o_s16_pool_data(s16_pool_data), .o_s16_pool_last(s16_pool_last), .o_s16_pool_cancel(s16_pool_cancel),
             .dma_cfg_valid(vector_dma_cfg_valid), .dma_cfg_ready(conv_cfg_ready && run_vector),
             .dma_conv_enable(vector_dma_conv_enable), .dma_range_enable(vector_dma_range_enable),
             .dma_conv_cfg(vector_dma_conv_cfg), .dma_range_base(vector_dma_range_base),
@@ -705,6 +898,7 @@ module npu_top #(
             .quant_req_mask(dw_quant_mask), .quant_req_offset(dw_quant_offset),
             .quant_req_minimum(dw_quant_minimum), .quant_req_maximum(dw_quant_maximum),
             .quant_rsp_valid(dw_quant_rsp_valid), .quant_rsp_tag(dw_quant_rsp_tag),
+            .quant_rsp_cancelled(dw_quant_cancelled), .quant_rsp_cancelled_mask(dw_quant_cancelled_mask),
             .quant_rsp_data(requant_out),
             .rd_req(dw_rd_req), .rd_start(dw_rd_start), .rd_granted(dw_rd_granted),
             .rd_im2col(dw_rd_im2col), .rd_p0(dw_rd_p0), .rd_q0(dw_rd_q0),
@@ -714,10 +908,10 @@ module npu_top #(
             .rd_busy(dw_rd_busy), .rd_done(dw_rd_done), .rd_error(dw_rd_error),
             .rd_data(dw_rd_data), .rd_valid(dw_rd_valid), .rd_col_base(dw_rd_col_base),
             .rd_raw_data(dw_rd_raw_data), .rd_raw_valid(dw_rd_raw_valid),
-            .wr_req(dw_wr_req), .wr_start(dw_wr_start), .wr_granted(dw_wr_granted),
-            .wr_base_addr(dw_wr_base_addr), .wr_row_stride(dw_wr_row_stride),
-            .wr_rows_to_write(dw_wr_rows_to_write), .wr_burst_len_m1(dw_wr_burst_len_m1),
-            .src_wdata(dw_src_wdata), .src_wmask(dw_src_wmask), .src_wvalid(dw_src_wvalid),
+            .wr_req(s16_engine_wr_req), .wr_start(s16_engine_wr_start), .wr_granted(dw_wr_granted),
+            .wr_base_addr(s16_engine_wr_base), .wr_row_stride(s16_engine_wr_stride),
+            .wr_rows_to_write(s16_engine_wr_rows), .wr_burst_len_m1(s16_engine_wr_len),
+            .src_wdata(s16_engine_wdata), .src_wmask(s16_engine_wmask), .src_wvalid(s16_engine_wvalid),
             .src_wready(dw_src_wready), .wr_busy(dw_wr_busy), .wr_done(dw_wr_done),
             .wr_error(dw_wr_error)
         );
@@ -728,11 +922,15 @@ module npu_top #(
         assign engine_o_weight_write_addr = '0;
         assign engine_o_weight_write_data = '0;
         assign engine_o_weight_write_mask = '0;
-        assign engine_o_ps_read_en = 1'b0;
-        assign engine_o_ps_read_addr = '0;
-        assign engine_o_ps_write_en = 1'b0;
-        assign engine_o_ps_write_addr = '0;
-        assign engine_o_ps_write_data = '0;
+        assign s16_engine_ps_read=0; assign s16_engine_ps_write=0;
+        assign s16_engine_ps_raddr='0; assign s16_engine_ps_waddr='0; assign s16_engine_ps_wdata='0;
+        assign s16_snapshot_valid=0; assign s16_snapshot_data='0; assign s16_snapshot_count='0;
+        assign s16_snapshot_address='0; assign s16_snapshot_last=0; assign s16_accum_error=0;
+        assign s16_engine_range_event=0; assign s16_engine_failed=0; assign s16_pool_fault=0;
+        assign s16_param_multiplier='0; assign s16_param_shift='0; assign s16_activation_min='0; assign s16_activation_max='0;
+        assign s16_bias_start=0; assign s16_bias_valid=0; assign s16_bias_done_event=0; assign s16_bias_error=0;
+        assign s16_pool_start=0; assign s16_pool_address='0; assign s16_pool_count='0;
+        assign s16_pool_valid=0; assign s16_pool_channel='0; assign s16_pool_data='0; assign s16_pool_last=0; assign s16_pool_cancel=0;
         assign vector_engine_ready = 1'b1;
         assign vector_engine_done = 1'b0;
         assign vector_engine_error = 2'b01;
@@ -748,10 +946,9 @@ module npu_top #(
         assign dw_rd_base_addr = '0; assign dw_rd_row_stride = '0;
         assign dw_rd_rows_to_read = '0; assign dw_rd_valid_cols = '0;
         assign dw_rd_burst_len_m1 = '0;
-        assign dw_wr_req = 1'b0; assign dw_wr_start = 1'b0;
-        assign dw_wr_base_addr = '0; assign dw_wr_row_stride = '0;
-        assign dw_wr_rows_to_write = '0; assign dw_wr_burst_len_m1 = '0;
-        assign dw_src_wdata = '0; assign dw_src_wmask = '0; assign dw_src_wvalid = 1'b0;
+        assign s16_engine_wr_req=0; assign s16_engine_wr_start=0; assign s16_engine_wr_base='0;
+        assign s16_engine_wr_stride='0; assign s16_engine_wr_rows='0; assign s16_engine_wr_len='0;
+        assign s16_engine_wdata='0; assign s16_engine_wmask='0; assign s16_engine_wvalid=0;
         assign dw_quant_req_valid = 1'b0;
         assign dw_quant_req_tag = 1'b0;
         assign dw_quant_mask = '0;
@@ -774,7 +971,7 @@ module npu_top #(
         .i_fault({ps_capacity_fault, shared_ram_capacity_fault, vector_shared_store_o_error, dma_bus_error,
             frame_mode_q && inner_done_valid && (inner_err_code != 2'b00)}),
         .i_calc_start(calc_start), .i_vector_enable(cfg_vector_enable), .i_conv_enable(cfg_conv_enable),
-        .o_ready(sa_ready), .o_vector_start(vector_start_fire), .o_fault(task_fault)
+        .o_ready(task_accept_ready_raw), .o_vector_start(vector_start_raw), .o_fault(task_fault)
     );
     // 全局中止由已保存的任务状态驱动；总线错误仍由 DMA 本地同周期阻止接收。
     assign block_dma_arbiter_i_abort = abort_pending;
@@ -828,6 +1025,13 @@ module npu_top #(
     logic [REG_WIDTH-1:0] ia_reuse_num_eff;
     logic is_mode;
     logic exec_dma_job_init;
+    logic coord_hint_valid, coord_hint_ready, coord_final_valid, coord_final_ready;
+    logic coord_hint_ready_early;
+    logic coord_cancel_valid, coord_cancel_all;
+    logic [15:0] coord_hint_id, coord_hint_config, coord_final_id, coord_final_config;
+    logic [15:0] coord_cancel_id, coord_cancel_config;
+    logic [31:0] coord_hint_p0, coord_hint_q0;
+    logic [191:0] coord_final_fields;
 
     // Raw rows use adjacent words in separate banks; each bank selects its own write data.
     assign block_dma_arbiter_i_ia_wide_im2col = run_compact ||
@@ -850,6 +1054,9 @@ module npu_top #(
             .CONV_CACHE_SETS(CONV_CACHE_SETS),
             .CONV_CACHE_WAYS(CONV_CACHE_WAYS),
             .CONV_LINE_BYTES(CONV_LINE_BYTES),
+            .p_s16_window_coalesce(S16_WINDOW_COALESCE && ENABLE_VECTOR_S16_SPATIAL &&
+                VECTOR_ENGINE_CAPABLE && SHARED_RAM_ENABLED && SIZE == 16 && VECTOR_PE_COUNT == 8 &&
+                BUS_WIDTH == 64 && WINDOW_LANES == 8 && SHARED_PHYSICAL_BANKS == 7),
             .p_register_bus_error(1'b1)
         ) u_block_dma_arbiter (
             .clk                     (clk),
@@ -863,6 +1070,14 @@ module npu_top #(
             .conv_cfg                (run_vector ? vector_dma_conv_cfg : conv_cfg_q),
             .conv_sched_r            (run_vector ? 32'd0 : 32'(ia_reuse_num_eff)),
             .conv_sched_groups       ((run_vector || is_mode || frame_mode_q) ? 32'd0 : 32'(cfg_col_groups)),
+            .coord_hint_valid(coord_hint_valid && run_conv && !run_vector),
+            .coord_hint_ready(coord_hint_ready), .coord_hint_ready_early(coord_hint_ready_early),
+            .coord_hint_id(coord_hint_id), .coord_hint_config(coord_hint_config),
+            .coord_hint_p0(coord_hint_p0), .coord_hint_q0(coord_hint_q0),
+            .coord_final_valid(coord_final_valid && run_conv && !run_vector),
+            .coord_final_ready(coord_final_ready), .coord_final_id(coord_final_id), .coord_final_config(coord_final_config),
+            .coord_final_fields(coord_final_fields), .coord_cancel_valid(coord_cancel_valid),
+            .coord_cancel_id(coord_cancel_id), .coord_cancel_config(coord_cancel_config), .coord_cancel_all(coord_cancel_all),
             .conv_range_base         (selected_range_base),
             .conv_range_end          (selected_range_end),
             .conv_error              (conv_error),
@@ -1115,6 +1330,7 @@ module npu_top #(
         assign ram_i_ps_read_addr = run_vector ? vector_shared_store_o_ps_read_addr : ps_ram_read_addr;
         assign ram_i_ps_write_addr = run_vector ? vector_shared_store_o_ps_write_addr : ps_ram_write_addr;
         assign ram_i_ps_write_data = run_vector ? vector_shared_store_o_ps_write_data : ps_ram_write_data;
+        assign s16_ps_ram_active = (|ram_i_ps_read_en) || (|ram_i_ps_write_en);
         assign ia_ram_read_data = ram_o_ia_read_data;
         assign ps_ram_read_data = ram_o_ps_read_data;
 
@@ -1127,7 +1343,7 @@ module npu_top #(
             .clk(clk), .rst_n(core_rst_n),
             .i_cfg_valid(vector_shared_store_i_cfg_valid), .i_cfg_ia_banks(vector_shared_store_i_cfg_ia_banks),
             .i_enable(vector_shared_store_i_enable), .i_flush(vector_shared_store_i_flush),
-            .o_idle(vector_shared_store_o_idle), .o_error(vector_shared_store_o_error),
+            .o_idle(vector_shared_store_o_idle), .o_ps_idle(vector_shared_store_o_ps_idle), .o_error(vector_shared_store_o_error),
             .i_weight_read_en(vector_shared_store_i_weight_read_en),
             .i_weight_read_addr(vector_shared_store_i_weight_read_addr),
             .o_weight_read_valid(vector_shared_store_o_weight_read_valid),
@@ -1195,6 +1411,8 @@ module npu_top #(
         assign engine_i_ps_read_valid = 1'b0;
         assign engine_i_ps_read_data = '0;
         assign vector_shared_store_o_idle = 1'b1;
+        assign vector_shared_store_o_ps_idle = 1'b1;
+        assign s16_ps_ram_active = 1'b0;
         assign vector_shared_store_o_error = 1'b0;
     end endgenerate
 
@@ -1203,7 +1421,6 @@ module npu_top #(
         .p_bias_dma_size(BIAS_DMA_SIZE),
         .p_bus_width(BUS_WIDTH),
         .p_data_width(DATA_WIDTH),
-        .p_dw_shared_quant_enable(DW_SHARED_QUANT_ENABLE),
         .p_enable_is_mode(ENABLE_IS_MODE),
         .p_enable_per_channel(ENABLE_PER_CHANNEL),
         .p_frame_exec_enabled(FRAME_EXEC_ENABLED),
@@ -1236,6 +1453,14 @@ module npu_top #(
         .p_vector_shared_ia_banks(VECTOR_SHARED_IA_BANKS),
         .p_fixed_ps_channels(p_fixed_ps_channels)
     ) u_matrix_engine (
+        .o_coord_hint_valid(coord_hint_valid), .o_coord_hint_p0(coord_hint_p0),
+        .i_coord_hint_ready(coord_hint_ready && run_conv && !run_vector),
+        .i_coord_hint_ready_early(coord_hint_ready_early && run_conv && !run_vector),
+        .o_coord_hint_id(coord_hint_id), .o_coord_hint_config(coord_hint_config),
+        .o_coord_hint_q0(coord_hint_q0), .o_coord_final_valid(coord_final_valid),
+        .i_coord_final_ready(coord_final_ready && run_conv && !run_vector), .o_coord_final_id(coord_final_id), .o_coord_final_config(coord_final_config),
+        .o_coord_final_fields(coord_final_fields), .o_coord_cancel_valid(coord_cancel_valid),
+        .o_coord_cancel_id(coord_cancel_id), .o_coord_cancel_config(coord_cancel_config), .o_coord_cancel_all(coord_cancel_all),
         .i_abort_pending(abort_pending),
         .i_act_max(act_max),
         .i_act_min(act_min),
@@ -1279,6 +1504,14 @@ module npu_top #(
         .i_dw_quant_req_tag(dw_quant_req_tag),
         .i_dw_quant_req_valid(dw_quant_req_valid),
         .i_dw_quant_right(dw_quant_right),
+        .i_s16_quant_valid(s16_shared_req_valid), .o_s16_quant_ready(s16_shared_req_ready),
+        .i_s16_quant_tag(s16_shared_req_tag), .i_s16_quant_acc(s16_shared_req_acc),
+        .i_s16_quant_multiplier(s16_shared_req_multiplier), .i_s16_quant_shift(s16_shared_req_shift),
+        .i_s16_quant_min(s16_shared_req_min), .i_s16_quant_max(s16_shared_req_max),
+        .o_s16_quant_valid(s16_shared_rsp_valid), .i_s16_quant_ready(s16_shared_rsp_ready),
+        .o_s16_quant_tag(s16_shared_rsp_tag), .o_s16_quant_data(s16_shared_rsp_data),
+        .o_s16_quant_error(s16_shared_rsp_error), .i_s16_quant_flush(s16_shared_flush),
+        .o_s16_quant_idle(s16_shared_idle),
         .i_ia_dma_busy(ia_dma_busy),
         .i_ia_dma_done(ia_dma_done),
         .i_ia_dma_wr_col_base(ia_dma_wr_col_base),
@@ -1350,6 +1583,7 @@ module npu_top #(
         .o_conv_range_end(conv_range_end),
         .o_ctrl_sa_ready(ctrl_sa_ready),
         .o_dw_quant_req_ready(dw_quant_req_ready),
+        .o_dw_quant_cancelled(dw_quant_cancelled), .o_dw_quant_cancelled_mask(dw_quant_cancelled_mask),
         .o_dw_quant_rsp_tag(dw_quant_rsp_tag),
         .o_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .o_exec_dma_job_init(exec_dma_job_init),
@@ -1430,7 +1664,6 @@ module npu_top #(
 
     npu_operand_cache_bridge #(
         .p_bus_width(BUS_WIDTH),
-        .p_operand_cache_enable(OPERAND_CACHE_ENABLE),
         .p_operand_stream_bytes(OPERAND_STREAM_BYTES),
         .p_reg_width(REG_WIDTH),
         .p_size_shift(SIZE_SHIFT)

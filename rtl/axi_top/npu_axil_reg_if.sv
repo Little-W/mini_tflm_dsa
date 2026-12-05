@@ -6,10 +6,9 @@
     parameter int unsigned DMA_MAX_BYTES = 256 * (AXI_DATA_BITS / 8),
     parameter bit CONV_CAPABLE = 1'b1,
     parameter bit CONV_IS_CAPABLE = 1'b0,
-    parameter bit DW_POOL_CAPABLE = 1'b0,
-    parameter int unsigned DW_PE_COUNT = 8,
-    parameter bit VECTOR_ENGINE_CAPABLE = DW_POOL_CAPABLE,
-    parameter int unsigned VECTOR_PE_COUNT = DW_PE_COUNT,
+    parameter bit VECTOR_ENGINE_CAPABLE = 1'b0,
+    parameter int unsigned VECTOR_PE_COUNT = 8,
+    parameter bit VECTOR_S16_SPATIAL_CAPABLE = 1'b0,
     parameter int unsigned DW_MAX_TAPS = 49,
     parameter int unsigned POOL_MAX_TAPS = 256,
     parameter int unsigned SOFTMAX_MAX_DEPTH = 16,
@@ -102,6 +101,7 @@
     input  wire                         npu_done_valid /* 任务完成状态有效。 */,
     output wire                         npu_done_ready /* 可接收任务完成状态。 */,
     input  wire [1:0]                   npu_err_code /* 本次任务错误码。 */,
+    input  wire [4:0]                   s16_task_status = 5'b0 /* 最近一次十六位空间任务状态。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */,
@@ -156,6 +156,7 @@
     localparam logic [11:0] REG_MATRIX_OUTPUT_BANKS = 12'h03b; // 0x0ec, read-only
     localparam logic [11:0] REG_DMA_MAX_BYTES = 12'h03c; // 0x0f0, read-only
     localparam logic [11:0] REG_AXI_DATA_BITS = 12'h03d; // 0x0f4, read-only
+    localparam logic [11:0] REG_VECTOR_S16_CAPS = 12'h03e; // 0x0f8, read-only
     localparam logic [11:0] REG_PS_CONTROL = 12'h048;
     localparam logic [11:0] REG_PS_CAPS = 12'h049;
     localparam logic [11:0] REG_PS_COMMANDS = 12'h04a;
@@ -170,6 +171,7 @@
     localparam logic [11:0] REG_SHARED_IA_BANKS = 12'h042;
     localparam logic [11:0] REG_SHARED_IA_BANK_MASK = 12'h043;
     localparam logic [11:0] REG_PS_DIRECTORY_ROWS = 12'h044;
+    localparam logic [11:0] REG_VECTOR_S16_STATUS = 12'h045; // 0x114, read-only
     localparam logic [REG_WIDTH-1:0] NPU_ID  = 32'h4e50_5531;
     localparam bit SHARED_CAPABLE = PS_CAPS[4] &&
         (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
@@ -274,9 +276,11 @@
         read_words[p_read_addr_width'(REG_MATRIX_OUTPUT_BANKS)] = {16'(MATRIX_S16_BANKS), 16'(MATRIX_S8_BANKS)};
         read_words[p_read_addr_width'(REG_DMA_MAX_BYTES)] = DMA_MAX_BYTES;
         read_words[p_read_addr_width'(REG_AXI_DATA_BITS)] = AXI_DATA_BITS;
+        read_words[p_read_addr_width'(REG_VECTOR_S16_CAPS)] = {30'd0, {2{VECTOR_S16_SPATIAL_CAPABLE}}};
+        read_words[p_read_addr_width'(REG_VECTOR_S16_STATUS)] = {27'd0, s16_task_status};
         read_words[p_read_addr_width'(REG_VECTOR_LENGTH)] = cfg_vector_length;
         read_words[p_read_addr_width'(REG_VECTOR_CAPS)] = VECTOR_ENGINE_CAPABLE ?
-            {8'd1, 8'(DW_MAX_TAPS), 8'(VECTOR_PE_COUNT), 8'h7f} : 32'd0;
+            {8'd1, 8'(DW_MAX_TAPS), 8'(VECTOR_PE_COUNT), 8'hff} : 32'd0;
         read_words[p_read_addr_width'(REG_VECTOR_CYCLES)] = 32'd0;
         read_words[p_read_addr_width'(REG_VECTOR_COMPUTE)] = 32'd0;
         read_words[p_read_addr_width'(REG_VECTOR_DMA_WAIT)] = 32'd0;

@@ -14,9 +14,11 @@ limitations under the License.
 ==============================================================================*/
 
 #include "tensorflow/lite/micro/kernels/depthwise_conv.h"
+#include <cmath>
 
 #include "riscv_nnfunctions.h"
 #include "tensorflow/lite/micro/kernels/nmsis_nn/prepared.h"
+#include "tensorflow/lite/micro/kernels/nmsis_nn/s16_dispatch.h"
 #include "tensorflow/lite/c/builtin_op_data.h"
 #include "tensorflow/lite/c/common.h"
 #include "tensorflow/lite/kernels/internal/common.h"
@@ -39,6 +41,7 @@ struct OpData {
   // Index to buffer for optimizations if applicable.
   int buffer_idx;
   int32_t buffer_size;
+  bool s16_filter_symmetric;
 #if DSA_NN_PREPARED_ENABLE && DSA_NN_VECTOR_ENABLE
   dsa_prepared_t* prepared;
   nmsis_nn::PreparedTensorBindings bindings;
@@ -73,6 +76,7 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   OpData* data = static_cast<OpData*>(node->user_data);
   data->buffer_idx = -1;
   data->buffer_size = 0;
+  data->s16_filter_symmetric = false;
 #if DSA_NN_PREPARED_ENABLE && DSA_NN_VECTOR_ENABLE
   dsa_prepared_invalidate(data->prepared);
 #endif
@@ -135,6 +139,15 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
                          filter->dims->data[kDepthwiseConvQuantizedDimension]);
     TF_LITE_ENSURE_EQ(context, affine_quantization->scale->size,
                       affine_quantization->zero_point->size);
+    if (input->type == kTfLiteInt16) {
+      data->s16_filter_symmetric = std::isfinite(input->params.scale) && input->params.scale > 0 &&
+                                   std::isfinite(output->params.scale) && output->params.scale > 0;
+      for (int i = 0; i < affine_quantization->zero_point->size; ++i) {
+        if (affine_quantization->zero_point->data[i] != 0 ||
+            !std::isfinite(affine_quantization->scale->data[i]) ||
+            !(affine_quantization->scale->data[i] > 0)) data->s16_filter_symmetric = false;
+      }
+    }
 
     // Allocate memory for per-channel quantization parameters
     const int num_channels =
@@ -420,7 +433,7 @@ void EvalQuantizedPerChannelInt4(TfLiteContext* context, TfLiteNode* node,
       RISCV_NMSIS_NN_SUCCESS);
 }
 
-void EvalQuantizedPerChannel16x8(TfLiteContext* context, TfLiteNode* node,
+TfLiteStatus EvalQuantizedPerChannel16x8(TfLiteContext* context, TfLiteNode* node,
                                  const TfLiteDepthwiseConvParams& params,
                                  const OpData& data,
                                  const TfLiteEvalTensor* input,
@@ -438,19 +451,35 @@ void EvalQuantizedPerChannel16x8(TfLiteContext* context, TfLiteNode* node,
                        &filter_dims, &bias_dims, &output_dims, params, data,
                        input, filter, bias, output);
 
+  if (data.s16_filter_symmetric && params.depth_multiplier == 1 &&
+      filter_dims.n == 1 && filter_dims.c == output_dims.c &&
+      (!bias || bias->type == kTfLiteInt64)) {
+    const int accelerated = nmsis_nn::TrySpatialS16(
+        DSA_VECTOR_OP_DW_S8, input_dims, filter_dims, output_dims,
+        dw_conv_params.stride.h, dw_conv_params.stride.w,
+        dw_conv_params.dilation.h, dw_conv_params.dilation.w,
+        dw_conv_params.padding.h, dw_conv_params.padding.w,
+        dw_conv_params.activation.min, dw_conv_params.activation.max,
+        micro::GetTensorData<int16_t>(input), micro::GetTensorData<int8_t>(filter),
+        micro::GetOptionalTensorData<int64_t>(bias), quant_params.multiplier,
+        quant_params.shift, micro::GetTensorData<int16_t>(output));
+    if (accelerated > 0) return kTfLiteOk;
+    if (accelerated < 0) return kTfLiteError;
+  }
+
   nmsis_nn_context ctx;
   ctx.buf = nullptr;
   /* 'size' is unused */
   ctx.size = 0;
 
-  TFLITE_DCHECK_EQ(
-      riscv_depthwise_conv_s16(
+  const riscv_nmsis_nn_status status = riscv_depthwise_conv_s16(
           &ctx, &dw_conv_params, &quant_params, &input_dims,
           tflite::micro::GetTensorData<int16_t>(input), &filter_dims,
           tflite::micro::GetTensorData<int8_t>(filter), &bias_dims,
           tflite::micro::GetOptionalTensorData<int64_t>(bias), &output_dims,
-          tflite::micro::GetTensorData<int16_t>(output)),
-      RISCV_NMSIS_NN_SUCCESS);
+          tflite::micro::GetTensorData<int16_t>(output));
+  TF_LITE_ENSURE_EQ(context, status, RISCV_NMSIS_NN_SUCCESS);
+  return kTfLiteOk;
 }
 
 TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
@@ -505,9 +534,8 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
       }
       break;
     case kTfLiteInt16:
-      EvalQuantizedPerChannel16x8(context, node, params, data, input, filter,
-                                  bias, output);
-      break;
+      return EvalQuantizedPerChannel16x8(context, node, params, data, input, filter,
+                                         bias, output);
     default:
       MicroPrintf("Type %s (%d) not supported.", TfLiteTypeGetName(input->type),
                   input->type);

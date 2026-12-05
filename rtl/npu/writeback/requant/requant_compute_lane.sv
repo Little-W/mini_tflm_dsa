@@ -13,13 +13,18 @@ module requant_compute_lane #(
     input  wire logic i_valid /* 当前待量化累加结果有效 */,
     input  wire logic i_lane_enable /* 当前通道参与本次量化运算 */,
     input  wire logic signed [31:0] i_value /* 待重新量化的有符号32 位累加值 */,
+    input  wire logic i_wide_mode = 1'b0 /* 选择NMSIS六十四位累加值及Q15系数 */,
+    input  wire logic signed [63:0] i_wide_value = 64'sd0 /* NMSIS有符号累加值 */,
+    input  wire logic signed [6:0] i_wide_shift = 7'sd0 /* NMSIS量化位移，用于范围检查 */,
     input  wire logic signed [31:0] i_multiplier /* 本次量化使用的有符号乘数 */,
+    input  wire logic signed [31:0] i_factor_multiplier /* 宽输入对应的有符号乘数 */,
     input  wire logic [6:0] i_amount /* 乘积的总算术右移位数 */,
     input  wire logic i_s16 /* 当前结果选择16 位输出格式 */,
     input  wire logic signed [31:0] i_dst_offset /* 舍入后加入的输出零点偏移 */,
     input  wire logic signed [31:0] i_activation_min /* 当前输出激活的最小允许值 */,
     input  wire logic signed [31:0] i_activation_max /* 当前输出激活的最大允许值 */,
     output logic o_valid /* 当前量化流水输出有效 */,
+    output logic o_wide_error /* NMSIS累加值、位移或限幅范围无效 */,
     output logic signed [7:0] o_s8 /* 裁剪后的8 位有符号量化结果 */,
     output logic signed [15:0] o_s16 /* 裁剪后的16 位有符号量化结果 */
 );
@@ -31,6 +36,11 @@ module requant_compute_lane #(
     logic arithmetic_en;
     logic [p_stages-1:0] valid_q;
     logic [p_stages-2:0] lane_enable_q;
+    logic [p_stages-1:0] wide_error_q;
+    logic [p_stages-1:0] s16_mode_q;
+    logic signed [31:0] offset_q [p_stages-2];
+    logic signed [31:0] minimum_q [p_stages-1], maximum_q [p_stages-1];
+    logic wide_input_error;
     logic [6:0] amount_q [p_amount_stages];
     logic product_i_en;
     logic signed [31:0] product_i_a, product_i_b;
@@ -49,16 +59,22 @@ module requant_compute_lane #(
 
     assign arithmetic_en = rst_n && i_en && !i_clear;
     assign o_valid = valid_q[p_stages-1];
+    assign o_wide_error = wide_error_q[p_stages-1];
+    assign wide_input_error = i_wide_mode && ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
+        (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7) ||
+        ($signed(i_activation_min) > $signed(i_activation_max)));
     assign product_i_en = arithmetic_en;
     assign product_i_a = i_value;
     assign product_i_b = i_multiplier;
     assign shift_i_en = arithmetic_en;
     assign shift_i_product = product_o_product;
     assign shift_i_amount = amount_q[p_amount_stages-1];
-    registered_multiplier_s32 #(
-        .p_input_register(1'b1), .p_b_input_register(!p_delayed_parameters)
+    requant_shared_multiplier #(
+        .p_delayed_parameters(p_delayed_parameters)
     ) u_product (
-        .clk(clk), .i_en(product_i_en), .i_a(product_i_a), .i_b(product_i_b), .o_product(product_o_product)
+        .clk(clk), .i_en(product_i_en), .i_wide_mode(i_wide_mode), .i_value(product_i_a),
+        .i_wide_value(i_wide_value), .i_multiplier(product_i_b),
+        .i_factor_multiplier(i_factor_multiplier), .o_product(product_o_product)
     );
     always_ff @(posedge clk) begin
         if (arithmetic_en) begin
@@ -75,8 +91,9 @@ module requant_compute_lane #(
     //! ----------------------
 
     // 34 位商、32 位偏移和舍入增量的完整和使用 35 位有符号数保存。
-    // INT16 的输出零点为零；任务配置保持稳定，同一个加法加入偏移与舍入增量。
-    assign offset_value = i_s16 ? 35'sd0 : {{3{i_dst_offset[31]}}, i_dst_offset};
+    // INT16 的输出零点为零，偏移随流水保持与数据对应。
+    assign offset_value = s16_mode_q[p_stages-3] ? 35'sd0 :
+        {{3{offset_q[p_stages-3][31]}}, offset_q[p_stages-3]};
 `ifdef SYNTHESIS
     requant_round_add u_round_offset (
         .i_a({shift_o_quotient[33], shift_o_quotient}), .i_b(offset_value),
@@ -100,9 +117,9 @@ module requant_compute_lane #(
         logic [4:0] equal_group, greater_group, greater_selected;
         if (bound == 0) begin : g_minimum
             assign lhs = rounded_q;
-            assign rhs = {{3{i_activation_min[31]}}, i_activation_min};
+            assign rhs = {{3{minimum_q[p_stages-2][31]}}, minimum_q[p_stages-2]};
         end else begin : g_maximum
-            assign lhs = {{3{i_activation_max[31]}}, i_activation_max};
+            assign lhs = {{3{maximum_q[p_stages-2][31]}}, maximum_q[p_stages-2]};
             assign rhs = rounded_q;
         end
         for (genvar group = 0; group < 5; group++) begin : g_group
@@ -136,27 +153,41 @@ module requant_compute_lane #(
         if (!rst_n) begin
             valid_q <= '0;
             lane_enable_q <= '0;
+            wide_error_q <= '0;
+            s16_mode_q <= '0;
             o_s8 <= '0;
             o_s16 <= '0;
         end else if (i_clear) begin
             valid_q <= '0;
             lane_enable_q <= '0;
+            wide_error_q <= '0;
+            s16_mode_q <= '0;
             o_s8 <= '0;
             o_s16 <= '0;
         end else if (i_en) begin
             valid_q <= {valid_q[p_stages-2:0], i_valid};
             lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
-            if (!lane_enable_q[p_stages-2]) begin
+            wide_error_q <= {wide_error_q[p_stages-2:0], i_valid && wide_input_error};
+            s16_mode_q <= {s16_mode_q[p_stages-2:0], i_s16};
+            offset_q[0] <= i_dst_offset;
+            minimum_q[0] <= i_activation_min;
+            maximum_q[0] <= i_activation_max;
+            for (int stage = 1; stage < p_stages-2; stage++) offset_q[stage] <= offset_q[stage-1];
+            for (int stage = 1; stage < p_stages-1; stage++) begin
+                minimum_q[stage] <= minimum_q[stage-1];
+                maximum_q[stage] <= maximum_q[stage-1];
+            end
+            if (!lane_enable_q[p_stages-2] || wide_error_q[p_stages-2]) begin
                 o_s8 <= '0;
                 o_s16 <= '0;
             end else begin
-                if (bound_less[0]) o_s16 <= i_activation_min[15:0];
-                else if (bound_less[1]) o_s16 <= i_activation_max[15:0];
+                if (bound_less[0]) o_s16 <= minimum_q[p_stages-2][15:0];
+                else if (bound_less[1]) o_s16 <= maximum_q[p_stages-2][15:0];
                 else if (rounded_q < -35'sd32768) o_s16 <= -16'sd32768;
                 else if (rounded_q > 35'sd32767) o_s16 <= 16'sd32767;
                 else o_s16 <= rounded_q[15:0];
-                if (bound_less[0]) o_s8 <= i_activation_min[7:0];
-                else if (bound_less[1]) o_s8 <= i_activation_max[7:0];
+                if (bound_less[0]) o_s8 <= minimum_q[p_stages-2][7:0];
+                else if (bound_less[1]) o_s8 <= maximum_q[p_stages-2][7:0];
                 else if (rounded_q > 35'sd127) o_s8 <= 8'sd127;
                 else if (rounded_q < -35'sd128) o_s8 <= -8'sd128;
                 else o_s8 <= rounded_q[7:0];

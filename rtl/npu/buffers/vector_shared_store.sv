@@ -20,6 +20,7 @@ module vector_shared_store #(
     input  wire logic i_enable /* 允许向量通路独占当前共享存储端口 */,
     input  wire logic i_flush /* 清除向量存储接口的有效状态及错误状态 */,
     output logic o_idle /* 全部向量存储访问及其响应已经完成 */,
+    output logic o_ps_idle /* 部分和读取响应与写入流水已经完成 */,
     output logic o_error /* 共享存储分配、地址范围或同址读写冲突错误 */,
 
     input  wire logic i_weight_read_en /* 发起128 位权重存储字读取 */,
@@ -72,7 +73,7 @@ module vector_shared_store #(
     (* keep = 1 *) logic [p_address_groups-1:0] weight_address_equal, ps_address_equal;
     logic weight_access_err, ps_access_err;
     logic weight_read_fire, weight_write_fire, ps_read_fire, ps_write_fire;
-    logic weight_return_vld, ps_return_vld;
+    logic weight_return_vld, ps_return_vld, ps_write_recent;
     logic unused_ia_read_data;
 
     //! 1. 配置检查与访问判定
@@ -178,12 +179,15 @@ module vector_shared_store #(
         if (!rst_n) begin
             weight_return_vld <= 1'b0;
             ps_return_vld <= 1'b0;
+            ps_write_recent <= 1'b0;
         end else if (i_flush || i_cfg_valid || !i_enable) begin
             weight_return_vld <= 1'b0;
             ps_return_vld <= 1'b0;
+            ps_write_recent <= 1'b0;
         end else begin
             weight_return_vld <= weight_read_fire;
             ps_return_vld <= ps_read_fire;
+            ps_write_recent <= ps_write_fire;
         end
     end
 
@@ -195,6 +199,7 @@ module vector_shared_store #(
     assign o_weight_read_data = i_ia_read_data[0];
     assign o_idle = !(weight_return_vld || ps_return_vld || weight_read_fire ||
         weight_write_fire || ps_read_fire || ps_write_fire);
+    assign o_ps_idle = !(ps_return_vld || ps_write_recent);
 
     // 权重只使用 IA 端口零；共享写数据也来自同一个请求，适配已有写数据流水。
     assign o_ia_read_en = {1'b0, weight_read_fire};

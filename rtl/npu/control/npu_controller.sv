@@ -82,6 +82,7 @@ module npu_controller #(
     output reg  send_ia_trigger,  // IA发送触发
     output logic o_ia_issue_eligible, // 数据、部分和、状态和输出空间已满足发送条件
     output logic o_ia_issue_prepared, // 数据、部分和及状态已满足发送条件，容量在末级检查
+    output logic o_ia_issue_without_quant, // 除量化组容量外的发送条件已满足。
     input wire logic i_ia_issue_qualified = 1'b0, // 与当前控制输入同周期计算的完整发送资格
     input  wire ia_sending_done,  // IA发送完成
     input  wire ia_data_valid,    // IA数据有效
@@ -152,6 +153,9 @@ module npu_controller #(
     // 计算尾部和量化参数先形成资格，偏置条件在末级参与计算发送。
     assign issue_tail_quant_ready = input_tail_ready && quant_params_valid;
     assign issue_aux_ready = issue_tail_quant_ready && bias_ready_for_compute;
+    // 提前报告矩阵组等待，避免依赖共享量化通路的就绪信号。
+    assign o_ia_issue_without_quant = ps_frame_ready && issue_operand_available && input_tail_ready &&
+        issue_state_available && !fifo_full_flag && bias_ready_for_compute && !oa_calc_over;
     // 输入与控制状态独立准备，任务完成通知在最终发送选择中阻止新计算组。
     npu_ia_issue_select u_issue_requests (
         .i_ps_ready(ps_frame_ready), .i_data_ready(issue_operand_available),

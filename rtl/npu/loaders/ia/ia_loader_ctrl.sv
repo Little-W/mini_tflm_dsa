@@ -61,6 +61,8 @@ module ia_loader_ctrl #(
     // ---- 顶层握手 ----
     input  logic                        init_start,     // 从 IDLE→INIT 的触发
     output logic                        load_ia_req /* 请求输入块 DMA 装载 */,
+    output logic [REG_WIDTH-1:0] o_coord_next_group_p0 /* 下一组输出位置候选 */,
+    output logic [REG_WIDTH-1:0] o_coord_next_l1 /* 下一组通道分块候选 */,
     input  logic                        load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
     input  logic                        send_ia_trigger /* 启动已就绪输入分组的行输出 */,
     output logic                        ia_data_valid /* 当前输入分组已经就绪，可启动发送 */,
@@ -109,6 +111,9 @@ module ia_loader_ctrl #(
     output logic [REG_WIDTH-1:0]        request_cols /* 装载候选每行的有效元素数 */,
     output logic [7:0]                  request_burst_len_m1 /* 装载候选每行的 DMA 传输拍数减一 */,
     output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] request_slot /* 装载候选计划使用的缓存槽号 */,
+    output logic coord_next_in_group /* 当前分组中完成本块后仍有下一输入块 */,
+    output logic coord_next_group_valid /* 当前加载组之后存在可准备的下一组 */,
+    output logic coord_context_change /* 预取或分组切换会改变后续候选上下文 */,
 
     // ---- cache_mgr 发送接口（L1组级别）----
     output logic                              cache_l1_start,       // L1组发送启动脉冲
@@ -642,6 +647,8 @@ module ia_loader_ctrl #(
   wire [REG_WIDTH-1:0] next_group_p0 =
       (REG_WIDTH'(l2_tile_row_base) +
        (next_group_advances_l2 ? cfg_ia_reuse_num : REG_WIDTH'(0))) << LOG2_SIZE;
+  assign o_coord_next_group_p0 = next_group_p0;
+  assign o_coord_next_l1 = REG_WIDTH'(next_l1_idx);
   assign load_row_base_advanced = load_cursor_row_base + tile_row_step_b;
   logic [REG_WIDTH-1:0] tile_base_i_base, tile_base_i_step, tile_base_o_address;
   assign tile_base_i_base = load_cursor_row_base;
@@ -791,7 +798,7 @@ module ia_loader_ctrl #(
     for (int event_case = 0; event_case < 4; event_case++) begin
       group_ready_cases[event_case] = group_readiness(send_group_ready_r, state == S_INIT,
           1'(event_case >> 1), prefetch_active, l1_load_complete,
-          (event_case & 1) ? completion_eligible : 1'b0);
+          event_case[0] ? completion_eligible : 1'b0);
       completion_candidates[event_case] = {1'b0, group_ready_cases[event_case]};
     end
     completion_next = {
@@ -1073,6 +1080,10 @@ module ia_loader_ctrl #(
   assign request_base_addr = computed_tile_base;
   assign request_p0 = load_cursor_p0;
   assign request_q0 = REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
+  // 同组下一块的位置可在当前输入块装载期间提前准备。
+  assign coord_next_in_group = 32'(load_ia_cursor) + 32'd1 < 32'(load_r_target);
+  assign coord_next_group_valid = !is_final_l1_group && !prefetch_active;
+  assign coord_context_change = prefetch_entering || retirement_l1;
 
   // 请求列总是按分块宽度移位；三个来源先比较高位，再选择完整比较结果。
   if (p_parallel_request_match) begin : g_request_q0_match

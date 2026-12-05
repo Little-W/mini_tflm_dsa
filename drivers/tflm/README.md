@@ -15,7 +15,7 @@ make vcs-tflm
 
 NMSIS 源码位于 `NMSIS/`，加速器接口位于 `NMSIS/NN/Source/ExtraAccFunctions/` 和 `NMSIS/NN/Include/`。TFLM 内原有的模型和依赖引用使用相对符号链接，构建产物位于构建目录。
 
-完整网络运行与周期比较见 [完整模型测试](../../test/model_benchmark/README.md)。
+完整网络运行与周期比较见 [完整模型测试](../../verif/tflm/model_benchmark/README.md)。
 VCE 的能力、量化规则、DMA 访问和寄存器接口见
 [VCE 设计与驱动](../../docs/vector_engine.md)。运行时选择和 TFLM 适配范围如下。
 
@@ -55,8 +55,6 @@ dsa_nn_set_accelerators(DSA_NN_ACCEL_ALL);    /* 启用全部 s8 硬件路径 */
 `DSA_NN_VECTOR_ENABLE` 和 `DSA_NN_FC_ENABLE` 分别控制编译期支持，均默认为 1。
 运行时选择受编译期设置限制。三个编译开关同时作用于 C 和 C++。
 未启用运行时选择时，保持编译期决定的行为。
-`riscv_dw_pool_acc.h` 提供兼容头；仅指定 `DSA_NN_DW_POOL_ENABLE` 时，该值仍可
-控制 VCE 的编译开关。
 
 VCE Add 接受两个等长 INT8 向量，两个输入分别使用自己的 offset、Q31 multiplier
 和 shift，再对和执行输出量化。输入 offset 为 `[-127,128]`，输出 offset 为
@@ -181,7 +179,7 @@ Prepare 选定的容量策略。
 
 ### 配置复用的验证
 
-[连续 Invoke 测试](../../test/prepared_lifecycle/README.md) 对四个模型、两个输入和
+[连续 Invoke 测试](../../verif/tflm/prepared_lifecycle/README.md) 对四个模型、两个输入和
 RAW32/adaptive 两种策略分别创建 interpreter，每个 interpreter 只调用一次
 `AllocateTensors()`，随后连续调用三次 `Invoke()`，共 16 个仿真进程和 48 次完整
 推理。测试比较每次输出的全部字节，并检查规划计时、Prepare 次数、arena 使用量、
@@ -192,7 +190,7 @@ RAW32/adaptive 两种策略分别创建 interpreter，每个 interpreter 只调�
 
 ```bash
 python3 test/prepared_dispatch/run.py --out build/prepared_dispatch
-python3 test/vector_engine_driver/run_tflm_add_prepared.py --out build/tflm_add_prepared
+python3 verif/vector/driver/run_tflm_add_prepared.py --out build/tflm_add_prepared
 python3 test/vector_softmax/run_tflm.py --out build/tflm_softmax_prepared
 ```
 

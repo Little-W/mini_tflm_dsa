@@ -12,7 +12,6 @@
     parameter AXI_ADDR_WIDTH  = 32,
     parameter NPU_ADDR_WIDTH  = AXI_ADDR_WIDTH,
     parameter IA_CACHE_BLOCKS = 4,
-    parameter OPERAND_CACHE_ENABLE = 0,
     parameter IA_COMPACT_ENABLE = 0,
     parameter SHARED_IA_PS_ENABLE = 1,
     parameter SHARED_BANK_BYTES = 2048,
@@ -23,10 +22,11 @@
     parameter CONV_CACHE_WAYS = 2,
     parameter CONV_LINE_BYTES = 128,
     parameter CONV_CACHE_SETS = IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES),
-    parameter ENABLE_DW_POOL = 1,
-    parameter DW_PE_COUNT = (SIZE < 16) ? SIZE : 16,
-    parameter ENABLE_VECTOR_ENGINE = ENABLE_DW_POOL,
-    parameter VECTOR_PE_COUNT = DW_PE_COUNT,
+    parameter ENABLE_VECTOR_ENGINE = 1,
+    parameter VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
+    parameter bit ENABLE_VECTOR_S16_SPATIAL = 1'b1,
+    parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b0, // 向软件公布十六位空间运算能力。
+    parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
     parameter DW_MAX_TAPS = 49,
     parameter POOL_MAX_TAPS = 256,
     parameter PS_FRAME_COUNT  = SIZE,
@@ -239,6 +239,26 @@
     wire npu_core_calc_start;
     wire npu_done_fire;
     wire npu_axi_idle;
+    wire s16_start_ready, s16_terminal, s16_dma_idle, s16_bridge_idle, s16_internal_idle, s16_core_reset;
+    wire s16_range_event, s16_bus_event, s16_abort_event, s16_task_active;
+    wire [4:0] s16_status;
+    wire s16_spatial_allowed;
+    s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
+        .p_shared_capable(SHARED_CAPABLE), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT), .p_bus_width(BUS_WIDTH),
+        .p_window_lanes(VECTOR_PE_COUNT>=16 ? 16 : BUS_WIDTH/8), .p_shared_banks(SHARED_TOTAL_BYTES/SHARED_BANK_BYTES))
+        u_s16_spatial_qualification (.o_allowed(s16_spatial_allowed));
+    wire s16_track_start;
+    assign s16_track_start = s16_spatial_allowed && cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
+        (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
+         cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
+    s16_status_capture u_s16_status (
+        .clk(clk), .rst_n(rst_n), .i_start_valid(npu_core_calc_start && npu_sa_ready),
+        .i_start_track(s16_track_start), .o_start_ready(s16_start_ready),
+        .i_completion_accepted(npu_done_fire), .i_terminal(s16_terminal),
+        .i_range_task_match(s16_task_active), .i_bus_task_match(s16_task_active), .i_abort_task_match(s16_task_active),
+        .i_range_error(s16_range_event), .i_bus_error(s16_bus_event), .i_abort(s16_abort_event),
+        .i_dma_idle(s16_dma_idle), .i_axi_idle(npu_axi_idle), .i_bridge_idle(s16_bridge_idle),
+        .i_internal_idle(s16_internal_idle), .i_core_reset_active(s16_core_reset), .o_status(s16_status));
 
     assign npu_done_fire = npu_done_valid && npu_done_ready;
     assign npu_axi_idle = !m_axi_arvalid && !m_axi_awvalid && !m_axi_wvalid &&
@@ -366,6 +386,8 @@
         .MATRIX_PS_ROWS(PS_STORAGE_ROWS != 0 ? PS_STORAGE_ROWS :
             ((((IA_CACHE_BLOCKS < 2 ? 1 : IA_CACHE_BLOCKS/2) + 1) * SIZE - 1) * (PS_FRAME_COUNT + 1))),
         .MATRIX_S8_BANKS(MATRIX_S8_BANKS), .MATRIX_S16_BANKS(MATRIX_S16_BANKS),
+        .VECTOR_S16_SPATIAL_CAPABLE(ENABLE_VECTOR_S16_CAPABILITY && ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
+            SIZE == 16 && VECTOR_PE_COUNT == 8 && BUS_WIDTH == 64 && SHARED_TOTAL_BYTES / SHARED_BANK_BYTES == 7),
         .PS_CAPS(PS_CAPS), .PS_POOL_BYTES(PS_POOL_BYTES),
         .IA_CACHE_BYTES(IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8),
         .CONV_CACHE_BYTES(CONV_CACHE_SETS * CONV_CACHE_WAYS * CONV_LINE_BYTES),
@@ -438,6 +460,7 @@
         .npu_done_valid(npu_done_valid),
         .npu_done_ready(npu_done_ready),
         .npu_err_code(npu_err_code),
+        .s16_task_status(s16_status),
         .irq(irq),
         .npu_busy(npu_busy),
         .status_bits(status_bits)
@@ -456,12 +479,13 @@
         .REG_WIDTH(REG_WIDTH),
         .ADDR_WIDTH(NPU_ADDR_WIDTH),
         .IA_CACHE_BLOCKS(IA_CACHE_BLOCKS),
-        .OPERAND_CACHE_ENABLE(OPERAND_CACHE_ENABLE),
         .IA_COMPACT_ENABLE(IA_COMPACT_ENABLE),
         .IM2COL_CACHE_BYTES(IM2COL_CACHE_BYTES),
         .CONV_CACHE_SETS(CONV_CACHE_SETS),
         .CONV_CACHE_WAYS(CONV_CACHE_WAYS),
         .CONV_LINE_BYTES(CONV_LINE_BYTES),
+        .S16_WINDOW_COALESCE(S16_WINDOW_COALESCE),
+        .ENABLE_VECTOR_S16_SPATIAL(ENABLE_VECTOR_S16_SPATIAL),
         .ENABLE_VECTOR_ENGINE(ENABLE_VECTOR_ENGINE), .VECTOR_PE_COUNT(VECTOR_PE_COUNT), .DW_MAX_TAPS(DW_MAX_TAPS), .POOL_MAX_TAPS(POOL_MAX_TAPS),
         .PS_FRAME_COUNT(PS_FRAME_COUNT),
         .PS_STORAGE_ROWS(PS_STORAGE_ROWS),
@@ -493,6 +517,11 @@
         .done_valid(npu_done_valid),
         .done_ready(npu_done_ready),
         .err_code(npu_err_code),
+        .i_s16_start_ready(s16_start_ready), .i_s16_status_valid(s16_status[3]),
+        .o_s16_task_active(s16_task_active), .o_s16_terminal(s16_terminal),
+        .o_s16_range_event(s16_range_event), .o_s16_bus_event(s16_bus_event), .o_s16_abort_event(s16_abort_event),
+        .o_s16_dma_idle(s16_dma_idle), .o_s16_bridge_idle(s16_bridge_idle), .o_s16_internal_idle(s16_internal_idle),
+        .o_s16_core_reset_active(s16_core_reset),
         .lhs_base(lhs_base_reg),
         .rhs_base(rhs_base_reg),
         .dst_base(dst_base_reg),
