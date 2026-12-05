@@ -13,7 +13,7 @@
 ## 运行
 
 ```sh
-python3 test/conv_regression/run.py --root "$PWD" --out build/gemm_current \
+python3 verif/conv/regression/run.py --root "$PWD" --out build/gemm_current \
   --verilator /path/to/verilator --pcr --jobs 1
 ```
 
@@ -32,7 +32,7 @@ python3 test/conv_regression/run.py --root "$PWD" --out build/gemm_current \
 参考提交需要支持所选择的配置及公共 NPU 接口。
 
 ```sh
-python3 test/conv_regression/run.py --root "$PWD" --out build/gemm_compare \
+python3 verif/conv/regression/run.py --root "$PWD" --out build/gemm_compare \
   --verilator /path/to/verilator --sizes 4 --jobs 1 \
   --baseline-ref "$REFERENCE_COMMIT"
 ```
