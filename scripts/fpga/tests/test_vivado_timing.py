@@ -382,7 +382,7 @@ foreach path $include_dirs {{ puts "INCLUDE\\t[file normalize $path]" }}
         self.assertTrue(excluded.issubset(set(required)))
         required = set(required) - excluded
         # 仿真清单使用行为存储模型，器件工程使用对应的可综合共享存储模块。
-        replacements = {ROOT / 'test/models/soc_axi_ram.sv': ROOT / 'rtl/soc/memory/soc_axi_ram.sv'}
+        replacements = {ROOT / 'verif/support/models/soc_axi_ram.sv': ROOT / 'rtl/soc/memory/soc_axi_ram.sv'}
         for simulation_source, production_source in replacements.items():
             self.assertIn(simulation_source, required)
             required.remove(simulation_source)

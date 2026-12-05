@@ -371,7 +371,7 @@ source $entry
         self.assertIn('rtl/common/memory/regfile.v', names)
         self.assertIn('rtl/npu/compute/compute_core.sv', names)
         self.assertGreater(len(names), 75)
-        self.assertIn('test/pe_dsp_boundary/check.py', names)
+        self.assertIn('verif/compute/cases/pe_dsp_boundary/check.py', names)
         dsp = json.loads((output / 'pe_dsp_boundary/dsp_b_cascade.json').read_text())
         self.assertTrue(dsp['passed'])
         self.assertEqual(dsp['pe_count'], 256)

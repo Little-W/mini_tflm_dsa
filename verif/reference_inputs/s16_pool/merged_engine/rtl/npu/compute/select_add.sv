@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// 选择一个有符号操作数，并按使能执行定宽模加；输出在当前周期组合产生。
+`default_nettype none
+module select_add #(
+    parameter int p_width = 32,
+    // 48 位端口可分为四个独立的 12 位模加通道。
+    parameter bit p_split_12bit = 1'b0
+) (
+    input  wire logic signed [p_width-1:0] i_lhs, // 保持直通或参与加法的左操作数。
+    input  wire logic signed [p_width-1:0] i_rhs0, // 选择条件为零时的右操作数。
+    input  wire logic signed [p_width-1:0] i_rhs1, // 选择条件为一时的右操作数。
+    input  wire logic                      i_rhs_select, // 选择第二路右操作数。
+    input  wire logic                      i_add_enable, // 使能加法，否则直接输出左操作数。
+    output logic signed [p_width-1:0] o_sum // 按选择与使能产生的定宽模加结果。
+);
+    //! 0. 辅助定义
+    //! -----------
+
+    logic signed [p_width-1:0] selected_rhs;
+
+    //! 1. 选择输入并生成组合结果
+    //! -------------------------
+
+    // 分通道模式的四个十二位结果各自截断进位。
+    generate
+    if (1) begin : g_generic
+        assign selected_rhs = i_rhs_select ? i_rhs1 : i_rhs0;
+        if ((p_width == 48) && p_split_12bit) begin : g_parallel
+            for (genvar lane = 0; lane < 4; lane++) begin : g_lane
+                logic [11:0] lane_sum;
+                assign lane_sum = i_lhs[lane*12 +: 12] + selected_rhs[lane*12 +: 12];
+                assign o_sum[lane*12 +: 12] = i_add_enable ? lane_sum : i_lhs[lane*12 +: 12];
+            end
+        end else begin : g_single
+            localparam int p_low_width = (p_width <= 16) ? p_width :
+                ((p_width <= 32) ? 16 : (p_width+1)/2);
+            if (p_width == p_low_width) begin : g_short
+                assign o_sum = i_add_enable ? i_lhs + selected_rhs : i_lhs;
+            end else begin : g_partition
+                logic [p_low_width:0] low_sum;
+                logic [p_width-p_low_width-1:0] high_sum, high_sum_with_carry;
+                logic [p_width-1:0] sum;
+
+                // 高半字同时准备两种进位结果，低半字的进位只选择最终结果。
+                assign low_sum = {1'b0, i_lhs[p_low_width-1:0]} +
+                    {1'b0, selected_rhs[p_low_width-1:0]};
+                assign high_sum = i_lhs[p_width-1:p_low_width] + selected_rhs[p_width-1:p_low_width];
+                assign high_sum_with_carry = i_lhs[p_width-1:p_low_width] +
+                    selected_rhs[p_width-1:p_low_width] + (p_width-p_low_width)'(1);
+                assign sum = {low_sum[p_low_width] ? high_sum_with_carry : high_sum, low_sum[p_low_width-1:0]};
+                assign o_sum = i_add_enable ? sum : i_lhs;
+            end
+        end
+    end
+    endgenerate
+endmodule
+`default_nettype wire

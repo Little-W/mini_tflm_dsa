@@ -1,0 +1,14 @@
+{
+  "top": "tb_conv_control",
+  "testbench_sha256": "f3927ce121cebf97e50632fca329331c1569717cee19ed5c22788ad0e2bd9db2",
+  "verilator_options": ["--timing", "--assert", "-Wall", "-Wno-fatal", "-DCONV_ASSERT", "-DNPU_SIM_ASSERT"],
+  "parameters": {"SIZE": 4, "SLOT_W": 2, "CACHE_SETS": 2, "CACHE_WAYS": 2, "LINE_BYTES": 16,
+                 "BUS_WIDTH": 32, "LANES": 2, "NARROW_LANES": 4, "DMA_MAX_BYTES": 1024,
+                 "CW": 2, "RW": 3, "REGISTER_CACHE_REQUEST": 1, "REGISTER_DESCRIPTOR": 0,
+                 "REGISTER_ROW_ADDRESS": 0, "CACHE_RESPONSE_DEPTH": 1},
+  "configuration_sha256": {
+    "rtl/npu/conv/im2col/conv_im2col_frontend.sv": "2511a4b5a7da5f53c5f8818afb711d3465912f75fbed8907a700462c8f498c0b",
+    "rtl/npu/conv/conv_im2col_pkg.sv": "483fdff64d562eb4b4e72b4459eac067ef60366a1f54191b0fb9175357c82d53"
+  },
+  "warnings": []
+}

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Build the shared GEMM backend with the streaming compressed PS store."""
+"""在仓库 build 目录构建共享 GEMM 压缩 PS 后端。"""
 from pathlib import Path
 import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
 
 if __name__ == "__main__":
     sys.argv = [str(ROOT / "veri/python_model/build_backend.py"), "--ps-compress", *sys.argv[1:]]

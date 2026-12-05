@@ -53,7 +53,7 @@ class HierarchyMappingTest(unittest.TestCase):
         configuration = folder / "cases.json"
         configuration.write_text(json.dumps({"connected": case}))
         results = {}
-        sys.path.insert(0, str(ROOT / "test/conv_frontend/tools"))
+        sys.path.insert(0, str(ROOT / "verif/conv/cases/conv_frontend/tools"))
         from measure_complete_paths import measure
         for name, batch in (("reference", None), ("batched", batch_size)):
             output = folder / name
@@ -183,11 +183,11 @@ endmodule
 
     def test_production_descriptor_selection_in_complete_batches(self):
         with output_folder("descriptor_selection") as folder:
-            helper = runpy.run_path(str(ROOT / "test/conv_frontend/tools/check_descriptor_selection.py"))
+            helper = runpy.run_path(str(ROOT / "verif/conv/cases/conv_frontend/tools/check_descriptor_selection.py"))
             rtl = helper["current_rtl_path"](Path("rtl/npu/conv/conv_im2col_descriptor.sv"), root=ROOT)
             source = folder / "descriptor_selection.sv"
-            sys.path.insert(0, str(ROOT / "test"))
-            from rtl_reference import read_current_source
+            sys.path.insert(0, str(ROOT))
+            from verif.support.rtl_reference import read_current_source
             current = read_current_source(rtl)
             source.write_text(helper["helper_modules"](current) + helper["model"]("descriptor_selection", current))
             result, batches = self.map_and_compare(folder, {

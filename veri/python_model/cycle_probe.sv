@@ -23,12 +23,12 @@ module python_cycle_probe #(parameter int SIZE = 16) (
         scalars[2] = $root.tb_npu_top.sa_ready;
         scalars[3] = $root.tb_npu_top.done_valid;
         scalars[4] = $root.tb_npu_top.err_code;
-        scalars[5] = $root.tb_npu_top.u_dut.ia_row_valid;
-        scalars[6] = $root.tb_npu_top.u_dut.store_weight_req;
-        scalars[7] = $root.tb_npu_top.u_dut.acc_data_valid;
-        scalars[8] = $root.tb_npu_top.u_dut.requant_out_valid;
-        scalars[9] = $root.tb_npu_top.u_dut.fifo_full_flag;
-        scalars[10] = $root.tb_npu_top.u_dut.tile_calc_over;
+        scalars[5] = $root.tb_npu_top.u_dut.u_matrix_engine.ia_row_valid;
+        scalars[6] = $root.tb_npu_top.u_dut.u_matrix_engine.store_weight_req;
+        scalars[7] = $root.tb_npu_top.u_dut.u_matrix_engine.acc_data_valid;
+        scalars[8] = $root.tb_npu_top.u_dut.u_matrix_engine.u_output_pipeline.requant_out_valid;
+        scalars[9] = $root.tb_npu_top.u_dut.u_matrix_engine.fifo_full_flag;
+        scalars[10] = $root.tb_npu_top.u_dut.u_matrix_engine.tile_calc_over;
         scalars[11] = {
             20'b0,
             $root.tb_npu_top.m_axi_bready, $root.tb_npu_top.m_axi_bvalid,
@@ -45,13 +45,13 @@ module python_cycle_probe #(parameter int SIZE = 16) (
         scalars[16] = $root.tb_npu_top.m_axi_awlen;
         scalars[17] = $root.tb_npu_top.m_axi_wdata;
         scalars[18] = $root.tb_npu_top.m_axi_wstrb;
-        scalars[19] = int'($root.tb_npu_top.u_dut.u_npu_controller.current_state);
-        scalars[20] = $root.tb_npu_top.u_dut.ia_l1_switch;
-        scalars[21] = $root.tb_npu_top.u_dut.ia_tile_start;
-        scalars[22] = $root.tb_npu_top.u_dut.ia_calc_done;
-        scalars[23] = $root.tb_npu_top.u_dut.weight_data_valid;
-        scalars[24] = $root.tb_npu_top.u_dut.fifo_output_valid;
-        scalars[25] = $root.tb_npu_top.u_dut.fifo_output_ready;
+        scalars[19] = int'($root.tb_npu_top.u_dut.u_matrix_engine.u_npu_controller.current_state);
+        scalars[20] = $root.tb_npu_top.u_dut.u_matrix_engine.ia_l1_switch;
+        scalars[21] = $root.tb_npu_top.u_dut.u_matrix_engine.ia_tile_start;
+        scalars[22] = $root.tb_npu_top.u_dut.u_matrix_engine.ia_calc_done;
+        scalars[23] = $root.tb_npu_top.u_dut.u_matrix_engine.weight_data_valid;
+        scalars[24] = $root.tb_npu_top.u_dut.u_matrix_engine.u_output_pipeline.fifo_output_valid;
+        scalars[25] = $root.tb_npu_top.u_dut.u_matrix_engine.u_output_pipeline.fifo_output_ready;
         scalars[26] = $root.tb_npu_top.u_dut.ia_dma_done;
         scalars[27] = $root.tb_npu_top.u_dut.kernel_dma_done;
         scalars[28] = $root.tb_npu_top.u_dut.oa_dma_done;
@@ -59,11 +59,11 @@ module python_cycle_probe #(parameter int SIZE = 16) (
         scalars[30] = $root.tb_npu_top.cfg_16x8;
         scalars[31] = $root.tb_npu_top.cfg_16bits_ia;
         for (int i = 0; i < SIZE; i++) begin
-            ia[i] = int'($signed($root.tb_npu_top.u_dut.ia_out[i]));
-            weight_data[i] = int'($signed($root.tb_npu_top.u_dut.weight_out[i]));
-            acc[i] = int'($signed($root.tb_npu_top.u_dut.acc_data_out[i]));
+            ia[i] = int'($signed($root.tb_npu_top.u_dut.u_matrix_engine.ia_out[i]));
+            weight_data[i] = int'($signed($root.tb_npu_top.u_dut.u_matrix_engine.weight_out[i]));
+            acc[i] = int'($signed($root.tb_npu_top.u_dut.u_matrix_engine.acc_data_out[i]));
             requant[i] = $root.tb_npu_top.cfg_16x8
-                ? int'($signed($root.tb_npu_top.u_dut.requant_out_s16[i]))
+                ? int'($signed($root.tb_npu_top.u_dut.u_matrix_engine.u_output_pipeline.requant_out_s16[i]))
                 : int'($signed($root.tb_npu_top.u_dut.requant_out[i]));
         end
         py_capture(SIZE, scalars, ia, weight_data, acc, requant);

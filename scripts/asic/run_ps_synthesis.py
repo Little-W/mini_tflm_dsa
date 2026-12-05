@@ -176,7 +176,10 @@ def main():
         IA_CACHE_BLOCKS=profile['ia_blocks'],IM2COL_CACHE_BYTES=4096,
         PS_FRAME_COUNT=profile['ps_frames'],AXI_READ_OUTSTANDING=4,AXI_WRITE_OUTSTANDING=4,ENABLE_IS_MODE=1,ENABLE_PER_CHANNEL=1)
     if args.profile=='npu_r16_150':
-        parameters.update(DW_PE_COUNT=16,VECTOR_PE_COUNT=16,WINDOW_LANES=16)
+        parameters.update(VECTOR_PE_COUNT=16,WINDOW_LANES=16)
+        top_source = (root / 'rtl/npu/top/npu_top.sv').read_text()
+        if re.search(r'\bparameter\b[^;\n]*\bDW_PE_COUNT\b', top_source):
+            parameters['DW_PE_COUNT'] = 16
     pool_bytes=(args.shared_bank_count-1)*profile['bank_bytes']
     defines='+define+GEMPACT_PS_COMPRESS+GEMMORA_PS_POOL_BYTES='+str(pool_bytes)
     if args.force_raw:defines+='+GEMMORA_PS_FORCE_RAW'

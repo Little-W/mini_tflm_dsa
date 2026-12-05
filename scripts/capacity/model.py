@@ -20,7 +20,7 @@ POOL_ALIGNMENT = 64
 MAX_POOL_BYTES = 1 << 24
 SCOPES = ("logical-state", "buffer-ram")
 REPRESENTATIONS = ("adaptive", "raw32")
-MODEL_VERSION = "dip-shared-window-vector-v18"
+MODEL_VERSION = "dip-shared-window-vector-v19"
 DECODE_FIFO_ROWS = 8
 DECODE_PREFETCH_CREDITS = 7
 SHARED_BANK_BYTES = 2048
@@ -189,8 +189,8 @@ def buffer_arrays_bits(cache, frames, pool_bytes, size=16, compressed=True, *, s
         "conv_data_cache": image_cache["data_bytes"] * 8,
         "conv_cache_metadata": image_cache["metadata_bits"],
         "conv_prefetch_queue": 8 * (prefetch_key_copies * 64 + 2 * 32 + 1),
-        "conv_request_queue": 4 * 32 + (image_cache["sets"] - 1).bit_length() + 3,
-        "conv_response_queue": 8 * window_lanes + 1,
+        "conv_request_queue": im2col_cache.REQUEST_RESPONSE_DEPTH * (4 * 32 + (image_cache["sets"] - 1).bit_length() + 3),
+        "conv_response_queue": im2col_cache.REQUEST_RESPONSE_DEPTH * (8 * min(window_lanes, im2col_cache.LINE_BYTES) + 1),
         "vector_buffers": vector_input_rows * 16 + size * (16 + 4 * 32 + 6),
         "vector_dw_result_queue": 2 * size * 8,
         "vector_write_queue": 2 * (4 * size) * 8,
@@ -273,7 +273,7 @@ def allocation(cache, frames, pool_bytes, budget_bytes, scope="buffer-ram", *,
                                      bank_bytes=bank_bytes, bank_count=bank_count, ia_compact_enable=ia_compact_enable)
     used = measured_state_bits / 8 if scope == "logical-state" else ram_bytes
     return dict(ia_cache_blocks=cache, ps_frame_count=frames, size=size, bus_width=bus_width,
-                conv_request_response_depth=1,
+                conv_request_response_depth=im2col_cache.REQUEST_RESPONSE_DEPTH,
                 compressed_ps=False,
                 ps_frame_store_enabled=bool(compressed),
                 ps_pool_bytes=(layout["default_ps_pool_bytes"] if layout["shared_ia_ps_enabled"]

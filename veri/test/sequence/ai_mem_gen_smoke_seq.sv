@@ -239,6 +239,7 @@ class ai_mem_gen_smoke_seq extends uvm_sequence#(npu_seq_item);
         string cfg_path;
         string cmd;
         string py_bin;
+        string generator_script;
         string fix_mode_arg;
         int rc;
 
@@ -301,15 +302,20 @@ class ai_mem_gen_smoke_seq extends uvm_sequence#(npu_seq_item);
         void'($value$plusargs("MEM_GEN_W_REUSE=%d", gen_w_reuse));
 
         utn_name = get_utn_name();
-        case_dir = $sformatf("../tb/%s", utn_name);
+        if (!$value$plusargs("CASE_DIR=%s", case_dir) || (case_dir == "")) begin
+            `uvm_fatal("CASE_PATH", "CASE_DIR is required")
+        end
         cfg_path = {case_dir, "/config.txt"};
         fix_mode_arg = (gen_fix_mode != 0) ? "--fix_mode" : "";
         py_bin = "python3";
         void'($value$plusargs("PYTHON_BIN=%s", py_bin));
+        if (!$value$plusargs("MEM_GEN_SCRIPT=%s", generator_script) || (generator_script == "")) begin
+            `uvm_fatal("CASE_PATH", "MEM_GEN_SCRIPT is required")
+        end
 
         cmd = $sformatf(
-            "cd ../tb && %s ./generate_test_case_complex_mem.py --K %0d --N %0d --M %0d --lhs_dtype %0d %s --quant_mode %0d --seed %0d --out_dir ./%s",
-            py_bin, gen_k, gen_n, gen_m, gen_lhs_dtype, fix_mode_arg, gen_quant_mode, gen_seed, utn_name
+            "\"%s\" \"%s\" --K %0d --N %0d --M %0d --lhs_dtype %0d %s --quant_mode %0d --seed %0d --out_dir \"%s\"",
+            py_bin, generator_script, gen_k, gen_n, gen_m, gen_lhs_dtype, fix_mode_arg, gen_quant_mode, gen_seed, case_dir
         );
         `uvm_info("MEM_GEN_SEQ", {"Run: ", cmd}, UVM_LOW)
 

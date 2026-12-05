@@ -34,7 +34,7 @@ def digest(path):
 
 def referenced_commits(revision):
     result = subprocess.run(['git', '-C', str(ROOT), 'grep', '-I', '-h', '-E',
-                             '[0-9a-f]{7,40}', revision, '--', 'docs', 'scripts', 'test'],
+                             '[0-9a-f]{7,40}', revision, '--', 'docs', 'scripts', 'test', 'verif'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode not in (0, 1):
         raise RuntimeError(result.stderr.decode(errors='replace'))

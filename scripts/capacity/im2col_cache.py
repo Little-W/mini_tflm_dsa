@@ -8,9 +8,21 @@ DEFAULT_BYTES = 4096
 BYTE_CHOICES = tuple(512 << index for index in range(8))
 WAYS = 2
 LINE_BYTES = 128
-# 每行包含标签、两组时间戳、三组替换次序、有效位和三个两位来源存储体。
+# 同步标签与候选查询标签各保存一份，其余状态按缓存行保存。
 LINE_BITS = LINE_BYTES.bit_length() - 1
-METADATA_BITS_PER_LINE = (32 - LINE_BITS) + 2 * (17 - LINE_BITS) + 3 * 32 + 1 + 3 * 2
+METADATA_COMPONENTS_PER_LINE = {
+    "tags": 32 - LINE_BITS, "lookup_tags": 32 - LINE_BITS,
+    "fill_epoch": 17 - LINE_BITS, "hit_epoch": 17 - LINE_BITS,
+    "fill_rank": 32, "hit_rank": 32, "hint_rank": 32, "valid": 1,
+    "rank_source_0": 2, "rank_source_1": 2, "rank_source_2": 2,
+}
+METADATA_BITS_PER_LINE = sum(METADATA_COMPONENTS_PER_LINE.values())
+REQUEST_RESPONSE_DEPTH = 2
+
+
+def frontend_registers():
+    return dict(REGISTER_DESCRIPTOR=1, REGISTER_ROW_ADDRESS=1,
+                REGISTER_CACHE_REQUEST=1, CACHE_RESPONSE_DEPTH=REQUEST_RESPONSE_DEPTH)
 
 
 def validate_bytes(value):
@@ -24,10 +36,33 @@ def geometry(cache_bytes=DEFAULT_BYTES):
     lines = data_bytes // LINE_BYTES
     metadata_bits = lines * METADATA_BITS_PER_LINE
     return dict(data_bytes=data_bytes, sets=lines // WAYS, ways=WAYS,
-                line_bytes=LINE_BYTES, lines=lines,
+                 line_bytes=LINE_BYTES, lines=lines,
+                 metadata_components_per_line=dict(METADATA_COMPONENTS_PER_LINE),
+                 metadata_components_bits={name: width * lines for name, width in METADATA_COMPONENTS_PER_LINE.items()},
                 metadata_bits_per_line=METADATA_BITS_PER_LINE,
-                metadata_bits=metadata_bits, metadata_bytes=metadata_bits // 8,
-                data_and_metadata_bytes=data_bytes + metadata_bits // 8)
+                 metadata_bits=metadata_bits, metadata_bytes=(metadata_bits + 7) // 8,
+                 data_and_metadata_bytes=data_bytes + (metadata_bits + 7) // 8)
+
+
+def physical_profile(cache_bytes=DEFAULT_BYTES, *, bus_width=64, window_lanes=16):
+    cache = geometry(cache_bytes)
+    if type(bus_width) is not int or bus_width not in (32, 64):
+        raise ValueError("bus_width must be 32 or 64")
+    if type(window_lanes) is not int or window_lanes not in (4, 8, 16):
+        raise ValueError("window_lanes must be 4, 8 or 16")
+    read_width = 8 * min(window_lanes, LINE_BYTES)
+    bank_words = max(bus_width, read_width) // 32
+    request_width = 128 + (cache['sets'] - 1).bit_length() + 3
+    return dict(geometry=cache,
+        top=dict(IM2COL_CACHE_BYTES=cache_bytes, CONV_CACHE_SETS=cache['sets'],
+                 CONV_CACHE_WAYS=WAYS, CONV_LINE_BYTES=LINE_BYTES),
+        frontend=dict(CACHE_SETS=cache['sets'], CACHE_WAYS=WAYS, LINE_BYTES=LINE_BYTES,
+                      BUS_WIDTH=bus_width, **frontend_registers()),
+        ram=dict(DEPTH=cache_bytes // (WAYS * 4), WRITE_WIDTH=bus_width, READ_WIDTH=read_width),
+        ram_instances=WAYS, data_storage_arrays=WAYS * bank_words,
+        data_storage_bits_per_array=cache_bytes * 8 // (WAYS * bank_words),
+        request_bits=REQUEST_RESPONSE_DEPTH * request_width,
+        response_bits=REQUEST_RESPONSE_DEPTH * (read_width + 1))
 
 
 def _positive(value, name):

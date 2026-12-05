@@ -14,7 +14,7 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[2]
 PM=ROOT/"veri/python_model"
 DEFAULT_LABEL="aiEngine_python_cycle_handoff_20261109"
-BAD_DIRS={".git",".svn","__pycache__","obj_dir","out","runs","CMakeFiles",
+BAD_DIRS={".git",".svn","__pycache__","obj","obj_dir","csrc","tmp","out","runs","CMakeFiles",
           ".Xil",".cache",".github",".vscode","proofs","backends","runtime_cache"}
 BAD_SUFFIXES={".o",".a",".so",".pyc",".log",".jou",".fsdb",".vcd",".elf",
               ".bin",".map",".zip",".tgz",".gz",".xz"}
@@ -32,7 +32,7 @@ def copy_file(source,dest):
     # Keep executability, make all shipped content readable for the recipient.
     dest.chmod(0o755 if source.stat().st_mode & 0o111 else 0o644)
 
-def source_tree(source,dest):
+def source_tree(source,dest,*,keep_input_suffixes=()):
     if not source.is_dir(): raise FileNotFoundError(source)
     for current,dirs,files in os.walk(source,followlinks=False):
         dirs[:]=[d for d in dirs if d not in BAD_DIRS and
@@ -41,7 +41,7 @@ def source_tree(source,dest):
                  not (Path(current)/d).is_symlink()]
         for name in files:
             path=Path(current)/name
-            if path.suffix.lower() in BAD_SUFFIXES or name.endswith(("~",".swp",".ninja")):
+            if (path.suffix.lower() in BAD_SUFFIXES and path.suffix.lower() not in keep_input_suffixes) or name.endswith(("~",".swp",".ninja")):
                 continue
             if path.name in {".git","cmake_install.cmake","CMakeCache.txt"}:
                 continue
@@ -55,10 +55,11 @@ def stage(dest,resume=False):
     if dest.exists() and not resume:
         raise FileExistsError(f"{dest} exists; use a different --label or --finalize")
     dest.mkdir(parents=True,exist_ok=resume)
-    for rel in ["rtl","picorv32","include","test","scripts","docs","asic",
+    for rel in ["rtl","picorv32","include","config","scripts","docs","asic",
                 "veri/env","veri/interface","veri/uvc","veri/test","veri/flist",
                 "veri/soc_csrc","veri/tools","veri/top_regression","veri/pcr_model"]:
         source_tree(ROOT/rel,dest/rel)
+    source_tree(ROOT/"verif",dest/"verif",keep_input_suffixes={".bin",".gz"})
     for folder in ["veri/sim","veri/tb"]:
         for p in (ROOT/folder).iterdir():
             if p.is_file() and (p.suffix in {".py",".sv",".svh",".sh",".json",".hier"} or p.name=="Makefile"):

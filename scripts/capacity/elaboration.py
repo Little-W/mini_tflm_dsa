@@ -411,7 +411,9 @@ def read_only_arrays(node, refs, width, variable_names):
     return result
 
 
-def inventory(tree):
+def inventory(tree, *, root_module='npu_axil_top'):
+    if root_module not in ('npu_axil_top', 'npu_top'):
+        raise ValueError(f'Unsupported inventory root: {root_module}')
     refs, width = elaboration_types(tree)
     module_bits, instances, arrays, array_counts, declarations = {}, {}, {}, {}, []
     register_arrays = {}
@@ -480,7 +482,11 @@ def inventory(tree):
                 declarations.append(declaration)
         module_bits[origin] = module_bits.get(origin, 0) + total
         instances[origin] = instances.get(origin, 0) + 1
-    top = next(node for node in tree["modulesp"] if node.get("name") == "npu_axil_top")
+    tops = [node for node in tree['modulesp'] if node.get('type') == 'MODULE' and
+            node.get('origName', node.get('name')) == root_module]
+    if len(tops) != 1:
+        raise ValueError(f'Expected one elaborated {root_module} module, found {len(tops)}')
+    top = tops[0]
     module(top, top["name"], ())
     return dict(total_bits=sum(module_bits.values()), module_bits=module_bits,
                 sequential_bits=sum(item["bits"] for item in declarations),
@@ -595,10 +601,8 @@ def measure(values, *, verilator="verilator", output_dir=None, cache_dir=CACHE, 
         frontend_parameters["LANES"] == hardware_config(values)["WINDOW_LANES"] and \
         frontend_parameters["p_cache_read_width"] == 8 * hardware_config(values)["WINDOW_LANES"]
     architecture = architecture and \
-        all(frontend_parameters[key] == 0 for key in (
-            "REGISTER_DESCRIPTOR", "REGISTER_ROW_ADDRESS")) and \
-        frontend_parameters["REGISTER_CACHE_REQUEST"] == 1 and \
-        frontend_parameters["CACHE_RESPONSE_DEPTH"] == 1
+        all(frontend_parameters[key] == expected for key, expected in
+            model.im2col_cache.frontend_registers().items())
     layout = model.memory_geometry(values["IA_CACHE_BLOCKS"], values["PS_FRAME_COUNT"],
                                    values["PS_POOL_BYTES"], values["SIZE"], bool(values["PCR_ENGINE"]),
                                    **geometry_options)

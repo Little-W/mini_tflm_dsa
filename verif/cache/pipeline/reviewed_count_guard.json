@@ -1,0 +1,14 @@
+{
+  "fault_test_sha256":"db2a8ddf6263092183546fe6ab91ece3b488afe4b7993928ae70994e9182ac29",
+  "pipeline_test_sha256":"2444b608369aefd0693c22022ffbeeec05310f6eb6976d537bb0a42d41be686a",
+  "simulator_sha256":"76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+  "warnings":[
+    {"file":"rtl/common/memory/regfile.v","sha256":"c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725","line":13,"column":26,"code":"WIDTHEXPAND","message":"Operator VAR 'p_ram_style' expects 128 bits on the Initial value, but Initial value's CONST '88'h6175746f' generates 88 bits.","reason":"定宽存储器样式字符串的默认值按声明宽度扩展。"},
+    {"file":"rtl/npu/dma/cache/conv_windowed_cache.sv","sha256":"0ab4f4b5303ffbbf32b12c6c75bf6ef13133d0d2a5b1cbdf56288a143908eea8","line":934,"column":39,"code":"MULTIDRIVEN","message":"Variable written to in always_ff also written by other process (IEEE 1800-2023 9.2.2.4): 'request_count'","reason":"故障注入测试强制请求计数达到满值，以验证断言。"},
+    {"file":"rtl/npu/dma/cache/conv_windowed_cache.sv","sha256":"0ab4f4b5303ffbbf32b12c6c75bf6ef13133d0d2a5b1cbdf56288a143908eea8","line":935,"column":41,"code":"MULTIDRIVEN","message":"Variable written to in always_ff also written by other process (IEEE 1800-2023 9.2.2.4): 'response_count'","reason":"故障注入测试强制响应计数达到满值，以验证断言。"},
+    {"file":"rtl/npu/dma/cache/conv_windowed_cache.sv","sha256":"0ab4f4b5303ffbbf32b12c6c75bf6ef13133d0d2a5b1cbdf56288a143908eea8","line":935,"column":59,"code":"MULTIDRIVEN","message":"Variable written to in always_ff also written by other process (IEEE 1800-2023 9.2.2.4): 'outstanding_count'","reason":"故障注入测试强制在途计数达到满值，以验证断言。"},
+    {"file":"rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv","sha256":"f64ef30ee0f6a1e492b7793145c307202c0dd657c53c31067c1bec22446f62d9","line":30,"column":55,"code":"CMPCONST","message":"Comparison is constant due to limited range","reason":"队列深度为8时，3位队首在第7个展开位置不大于7。"},
+    {"file":"rtl/npu/dma/cache/request/conv_cache_request_path.sv","sha256":"16e674c16dede107b2402aaa03db51892b6bb7c1e7e90b0207ecd6f5cd1d26aa","line":563,"column":22,"code":"CMPCONST","message":"Comparison is constant due to limited range","reason":"单项请求队列的1位计数不可能大于1。"},
+    {"file":"rtl/npu/dma/cache/request/conv_cache_request_path.sv","sha256":"16e674c16dede107b2402aaa03db51892b6bb7c1e7e90b0207ecd6f5cd1d26aa","line":948,"column":25,"code":"CMPCONST","message":"Comparison is constant due to limited range","reason":"单项请求队列的1位计数不可能大于1。"}
+  ]
+}

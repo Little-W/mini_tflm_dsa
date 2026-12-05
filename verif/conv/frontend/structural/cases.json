@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "configured": [
+    {"id": "chunk_mask", "script": "verif/conv/cases/conv_frontend/tools/check_chunk_mask.py", "report_kind": "chunk_mask", "timeout": 1800},
+    {"id": "epoch_shared", "script": "verif/conv/cases/conv_frontend/tools/check_epoch_shared.py", "report_kind": "epoch_shared", "timeout": 1800}
+  ],
+  "aliases": {"check_channel_ranges.py": "check_group_ranges.py"},
+  "requires_configuration": [
+    "check_active_data_selection.py", "check_channel_admission.py", "check_channel_ranges.py",
+    "check_chunk_end_selection.py", "check_commit_address_parameter.py", "check_configuration_arithmetic.py",
+    "check_control_candidates.py", "check_coordinate_bounds.py", "check_decode_configuration.py",
+    "check_descriptor_admission.py", "check_descriptor_admission_ranges.py", "check_descriptor_data_selection.py",
+    "check_descriptor_group_range.py", "check_descriptor_padding.py", "check_descriptor_selection.py",
+    "check_descriptor_shared.py", "check_dma_arithmetic.py", "check_error_selection.py",
+    "check_frontend_address.py", "check_frontend_event_domains.py", "check_frontend_partition.py",
+    "check_frontend_payload_candidates.py", "check_frontend_range_comparisons.py", "check_geometry_arithmetic.py",
+    "check_group_end_formats.py", "check_group_ranges.py", "check_group_selection.py", "check_history_delta.py",
+    "check_history_prefetch.py", "check_kernel_column_payload.py", "check_kernel_last_selection.py",
+    "check_operation_stage.py", "check_payload_context.py", "check_position_snapshot.py",
+    "check_prefetch_shared.py", "check_prepare_shared.py", "check_preview_capture.py", "check_range_data_choice.py",
+    "check_range_decode_controls.py", "check_request_address_selection.py", "check_request_context.py",
+    "check_request_metadata.py", "check_request_qualification.py", "check_request_stage.py",
+    "check_return_formatter.py", "check_s8_formatter.py", "check_sample_offsets.py", "check_saved_word.py",
+    "check_shared_index.py", "check_short_address_sum.py", "check_short_sums.py", "check_small_decode.py", "check_state_context.py",
+    "check_stream_address_context.py", "check_stream_admission.py", "check_stream_arithmetic.py",
+    "check_stream_position_write.py", "check_target_eligibility.py", "check_tile_context.py",
+    "check_tile_group_candidates.py", "check_tile_group_threshold.py", "check_transfer_range_choice.py",
+    "check_word_range.py", "check_word_state.py", "check_wrap_updates.py"
+  ]
+}

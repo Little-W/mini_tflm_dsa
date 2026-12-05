@@ -6,6 +6,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+sys.dont_write_bytecode = True
+from verification_paths import make_command, output_path, work_directory
+from build_paths import tool_environment
 
 
 def run_command(cmd, cwd, log_path, timeout):
@@ -14,6 +17,7 @@ def run_command(cmd, cwd, log_path, timeout):
         process = subprocess.Popen(
             cmd,
             cwd=cwd,
+            env=tool_environment(cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -153,8 +157,8 @@ def main():
                         help="place runtime data at byte offsets to exercise DMA unaligned access")
     args = parser.parse_args()
 
-    sim_dir = Path(__file__).resolve().parent
-    log_root = (sim_dir / args.log_root).resolve()
+    sim_dir = work_directory()
+    log_root = output_path(args.log_root)
     exception_root = log_root / "exception_cases"
     summary_path = log_root / "summary.txt"
     log_root.mkdir(parents=True, exist_ok=True)
@@ -192,7 +196,7 @@ def main():
                 if combo not in compiled:
                     seed = args.start_seed
                     case_name = f"axi_soc_c_{combo_label}_compile"
-                    case_dir = f"../tb/{case_name}"
+                    case_dir = str(log_root / "cases" / case_name)
                     compile_vars = make_vars(
                         seed, case_name, case_dir, args.min_dim, args.max_dim,
                         dim_multiple, size, cache_blocks, ps_frame_count,
@@ -205,7 +209,7 @@ def main():
                     if args.soc_app == "runtime":
                         compile_targets.append("soc_runtime_c")
                     build_code, _ = run_command(
-                        ["make", *compile_targets, *compile_vars],
+                        make_command(*compile_targets, *compile_vars),
                         sim_dir,
                         build_log,
                         args.timeout,
@@ -220,7 +224,7 @@ def main():
                 for iteration in range(1, args.iterations + 1):
                     seed = args.start_seed + iteration - 1
                     case_name = f"axi_soc_c_{combo_label}_i{iteration:04d}"
-                    case_dir = f"../tb/{case_name}"
+                    case_dir = str(log_root / "cases" / case_name)
                     case_path = (sim_dir / case_dir).resolve()
                     iter_log = log_root / f"{combo_label}_iter_{iteration:04d}_seed_{seed}.log"
                     vars_for_make = make_vars(
@@ -244,7 +248,7 @@ def main():
 
                     print(f"iter {iteration}: {combo_label}, seed={seed}, running make sim")
                     return_code, output = run_command(
-                        ["make", "sim", *vars_for_make], sim_dir, iter_log, args.timeout)
+                        make_command("sim", *vars_for_make), sim_dir, iter_log, args.timeout)
 
                     total_count += 1
                     if return_code == 0 and iteration_passed(output):

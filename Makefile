@@ -2,6 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))config/npu_config.mk
 ROOT := $(abspath .)
+export PYTHONDONTWRITEBYTECODE := 1
 VCS ?= vcs
 PYTHON ?= python3
 SIZE ?= 4
@@ -33,7 +34,7 @@ SOC_CPU_MEM_DP ?= $(DEPLOY_CPU_MEM_WORDS)
 TFLM_APP ?= $(DEPLOY_TFLM_APP)
 
 UNIT_TESTS := axi_dual_block_dma axi_block_dma_arbiter ps_buffer compute_core npu_top
-UNIT_BUILD := $(ROOT)/build/vcs/unit
+UNIT_BUILD := $(ROOT)/build/verification/vcs/unit
 NPU_PACKAGES := $(ROOT)/rtl/npu/writeback/requant_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_frontend_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_control_pkg.sv
 NPU_RTL := $(NPU_PACKAGES) $(filter-out $(NPU_PACKAGES),$(sort $(shell find $(ROOT)/rtl/npu -type f \( -name '*.sv' -o -name '*.v' \))))
 NPU_RTL += $(if $(filter 1,$(ASIC_SRAM)),$(ROOT)/asic/rtl/smic40_sram_1r1w.sv $(SRAM_ROOT)/RAMTP128X16/verilog/RAMTP128X16.v $(SRAM_ROOT)/RAMTP1024X16/verilog/RAMTP1024X16.v,)
@@ -45,11 +46,11 @@ PS_CODEC_RTL := $(sort $(wildcard $(ROOT)/rtl/npu/ps_compact/*.sv))
 
 UNIT_DMA_PACKAGES := rtl/npu/conv/conv_im2col_pkg.sv rtl/npu/conv/conv_im2col_frontend_pkg.sv rtl/npu/conv/vector_engine_pkg.sv rtl/npu/conv/vector_engine_control_pkg.sv
 UNIT_DMA_RTL := $(UNIT_DMA_PACKAGES) $(filter-out $(UNIT_DMA_PACKAGES),$(sort $(shell find rtl/npu/conv rtl/npu/dma/cache rtl/npu/dma/window -type f \( -name '*.sv' -o -name '*.v' \)))) rtl/npu/dma/block/axi_linear_block_dma.sv rtl/npu/dma/dma_register_buffer.sv rtl/npu/dma/block/axi_write_page_guard.sv rtl/npu/dma/block/axi_dual_block_dma.sv $(COMMON_RTL)
-SRCS_axi_dual_block_dma := $(UNIT_DMA_RTL) test/axi_dual_block_dma/tb_axi_dual_block_dma.sv
-SRCS_axi_block_dma_arbiter := $(UNIT_DMA_RTL) rtl/npu/dma/block/axi_block_dma_arbiter.sv test/axi_block_dma_arbiter/tb_axi_block_dma_arbiter.sv
-SRCS_ps_buffer := test/ps_buffer/tb_ps_buffer.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(PS_CODEC_RTL)
-SRCS_compute_core := $(COMPUTE_DATA_DIR)/test_params_pkg.sv test/compute_core/tb_compute_core_if.sv test/compute_core/compute_core_test.sv test/compute_core/tb_compute_core.sv $(COMPUTE_RTL)/compute_core.sv $(COMPUTE_RTL)/bias_mux.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(COMPUTE_RTL)/ws_systolic_array.sv $(COMPUTE_RTL)/ws_systolic_cell.sv $(PS_CODEC_RTL)
-SRCS_npu_top := test/npu_top/tb_npu_top.sv test/npu_top/tb_sirv_stubs.v test/dep_modules/ddr_axi_mem_model.sv $(NPU_RTL) $(COMMON_RTL) test/monitors/ia_loader_ctrl_observer.sv test/monitors/vec_s8_to_fifo_observer.sv
+SRCS_axi_dual_block_dma := $(UNIT_DMA_RTL) verif/axi/cases/axi_dual_block_dma/tb_axi_dual_block_dma.sv
+SRCS_axi_block_dma_arbiter := $(UNIT_DMA_RTL) rtl/npu/dma/block/axi_block_dma_arbiter.sv verif/axi/cases/axi_block_dma_arbiter/tb_axi_block_dma_arbiter.sv
+SRCS_ps_buffer := verif/ps/cases/ps_buffer/tb_ps_buffer.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(PS_CODEC_RTL)
+SRCS_compute_core := $(COMPUTE_DATA_DIR)/test_params_pkg.sv verif/compute/core/tb_compute_core_if.sv verif/compute/core/compute_core_test.sv verif/compute/core/tb_compute_core.sv $(COMPUTE_RTL)/compute_core.sv $(COMPUTE_RTL)/bias_mux.sv $(BUFFER_RTL)/ps_buffer.sv $(BUFFER_RTL)/partial_sum/ps_buffer_wide_fifo.sv $(BUFFER_RTL)/partial_sum/ps_buffer_exact_ram.sv $(COMMON_RTL) $(COMPUTE_RTL)/ws_systolic_array.sv $(COMPUTE_RTL)/ws_systolic_cell.sv $(PS_CODEC_RTL)
+SRCS_npu_top := verif/top/cases/npu_top/tb_npu_top.sv verif/top/cases/npu_top/tb_sirv_stubs.v verif/support/models/ddr_axi_mem_model.sv $(NPU_RTL) $(COMMON_RTL) verif/monitors/support/ia_loader_ctrl_observer.sv verif/monitors/support/vec_s8_to_fifo_observer.sv
 PASS_axi_dual_block_dma := [AXI_DUAL_DMA] ALL PASS
 PASS_axi_block_dma_arbiter := [AXI_ARB] ALL PASS
 PASS_ps_buffer := PASS: partial-sum replay
@@ -62,6 +63,9 @@ UNIT_DEFINES = $(if $(filter 1,$(PCR_ENGINE)),+define+TB_MEM_WORDS=131072,) $(if
 .PHONY: help vcs-unit vcs-unit-% vcs-unit-build vcs-uvm vcs-axil vcs-soc vcs-top vcs-tflm vcs-nmsis-abi clean-vcs prepare-vcs-python
 
 help:
+	@echo 'make verification-path-test  Check verification build-directory containment'
+	@echo 'make verification-list       List standard verification suites'
+	@echo 'make verification SUITES="paths dma"  Run selected verification suites in order'
 	@echo 'make menuconfig               Edit NPU parameters in an interactive terminal menu'
 	@echo 'make capacity-show/check     Show or validate effective NPU_CONFIG parameters'
 	@echo 'make capacity-solve MAX_RAM_KIB=<n>    Optimize buffer RAM and update NPU_CONFIG'
@@ -102,6 +106,63 @@ help:
 	@echo 'Config: NPU_CONFIG=$(NPU_CONFIG) (command-line parameters take priority)'
 	@echo 'Parameters: SIZE IA_CACHE_BLOCKS IA_COMPACT_ENABLE IM2COL_CACHE_BYTES PS_FRAME_COUNT AXI_READ_OUTSTANDING SEED SIM_ARGS'
 
+.PHONY: verification-path-test
+verification-path-test:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $(ROOT)/veri/sim/test_build_paths.py
+
+VERIFICATION_SUITES := paths environment dma dma-four-state conv vector tflm-build uvm-axil uvm-soc
+SUITES ?= paths dma
+.PHONY: verification verification-list verification-paths verification-environment verification-dma verification-dma-four-state verification-conv verification-vector verification-tflm-build verification-uvm-axil verification-uvm-soc
+verification-list:
+	@printf '%s\n' $(VERIFICATION_SUITES)
+
+.PHONY: case-list case-inventory case-run
+CASE_ID ?= dma.abort
+CASE_ARGS ?=
+case-list:
+	$(PYTHON) $(ROOT)/verif/case_manager.py list
+case-inventory:
+	$(PYTHON) $(ROOT)/verif/case_manager.py inventory
+case-run:
+	$(PYTHON) $(ROOT)/verif/case_manager.py run '$(CASE_ID)' $(CASE_ARGS)
+
+verification:
+	@set -e; for suite in $(SUITES); do \
+	  case ' $(VERIFICATION_SUITES) ' in *" $$suite "*) ;; *) echo "Unknown verification suite: $$suite" >&2; exit 2;; esac; \
+	done; \
+	for suite in $(SUITES); do $(MAKE) --no-print-directory verification-$$suite; done
+
+verification-paths: verification-path-test
+
+verification-environment:
+	$(PYTHON) -B -m unittest discover -s veri/sim -p 'test_*paths.py' -v
+	$(PYTHON) -B -m unittest discover -s verif/conv/npu -p test_output_paths.py -v
+	$(PYTHON) -B $(ROOT)/verif/tests/test_case_manager.py
+	$(PYTHON) -B $(ROOT)/verif/tests/test_matrix_layout_paths.py
+	$(PYTHON) -B $(ROOT)/verif/tests/test_benchmark_helpers.py
+	$(PYTHON) -B $(ROOT)/verif/tests/test_diagnostic_review.py
+	$(PYTHON) -B $(ROOT)/verif/tests/test_frontend_suite_paths.py
+	$(PYTHON) -B -m unittest discover -s verif/capacity/unit -p 'test_*.py' -v
+	$(PYTHON) -B -m unittest discover -s verif/performance/unit -p 'test_*.py' -v
+	$(PYTHON) -B $(ROOT)/verif/tflm/model_benchmark/test_report_validation.py
+	$(PYTHON) -B $(ROOT)/verif/tflm/model_benchmark/test_softmax_reference.py
+
+verification-dma:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $(ROOT)/verif/dma/abort/run.py dma_abort --verilator '$(VERILATOR)' --out '$(ROOT)/build/verification/dma_abort'
+
+verification-dma-four-state:
+	@set -e; for bus in 32 64; do \
+	  $(PYTHON) $(ROOT)/verif/dma/window/run_four_state.py --case all --seed $(SEED) --bus-width $$bus --out '$(ROOT)/build/verification/dma_four_state'; \
+	done
+
+verification-tflm-build:
+	$(PYTHON) $(ROOT)/verif/tflm/makefile_paths/run.py
+
+verification-conv: conv-verify
+verification-vector: vector-engine-test
+verification-uvm-axil: vcs-axil
+verification-uvm-soc: vcs-soc
+
 vcs-unit:
 	@set -e; for unit in $(UNIT_TESTS); do $(MAKE) --no-print-directory vcs-unit-$$unit; done
 
@@ -110,20 +171,22 @@ vcs-unit-%:
 
 vcs-unit-build: capacity-check $(NPU_CONFIG)
 	@test -n "$(SRCS_$(UNIT))" || { echo 'Unknown unit: $(UNIT)' >&2; exit 2; }
+	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) '$(ROOT)/veri/sim/build_paths.py' '$(UNIT_DIR)' '$(COMPUTE_DATA_DIR)' '$(UNIT_DIR)/$(LOG_NAME).log'
 	@mkdir -p '$(UNIT_DIR)'
+	@mkdir -p '$(UNIT_DIR)/tmp'
 	@if [ '$(UNIT)' = compute_core ] && [ '$(COMPUTE_DATA_DIR)' = '$(UNIT_BUILD)/compute_case' ]; then \
 	  mkdir -p '$(COMPUTE_DATA_DIR)'; \
-	  cd '$(COMPUTE_DATA_DIR)' && $(PYTHON) '$(ROOT)/test/compute_core/gen_mats.py' --seed $(SEED); \
+	  cd '$(COMPUTE_DATA_DIR)' && $(PYTHON) '$(ROOT)/verif/compute/core/gen_mats.py' --seed $(SEED); \
 	fi
-	$(VCS) -full64 -sverilog -timescale=1ns/1ps $(if $(filter 1,$(DEBUG)),-debug_access+all,) -top tb_$(UNIT) \
-	  $(UNIT_DEFINES) $(PCR_DEFINES) +incdir+$(ROOT)/include +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/test/compute_core \
+	cd '$(UNIT_DIR)' && TMPDIR='$(UNIT_DIR)/tmp' $(VCS) -full64 -sverilog -timescale=1ns/1ps $(if $(filter 1,$(DEBUG)),-debug_access+all,) -top tb_$(UNIT) \
+	  $(UNIT_DEFINES) $(PCR_DEFINES) +incdir+$(ROOT)/include +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/verif/compute/core \
 	  -Mdir='$(UNIT_DIR)/csrc' -o '$(UNIT_DIR)/simv' \
 	  -l '$(UNIT_DIR)/compile.log' $(foreach src,$(SRCS_$(UNIT)),$(if $(filter /%,$(src)),$(src),$(ROOT)/$(src)))
 
 .PHONY: vcs-unit-run
 vcs-unit-run: vcs-unit-build
 	@if [ '$(UNIT)' = npu_top ]; then \
-	  $(PYTHON) test/npu_top/gen_mem.py --out_dir '$(UNIT_DIR)/case' \
+	  $(PYTHON) verif/top/cases/npu_top/gen_mem.py --out_dir '$(UNIT_DIR)/case' \
 	    --size $(SIZE) --ia_cache_blocks $(IA_CACHE_BLOCKS) --ps_frame_count $(PS_FRAME_COUNT) $(GEN_ARGS) \
 	    $(if $(filter 1,$(PCR_ENGINE)),--pcr-engine --ps_pool_bytes $(PS_POOL_BYTES) $(if $(filter 1,$(PS_FORCE_RAW)),--ps-force-raw,),); \
 	fi
@@ -148,9 +211,10 @@ vcs-param-npu:
 	done; done
 
 vcs-random-compute:
+	@PYTHONDONTWRITEBYTECODE=1 $(PYTHON) '$(ROOT)/veri/sim/build_paths.py' '$(UNIT_BUILD)/compute_random'
 	@set -e; for ((i=0; i<$(COUNT); i++)); do \
 	  current_seed=$$(( $(SEED) + i )); dir='$(UNIT_BUILD)/compute_random/'$$current_seed; \
-	  mkdir -p "$$dir"; (cd "$$dir" && $(PYTHON) '$(ROOT)/test/compute_core/gen_mats.py' --seed $$current_seed --random-shape); \
+	  mkdir -p "$$dir"; (cd "$$dir" && $(PYTHON) '$(ROOT)/verif/compute/core/gen_mats.py' --seed $$current_seed --random-shape); \
 	  $(MAKE) --no-print-directory vcs-unit-run UNIT=compute_core COMPUTE_DATA_DIR="$$dir" LOG_NAME=random_$$current_seed; \
 	done
 
@@ -177,7 +241,8 @@ vcs-tflm: prepare-vcs-python
 	  SOC_AXI_READ_OUTSTANDING=$(AXI_READ_OUTSTANDING) PCR_ENGINE=$(PCR_ENGINE) PS_POOL_BYTES=$(PS_POOL_BYTES) PS_FORCE_RAW=$(PS_FORCE_RAW) DUMPOPTS=0 SIM_ARGS='$(SIM_ARGS)'
 
 clean-vcs:
-	rm -rf '$(UNIT_BUILD)'
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) '$(ROOT)/veri/sim/build_paths.py' --clean-under '$(ROOT)/build/verification/vcs' -- '$(UNIT_BUILD)'
+	rm -rf -- '$(UNIT_BUILD)'
 
 .PHONY: model-list model-select model-build
 model-list:
@@ -214,7 +279,7 @@ pcr-backend: capacity-check
 # specify storage mode and capacity independently of menuconfig.
 VERILATOR ?= verilator
 YOSYS ?= yosys
-CONV_BUILD_DIR ?= $(ROOT)/build/conv_verify
+CONV_BUILD_DIR ?= $(ROOT)/build/verification/conv
 CONV_JOBS ?= 2
 CONV_SIZES ?= 16
 CONV_DMA_SIZES ?= 4 16
@@ -237,83 +302,83 @@ conv-verify:
 	done
 
 conv-model:
-	$(PYTHON) test/conv_frontend/tests/run_model_tests.py
+	$(PYTHON) verif/conv/frontend/tests/run_model_tests.py
 
 conv-vectors:
-	$(PYTHON) test/conv_models/generate_vectors.py --out '$(CONV_BUILD_DIR)/vectors'
+	$(PYTHON) verif/conv/cases/conv_models/generate_vectors.py --out '$(CONV_BUILD_DIR)/vectors'
 
 conv-frontend:
-	$(CONV_TOOL_ENV) $(PYTHON) test/conv_frontend/tools/run_rtl_suite.py
+	$(CONV_TOOL_ENV) $(PYTHON) verif/conv/frontend/tools/run_rtl_suite.py --out '$(CONV_BUILD_DIR)/frontend'
 
 conv-soc-ram:
-	$(CONV_TOOL_ENV) $(PYTHON) test/conv_soc_ram/run.py
+	$(CONV_TOOL_ENV) $(PYTHON) verif/conv/soc_ram/run.py --out '$(CONV_BUILD_DIR)/soc_ram'
 
 conv-read-guard:
-	$(CONV_TOOL_ENV) $(PYTHON) test/conv_guard/run.py
+	$(CONV_TOOL_ENV) $(PYTHON) verif/conv/read_guard/run.py --out '$(CONV_BUILD_DIR)/guard'
 
 conv-page-split:
-	$(PYTHON) test/linear_dma_4k/run.py --verilator '$(VERILATOR)' --out '$(CONV_BUILD_DIR)/linear_dma_4k'
-	$(PYTHON) test/dma_page_guard/run.py --verilator '$(VERILATOR)' --out '$(CONV_BUILD_DIR)/dma_page_guard'
+	$(PYTHON) verif/dma/linear_4k/run.py --verilator '$(VERILATOR)' --out '$(CONV_BUILD_DIR)/linear_dma_4k'
+	$(PYTHON) verif/dma/page_guard/run.py --verilator '$(VERILATOR)' --out '$(CONV_BUILD_DIR)/dma_page_guard'
 
 conv-reuse:
-	$(CONV_TOOL_ENV) $(PYTHON) test/conv_reuse/run.py
+	$(CONV_TOOL_ENV) $(PYTHON) verif/conv/reuse/run.py --out '$(CONV_BUILD_DIR)/reuse'
 
 conv-driver:
-	$(PYTHON) test/conv_driver/run.py
+	$(PYTHON) verif/conv/driver/run.py
 
 conv-pcr-guard:
-	$(PYTHON) test/conv_pcr_guard/run.py --out '$(CONV_BUILD_DIR)/pcr_guard'
+	$(PYTHON) verif/conv/driver/pcr_guard/run.py --out '$(CONV_BUILD_DIR)/pcr_guard'
 
 conv-dma:
-	$(PYTHON) test/conv_dma/run.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --sizes $(CONV_DMA_SIZES) --out '$(CONV_BUILD_DIR)/dma/matrix'
-	$(PYTHON) test/conv_dma/run.py --legacy-only --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/dma/legacy'
-	$(PYTHON) test/conv_dma/npu_cases.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --sizes $(CONV_SIZES) --out '$(CONV_BUILD_DIR)/dma/npu'
+	$(PYTHON) verif/conv/dma/run.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --sizes $(CONV_DMA_SIZES) --out '$(CONV_BUILD_DIR)/dma/matrix'
+	$(PYTHON) verif/conv/dma/run.py --legacy-only --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/dma/legacy'
+	$(PYTHON) verif/conv/dma/npu_cases.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --sizes $(CONV_SIZES) --out '$(CONV_BUILD_DIR)/dma/npu'
 	$(MAKE) conv-operand-drain
 
 conv-operand-drain:
-	$(PYTHON) test/conv_dma/operand_drain/run.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/dma/operand_drain'
+	$(PYTHON) verif/conv/dma/operand_drain/run.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/dma/operand_drain'
 
 conv-npu:
-	$(PYTHON) test/conv_npu/run.py --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/npu'
+	$(PYTHON) verif/conv/npu/run.py --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/npu'
 
 conv-input-audit:
-	$(PYTHON) test/conv_npu/run.py --reuse-audit --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/input_audit'
+	$(PYTHON) verif/conv/npu/run.py --reuse-audit --verilator '$(VERILATOR)' --sizes $(CONV_SIZES) --cache-sets $(CONV_CACHE_SETS) --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/input_audit'
 
 conv-capacity:
-	$(PYTHON) test/conv_npu/capacity.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/capacity'
+	$(PYTHON) verif/conv/npu/capacity.py --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/capacity'
 
 conv-real-cnn: conv-capacity
-	$(PYTHON) test/conv_npu/model_shapes.py --tiling-policy driver-auto --binaries-root '$(CONV_BUILD_DIR)/capacity' --out '$(CONV_BUILD_DIR)/real_cnn' --bypass
+	$(PYTHON) verif/conv/npu/model_shapes.py --tiling-policy driver-auto --binaries-root '$(CONV_BUILD_DIR)/capacity' --out '$(CONV_BUILD_DIR)/real_cnn' --bypass
 
 conv-cosim:
 	@set -e; for size in $(CONV_COSIM_SIZES); do \
-	  $(PYTHON) test/conv_cosim/run.py --size $$size --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build' --out '$(CONV_BUILD_DIR)/cosim_s'$$size; \
+	  $(PYTHON) verif/conv/cosim/run.py --size $$size --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build' --out '$(CONV_BUILD_DIR)/cosim_s'$$size; \
 	done
 
 conv-axil-protocol:
-	$(PYTHON) test/conv_cosim/run.py --axil-protocol-only --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
+	$(PYTHON) verif/conv/cosim/run.py --axil-protocol-only --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
 
 conv-disabled-config:
-	$(PYTHON) test/conv_cosim/run.py --disabled-per-channel --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
-	$(PYTHON) test/conv_cosim/run.py --disabled-is --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
+	$(PYTHON) verif/conv/cosim/run.py --disabled-per-channel --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
+	$(PYTHON) verif/conv/cosim/run.py --disabled-is --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build'
 
 conv-narrow-kernel:
-	$(PYTHON) test/conv_cosim/run.py --narrow-kernel --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build' --out '$(CONV_BUILD_DIR)/cosim_narrow_kernel'
+	$(PYTHON) verif/conv/cosim/run.py --narrow-kernel --verilator '$(VERILATOR)' --jobs $(CONV_JOBS) --build '$(CONV_BUILD_DIR)/cosim_build' --out '$(CONV_BUILD_DIR)/cosim_narrow_kernel'
 
 # Requires the pinned PicoRV32 submodule and a bare-metal RISC-V C toolchain.
-# Kept separate from host-only conv-verify; see test/conv_soc_perf/README.md.
+# Kept separate from host-only conv-verify; see verif/conv/cases/conv_soc_perf/README.md
 conv-soc-perf:
-	$(PYTHON) test/conv_soc_perf/run.py --verilator '$(VERILATOR)' --gcc '$(CONV_RISCV_GCC)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/soc_perf' $(CONV_SOC_FLAGS)
+	$(PYTHON) verif/conv/soc_perf/run.py --verilator '$(VERILATOR)' --gcc '$(CONV_RISCV_GCC)' --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/soc_perf' $(CONV_SOC_FLAGS)
 
 conv-gemm-regression:
-	$(PYTHON) test/conv_regression/run.py --root '$(ROOT)' --verilator '$(VERILATOR)' --pcr --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/gemm' $(if $(strip $(CONV_BASELINE)),--compare '$(CONV_BASELINE)',$(if $(strip $(CONV_BASELINE_REF)),--baseline-ref '$(CONV_BASELINE_REF)',))
+	$(PYTHON) verif/conv/regression/run.py --root '$(ROOT)' --verilator '$(VERILATOR)' --pcr --jobs $(CONV_JOBS) --out '$(CONV_BUILD_DIR)/gemm' $(if $(strip $(CONV_BASELINE)),--compare '$(CONV_BASELINE)',$(if $(strip $(CONV_BASELINE_REF)),--baseline-ref '$(CONV_BASELINE_REF)',))
 
 conv-ram-inference:
-	$(PYTHON) test/conv_ram_inference/run.py --yosys '$(YOSYS)'
+	$(PYTHON) verif/conv/ram_inference/run.py --yosys '$(YOSYS)'
 
 # DW/pooling runners exercise the common vector engine.
 # VECTOR_PE_COUNT is a compile-time arithmetic width; VECTOR_TILE sets staging capacity.
-VECTOR_BUILD_DIR ?= $(ROOT)/build/vector_engine_verify
+VECTOR_BUILD_DIR ?= $(ROOT)/build/verification/vector/engine
 VECTOR_PE_COUNT ?= 8
 VECTOR_TILE ?= 16
 VECTOR_JOBS ?= 1
@@ -332,33 +397,33 @@ vector-engine-test:
 	done
 
 vector-engine-driver:
-	$(PYTHON) test/vector_engine_driver/run.py --out '$(VECTOR_BUILD_DIR)/driver'
+	$(PYTHON) verif/vector/driver/run.py --out '$(VECTOR_BUILD_DIR)/driver'
 
 vector-engine-unit:
-	$(PYTHON) test/vector_engine/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --tile $(VECTOR_TILE) --pes $(VECTOR_PE_COUNT) --out '$(VECTOR_BUILD_DIR)/unit'
+	$(PYTHON) verif/vector/engine/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --tile $(VECTOR_TILE) --pes $(VECTOR_PE_COUNT) --out '$(VECTOR_BUILD_DIR)/unit'
 
 vector-engine-regs:
-	$(PYTHON) test/vector_engine_regs/run.py --verilator '$(VERILATOR)' --out '$(VECTOR_BUILD_DIR)/registers'
+	$(PYTHON) verif/vector/registers/run.py --verilator '$(VERILATOR)' --out '$(VECTOR_BUILD_DIR)/registers'
 
 vector-engine-cosim:
-	$(PYTHON) test/vector_engine_cosim/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --size $(VECTOR_TILE) --pe-count $(VECTOR_PE_COUNT) --out '$(VECTOR_BUILD_DIR)/cosim'
+	$(PYTHON) verif/vector/cosim/run.py --pcr --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --size $(VECTOR_TILE) --pe-count $(VECTOR_PE_COUNT) --out '$(VECTOR_BUILD_DIR)/cosim'
 
 vector-engine-disabled:
-	$(PYTHON) test/vector_engine_cosim/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --size $(VECTOR_TILE) --pe-count $(VECTOR_PE_COUNT) --disabled --out '$(VECTOR_BUILD_DIR)/disabled'
+	$(PYTHON) verif/vector/cosim/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --size $(VECTOR_TILE) --pe-count $(VECTOR_PE_COUNT) --disabled --out '$(VECTOR_BUILD_DIR)/disabled'
 
 vector-engine-regression:
-	$(PYTHON) test/conv_dma/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --legacy-only --out '$(VECTOR_BUILD_DIR)/regression/legacy'
-	$(PYTHON) test/conv_dma/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --sizes 4 16 --out '$(VECTOR_BUILD_DIR)/regression/matrix'
-	$(PYTHON) test/conv_npu/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --sizes 16 --out '$(VECTOR_BUILD_DIR)/regression/conv'
+	$(PYTHON) verif/conv/dma/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --legacy-only --out '$(VECTOR_BUILD_DIR)/regression/legacy'
+	$(PYTHON) verif/conv/dma/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --sizes 4 16 --out '$(VECTOR_BUILD_DIR)/regression/matrix'
+	$(PYTHON) verif/conv/npu/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --sizes 16 --out '$(VECTOR_BUILD_DIR)/regression/conv'
 
 vector-engine-sweep:
-	$(PYTHON) test/vector_engine/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --tile $(VECTOR_TILE) --pes $(VECTOR_PE_SWEEP) --perf --out '$(VECTOR_BUILD_DIR)/pe_sweep'
+	$(PYTHON) verif/vector/engine/run.py --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) --tile $(VECTOR_TILE) --pes $(VECTOR_PE_SWEEP) --perf --out '$(VECTOR_BUILD_DIR)/pe_sweep'
 
 vector-engine-area:
-	$(PYTHON) test/vector_engine/synth_pe.py --yosys '$(YOSYS)' --counts $(VECTOR_PE_SWEEP) --out '$(VECTOR_BUILD_DIR)/pe_area'
+	$(PYTHON) verif/vector/engine/synth_pe.py --yosys '$(YOSYS)' --counts $(VECTOR_PE_SWEEP) --out '$(VECTOR_BUILD_DIR)/pe_area'
 
 vector-engine-soc:
-	$(PYTHON) test/model_benchmark/run_suite.py --out '$(MODEL_BENCHMARK_OUT)' \
+	$(PYTHON) verif/tflm/model_benchmark/run_suite.py --out '$(MODEL_BENCHMARK_OUT)' \
 	  --prepared '$(MODEL_BENCHMARK_PREPARED)' --gcc '$(MODEL_BENCHMARK_GCC)' \
 	  --verilator '$(VERILATOR)' --jobs $(VECTOR_JOBS) \
 	  --run-jobs $(MODEL_BENCHMARK_RUN_JOBS) $(MODEL_BENCHMARK_ARGS)
@@ -367,33 +432,33 @@ PS_SOC_DIR ?= $(ROOT)/build/ps_compression/soc
 PS_SOC_FLAGS ?=
 .PHONY: ps-stream-verify ps-compression-soc shared-memory-test shared-memory-structure dip-array-test
 dip-array-test:
-	$(PYTHON) test/dip_array/run.py --verilator '$(VERILATOR)' --jobs '$(CONV_JOBS)' --out '$(PS_VERIFY_DIR)/dip_array'
-	$(PYTHON) test/dip_weights/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/dip_weights'
+	$(PYTHON) verif/compute/dip_array/run.py --verilator '$(VERILATOR)' --jobs '$(CONV_JOBS)' --out '$(PS_VERIFY_DIR)/dip_array'
+	$(PYTHON) verif/compute/dip_weights/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/dip_weights'
 
 ps-stream-verify:
-	$(PYTHON) test/ps_compression/run_stream_rtl.py --verilator '$(VERILATOR)' --target codec --out '$(PS_VERIFY_DIR)/codec'
-	$(PYTHON) test/ps_compression/run_frame_store.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/store'
-	$(PYTHON) test/ps_compression/run_frame_store.py --verilator '$(VERILATOR)' --force-raw --out '$(PS_VERIFY_DIR)/store_raw'
-	$(PYTHON) test/ps_compression/run_window_scheduler.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/scheduler'
-	$(PYTHON) test/run_cpp_rtl.py dma_abort --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/dma_abort'
+	$(PYTHON) verif/ps/codec/run.py --verilator '$(VERILATOR)' --target codec --out '$(PS_VERIFY_DIR)/codec'
+	$(PYTHON) verif/ps/frame_store/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/store'
+	$(PYTHON) verif/ps/frame_store/run.py --verilator '$(VERILATOR)' --force-raw --out '$(PS_VERIFY_DIR)/store_raw'
+	$(PYTHON) verif/ps/window_scheduler/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/scheduler'
+	$(PYTHON) verif/dma/abort/run.py dma_abort --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/dma_abort'
 
 ps-compression-soc:
-	$(PYTHON) test/ps_compression/run_soc.py --verilator '$(VERILATOR)' --gcc '$(MODEL_BENCHMARK_GCC)' --prepared '$(MODEL_BENCHMARK_PREPARED)' --out '$(PS_SOC_DIR)' --pool-bytes '$(PS_POOL_BYTES)' --jobs '$(CONV_JOBS)' $(PS_SOC_FLAGS)
+	$(PYTHON) verif/ps/soc/run.py --verilator '$(VERILATOR)' --gcc '$(MODEL_BENCHMARK_GCC)' --prepared '$(MODEL_BENCHMARK_PREPARED)' --out '$(PS_SOC_DIR)' --pool-bytes '$(PS_POOL_BYTES)' --jobs '$(CONV_JOBS)' $(PS_SOC_FLAGS)
 
 shared-memory-test:
-	$(PYTHON) test/ia_shared/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/ia_shared'
-	$(PYTHON) test/shared_ia_ps/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/shared_store'
-	$(PYTHON) test/shared_ia_ps/run.py --verilator '$(VERILATOR)' --force-raw --out '$(PS_VERIFY_DIR)/shared_store_raw'
-	$(PYTHON) test/capacity/run_shared_bank_registers.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/shared_registers'
-	$(PYTHON) test/ps_compression/run_shared_npu.py --verilator '$(VERILATOR)' --jobs '$(CONV_JOBS)' --out '$(PS_VERIFY_DIR)/shared_npu'
-	$(PYTHON) test/ps_compression/run_literal_bound_npu.py --sim '$(PS_VERIFY_DIR)/shared_npu/sim' --out '$(PS_VERIFY_DIR)/literal_bound_npu'
+	$(PYTHON) verif/ia/shared/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/ia_shared'
+	$(PYTHON) verif/shared/ia_ps/run.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/shared_store'
+	$(PYTHON) verif/shared/ia_ps/run.py --verilator '$(VERILATOR)' --force-raw --out '$(PS_VERIFY_DIR)/shared_store_raw'
+	$(PYTHON) verif/capacity/run_shared_bank_registers.py --verilator '$(VERILATOR)' --out '$(PS_VERIFY_DIR)/shared_registers'
+	$(PYTHON) verif/ps/shared_npu/run.py --verilator '$(VERILATOR)' --jobs '$(CONV_JOBS)' --out '$(PS_VERIFY_DIR)/shared_npu'
+	$(PYTHON) verif/ps/literal_bound/run.py --sim '$(PS_VERIFY_DIR)/shared_npu/sim' --out '$(PS_VERIFY_DIR)/literal_bound_npu'
 
 shared-memory-structure:
-	$(PYTHON) test/shared_ia_ps/check_structure.py --yosys '$(YOSYS)' --out '$(PS_VERIFY_DIR)/shared_structure'
+	$(PYTHON) verif/shared/ia_ps_structure/run.py --yosys '$(YOSYS)' --out '$(PS_VERIFY_DIR)/shared_structure'
 
 .PHONY: check-rtl-observers
 check-rtl-observers:
-	python3 test/monitors/check_rtl.py
+	python3 verif/monitors/check_rtl.py --source-only
 
 OPEN_FPGA_SYNTH_DIR ?= $(ROOT)/build/open_fpga_synth
 OPEN_FPGA_SYNTH_CASES ?= array shared_ram vector_writeback conv_cache_ram vector_engine

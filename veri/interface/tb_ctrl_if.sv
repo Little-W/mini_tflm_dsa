@@ -38,7 +38,7 @@ interface tb_ctrl_if (
     task automatic check_main_extram_mem(output int mismatch_cnt);
 `ifdef DUT_AXIL
         mismatch_cnt = 0;
-        $root.tb_top.u_axil_top_with_ram.u_axi_sim_ram.check_mem_file("../tb/main_extram.mem", 0, 127, mismatch_cnt);
+        $root.tb_top.u_axil_top_with_ram.u_axi_sim_ram.check_mem_file(`UVM_MAIN_EXTRAM_MEM, 0, 127, mismatch_cnt);
 `else
         mismatch_cnt = 0;
 `endif

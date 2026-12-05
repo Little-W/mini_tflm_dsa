@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+sys.dont_write_bytecode = True
+from verification_paths import SIM_SOURCE, make_command, output_path, work_directory
+from build_paths import tool_environment
 
 
 PASS_RE = re.compile(r"\[TEST_RESULT\]\s+TEST PASS")
@@ -19,6 +22,7 @@ def run_conpund(cmd, cwd, log_path, timeout):
         proc = subprocess.Popen(
             cmd,
             cwd=cwd,
+            env=tool_environment(cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -68,7 +72,7 @@ def item_passed(item, output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--plan", type=Path, default=Path("coverage_plan.json"))
+    parser.add_argument("--plan", type=Path, default=SIM_SOURCE / "coverage_plan.json")
     parser.add_argument("--goal", type=float, default=95.0)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--only", action="append", default=[], help="Run only named plan entries")
@@ -93,10 +97,11 @@ def main():
     )
     args = parser.parse_args()
 
-    sim_dir = Path(__file__).resolve().parent
-    plan = json.loads(args.plan.read_text(encoding="utf-8"))
+    sim_dir = work_directory()
+    plan_path = args.plan.resolve()
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
     items = plan.get("tests", [])
-    cov_root = make_var_value(args.make_var, "COV_ROOT", "runs/coverage")
+    cov_root = output_path(make_var_value(args.make_var, "COV_ROOT", "runs/coverage"))
     if args.only:
         only = set(args.only)
         available = {item["name"] for item in items}
@@ -117,19 +122,18 @@ def main():
         name = item["name"]
         mode = item["vars"].get("DUT_MODE", "axil")
         simv = item.get("simv", f"simv_cov_{mode}_{item.get('compile_tag', 'default')}")
-        out_dir = item.get("out_dir", f"{cov_root}/cases/{name}")
+        out_dir = str(output_path(item.get("out_dir", f"{cov_root}/cases/{name}")))
         cov_name = item.get("cov_name", name)
         timeout = int(item.get("timeout", args.timeout))
         collect_code_coverage = bool(item.get("code_coverage", True))
         cov_flag = "1" if collect_code_coverage else "0"
-        compile_vdb = f"{cov_root}/vdb/{simv}.vdb"
+        compile_vdb = str(output_path(f"{cov_root}/vdb/{Path(simv).name}.vdb"))
         run_vdb = compile_vdb
 
         if simv not in compiled_simv:
             vdb_path = sim_dir / compile_vdb
             shutil.rmtree(vdb_path, ignore_errors=True)
-            compile_cmd = [
-                "make",
+            compile_cmd = make_command(
                 "force_com",
                 f"COV={cov_flag}",
                 f"COVERAGE_GOAL={args.goal}",
@@ -138,7 +142,7 @@ def main():
                 f"COV_COMPILE_DB={compile_vdb}",
                 *args.make_var,
                 *make_var_items(item),
-            ]
+            )
             compile_log = sim_dir / cov_root / "plan_logs" / f"{name}_compile.log"
             print(f"[COV_PLAN] compile {simv}: {' '.join(compile_cmd)}")
             compile_rc, _ = run_conpund(compile_cmd, sim_dir, compile_log, timeout)
@@ -148,19 +152,18 @@ def main():
                     "name": f"{name}__compile",
                     "returncode": compile_rc,
                     "passed": compile_ok,
-                    "log": str(compile_log.relative_to(sim_dir)),
+                    "log": str(compile_log),
                     "conpund": compile_cmd,
                 }
             )
-            print(f"[COV_PLAN] compile {simv}: {'PASS' if compile_ok else 'FAIL'} rc={compile_rc} log={compile_log.relative_to(sim_dir)}")
+            print(f"[COV_PLAN] compile {simv}: {'PASS' if compile_ok else 'FAIL'} rc={compile_rc} log={compile_log}")
             if not compile_ok:
                 if not args.keep_going:
                     break
             else:
                 compiled_simv.add(simv)
 
-        cmd = [
-            "make",
+        cmd = make_command(
             item.get("target", "run"),
             f"COV={cov_flag}",
             f"COVERAGE_GOAL={args.goal}",
@@ -172,7 +175,7 @@ def main():
             f"COV_DB={run_vdb}",
             *args.make_var,
             *make_var_items(item),
-        ]
+        )
         log_path = sim_dir / cov_root / "plan_logs" / f"{name}.log"
         print(f"[COV_PLAN] run {name}: {' '.join(cmd)}")
         rc, output = run_conpund(cmd, sim_dir, log_path, timeout)
@@ -182,22 +185,22 @@ def main():
                 "name": name,
                 "returncode": rc,
                 "passed": passed,
-                "log": str(log_path.relative_to(sim_dir)),
+                "log": str(log_path),
                 "conpund": cmd,
             }
         )
         run_results.append(results[-1])
-        print(f"[COV_PLAN] {name}: {'PASS' if passed else 'FAIL'} rc={rc} log={log_path.relative_to(sim_dir)}")
+        print(f"[COV_PLAN] {name}: {'PASS' if passed else 'FAIL'} rc={rc} log={log_path}")
         if not passed and not args.keep_going:
             break
 
     report_rc = None
     if not args.skip_report:
-        cmd = ["make", args.report_target, f"COVERAGE_GOAL={args.goal}", *args.make_var, *args.report_var]
+        cmd = make_command(args.report_target, f"COVERAGE_GOAL={args.goal}", *args.make_var, *args.report_var)
         log_path = sim_dir / cov_root / "plan_logs" / "cov_report.log"
         print(f"[COV_PLAN] merge/report: {' '.join(cmd)}")
         report_rc, _ = run_conpund(cmd, sim_dir, log_path, args.timeout)
-        print(f"[COV_PLAN] report rc={report_rc} log={log_path.relative_to(sim_dir)}")
+        print(f"[COV_PLAN] report rc={report_rc} log={log_path}")
 
     compile_results = [item for item in results if item["name"].endswith("__compile")]
     compile_ok = all(item["passed"] for item in compile_results)
@@ -216,10 +219,10 @@ def main():
     result_path = sim_dir / cov_root / "coverage_plan_results.json"
     result_path.write_text(json.dumps(result_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    md = ["# Coverage Plan Results", ""]
-    md.append(f"- Goal: {args.goal:.2f}%")
-    md.append(f"- Report return code: {report_rc}")
-    md.extend(["", "| Test | Result | Return Code | Log |", "|---|---|---:|---|"])
+    md = ["# 覆盖率计划执行结果", ""]
+    md.append(f"- 覆盖率目标：{args.goal:.2f}%")
+    md.append(f"- 报告返回状态：{report_rc}")
+    md.extend(["", "| 测试 | 结果 | 返回状态 | 日志 |", "|---|---|---:|---|"])
     for item in results:
         md.append(f"| {item['name']} | {'PASS' if item['passed'] else 'FAIL'} | {item['returncode']} | `{item['log']}` |")
     md_path = sim_dir / cov_root / "coverage_plan_results.md"

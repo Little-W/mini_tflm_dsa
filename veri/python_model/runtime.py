@@ -120,7 +120,8 @@ class _ServerLib:
         for i,value in enumerate(words[start:]): out[i] = value
 
 def available_backends():
-    roots = [HERE/"backends", ROOT/"build/pcr_model/backends", ROOT/"veri/pcr_model/backends"]
+    roots = [ROOT/"build/python_model/backends", ROOT/"build/pcr_model/backends",
+             HERE/"backends", ROOT/"veri/pcr_model/backends"]
     return sorted({
         p.parent for root in roots for p in root.glob("*/manifest.json")
         if (p.parent/"rtl_server").is_file() or (p.parent/"libnpu_model.so").is_file()

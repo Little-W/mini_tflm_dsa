@@ -1,0 +1,34 @@
+{
+  "configuration": {
+    "top": "window_dma_top",
+    "bus_width": 64,
+    "window_lanes": 8,
+    "coalesce_modes": [0, 1],
+    "verilator_options": ["--cc", "--exe", "--timing", "--timescale", "1ns/1ps", "--assert", "--top-module", "window_dma_top", "-Wno-fatal"],
+    "generation_options": ["--output-groups", "0", "--output-split", "12000"],
+    "cxx_standard": "-std=c++20",
+    "source_set_sha256": "7f1eb9493c8449c9d396d42be4271368ff3d02387207f7ad8c7ccd6b8a9e9bc6",
+    "verilator_frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+    "verilator_backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"
+  },
+  "warnings": [
+    {
+      "code": "WIDTHTRUNC",
+      "file": "test/monitors/axi_dual_block_dma_observer.sv",
+      "line": 17,
+      "column": 1,
+      "message": "Logical operator GENIF expects 1 bit on the If, but If's VARREF 'TB_CONV_SUPPORTED' generates 32 bits.",
+      "source_sha256": "38da2c7fdc0613aefe12aa2964e3a526f14771a062879752b579a27062013ddb",
+      "reason": "观察器将卷积支持标志转换为32位参数；当前DATA_WIDTH=16、BUS_WIDTH=64、REG_WIDTH=32且IM2COL_SIZE=SIZE=16，标志为1，生成条件选中统计分支。"
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv",
+      "line": 30,
+      "column": 55,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "f64ef30ee0f6a1e492b7793145c307202c0dd657c53c31067c1bec22446f62d9",
+      "reason": "当前预取队列深度为8，队首为3位无符号数；循环位置为7时队首必然不大于7，匹配条件仍由对应的i_match位决定。"
+    }
+  ]
+}

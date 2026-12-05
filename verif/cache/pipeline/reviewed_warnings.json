@@ -1,0 +1,4 @@
+[
+  {"file":"rtl/common/memory/regfile.v","sha256":"c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725","line":13,"column":26,"code":"WIDTHEXPAND","message":"Operator VAR 'p_ram_style' expects 128 bits on the Initial value, but Initial value's CONST '88'h6175746f' generates 88 bits.","reason":"存储器样式参数为定宽字符串，常量按声明宽度扩展。"},
+  {"file":"rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv","sha256":"f64ef30ee0f6a1e492b7793145c307202c0dd657c53c31067c1bec22446f62d9","line":30,"column":55,"code":"CMPCONST","message":"Comparison is constant due to limited range","reason":"展开后的特定槽位比较由无符号索引位宽决定。"}
+]

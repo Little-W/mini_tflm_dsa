@@ -1,0 +1,36 @@
+{
+  "profiles": [
+    {
+      "name": "size16-k51-frame-raw32-same-cycle-seed42",
+      "configuration": {"top":"tb_compute_core", "size":16, "k":51, "seed":42,
+                        "ia_start_delay":0, "compressed_store":true, "jobs":1},
+      "scope_sha256": "26128df7550ae32d6732b56f47c0339c914f92890a2cbe82372cc13f5ed8cf6a",
+      "warnings": [
+        {
+          "code": "WIDTHEXPAND",
+          "file": "rtl/npu/ps_compact/ps_frame_store.sv",
+          "line": 408,
+          "column": 9,
+          "message": "Operator CASE expects 32 or 4 bits on the Case expression, but Case expression's VARREF 'pool_bank_count_q' generates 3 bits.",
+          "reason": "此配置的内部存储为四个分组，分组数为4；case比较时扩展三位分组数。"
+        },
+        {
+          "code": "WIDTHTRUNC",
+          "file": "rtl/npu/ps_compact/ps_frame_store.sv",
+          "line": 611,
+          "column": 54,
+          "message": "Bit extraction of array[191:0] requires 8 bit index, not 9 bits.",
+          "reason": "此测试使用帧0的16行，合法读取地址为0至15；九位索引用于保持其他配置的范围。"
+        },
+        {
+          "code": "WIDTHTRUNC",
+          "file": "rtl/npu/ps_compact/ps_frame_store.sv",
+          "line": 612,
+          "column": 52,
+          "message": "Bit extraction of array[191:0] requires 8 bit index, not 9 bits.",
+          "reason": "此测试使用帧0的16行，合法写入地址为0至15；九位索引用于保持其他配置的范围。"
+        }
+      ]
+    }
+  ]
+}

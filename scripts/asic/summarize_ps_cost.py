@@ -126,7 +126,7 @@ def main():
     text+='同频时，只有周期加速比超过总单元面积比，单位面积吞吐率才会提高。对部分和分布较宽、输入复用未改变的任务，直接存储可提供更低的控制和反馈成本；压缩适合通过缩短记录扩大有效工作区的任务。\n'
     text+='\n## 8 复现\n\n'
     text+='实现位于 `experiment/no-ps-compression` 和 `optimize/ps-hardware`。分别使用 Git worktree 建立工作目录后，在压缩实现目录执行以下命令。`RAW_ROOT` 指向直接存储源码，`PS_STD_DB` 指向标准单元 TT 库，`MEM_DB_PATH` 指向 SRAM 编译库。\n\n'
-    text+='```sh\npython3 scripts/asic/run_ps_synthesis.py --source-root "$RAW_ROOT" --force-raw \\\n  --std-db "$PS_STD_DB" --libs "$MEM_DB_PATH" --out build/ps_cost/raw\npython3 scripts/asic/run_ps_synthesis.py \\\n  --std-db "$PS_STD_DB" --libs "$MEM_DB_PATH" --out build/ps_cost/compressed\npython3 test/ps_compression/compare_hardware.py --raw-root "$RAW_ROOT" \\\n  --out build/ps_cost/performance\n```\n\n'
+    text+='```sh\npython3 scripts/asic/run_ps_synthesis.py --source-root "$RAW_ROOT" --force-raw \\\n  --std-db "$PS_STD_DB" --libs "$MEM_DB_PATH" --out build/ps_cost/raw\npython3 scripts/asic/run_ps_synthesis.py \\\n  --std-db "$PS_STD_DB" --libs "$MEM_DB_PATH" --out build/ps_cost/compressed\npython3 verif/ps/cases/ps_compression/compare_hardware.py --raw-root "$RAW_ROOT" \\\n  --out build/ps_cost/performance\n```\n\n'
     text+='[结构化结果](ps_compression_cost/results.json)保存源文件摘要、综合参数、面积和时序；[配置扫描数据](ps_compression_cost/configurations.csv)保存逐配置周期和访问量。\n'
     (out.parent/'ps_compression_cost.md').write_text(text)
     import matplotlib

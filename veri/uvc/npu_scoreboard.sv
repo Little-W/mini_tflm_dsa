@@ -64,7 +64,11 @@ class npu_scoreboard extends uvm_scoreboard;
     endfunction
 
     function automatic string get_case_dir();
-        return $sformatf("../tb/%s", get_utn_name());
+        string case_dir;
+        if (!$value$plusargs("CASE_DIR=%s", case_dir) || (case_dir == "")) begin
+            `uvm_fatal("CASE_PATH", "CASE_DIR is required")
+        end
+        return case_dir;
     endfunction
 
     function automatic int infer_out_base(npu_seq_item req);

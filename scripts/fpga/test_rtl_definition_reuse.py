@@ -21,7 +21,7 @@ from test_hierarchy_mapping import prove_mapped_equivalence
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT
 OUTPUT = None
-sys.path.insert(0, str(ROOT / 'test/conv_frontend/tools'))
+sys.path.insert(0, str(ROOT / 'verif/conv/cases/conv_frontend/tools'))
 from measure_complete_paths import measure
 
 

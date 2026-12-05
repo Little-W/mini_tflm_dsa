@@ -3,7 +3,7 @@ source [file join [file dirname [file normalize [info script]]] .. .. fpga vivad
 source [file join [file dirname [file normalize [info script]]] .. .. fpga vivado tflm_ai_dsa_soc scripts vivado_unique_timing_paths.tcl]
 
 namespace eval soc_reports {
-    variable dsp_check_dir [file normalize [file join [file dirname [info script]] .. .. test pe_dsp_boundary]]
+    variable dsp_check_dir [file normalize [file join [file dirname [info script]] .. .. verif/compute/cases pe_dsp_boundary]]
     variable unique_timing_helper [file normalize [file join [file dirname [info script]] .. .. fpga vivado tflm_ai_dsa_soc scripts vivado_unique_timing_paths.tcl]]
     variable metrics_dir [file dirname [file normalize [info script]]]
     variable native_clock_definition [dict create]
@@ -198,9 +198,15 @@ proc soc_reports::write_core_clock {directory prefix} {
                 dict set values definition_period_ns [dict get $native_clock_definition period_ns]
             }
         } else {
-            # 通过模块类型寻找 SoC，沿其时钟输入反向寻找实际 MMCM 输出。
+            # 综合可能重命名层级端口，按生成时钟筛选输入，再核对实际 MMCM 连接。
             set soc_cells [soc_instance]
-            set soc_pins [get_pins -of_objects $soc_cells -filter {REF_PIN_NAME == clk}]
+            set soc_pins [list]
+            foreach pin [get_pins -of_objects $soc_cells -filter {DIRECTION == IN}] {
+                set pin_clocks [get_clocks -quiet -of_objects $pin]
+                if {[llength $pin_clocks] == 1 && [get_property IS_GENERATED $pin_clocks] eq "1"} {
+                    lappend soc_pins $pin
+                }
+            }
             if {[llength $soc_pins] != 1} { error "Expected one SoC clock input pin" }
             set fanin_names [get_property NAME [all_fanin -flat $soc_pins]]
             set candidates [list]
@@ -364,6 +370,9 @@ proc soc_reports::write_setup_endpoints {directory prefix {count 2000} {query_li
         lappend selected $entry
         if {[llength $selected] == $count} { break }
     }
+    if {[llength $selected] < $count} {
+        error "Expected $count distinct timing endpoints, found [llength $selected] in [llength $paths] paths (query limit $query_limit)"
+    }
     set report [open [file join $directory ${prefix}_timing_paths.rpt] w]
     set table [open [file join $directory ${prefix}_setup_unique_endpoints.tsv] w]
     set endpoints [open [file join $directory ${prefix}_endpoints.tsv] w]
@@ -454,5 +463,6 @@ proc soc_reports::write {directory {prefix soc_top}} {
     report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose \
         -file [file join $directory ${prefix}_timing_summary.rpt]
     write_core_clock $directory $prefix
-    write_setup_endpoints $directory $prefix 2000 2000
+    # 每次保留按终点去重的最差 500 条路径，扩大查询范围以补足重复项。
+    write_setup_endpoints $directory $prefix 500 2000
 }

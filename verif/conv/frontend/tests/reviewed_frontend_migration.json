@@ -1,0 +1,12 @@
+{
+  "profiles": [
+    {"scope_sha256":"4218c758028421d913e35c28ababcb89b46f2920522f65f1c0c9dc2d8885c0c5","source_profile":"reviewed-rtl_s16_sets128_ways2_line16_bus32_lanes2_pf0_win0","source_profile_sha256":"e24c7c572116f771f0240a641c8d7f6434e3139427cab4db8f36756426d6f76c"},
+    {"scope_sha256":"a4d264df90516122a4a98995f1644b0faf728e184cff1d60265cabff2405afec","source_profile":"reviewed-rtl_s16_sets2_ways1_line32_path_bus32_lanes2_pf0_win0","source_profile_sha256":"b75e1d423f6ab142484217c602f36690f2844328ba2dac0958091869417b0d93"},
+    {"scope_sha256":"3d86bfa3a56a36d3575ad3bae954801ebbe8385e0f5264bd4c84ac4e1bd88cf3","source_profile":"reviewed-rtl_s16_sets2_ways2_line256_bus32_lanes2_pf0_win0","source_profile_sha256":"ae6abdd633beeb8f43816c22ac39f620d733020c93c109782f9d33eb996f576b"},
+    {"scope_sha256":"ac8ad9571839eb1bcc0ee072f53053d18eb36ad9904e0f3135731341b59e26b4","source_profile":"reviewed-rtl_s4_sets128_ways2_line16_bus32_lanes2_pf0_win0","source_profile_sha256":"5a1f9cd3ea2e801515b7192d8ef4009f62ba878b8486a6ab6a9e69b78cf31be1"},
+    {"scope_sha256":"5a0b45b7c392d7414a68895e028d8bbc909632e24622f7ec5a2f048d38bc6002","source_profile":"reviewed-rtl_s4_sets128_ways2_line16_path_bus32_lanes2_pf0_win0","source_profile_sha256":"19ecf7f36cd1145fd5f97278a8b142713887ec26012bc2f72f01a96d59340e63"},
+    {"scope_sha256":"e68f95726cc425923ae7ec7c4e77368c2158579f288e2113bb67a7dc4cc0778f","source_profile":"reviewed-rtl_s4_sets2_ways1_line8_bus32_lanes2_pf0_win0","source_profile_sha256":"47db2e56d3be5d98fcb6bde9ca4f0fda003a370aa4d4bf1314e139945fbeb0ef"},
+    {"scope_sha256":"c77a822067369011c186b3009ec19ee595fb7c646ad6a3c60fe81ab060f12b56","source_profile":"reviewed-rtl_s8_sets128_ways2_line16_bus32_lanes2_pf0_win0","source_profile_sha256":"98687df9a8393052326b6b72e6ff9dea4481f77a0f56c1c50b6d1d982e625020"},
+    {"scope_sha256":"7741de6bb07af348aa5fef6c8dac6d17bd406de0e92aff3e12ea91c6e6ee9027","source_profile":"reviewed-rtl_s8_sets2_ways2_line32_bus32_lanes2_pf0_win0","source_profile_sha256":"abe776e88d4f23862a5ac2ceb61841062f369d153e69ba5160b5cc9a64a47d93"}
+  ]
+}

@@ -101,3 +101,6 @@ test/*/__pycache__/
 
 # Library Compiler outputs
 /lc_output.txt
+perf_lab
+xsim.dir
+eda-jobs

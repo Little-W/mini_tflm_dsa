@@ -1,0 +1,80 @@
+{
+  "top": "tb_conv_axi_span_reader",
+  "testbench_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+  "verilator_options": ["--timing", "--assert", "-Wall", "-Wno-fatal", "-DCONV_ASSERT", "-DNPU_SIM_ASSERT"],
+  "parameters": {"BUS_WIDTH": 32, "DMA_MAX_BYTES": 1024, "MAX_REQUEST_BYTES": 65535},
+  "configuration_sha256": {
+    "rtl/npu/conv/axi_read/conv_axi_span_reader.sv": "beb487464fc23329db537f5d2b2a50995b08ddbe57bd561dbe11bb5d68ebf271"
+  },
+  "warnings": [
+    {
+      "code": "UNUSEDSIGNAL",
+      "file": "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
+      "line": 69,
+      "column": 32,
+      "message": "Bits of signal are not used: 'cursor_high_zero'[16]",
+      "source_sha256": "beb487464fc23329db537f5d2b2a50995b08ddbe57bd561dbe11bb5d68ebf271",
+      "reason": "32位地址递增只使用高半字的低16位，扩展加法的最高进位超出地址宽度。"
+    },
+    {
+      "code": "UNUSEDSIGNAL",
+      "file": "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",
+      "line": 69,
+      "column": 50,
+      "message": "Bits of signal are not used: 'cursor_high_one'[16]",
+      "source_sha256": "beb487464fc23329db537f5d2b2a50995b08ddbe57bd561dbe11bb5d68ebf271",
+      "reason": "低半字产生进位时选择高半字加一结果；结果的第16位超出32位地址宽度。"
+    },
+    {
+      "code": "SYNCASYNCNET",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "line": 6,
+      "column": 9,
+      "message": "Signal flopped as both synchronous and async: 'tb_conv_axi_span_reader.rst_n'",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "reason": "测试模型在上升沿检查复位，被测模块使用异步复位；测试在下降沿释放复位。"
+    }
+  ],
+  "groups": [
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[33,13],[33,24],[33,36],[33,47]],
+      "reason": "复位分支立即清除测试内存模型的活动状态、地址和突发计数。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[46,15],[46,26],[46,43],[46,65],[47,20]],
+      "reason": "地址握手后按顺序记录新突发的活动状态、地址、拍数和传输宽度，并推进期望地址。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[51,27],[51,55],[52,32]],
+      "reason": "响应握手后立即更新内存模型的地址和剩余拍数，再依据更新后的拍数结束突发。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[59,51]],
+      "reason": "内存模型生成错误响应时立即记录已注入状态，以限制每个范围请求的错误响应数量。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_axi_span_reader.sv",
+      "source_sha256": "4c194dc39c726fbe4300aef114f2cf2b6a743e416d6ba557a030359fde56c676",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[70,29],[72,22],[72,55]],
+      "reason": "响应握手时更新测试计分器的错误数量、下一期望地址和剩余字节数，供范围完成检查使用。"
+    }
+  ]
+}

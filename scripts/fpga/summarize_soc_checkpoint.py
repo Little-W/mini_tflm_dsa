@@ -112,7 +112,7 @@ def main():
     performance_passed = None
     if args.uploaded_performance:
         # 性能实验采用上传环境的容量配置，与生产 SoC 资源测量分别核对。
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'test/uploaded_performance'))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'verif/performance/cases/uploaded_performance'))
         from audit import audit
         performance = audit(source, args.uploaded_performance.resolve(), args.uploaded_reference.resolve())
         regressions['uploaded_performance'] = performance

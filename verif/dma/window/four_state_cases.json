@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "window_coalesce",
+      "description": "窗口响应合并、S8直通及背压",
+      "top": "tb_s16_window_coalesce",
+      "sources": [
+        "rtl/npu/dma/window/s16_window_coalesce.sv",
+        "verif/dma/window/tests/tb_s16_window_coalesce.sv"
+      ],
+      "parameters": {},
+      "pass_marker": "S16_COALESCE_PASS",
+      "expected": {"field": "packets", "count": 128},
+      "additional_expected": [{"field": "four_state_samples", "count": 2}],
+      "timeout_seconds": 120,
+      "seeded": true
+    },
+    {
+      "id": "bias_integrity",
+      "description": "测试用偏置装载桥的完整性和错误处理",
+      "top": "tb_s16_bias_integrity",
+      "sources": [
+        "build/test_experiments_20261205/vector_timing_opt/int16_design/s16_bias_loader.sv",
+        "verif/dma/window/model/s16_bias_dma_bridge.sv",
+        "verif/dma/window/tests/tb_s16_bias_integrity.sv"
+      ],
+      "parameters": {"BUS_WIDTH": "bus_width"},
+      "pass_marker": "BIAS_INTEGRITY_PASS",
+      "expected": {"field": "cases", "count": 7},
+      "timeout_seconds": 120,
+      "seeded": false
+    },
+    {
+      "id": "shared_dma",
+      "description": "实际共享DMA与测试辅助桥、池化模型及状态原型的联合验证",
+      "top": "tb_s16_dma_actual",
+      "sources": [
+        "rtl/npu/dma/block/axi_block_dma_arbiter.sv",
+        "build/test_experiments_20261205/vector_timing_opt/int16_design/s16_bias_loader.sv",
+        "build/test_experiments_20261205/vector_timing_opt/int16_design/s16_output_packer.sv",
+        "build/test_experiments_20261205/vector_timing_opt/int16_design/s16_task_status.sv",
+        "verif/dma/window/model/s16_bias_dma_bridge.sv",
+        "verif/dma/window/model/s16_output_dma_bridge.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_avg_pool_divider.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_avg_pool_pipelined.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_avg_pool_parallel.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_pool_shared_finish.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_window_coverage.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_prefetch_coverage.sv",
+        "verif/shared/cases/common_area_opt/s16_pool/s16_spatial_pool_control.sv",
+        "verif/dma/window/tests/tb_s16_dma_actual.sv"
+      ],
+      "parameters": {"BUS_WIDTH": "bus_width"},
+      "pass_marker": "S16_ACTUAL_DMA_PASS",
+      "expected": {"field": "cases", "count": 33},
+      "timeout_seconds": 180,
+      "seeded": true
+    }
+  ]
+}

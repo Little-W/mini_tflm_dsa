@@ -1,0 +1,38 @@
+{
+  "profiles": [
+    {
+      "name": "frontend-s4-sets128-direct",
+      "scope_sha256": "4fdba5a8f0fa26357cf6d6f4697f9107ce49d69324be67ff1d8c0faa84d13cc5",
+      "scope_summary": {
+        "top": "tb_conv_im2col_frontend",
+        "simulator_kind": "verilator",
+        "simulator_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+        "testbench_sha256": "f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604",
+        "parameters": {"SIZE":4,"SLOT_W":3,"LANES":2,"FRONTEND_LANES":2,"BUS_WIDTH":32,
+          "CACHE_SETS":128,"CACHE_WAYS":2,"LINE_BYTES":16,"USE_TILE_PATH":0,
+          "PREFETCH":0,"WINDOWED":0,"NARROW_MODE":0,"NATIVE_SCHED_R":0,
+          "NATIVE_SCHED_GROUPS":0,"EXPECT_GEOMETRY_PREDICTIONS":-1,"MAX_CYCLES":100000000,
+          "REGISTER_CACHE_REQUEST":1,"REGISTER_DESCRIPTOR":0,"REGISTER_ROW_ADDRESS":0,
+          "CACHE_RESPONSE_DEPTH":1}
+      },
+      "warnings": [
+        {"code":"PROCASSINIT","file":"test/monitors/conv_im2col_frontend_observer.sv","line":151,"column":35,"message":"Procedural assignment to declaration with initial value: 'descriptor_cancel_count'","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","reason":"观察器初始化并累计取消次数，该计数不驱动被测模块。"},
+        {"code":"PROCASSINIT","file":"test/monitors/conv_im2col_frontend_observer.sv","line":152,"column":32,"message":"Procedural assignment to declaration with initial value: 'check_cancelled_active'","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","reason":"观察器初始化并在复位时清除取消状态，供下一周期断言检查。"},
+        {"code":"PROCASSINIT","file":"test/monitors/conv_im2col_frontend_observer.sv","line":152,"column":65,"message":"Procedural assignment to declaration with initial value: 'check_cancelled_prepared'","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","reason":"观察器初始化并在复位时清除准备项取消状态，供下一周期断言检查。"},
+        {"code":"SYNCASYNCNET","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","line":20,"column":9,"message":"Signal flopped as both synchronous and async: 'tb_conv_im2col_frontend.rst_n'","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","reason":"测试台在时钟上升沿同步检查复位，被测模块使用异步复位；测试在下降沿释放复位。"}
+      ],
+      "groups": [
+        {"code":"BLKSEQ","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","message":"Blocking assignment '=' in sequential logic process","locations":[[133,17],[133,29],[133,40],[133,51]],"reason":"复位时立即清除内存模型的事务状态。"},
+        {"code":"BLKSEQ","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","message":"Blocking assignment '=' in sequential logic process","locations":[[146,19],[146,30],[146,46],[146,69]],"reason":"接收地址后立即更新事务状态，使同周期生成的响应读取新地址和长度。"},
+        {"code":"BLKSEQ","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","message":"Blocking assignment '=' in sequential logic process","locations":[[151,27],[151,54],[152,36]],"reason":"响应接收后先推进地址和剩余拍数，再依据更新后的拍数结束事务。"},
+        {"code":"BLKSEQ","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","message":"Blocking assignment '=' in sequential logic process","locations":[[162,60]],"reason":"生成错误响应时立即记录错误已注入，后续响应不重复注入。"},
+        {"code":"BLKSEQ","file":"verif/conv/frontend/tests/tb_conv_im2col_frontend.sv","source_sha256":"f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604","message":"Blocking assignment '=' in sequential logic process","locations":[[173,39],[173,50]],"reason":"测试台在同一周期逐通道检查并更新已见位置和写出数量。"},
+        {"code":"BLKSEQ","file":"test/monitors/conv_im2col_frontend_observer.sv","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","message":"Blocking assignment '=' in sequential logic process","locations":[[49,18],[50,16],[50,28],[50,41],[50,53],[50,65],[50,84],[51,19],[51,36],[51,53],[51,70],[52,17],[52,39],[52,54],[52,70],[53,18],[53,42],[53,63],[53,82],[54,18],[54,35],[54,53],[54,70],[55,20],[55,39],[56,20],[56,45],[57,59]],"reason":"同步复位时清零观察器内部统计量，这些变量不驱动被测模块。"},
+        {"code":"BLKSEQ","file":"test/monitors/conv_im2col_frontend_observer.sv","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","message":"Blocking assignment '=' in sequential logic process","locations":[[59,18],[60,59],[62,58],[63,59],[64,67],[65,57],[68,60],[69,61],[71,62],[73,21],[75,21],[77,62],[78,88]],"reason":"观察器按本周期状态和握手更新内部统计，更新后的周期数供后续延迟统计使用。"},
+        {"code":"BLKSEQ","file":"test/monitors/conv_im2col_frontend_observer.sv","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","message":"Blocking assignment '=' in sequential logic process","locations":[[80,19],[81,47],[82,59],[83,69],[85,30],[87,29],[88,31]],"reason":"观察器统计当前输出和首次响应，先读取上周期状态，再更新内部统计量。"},
+        {"code":"BLKSEQ","file":"test/monitors/conv_im2col_frontend_observer.sv","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","message":"Blocking assignment '=' in sequential logic process","locations":[[91,20]],"reason":"本周期连续写出判断结束后保存当前握手结果，供下一周期统计使用。"},
+        {"code":"BLKSEQ","file":"test/monitors/conv_im2col_frontend_observer.sv","source_sha256":"a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9","message":"Blocking assignment '=' in sequential logic process","locations":[[93,18],[94,23],[95,29],[96,71],[97,71],[99,62],[100,23],[102,28]],"reason":"接收描述符后立即记录当前周期和分类计数，供本周期跟踪输出使用。"}
+      ]
+    }
+  ]
+}

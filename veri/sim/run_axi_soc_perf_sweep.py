@@ -9,6 +9,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+sys.dont_write_bytecode = True
+from verification_paths import make_command, output_path, work_directory
+from build_paths import tool_environment
 
 
 DEFAULT_SOC_CPU_MEM_DP = int(os.environ.get("SOC_CPU_MEM_DP", "65536"), 0)
@@ -197,6 +200,7 @@ def run_command(cmd, cwd, log_path, timeout):
         process = subprocess.Popen(
             cmd,
             cwd=cwd,
+            env=tool_environment(cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -373,7 +377,7 @@ def run_perf_job(job, sim_dir, log_root, exception_root, timeout):
     log_path = log_root / f"{label}.log"
     out_dir = log_root / "sim_out" / label
     case_name = f"axi_soc_perf_{label}"
-    case_dir = f"../tb/{case_name}"
+    case_dir = str(log_root / "cases" / case_name)
     vars_for_make = make_vars(
         job["seed"], case_name, case_dir, job["size"], job["cache_blocks"],
         job["ps_frame_count"], job["dims"], job["dataflow"], job["lhs_dtype"],
@@ -382,7 +386,7 @@ def run_perf_job(job, sim_dir, log_root, exception_root, timeout):
         job.get("soc_cpu_enable_icache"))
     vars_for_make.append(f"OUT_DIR={out_dir}")
     code, output = run_command(
-        ["make", "sim", *vars_for_make], sim_dir, log_path, timeout)
+        make_command("sim", *vars_for_make), sim_dir, log_path, timeout)
     result = "pass" if code == 0 and passed(output) else "fail"
     cycles = parse_cycles(output)
     k, n, m = job["dims"]
@@ -461,8 +465,8 @@ def main():
                         help="fixed RAM response latency in cycles; burst data remains continuous")
     args = parser.parse_args()
 
-    sim_dir = Path(__file__).resolve().parent
-    log_root = (sim_dir / args.log_root).resolve()
+    sim_dir = work_directory()
+    log_root = output_path(args.log_root)
     log_root.mkdir(parents=True, exist_ok=True)
     csv_path = log_root / "perf.csv"
     summary_path = log_root / "summary.txt"
@@ -514,7 +518,7 @@ def main():
                     combo_name = f"perf_compile_S{size}_C{cache_blocks}_P{ps_frame_count}"
                     build_log = log_root / f"{combo_name}.log"
                     build_vars = make_vars(
-                        args.seed, combo_name, f"../tb/{combo_name}",
+                        args.seed, combo_name, str(log_root / "cases" / combo_name),
                         size, cache_blocks, ps_frame_count, dims,
                         dataflow, lhs_dtype, quant_mode, 0, 0, sim_args,
                         args.soc_cpu_mem_dp, args.soc_timeout_cycles,
@@ -522,7 +526,7 @@ def main():
                     print(f"compile: S{size}_C{cache_blocks}_P{ps_frame_count}")
                     compile_target = "force_com" if args.force_compile else "com"
                     code, _ = run_command(
-                        ["make", compile_target, "soc_runtime_c", *build_vars],
+                        make_command(compile_target, "soc_runtime_c", *build_vars),
                         sim_dir, build_log, args.timeout)
                     if code != 0:
                         print(f"compile failed: {build_log}")
@@ -553,7 +557,7 @@ def main():
                         f"D{lhs_dtype}_Q{quant_mode}_{k}x{n}x{m}_R{ia_reuse}_W{w_reuse}"
                     )
                     case_name = f"axi_soc_perf_{label}"
-                    case_dir = f"../tb/{case_name}"
+                    case_dir = str(log_root / "cases" / case_name)
                     case_jobs.append({
                         "label": label,
                         "seed": args.seed,

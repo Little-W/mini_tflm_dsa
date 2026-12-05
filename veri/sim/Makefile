@@ -1,11 +1,38 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := run
-include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))../../config/npu_config.mk
+SIM_SOURCE_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+REPO_ROOT := $(abspath $(SIM_SOURCE_DIR)/../..)
+UVM_BUILD_ROOT ?= $(REPO_ROOT)/build/verification/uvm
+override UVM_BUILD_ROOT := $(shell python3 -B '$(SIM_SOURCE_DIR)/verification_paths.py' suite-root '$(abspath $(UVM_BUILD_ROOT))')
+ifeq ($(strip $(UVM_BUILD_ROOT)),)
+$(error UVM_BUILD_ROOT must be beneath $(REPO_ROOT)/build/verification/uvm)
+endif
+UVM_WORK_DIR := $(UVM_BUILD_ROOT)/work
+export UVM_BUILD_ROOT
+export PYTHONDONTWRITEBYTECODE := 1
+export TMPDIR := $(UVM_BUILD_ROOT)/tmp
+export TMP := $(TMPDIR)
+export TEMP := $(TMPDIR)
+ifneq ($(shell python3 -B '$(SIM_SOURCE_DIR)/verification_paths.py' validate '$(UVM_BUILD_ROOT)' '$(UVM_WORK_DIR)' '$(TMPDIR)'),valid)
+$(error UVM_BUILD_ROOT must be beneath $(REPO_ROOT)/build)
+endif
+include $(REPO_ROOT)/config/npu_config.mk
 .RECIPEPREFIX := >
+
+# 所有工具在独立构建目录运行，保留原有 make 入口与参数。
+ifneq ($(CURDIR),$(UVM_WORK_DIR))
+.PHONY: uvm-forward $(MAKECMDGOALS)
+$(if $(MAKECMDGOALS),$(MAKECMDGOALS),run): uvm-forward ;
+uvm-forward:
+> +@mkdir -p '$(UVM_WORK_DIR)' '$(TMPDIR)'
+> +$(MAKE) --no-print-directory -C '$(UVM_WORK_DIR)' -f '$(SIM_SOURCE_DIR)/Makefile' $(MAKECMDGOALS) NPU_CONFIG='$(NPU_CONFIG)' UVM_BUILD_ROOT='$(UVM_BUILD_ROOT)'
+else
+MAKE := $(MAKE) -f $(SIM_SOURCE_DIR)/Makefile
 
 TOP      ?= tb_top
 DUMPOPTS ?= 1
 INCDIRS  ?=
+override INCDIRS := $(foreach directory,$(INCDIRS),$(if $(filter /%,$(directory)),$(directory),$(abspath $(SIM_SOURCE_DIR)/$(directory))))
 DEFINES  ?=
 UVM_HOME ?= $(VCS_HOME)/etc/uvm-1.2/
 UVM_VER  ?= -ntb_opts uvm-1.2
@@ -13,8 +40,8 @@ NOVAS_HOME ?=
 VCS ?= vcs
 URG ?= urg
 VERDI ?= verdi
-SIM_LAUNCHER ?= ./run_simv_lxc.sh
-SIM_RUNNER ?= $(SIM_LAUNCHER) ./$(SIMV)
+SIM_LAUNCHER ?= $(SIM_SOURCE_DIR)/run_simv_lxc.sh
+SIM_RUNNER ?= $(SIM_LAUNCHER) $(if $(filter /%,$(SIMV)),$(SIMV),./$(SIMV))
 SIM_ARGS ?=
 VCS_CC ?= gcc
 VCS_CXX ?= g++
@@ -30,7 +57,7 @@ MODE_DEFINES += GEMMORA_PS_FORCE_RAW
 endif
 endif
 SOC_CASE ?= axi_soc_case
-SOC_CASE_DIR ?= ../tb/$(SOC_CASE)
+SOC_CASE_DIR ?= $(UVM_BUILD_ROOT)/cases/$(SOC_CASE)
 SOC_K ?= 24
 SOC_N ?= 32
 SOC_M ?= 16
@@ -73,8 +100,8 @@ NPU_CAPACITY_READ_OUTSTANDING = $(SOC_AXI_READ_OUTSTANDING)
 PCR_CONFIG_TAG = _AXI$(NPU_AXI_DATA_WIDTH)_BANK$(SHARED_BANK_BYTES)x$(SHARED_BANK_COUNT)_IM2COL$(IM2COL_CACHE_BYTES)_IAC$(IA_COMPACT_ENABLE)$(if $(filter 1,$(PCR_ENGINE)),_E1_B$(PS_POOL_BYTES)_F$(PS_FORCE_RAW),)
 NPU_BUILD_STAMP := $(SIMV).npu-config
 SOC_TIMEOUT_CYCLES ?=
-SOC_C_SRC ?= ../soc_csrc/soc_main.c
-SOC_RUNTIME_C_SRC ?= ../soc_csrc/soc_runtime_main.c
+SOC_C_SRC ?= $(REPO_ROOT)/veri/soc_csrc/soc_main.c
+SOC_RUNTIME_C_SRC ?= $(REPO_ROOT)/veri/soc_csrc/soc_runtime_main.c
 SOC_APP ?= runtime
 SOC_UART_CLKDIV ?= 8
 SOC_TOOLCHAIN_DIR ?= /media/proj_tmp/alioth_simulator/deps/software-level/bin/gcc_open/bin
@@ -88,11 +115,11 @@ SOC_AR ?= $(if $(SOC_AR_FROM_PATH),$(SOC_AR_FROM_PATH),$(SOC_TOOLCHAIN_DIR)/risc
 SOC_OBJCOPY ?= $(if $(SOC_OBJCOPY_FROM_PATH),$(SOC_OBJCOPY_FROM_PATH),$(SOC_TOOLCHAIN_DIR)/riscv64-unknown-elf-objcopy)
 SOC_ARCH_FLAGS ?= -march=rv32im -mabi=ilp32
 SOC_ARCH_TAG ?= rv32im
-SOC_BARE_LIBS ?= -lgcc
+SOC_BARE_LIBS ?= -lc -lgcc
 SOC_OPT_LEVEL ?= -O3
 HOST_OPT_LEVEL ?= -O3
 SOC_RAM_BYTES ?= $(shell python3 -c 'print(int("$(SOC_CPU_MEM_DP)", 0) * 4)')
-SOC_LINK_FLAGS ?= -T ../soc_csrc/link.ld -Wl,--build-id=none -Wl,--defsym=__ram_length=$(SOC_RAM_BYTES)
+SOC_LINK_FLAGS ?= -T $(REPO_ROOT)/veri/soc_csrc/link.ld -Wl,--build-id=none -Wl,--defsym=__ram_length=$(SOC_RAM_BYTES)
 SOC_REGRESS_ITERS ?= 10
 SOC_REGRESS_START_SEED ?= 1
 SOC_REGRESS_TIMEOUT ?= 300
@@ -148,21 +175,21 @@ SOC_RUNTIME_BASE_ADDR ?= $(shell python3 -c 'print(hex((int("$(SOC_CPU_MEM_DP)",
 # Runtime firmware embeds SOC_RUNTIME_CASE_BASE, which is derived from
 # SOC_CPU_MEM_DP. Keep the memory depth in the build directory name so cached
 # cpu.mem images cannot be reused with a stale runtime data base address.
-SOC_RUNTIME_BUILD_DIR ?= ../tb/axi_soc_runtime_build_S$(MMA_SIZE)_C$(MMA_IA_CACHE_BLOCKS)_P$(MMA_PS_FRAME_COUNT)_D$(SOC_CPU_MEM_DP)$(PCR_CONFIG_TAG)
+SOC_RUNTIME_BUILD_DIR ?= $(UVM_BUILD_ROOT)/firmware/axi_soc_runtime_build_S$(MMA_SIZE)_C$(MMA_IA_CACHE_BLOCKS)_P$(MMA_PS_FRAME_COUNT)_D$(SOC_CPU_MEM_DP)$(PCR_CONFIG_TAG)
 SOC_RUNTIME_CPU_MEM ?= $(SOC_RUNTIME_BUILD_DIR)/cpu.mem
-TFLM_DIR ?= ../../drivers/tflm/tflm
+TFLM_DIR ?= $(REPO_ROOT)/drivers/tflm/tflm
 TFLM_ROOT ?= $(TFLM_DIR)/tflite-micro
 TFLM_SOC_MMA_ENABLE ?= 1
 TFLM_NMSIS_NN_ENABLE ?= $(TFLM_SOC_MMA_ENABLE)
 TFLM_NMSIS_NN_DEFINE := $(if $(filter 1 yes true TRUE,$(TFLM_NMSIS_NN_ENABLE)),-DNMSIS_NN,)
 TFLM_SOC_MMA_DEFINE := $(if $(filter 1 yes true TRUE,$(TFLM_NMSIS_NN_ENABLE)),$(if $(filter 1 yes true TRUE,$(TFLM_SOC_MMA_ENABLE)),-DTFLM_SOC_MMA,),)
 TFLM_ACCEL_TAG := $(if $(filter 1 yes true TRUE,$(TFLM_NMSIS_NN_ENABLE)),$(if $(filter 1 yes true TRUE,$(TFLM_SOC_MMA_ENABLE)),hw,nmsis),sw)
-TFLM_BUILD_DIR ?= build-$(SOC_ARCH_TAG)-$(TFLM_ACCEL_TAG)-S$(MMA_SIZE)-C$(MMA_IA_CACHE_BLOCKS)-P$(MMA_PS_FRAME_COUNT)$(PCR_CONFIG_TAG)
-TFLM_LIB ?= $(TFLM_DIR)/$(TFLM_BUILD_DIR)/libtflite-micro.a
+TFLM_BUILD_DIR ?= $(UVM_BUILD_ROOT)/tflm/$(SOC_ARCH_TAG)-$(TFLM_ACCEL_TAG)-S$(MMA_SIZE)-C$(MMA_IA_CACHE_BLOCKS)-P$(MMA_PS_FRAME_COUNT)$(PCR_CONFIG_TAG)
+TFLM_LIB ?= $(TFLM_BUILD_DIR)/libtflite-micro.a
 TFLM_GENFILES ?= $(TFLM_ROOT)/gen/linux_x86_64_default/genfiles
-TFLM_HOST_BUILD_DIR ?= build-host-reference
-TFLM_HOST_LIB ?= $(TFLM_DIR)/$(TFLM_HOST_BUILD_DIR)/libtflite-micro.a
-TFLM_MNIST_ACCURACY_BIN ?= $(TFLM_DIR)/$(TFLM_HOST_BUILD_DIR)/tflm_mnist_accuracy
+TFLM_HOST_BUILD_DIR ?= $(UVM_BUILD_ROOT)/tflm/host-reference
+TFLM_HOST_LIB ?= $(TFLM_HOST_BUILD_DIR)/libtflite-micro.a
+TFLM_MNIST_ACCURACY_BIN ?= $(TFLM_HOST_BUILD_DIR)/tflm_mnist_accuracy
 TFLM_MNIST_ACCURACY_OUT ?= runs/tflm_mnist_accuracy
 TFLM_MNIST_ACCURACY_COUNT ?= 10000
 TFLM_MNIST_MLP_SOC_CASE ?= axi_soc_tflm_mnist_mlp_$(TFLM_ACCEL_TAG)
@@ -171,22 +198,22 @@ TFLM_SENSOR_CALIBRATION_SOC_CASE ?= axi_soc_tflm_sensor_calibration_int16x8_$(TF
 TFLM_SENSOR_CALIBRATION_RELEASE_SOC_CASE ?= axi_soc_tflm_sensor_calibration_release_20261015_$(TFLM_ACCEL_TAG)
 TFLM_SENSOR_CALIBRATION_20261019_SOC_CASE ?= axi_soc_tflm_sensor_calibration_20261019_$(TFLM_ACCEL_TAG)
 TFLM_SENSOR_CALIBRATOR_20261016_SOC_CASE ?= axi_soc_tflm_sensor_calibrator_20261016_$(TFLM_ACCEL_TAG)
-TFLM_SENSOR_CALIBRATOR_20261016_MODEL ?= ../../drivers/tflm/models/sensor_calibrator_20261016/sensor_calibrator_int16.tflite
+TFLM_SENSOR_CALIBRATOR_20261016_MODEL ?= $(REPO_ROOT)/drivers/tflm/models/sensor_calibrator_20261016/sensor_calibrator_int16.tflite
 TFLM_SENSOR_CALIBRATOR_20261016_TIMEOUT_CYCLES ?= 2000000000
 TFLM_SENSOR_CALIBRATOR_20261016_MEM_DP ?= 3112960
-TFLM_SENSOR_CALIBRATION_20261019_MODEL ?= ../../drivers/tflm/models/sensor_calibration_20261019/sensor_calibrator_complete_int16.tflite
+TFLM_SENSOR_CALIBRATION_20261019_MODEL ?= $(REPO_ROOT)/drivers/tflm/models/sensor_calibration_20261019/sensor_calibrator_complete_int16.tflite
 TFLM_SENSOR_CALIBRATION_20261019_TIMEOUT_CYCLES ?= 2000000000
 TFLM_SENSOR_CALIBRATION_20261019_ARENA_SIZE ?= 262144
 TFLM_MNIST_CNN_SOC_CASE ?= axi_soc_tflm_mnist_cnn_$(TFLM_ACCEL_TAG)
-TFLM_MICRO_SPEECH_FEATURES_CC ?= ../soc_csrc/tflm_micro_speech_features.cc
-TFLM_MICRO_SPEECH_FEATURE_DUMP ?= $(TFLM_DIR)/$(TFLM_HOST_BUILD_DIR)/dump_micro_speech_features
+TFLM_MICRO_SPEECH_FEATURES_CC ?= $(UVM_BUILD_ROOT)/generated/tflm_micro_speech_features.cc
+TFLM_MICRO_SPEECH_FEATURE_DUMP ?= $(TFLM_HOST_BUILD_DIR)/dump_micro_speech_features
 TFLM_MY_MODEL_TIMEOUT_CYCLES ?= 120000000
 TFLM_MNIST_MLP_TIMEOUT_CYCLES ?= 320000000
 TFLM_MNIST_MLP_INT16X8_ARENA_SIZE ?= 12288
 TFLM_SENSOR_CALIBRATION_TIMEOUT_CYCLES ?= 320000000
 TFLM_SENSOR_CALIBRATION_ARENA_SIZE ?= 16384
 TFLM_SENSOR_CALIBRATION_RELEASE_TIMEOUT_CYCLES ?= 640000000
-TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN ?= $(TFLM_DIR)/$(TFLM_HOST_BUILD_DIR)/tflm_sensor_calibration_release_host
+TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN ?= $(TFLM_HOST_BUILD_DIR)/tflm_sensor_calibration_release_host
 TFLM_MNIST_CNN_TIMEOUT_CYCLES ?= 320000000
 TFLM_MICRO_SPEECH_TIMEOUT_CYCLES ?= 50000000
 TFLM_HELLO_WORLD_TIMEOUT_CYCLES ?= 5000000
@@ -200,16 +227,17 @@ SOC_HW_DEFINES := -DDSA_TILE_SIZE=$(MMA_SIZE) -DDSA_IA_CACHE_BLOCKS=$(MMA_IA_CAC
                  -DDSA_DEFAULT_DATAFLOW=$(DSA_DEFAULT_DATAFLOW) -DDSA_PS_ADAPTIVE_W=$(DSA_PS_ADAPTIVE_W) \
                  -DDSA_PS_POOL_BYTES=$(if $(filter 1,$(PCR_ENGINE)),$(PS_POOL_BYTES),0) -DDSA_PS_FORCE_RAW=$(PS_FORCE_RAW)
 TFLM_EXTRA_DEFINES ?=
-TFLM_NMSIS_NN_SOURCE_DIR := ../../drivers/tflm/NMSIS/NN/Source
+TFLM_NMSIS_NN_SOURCE_DIR := $(REPO_ROOT)/drivers/tflm/NMSIS/NN/Source
 TFLM_NMSIS_SRCS := $(wildcard $(TFLM_NMSIS_NN_SOURCE_DIR)/*/*.c)
-TFLM_RV32_REBUILD_DEPS := \
+DRIVER_HEADERS := $(wildcard $(REPO_ROOT)/drivers/dsa*.h $(REPO_ROOT)/drivers/gempact*.h)
+TFLM_RV32_REBUILD_DEPS = \
                 $(NPU_CONFIG) \
                 $(NPU_CONFIG_ROOT)/config/npu_config.mk \
                 $(TFLM_DIR)/Makefile \
-                ../../drivers/gempact_tiling.h \
-                ../../drivers/dsa_conv.h \
-                ../../drivers/dsa_conv_impl.h \
-                ../../drivers/dsa_matmul_impl.h \
+                $(REPO_ROOT)/drivers/gempact_tiling.h \
+                $(REPO_ROOT)/drivers/dsa_conv.h \
+                $(REPO_ROOT)/drivers/dsa_conv_impl.h \
+                $(DRIVER_HEADERS) \
                 $(TFLM_NMSIS_NN_SOURCE_DIR)/../Include/dsa_accel.h \
                 $(TFLM_ROOT)/tensorflow/lite/micro/kernels/shape.cc \
                 $(TFLM_ROOT)/tensorflow/lite/micro/kernels/fill.cc \
@@ -239,9 +267,9 @@ TFLM_CXXFLAGS = $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) $(TFLM_EXTR
                 -fmessage-length=0 -DNDEBUG -DTF_LITE_STRIP_ERROR_STRINGS \
                 -DTF_LITE_DISABLE_X86_NEON -DPICOSOC_UART_CLKDIV=$(SOC_UART_CLKDIV) \
                 -DTFLM_SOC_PROGRESS $(TFLM_NMSIS_NN_DEFINE) $(TFLM_SOC_MMA_DEFINE) $(TFLM_INCLUDES)
-TFLM_APP_SRCS = ../soc_csrc/start.S \
-                ../soc_csrc/tflm_soc_runtime.cc \
-                ../soc_csrc/tflm_soc_main.cc \
+TFLM_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                $(REPO_ROOT)/veri/soc_csrc/tflm_soc_main.cc \
                 $(TFLM_ROOT)/my_model/my_model.cc \
                 $(TFLM_ROOT)/my_model/model_interface.cc \
                 $(TFLM_ROOT)/my_model/model_settings.cc \
@@ -252,71 +280,71 @@ TFLM_MICRO_SPEECH_MODEL_DATA_CC = $(TFLM_GENFILES)/tensorflow/lite/micro/example
 TFLM_MICRO_SPEECH_AUDIO_DATA_SRCS = $(TFLM_GENFILES)/tensorflow/lite/micro/examples/micro_speech/models/audio_preprocessor_int8_model_data.cc \
                                     $(TFLM_GENFILES)/tensorflow/lite/micro/examples/micro_speech/testdata/yes_1000ms_audio_data.cc \
                                     $(TFLM_GENFILES)/tensorflow/lite/micro/examples/micro_speech/testdata/no_1000ms_audio_data.cc
-TFLM_MICRO_SPEECH_APP_SRCS = ../soc_csrc/start.S \
-                             ../soc_csrc/tflm_soc_runtime.cc \
-                             ../soc_csrc/tflm_micro_speech_soc_main.cc \
+TFLM_MICRO_SPEECH_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                             $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                             $(REPO_ROOT)/veri/soc_csrc/tflm_micro_speech_soc_main.cc \
                              $(TFLM_MICRO_SPEECH_FEATURES_CC) \
                              $(TFLM_MICRO_SPEECH_MODEL_DATA_CC)
 TFLM_HELLO_WORLD_MODEL_DATA_CC = $(TFLM_GENFILES)/tensorflow/lite/micro/examples/hello_world/models/hello_world_int8_model_data.cc
-TFLM_HELLO_WORLD_APP_SRCS = ../soc_csrc/start.S \
-                            ../soc_csrc/tflm_soc_runtime.cc \
-                            ../soc_csrc/tflm_hello_world_soc_main.cc \
+TFLM_HELLO_WORLD_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                            $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                            $(REPO_ROOT)/veri/soc_csrc/tflm_hello_world_soc_main.cc \
                             $(TFLM_HELLO_WORLD_MODEL_DATA_CC)
 TFLM_PERSON_DETECTION_MODEL_DATA_CC = $(TFLM_GENFILES)/tensorflow/lite/micro/models/person_detect_model_data.cc
 TFLM_PERSON_DETECTION_TESTDATA_SRCS = $(TFLM_GENFILES)/tensorflow/lite/micro/examples/person_detection/testdata/person_image_data.cc \
                                       $(TFLM_GENFILES)/tensorflow/lite/micro/examples/person_detection/testdata/no_person_image_data.cc
-TFLM_PERSON_DETECTION_APP_SRCS = ../soc_csrc/start.S \
-                                 ../soc_csrc/tflm_soc_runtime.cc \
-                                 ../soc_csrc/tflm_person_detection_soc_main.cc \
+TFLM_PERSON_DETECTION_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                 $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                 $(REPO_ROOT)/veri/soc_csrc/tflm_person_detection_soc_main.cc \
                                  $(TFLM_ROOT)/tensorflow/lite/micro/examples/person_detection/model_settings.cc \
                                  $(TFLM_PERSON_DETECTION_MODEL_DATA_CC) \
                                  $(TFLM_PERSON_DETECTION_TESTDATA_SRCS)
 TFLM_MNIST_MLP_MODEL_DIR = $(TFLM_ROOT)/mnist_mlp
-TFLM_MNIST_MLP_APP_SRCS = ../soc_csrc/start.S \
-                          ../soc_csrc/tflm_soc_runtime.cc \
-                          ../soc_csrc/tflm_mnist_mlp_soc_main.cc \
+TFLM_MNIST_MLP_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                          $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                          $(REPO_ROOT)/veri/soc_csrc/tflm_mnist_mlp_soc_main.cc \
                           $(TFLM_MNIST_MLP_MODEL_DIR)/mnist_mlp_model_data.cc \
                           $(TFLM_MNIST_MLP_MODEL_DIR)/mnist_mlp_test_data.cc
-TFLM_MNIST_MLP_INT16X8_APP_SRCS = ../soc_csrc/start.S \
-                                  ../soc_csrc/tflm_soc_runtime.cc \
-                                  ../soc_csrc/tflm_mnist_mlp_soc_main.cc \
+TFLM_MNIST_MLP_INT16X8_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                  $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                  $(REPO_ROOT)/veri/soc_csrc/tflm_mnist_mlp_soc_main.cc \
                                   $(TFLM_MNIST_MLP_MODEL_DIR)/mnist_mlp_int16x8_model_data.cc \
                                   $(TFLM_MNIST_MLP_MODEL_DIR)/mnist_mlp_int16x8_golden_data.cc \
                                   $(TFLM_MNIST_MLP_MODEL_DIR)/mnist_mlp_test_data.cc
 TFLM_SENSOR_CALIBRATION_MODEL_DIR = $(TFLM_ROOT)/sensor_calibration
-TFLM_SENSOR_CALIBRATION_APP_SRCS = ../soc_csrc/start.S \
-                                   ../soc_csrc/tflm_soc_runtime.cc \
-                                   ../soc_csrc/tflm_sensor_calibration_soc_main.cc \
+TFLM_SENSOR_CALIBRATION_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                   $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                   $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibration_soc_main.cc \
                                    $(TFLM_SENSOR_CALIBRATION_MODEL_DIR)/sensor_calibration_model_data.cc \
                                    $(TFLM_SENSOR_CALIBRATION_MODEL_DIR)/sensor_calibration_test_data.cc
 TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR = $(TFLM_ROOT)/sensor_calibration_20261015
-TFLM_SENSOR_CALIBRATION_RELEASE_SOC_APP_SRCS = ../soc_csrc/start.S \
-                                               ../soc_csrc/tflm_soc_runtime.cc \
-                                               ../soc_csrc/tflm_sensor_calibration_release_soc_main.cc \
+TFLM_SENSOR_CALIBRATION_RELEASE_SOC_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                               $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                               $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibration_release_soc_main.cc \
                                                $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_data.cc \
                                                $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_model_data.cc \
                                                $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_soc_test_data.cc
-TFLM_SENSOR_CALIBRATOR_20261016_SOC_APP_SRCS = ../soc_csrc/start.S \
-                                                ../soc_csrc/tflm_soc_runtime.cc \
-                                                ../soc_csrc/tflm_sensor_calibrator_20261016_soc_main.cc \
-                                                ../soc_csrc/tflm_sensor_calibrator_20261016_model_data.S
-TFLM_SENSOR_CALIBRATION_20261019_MODEL_DATA = ../soc_csrc/tflm_sensor_calibration_20261019_model_data.S
-TFLM_SENSOR_CALIBRATION_20261019_GOLDEN = ../soc_csrc/tflm_sensor_calibration_20261019_golden_data.cc
-TFLM_SENSOR_CALIBRATION_20261019_SOC_APP_SRCS = ../soc_csrc/start.S \
-                                                  ../soc_csrc/tflm_soc_runtime.cc \
-                                                  ../soc_csrc/tflm_sensor_calibration_20261019_soc_main.cc \
+TFLM_SENSOR_CALIBRATOR_20261016_SOC_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                                $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                                $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibrator_20261016_soc_main.cc \
+                                                $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibrator_20261016_model_data.S
+TFLM_SENSOR_CALIBRATION_20261019_MODEL_DATA = $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibration_20261019_model_data.S
+TFLM_SENSOR_CALIBRATION_20261019_GOLDEN = $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibration_20261019_golden_data.cc
+TFLM_SENSOR_CALIBRATION_20261019_SOC_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                                                  $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                                                  $(REPO_ROOT)/veri/soc_csrc/tflm_sensor_calibration_20261019_soc_main.cc \
                                                   $(TFLM_SENSOR_CALIBRATION_20261019_MODEL_DATA) \
                                                   $(TFLM_SENSOR_CALIBRATION_20261019_GOLDEN)
-TFLM_SENSOR_CALIBRATION_RELEASE_HOST_SRCS = ../tools/tflm_sensor_calibration_release_host.cc \
-                                            ../soc_csrc/sensor_calibration_release_inference.h \
+TFLM_SENSOR_CALIBRATION_RELEASE_HOST_SRCS = $(REPO_ROOT)/veri/tools/tflm_sensor_calibration_release_host.cc \
+                                            $(REPO_ROOT)/veri/soc_csrc/sensor_calibration_release_inference.h \
                                             $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_data.cc \
                                             $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_model_data.cc \
                                             $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_host_test_data.cc \
                                             $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_soc_test_data.cc
 TFLM_MNIST_CNN_MODEL_DIR = $(TFLM_ROOT)/mnist_cnn
-TFLM_MNIST_CNN_APP_SRCS = ../soc_csrc/start.S \
-                          ../soc_csrc/tflm_soc_runtime.cc \
-                          ../soc_csrc/tflm_mnist_cnn_soc_main.cc \
+TFLM_MNIST_CNN_APP_SRCS = $(REPO_ROOT)/veri/soc_csrc/start.S \
+                          $(REPO_ROOT)/veri/soc_csrc/tflm_soc_runtime.cc \
+                          $(REPO_ROOT)/veri/soc_csrc/tflm_mnist_cnn_soc_main.cc \
                           $(TFLM_MNIST_CNN_MODEL_DIR)/mnist_cnn_model_data.cc \
                           $(TFLM_MNIST_CNN_MODEL_DIR)/mnist_cnn_test_data.cc
 
@@ -357,17 +385,17 @@ COV_ROOT ?= runs/coverage
 COV_VDB_ROOT ?= $(COV_ROOT)/vdb
 COV_REPORT_DIR ?= $(COV_ROOT)/urg_report
 COV_NAME ?= $(DUT_MODE)_$(case)_seed_$(seed)_S$(MMA_SIZE)_C$(MMA_IA_CACHE_BLOCKS)_P$(MMA_PS_FRAME_COUNT)
-COV_COMPILE_DB ?= $(COV_VDB_ROOT)/$(SIMV).vdb
+COV_COMPILE_DB ?= $(COV_VDB_ROOT)/$(notdir $(SIMV)).vdb
 COV_DB ?= $(COV_COMPILE_DB)
 COV_ACCEL_SCOPE ?= 1
 ifeq ($(filter 1 yes true TRUE,$(COV_ACCEL_SCOPE)),)
 COV_HIER_FILE ?=
 else ifeq ($(DUT_MODE),axi_soc)
-COV_HIER_FILE ?= ./coverage_accel_axi_soc.hier
+COV_HIER_FILE ?= $(SIM_SOURCE_DIR)/coverage_accel_axi_soc.hier
 else ifeq ($(DUT_MODE),axil)
-COV_HIER_FILE ?= ./coverage_accel_axil.hier
+COV_HIER_FILE ?= $(SIM_SOURCE_DIR)/coverage_accel_axil.hier
 else
-COV_HIER_FILE ?= ./coverage_accel_axil.hier
+COV_HIER_FILE ?= $(SIM_SOURCE_DIR)/coverage_accel_axil.hier
 endif
 COVERAGE_GOAL ?= 95
 URG_METRICS ?= group
@@ -378,7 +406,7 @@ COV_PLAN_ARGS ?=
 COV_CODE_URG_METRICS ?= line+cond+tgl+branch+fsm
 COV_CODE_SIGNOFF_METRICS ?= line
 COV_VDB_MERGE_MODE ?= instance
-COV_LINE_EXCLUDE_FILE ?= ./coverage_line_exclude.json
+COV_LINE_EXCLUDE_FILE ?= $(SIM_SOURCE_DIR)/coverage_line_exclude.json
 COV_CODE_REPORT_ROOT ?= $(COV_ROOT)/urg_code_by_design
 COV_MODULE_ROOT ?= runs/coverage_module
 COV_MODULE_PLAN_ARGS ?= --only axil_mem_gen_smoke --only axil_ral_mem_gen_start --only axil_reg_directed \
@@ -389,7 +417,7 @@ COV_MODULE_PLAN_ARGS ?= --only axil_mem_gen_smoke --only axil_ral_mem_gen_start 
 	--only soc_runtime_per_channel_is_int8 --only soc_min_tile_ws_int8 --only soc_offset_activation_ws_int8 \
 	--only soc_randlat_is_int8 --only soc_min_tile_is_int16 --only soc_offset_activation_is_int16 --only soc_tail_per_channel_is_int8
 COV_SOC_ROOT ?= runs/coverage_soc
-COV_SOC_HIER_FILE ?= ./coverage_accel_axi_soc.hier
+COV_SOC_HIER_FILE ?= $(SIM_SOURCE_DIR)/coverage_accel_axi_soc.hier
 COV_SOC_PLAN_ARGS ?= --only soc_runtime_ws_int8 --only soc_reg_directed --only soc_runtime_is_int16 --only soc_runtime_per_channel_int8 \
 	--only soc_reuse_ws_int8 --only soc_reuse_is_int16 --only soc_reuse_wide_ws_int8 --only soc_reuse_multigroup_ws_int8 --only soc_reuse_multigroup_deep_ws_int8 --only soc_reuse_wide_is_int16 \
 	--only soc_saturation_clamp_ws_int8 --only soc_saturation_clamp_is_int8 --only soc_per_channel_clamp_ws_int8 --only soc_requant_directed_clamp_ws_int8 --only soc_tail_ws_int8 --only soc_tail_is_int16 \
@@ -400,7 +428,7 @@ COV_COMPILE_OPTS = $(if $(filter 1 yes true TRUE,$(COV)),-cm $(COV_TYPES) -cm_di
 COV_SIM_OPTS = $(if $(filter 1 yes true TRUE,$(COV)),-cm $(COV_TYPES) -cm_dir $(COV_DB) -cm_name $(COV_NAME),)
 
 ifeq ($(DUT_MODE),axi_soc)
-FILELIST     ?= ../flist/tb_axi_soc.f
+FILELIST     ?= $(REPO_ROOT)/veri/flist/tb_axi_soc.f
 MODE_DEFINES += DUT_AXI_SOC
 ifeq ($(SOC_APP),runtime)
 SIM_OPTS     += +DUT_SEL=axi_soc +SOC_CASE_DIR=$(SOC_CASE_DIR) +SOC_CPU_MEM=$(SOC_RUNTIME_CPU_MEM) +SOC_DATA_MEM=$(SOC_CASE_DIR)/runtime_data.mem +SOC_DATA_MEM_BASE_WORD=$(SOC_RUNTIME_BASE_WORD)
@@ -439,12 +467,18 @@ else
 RUN_DEPS += soc_c
 endif
 else ifeq ($(DUT_MODE),axil)
-FILELIST     ?= ../flist/tb_axil.f
+FILELIST     ?= $(REPO_ROOT)/veri/flist/tb_axil.f
 MODE_DEFINES += DUT_AXIL
-SIM_OPTS     += +DUT_SEL=axil
+AXIL_CASE_DIR ?= $(UVM_BUILD_ROOT)/cases/$(case)/seed_$(seed)
+SIM_OPTS     += +DUT_SEL=axil +CASE_DIR=$(AXIL_CASE_DIR) +MEM_GEN_SCRIPT=$(REPO_ROOT)/veri/tb/generate_test_case_complex_mem.py
+RUN_DEPS += axil_initial_mem
 else
 $(error Unsupported DUT_MODE=$(DUT_MODE). Supported modes are axil and axi_soc)
 endif
+
+UVM_MAIN_EXTRAM_MEM := $(UVM_WORK_DIR)/main_extram.mem
+UVM_CPU_MEM := $(if $(filter runtime,$(SOC_APP)),$(SOC_RUNTIME_CPU_MEM),$(SOC_CASE_DIR)/cpu.mem)
+PATH_DEFINES = +define+UVM_MAIN_EXTRAM_MEM=\"$(UVM_MAIN_EXTRAM_MEM)\" +define+UVM_CPU_MEM=\"$(UVM_CPU_MEM)\"
 
 ifeq ($(DUMPOPTS),1)
 DUMPFSDB += +dump_fsdb
@@ -476,66 +510,85 @@ MMA_PARAM_OPTS = -pvalue+tb_top.DUT_SIZE=$(MMA_SIZE) \
 SIM_OPTS   ?=
 VERDI_OPTS ?=
 
-VCS_FILELISTS_L1 := $(shell awk '$$1 == "-f" { print $$2 }' $(if $(FILELIST),$(FILELIST),/dev/null) 2>/dev/null)
-VCS_FILELISTS_L2 := $(shell awk '$$1 == "-f" { print $$2 }' $(if $(VCS_FILELISTS_L1),$(VCS_FILELISTS_L1),/dev/null) 2>/dev/null)
-VCS_FILELISTS_L3 := $(shell awk '$$1 == "-f" { print $$2 }' $(if $(VCS_FILELISTS_L2),$(VCS_FILELISTS_L2),/dev/null) 2>/dev/null)
-VCS_FILELISTS := $(sort $(FILELIST) $(VCS_FILELISTS_L1) $(VCS_FILELISTS_L2) $(VCS_FILELISTS_L3))
-VCS_SRC_DEPS := $(shell awk '{ sub(/\/\/.*/, ""); if ($$1 != "" && $$1 != "-f" && $$1 !~ /^\+/) print $$1 }' $(if $(VCS_FILELISTS),$(VCS_FILELISTS),/dev/null) 2>/dev/null)
+FILELIST_TOOL := $(SIM_SOURCE_DIR)/verification_paths.py
+COMPILE_FILELIST := $(UVM_BUILD_ROOT)/filelists/$(notdir $(SIMV)).f
+source_path = $(if $(filter /%,$(1)),$(abspath $(1)),$(abspath $(SIM_SOURCE_DIR)/$(1)))
+SOURCE_PATH_VARIABLES := SOC_C_SRC SOC_RUNTIME_C_SRC TFLM_DIR TFLM_ROOT TFLM_GENFILES TFLM_SENSOR_CALIBRATOR_20261016_MODEL TFLM_SENSOR_CALIBRATION_20261019_MODEL FILELIST COV_HIER_FILE COV_SOC_HIER_FILE COV_LINE_EXCLUDE_FILE
+$(foreach variable,$(SOURCE_PATH_VARIABLES),$(if $(strip $($(variable))),$(eval override $(variable) := $(call source_path,$($(variable))))))
+VCS_SRC_DEPS := $(shell python3 -B '$(FILELIST_TOOL)' deps --base '$(SIM_SOURCE_DIR)' '$(FILELIST)' || echo __filelist_error__)
+ifneq ($(filter __filelist_error__,$(VCS_SRC_DEPS)),)
+$(error Unable to resolve FILELIST=$(FILELIST))
+endif
+SIMV_CSRC := $(SIMV).csrc
+SIMV_DAIDIR := $(SIMV).daidir
+OUTPUT_PATH_VARIABLES := SIMV SIMV_CSRC SIMV_DAIDIR NPU_BUILD_STAMP OUT_DIR FSDB COMPILE_LOG SIM_LOG SOC_CASE_DIR SOC_RUNTIME_BUILD_DIR SOC_RUNTIME_CPU_MEM TFLM_BUILD_DIR TFLM_LIB TFLM_HOST_BUILD_DIR TFLM_HOST_LIB TFLM_MNIST_ACCURACY_BIN TFLM_MNIST_ACCURACY_OUT TFLM_MICRO_SPEECH_FEATURES_CC TFLM_MICRO_SPEECH_FEATURE_DUMP TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN COV_ROOT COV_VDB_ROOT COV_REPORT_DIR COV_COMPILE_DB COV_DB COV_CODE_REPORT_ROOT COV_MODULE_ROOT COV_SOC_ROOT SOC_REGRESS_LOG_ROOT SOC_PERF_LOG_ROOT
+ifneq ($(shell python3 -B '$(FILELIST_TOOL)' validate $(foreach variable,$(OUTPUT_PATH_VARIABLES),'$($(variable))')),valid)
+$(error Verification outputs must be beneath $(REPO_ROOT)/build)
+endif
+
+$(COMPILE_FILELIST): $(VCS_SRC_DEPS) $(FILELIST_TOOL) npu-config-force
+> @mkdir -p '$(@D)'
+> python3 '$(FILELIST_TOOL)' filelist --base '$(SIM_SOURCE_DIR)' '$(FILELIST)' --output '$@'
 
 run: sim
 
+.PHONY: axil_initial_mem
+axil_initial_mem:
+> @cp '$(REPO_ROOT)/veri/tb/main_extram.mem' '$(UVM_MAIN_EXTRAM_MEM)'
+
 soc_case:
 > @mkdir -p $(SOC_CASE_DIR)
-> @python3 ../tb/generate_axi_soc_case.py $(SOC_GEN_ARGS) --out_dir $(SOC_CASE_DIR)
+> @python3 $(REPO_ROOT)/veri/tb/generate_axi_soc_case.py $(SOC_GEN_ARGS) --out_dir $(SOC_CASE_DIR)
 
 .PHONY: pcr_nmsis_soc_c
 pcr_nmsis_soc_c: capacity-check
 > @mkdir -p $(SOC_CASE_DIR)
-> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -fno-builtin -nostdlib -nostartfiles -I$(TFLM_NMSIS_NN_SOURCE_DIR)/../Include -I../../drivers $(SOC_LINK_FLAGS) ../soc_csrc/start.S ../soc_csrc/gempact_pcr_soc_main.c $(TFLM_NMSIS_NN_SOURCE_DIR)/ExtraAccFunctions/dsa_accel.c $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
+> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -fno-builtin -nostdlib -nostartfiles -I$(TFLM_NMSIS_NN_SOURCE_DIR)/../Include -I$(REPO_ROOT)/drivers $(SOC_LINK_FLAGS) $(REPO_ROOT)/veri/soc_csrc/start.S $(REPO_ROOT)/veri/soc_csrc/gempact_pcr_soc_main.c $(TFLM_NMSIS_NN_SOURCE_DIR)/ExtraAccFunctions/dsa_accel.c $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 .PHONY: nmsis_abi_soc_c
 nmsis_abi_soc_c:
 > @mkdir -p $(SOC_CASE_DIR)
-> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -fno-builtin -nostdlib -nostartfiles -I$(TFLM_NMSIS_NN_SOURCE_DIR)/../Include -I../../drivers $(SOC_LINK_FLAGS) ../soc_csrc/start.S ../soc_csrc/nmsis_dsa_abi_main.c $(TFLM_NMSIS_NN_SOURCE_DIR)/ExtraAccFunctions/dsa_accel.c $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
+> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -fno-builtin -nostdlib -nostartfiles -I$(TFLM_NMSIS_NN_SOURCE_DIR)/../Include -I$(REPO_ROOT)/drivers $(SOC_LINK_FLAGS) $(REPO_ROOT)/veri/soc_csrc/start.S $(REPO_ROOT)/veri/soc_csrc/nmsis_dsa_abi_main.c $(TFLM_NMSIS_NN_SOURCE_DIR)/ExtraAccFunctions/dsa_accel.c $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 soc_c: soc_case
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[SOC_C] $(SOC_C_SRC) -> $(SOC_CASE_DIR)/cpu.mem"
-> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -nostdlib -nostartfiles -DPICOSOC_UART_CLKDIV=$(SOC_UART_CLKDIV) -I../soc_csrc -I$(SOC_CASE_DIR) $(SOC_LINK_FLAGS) ../soc_csrc/start.S ../soc_csrc/picosoc_bsp.c ../../drivers/dsa_accel.c ../soc_csrc/dsa_accel_mmio.c $(SOC_CASE_DIR)/soc_case.c $(SOC_C_SRC) $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
+> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -ffreestanding -nostdlib -nostartfiles -DPICOSOC_UART_CLKDIV=$(SOC_UART_CLKDIV) -I$(REPO_ROOT)/veri/soc_csrc -I$(SOC_CASE_DIR) $(SOC_LINK_FLAGS) $(REPO_ROOT)/veri/soc_csrc/start.S $(REPO_ROOT)/veri/soc_csrc/picosoc_bsp.c $(REPO_ROOT)/drivers/dsa_accel.c $(REPO_ROOT)/veri/soc_csrc/dsa_accel_mmio.c $(SOC_CASE_DIR)/soc_case.c $(SOC_C_SRC) $(SOC_BARE_LIBS) -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
-$(SOC_RUNTIME_CPU_MEM): $(SOC_RUNTIME_C_SRC) ../../drivers/dsa_accel.c ../../drivers/dsa_accel.h ../../drivers/dsa_conv.h ../../drivers/dsa_conv_impl.h ../../drivers/dsa_matmul_impl.h ../../drivers/gempact_tiling.h ../soc_csrc/start.S ../soc_csrc/picosoc_bsp.c ../soc_csrc/picosoc_bsp.h ../soc_csrc/dsa_accel_mmio.c ../soc_csrc/dsa_accel_mmio.h ../soc_csrc/link.ld Makefile $(NPU_CONFIG) $(NPU_CONFIG_ROOT)/config/npu_config.mk $(NPU_BUILD_STAMP) | capacity-check
+$(SOC_RUNTIME_CPU_MEM): $(SOC_RUNTIME_C_SRC) $(REPO_ROOT)/drivers/dsa_accel.c $(DRIVER_HEADERS) $(REPO_ROOT)/veri/soc_csrc/start.S $(REPO_ROOT)/veri/soc_csrc/picosoc_bsp.c $(REPO_ROOT)/veri/soc_csrc/picosoc_bsp.h $(REPO_ROOT)/veri/soc_csrc/dsa_accel_mmio.c $(REPO_ROOT)/veri/soc_csrc/dsa_accel_mmio.h $(REPO_ROOT)/veri/soc_csrc/link.ld $(SIM_SOURCE_DIR)/Makefile $(NPU_CONFIG) $(NPU_CONFIG_ROOT)/config/npu_config.mk $(NPU_BUILD_STAMP) | capacity-check
 > @mkdir -p $(@D)
 > @echo "[SOC_RUNTIME_C] $(SOC_RUNTIME_C_SRC) -> $@"
-> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -DSOC_RUNTIME_CASE_BASE=$(SOC_RUNTIME_BASE_ADDR) -ffreestanding -nostdlib -nostartfiles -DPICOSOC_UART_CLKDIV=$(SOC_UART_CLKDIV) -I../soc_csrc $(SOC_LINK_FLAGS) ../soc_csrc/start.S ../soc_csrc/picosoc_bsp.c ../../drivers/dsa_accel.c ../soc_csrc/dsa_accel_mmio.c $(SOC_RUNTIME_C_SRC) $(SOC_BARE_LIBS) -o $(@D)/cpu.elf
+> $(SOC_GCC) $(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) -DSOC_RUNTIME_CASE_BASE=$(SOC_RUNTIME_BASE_ADDR) -ffreestanding -nostdlib -nostartfiles -DPICOSOC_UART_CLKDIV=$(SOC_UART_CLKDIV) -I$(REPO_ROOT)/veri/soc_csrc $(SOC_LINK_FLAGS) $(REPO_ROOT)/veri/soc_csrc/start.S $(REPO_ROOT)/veri/soc_csrc/picosoc_bsp.c $(REPO_ROOT)/drivers/dsa_accel.c $(REPO_ROOT)/veri/soc_csrc/dsa_accel_mmio.c $(SOC_RUNTIME_C_SRC) $(SOC_BARE_LIBS) -o $(@D)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(@D)/cpu.elf $(@D)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(@D)/cpu.bin $@ --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(@D)/cpu.bin $@ --depth $(SOC_CPU_MEM_DP)
 
 soc_runtime_c: $(SOC_RUNTIME_CPU_MEM)
 
 $(TFLM_LIB): $(TFLM_RV32_REBUILD_DEPS) $(NPU_BUILD_STAMP) | capacity-check
-> $(MAKE) -C $(TFLM_DIR) BUILD_DIR=$(TFLM_BUILD_DIR) USE_NMSIS_NN=$(TFLM_NMSIS_NN_ENABLE) CC=$(SOC_GCC) CXX=$(SOC_GXX) AR=$(SOC_AR) TARGET_FLAGS="$(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) $(TFLM_EXTRA_DEFINES) -DTFLM_SOC_PROGRESS $(TFLM_SOC_MMA_DEFINE)" BUILD_TYPE=Release $(TFLM_BUILD_DIR)/libtflite-micro.a
+> $(firstword $(MAKE)) -f $(TFLM_DIR)/Makefile TENSORFLOW_ROOT=$(TFLM_ROOT)/ NMSIS_NN_ROOT=$(REPO_ROOT)/drivers/tflm/NMSIS/NN NMSIS_CORE_ROOT=$(REPO_ROOT)/drivers/tflm/NMSIS/Core BUILD_DIR=$(TFLM_BUILD_DIR) USE_NMSIS_NN=$(TFLM_NMSIS_NN_ENABLE) CC=$(SOC_GCC) CXX=$(SOC_GXX) AR=$(SOC_AR) TARGET_FLAGS="$(SOC_ARCH_FLAGS) $(SOC_OPT_LEVEL) $(SOC_HW_DEFINES) $(TFLM_EXTRA_DEFINES) -DTFLM_SOC_PROGRESS $(TFLM_SOC_MMA_DEFINE)" BUILD_TYPE=Release $(TFLM_LIB)
 
 $(TFLM_HOST_LIB):
-> $(MAKE) -C $(TFLM_DIR) BUILD_DIR=$(TFLM_HOST_BUILD_DIR) USE_NMSIS_NN=0 TARGET_FLAGS="$(HOST_OPT_LEVEL)" BUILD_TYPE=Release $(TFLM_HOST_BUILD_DIR)/libtflite-micro.a
+> $(firstword $(MAKE)) -f $(TFLM_DIR)/Makefile TENSORFLOW_ROOT=$(TFLM_ROOT)/ NMSIS_NN_ROOT=$(REPO_ROOT)/drivers/tflm/NMSIS/NN NMSIS_CORE_ROOT=$(REPO_ROOT)/drivers/tflm/NMSIS/Core BUILD_DIR=$(TFLM_HOST_BUILD_DIR) USE_NMSIS_NN=0 TARGET_FLAGS="$(HOST_OPT_LEVEL)" BUILD_TYPE=Release $(TFLM_HOST_LIB)
 
-$(TFLM_MNIST_ACCURACY_BIN): ../tools/tflm_mnist_accuracy.cc $(TFLM_HOST_LIB)
+$(TFLM_MNIST_ACCURACY_BIN): $(REPO_ROOT)/veri/tools/tflm_mnist_accuracy.cc $(TFLM_HOST_LIB)
 > $(CXX) -std=c++17 $(HOST_OPT_LEVEL) -fno-rtti -fno-exceptions -fno-threadsafe-statics -DTF_LITE_DISABLE_X86_NEON -DTF_LITE_STRIP_ERROR_STRINGS -I$(TFLM_ROOT) -I$(TFLM_GENFILES) -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/gemmlowp -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/flatbuffers/include -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/kissfft -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/ruy $< $(TFLM_HOST_LIB) -lm -o $@
 
 tflm_mnist_accuracy: $(TFLM_MNIST_ACCURACY_BIN)
 
 tflm_mnist_accuracy_run: $(TFLM_MNIST_ACCURACY_BIN)
-> python3 ../tools/analyze_mnist_quant_accuracy.py --runner $(TFLM_MNIST_ACCURACY_BIN) --model_dir $(TFLM_MNIST_MLP_MODEL_DIR) --count $(TFLM_MNIST_ACCURACY_COUNT) --out_dir $(TFLM_MNIST_ACCURACY_OUT)
+> python3 $(REPO_ROOT)/veri/tools/analyze_mnist_quant_accuracy.py --runner $(TFLM_MNIST_ACCURACY_BIN) --model_dir $(TFLM_MNIST_MLP_MODEL_DIR) --count $(TFLM_MNIST_ACCURACY_COUNT) --out_dir $(TFLM_MNIST_ACCURACY_OUT)
 
-$(TFLM_MICRO_SPEECH_FEATURE_DUMP): ../tools/dump_micro_speech_features.cc $(TFLM_HOST_LIB) $(TFLM_MICRO_SPEECH_MODEL_DATA_CC) $(TFLM_MICRO_SPEECH_AUDIO_DATA_SRCS)
-> $(CXX) -std=c++17 $(HOST_OPT_LEVEL) -fno-rtti -fno-exceptions -fno-threadsafe-statics -DTF_LITE_DISABLE_X86_NEON -DTF_LITE_STRIP_ERROR_STRINGS -I$(TFLM_ROOT) -I$(TFLM_GENFILES) -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/gemmlowp -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/flatbuffers/include -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/kissfft -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/ruy ../tools/dump_micro_speech_features.cc $(TFLM_MICRO_SPEECH_MODEL_DATA_CC) $(TFLM_MICRO_SPEECH_AUDIO_DATA_SRCS) $(TFLM_HOST_LIB) -lm -o $@
+$(TFLM_MICRO_SPEECH_FEATURE_DUMP): $(REPO_ROOT)/veri/tools/dump_micro_speech_features.cc $(TFLM_HOST_LIB) $(TFLM_MICRO_SPEECH_MODEL_DATA_CC) $(TFLM_MICRO_SPEECH_AUDIO_DATA_SRCS)
+> $(CXX) -std=c++17 $(HOST_OPT_LEVEL) -fno-rtti -fno-exceptions -fno-threadsafe-statics -DTF_LITE_DISABLE_X86_NEON -DTF_LITE_STRIP_ERROR_STRINGS -I$(TFLM_ROOT) -I$(TFLM_GENFILES) -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/gemmlowp -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/flatbuffers/include -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/kissfft -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/ruy $(REPO_ROOT)/veri/tools/dump_micro_speech_features.cc $(TFLM_MICRO_SPEECH_MODEL_DATA_CC) $(TFLM_MICRO_SPEECH_AUDIO_DATA_SRCS) $(TFLM_HOST_LIB) -lm -o $@
 
 $(TFLM_MICRO_SPEECH_FEATURES_CC): $(TFLM_MICRO_SPEECH_FEATURE_DUMP)
+> @mkdir -p '$(@D)'
 > $< > $@
 
 tflm_soc_c: $(TFLM_LIB)
@@ -543,104 +596,107 @@ tflm_soc_c: $(TFLM_LIB)
 > @echo "[TFLM_SOC_C] my_model -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_micro_speech_soc_c: $(TFLM_LIB) $(TFLM_MICRO_SPEECH_FEATURES_CC)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] micro_speech -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_MICRO_SPEECH_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_hello_world_soc_c: $(TFLM_LIB)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] hello_world -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_HELLO_WORLD_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_person_detection_soc_c: $(TFLM_LIB)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] person_detection -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_PERSON_DETECTION_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_mnist_mlp_soc_c: $(TFLM_LIB) $(TFLM_MNIST_MLP_APP_SRCS)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] mnist_mlp -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_MNIST_MLP_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_mnist_mlp_int16x8_soc_c: $(TFLM_LIB) $(TFLM_MNIST_MLP_INT16X8_APP_SRCS)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] mnist_mlp_int16x8 -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -DTFLM_MNIST_MLP_INT16X8=1 -DTFLM_MNIST_MLP_ARENA_SIZE=$(TFLM_MNIST_MLP_INT16X8_ARENA_SIZE) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_MNIST_MLP_INT16X8_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_sensor_calibration_int16x8_soc_c: $(TFLM_LIB) $(TFLM_SENSOR_CALIBRATION_APP_SRCS)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] sensor_calibration_int16x8 -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -DTFLM_SENSOR_CALIBRATION_ARENA_SIZE=$(TFLM_SENSOR_CALIBRATION_ARENA_SIZE) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_SENSOR_CALIBRATION_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_sensor_calibration_release_20261015_soc_c: $(TFLM_LIB) $(TFLM_SENSOR_CALIBRATION_RELEASE_SOC_APP_SRCS)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] sensor_calibration_release_20261015 -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -I$(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_SENSOR_CALIBRATION_RELEASE_SOC_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_sensor_calibrator_20261016_soc_c: $(TFLM_LIB) $(TFLM_SENSOR_CALIBRATOR_20261016_SOC_APP_SRCS) $(TFLM_SENSOR_CALIBRATOR_20261016_MODEL)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] sensor_calibrator_20261016 -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) -Wa,-I$(dir $(TFLM_SENSOR_CALIBRATOR_20261016_MODEL)) $(TFLM_SENSOR_CALIBRATOR_20261016_SOC_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_sensor_calibration_20261019_soc_c: $(TFLM_LIB) $(TFLM_SENSOR_CALIBRATION_20261019_SOC_APP_SRCS) $(TFLM_SENSOR_CALIBRATION_20261019_MODEL)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] sensor_calibration_20261019 -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -DTFLM_SENSOR_CALIBRATION_20261019_ARENA_SIZE=$(TFLM_SENSOR_CALIBRATION_20261019_ARENA_SIZE) -nostartfiles $(SOC_LINK_FLAGS) -Wa,-I$(dir $(TFLM_SENSOR_CALIBRATION_20261019_MODEL)) $(TFLM_SENSOR_CALIBRATION_20261019_SOC_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 tflm_mnist_cnn_soc_c: $(TFLM_LIB) $(TFLM_MNIST_CNN_APP_SRCS)
 > @mkdir -p $(SOC_CASE_DIR)
 > @echo "[TFLM_SOC_C] mnist_cnn -> $(SOC_CASE_DIR)/cpu.mem"
 > $(SOC_GXX) $(TFLM_CXXFLAGS) -nostartfiles $(SOC_LINK_FLAGS) $(TFLM_MNIST_CNN_APP_SRCS) $(TFLM_LIB) -Wl,--gc-sections -Wl,-Map=$(SOC_CASE_DIR)/cpu.map -lm -o $(SOC_CASE_DIR)/cpu.elf
 > $(SOC_OBJCOPY) -O binary $(SOC_CASE_DIR)/cpu.elf $(SOC_CASE_DIR)/cpu.bin
-> python3 ../tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
+> python3 $(REPO_ROOT)/veri/tb/elf_to_mem.py $(SOC_CASE_DIR)/cpu.bin $(SOC_CASE_DIR)/cpu.mem --depth $(SOC_CPU_MEM_DP)
 
 $(NPU_BUILD_STAMP): npu-config-force
 > @mkdir -p '$(@D)'
 > @temporary=$$(mktemp '$@.XXXXXX'); \
 >   printf '%s\n' 'NPU_CONFIG=$(NPU_CONFIG)' '$(NPU_EFFECTIVE_CONFIG_VALUES)' \
 >     'MMA_PARAM_OPTS=$(MMA_PARAM_OPTS)' 'MODE_DEFINES=$(MODE_DEFINES)' 'DEFINES=$(DEFINES)' \
->     'SOC_HW_DEFINES=$(SOC_HW_DEFINES)' > "$$temporary"; \
+>     'SOC_HW_DEFINES=$(SOC_HW_DEFINES)' 'PATH_DEFINES=$(PATH_DEFINES)' 'FILELIST=$(FILELIST)' \
+>     'SOC_ARCH_FLAGS=$(SOC_ARCH_FLAGS)' 'SOC_OPT_LEVEL=$(SOC_OPT_LEVEL)' \
+>     'SOC_LINK_FLAGS=$(SOC_LINK_FLAGS)' 'SOC_BARE_LIBS=$(SOC_BARE_LIBS)' > "$$temporary"; \
 >   if cmp -s "$$temporary" '$@'; then rm -f "$$temporary"; else mv -f "$$temporary" '$@'; fi
 
-$(SIMV): $(VCS_FILELISTS) $(VCS_SRC_DEPS) Makefile $(NPU_CONFIG) $(NPU_CONFIG_ROOT)/config/npu_config.mk $(NPU_BUILD_STAMP) | capacity-check
-> @mkdir -p $(OUT_DIR)
+$(SIMV): $(COMPILE_FILELIST) $(VCS_SRC_DEPS) $(SIM_SOURCE_DIR)/Makefile $(NPU_CONFIG) $(NPU_CONFIG_ROOT)/config/npu_config.mk $(NPU_BUILD_STAMP) | capacity-check
+> @mkdir -p $(OUT_DIR) $(dir $(SIMV)) $(dir $(COMPILE_LOG))
 > @echo "[COMPILE] VCS -> $(SIMV) (DUT_MODE=$(DUT_MODE), case=$(case), seed=$(seed))"
-> $(VCS) $(VCS_OPTS) $(MMA_PARAM_OPTS) $(INCDIRS:%=-y %) $(DEFINES:%=+define+%) $(MODE_DEFINES:%=+define+%) -f $(FILELIST) -top $(TOP) -l $(COMPILE_LOG) -o $(SIMV) +vcs+initreg+random
+> $(VCS) $(VCS_OPTS) $(MMA_PARAM_OPTS) $(INCDIRS:%=-y %) $(DEFINES:%=+define+%) $(MODE_DEFINES:%=+define+%) $(PATH_DEFINES) -f $(COMPILE_FILELIST) -top $(TOP) -l $(COMPILE_LOG) -o $(SIMV) +vcs+initreg+random
 
 com: $(SIMV)
 
 force_com:
+> @python3 '$(FILELIST_TOOL)' check-clean "$(SIMV)" "$(SIMV).daidir" "$(SIMV).csrc" "$(COV_COMPILE_DB)"
 > @rm -f $(SIMV)
 > @rm -f $(SIMV).daidir/.vcs.timestamp
-> @if [ "$(COV)" = "1" ] || [ "$(COV)" = "yes" ] || [ "$(COV)" = "true" ] || [ "$(COV)" = "TRUE" ]; then rm -rf "$(SIMV).daidir" "$(SIMV).csrc" "$(COV_COMPILE_DB)"; fi
+> @if [ "$(COV)" = "1" ] || [ "$(COV)" = "yes" ] || [ "$(COV)" = "true" ] || [ "$(COV)" = "TRUE" ]; then python3 '$(FILELIST_TOOL)' remove "$(SIMV).daidir" "$(SIMV).csrc" "$(COV_COMPILE_DB)"; fi
 > $(MAKE) --no-print-directory com
 
 sim: $(SIMV) $(RUN_DEPS)
-> @mkdir -p $(OUT_DIR)
+> @mkdir -p $(OUT_DIR) $(dir $(SIM_LOG)) $(dir $(FSDB))
 > @if [ "$(COV)" = "1" ] || [ "$(COV)" = "yes" ] || [ "$(COV)" = "true" ] || [ "$(COV)" = "TRUE" ]; then mkdir -p "$(COV_VDB_ROOT)"; fi
 > @echo "[SIM] $(SIM_RUNNER) $(SIM_OPTS) case=$(case) seed=$(seed) FSDB=$(FSDB)"
-> python3 ./run_checked.py --uvm --log $(SIM_LOG) -- $(SIM_RUNNER) $(COV_SIM_OPTS) $(SIM_OPTS) $(SIM_ARGS) $(DUMPFSDB) +fsdbfile+$(FSDB) +UVM_TESTNAME=$(case) +case=$(case) +ntb_random_seed=$(seed) +vcs+initreg+0
+> python3 $(SIM_SOURCE_DIR)/run_checked.py --uvm --log $(SIM_LOG) --cwd $(UVM_WORK_DIR) -- $(SIM_RUNNER) $(COV_SIM_OPTS) $(SIM_OPTS) $(SIM_ARGS) $(DUMPFSDB) +fsdbfile+$(FSDB) +UVM_TESTNAME=$(case) +case=$(case) +ntb_random_seed=$(seed) +vcs+initreg+0
 
 cov_report:
 > @mkdir -p $(COV_ROOT)
@@ -664,10 +720,10 @@ cov_report:
 >         exit $$rc; \
 >     fi; \
 > fi
-> @python3 ./coverage_summary.py --urg-report "$(COV_REPORT_DIR)" --sim-root . --cov-root "$(COV_ROOT)" --goal "$(COVERAGE_GOAL)" --signoff-metrics "$(COVERAGE_SIGNOFF_METRICS)" --out-md "$(COV_ROOT)/coverage_report_summary.md" --out-json "$(COV_ROOT)/coverage_report_summary.json"
+> @python3 $(SIM_SOURCE_DIR)/coverage_summary.py --urg-report "$(COV_REPORT_DIR)" --sim-root . --cov-root "$(COV_ROOT)" --goal "$(COVERAGE_GOAL)" --signoff-metrics "$(COVERAGE_SIGNOFF_METRICS)" --out-md "$(COV_ROOT)/coverage_report_summary.md" --out-json "$(COV_ROOT)/coverage_report_summary.json"
 
 cov_plan:
-> @python3 ./run_coverage_plan.py --plan ./coverage_plan.json --goal "$(COVERAGE_GOAL)" --report-target "$(COV_REPORT_TARGET)" $(COV_PLAN_ARGS)
+> @python3 $(SIM_SOURCE_DIR)/run_coverage_plan.py --plan $(SIM_SOURCE_DIR)/coverage_plan.json --goal "$(COVERAGE_GOAL)" --report-target "$(COV_REPORT_TARGET)" $(COV_PLAN_ARGS)
 
 cov_code_report:
 > @mkdir -p "$(COV_ROOT)" "$(COV_CODE_REPORT_ROOT)"
@@ -694,7 +750,7 @@ cov_code_report:
 >     fi; \
 > done; \
 > if [ $$urg_failed -ne 0 ]; then echo "[COV_CODE] one or more URG reports failed; keeping VDB fallback evidence"; fi; \
-> python3 ./coverage_summary.py $$report_args --sim-root . --cov-root "$(COV_ROOT)" --goal "$(COVERAGE_GOAL)" --signoff-metrics "$(COV_CODE_SIGNOFF_METRICS)" --vdb-merge-mode "$(COV_VDB_MERGE_MODE)" $(if $(strip $(COV_LINE_EXCLUDE_FILE)),--line-exclude-file "$(COV_LINE_EXCLUDE_FILE)",) --out-md "$(COV_ROOT)/coverage_code_report_summary.md" --out-json "$(COV_ROOT)/coverage_code_report_summary.json"
+> python3 $(SIM_SOURCE_DIR)/coverage_summary.py $$report_args --sim-root . --cov-root "$(COV_ROOT)" --goal "$(COVERAGE_GOAL)" --signoff-metrics "$(COV_CODE_SIGNOFF_METRICS)" --vdb-merge-mode "$(COV_VDB_MERGE_MODE)" $(if $(strip $(COV_LINE_EXCLUDE_FILE)),--line-exclude-file "$(COV_LINE_EXCLUDE_FILE)",) --out-md "$(COV_ROOT)/coverage_code_report_summary.md" --out-json "$(COV_ROOT)/coverage_code_report_summary.json"
 
 coverage_module:
 > $(MAKE) cov_clean COV_ROOT=$(COV_MODULE_ROOT)
@@ -707,16 +763,16 @@ coverage_soc:
 coverage: coverage_module
 
 cov_clean:
-> rm -rf "$(COV_ROOT)"
+> python3 '$(FILELIST_TOOL)' remove "$(COV_ROOT)"
 
 soc_regress:
-> @python3 ./run_axi_soc_c_regression.py --iterations $(SOC_REGRESS_ITERS) --start-seed $(SOC_REGRESS_START_SEED) --timeout $(SOC_REGRESS_TIMEOUT) --log-root $(SOC_REGRESS_LOG_ROOT) --sizes "$(SOC_SIZE_LIST)" --cache-blocks "$(SOC_CACHE_BLOCKS_LIST)" --ps-frame-counts "$(SOC_PS_FRAME_COUNT_LIST)" --dataflow-modes "$(SOC_DATAFLOW_MODE_LIST)" --lhs-dtypes "$(SOC_REGRESS_LHS_DTYPE_LIST)" --quant-modes "$(SOC_REGRESS_QUANT_MODE_LIST)" --dim-multiple $(SOC_REGRESS_DIM_MULTIPLE) --sim-args "$(SOC_REGRESS_SIM_ARGS)" --ddr-cmd-max-lat $(SOC_REGRESS_DDR_CMD_MAX_LAT) --ddr-w-max-lat $(SOC_REGRESS_DDR_W_MAX_LAT) --ddr-rsp-max-lat $(SOC_REGRESS_DDR_RSP_MAX_LAT) $(if $(SOC_REGRESS_SOC_TIMEOUT_CYCLES),--soc-timeout-cycles $(SOC_REGRESS_SOC_TIMEOUT_CYCLES),) $(if $(filter 1 yes true TRUE,$(SOC_REGRESS_DDR_RAND_LAT)),--ddr-rand-lat,) $(if $(filter 1 yes true TRUE,$(SOC_REGRESS_UNALIGNED_LAYOUT)),--unaligned-layout,) $(if $(SOC_MIN_DIM),--min-dim $(SOC_MIN_DIM),) $(if $(SOC_MAX_DIM),--max-dim $(SOC_MAX_DIM),)
+> @python3 $(SIM_SOURCE_DIR)/run_axi_soc_c_regression.py --iterations $(SOC_REGRESS_ITERS) --start-seed $(SOC_REGRESS_START_SEED) --timeout $(SOC_REGRESS_TIMEOUT) --log-root $(SOC_REGRESS_LOG_ROOT) --sizes "$(SOC_SIZE_LIST)" --cache-blocks "$(SOC_CACHE_BLOCKS_LIST)" --ps-frame-counts "$(SOC_PS_FRAME_COUNT_LIST)" --dataflow-modes "$(SOC_DATAFLOW_MODE_LIST)" --lhs-dtypes "$(SOC_REGRESS_LHS_DTYPE_LIST)" --quant-modes "$(SOC_REGRESS_QUANT_MODE_LIST)" --dim-multiple $(SOC_REGRESS_DIM_MULTIPLE) --sim-args "$(SOC_REGRESS_SIM_ARGS)" --ddr-cmd-max-lat $(SOC_REGRESS_DDR_CMD_MAX_LAT) --ddr-w-max-lat $(SOC_REGRESS_DDR_W_MAX_LAT) --ddr-rsp-max-lat $(SOC_REGRESS_DDR_RSP_MAX_LAT) $(if $(SOC_REGRESS_SOC_TIMEOUT_CYCLES),--soc-timeout-cycles $(SOC_REGRESS_SOC_TIMEOUT_CYCLES),) $(if $(filter 1 yes true TRUE,$(SOC_REGRESS_DDR_RAND_LAT)),--ddr-rand-lat,) $(if $(filter 1 yes true TRUE,$(SOC_REGRESS_UNALIGNED_LAYOUT)),--unaligned-layout,) $(if $(SOC_MIN_DIM),--min-dim $(SOC_MIN_DIM),) $(if $(SOC_MAX_DIM),--max-dim $(SOC_MAX_DIM),)
 
 soc_perf_sweep:
-> @python3 ./run_axi_soc_perf_sweep.py --seed $(SOC_PERF_SEED) --timeout $(SOC_PERF_TIMEOUT) --log-root $(SOC_PERF_LOG_ROOT) --dims "$(SOC_PERF_DIMS)" --sizes "$(SOC_PERF_SIZE_LIST)" --cache-blocks "$(SOC_PERF_CACHE_BLOCKS_LIST)" --ps-frame-counts "$(SOC_PERF_PS_FRAME_COUNT_LIST)" --dataflow-modes "$(SOC_PERF_DATAFLOW_MODE_LIST)" --lhs-dtypes "$(SOC_PERF_LHS_DTYPE_LIST)" --quant-modes "$(SOC_PERF_QUANT_MODE_LIST)" --ia-reuse-list "$(SOC_PERF_IA_REUSE_LIST)" --w-reuse-list "$(SOC_PERF_W_REUSE_LIST)" --jobs $(SOC_PERF_JOBS) --sim-args "$(SOC_PERF_SIM_ARGS)" --ddr-cmd-max-lat $(SOC_PERF_DDR_CMD_MAX_LAT) --ddr-w-max-lat $(SOC_PERF_DDR_W_MAX_LAT) --ddr-rsp-max-lat $(SOC_PERF_DDR_RSP_MAX_LAT) $(if $(SOC_PERF_SOC_TIMEOUT_CYCLES),--soc-timeout-cycles $(SOC_PERF_SOC_TIMEOUT_CYCLES),) $(if $(SOC_PERF_RAM_FIXED_LAT),--ram-fixed-lat $(SOC_PERF_RAM_FIXED_LAT),) $(if $(filter 1 yes true TRUE,$(SOC_PERF_INCLUDE_AUTO)),--include-auto,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_KEEP_GOING)),--keep-going,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_FORCE_COMPILE)),--force-compile,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_DDR_RAND_LAT)),--ddr-rand-lat,)
+> @python3 $(SIM_SOURCE_DIR)/run_axi_soc_perf_sweep.py --seed $(SOC_PERF_SEED) --timeout $(SOC_PERF_TIMEOUT) --log-root $(SOC_PERF_LOG_ROOT) --dims "$(SOC_PERF_DIMS)" --sizes "$(SOC_PERF_SIZE_LIST)" --cache-blocks "$(SOC_PERF_CACHE_BLOCKS_LIST)" --ps-frame-counts "$(SOC_PERF_PS_FRAME_COUNT_LIST)" --dataflow-modes "$(SOC_PERF_DATAFLOW_MODE_LIST)" --lhs-dtypes "$(SOC_PERF_LHS_DTYPE_LIST)" --quant-modes "$(SOC_PERF_QUANT_MODE_LIST)" --ia-reuse-list "$(SOC_PERF_IA_REUSE_LIST)" --w-reuse-list "$(SOC_PERF_W_REUSE_LIST)" --jobs $(SOC_PERF_JOBS) --sim-args "$(SOC_PERF_SIM_ARGS)" --ddr-cmd-max-lat $(SOC_PERF_DDR_CMD_MAX_LAT) --ddr-w-max-lat $(SOC_PERF_DDR_W_MAX_LAT) --ddr-rsp-max-lat $(SOC_PERF_DDR_RSP_MAX_LAT) $(if $(SOC_PERF_SOC_TIMEOUT_CYCLES),--soc-timeout-cycles $(SOC_PERF_SOC_TIMEOUT_CYCLES),) $(if $(SOC_PERF_RAM_FIXED_LAT),--ram-fixed-lat $(SOC_PERF_RAM_FIXED_LAT),) $(if $(filter 1 yes true TRUE,$(SOC_PERF_INCLUDE_AUTO)),--include-auto,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_KEEP_GOING)),--keep-going,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_FORCE_COMPILE)),--force-compile,) $(if $(filter 1 yes true TRUE,$(SOC_PERF_DDR_RAND_LAT)),--ddr-rand-lat,)
 
 npu_top_regress:
-> $(MAKE) -C ../.. vcs-random-npu SIZE=$(TOP_REGRESS_SIZE) IA_CACHE_BLOCKS=$(TOP_REGRESS_IA_CACHE_BLOCKS) PS_FRAME_COUNT=$(TOP_REGRESS_PS_FRAME_COUNT) AXI_READ_OUTSTANDING=$(TOP_REGRESS_AXI_READ_OUTSTANDING) COUNT=$(TOP_REGRESS_COUNT) SEED=$(TOP_REGRESS_SEED) RANDOM_GEN_ARGS='$(TOP_REGRESS_RANDOM_GEN_ARGS)' SIM_ARGS='$(TOP_REGRESS_SIM_ARGS)'
+> $(firstword $(MAKE)) -C $(REPO_ROOT) vcs-random-npu SIZE=$(TOP_REGRESS_SIZE) IA_CACHE_BLOCKS=$(TOP_REGRESS_IA_CACHE_BLOCKS) PS_FRAME_COUNT=$(TOP_REGRESS_PS_FRAME_COUNT) AXI_READ_OUTSTANDING=$(TOP_REGRESS_AXI_READ_OUTSTANDING) COUNT=$(TOP_REGRESS_COUNT) SEED=$(TOP_REGRESS_SEED) RANDOM_GEN_ARGS='$(TOP_REGRESS_RANDOM_GEN_ARGS)' SIM_ARGS='$(TOP_REGRESS_SIM_ARGS)'
 
 tflm_my_model_run:
 > $(MAKE) run DUT_MODE=axi_soc SOC_APP=tflm SOC_CASE=axi_soc_tflm case=ai_axi_soc_c_test SOC_CPU_MEM_DP=$(SOC_CPU_MEM_DP) SOC_TIMEOUT_CYCLES=$(if $(SOC_TIMEOUT_CYCLES),$(SOC_TIMEOUT_CYCLES),$(TFLM_MY_MODEL_TIMEOUT_CYCLES))
@@ -744,7 +800,7 @@ tflm_sensor_calibration_int16x8_run:
 > $(MAKE) run DUT_MODE=axi_soc SOC_APP=tflm_sensor_calibration_int16x8 SOC_CASE=$(TFLM_SENSOR_CALIBRATION_SOC_CASE) case=ai_axi_soc_c_test SOC_CPU_MEM_DP=$(SOC_CPU_MEM_DP) SOC_TIMEOUT_CYCLES=$(if $(SOC_TIMEOUT_CYCLES),$(SOC_TIMEOUT_CYCLES),$(TFLM_SENSOR_CALIBRATION_TIMEOUT_CYCLES)) DUMPOPTS=$(DUMPOPTS)
 
 tflm_sensor_calibration_release_20261015_host: $(TFLM_SENSOR_CALIBRATION_RELEASE_HOST_SRCS) $(TFLM_HOST_LIB)
-> $(CXX) -std=c++17 $(HOST_OPT_LEVEL) -fno-rtti -fno-exceptions -fno-threadsafe-statics -DTF_LITE_DISABLE_X86_NEON -DTF_LITE_STRIP_ERROR_STRINGS -I$(TFLM_ROOT) -I$(TFLM_GENFILES) -I../soc_csrc -I$(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR) -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/gemmlowp -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/flatbuffers/include -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/kissfft -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/ruy ../tools/tflm_sensor_calibration_release_host.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_model_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_host_test_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_soc_test_data.cc $(TFLM_HOST_LIB) -lm -o $(TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN)
+> $(CXX) -std=c++17 $(HOST_OPT_LEVEL) -fno-rtti -fno-exceptions -fno-threadsafe-statics -DTF_LITE_DISABLE_X86_NEON -DTF_LITE_STRIP_ERROR_STRINGS -I$(TFLM_ROOT) -I$(TFLM_GENFILES) -I$(REPO_ROOT)/veri/soc_csrc -I$(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR) -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/gemmlowp -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/flatbuffers/include -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/kissfft -I$(TFLM_ROOT)/tensorflow/lite/micro/tools/make/downloads/ruy $(REPO_ROOT)/veri/tools/tflm_sensor_calibration_release_host.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_model_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_host_test_data.cc $(TFLM_SENSOR_CALIBRATION_RELEASE_MODEL_DIR)/sensor_calibration_release_soc_test_data.cc $(TFLM_HOST_LIB) -lm -o $(TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN)
 
 tflm_sensor_calibration_release_20261015_host_run: tflm_sensor_calibration_release_20261015_host
 > $(TFLM_SENSOR_CALIBRATION_RELEASE_HOST_BIN)
@@ -767,14 +823,14 @@ tflm_mnist_cnn_run:
 
 tflm_run: tflm_hello_world_run
 
-vd:
+vd: $(COMPILE_FILELIST)
 > @echo "[VERDI] case=$(case) seed=$(seed) FSDB=$(FSDB)"
 > @if [ ! -f "$(FSDB)" ]; then echo "[ERROR] FSDB not found: $(FSDB)"; echo "        Please run: make run DUT_MODE=$(DUT_MODE) case=$(case) seed=$(seed)"; exit 1; fi
 > @echo "[VERDI] DUT_MODE=$(DUT_MODE) FILELIST=$(FILELIST)"
-> $(VERDI) -sv $(INCDIRS:%=-y %) $(DEFINES:%=+define+%) $(MODE_DEFINES:%=+define+%) -f $(FILELIST) +incdir+$(UVM_HOME)/src -top $(TOP) $(VERDI_OPTS) -ssf $(FSDB) &
+> $(VERDI) -sv $(INCDIRS:%=-y %) $(DEFINES:%=+define+%) $(MODE_DEFINES:%=+define+%) $(PATH_DEFINES) -f $(COMPILE_FILELIST) +incdir+$(UVM_HOME)/src -top $(TOP) $(VERDI_OPTS) -ssf $(FSDB) &
 
 clean:
-> rm -rf $(SIMV) simv_* csrc *.csrc simv.daidir simv_*.daidir *.log *.key novas.* verdiLog runs
+> python3 '$(FILELIST_TOOL)' remove simv_* csrc *.csrc simv.daidir simv_*.daidir *.log *.key novas.* verdiLog runs
 
 help:
 > @echo "Targets:"
@@ -814,10 +870,11 @@ help:
 > @echo "  make clean"
 > @echo "  make help"
 > @echo ""
-> @echo "Output layout:"
-> @echo "  runs/<case>/seed_<seed>/compile.log"
-> @echo "  runs/<case>/seed_<seed>/sim.log"
-> @echo "  runs/<case>/seed_<seed>/tb_top.fsdb"
+> @echo "生成目录：$(UVM_BUILD_ROOT)"
+> @echo "  work/runs/<DUT_MODE>/<SOC_APP>/<case>/seed_<seed>/compile.log"
+> @echo "  work/runs/<DUT_MODE>/<SOC_APP>/<case>/seed_<seed>/sim.log"
+> @echo "  work/runs/<DUT_MODE>/<SOC_APP>/<case>/seed_<seed>/tb_top.fsdb"
+> @echo "  cases/ 存放生成数据，firmware/ 存放CPU镜像，tflm/ 存放库文件"
 > @echo ""
 > @echo "case(also UVM_TESTNAME) -> sequence mapping (from veri/test/ai_test_pkg.sv):"
 > @echo "  ai_mem_gen_smoke_test         -> ai_mem_gen_smoke_seq"
@@ -842,3 +899,4 @@ help:
 > @echo "  make run DUT_MODE=axi_soc case=ai_axi_soc_c_test VCS_CC=gcc-4.8 VCS_CXX=g++-4.8"
 > @echo "  make vd DUT_MODE=axil case=ai_mem_gen_smoke_test seed=20260413"
 .PHONY: run soc_case soc_c soc_runtime_c tflm_soc_c tflm_micro_speech_soc_c tflm_hello_world_soc_c tflm_person_detection_soc_c tflm_mnist_mlp_soc_c tflm_mnist_mlp_int16x8_soc_c tflm_sensor_calibration_int16x8_soc_c tflm_sensor_calibration_release_20261015_soc_c tflm_sensor_calibrator_20261016_soc_c tflm_sensor_calibration_20261019_soc_c tflm_sensor_calibration_20261019_run tflm_sensor_calibration_release_20261015_host tflm_sensor_calibration_release_20261015_host_run tflm_sensor_calibration_release_20261015_run tflm_sensor_calibrator_20261016_run tflm_mnist_cnn_soc_c tflm_mnist_accuracy tflm_mnist_accuracy_run tflm_run tflm_micro_speech_run tflm_hello_world_run tflm_person_detection_run tflm_mnist_mlp_run tflm_mnist_mlp_int16x8_run tflm_sensor_calibration_int16x8_run tflm_sensor_calibrator_20261016_run tflm_mnist_cnn_run tflm_my_model_run com force_com sim cov_report cov_code_report cov_plan coverage_module coverage_soc cov_clean soc_regress vd clean help
+endif

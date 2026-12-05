@@ -2,7 +2,7 @@ PROJECT_ROOT := ../..
 RTL_ROOT := $(PROJECT_ROOT)/rtl
 NPU_RTL_DIR := $(RTL_ROOT)/npu
 
-TB := $(PROJECT_ROOT)/test/npu_top/tb_npu_top.sv
+TB := $(PROJECT_ROOT)/verif/top/cases/npu_top/tb_npu_top.sv
 VEXE := sim_npu_top
 SIZE ?= 4
 WEIGHT_WIDTH ?= 16
@@ -38,9 +38,9 @@ NPU_TOP_SRC ?= $(NPU_RTL_DIR)/top/npu_top.sv
 NPU_PACKAGES := $(NPU_RTL_DIR)/conv/conv_im2col_pkg.sv $(NPU_RTL_DIR)/conv/conv_im2col_frontend_pkg.sv $(NPU_RTL_DIR)/conv/vector_engine_pkg.sv $(NPU_RTL_DIR)/conv/vector_engine_control_pkg.sv $(NPU_RTL_DIR)/writeback/requant_pkg.sv
 NPU_SV := $(filter-out $(NPU_PACKAGES),$(shell find $(NPU_RTL_DIR) -mindepth 2 -type f \( -name "*.sv" -o -name "*.v" \) ! -name "npu_top.sv" | sort))
 COMMON_RTL := $(sort $(foreach dir,arithmetic compare logic memory,$(wildcard $(RTL_ROOT)/common/$(dir)/*.v $(RTL_ROOT)/common/$(dir)/*.sv)))
-SRCS := $(NPU_PACKAGES) $(TB) $(PROJECT_ROOT)/test/dep_modules/ddr_axi_mem_model.sv $(NPU_TOP_SRC) $(NPU_SV) $(COMMON_RTL)
+SRCS := $(NPU_PACKAGES) $(TB) $(PROJECT_ROOT)/verif/shared/cases/dep_modules/ddr_axi_mem_model.sv $(NPU_TOP_SRC) $(NPU_SV) $(COMMON_RTL)
 
-SRCS += $(filter-out $(PROJECT_ROOT)/test/monitors/pico_% $(PROJECT_ROOT)/test/monitors/soc_%,$(wildcard $(PROJECT_ROOT)/test/monitors/*_observer.sv))
+SRCS += $(filter-out $(PROJECT_ROOT)/verif/monitors/support/pico_% $(PROJECT_ROOT)/verif/monitors/support/soc_%,$(wildcard $(PROJECT_ROOT)/verif/monitors/support | test/monitors/pico_ => verif/monitors/support/pico_ | test/monitors/soc_ => verif/monitors/support/soc_*_observer.sv))
 
 OUT_DIR := out
 MEM_INIT := $(OUT_DIR)/init.mem

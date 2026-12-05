@@ -1,0 +1,168 @@
+{
+  "warnings": [
+    {
+      "code": "PINCONNECTEMPTY",
+      "file": "rtl/npu/conv/tile_path/conv_ia_tile_path.sv",
+      "line": 74,
+      "column": 86,
+      "message": "Instance pin connected by name with empty reference: 'wr_last'",
+      "source_sha256": "8b394e2a10c241d2b9d41f2b622df493f9e750add3cf1ab06ca5f75942322954",
+      "reason": "The tile adapter leaves the frontend write-stream last marker unconnected and uses fe_done to signal completion in WAIT_TILE."
+    },
+    {
+      "code": "PINCONNECTEMPTY",
+      "file": "rtl/npu/dma/cache/conv_windowed_cache.sv",
+      "line": 932,
+      "column": 93,
+      "message": "Instance pin connected by name with empty reference: 'busy'",
+      "source_sha256": "7fead79401088d84e0c2a888721a28f2054bbf2cea4ba2463d2e53ae4fab1fdd",
+      "reason": "The cache controls the span reader through fill_state, request readiness, and response signals, leaving its busy output unconnected."
+    },
+    {
+      "code": "GENUNNAMED",
+      "file": "rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv",
+      "line": 1250,
+      "column": 45,
+      "message": "Unnamed generate block 'genblk16' (IEEE 1800-2023 27.6)",
+      "source_sha256": "c0a9b2df6a7c0d0b38f7e8672fdedc485dbfc9a73bba5dda20e895642dc330a6",
+      "reason": "The unnamed else branch assigns zero to incoming_address_selected when the registered descriptor address selector is disabled."
+    },
+    {
+      "code": "WIDTHEXPAND",
+      "file": "rtl/common/memory/regfile.v",
+      "line": 13,
+      "column": 26,
+      "message": "Operator VAR 'p_ram_style' expects 128 bits on the Initial value, but Initial value's CONST '88'h6175746f' generates 88 bits.",
+      "source_sha256": "c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725",
+      "reason": "The memory-style string is assigned to a 128-bit parameter and is padded to its declared width."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv",
+      "line": 30,
+      "column": 55,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "f64ef30ee0f6a1e492b7793145c307202c0dd657c53c31067c1bec22446f62d9",
+      "reason": "For the generated slot at the maximum representable head index, the unsigned i_head is always less than or equal to that slot."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/request/conv_cache_request_path.sv",
+      "line": 601,
+      "column": 22,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "94cd098de3ac0cd5942d3c97c572d734d1e6384e655fc18cdb312202bf0e2708",
+      "reason": "The selected single-entry request queue has a one-bit request_count, so the branch for a count greater than one is unreachable."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/request/conv_cache_request_path.sv",
+      "line": 986,
+      "column": 25,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "94cd098de3ac0cd5942d3c97c572d734d1e6384e655fc18cdb312202bf0e2708",
+      "reason": "The selected single-entry request queue has a one-bit request_count, so selecting a second queued candidate by a count greater than one is unreachable."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/conv_windowed_cache.sv",
+      "line": 1415,
+      "column": 29,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "7fead79401088d84e0c2a888721a28f2054bbf2cea4ba2463d2e53ae4fab1fdd",
+      "reason": "For this configuration, the width of outstanding_count already limits it to the asserted DEMAND_DEPTH bound."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/conv_windowed_cache.sv",
+      "line": 1416,
+      "column": 25,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "7fead79401088d84e0c2a888721a28f2054bbf2cea4ba2463d2e53ae4fab1fdd",
+      "reason": "For this configuration, the width of request_count already limits it to the asserted DEMAND_DEPTH bound."
+    },
+    {
+      "code": "CMPCONST",
+      "file": "rtl/npu/dma/cache/conv_windowed_cache.sv",
+      "line": 1417,
+      "column": 26,
+      "message": "Comparison is constant due to limited range",
+      "source_sha256": "7fead79401088d84e0c2a888721a28f2054bbf2cea4ba2463d2e53ae4fab1fdd",
+      "reason": "For this configuration, the width of response_count already limits it to the asserted DEMAND_DEPTH bound."
+    }
+  ],
+  "groups": [
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_im2col_frontend.sv",
+      "source_sha256": "f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[133,17],[133,29],[133,40],[133,51]],
+      "reason": "复位分支立即清除内存模型的事务状态；测试数据在复位释放前保持稳定。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_im2col_frontend.sv",
+      "source_sha256": "f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[146,19],[146,30],[146,46],[146,69]],
+      "reason": "接收地址后立即更新模型事务状态，使同一时钟周期生成的读取响应使用新地址和长度。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_im2col_frontend.sv",
+      "source_sha256": "f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[151,27],[151,54],[152,36]],
+      "reason": "响应接收后先推进地址和剩余计数，再按更新后的计数关闭事务，保持单次突发读取顺序。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "verif/conv/frontend/tests/tb_conv_im2col_frontend.sv",
+      "source_sha256": "f039386de9e9e212e37955c91ba5099b68f3897d4bf66fd7fe3e6b40d11d5604",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[162,60]],
+      "reason": "错误响应生成时立即记录错误已注入，后续响应不会重复注入同一测试错误。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "test/monitors/conv_im2col_frontend_observer.sv",
+      "source_sha256": "a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[49,18],[50,16],[50,28],[50,41],[50,53],[50,65],[50,84],[51,19],[51,36],[51,53],[51,70],[52,17],[52,39],[52,54],[52,70],[53,18],[53,42],[53,63],[53,82],[54,18],[54,35],[54,53],[54,70],[55,20],[55,39],[56,20],[56,45],[57,59]],
+      "reason": "同步复位时清零观察器内部统计量；这些变量不驱动被测模块。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "test/monitors/conv_im2col_frontend_observer.sv",
+      "source_sha256": "a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[59,18],[60,59],[62,58],[63,59],[64,67],[65,57],[68,60],[69,61],[71,62],[73,21],[75,21],[77,62],[78,88]],
+      "reason": "观察器依据本周期状态和握手立即更新内部周期、请求和停顿统计，不驱动被测模块；profile_cycle 的新值供本周期后续延迟统计使用。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "test/monitors/conv_im2col_frontend_observer.sv",
+      "source_sha256": "a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[80,19],[81,47],[82,59],[83,69],[85,30],[87,29],[88,31]],
+      "reason": "观察器统计本周期写出和首次响应，先读取上一周期的 previous_output，再按当前 profile_cycle 计算延迟并更新统计量。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "test/monitors/conv_im2col_frontend_observer.sv",
+      "source_sha256": "a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[91,20]],
+      "reason": "在本周期连续写出判断结束后保存当前握手结果，供下一周期统计使用。"
+    },
+    {
+      "code": "BLKSEQ",
+      "file": "test/monitors/conv_im2col_frontend_observer.sv",
+      "source_sha256": "a77f1eaae2a2b1ea1a76c2cce9e272b24703ba701a202e4bea3b3325d72e83a9",
+      "message": "Blocking assignment '=' in sequential logic process",
+      "locations": [[93,18],[94,23],[95,29],[96,71],[97,71],[99,62],[100,23],[102,28]],
+      "reason": "接收描述符后立即记录当前周期与分类计数；跟踪输出读取更新后的描述符编号，不驱动被测模块。"
+    }
+  ]
+}

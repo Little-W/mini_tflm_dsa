@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "default_seed": 978451,
+  "cases": [
+    {"id":"nmsis_1","kind":"shared_dw","lanes":1,"samples":201784,"reference":"local NMSIS","checks":["S8 Q31", "S16 Q15", "backpressure", "group and DW fairness", "cancel tags", "mode transition"]},
+    {"id":"nmsis_2","kind":"shared_dw","lanes":2,"samples":201784,"reference":"local NMSIS","checks":["S8 Q31", "S16 Q15", "backpressure", "group and DW fairness", "cancel tags", "mode transition"]},
+    {"id":"nmsis_3","kind":"shared_dw","lanes":3,"samples":201784,"reference":"local NMSIS","checks":["non-divisible batch", "S8 Q31", "S16 Q15", "backpressure", "group and DW fairness", "cancel tags", "mode transition"]},
+    {"id":"nmsis_16","kind":"shared_dw","lanes":16,"samples":201784,"reference":"local NMSIS","checks":["S8 Q31", "S16 Q15", "backpressure", "group and DW fairness", "cancel tags", "mode transition"]},
+    {"id":"matrix_cycle_2","kind":"cycle_equivalence","lanes":2,"reference":"fixed original RTL trace and independent integer reference","cycle_reference_seed":978451,"checks":["per-cycle ready", "per-cycle valid", "per-cycle data", "WS", "IS", "S8", "S16"]},
+    {"id":"matrix_cycle_16","kind":"cycle_equivalence","lanes":16,"reference":"fixed original RTL trace and independent integer reference","cycle_reference_seed":978451,"checks":["per-cycle ready", "per-cycle valid", "per-cycle data", "WS", "IS", "S8", "S16"]}
+  ]
+}

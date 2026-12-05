@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "seed": 978451,
+  "algorithm": "FNV-1a-64 little-endian uint64 observations",
+  "observations": [
+    "group_start and group_ready handshake",
+    "input_valid",
+    "group_ready",
+    "output_valid",
+    "out_tile_done",
+    "each valid output s8 and s16 lane"
+  ],
+  "stimulus_encoding": "每周期37个小端无符号64位字段，依次为复位/初始化、配置、组输入、DMA返回和16个通道输入",
+  "capture_script_sha256": "f2105653127696c203a8f71437f5b4cc19be44365080eb4f7654dd404cbfabe8",
+  "runner_sha256": "87da46cf5dfc5b945f3fed3537283fd184343175bb9111da91e4da506ec3379a",
+  "verilator": "Verilator 5.040 2025-08-30 rev v5.040",
+  "verilator_path": "/usr/local/bin/verilator",
+  "cases": {
+    "matrix_cycle_2": {
+      "trace_fnv64": "945b27d6f05fcfd0",
+      "binary_sha256": "e32e8464bfaeb2c6b4798970397e1f9d0495008e512f2a3c474b8bdd851693f9",
+      "stimulus_path": "reference/matrix_cycle_2.bin.gz",
+      "stimulus_sha256": "a9bf90c73dd7319e2d7cd742afb4b96b82bbbd1900371ad1157699e45b16dea4",
+      "stimulus_compressed_sha256": "f2391af5399e918b9215de21d70fe7cc2da1812cda9b0c87f166d8947f8088c0",
+      "stimulus_cycles": 61109,
+      "parameters": {
+        "VLEN": 16,
+        "p_compute_lanes": 2,
+        "MAX_IA_REUSE": 32,
+        "BUS_WIDTH": 64
+      },
+      "source_sha256": {
+        "rtl/npu/writeback/requant_pkg.sv": "77ec518f9076adc63ef754b6d23e0aa1d866c304cacf376da98ed9b58d5eed1f",
+        "rtl/npu/writeback/requant/vec_requant.sv": "2cc1cb932b439797d67ba33b3719fd3a47bb7ffffd812d685a9725cd073fe5d7",
+        "rtl/npu/writeback/requant/requant_compute_lane.sv": "0191ad315639416ad625333f0b4ee59115b218af21e354fee0f2a8c14d351455",
+        "rtl/npu/writeback/requant/requant_group_buffer.sv": "5c4250e8e09f2b976c1c3bbec57d3831ceaf2154c994c3d9b307722bc464b7a4",
+        "build/verification/requant/original_cycle_reference_v2/lanes_2/tb.sv": "d9bca801456c50a772691d66ca3767fc0aa629b0803e79d5b850d26d986c9221",
+        "build/verification/requant/original_cycle_reference_v2/lanes_2/main.cpp": "b7b2664535c14dacd24b45b65ded7da9a059bee1fa1e852e2dd805edd393af69",
+        "test/monitors/requant_group_buffer_observer.sv": "fc5599bb2e5491f458c70c757bf2116f4b1515b1ee228aba03bbfe09a95b5047",
+        "rtl/common/arithmetic/parallel_prefix_add.sv": "8d684073809f8382ef4837dc456a06bd432047cb28379bd0cd32df2e08d9b63e",
+        "rtl/common/memory/regfile.v": "c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725",
+        "rtl/npu/writeback/requant/requant_group_difference.sv": "e9bbd127ed9f0dd3f6584b3b85cfaaeaf4e30818155e342059f94f4d7532f3b3",
+        "rtl/npu/writeback/requant/requant_group_last.sv": "e5fc5d72de98dd84e4dc69577d7063d4028b2c1e87f7fff3baf4883cde1cfc10",
+        "rtl/npu/writeback/requant/requant_load_advance.sv": "45e343d568eb8c11d068a489a13e32d758d3d11f81c74fb966d57afbd9194e5c",
+        "rtl/npu/writeback/requant/requant_parameter_last.sv": "d4fcf2bf1c4120a9ee2f83348fbdb6fe762f93627305a89401885e1b5c9c73b1",
+        "rtl/npu/conv/registered_multiplier_s32.sv": "3de17088b04b4071c2d948cf1e29389b586a0f63e4b71954f46c6bd87328ac70",
+        "rtl/npu/writeback/requant/requant_round_add.sv": "6c12c38307b67f2dab38a044c952eefadb42466c646afc7f31b2fa40f699d584",
+        "rtl/npu/writeback/requant/requant_shift_pipeline.sv": "d32be3d03c012fc5d477e6b3be5eb0b16b292c5d5f4c40564cc35bd11802e979",
+        "rtl/common/compare/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+        "rtl/common/arithmetic/parallel_prefix_high_group.sv": "7163c9b27bf15f564b784cddbc0a702425109eb7725482f1eaf7900d9be0e52f",
+        "rtl/common/arithmetic/parallel_prefix_native_differences.sv": "a29689dd5f74710f863d16aea05a5afec920f86a48f1d9098c80b23e34819f68",
+        "rtl/common/arithmetic/parallel_prefix_native_sums.sv": "c33d881760902bd9c9edda9fdb1adc177b330035defb00fe1b4b8a4d79df5a49",
+        "rtl/common/compare/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+        "rtl/common/logic/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+      },
+      "run_log_sha256": "b8f4ccbfde3fcd42b45049813b32761c11fa04e249a094afe997174e059a842c"
+    },
+    "matrix_cycle_16": {
+      "trace_fnv64": "a2b9e2796080263",
+      "binary_sha256": "2c7be9b86a21bd64abd2d0d19e1cc19487e6597a35c2dc638cf45472cf4e5291",
+      "stimulus_path": "reference/matrix_cycle_16.bin.gz",
+      "stimulus_sha256": "4f463949fecb587fbaea0ed5415d0ed09a8435dafcb99c4e9c1acf83fd32c625",
+      "stimulus_compressed_sha256": "6859e0bfc8320e6fc6d7633595bd2f3b9b91e66bbf442f46b1aacb8994273b61",
+      "stimulus_cycles": 274978,
+      "parameters": {
+        "VLEN": 16,
+        "p_compute_lanes": 16,
+        "MAX_IA_REUSE": 32,
+        "BUS_WIDTH": 64
+      },
+      "source_sha256": {
+        "rtl/npu/writeback/requant_pkg.sv": "77ec518f9076adc63ef754b6d23e0aa1d866c304cacf376da98ed9b58d5eed1f",
+        "rtl/npu/writeback/requant/vec_requant.sv": "2cc1cb932b439797d67ba33b3719fd3a47bb7ffffd812d685a9725cd073fe5d7",
+        "rtl/npu/writeback/requant/requant_compute_lane.sv": "0191ad315639416ad625333f0b4ee59115b218af21e354fee0f2a8c14d351455",
+        "rtl/npu/writeback/requant/requant_group_buffer.sv": "5c4250e8e09f2b976c1c3bbec57d3831ceaf2154c994c3d9b307722bc464b7a4",
+        "build/verification/requant/original_cycle_reference_v2/lanes_16/tb.sv": "d9bca801456c50a772691d66ca3767fc0aa629b0803e79d5b850d26d986c9221",
+        "build/verification/requant/original_cycle_reference_v2/lanes_16/main.cpp": "b7b2664535c14dacd24b45b65ded7da9a059bee1fa1e852e2dd805edd393af69",
+        "test/monitors/requant_group_buffer_observer.sv": "fc5599bb2e5491f458c70c757bf2116f4b1515b1ee228aba03bbfe09a95b5047",
+        "rtl/common/arithmetic/parallel_prefix_add.sv": "8d684073809f8382ef4837dc456a06bd432047cb28379bd0cd32df2e08d9b63e",
+        "rtl/common/memory/regfile.v": "c7b8361d499cac01cdf32286d66e6d93dc27872ff4c0daf95c058db7a3b6a725",
+        "rtl/npu/writeback/requant/requant_group_difference.sv": "e9bbd127ed9f0dd3f6584b3b85cfaaeaf4e30818155e342059f94f4d7532f3b3",
+        "rtl/npu/writeback/requant/requant_group_last.sv": "e5fc5d72de98dd84e4dc69577d7063d4028b2c1e87f7fff3baf4883cde1cfc10",
+        "rtl/npu/writeback/requant/requant_load_advance.sv": "45e343d568eb8c11d068a489a13e32d758d3d11f81c74fb966d57afbd9194e5c",
+        "rtl/npu/writeback/requant/requant_parameter_last.sv": "d4fcf2bf1c4120a9ee2f83348fbdb6fe762f93627305a89401885e1b5c9c73b1",
+        "rtl/npu/conv/registered_multiplier_s32.sv": "3de17088b04b4071c2d948cf1e29389b586a0f63e4b71954f46c6bd87328ac70",
+        "rtl/npu/writeback/requant/requant_round_add.sv": "6c12c38307b67f2dab38a044c952eefadb42466c646afc7f31b2fa40f699d584",
+        "rtl/npu/writeback/requant/requant_shift_pipeline.sv": "d32be3d03c012fc5d477e6b3be5eb0b16b292c5d5f4c40564cc35bd11802e979",
+        "rtl/common/compare/unsigned_compare.sv": "91d7f3e52f32372f20f378733b594288361bbbb7e34bc7cec6ef41e4453c37e8",
+        "rtl/common/arithmetic/parallel_prefix_high_group.sv": "7163c9b27bf15f564b784cddbc0a702425109eb7725482f1eaf7900d9be0e52f",
+        "rtl/common/arithmetic/parallel_prefix_native_differences.sv": "a29689dd5f74710f863d16aea05a5afec920f86a48f1d9098c80b23e34819f68",
+        "rtl/common/arithmetic/parallel_prefix_native_sums.sv": "c33d881760902bd9c9edda9fdb1adc177b330035defb00fe1b4b8a4d79df5a49",
+        "rtl/common/compare/add_equal_reduce.sv": "b7c010ef96df08c27435060f219f576b8b5dc387bcf63526855c4a89894e805f",
+        "rtl/common/logic/zero_reduce.sv": "139caad4cb9b67e966c768e999821f62975cb2ab666eb669a18ed43242bb3233"
+      },
+      "run_log_sha256": "a4e7e39e3d533a11eb073988ec5ff740efcfa4fb3438a40df2bd437572d074fc"
+    }
+  }
+}

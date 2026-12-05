@@ -1,0 +1,13 @@
+{
+  "top": "tb_conv_frontend_reuse",
+  "frontend_parameters": {"SIZE": 4, "SLOT_W": 2, "CACHE_SETS": 2},
+  "options": ["--timing", "--assert", "-DCONV_ASSERT", "-DNPU_SIM_ASSERT", "-Wall", "-Wno-fatal"],
+  "binary_options": ["--binary", "-j", "1"],
+  "lint_options": ["--lint-only", "-j", "1"],
+  "include_dirs": ["include"],
+  "source_count": 208,
+  "source_set_sha256": "210780316698ffd9456f92e2686686ec122d58d07c6218f1cf3f76880ecec01c",
+  "source_order_sha256": "51107d81cadfa32ae293254600a12231479c06ee9858f18aa706e4fb37e0a20c",
+  "verilator_frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+  "verilator_backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"
+}

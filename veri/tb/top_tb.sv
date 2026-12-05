@@ -75,7 +75,7 @@ module tb_top #(
         .CPU_ENABLE_ICACHE(DUT_CPU_ENABLE_ICACHE),
         .BYPASS_RAM_PINGPONG(DUT_BYPASS_RAM_PINGPONG),
         .RAM_WRITE_TIMING_BUFFER(DUT_RAM_WRITE_TIMING_BUFFER),
-        .CPU_MEM_PATH("../tb/axi_soc_case/cpu.mem")
+        .CPU_MEM_PATH(`UVM_CPU_MEM)
     ) u_soc_top (
         .clk            (tb_clk),
         .rst_n          (tb_rst_n),
@@ -102,7 +102,7 @@ module tb_top #(
         .IM2COL_CACHE_BYTES(DUT_IM2COL_CACHE_BYTES),
         .PS_FRAME_COUNT(DUT_PS_FRAME_COUNT),
         .MEM_DP(AXIL_MEM_DP),
-        .MEM_PATH("../tb/main_extram.mem"),
+        .MEM_PATH(`UVM_MAIN_EXTRAM_MEM),
         .MEM_INIT_EN(1)
     ) u_axil_top_with_ram (
         .clk             (tb_clk),

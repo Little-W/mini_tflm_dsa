@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'test/conv_frontend/tools'))
+sys.path.insert(0, str(ROOT / 'verif/conv/cases/conv_frontend/tools'))
 from measure_complete_paths import measure
 from test_hierarchy_mapping import prove_mapped_equivalence
 
@@ -243,8 +243,8 @@ def main():
     args = parser.parse_args()
     output, source_root = args.out.resolve(), args.source_root.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    sys.path.insert(0, str(ROOT / 'test'))
-    from rtl_reference import current_rtl_path, read_current_source
+    sys.path.insert(0, str(ROOT))
+    from verif.support.rtl_reference import current_rtl_path, read_current_source
     def source_path(name):
         return str(current_rtl_path(Path('rtl/npu/conv') / name, root=source_root).relative_to(source_root))
     def common_path(name):
@@ -286,7 +286,7 @@ def main():
             'configuration': 'Independent formatter helpers with recursive counts and vector widths',
         }
         if any(name in ('formatter_8', 'formatter_16') for name in args.cases):
-            checker = source_root / 'test/conv_frontend/tools/check_return_formatter.py'
+            checker = source_root / 'verif/conv/cases/conv_frontend/tools/check_return_formatter.py'
             formatter = runpy.run_path(str(checker))['model'](read_current_source(source_root / stream))
             formatter_model = output / 'formatter.sv'
             formatter_model.write_text(formatter[formatter.index('module formatter #'):])
