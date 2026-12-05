@@ -1,6 +1,0 @@
-<mxfile><diagram name="ia_ps_shared_ram"><mxGraphModel dx="1000" dy="360" grid="1" page="1" pageWidth="1000" pageHeight="360"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="a" value="IA × 2 / PS × 4&#xa;read and write ports" style="rounded=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#555555;fontSize=18;" vertex="1" parent="1"><mxGeometry x="30" y="95" width="230" height="100" as="geometry"/></mxCell>
-<mxCell id="b" value="Address decode&#xa;and bank arbitration" style="rounded=1;whiteSpace=wrap;fillColor=#cfe5f3;strokeColor=#555555;fontSize=18;" vertex="1" parent="1"><mxGeometry x="365" y="95" width="230" height="100" as="geometry"/></mxCell>
-<mxCell id="c" value="Physical banks&#xa;regfile / ASIC SRAM" style="rounded=1;whiteSpace=wrap;fillColor=#d5ead3;strokeColor=#555555;fontSize=18;" vertex="1" parent="1"><mxGeometry x="700" y="95" width="230" height="100" as="geometry"/></mxCell>
-<mxCell id="ab" style="startArrow=classic;endArrow=classic;strokeWidth=2;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="bc" style="startArrow=classic;endArrow=classic;strokeWidth=2;" edge="1" parent="1" source="b" target="c"><mxGeometry relative="1" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>

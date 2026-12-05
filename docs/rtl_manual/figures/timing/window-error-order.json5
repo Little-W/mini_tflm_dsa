@@ -1,0 +1,86 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n......."
+    },
+    {
+      "name": "req_valid",
+      "wave": "0.1...0.........",
+      "period": 0.5
+    },
+    {
+      "name": "req_ready",
+      "wave": "0.1..0..........",
+      "period": 0.5
+    },
+    {
+      "name": "req_tag",
+      "wave": "x.=.=.x.........",
+      "period": 0.5,
+      "data": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "name": "frontend_active",
+      "wave": "0....1.....0....",
+      "period": 0.5
+    },
+    {
+      "name": "frontend_error",
+      "wave": "0.......1.....0.",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_valid",
+      "wave": "0.......1....0..",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_ready",
+      "wave": "0.........1.....",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_error",
+      "wave": "0.......1.......",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_last",
+      "wave": "x.......1....x..",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_tag",
+      "wave": "x.......=..=.x..",
+      "period": 0.5,
+      "data": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "name": "rsp_mask",
+      "wave": "x.......=....x..",
+      "period": 0.5,
+      "data": [
+        "0"
+      ]
+    },
+    {
+      "name": "busy",
+      "wave": "0..1.........0..",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "前端错误后的响应顺序",
+    "tock": 0
+  },
+  "config": {
+    "hscale": 2
+  }
+}

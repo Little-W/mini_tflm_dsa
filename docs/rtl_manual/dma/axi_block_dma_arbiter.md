@@ -1,12 +1,14 @@
 # axi_block_dma_arbiter
 
+下文的 IA 表示输入激活数据，DW 表示向量引擎的深度卷积等读取请求；kernel、quant 和 bias 分别表示驻留操作数、量化参数和偏置的读取客户端。OA 表示输出数据。DMA 表示负责搬运数据的直接存储器访问模块。
+
 ### `axi_block_dma_arbiter`
 
 源码：[axi_block_dma_arbiter.sv](../../../rtl/npu/dma/block/axi_block_dma_arbiter.sv)。此模块将输入激活、驻留操作数、偏置、量化参数以及向量读取客户端接入共享的 `axi_dual_block_dma`，并对输出激活和向量结果写入进行独立仲裁。
 
-![DMA 读写客户端仲裁](../figures/dma/arbiter.png)
+![DMA 写入客户端仲裁](../figures/dma/arbiter-write-flow.png)
 
-图示主要读写客户端的数据和命令路径；所有接口信号见下文的 `axi_block_dma_arbiter` 逐端口表。可编辑图源为 [arbiter.drawio](../figures/dma/arbiter.drawio)。
+图示写入客户端的选择、启动和完成过程。空闲时选择请求，`wr_owner_dw = dw_wr_req` 表示 DW 写入请求优先；选定后等待 `wr_dma_start`。启动前若 `local_abort` 有效或选定客户端撤销请求，且 `wr_dma_start` 无效，则释放当前选择。所有接口信号见下文端口表。可编辑图源为 [arbiter-write-flow.drawio](../figures/dma/arbiter-write-flow.drawio)，另提供 [SVG](../figures/dma/arbiter-write-flow.svg)。
 
 读请求的选择次序为 DW、kernel、quant、bias、IA，窗口请求在普通客户端之后选择；可接收条件还包括各客户端在途数和总在途数限制。授予信息经寄存保存，已接收的命令另行寄存后交付 DMA；返回标签用于将数据和完成信号送回所属客户端。卷积任务中，IA 或 kernel 命令发生读取错误时不输出对应的成功完成信号。写入空闲时，`dw_wr_req` 优先于 `oa_req`，写入归属保持到 DMA 完成。读取与写入可以并行。
 
@@ -24,7 +26,7 @@
 | `win_req_valid` | input | `1 位` | 有序窗口读取请求有效 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_ready` | output | `1 位` | 窗口队列可接收新请求 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_p0` | input | `[31:0]` | 窗口请求的起始空间位置 | win_req_valid && win_req_ready 时于上升沿传输 |
-| `win_req_q0` | input | `[31:0]` | 窗口请求的归约起点 | win_req_valid && win_req_ready 时于上升沿传输 |
+| `win_req_q0` | input | `[31:0]` | 窗口请求的累加维度起点 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_cols` | input | `[31:0]` | 窗口请求的有效列数 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_tag` | input | `[1:0]` | 窗口响应目的端标签 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_rsp_valid` | output | `1 位` | 窗口响应数据有效 | win_rsp_valid && win_rsp_ready 时于上升沿传输 |
@@ -52,7 +54,7 @@
 | `ia_start` | input | `1 位` | 输入激活读取：启动本次块传输 | ia_start && ia_granted 时于上升沿接收命令 |
 | `ia_im2col` | input | `1 位` | 输入激活读取：选择图像展开读取 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_p0` | input | `[31:0]` | 输入激活读取：逻辑矩阵块的起始行坐标 | ia_start && ia_granted 时于上升沿接收字段 |
-| `ia_q0` | input | `[31:0]` | 输入激活读取：逻辑矩阵块的归约起点 | ia_start && ia_granted 时于上升沿接收字段 |
+| `ia_q0` | input | `[31:0]` | 输入激活读取：逻辑矩阵块的累加维度起点 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_group` | input | `[31:0]` | 输入激活读取：当前调度分组编号 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_linear_read_mode` | input | `1 位` | 输入激活读取：启用逐行单拍读取模式 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_base_addr` | input | `[REG_WIDTH-1:0]` | 输入激活读取：本次传输的首字节地址 | ia_start && ia_granted 时于上升沿接收字段 |
@@ -76,7 +78,7 @@
 | `kernel_start` | input | `1 位` | 驻留操作数读取：启动本次块传输 | kernel_start && kernel_granted 时于上升沿接收命令 |
 | `kernel_im2col` | input | `1 位` | 驻留操作数读取：选择图像展开读取 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_p0` | input | `[31:0]` | 驻留操作数读取：逻辑矩阵块的起始行坐标 | kernel_start && kernel_granted 时于上升沿接收字段 |
-| `kernel_q0` | input | `[31:0]` | 驻留操作数读取：逻辑矩阵块的归约起点 | kernel_start && kernel_granted 时于上升沿接收字段 |
+| `kernel_q0` | input | `[31:0]` | 驻留操作数读取：逻辑矩阵块的累加维度起点 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_group` | input | `[31:0]` | 驻留操作数读取：当前调度分组编号 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_linear_read_mode` | input | `1 位` | 驻留操作数读取：启用逐行单拍读取模式 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_base_addr` | input | `[REG_WIDTH-1:0]` | 驻留操作数读取：本次传输的首字节地址 | kernel_start && kernel_granted 时于上升沿接收字段 |
@@ -132,7 +134,7 @@
 | `dw_start` | input | `1 位` | 向量与窗口读取：启动本次块传输 | dw_start && dw_granted 时于上升沿接收命令 |
 | `dw_im2col` | input | `1 位` | 向量与窗口读取：选择图像展开读取 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_p0` | input | `[31:0]` | 向量与窗口读取：逻辑矩阵块的起始行坐标 | dw_start && dw_granted 时于上升沿接收字段 |
-| `dw_q0` | input | `[31:0]` | 向量与窗口读取：逻辑矩阵块的归约起点 | dw_start && dw_granted 时于上升沿接收字段 |
+| `dw_q0` | input | `[31:0]` | 向量与窗口读取：逻辑矩阵块的累加维度起点 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_group` | input | `[31:0]` | 向量与窗口读取：当前调度分组编号 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_linear_read_mode` | input | `1 位` | 向量与窗口读取：启用逐行单拍读取模式 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_base_addr` | input | `[REG_WIDTH-1:0]` | 向量与窗口读取：本次传输的首字节地址 | dw_start && dw_granted 时于上升沿接收字段 |
@@ -205,4 +207,4 @@
 | `m_axi_bresp` | input | `[1:0]` | 存储侧 AXI：写响应状态码 | m_axi_bvalid 有效时表示当前拍；m_axi_bvalid && m_axi_bready 时传输 |
 | `idle` | output | `1 位` | 全部读取与写入请求已经完成 | 组合状态输出 |
 | `bus_error` | output | `1 位` | 共享 DMA 检测到读写响应或访问范围错误 | 组合状态输出；bus_error 可按参数选择寄存输出 |
-| `o_kernel_eligible` | output | `1 位` | 未计入同周期中止条件的驻留操作数读命令接收资格 | 组合状态输出 |
+| `o_kernel_eligible` | output | `1 位` | 驻留操作数读命令满足接收条件；此结果尚未计入同周期的中止条件 | 组合状态输出 |

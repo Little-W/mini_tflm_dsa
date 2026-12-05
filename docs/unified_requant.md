@@ -66,15 +66,15 @@ RTL 使用有符号运算、显式位宽、参数化数组和同步读写描述�
 
 ## 文件依赖与检查
 
-`scripts/rtl/source_files.py` 为本地测试补齐工程模块依赖，并将 package 排在使用它的模块之前。ASIC、仿真和 Vivado 的生产入口同时维护明确的源文件清单。`test/rtl_layout/check.py` 检查每个设计文件中的定义数量、模块与文件名、重复定义、资源选择标志、NPU 文件长度及生产文件依赖。
+`scripts/rtl/source_files.py` 为本地测试补齐工程模块依赖，并将 package 排在使用它的模块之前。ASIC、仿真和 Vivado 的生产入口同时维护明确的源文件清单。`verif/shared/cases/rtl_layout/check.py` 检查每个设计文件中的定义数量、模块与文件名、重复定义、资源选择标志、NPU 文件长度及生产文件依赖。
 
 ```bash
-python3 test/rtl_layout/check.py --out build/rtl_layout
-python3 test/requant_compute_lane/run.py --out build/requant_lane --verilator verilator
-python3 test/requant_time_share/run.py --out build/requant_time_share --verilator verilator --vlen 16 --lanes 2 --reuse 32 --bus 64
-python3 test/vector_shared_quant/run.py --out build/vector_shared_quant --verilator verilator
-python3 test/asic_integration/run.py --out build/asic_integration --verilator verilator --jobs 1
-python3 test/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
+python3 verif/shared/cases/rtl_layout/check.py --out build/rtl_layout
+python3 verif/arithmetic/cases/requant_compute_lane/run.py --out build/requant_lane --verilator verilator
+python3 verif/arithmetic/cases/requant_time_share/run.py --out build/requant_time_share --verilator verilator --vlen 16 --lanes 2 --reuse 32 --bus 64
+python3 verif/vector/cases/vector_shared_quant/run.py --out build/vector_shared_quant --verilator verilator
+python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
+python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
 ```
 
 单通道测试使用独立的整数参考结果检查乘法极值、移位范围、最近偶数舍入、输出裁剪、暂停、复位和清空。集成检查覆盖 WS/IS、逐张量/逐通道、INT8/INT16、尾部通道、DMA 反压、分时运算及完整输入容量。综合面积与时序测量使用保存的源码副本及对应文件摘要。

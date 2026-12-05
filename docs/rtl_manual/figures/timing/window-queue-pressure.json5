@@ -1,0 +1,95 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "req_valid",
+      "wave": "0.1...0.1.....0.....",
+      "period": 0.5
+    },
+    {
+      "name": "req_ready",
+      "wave": "0.1..0......1.......",
+      "period": 0.5
+    },
+    {
+      "name": "req_tag",
+      "wave": "x.=.=.x.=.....x.....",
+      "period": 0.5,
+      "data": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "name": "frontend_valid",
+      "wave": "0..1.0......1..0....",
+      "period": 0.5
+    },
+    {
+      "name": "frontend_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "frontend_rsp_valid",
+      "wave": "0.......1.........0.",
+      "period": 0.5
+    },
+    {
+      "name": "frontend_rsp_ready",
+      "wave": "0...........1....0..",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_valid",
+      "wave": "0.......1........0..",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_ready",
+      "wave": "0...........1.......",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_tag",
+      "wave": "x.......=....=.=.x..",
+      "period": 0.5,
+      "data": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "name": "rsp_data[0]",
+      "wave": "x.......=.....=.=x..",
+      "period": 0.5,
+      "data": [
+        "1100",
+        "2200",
+        "3300"
+      ]
+    },
+    {
+      "name": "rsp_last",
+      "wave": "x.......1........x..",
+      "period": 0.5
+    },
+    {
+      "name": "busy",
+      "wave": "0..1.............0..",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "窗口排队与响应暂停",
+    "tock": 0
+  },
+  "config": {
+    "hscale": 2
+  }
+}

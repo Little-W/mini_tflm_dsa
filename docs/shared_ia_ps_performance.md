@@ -147,11 +147,11 @@ Prepare 接口的生命周期记录来自提交 `c905b32b0415d0e35d6902b4f87a099
 make ps-stream-verify VERILATOR=/path/to/verilator
 make shared-memory-test VERILATOR=/path/to/verilator
 
-python3 test/performance_analysis/validate_configuration_bounds.py \
+python3 verif/performance/cases/performance_analysis/validate_configuration_bounds.py \
   --out build/ps_compression/configuration_bounds \
   --verilator /path/to/verilator
 
-python3 test/shared_ia_ps/run.py \
+python3 verif/ia/shared/run.py \
   --out build/ps_compression/shared_4096x8 \
   --bank-bytes 4096 --bank-count 8 \
   --verilator /path/to/verilator
@@ -164,7 +164,7 @@ C7 默认 AXI64、2 KiB × 7 配置的 shared、frame、packed 和 literal 四�
 8 KiB bank 的完整 NPU 测试覆盖 S8 R64 和 S16 输入 R32、连续 K 和 frame 调度，并以固定和随机 AXI 等待分别执行：
 
 ```bash
-python3 test/shared_ia_ps/run_geometry_npu.py \
+python3 verif/ps/shared_geometry/run.py \
   --out build/ps_compression/geometry_8192x7 \
   --bank-count 7 --bus-width 64 --jobs 2 \
   --verilator /path/to/verilator
@@ -172,11 +172,11 @@ python3 test/shared_ia_ps/run_geometry_npu.py \
 
 ## 完整模型测试
 
-准备模型、参考张量和依赖的方法见 [完整模型测试说明](../test/model_benchmark/README.md)。测试需要 Verilator、RV32IM 裸机 C/C++ 工具链和仓库指定的 PicoRV32 源码。
+准备模型、参考张量和依赖的方法见 [完整模型测试说明](../verif/tflm/model_benchmark/README.md)。测试需要 Verilator、RV32IM 裸机 C/C++ 工具链和仓库指定的 PicoRV32 源码。
 
 ```bash
 export PICORV32_ROOT=/path/to/picorv32
-python3 test/ps_compression/run_soc.py \
+python3 verif/ps/cases/ps_compression/run_sram_npu.py \
   --out build/ps_compression/soc_axi64 \
   --prepared /path/to/prepared \
   --gcc /path/to/riscv-none-elf-gcc \
@@ -197,7 +197,7 @@ perf 运行关闭逐层张量输出，用于完整 Invoke 和 NPU 任务周期�
 批量 64 Dense 使用上述 SoC 模拟器：
 
 ```bash
-python3 test/ps_compression/sweep_dense_shapes.py \
+python3 verif/ps/cases/ps_compression/sweep_dense_shapes.py \
   --sim build/ps_compression/soc_axi64/sim \
   --prepared /path/to/prepared --gcc /path/to/riscv-none-elf-gcc \
   --out build/ps_compression/dense_batch64 \
@@ -210,7 +210,7 @@ python3 test/ps_compression/sweep_dense_shapes.py \
 完整网络运行完成后，使用该构建的模拟器和 `soc_summary.json` 比较编码：
 
 ```bash
-python3 test/ps_compression/run_codec_corpus.py \
+python3 verif/ps/cases/ps_compression/run_codec_corpus.py \
   --sim build/ps_compression/soc_axi64/sim \
   --summary build/ps_compression/soc_axi64/soc_summary.json \
   --out build/ps_compression/codec_corpus

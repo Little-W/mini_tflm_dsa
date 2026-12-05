@@ -1,12 +1,14 @@
 # 输出处理
 
+下文的 WS 表示权重驻留数据流，IS 表示输入驻留数据流，S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅表示将输出限制在配置的最小值和最大值之间：低于下限时输出下限，高于上限时输出上限。
+
 [返回 NPU 顶层索引](../top.md)
 
 ## 输出处理
 
-![输出处理结构](../figures/top/output_pipeline.png)
+![输出处理接口](../figures/top/output-pipeline-ports.png)
 
-[编辑输出处理图](../figures/top/output_pipeline.drawio)
+[编辑输出处理图](../figures/top/output-pipeline-ports.drawio)
 
 `npu_output_pipeline` 接收 `i_acc_data_valid` 和 `i_acc_data_out[p_size]`，通过 `registered_vector_add` 将结果与对应偏置相加并寄存，再由 `vec_requant` 执行量化和激活限幅。IS 模式按行使用偏置标量；WS 末帧需要偏置时使用保存的偏置向量。`i_exec_init_requant` 或 `i_ps_capacity_fault` 清除偏置加法有效状态。逐通道参数通过 `o_load_quant_req/i_load_quant_granted` 和量化 DMA 获取。
 

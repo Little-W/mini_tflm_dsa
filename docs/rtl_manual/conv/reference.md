@@ -1,5 +1,7 @@
 # 卷积与向量处理 RTL 详细说明
 
+NHWC 表示按批次、高度、宽度、通道排列张量数据；INT8 表示 8 位有符号整数。Q31 表示使用 31 个小数位的定点格式。限幅表示将结果限制在配置的最小值和最大值之间，超出范围的值取相应边界值。
+
 ## 目录范围
 
 `rtl/npu/conv` 包含虚拟矩阵分块路径、隐式 im2col 前端、AXI 读取保护和仲裁、向量处理引擎及其辅助模块。本文按模块说明接口和行为，信号宽度以源文件参数和声明为准。模块间的连接以实际例化为准。
@@ -18,7 +20,7 @@
 
 ### `conv_ia_tile_path`
 
-该模块将虚拟的有符号 16 位展开矩阵地址转换为输出位置 `p0` 和归约位置 `q0`，经 `u_front` 读取实际 NHWC 输入张量，再由 `u_write` 转换为输入加载器写入格式。虚拟矩阵不需要分配实际存储。
+该模块将虚拟的有符号 16 位展开矩阵地址转换为输出位置 `p0` 和累加位置 `q0`，经 `u_front` 读取实际 NHWC 输入张量，再由 `u_write` 转换为输入加载器写入格式。虚拟矩阵不需要分配实际存储。
 
 [逐信号接口表](conv_ia_tile_path.md#逐信号接口)。
 
@@ -30,9 +32,7 @@
 
 ## 隐式 im2col 前端
 
-![隐式 im2col 前端的主要请求路径](../figures/conv/im2col-frontend.png)
-
-图示主要请求和准备数据的方向；缓存响应及控制反馈在正文所述接口中传递。图源：[im2col-frontend.drawio](../figures/conv/im2col-frontend.drawio)。
+配置接收、取数选择、缓存请求与输出推进的流程图见[前端模块说明](conv_im2col_frontend.md#功能与时序)。
 
 ### `conv_im2col_frontend`
 
@@ -56,21 +56,21 @@
 
 ### `conv_im2col_descriptor`
 
-![描述符的候选地址与提交路径](../figures/conv/im2col-descriptor.png)
+![提交描述符的字段选择](../figures/conv/descriptor-selection-flow.png)
 
-图示候选地址的主要数据通路。`p_register_descriptor` 使能时，准备地址进入 `preparing_tile`，提交处理使用保存的描述符；关闭时描述符使用直接准备结果。图源：[im2col-descriptor.drawio](../figures/conv/im2col-descriptor.drawio)。
+`p_register_descriptor` 使能时，提交处理使用保存的描述符；关闭时使用当前准备结果。图源：[descriptor-selection-flow.drawio](../figures/conv/descriptor-selection-flow.drawio)。
 
-模块准备输入分块描述符、复用窗口上下文并保存提交数据。输入包括 `i_tile_valid`、`i_tile_ready`、`i_tile_p0`、`i_tile_q0`、行列数及槽号，另接收几何、缓存字和当前状态上下文；`o_tile_prepared_valid` 指示准备项有效，`o_tile_commit` 指示提交，`o_committing_tile_packed` 提供打包的描述符。`i_commit_request` 表示允许提交的资格，`p_register_descriptor` 决定描述符是否经过寄存路径。模块由 `i_clk` 工作，`i_rst_n` 异步低有效复位。
+模块准备输入分块描述符、复用窗口上下文并保存提交数据。输入包括 `i_tile_valid`、`i_tile_ready`、`i_tile_p0`、`i_tile_q0`、行列数及槽号，另接收几何、缓存字和当前状态上下文；`o_tile_prepared_valid` 指示准备项有效，`o_tile_commit` 指示提交，`o_committing_tile_packed` 提供打包的描述符。`i_commit_request` 表示允许提交准备项，`p_register_descriptor` 决定描述符是否经过寄存路径。模块由 `i_clk` 工作，`i_rst_n` 异步低有效复位。
 
 [逐信号接口表](conv_im2col_descriptor.md#逐信号接口)。
 
-`i_tile_valid && i_tile_ready` 形成接收事件。直接模式下，该事件同时产生 `o_tile_commit`；寄存模式下，根据 `p_parallel_commit` 选择外部提交资格，或等待准备项有效、错误未置位且前端空闲或当前分块结束。`u_addresses` 计算候选地址和数据字匹配，`u_prepared_address` 形成准备首地址，`u_commit` 计算提交描述符；`u_word_status` 在有效快速描述符提交时保存数据字命中和填充状态。
+`i_tile_valid && i_tile_ready` 形成接收事件。直接模式下，该事件同时产生 `o_tile_commit`；寄存模式下，根据 `p_parallel_commit` 选择外部提供的提交允许信号，或等待准备项有效、错误未置位且前端空闲或当前分块结束。`u_addresses` 计算候选地址和数据字匹配，`u_prepared_address` 形成准备首地址，`u_commit` 计算提交描述符；`u_word_status` 在有效快速描述符提交时保存数据字命中和填充状态。
 
 #### 描述符与几何路径中的辅助模块
 
 | 模块 | 输入、输出与行为 | 时序 |
 |---|---|---|
-| `conv_descriptor_bounds` | 检查描述符空间行、归约起点和通道组列范围。 | 组合逻辑。 |
+| `conv_descriptor_bounds` | 检查描述符空间行、累加起点和通道组列范围。 | 组合逻辑。 |
 | `conv_descriptor_extent` | 根据 `i_tile_p0`、`i_tile_rows`、`i_position_count` 检查空间范围，根据 `i_tile_q0` 和 `i_reduction_len` 产生 `o_tile_q_before_end`。 | 组合逻辑。 |
 | `conv_descriptor_prepared_address` | 根据 `i_operation` 和核位置步长形成参考地址；输入确定时输出 `i_candidate`，输入含未知值时使用参考运算结果。 | 组合逻辑。 |
 | `conv_descriptor_padding_select` | 根据窗口上下文、位置匹配、下一分块、跳核和回绕条件，从 `i_padding` 选择 `o_padding`。 | 组合逻辑。 |
@@ -108,7 +108,7 @@
 | 模块 | 功能和接口 | 时序 |
 |---|---|---|
 | `conv_descriptor_addresses` | 以 32 位行、窗口和数据字地址及步长计算 `o_candidate_address[6:0][1:0][31:0]`，并给出 10 组各 2 位的 `o_word_candidates` 与若干命中标志；`p_word_shift` 决定字标签低位截取。 | 组合；候选计算由参数选择。 |
-| `conv_descriptor_read_state` | 保存 32 位 `i_incoming_address` 的字标签、32 位 `i_columns` 导出的字节数及单行、窄通道和命中资格；输出 `[31:p_word_shift]` 的 `o_prepared_tag`、准备与运行读取等待标志、单字资格和取消请求。 | `i_accept` 保存地址上下文；`i_commit` 转移等待读取状态，`i_response_consumed` 清除运行等待；`i_configure` 或 `i_error` 清除等待状态，`i_rst_n` 异步复位。 |
+| `conv_descriptor_read_state` | 保存 32 位 `i_incoming_address` 的字标签、由 32 位 `i_columns` 计算的字节数，以及是否为单行、是否使用窄通道和是否命中的检查结果；输出 `[31:p_word_shift]` 的 `o_prepared_tag`、准备与运行项的等待读取标志、是否可以在一个数据字内完成的标志，以及取消请求信号。 | `i_accept` 保存地址上下文；`i_commit` 转移等待读取状态，`i_response_consumed` 清除运行等待；`i_configure` 或 `i_error` 清除等待状态，`i_rst_n` 异步复位。 |
 | `conv_descriptor_word_span` | 输入 `i_offset[p_word_shift-1:0]` 和 32 位 `i_bytes`，检查定宽和是否不超过读取字节数 `1 << p_word_shift`，输出 `o_inside`。当 `0 < p_word_shift < 32` 时，任一输入含 X 或 Z 均输出 X；其他参数分支直接使用 32 位加法和比较。 | 组合。 |
 | `conv_descriptor_commit` | 接收两份 `p_prepared_tile_width` 位打包描述符、卷积配置、33 位或 `p_coord_w` 位坐标位移和 32 位步长，输出同宽 `o_committing_tile_packed` 及 2 位 `o_coordinate_valid`。 | 组合；按参数选择准备描述符或当前描述符及地址计算。 |
 | `conv_descriptor_add` | `i_a`、`i_b` 和 `o_sum` 均为 `p_width` 位，`i_carry` 为输入进位，输出定宽模加结果。 | 组合。 |
@@ -123,18 +123,18 @@
 | `conv_descriptor_row_range_result` | 合并 `i_high_before`、`i_high_equal`、`i_high_last`、`i_low_carry`、`i_low_within`，输出描述符全部行是否在范围内的 `o_within`。 | 组合。 |
 | `conv_descriptor_group_fits` | 输入 16 位 `i_channel`、`i_group`、`p_low_width` 位 `i_columns` 和 3 位 `i_high_relation`，输出列范围是否适合通道组的 `o_fits`。 | 组合；`p_saved_high` 控制是否使用保存的高位关系。 |
 | `conv_descriptor_position` | 输入 32 位提交位置与目标位置、`p_count_width` 位行数及配置、提交、无效条件；输出 `o_equal`。 | 复位清零保存终点；有效提交在上升沿保存提交位置加行数，配置接收优先且保持终点；目标比较为组合。 |
-| `conv_descriptor_window_target` | 输入 32 位准备和保存归约起点、33 位 `i_step`、32 位 `i_target`，输出完整目标比较 `o_equal`。 | `i_write` 有效时在 `i_clk` 上升沿保存 33 位准备目标，其后组合比较。 |
+| `conv_descriptor_window_target` | 输入 32 位待准备和已保存的累加起点、33 位 `i_step`、32 位 `i_target`，输出完整目标比较结果 `o_equal`。 | `i_write` 有效时在 `i_clk` 上升沿保存 33 位准备目标，其后组合比较。 |
 | `conv_descriptor_qualify` | 将 `p_flags` 位 `i_flags` 与 `p_expected` 比较，结合 2 位 `i_window` 和 `p_window_priority` 产生 `o_valid`。 | 组合。 |
 
 #### 几何与范围辅助模块
 
-![几何回绕状态的更新路径](../figures/conv/geometry-wrap-state.png)
+![回绕状态逐位更新](../figures/conv/wrap-update-flow.png)
 
-图源：[geometry-wrap-state.drawio](../figures/conv/geometry-wrap-state.drawio)。
+图源：[wrap-update-flow.drawio](../figures/conv/wrap-update-flow.drawio)。
 
-![通道索引计算中的进位选择路径](../figures/conv/geometry-stream-epoch.png)
+![通道索引的低位与高位计算](../figures/conv/channel-sum-flow.png)
 
-图源：[geometry-stream-epoch.drawio](../figures/conv/geometry-stream-epoch.drawio)。
+图源：[channel-sum-flow.drawio](../figures/conv/channel-sum-flow.drawio)。
 
 | 模块 | 功能和接口 | 时序 |
 |---|---|---|
@@ -166,13 +166,13 @@
 
 ### `conv_axi_read_guard`
 
-模块在 `cfg_valid` 时保存四组 `cfg_base` 与 `cfg_end`，其中结束地址为不包含在范围内的右端点。启用时限制外部读取范围，对边界处无效字节补零；满足条件的请求可保持突发形式，边界请求使用较小传输。上游和外部 AXI 信号逐项列于[接口表](conv_axi_read_guard.md#逐信号接口)；`o_arb_arvalid` 提供仲裁请求资格，`idle` 表示保护逻辑及已接收事务均空闲。`SPLIT_GEMM_4K` 控制非卷积模式下的页边界处理。
+模块在 `cfg_valid` 时保存四组 `cfg_base` 与 `cfg_end`，其中结束地址为不包含在范围内的右端点。启用时限制外部读取范围，对边界处无效字节补零；满足条件的请求可保持突发形式，边界请求使用较小传输。上游和外部 AXI 信号逐项列于[接口表](conv_axi_read_guard.md#逐信号接口)；`o_arb_arvalid` 指示提交给仲裁器的地址请求有效，`idle` 表示保护逻辑及已接收事务均空闲。`SPLIT_GEMM_4K` 控制非卷积模式下的页边界处理。
 
 ## 向量处理
 
 ### `vector_engine`
 
-向量引擎连接任务控制、地址计算、操作数存储、运算和结果写回，支持向量归约、逐元素运算、量化加法、深度卷积、池化和 Softmax。主要实例包括 `u_control`、`u_address`、`u_operand_store`、`u_config_check`、`u_writeback`、生成数组中的 `u_pe`、`u_reduce_alu`、`u_scalar_multiplier`、`u_softmax`、`u_rounding` 和 `u_activation`。
+向量引擎连接任务控制、地址计算、操作数存储、运算和结果写回，支持向量求和与极值计算、逐元素运算、量化加法、深度卷积、池化和 Softmax。主要实例包括 `u_control`、`u_address`、`u_operand_store`、`u_config_check`、`u_writeback`、生成数组中的 `u_pe`、`u_reduce_alu`、`u_scalar_multiplier`、`u_softmax`、`u_rounding` 和 `u_activation`。
 
 [逐信号接口表](vector_engine.md#逐信号接口)。
 
@@ -180,7 +180,7 @@
 
 ### `vector_pe`
 
-`i_en` 有效的时钟上升沿保存 `i_op`、`i_a`、`i_b`、`i_acc` 及结果选择资格，随后由组合逻辑输出 `o_result`；暂停时操作数保持。操作码 0 为乘加，1 为求和，2、3 为极值选择，4 为有符号乘法，5、6 在 `ENABLE_EXTENDED_MULTIPLY` 打开时分别为无符号和混合符号乘法。输出保留 32 位。模块无复位端口和有效位输出。
+`i_en` 有效的时钟上升沿保存 `i_op`、`i_a`、`i_b`、`i_acc` 及结果选择条件，随后由组合逻辑输出 `o_result`；暂停时操作数保持。操作码 0 为乘加，1 为求和，2、3 为极值选择，4 为有符号乘法，5、6 在 `ENABLE_EXTENDED_MULTIPLY` 打开时分别为无符号和混合符号乘法。输出保留 32 位。模块无复位端口和有效位输出。
 
 ### `vector_reduce_alu`
 
@@ -212,4 +212,4 @@
 
 ### `vector_writeback` 和 `vector_banked_writeback`
 
-两种写回模块均接收 `request_valid`、`request_address`、`request_bytes`、`request_byte_output`、`result_words`、`request_coalesce` 和 `request_last`；`request_valid && request_ready` 表示请求被接收。允许合并时，相邻地址的数据可保存在同一待发送事务；`flush` 促使已缓存数据发送。`wr_req`、`wr_granted` 和 `wr_start` 连接 DMA 写入仲裁，`src_wvalid && src_wready` 传输 `src_wdata` 和 `src_wmask`，`wr_done`、`wr_error` 返回事务结果。模块以 `busy`、`done`、`error` 报告状态。`vector_banked_writeback` 使用两个字节银行组，并在请求的最后一个总线字存入银行时拉高 `request_ready`，请求方在此前需要保持请求内容稳定。
+两种写回模块均接收 `request_valid`、`request_address`、`request_bytes`、`request_byte_output`、`result_words`、`request_coalesce` 和 `request_last`；`request_valid && request_ready` 表示请求被接收。允许合并时，相邻地址的数据可保存在同一待发送事务；`flush` 促使已缓存数据发送。`wr_req`、`wr_granted` 和 `wr_start` 连接 DMA 写入仲裁，`src_wvalid && src_wready` 传输 `src_wdata` 和 `src_wmask`，`wr_done`、`wr_error` 返回事务结果。模块以 `busy`、`done`、`error` 报告状态。`vector_banked_writeback` 使用两组字节存储区，并在请求的最后一个总线字存入相应存储区时拉高 `request_ready`，请求方在此前需要保持请求内容稳定。

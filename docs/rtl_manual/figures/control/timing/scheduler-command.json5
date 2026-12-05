@@ -9,5 +9,5 @@
     { name: 'command_complete', wave: '0.....10.' }
   ],
   head: { text: 'Frame command acceptance and completion', tick: 0 },
-  config: { hscale: 2 }
+  config: { hscale: 1 }
 }

@@ -1,20 +1,20 @@
 # 矩阵执行
 
+下文的 IA 表示输入激活数据，kernel、bias 和 quant 分别表示驻留操作数、偏置和量化参数的读取客户端。WS 表示权重驻留数据流，IS 表示输入驻留数据流，分别在计算阵列中保留权重和输入。
+
 [返回 NPU 顶层索引](../top.md)
 
 ## 矩阵执行
 
-![矩阵执行结构](../figures/top/matrix_engine.png)
+![矩阵任务与帧命令处理](../figures/top/matrix-engine-flow.png)
 
-[编辑矩阵执行图](../figures/top/matrix_engine.drawio)
+[编辑矩阵任务图](../figures/top/matrix-engine-flow.drawio)
 
-帧模式下的控制依赖如下。直接执行模式由配置提交事件启动控制器。
+`use_frame_commands_s2=1` 选择帧模式。帧命令通过 `frame_command_valid && frame_command_ready` 接收；`frame_execute_start` 表示已接收地址结果。帧执行完成要求计算和部分和存储完成；最终帧还要求输出完成。`frame_scheduler_done` 给出帧调度器的任务完成状态。
 
-![矩阵帧控制依赖](../figures/top/matrix_control.png)
+帧模式下的任务提交、帧命令和完成条件见上图；直接执行模式由配置提交事件启动控制器。帧调度与命令处理见[帧调度器](../control/ps_window_scheduler.md)。
 
-[矩阵帧控制图源](../figures/top/matrix_control.dot)
-
-`npu_matrix_engine` 的接口包括任务配置和接收资格、IA/kernel/bias/quant DMA 请求与返回、输出 DMA 写数据、共享 IA/部分和存储端口、可选向量共享量化请求，以及控制器完成和容量故障。DMA 客户端先发出 `o_load_*_req` 并接收相应 `i_load_*_granted`，实际传输由各加载器的 `*_dma_start`、`*_dma_busy`、`*_dma_done` 和写入有效信号协调。输出数据通过 `o_oa_dma_src_wvalid` 与 `i_oa_dma_src_wready` 握手。
+`npu_matrix_engine` 的接口包括任务配置和接收条件、IA/kernel/bias/quant DMA 请求与返回、输出 DMA 写数据、共享 IA/部分和存储端口、可选向量共享量化请求，以及控制器完成和容量故障。DMA 客户端先发出 `o_load_*_req` 并接收相应 `i_load_*_granted`，实际传输由各加载器的 `*_dma_start`、`*_dma_busy`、`*_dma_done` 和写入有效信号协调。输出数据通过 `o_oa_dma_src_wvalid` 与 `i_oa_dma_src_wready` 握手。
 
 WS 模式中流式维度对应输出行，驻留维度对应输出列；IS 模式交换两者，操作数基址、步长和零点的选择也相应交换。帧调度启用时，`command_valid && command_ready` 接收一帧；地址准备结果有效且控制器就绪时启动执行。当前帧须满足计算、部分和存储以及末帧所需输出的完成条件。直接执行时使用输出完成信号。`p_shared_ram_enabled=0` 会使矩阵存储配置无效。
 
@@ -96,7 +96,7 @@ WS 模式中流式维度对应输出行，驻留维度对应输出列；IS 模�
 | input | `wire logic i_load_quant_granted` | 量化参数读取已获得共享 DMA 资源授权。 |
 | input | `wire logic i_load_weight_granted` | 卷积核读取已获得共享 DMA 资源授权。 |
 | input | `wire logic [p_reg_width-1:0] i_m` | 矩阵计算的输出列数。 |
-| input | `wire logic [p_reg_width-1:0] i_n` | 矩阵计算的归约长度。 |
+| input | `wire logic [p_reg_width-1:0] i_n` | 矩阵计算的累加维度长度。 |
 | input | `wire logic i_oa_dma_busy` | 输出 DMA：正在执行传输。 |
 | input | `wire logic i_oa_dma_done` | 输出 DMA：当前传输完成。 |
 | input | `wire logic i_oa_dma_src_wready` | 输出 DMA：写入器能够接收新的数据。 |
@@ -154,7 +154,7 @@ WS 模式中流式维度对应输出行，驻留维度对应输出列；IS 模�
 | output | `logic signed [p_reg_width-1:0] o_ia_dma_lhs_zp` | 输入激活 DMA：读取数据使用的量化零点。 |
 | output | `logic o_ia_dma_linear_read_mode` | 输入激活 DMA：选择线性读取布局。 |
 | output | `logic [p_reg_width-1:0] o_ia_dma_p0` | 输入激活 DMA：卷积展开矩阵的输出位置起点。 |
-| output | `logic [p_reg_width-1:0] o_ia_dma_q0` | 输入激活 DMA：卷积展开矩阵的归约位置起点。 |
+| output | `logic [p_reg_width-1:0] o_ia_dma_q0` | 输入激活 DMA：卷积展开矩阵的累加维度起点。 |
 | output | `logic [p_reg_width-1:0] o_ia_dma_row_stride` | 输入激活 DMA：相邻数据行的字节间隔。 |
 | output | `logic [p_reg_width-1:0] o_ia_dma_rows_to_read` | 输入激活 DMA：本次传输需要读取的行数。 |
 | output | `logic [p_ia_cache_slot_w-1:0] o_ia_dma_slot_id` | 输入激活 DMA：读取结果写入的缓存槽号。 |
@@ -179,7 +179,7 @@ WS 模式中流式维度对应输出行，驻留维度对应输出列；IS 模�
 | output | `logic signed [p_reg_width-1:0] o_kernel_dma_lhs_zp` | 卷积核 DMA：读取数据使用的量化零点。 |
 | output | `logic o_kernel_dma_linear_read_mode` | 卷积核 DMA：选择线性读取布局。 |
 | output | `logic [p_reg_width-1:0] o_kernel_dma_p0` | 卷积核 DMA：卷积展开矩阵的输出位置起点。 |
-| output | `logic [p_reg_width-1:0] o_kernel_dma_q0` | 卷积核 DMA：卷积展开矩阵的归约位置起点。 |
+| output | `logic [p_reg_width-1:0] o_kernel_dma_q0` | 卷积核 DMA：卷积展开矩阵的累加维度起点。 |
 | output | `logic [p_reg_width-1:0] o_kernel_dma_row_stride` | 卷积核 DMA：相邻数据行的字节间隔。 |
 | output | `logic [p_reg_width-1:0] o_kernel_dma_rows_to_read` | 卷积核 DMA：本次传输需要读取的行数。 |
 | output | `logic o_kernel_dma_slot_id` | 卷积核 DMA：读取结果写入的缓存槽号。 |

@@ -11,5 +11,5 @@
   ],
   head: { text: 'Window request and final-response count error', tick: 0 },
   foot: { text: 'Final count mismatch; request and response waits vary' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

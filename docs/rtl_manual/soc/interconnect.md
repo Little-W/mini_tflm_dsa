@@ -2,11 +2,15 @@
 
 ## `soc_axi_interconnect`
 
-![互连结构](../figures/soc/interconnect.png)
+![互连 CPU 读地址分发](../figures/soc/interconnect-read.png)
 
-[可编辑的互连结构图](../figures/soc/interconnect.drawio)
+[可编辑的 CPU 读地址分发图](../figures/soc/interconnect-read.drawio)。接收 CPU 读地址要求 `!npu_bus_lock && !cpu_arq_full`；队列非空、`!npu_bus_lock` 且 `cpu_rd_issue_avail` 有效时允许发出。错误目标还要求错误读响应队列空闲；地址发出并完成目标握手后，队列才移除对应条目。
 
-接口包含 CPU 的 `s0_axi_*`、NPU 的 `s1_axi_*`、RAM 的 `m_ram_*`，以及 `m_npu_*`、`m_uart_*`、`m_ctrl_*` 三组 AXI-Lite 端口。CPU 数据宽度为 32 位，RAM 和 NPU 数据宽度由 `DATA_WIDTH` 决定；无 AXI ID。CPU 地址按 RAM、NPU、UART、控制器、未映射的顺序译码。CPU 读地址有两个条目；RAM 读写分别记录请求来源和未完成数量，最终读响应或写响应被接收后释放相应所有权。CPU 与宽 RAM 接口之间按地址选择 32 位数据通道。未映射读返回 `DECERR` 与 `0xDEAD_BEEF`；外设读响应的 `RLAST` 固定为 1。`soc_top` 将 CPU RAM 读写重叠参数设为零。
+接口包含 CPU 的 `s0_axi_*`、NPU 的 `s1_axi_*`、RAM 的 `m_ram_*`，以及 `m_npu_*`、`m_uart_*`、`m_ctrl_*` 三组 AXI-Lite 端口。CPU 数据宽度为 32 位，RAM 和 NPU 数据宽度由 `DATA_WIDTH` 决定；无 AXI ID。CPU 地址按 RAM、NPU、UART、控制器及未分配地址的顺序译码。CPU 读地址有两个条目；RAM 读写分别记录请求来源和未完成数量，最终读响应或写响应被接收后释放相应访问权。CPU 与宽 RAM 接口之间按地址选择 32 位数据通道。未分配地址的读请求返回 `DECERR` 与 `0xDEAD_BEEF`；外设读响应的 `RLAST` 固定为 1。`soc_top` 将 CPU RAM 读写重叠参数设为零。
+
+![RAM 读写来源选择与响应返回](../figures/soc/interconnect-ram-owner.png)
+
+[可编辑的 RAM 仲裁图](../figures/soc/interconnect-ram-owner.drawio)。读写各自独立仲裁；空闲且两方同时请求时，选择上次非所有者。事务进行时按保存的所有者选择来源，RAM 的响应也按相应所有者返回。实际发出地址还受空闲槽和让出条件限制。
 
 下图示例展示 UART 读地址队列满、`npu_bus_lock` 有效和既有响应完成时的行为。示例假设 `p_cpu_read_overlap=1`、目标和响应接收方均保持就绪；等待时间由请求与响应的实际握手决定。`soc_top` 配置 `p_cpu_read_overlap=0`。
 

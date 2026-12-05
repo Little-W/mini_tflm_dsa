@@ -1,0 +1,95 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="fifo_bank_watermark：并行比较的输出选择">
+    <mxGraphModel page="1" pageWidth="1300" pageHeight="1410">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="fifo_bank_watermark：并行比较的输出选择" parent="1" vertex="1" style="text;html=1;align=left;fontSize=24;fontStyle=1;">
+          <mxGeometry x="20" y="15" width="1100" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="n0" value="组合计算数量、预留&#10;以及部分写入条件" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=22;">
+          <mxGeometry x="430" y="115" width="340" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" value="部分写入使计数回绕？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="285" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" value="o_full = 0" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="300" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es1" edge="1" parent="1" source="n1" target="s1" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls1" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="311" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld1" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="420" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="n0" target="n1" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="i_reserve = 0？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="470" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="占用大于 p_banks−1？&#10;结果送至 o_full" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="485" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es2" edge="1" parent="1" source="n2" target="s2" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls2" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="496" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld2" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="605" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="n1" target="n2" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="预留量达到存储体总数？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="655" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="有占用：o_full = 1&#10;无占用：o_full = 0" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="670" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es3" edge="1" parent="1" source="n3" target="s3" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls3" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="681" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld3" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="790" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="n2" target="n3" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="占用与预留总量&#10;超过存储体总数？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="840" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" value="o_full = 0" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="855" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es4" edge="1" parent="1" source="n4" target="s4" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls4" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="866" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld4" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="975" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="n3" target="n4" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="o_full = 1" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=22;">
+          <mxGeometry x="430" y="1040" width="340" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="n4" target="n5" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -137,6 +137,6 @@ LUT映射采用physical-cost库、6,667 ps目标、300 ps连线成本和最大�
 | 向量三层进位前缀 | `a8210d9fa5398ef0e970aa25401f864456b7ee1a` | `bb1c02f5438b75d12d4f681a79e4d9ef8845d3e4` |
 | 偏置非零判断与任务接收 | `400228eb98b343807f8e7214274a72347f28c726` | `7ef39f0101ebf39184d11dbdc80a4042faee75c2` |
 
-- [记录1] 窗口输入：[README.md](../test/frontend_tile_input_depth/README.md)、[measurement.json](../test/frontend_tile_input_depth/measurement.json)。
-- [记录2] 向量输出：[README.md](../test/vector_offset_prefix3/README.md)、[measurement.json](../test/vector_offset_prefix3/measurement.json)。
-- [记录3] 偏置与任务接收：[README.md](../test/npu_admission_r22/README.md)、[measurement.json](../test/npu_admission_r22/measurement.json)。
+- [记录1] 窗口输入：[README.md](../verif/conv/cases/frontend_tile_input_depth/README.md)、[measurement.json](../verif/conv/cases/frontend_tile_input_depth/measurement.json)。
+- [记录2] 向量输出：[README.md](../verif/vector/cases/vector_offset_prefix3/README.md)、[measurement.json](../verif/vector/cases/vector_offset_prefix3/measurement.json)。
+- [记录3] 偏置与任务接收：[README.md](../verif/top/cases/npu_admission_r22/README.md)、[measurement.json](../verif/top/cases/npu_admission_r22/measurement.json)。

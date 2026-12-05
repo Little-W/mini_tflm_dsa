@@ -155,14 +155,14 @@ AXI32、AXI64 写回各执行 30,000 周期的逐周期比较。DMA 响应排空
 共享适配器：
 
 ```bash
-python3 test/vector_shared_store/run.py \
+python3 verif/vector/cases/vector_shared_store/run.py \
   --verilator /path/to/verilator --out build/vector_shared_store
 ```
 
 共享存储与 16 路量化：
 
 ```bash
-python3 test/vector_engine/run.py \
+python3 verif/vector/engine/run.py \
   --verilator /path/to/verilator --out build/vector_shared_storage_pe16 \
   --pes 16 --bus-width 64 --window-lanes 16 --shared-quant --shared-storage \
   --cache-line-bytes 128 --cache-sets 32 --jobs 2
@@ -171,26 +171,26 @@ python3 test/vector_engine/run.py \
 生产驱动与共享 RAM 顶层：
 
 ```bash
-python3 test/vector_engine_cosim/run.py \
+python3 verif/vector/cosim/run.py \
   --verilator /path/to/verilator --out build/vector_engine_cosim_shared \
   --pcr --size 16 --pe-count 16 --bus-width 64 \
   --bank-bytes 4096 --bank-count 8 --cache-bytes 8192 --target generic --jobs 2
 ```
 
 轮转映射使用 `--target asic`。两种实现均检查随机延迟实际启用的状态。
-容量检查使用 `test/capacity/check_elaboration.py`。
+容量检查使用 `verif/capacity/cases/capacity/check_elaboration.py`。
 
 共同算子的输入由已提供的 `npu_gemmini_bird_axi64_80k_20261117.tar.xz`
 恢复，并通过模型几何补充 DW 场景：
 
 ```bash
 NPU_REFERENCE_ROOT=/path/to/npu_gemmini_bird_axi64_80k_20261117
-python3 test/gemmini_comparison/prepare_model_dw.py \
+python3 verif/performance/cases/gemmini_comparison/prepare_model_dw.py \
   --prepared "$NPU_REFERENCE_ROOT/prepared" \
   --existing-workloads "$NPU_REFERENCE_ROOT/workloads" \
   --out build/vector_shared_workloads --seed 20261121
 
-python3 test/gemmini_comparison/run_storage_operators.py \
+python3 verif/performance/cases/gemmini_comparison/run_storage_operators.py \
   --repo . --reference-root "$NPU_REFERENCE_ROOT" \
   --workloads build/vector_shared_workloads \
   --out build/vector_shared_operators --verilator /path/to/verilator \

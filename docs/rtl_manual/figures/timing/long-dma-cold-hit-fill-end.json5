@@ -1,0 +1,73 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "fe_wr_valid",
+      "wave": "0..............1.0..",
+      "period": 0.5
+    },
+    {
+      "name": "fe_input_ready",
+      "wave": "1................0..",
+      "period": 0.5
+    },
+    {
+      "name": "fill_state",
+      "wave": "=........=..........",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB"
+      ]
+    },
+    {
+      "name": "cache_rsp_valid",
+      "wave": "0..............1.0..",
+      "period": 0.5
+    },
+    {
+      "name": "cache_rsp_ready",
+      "wave": "1................0..",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rvalid",
+      "wave": "0.1.......0.........",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rready",
+      "wave": "1........0..........",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rdata",
+      "wave": "x.=.=.=.=.x.........",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB",
+        "vC",
+        "vD"
+      ]
+    },
+    {
+      "name": "m_axi_rlast",
+      "wave": "x.0.....1.x.........",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "缓存行末拍与输出准备",
+    "tock": 77
+  },
+  "foot": {
+    "text": "C77–C86；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

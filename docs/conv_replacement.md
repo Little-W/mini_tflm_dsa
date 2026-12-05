@@ -236,10 +236,10 @@ op16 和 MobileNetV2 op52 的同时驻留需求分别至少为 76、72、192 条
 
 历史结果由上表保留；当前生成与验证入口：
 
-- [实际模型参数与数值生成](../test/conv_models/README.md)
-- [完整请求轨迹生成](../test/conv_replacement/trace_model.py)
-- [几何 oracle](../test/conv_replacement/geometry_oracle.py)
-- [真实预测器 RTL 单测](../test/conv_replacement/predictor_test.py)：31 配置，13046 个现场生成向量。
+- [实际模型参数与数值生成](../verif/conv/cases/conv_models/README.md)
+- [完整请求轨迹生成](../verif/conv/cases/conv_replacement/trace_model.py)
+- [几何 oracle](../verif/conv/cases/conv_replacement/geometry_oracle.py)
+- [真实预测器 RTL 单测](../verif/conv/cases/conv_replacement/predictor_test.py)：31 配置，13046 个现场生成向量。
 
 ## IA 内前端阶段的真实 NPU 对照
 
@@ -277,24 +277,24 @@ op16 和 MobileNetV2 op52 的同时驻留需求分别至少为 76、72、192 条
 四个单输出通道组的 1×1 层仍每字节只读一次；新策略可把没有后续使用的数据留在
 临时缓冲，降低当前 line 后续 word 的返回开销，周期分别为 14781、65455、33953、
 140550。三个不满足对齐条件的 C1/C8 层在 1 KiB 的输出、访存和周期与原 LRU 完全
-相同。当前 DMA 版本的验证入口见 [DMA 测试](../test/conv_dma/README.md)。
+相同。当前 DMA 版本的验证入口见 [DMA 测试](../verif/conv/cases/conv_dma/README.md)。
 
 该阶段默认配置另执行了真实 NMSIS C → AXI-Lite → NPU → SoC RAM 协同仿真，
-当前复现入口见 [C/RTL 测试](../test/conv_cosim/README.md)。
+当前复现入口见 [C/RTL 测试](../verif/conv/cosim/README.md)。
 该协同仿真的 SIZE=4，覆盖新默认容量和几何策略未启用时的完整集成；SIZE=16 的
 几何快路整 NPU 验证由上述 25 条命令覆盖，尚未将两项组合成 NMSIS 直接调用快路的测试。
 最终源码还重跑了原有 20 项 GEMM / WS / IS / PCR，输出、周期、AR 请求与字节、
 R 拍数及 W 字节均与最初基线一致。当前
-[GEMM 回归](../test/conv_regression/run.py) 会现场运行指定 Git 基线后比较。
+[GEMM 回归](../verif/conv/regression/run.py) 会现场运行指定 Git 基线后比较。
 这一早期阶段未运行 RISC-V 固件；后续统一 DMA 版本的真实 CPU 测量见
 [SoC 性能报告](conv_soc_performance.md)。训练权重下的完整网络和板级测试仍未完成。
 
 ## 复现
 
 ```bash
-python3 test/conv_replacement/trace_model.py
-python3 test/conv_replacement/geometry_oracle.py
-python3 test/conv_replacement/predictor_test.py --verilator /absolute/path/to/verilator
+python3 verif/conv/cases/conv_replacement/trace_model.py
+python3 verif/conv/cases/conv_replacement/geometry_oracle.py
+python3 verif/conv/cases/conv_replacement/predictor_test.py --verilator /absolute/path/to/verilator
 make conv-npu CONV_CACHE_SETS=32 VERILATOR=/absolute/path/to/verilator
 ```
 

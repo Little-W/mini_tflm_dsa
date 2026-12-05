@@ -115,9 +115,9 @@ def timing(module, signal, direction):
     if module == 'operand_read_cache' and signal in ('flush', 'prefetch_enable', 'a_base', 'a_bytes', 'b_base', 'b_bytes'):
         return '配置在复位或 flush 有效的上升沿采样；flush 清除缓存状态'
     if signal in ('rd_start_ready', 'rd_resource_ready'):
-        return '指示读命令接收或资源资格，结合 rd_start 使用'
+        return '指示是否允许接收读命令或使用资源，结合 rd_start 使用'
     if signal == 'frontend_cols_valid':
-        return '与准备的前端描述符字段同时提供列数范围资格'
+        return '与准备的前端描述符字段同时指示列数是否处于允许范围'
     if module == 'axi_block_dma_arbiter' and signal == 'ia_wide_im2col':
         return 'IA 图像命令送入 DMA 时参与宽数据通道选择'
     if signal.endswith('_wr_valid') or signal in ('wr_valid', 'rd_raw_valid', 'quant_raw_valid', 'dw_raw_valid', 'dw_valid'):
@@ -131,9 +131,9 @@ def timing(module, signal, direction):
     if signal.endswith('_busy') or signal in ('busy', 'idle'):
         return '反映当前活动或空闲状态'
     if signal.endswith('_granted') or signal.endswith('_eligible'):
-        return '组合授予或接收资格；与对应 start 共同确定接收'
+        return '组合计算是否授予或允许接收；与对应 start 共同确定接收'
     if signal.endswith('_start'):
-        return '命令启动输入；按对应接收资格在上升沿采样'
+        return '命令启动输入；根据相应接收条件在上升沿采样'
     if module == 'axi_block_dma_arbiter' and direction == 'input':
         for prefix in ('dw_wr', 'kernel', 'quant', 'bias', 'ia', 'dw', 'oa'):
             if signal.startswith(prefix + '_') and not signal.endswith(('_req', '_ready')):
@@ -177,7 +177,7 @@ def precise_timing(module, signal, direction):
         if signal == 'configure':
             return '上升沿为 1 时清除队列、在途计数与错误状态'
         if signal == 'enable':
-            return '组合控制请求接收和前端发送资格'
+            return '组合控制是否允许接收请求和前端发送'
         if signal == 'busy':
             return '寄存标志；队列中存在未完成窗口时有效'
         if signal == 'frontend_active':
@@ -185,7 +185,7 @@ def precise_timing(module, signal, direction):
         if signal == 'frontend_cols_valid':
             return '与 frontend_valid 对应的描述符字段共同使用'
         if signal == 'frontend_error':
-            return '前端错误置位失败状态；响应侧据此产生错误末拍'
+            return '前端错误置位失败状态；响应侧据此产生最后一次错误传输'
         for prefix in ('frontend_rsp', 'frontend', 'req', 'rsp'):
             if signal.startswith(prefix + '_'):
                 if prefix == 'rsp' and signal == 'rsp_error':
@@ -227,7 +227,7 @@ def precise_timing(module, signal, direction):
         if signal in ('rd_start', 'rd_start_ready') or (direction == 'input' and signal.startswith('rd_')):
             return 'rd_start && rd_start_ready && !abort 时于上升沿接收读命令'
         if signal == 'rd_resource_ready':
-            return '组合读资源资格；配置握手条件单独控制'
+            return '组合计算是否允许使用读取资源；配置握手条件单独控制'
         if signal == 'wr_start' or (direction == 'input' and signal.startswith('wr_')):
             return 'wr_start && !wr_busy && !abort 时于上升沿接收写命令'
         if signal in ('wr_slot', 'wr_row', 'wr_col_base', 'wr_data', 'wr_valid', 'wr_use_16bits'):
@@ -240,9 +240,9 @@ def precise_timing(module, signal, direction):
             return 'rd_finish_beat 有效时标识完成的读命令'
         if signal == 'rd_finish_beat':
             return ('最后一行的末个读取数据拍接收时有效' if module == 'axi_linear_block_dma'
-                    else '线性读取末拍接收时或图像命令完成时有效')
+                     else '线性读取最后一次传输被接收时或图像命令完成时有效')
         if signal == 'rd_done':
-            return ('最后一行末拍接收后的寄存周期有效' if module == 'axi_linear_block_dma'
+            return ('最后一行最后一次传输被接收后的寄存周期有效' if module == 'axi_linear_block_dma'
                     else '线性读取结束后的寄存周期或图像命令输出排空后有效')
         if signal == 'wr_done':
             return '最后写响应接收或中止事务排空后的寄存周期有效'

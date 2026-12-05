@@ -1,0 +1,26 @@
+<mxfile host="app.diagrams.net"><diagram name="任务接收判断"><mxGraphModel dx="1300" dy="1100" grid="1" page="1" pageWidth="1300" pageHeight="1100"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="title" value="npu_task_accept_qualify：同一周期组合判断&#xa;p_exclusive_vector = 0，或输入互斥条件成立" style="text;html=1;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="35" y="10" width="900" height="65" as="geometry"/></mxCell>
+<mxCell id="a" value="汇总 i_fault&#xa;及运行中的卷积错误" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=21;" vertex="1" parent="1"><mxGeometry x="370" y="90" width="300" height="80" as="geometry"/></mxCell>
+<mxCell id="b" value="存在故障？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=21;" vertex="1" parent="1"><mxGeometry x="410" y="230" width="220" height="110" as="geometry"/></mxCell>
+<mxCell id="c" value="o_fault = 1&#xa;o_ready = 0&#xa;o_vector_start = 0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=21;" vertex="1" parent="1"><mxGeometry x="820" y="240" width="300" height="90" as="geometry"/></mxCell>
+<mxCell id="d" value="可以接收任务？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=21;" vertex="1" parent="1"><mxGeometry x="390" y="420" width="260" height="120" as="geometry"/></mxCell>
+<mxCell id="e" value="o_fault = 0&#xa;o_ready = 0&#xa;o_vector_start = 0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=21;" vertex="1" parent="1"><mxGeometry x="820" y="435" width="300" height="90" as="geometry"/></mxCell>
+<mxCell id="f" value="o_fault = 0&#xa;o_ready = 1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcefe9;strokeColor=#608d69;fontSize=21;" vertex="1" parent="1"><mxGeometry x="390" y="610" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="g" value="启动向量任务？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=21;" vertex="1" parent="1"><mxGeometry x="385" y="760" width="270" height="130" as="geometry"/></mxCell>
+<mxCell id="h" value="o_vector_start = 0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=21;" vertex="1" parent="1"><mxGeometry x="820" y="785" width="300" height="80" as="geometry"/></mxCell>
+<mxCell id="i" value="o_vector_start = 1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcefe9;strokeColor=#608d69;fontSize=21;" vertex="1" parent="1"><mxGeometry x="390" y="960" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="ab" edge="1" parent="1" source="a" target="b" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="bc" edge="1" parent="1" source="b" target="c" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="bd" edge="1" parent="1" source="b" target="d" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="de" edge="1" parent="1" source="d" target="e" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="df" edge="1" parent="1" source="d" target="f" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="fg" edge="1" parent="1" source="f" target="g" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="gh" edge="1" parent="1" source="g" target="h" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="gi" edge="1" parent="1" source="g" target="i" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="lbc" value="是" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="690" y="250" width="40" height="25" as="geometry"/></mxCell>
+<mxCell id="lbd" value="否" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="535" y="360" width="40" height="25" as="geometry"/></mxCell>
+<mxCell id="lde" value="否" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="695" y="445" width="40" height="25" as="geometry"/></mxCell>
+<mxCell id="ldf" value="是" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="535" y="555" width="40" height="25" as="geometry"/></mxCell>
+<mxCell id="lgh" value="否" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="695" y="790" width="40" height="25" as="geometry"/></mxCell>
+<mxCell id="lgi" value="是" vertex="1" parent="1" style="text;html=1;fontSize=18;"><mxGeometry x="535" y="905" width="40" height="25" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

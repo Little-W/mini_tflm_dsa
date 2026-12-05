@@ -120,10 +120,10 @@ DC 生产入口、源文件准备和报告脚本的 44 项检查通过。脚本�
 在仓库根目录执行：
 
 ```bash
-python3 test/rtl_layout/check.py --out build/rtl_layout
-python3 test/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
-python3 test/asic_integration/run.py --out build/asic_integration --verilator verilator --jobs 1
-python3 test/requant_group_buffer_npu/run.py --out build/asic_npu_structure
+python3 verif/shared/cases/rtl_layout/check.py --out build/rtl_layout
+python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
+python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
+python3 verif/arithmetic/cases/requant_group_buffer_npu/run.py --out build/asic_npu_structure
 
 MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=65536 MALLOC_MMAP_THRESHOLD_=65536 \
 python3 scripts/fpga/open_fpga_synth.py --source-root . --cases soc_top \

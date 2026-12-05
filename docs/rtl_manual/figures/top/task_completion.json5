@@ -7,5 +7,5 @@
     { name: 'done_ready', wave: '0.....10' },
   ],
   head: { text: 'Completion with backpressure', tick: 0 },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

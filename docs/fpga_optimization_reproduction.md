@@ -86,10 +86,10 @@ export VERILATOR_BIN="$VERILATOR_ROOT/bin/verilator_bin"
 
 ## 完整 NPU 回归
 
-完整回归统一使用 `test/requant_time_share/run_npu.py`：
+完整回归统一使用 `verif/arithmetic/cases/requant_time_share/run_npu.py`：
 
 ```sh
-python3 test/requant_time_share/run_npu.py \
+python3 verif/arithmetic/cases/requant_time_share/run_npu.py \
   --out build/rtl45000_npu \
   --verilator "$VERILATOR_ROOT/bin/verilator" \
   --jobs 1 --build-timeout 7200
@@ -97,43 +97,43 @@ python3 test/requant_time_share/run_npu.py \
 
 入口构建实际 FPGA 分支的生产 NPU，加载官方器件原语功能模型，依次执行功能、容量、输出和分块数据排列任务。各类任务复用同一仿真程序，同时检查权重提交、帧地址准备、量化组预留及配置保持。
 
-输出目录中的 `summary.json` 保存源码摘要、仿真程序清单、各任务测量值，以及组预留和配置覆盖。比较两个版本时，应逐项核对任务集合、全部 `measurements` 字段、周期统计及两类覆盖记录。详细测试说明见 [分时量化与完整 NPU 验证](../test/requant_time_share/README.md)。
+输出目录中的 `summary.json` 保存源码摘要、仿真程序清单、各任务测量值，以及组预留和配置覆盖。比较两个版本时，应逐项核对任务集合、全部 `measurements` 字段、周期统计及两类覆盖记录。详细测试说明见 [分时量化与完整 NPU 验证](../verif/arithmetic/cases/requant_time_share/README.md)。
 
 ## 结构、容量与 ASIC 存储检查
 
 ```sh
-python3 test/ps_channels/run_npu_structure.py \
+python3 verif/ps/cases/ps_channels/run_npu_structure.py \
   --out build/rtl45000_structure \
   --verilator "$VERILATOR_ROOT/bin/verilator"
 
-python3 test/capacity/check_elaboration.py \
+python3 verif/capacity/cases/capacity/check_elaboration.py \
   --config config/npu_fpga.mk \
   --verilator "$VERILATOR_ROOT/bin/verilator" \
   --output-root build/rtl45000_capacity
 
-python3 -m unittest discover -s test/capacity -p 'test_*.py'
+python3 -m unittest discover -s verif/capacity/cases/capacity -p 'test_*.py'
 
-python3 test/requant_group_buffer_asic/check_structure.py \
+python3 verif/arithmetic/cases/requant_group_buffer_asic/check_structure.py \
   --out build/rtl45000_asic_structure
 
-python3 test/requant_group_buffer_memory/run.py \
+python3 verif/arithmetic/cases/requant_group_buffer_memory/run.py \
   --out build/rtl45000_asic_memory \
   --verilator "$VERILATOR_ROOT/bin/verilator" --jobs 1
 
-python3 test/requant_group_buffer_memory/run_control.py \
+python3 verif/arithmetic/cases/requant_group_buffer_memory/run_control.py \
   --out build/rtl45000_asic_control
 
-python3 test/requant_group_buffer_npu/run.py \
+python3 verif/arithmetic/cases/requant_group_buffer_npu/run.py \
   --source-root "$PWD" --out build/rtl45000_asic_npu
 
-python3 -m unittest discover -s test/asic_requant_storage -p 'test_*.py'
+python3 -m unittest discover -s verif/asic/requant_storage -p 'test_*.py'
 ```
 
 生产 NPU 结构检查核对实际 FPGA 分支的存储容量、部分和通道、256 个阵列计算单元和 8 路向量 PE。容量检查根据 `config/npu_fpga.mk` 核对实际展开的数组及配置模型。
 
 ASIC 检查展开量化整行缓冲的 SRAM 宏，检查全部数据位、完成标志、填充位写掩码、读写地址和使能连接。完整 NPU 检查使用真实 DC 源文件准备流程，在实际量化模块层次核对存储和计算单元。功能比较使用保存完整存储内容的同步模型；归纳检查覆盖预留计数、循环地址和同地址读写互斥。工艺库链接及器件时序检查使用 ASIC 综合流程中的实际库文件。
 
-具体参数范围和结果格式见 [容量检查](../test/capacity/README.md)、[固定部分和通道](../test/ps_channels/README.md)、[量化缓冲 ASIC 结构](../test/requant_group_buffer_asic/README.md)、[完整 NPU 的 ASIC 结构](../test/requant_group_buffer_npu/README.md)及[SRAM 功能与控制验证](../test/requant_group_buffer_memory/README.md)。
+具体参数范围和结果格式见 [容量检查](../verif/capacity/cases/capacity/README.md)、[固定部分和通道](../verif/ps/cases/ps_channels/README.md)、[量化缓冲 ASIC 结构](../verif/arithmetic/cases/requant_group_buffer_asic/README.md)、[完整 NPU 的 ASIC 结构](../verif/arithmetic/cases/requant_group_buffer_npu/README.md)及[SRAM 功能与控制验证](../verif/arithmetic/cases/requant_group_buffer_memory/README.md)。
 
 ## 模块等价与数值检查
 
@@ -141,14 +141,14 @@ ASIC 检查展开量化整行缓冲的 SRAM 宏，检查全部数据位、完成
 
 | 检查对象 | 入口或说明 |
 | --- | --- |
-| 公共 `regfile` | [存储检查脚本](../test/regfile/run.py) |
-| 前端、缓存与加载器的 FPGA 等价 | [完整模块形式比较](../test/frontend_rtl_structure/README.md) |
-| 卷积缓存存储与填充范围 | [缓存存储](../test/cache_storage/README.md)、[填充上界](../test/cache_fill_range/README.md) |
-| DMA 描述符存储与写入布局 | [描述符存储](../test/dma_context_storage/README.md)、[DMA 输出性质](../test/dma_byte_layout/README.md) |
-| IA 数据写入 | [生产 DMA 输入布局](../test/ia_write_layout/README.md) |
-| 权重加载计数与候选比较 | [计数路径](../test/kernel_count_paths/README.md)、[候选字段](../test/kernel_candidate_fields/README.md) |
-| 阵列数据选择与计算 | [计算模块 RTL 验证](../test/compute_rtl/README.md) |
-| 分时量化与整行存储 | [分时量化](../test/requant_time_share/README.md)、[整行 SRAM](../test/requant_group_buffer_memory/README.md) |
+| 公共 `regfile` | [存储检查脚本](../verif/shared/cases/regfile/run.py) |
+| 前端、缓存与加载器的 FPGA 等价 | [完整模块形式比较](../verif/conv/cases/frontend_rtl_structure/README.md) |
+| 卷积缓存存储与填充范围 | [缓存存储](../verif/cache/cases/cache_storage/README.md)、[填充上界](../verif/cache/cases/cache_fill_range/README.md) |
+| DMA 描述符存储与写入布局 | [描述符存储](../verif/dma/cases/dma_context_storage/README.md)、[DMA 输出性质](../verif/dma/cases/dma_byte_layout/README.md) |
+| IA 数据写入 | [生产 DMA 输入布局](../verif/ia/cases/ia_write_layout/README.md) |
+| 权重加载计数与候选比较 | [计数路径](../verif/compute/cases/kernel_count_paths/README.md)、[候选字段](../verif/compute/cases/kernel_candidate_fields/README.md) |
+| 阵列数据选择与计算 | [计算模块 RTL 验证](../verif/compute/cases/compute_rtl/README.md) |
+| 分时量化与整行存储 | [分时量化](../verif/arithmetic/cases/requant_time_share/README.md)、[整行 SRAM](../verif/arithmetic/cases/requant_group_buffer_memory/README.md) |
 
 按各测试说明选择对应参考提交、参数和输出目录。历史参考提交由完整交接包保存，重新测量时保留命令、源文件摘要及结果报告。
 
@@ -175,7 +175,7 @@ python3 scripts/fpga/remap_fpga_luts.py \
   --max-lut-inputs 6 --wire-delay-ps 500 --delay-target-ps 6667 \
   --lock-file /tmp/mini_tflm_dsa_synthesis.lock
 
-python3 test/soc_rtl_optimization/run_physical.py \
+python3 verif/top/cases/soc_rtl_optimization/run_physical.py \
   --source build/rtl45000_mapped/soc_top \
   --out build/rtl45000_physical \
   --nextpnr /path/to/nextpnr-xilinx \

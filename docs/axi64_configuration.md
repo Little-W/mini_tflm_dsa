@@ -148,7 +148,7 @@ Gemmini 的完整模型适配输出 INT32，随后由 Pico 完成精确重新量
 ## 6. 运行
 
 ```bash
-python3 test/model_benchmark/run_suite.py \
+python3 verif/tflm/model_benchmark/run_suite.py \
   --out build/axi64/models \
   --prepared /absolute/path/to/prepared \
   --gcc riscv-none-elf-gcc --verilator verilator \
@@ -161,7 +161,7 @@ python3 test/model_benchmark/run_suite.py \
 每个模型使用两个输入，运行软件、硬件两种模式的普通固件和逐层记录固件，共 32 次。
 普通固件以 `rdcycle` 测量完整 `Invoke`；初始化单独报告。
 第三方 Gemmini 的完整模型运行方法见
-[模型适配说明](../test/gemmini_comparison/model_runtime/README.md)。
+[模型适配说明](../verif/performance/cases/gemmini_comparison/model_runtime/README.md)。
 
 Dense 的每项性能条件为 `6 × NPU周期 <= 5 × Gemmini周期`，对应至少 1.2 倍加速。
 独立测试列出五个真实 FC 层的归属和 `vector_m1`，相同矩阵形状共用同一次可复现测量。

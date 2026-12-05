@@ -1,0 +1,77 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "win_busy",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "count",
+      "wave": "=...................",
+      "period": 0.5,
+      "data": [
+        "4"
+      ]
+    },
+    {
+      "name": "fill_state",
+      "wave": "==..................",
+      "period": 0.5,
+      "data": [
+        "a",
+        "vA"
+      ],
+      "node": "a..................."
+    },
+    {
+      "name": "m_axi_rvalid",
+      "wave": "0.......1.......0.1.",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rready",
+      "wave": "0......1............",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rdata",
+      "wave": "x.......=.=.=.=.x.=.",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB",
+        "vC",
+        "vD",
+        "vE"
+      ]
+    },
+    {
+      "name": "m_axi_rresp",
+      "wave": "x.......=.......x.=.",
+      "period": 0.5,
+      "data": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "name": "m_axi_rlast",
+      "wave": "x.......0.......x.0.",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "缓存行返回的起始数据拍",
+    "tock": 41
+  },
+  "foot": {
+    "text": "C41–C50；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

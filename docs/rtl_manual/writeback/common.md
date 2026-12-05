@@ -1,8 +1,16 @@
 # 公共容量判断和行存储
 
-![公共容量判断和行存储](../figures/writeback/common.png)
+![存储体容量比较方式](../figures/writeback/watermark-mode-flow.png)
 
-图源：[common.drawio](../figures/writeback/common.drawio)。图中行 RAM 是独立组件，与容量比较并列使用。
+图源：[watermark-mode-flow.drawio](../figures/writeback/watermark-mode-flow.drawio)。预计算阈值由参数 `p_precomputed_threshold` 选择；不使用预计算阈值时，`p_banks > 0 && p_count_width >= $clog2(p_banks+1)` 选择并行比较，否则使用窄计数实现。图中判断和输出均为组合逻辑。
+
+![并行容量比较的输出选择](../figures/writeback/watermark-reserve-flow.png)
+
+图源：[watermark-reserve-flow.drawio](../figures/writeback/watermark-reserve-flow.drawio)。图中的占用表示已完成存储体数量加上部分写入标志。预留量为零时按一个存储体计算；预留量达到或超过存储体总数时，只要已有完整或部分写入的存储体就输出 `o_full=1`，计数回绕条件除外。其余情况下比较占用和预留的合计数量与 `p_banks`。
+
+![预计算阈值比较](../figures/writeback/ready-threshold-flow.png)
+
+图源：[ready-threshold-flow.drawio](../figures/writeback/ready-threshold-flow.drawio)。图示确定的二值输入；`i_partial=1` 且 `i_ready` 各位均为 1 时，有限位宽计数回绕，`o_full=0`。行 RAM 是独立组件，其读写接口见下表。
 
 | 模块及源码 | 接口、功能与周期 |
 |---|---|

@@ -2,9 +2,13 @@
 
 ## 结果写回
 
-![向量结果写回的数据路径](../figures/conv-vector/writeback.png)
+![写事务授权及数据传输](../figures/conv-vector/writeback-data-flow.png)
 
-图示请求数据进入待发送缓冲并形成写事务的主要路径。可编辑图源为 [writeback.drawio](../figures/conv-vector/writeback.drawio)。
+图源：[writeback-data-flow.drawio](../figures/conv-vector/writeback-data-flow.drawio)；[SVG](../figures/conv-vector/writeback-data-flow.svg)。图从待发送数据被发布到写事务后开始；`wr_start` 与授权在同一周期有效，上升沿进入 `DATA`。每拍在 `src_wvalid && src_wready` 的上升沿传输，末拍条件为 `remaining <= available`。
+
+![写事务完成及后续处理](../figures/conv-vector/writeback-response-flow.png)
+
+图源：[writeback-response-flow.drawio](../figures/conv-vector/writeback-response-flow.drawio)；[SVG](../figures/conv-vector/writeback-response-flow.svg)。`done` 与 `wr_done` 在 `RESPONSE` 状态同周期有效；当前事务无错误且有可发布的待发送数据时继续发起请求，否则返回空闲。两张图适用于下述两种写回模块的事务发送状态机，缓存与请求接收方式分别见各模块说明。
 
 ### `vector_writeback`
 
@@ -76,6 +80,6 @@
 
 该模块提供与 `vector_writeback` 相同名称和方向的请求、DMA 写入和数据接口，使用两组字节存储区分别保存待发送数据与当前事务。参数名称和含义相同，`p_coalesce_bytes_only` 的默认值为 1。各请求的数据逐总线字复制到待发送存储区；生产方在 `request_ready` 有效前保持请求有效、地址、长度、格式及结果数据稳定。最后一个总线字复制时，`request_valid && request_ready` 完成请求传输。`flush` 或 `request_valid` 撤销可取消正在进行的复制。事务状态、DMA 授权和输出握手的顺序与前述写回模块相同；`busy` 还覆盖请求准备与复制阶段。
 
-![写回末拍及完成响应示例](../figures/conv-vector/timing/writeback-last-beat.png)
+![写回的最后一次数据传输及完成响应示例](../figures/conv-vector/timing/writeback-last-beat.png)
 
-示例中 `rst_n=1`，假设已进入数据发送阶段，且所示数据为当前事务末拍。`src_wvalid` 有效而 `src_wready` 无效时，数据和掩码保持；两者同时有效的上升沿接收末拍。进入响应等待状态后，`done` 与 `wr_done` 在同一周期有效。图中背压和完成等待长度仅为示例。图源及输出：[JSON5](../figures/conv-vector/timing/writeback-last-beat.json5)、[SVG](../figures/conv-vector/timing/writeback-last-beat.svg)、[HTML](../figures/conv-vector/timing/writeback-last-beat.html)。
+示例中 `rst_n=1`，假设已进入数据发送阶段，且所示数据为当前事务的最后一次传输。`src_wvalid` 有效而 `src_wready` 无效时，数据和掩码保持；两者同时有效的上升沿接收最后一组数据。进入响应等待状态后，`done` 与 `wr_done` 在同一周期有效。图中背压和完成等待长度仅为示例。图源及输出：[JSON5](../figures/conv-vector/timing/writeback-last-beat.json5)、[SVG](../figures/conv-vector/timing/writeback-last-beat.svg)、[HTML](../figures/conv-vector/timing/writeback-last-beat.html)。

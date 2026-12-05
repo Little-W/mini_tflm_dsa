@@ -130,7 +130,7 @@ H=40,326/(40,326+2)=99.995041\%.
 
 实际 tile 为输出高度 6、输出宽度 24、通道数 8，共 16 次 DW launch，`execute_busy_cycles=10140`，完整任务为 34,438 周期。DW 的映射效率应结合通道、tap 和相位分析；256 MAC/cycle 仅描述完整矩阵阵列的名义峰值。
 
-对应源码为固定 Gemmini 提交中的 [PE.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/PE.scala) 第 91 至 120 行、[Mesh.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/Mesh.scala) 第 51 至 65 行，以及 [ExecuteController.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/ExecuteController.scala) 第 614 至 636 行和第 1019 至 1040 行。DW 权重排布与软件 tile 调用见 [backend.cc](../test/gemmini_comparison/model_runtime/backend.cc) 第 82 至 93 行、第 190 至 195 行。
+对应源码为固定 Gemmini 提交中的 [PE.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/PE.scala) 第 91 至 120 行、[Mesh.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/Mesh.scala) 第 51 至 65 行，以及 [ExecuteController.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/ExecuteController.scala) 第 614 至 636 行和第 1019 至 1040 行。DW 权重排布与软件 tile 调用见 [backend.cc](../verif/performance/cases/gemmini_comparison/model_runtime/backend.cc) 第 82 至 93 行、第 190 至 195 行。
 
 ## 5. Conv：内部展开带宽、IS 工作集与 PS 传播
 
@@ -218,7 +218,7 @@ Gemmini 的实际 tile 是输出高度 16、输出宽度 16、输出通道 16，
 
 代码位置如下：
 
-- [backend.cc](../test/gemmini_comparison/model_runtime/backend.cc) 第 66 至 103 行：空间 tile 遍历和原生卷积调用。
+- [backend.cc](../verif/performance/cases/gemmini_comparison/model_runtime/backend.cc) 第 66 至 103 行：空间 tile 遍历和原生卷积调用。
 - [LoopConv.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/LoopConv.scala) 第 268 至 282 行：原始输入的外部地址和 scratchpad 地址；第 634 至 661 行：滑窗输入地址与权重地址；第 761 至 786 行：先遍历空间位置，再更换 kernel 位置或输入通道块。
 - [ExecuteController.scala](../../gemmini_dwconv_reference/src/main/scala/gemmini/ExecuteController.scala) 第 270 至 277 行、第 481 至 493 行：片上输入地址步进和 SRAM 读请求。
 

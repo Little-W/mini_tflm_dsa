@@ -1,0 +1,22 @@
+{
+  signal: [
+    { name: 'i_clk', wave: 'P...', period: 2 },
+    { name: 'i_rst_n', wave: '01......' },
+    { name: 'i_wait', wave: '01...0..' },
+    { name: 'i_future', wave: '01...0..' },
+    { name: 'i_request_valid', wave: '0..1.0..' },
+    { name: 'i_advance', wave: '0..1.0..' },
+    { name: 'i_cache_ready', wave: '0....1..' },
+    { name: 'future_issue', wave: '010.10..' },
+    { name: 'future_preissued', wave: '0.1.0...' },
+    { name: 'o_request_valid', wave: '010.10..' },
+    { name: 'o_request_ready', wave: '1...01..' },
+    { name: 'o_pending', wave: '0.1...0.' },
+    { name: 'o_cache_valid', wave: '0.1...0.' },
+    { name: 'o_address', wave: 'x.=.....', data: ['0x500'] },
+    { name: 'o_preview_valid', wave: '0.1.0.1.' },
+  ],
+  head: { text: '提前保存请求后避免重复保存', tick: 0 },
+  foot: { text: '横轴每两格为一个时钟周期；上升沿位于 2、4、6' },
+  config: { hscale: 2 },
+}

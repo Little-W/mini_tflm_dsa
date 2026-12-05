@@ -195,12 +195,12 @@ DMA 在接受 im2col 描述符时保存 `p0`、`q0`、行列数、输出组号�
 
 | 测试入口 | 覆盖内容 |
 |---|---|
-| [窗口前端](../test/conv_frontend/README.md) | 动态几何、跨行、尾部、S8/S16、宽窄返回和错误恢复 |
-| [同步缓存流水](../test/cache_pipeline/README.md) | 32/64/128 位读取、需求队列、同步 RAM、连续命中和背压 |
-| [DMA 描述符准备](../test/dma_registered_issue/README.md) | 注册请求、线性与图像切换、后台预取、完成时序和取消 |
-| [窗口描述符队列](../test/window_queue/run.py) | 连续请求、响应标签、随机反压和错误排空 |
-| [共享 DMA](../test/conv_dma/README.md) | WS/IS 描述符、部分有效拍、padding、范围保护与客户端切换 |
-| [缓存配置与驱动](../test/im2col_cache_config/README.md) | 缓存几何、容量查询、连续计划复用与图像成本估算 |
-| [向量执行器](../test/vector_engine/README.md) | DW 窗口消费、共享量化、通道尾部、跨组执行和写回 |
+| [窗口前端](../verif/conv/cases/conv_frontend/README.md) | 动态几何、跨行、尾部、S8/S16、宽窄返回和错误恢复 |
+| [同步缓存流水](../verif/cache/cases/cache_pipeline/README.md) | 32/64/128 位读取、需求队列、同步 RAM、连续命中和背压 |
+| [DMA 描述符准备](../verif/dma/cases/dma_registered_issue/README.md) | 注册请求、线性与图像切换、后台预取、完成时序和取消 |
+| [窗口描述符队列](../verif/dma/window_queue/run.py) | 连续请求、响应标签、随机反压和错误排空 |
+| [共享 DMA](../verif/conv/cases/conv_dma/README.md) | WS/IS 描述符、部分有效拍、padding、范围保护与客户端切换 |
+| [缓存配置与驱动](../verif/conv/cases/im2col_cache_config/README.md) | 缓存几何、容量查询、连续计划复用与图像成本估算 |
+| [向量执行器](../verif/vector/engine/README.md) | DW 窗口消费、共享量化、通道尾部、跨组执行和写回 |
 
 独立算子性能与完整模型结果见 [DW 共享量化与性能比较](dw_shared_quant_20261121.md)。各结果使用其记录的硬件参数、内存时序和计时区间。

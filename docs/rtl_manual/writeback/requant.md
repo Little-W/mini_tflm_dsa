@@ -1,8 +1,10 @@
 # 重新量化
 
-![量化数据通路](../figures/writeback/requant.png)
+S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果限制在配置的最小值和最大值之间。正向饱和表示计算结果超过可表示的最大值时，输出该最大值。
 
-图源：[requant.drawio](../figures/writeback/requant.drawio)。图中分时缓存仅在 `p_compute_lanes < VLEN` 时实例化；并行配置直接送入计算通道。参数装载通过独立 DMA 读取接口运行。
+![量化计算通道的输出选择](../figures/writeback/requant-clamp-flow.png)
+
+图源：[requant-clamp-flow.drawio](../figures/writeback/requant-clamp-flow.drawio) · [SVG](../figures/writeback/requant-clamp-flow.svg)。该图展示 `requant_compute_lane` 在 `i_clear=0` 且 `i_en=1` 的上升沿如何同时选择 S8 与 S16 输出。激活边界比较具有优先级；选择边界时分别截取对应位宽的低位，否则按各自的整数范围饱和。复位或 `i_clear` 清零输出；`i_en=0` 时保持寄存值。分时缓存仅在 `p_compute_lanes < VLEN` 时实例化；并行配置直接送入计算通道。参数装载通过独立 DMA 读取接口运行。
 
 ### `vec_requant`
 

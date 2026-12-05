@@ -44,14 +44,14 @@
 | scheduler 帧计数 | 666,384 次四态比较、975 个调度用例通过 |
 | FIFO 释放选择 | 21 组形式证明、1,849,100 次四态比较、两种总线共 162 项数值任务通过 |
 
-上述模块结果分别位于 `test/axi_occupancy`、`test/ps_length_comparison`、`test/scheduler_opened_boundary` 和 `test/fifo_release_selection`。NPU 与 CPU 的完整参数和数值结果保存在本目录的对应 JSON 文件中。
+上述模块结果分别位于 `verif/axi/cases/axi_occupancy`、`verif/ps/cases/ps_length_comparison`、`verif/top/cases/scheduler_opened_boundary` 和 `verif/ps/cases/fifo_release_selection`。NPU 与 CPU 的完整参数和数值结果保存在本目录的对应 JSON 文件中。
 
 ## 重复运行
 
 在仓库根目录执行：
 
 ```bash
-python3 test/frame_address/run_npu.py --source-root . \
+python3 verif/ps/cases/frame_address/run_npu.py --source-root . \
   --out build/r16_npu --verilator verilator --jobs 1
 python3 scripts/fpga/open_fpga_synth.py --source-root . --cases soc_top \
   --out build/r16_soc \

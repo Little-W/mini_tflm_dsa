@@ -1,5 +1,7 @@
 # `vector_activation_clamp`
 
+本节同时说明 `vector_activation_clamp` 和 `vector_activation_stage`。限幅表示将结果限制在配置的最小值和最大值之间：小于下限时取下限，大于上限时取上限，其余值保持不变。
+
 [卷积模块总览](../conv.md)
 
 ## 功能与时序

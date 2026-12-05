@@ -4,7 +4,7 @@
 
 ## 功能与时序
 
-两种写回模块均接收 `request_valid`、`request_address`、`request_bytes`、`request_byte_output`、`result_words`、`request_coalesce` 和 `request_last`；`request_valid && request_ready` 表示请求被接收。允许合并时，相邻地址的数据可保存在同一待发送事务；`flush` 促使已缓存数据发送。`wr_req`、`wr_granted` 和 `wr_start` 连接 DMA 写入仲裁，`src_wvalid && src_wready` 传输 `src_wdata` 和 `src_wmask`，`wr_done`、`wr_error` 返回事务结果。模块以 `busy`、`done`、`error` 报告状态。`vector_banked_writeback` 使用两个字节银行组，并在请求的最后一个总线字存入银行时拉高 `request_ready`，请求方在此前需要保持请求内容稳定。
+两种写回模块均接收 `request_valid`、`request_address`、`request_bytes`、`request_byte_output`、`result_words`、`request_coalesce` 和 `request_last`；`request_valid && request_ready` 表示请求被接收。允许合并时，相邻地址的数据可保存在同一待发送事务；`flush` 促使已缓存数据发送。`wr_req`、`wr_granted` 和 `wr_start` 连接 DMA 写入仲裁，`src_wvalid && src_wready` 传输 `src_wdata` 和 `src_wmask`，`wr_done`、`wr_error` 返回事务结果。模块以 `busy`、`done`、`error` 报告状态。`vector_banked_writeback` 使用两组字节存储区，并在请求的最后一个总线字存入相应存储区时拉高 `request_ready`，请求方在此前需要保持请求内容稳定。
 
 ## 逐信号接口
 

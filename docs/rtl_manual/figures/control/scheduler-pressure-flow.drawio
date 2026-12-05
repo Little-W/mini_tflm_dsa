@@ -1,0 +1,83 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="ps_window_scheduler：容量压力处理">
+    <mxGraphModel dx="1500" dy="2600" page="1" pageWidth="1500" pageHeight="1460">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="ps_window_scheduler：容量压力处理" parent="1" vertex="1" style="text;html=1;align=left;fontSize=24;fontStyle=1;">
+          <mxGeometry x="20" y="15" width="1100" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="n0" value="command_valid &amp;&amp;&#10;command_pressure" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=22;">
+          <mxGeometry x="430" y="115" width="340" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" value="允许恢复？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="285" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" value="保存 err_code = 2&#10;进入 COMPLETE" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="300" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es1" edge="1" parent="1" source="n1" target="s1" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls1" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="311" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld1" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="420" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="n0" target="n1" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="当前命令用于开放帧？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="470" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="缩小目标窗口&#10;进入 SWEEPING" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="485" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es2" edge="1" parent="1" source="n2" target="s2" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls2" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="496" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld2" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="605" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="n1" target="n2" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="保存 resume_id&#10;进入 DRAINING" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=22;">
+          <mxGeometry x="430" y="670" width="340" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="n2" target="n3" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="保护帧最终命令&#10;执行完成？" parent="1" vertex="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=22;">
+          <mxGeometry x="430" y="840" width="340" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" value="继续排空保护帧" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=22;">
+          <mxGeometry x="900" y="855" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="es4" edge="1" parent="1" source="n4" target="s4" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ls4" value="否" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="800" y="866" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ld4" value="是" parent="1" vertex="1" style="text;html=1;fontSize=19;">
+          <mxGeometry x="615" y="975" width="45" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="n3" target="n4" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="恢复扫描位置&#10;进入 SWEEPING" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=22;">
+          <mxGeometry x="430" y="1040" width="340" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="n4" target="n5" style="edgeStyle=none;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

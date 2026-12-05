@@ -16,16 +16,17 @@ class Figure:
         self.root = ET.SubElement(model, 'root')
         ET.SubElement(self.root, 'mxCell', id='0')
         ET.SubElement(self.root, 'mxCell', id='1', parent='0')
+        self.y_offset = 0
 
-    def box(self, ident, text, x, y, width, height, fill='#e8f0fa', size=18, stroke='#4c6f96', bold=True):
-        style = f'rounded=1;absoluteArcSize=1;arcSize=20;whiteSpace=wrap;html=0;fillColor={fill};strokeColor={stroke};fontSize={size};fontStyle={int(bold)};'
+    def box(self, ident, text, x, y, width, height, fill='#e8f0fa', size=18, stroke='#4c6f96', bold=True, stroke_width=1):
+        style = f'rounded=1;absoluteArcSize=1;arcSize=20;whiteSpace=wrap;html=0;fillColor={fill};strokeColor={stroke};strokeWidth={stroke_width};fontSize={size};fontStyle={int(bold)};'
         cell = ET.SubElement(self.root, 'mxCell', id=ident, value=text, style=style, vertex='1', parent='1')
-        ET.SubElement(cell, 'mxGeometry', x=str(x), y=str(y), width=str(width), height=str(height), **{'as': 'geometry'})
+        ET.SubElement(cell, 'mxGeometry', x=str(x), y=str(y+self.y_offset), width=str(width), height=str(height), **{'as': 'geometry'})
 
     def label(self, ident, text, x, y, width, height, size=18, bold=True):
         style = f'text;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontSize={size};fontStyle={int(bold)};'
         cell = ET.SubElement(self.root, 'mxCell', id=ident, value=text, style=style, vertex='1', parent='1')
-        ET.SubElement(cell, 'mxGeometry', x=str(x), y=str(y), width=str(width), height=str(height), **{'as': 'geometry'})
+        ET.SubElement(cell, 'mxGeometry', x=str(x), y=str(y+self.y_offset), width=str(width), height=str(height), **{'as': 'geometry'})
 
     def arrow(self, ident, source, target, anchors=''):
         cell = ET.SubElement(self.root, 'mxCell', id=ident, source=source, target=target, edge='1', parent='1',
@@ -70,23 +71,6 @@ def mapping():
     f.arrow('image_to_mapping', 'image', 'mapping')
     f.arrow('mapping_to_matrix', 'mapping', 'matrix')
     f.save('im2col-index-example')
-
-
-def address():
-    f = Figure('im2col_address_walk', 1780, 640)
-    f.label('title', 'p、q 解码与 NHWC 字节地址', 20, 10, 1700, 50, 25)
-    f.box('p', 'p、q 解码\noy=p/output_w；ox=p%output_w\ntap=q/group_c；ch=q%group_c\nky=tap/kernel_w；kx=tap%kernel_w', 30, 100, 500, 150, '#fff1de', 17, '#b68949')
-    f.box('xy', '输入空间坐标\niy = oy × stride_h + ky × dilation_h − pad_top\nix = ox × stride_w + kx × dilation_w − pad_left', 640, 100, 540, 150, '#e8f0fa', 17)
-    f.box('addr', '有效坐标：NHWC 字节地址\ninput_base + ((iy × input_w + ix) × input_c\n+ group_offset + ch) × 元素字节数', 1290, 100, 460, 150, '#e9f3e8', 17, '#628765')
-    f.arrow('p_to_xy', 'p', 'xy')
-    f.arrow('xy_to_addr', 'xy', 'addr')
-    f.box('q', '示例输入\np=3；q=5\n其他参数见展开矩阵示例', 30, 335, 500, 125, '#fff1de', 18, '#b68949')
-    f.box('example', '示例解码\n(oy,ox)=(1,1)；(ky,kx,ch)=(1,0,1)', 640, 335, 540, 125, '#e8f0fa', 18)
-    f.box('answer', '(iy,ix)=(2,1)\nINT8 字节地址 = input_base + 15', 1290, 335, 430, 125, '#dff1dc', 18, '#628765')
-    f.arrow('q_to_example', 'q', 'example')
-    f.arrow('example_to_answer', 'example', 'answer')
-    f.label('note', '超出输入空间范围时产生填充；坐标、地址与通道由 geometry / descriptor / stream 的状态和寄存器协同推进。', 60, 525, 1630, 45, 17, False)
-    f.save('im2col-address-walk')
 
 
 def window():
@@ -148,38 +132,147 @@ def reuse_example():
     f.save('im2col-data-reuse')
 
 
-def stream():
-    f = Figure('im2col_sample_stream', 1510, 1050)
-    f.label('title', '缓存字、填充与分块输出', 30, 10, 1420, 50, 25)
-    f.label('data_title', '有效样本：字数据与格式化', 20, 75, 550, 35, 20)
-    f.box('word', '缓存响应 i_cache_rsp_data\n保存字 i_word_buf\n保存标签 word_addr', 20, 120, 300, 115, '#fff1de', 16, '#b68949')
-    f.box('select', 'stream_word 字数据选择\nWAIT_WORD：缓存响应\n其他状态：i_word_buf', 390, 120, 300, 115, '#e8f0fa', 17)
-    f.box('format', 'u_formatter\ni_byte_offset 取 o_addr 低位\ni_word 右移 8×i_byte_offset\nINT8：9 位加偏移并扩展；INT16：取 16 位', 760, 120, 340, 115, '#e8f0fa', 15)
-    f.box('output', 'o_wr_data[lane]\n输出给前端 wr_data\n前端输出位宽：16 位', 1170, 120, 300, 115, '#e9f3e8', 17, '#628765')
-    f.arrow('data1', 'word', 'select'); f.arrow('data2', 'select', 'format'); f.arrow('data3', 'format', 'output')
-    f.label('mask_title', '车道资格：连续列、组范围、输入格式及缓存字边界', 20, 280, 1000, 35, 20)
-    f.box('limits', '列范围 / 通道组范围\n有效通道 / 窄输出限制\n数据字输出时检查字边界', 20, 325, 380, 110, '#fff1de', 17, '#b68949')
-    f.box('chunk', 'o_chunk_lane_allowed\n获准范围形成 o_chunk_count', 500, 325, 370, 110, '#e8f0fa', 18)
-    f.box('mask', 'o_wr_mask[lane]\n标记本拍有效输出车道', 970, 325, 420, 110, '#e9f3e8', 18, '#628765')
-    f.arrow('mask1', 'limits', 'chunk'); f.arrow('mask2', 'chunk', 'mask')
-    f.arrow('mask_to_formatter', 'mask', 'format', 'exitX=0.155;exitY=0;entryX=0.809;entryY=1;')
-    f.label('pad_title', '填充：有效掩码仍可输出零', 20, 480, 760, 35, 20)
-    f.box('padding', '坐标越界或归约范围外\n进入 ZERO_STREAM', 20, 525, 380, 105, '#fff1de', 18, '#b68949')
-    f.box('zero', 'i_stream_context = 0\nu_formatter 输出零', 500, 525, 370, 105, '#e8f0fa', 18)
-    f.box('zero_out', '有效车道输出 16 位零\n不应用 input_offset', 970, 525, 420, 105, '#e9f3e8', 18, '#628765')
-    f.arrow('zero1', 'padding', 'zero'); f.arrow('zero2', 'zero', 'zero_out')
-    f.label('accept_title', '输出接收与运行状态更新', 20, 675, 800, 35, 20)
-    f.box('handshake', '前端 wr_valid && wr_ready\n表示本拍输出被接收', 20, 720, 380, 105, '#fff1de', 18, '#b68949')
-    f.box('advance', 'stream_operation_accept\n接收且 !descriptor_state_context', 500, 720, 370, 105, '#e8f0fa', 17)
-    f.box('state', '按状态更新通道与地址寄存器\n运行上下文决定下一次请求', 970, 720, 420, 105, '#e9f3e8', 17, '#628765')
-    f.arrow('hand1', 'handshake', 'advance'); f.arrow('hand2', 'advance', 'state')
-    f.label('note', '缓存字数据选择、格式化与掩码为组合逻辑；保存字、地址及运行状态的更新条件以 RTL 为准。', 50, 895, 1380, 45, 17, False)
-    f.save('im2col-sample-stream')
+def parameters(f, stride):
+    f.label('example_params_1','输入 3×3×2；卷积核 2×2；输出 2×2（INT8）',30,5,790,34,20)
+    f.label('example_params_2',f'stride={stride}；dilation=1；上/左补零=1；input_offset=0',30,43,790,34,18)
+    f.y_offset = 95
+
+
+def draw_input(f, actual, y):
+    f.box('image', '', 210, y, 430, 250, '#ffffff', 20, '#9ba8b4', False)
+    for iy in range(3):
+        for ix in range(3):
+            value = (iy * 3 + ix) * 2 + int(actual)
+            x0=250+ix*115;y0=y+15+iy*75
+            in_window = (iy < 2 and ix < 2) if actual else (iy >= 1 and ix >= 1)
+            f.box(f'pixel{iy}{ix}', '', x0, y0, 105, 68, '#ffffff', 18,
+                  '#346cb0' if in_window else '#9ba8b4', False, 2 if in_window else 1)
+            f.label(f'pixel{iy}{ix}_position',f'({iy},{ix})',x0+4,y0+2,97,22,17)
+            for ch in range(2):
+                chosen = (iy,ix,ch)==((0,0,0) if actual else (2,1,1))
+                f.box(f'pixel{iy}{ix}c{ch}',str(value+ch),x0+5+ch*48,y0+29,45,32,
+                      '#cce8c7' if chosen else '#e8f0fa',18,'#628765' if chosen else '#9ba8b4')
+
+
+def draw_window(f, actual, y, first=False):
+    prefix = 'firstwindow' if first else 'window'
+    f.box(prefix, '', 210, y, 430, 205, '#ffffff', 20, '#9ba8b4', False)
+    values = ([(0,0),(0,0),(0,0),(1,2)] if first else
+              [(1,2),(3,4),(7,8),(9,10)] if actual else [(8,9),(10,11),(14,15),(16,17)])
+    for ky in range(2):
+        for kx in range(2):
+            k = ky*2+kx
+            a,b = values[k]
+            x0=235+kx*190;y0=y+16+ky*88
+            f.box(f'{prefix}{ky}{kx}', '',x0,y0,180,80,'#ffffff',18,'#9ba8b4')
+            f.label(f'{prefix}{ky}{kx}_position',f'(ky,kx)=({ky},{kx})',x0+5,y0+3,170,23,17)
+            for ch,value in enumerate((a,b)):
+                chosen=(first and k==3 and ch==0) or (actual and not first and k==0 and ch==0) or (not actual and k==2 and ch==1)
+                fill='#fff1de' if first and k<3 else ('#cce8c7' if chosen else '#e8f0fa')
+                f.box(f'{prefix}{ky}{kx}c{ch}',f'q{2*k+ch}: {value}',x0+5+ch*85,y0+29,80,42,fill,18,'#9ba8b4')
+
+
+def draw_matrix(f, actual, y):
+    rows = ([[0,0,0,0,0,0,1,2], [0,0,0,0,1,2,3,4], [0,0,1,2,0,0,7,8], [1,2,3,4,7,8,9,10]] if actual else
+            [['Z','Z','Z','Z','Z','Z',0,1], ['Z','Z','Z','Z',2,3,4,5], ['Z','Z',6,7,'Z','Z',12,13], [8,9,10,11,14,15,16,17]])
+    f.box('matrix', '', 65, y, 720, 350, '#ffffff', 20, '#9ba8b4', False)
+    for q in range(8):
+        f.box(f'q{q}',f'q{q}',140+q*75,y+15,68,45,'#f3f5f8',20,'#8b9aaa')
+    for p,row in enumerate(rows):
+        f.label(f'p{p}',f'p={p}',78,y+80+p*60,55,48,20)
+        for q,value in enumerate(row):
+            padding=value==0 if actual else value=='Z'
+            selected=value==1 if actual else (p,q)==(3,5)
+            fill='#fff1de' if padding else ('#cce8c7' if selected else '#e8f0fa')
+            f.box(f'm{p}{q}',str(value),140+q*75,y+75+p*60,68,52,fill,20,'#9ba8b4')
+
+
+def illustrated_matrix(actual):
+    f=Figure('sample_reuse' if actual else 'address_index_example',850,1695 if actual else 1345)
+    parameters(f,1 if actual else 2)
+    f.label('s1','① 输入像素的样本值' if actual else '① 相对 input_base 的字节偏移',45,5,760,40,22)
+    f.label('caption','通道 0、1 分格；蓝框标出 p=3 的输入窗口',75,45,700,30,18)
+    draw_input(f,actual,90)
+    if actual:
+        f.label('s2','② 窗口示例：p=0',45,360,310,40,20)
+        draw_window(f,True,415,first=True)
+        f.label('s3','③ 窗口示例：p=3',45,680,310,40,20)
+        draw_window(f,True,735)
+        f.label('s4','④ 排列逻辑矩阵',45,965,300,40,20)
+        matrix_y=1020
+        f.arrow('input_first','image','firstwindow','exitX=0.5;exitY=1;entryX=0.5;entryY=0;')
+    else:
+        f.label('s2','② 窗口示例：p=3',45,360,310,40,20)
+        draw_window(f,False,415)
+        f.label('s3','③ 排列逻辑矩阵',45,645,300,40,20)
+        matrix_y=700
+        f.arrow('input_window','image','window','exitX=0.5;exitY=1;entryX=0.5;entryY=0;')
+    draw_matrix(f,actual,matrix_y)
+    f.arrow('window_matrix','window','matrix','exitX=0.5;exitY=1;entryX=0.5;entryY=0;')
+    f.label('note','绿色 1：同一输入样本在四行出现' if actual else '绿色：p=3、q=5 的字节偏移 15；Z 为补零',65,matrix_y+370,720,40,18)
+    f.save('im2col-data-reuse' if actual else 'im2col-index-example')
+
+
+def illustrated_windows():
+    f=Figure('window_examples',850,1595)
+    parameters(f,2)
+    f.label('format','格内为通道 0、1 相对 input_base 的字节偏移',35,5,780,40,20)
+    for panel,y0,title in (('first',90,'① 窗口示例：p=0，起点 (-1,-1)'),('last',600,'② 窗口示例：p=3，起点 (1,1)')):
+        f.label(panel+'_title',title,80,y0-45,690,40,22)
+        f.box(panel,'',190,y0,470,385,'#ffffff',20,'#9ba8b4',False)
+        for gy in range(4):
+            for gx in range(4):
+                iy,ix=gy-1,gx-1
+                offset=(iy*3+ix)*2
+                text='Z' if iy<0 or ix<0 else f'{offset}, {offset+1}'
+                selected=(gy<2 and gx<2) if panel=='first' else (gy>=2 and gx>=2)
+                fill=('#ffe0b5' if panel=='first' else '#cce8c7') if selected else '#f1f4f8'
+                f.box(f'{panel}{gy}{gx}',text,230+gx*96,y0+25+gy*86,88,76,fill,20,'#879bab')
+    f.label('window_title','③ 展开 p=3 的核位置',45,1010,340,40,20)
+    draw_window(f,False,1070)
+    f.arrow('window_detail','last','window','exitX=0.5;exitY=1;entryX=0.5;entryY=0;')
+    f.label('foot','绿色区域为 p=3 窗口；q5 的偏移为 15；Z 表示补零',65,1305,720,40,18)
+    f.save('im2col-window-example')
+
+
+def dot_product():
+    f=Figure('conv_dot_product',900,1695)
+    parameters(f,1)
+    f.label('params','权重为 INT8；偏置=0',30,10,840,40,20)
+    f.label('input_title','① p=3：(oy,ox)=(1,1)',50,60,360,40,22)
+    f.label('weight_title','② 一个输出通道的权重',470,60,390,40,22)
+    samples=[(1,2),(3,4),(7,8),(9,10)]
+    weights=[(1,0),(0,1),(1,0),(0,1)]
+    for name,x0,pairs,fill in [('x',70,samples,'#e8f0fa'),('w',490,weights,'#fff1de')]:
+        for ky in range(2):
+            for kx in range(2):
+                k=ky*2+kx;a,b=pairs[k]
+                f.box(f'{name}{k}',f'(ky,kx)=({ky},{kx})\nq{2*k}: {a}    q{2*k+1}: {b}',
+                      x0+kx*170,115+ky*100,160,88,fill,18)
+    f.label('mul_title','③ 各列按 q 编号逐项相乘',50,345,800,40,22)
+    for label,text,y in [('q_label','q',420),('x_label','输入',480),('w_label','权重',590),('p_label','乘积',700)]:
+        f.label(label,text,20,y,100,50,20)
+    av=[1,2,3,4,7,8,9,10];wv=[1,0,0,1,1,0,0,1];products=[a*b for a,b in zip(av,wv)]
+    for q in range(8):
+        x=130+q*92
+        f.box(f'col{q}',str(q),x,420,82,50,'#f3f5f8',20,'#8b9aaa')
+        f.box(f'av{q}',str(av[q]),x,480,82,50,'#e8f0fa',20)
+        f.label(f'mul{q}','×',x,535,82,50,20)
+        f.box(f'wv{q}',str(wv[q]),x,590,82,50,'#fff1de',20,'#b68949')
+        f.label(f'eq{q}','=',x,645,82,50,20)
+        f.box(f'prod{q}',str(products[q]),x,700,82,50,'#e9f3e8',20,'#628765')
+    f.label('sum_title','④ 乘积相加：量化前的累加结果',50,800,800,40,22)
+    f.label('sum','1 + 0 + 0 + 4 + 7 + 0 + 0 + 10 = 22',50,855,800,50,22)
+    f.label('out_title','四个输出位置的累加结果',80,950,740,40,22)
+    for p,value in enumerate([2,5,10,22]):
+        f.box(f'out{p}',f'p={p}\n{value}',270+(p%2)*180,1010+(p//2)*100,165,85,
+              '#cce8c7' if p==3 else '#e8f0fa',22,'#628765')
+    f.label('footer','示例为数学计算顺序，不表示硬件的时钟周期。',50,1240,800,40,18)
+    f.save('conv-dot-product-example')
 
 
 if __name__ == '__main__':
-    mapping()
-    address()
-    window()
-    reuse_example()
-    stream()
+    illustrated_matrix(True)
+    illustrated_windows()
+    illustrated_matrix(False)
+    dot_product()

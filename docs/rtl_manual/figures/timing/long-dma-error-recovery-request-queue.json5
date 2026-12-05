@@ -1,0 +1,88 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "rst_n",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "conv_cfg_valid",
+      "wave": "1.0.................",
+      "period": 0.5
+    },
+    {
+      "name": "conv_cfg_ready",
+      "wave": "10..................",
+      "period": 0.5
+    },
+    {
+      "name": "win_req_valid",
+      "wave": "0.....1.0.1.0.1.0.1.",
+      "period": 0.5
+    },
+    {
+      "name": "win_req_ready",
+      "wave": "0.1................0",
+      "period": 0.5
+    },
+    {
+      "name": "win_req_tag",
+      "wave": "x.....=.x.=.x.=.x.=.",
+      "period": 0.5,
+      "data": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "name": "win_req_q0",
+      "wave": "x.....=.x.=.x.=.x.=.",
+      "period": 0.5,
+      "data": [
+        "320",
+        "336",
+        "352",
+        "368"
+      ]
+    },
+    {
+      "name": "count",
+      "wave": "=......=...=...=...=",
+      "period": 0.5,
+      "data": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "a"
+      ],
+      "node": "...................a"
+    },
+    {
+      "name": "win_frontend_valid",
+      "wave": "0......1............",
+      "period": 0.5
+    },
+    {
+      "name": "fe_tile_ready",
+      "wave": "0............1.0....",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "配置与窗口排队",
+    "tock": 6
+  },
+  "foot": {
+    "text": "C6–C15；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

@@ -6,9 +6,9 @@
 
 源码：[conv_read_cache.sv](../../../rtl/npu/dma/cache/conv_read_cache.sv)。该模块固定实例化 `conv_windowed_cache`，接口信号直接连接至窗口缓存。响应与预取信号由窗口缓存产生。
 
-![读取缓存封装结构](../figures/dma-cache/cache-wrapper.png)
+窗口模式下，`epoch` 是通道分段编号，用于区分输入通道所在的分段；`progress` 是所处理请求服务的输出行号，输出行按结果图从上到下自 0 编号。解码后的 `retire` 是建议保留至的输出行号，作为缓存替换的参考。输入行、输出行、集合、路和索引的含义及字段计算方式见[窗口缓存复用原理](../design/window-cache-reuse.md)。
 
-可编辑图源为 [cache-wrapper.drawio](../figures/dma-cache/cache-wrapper.drawio)。
+启用行号计算时，短像素模式会在 `retire` 计算中额外保留一个输出行，并将结果限制到 `output_h-1`。例如 5×5 输入、3×3 卷积核、步长 1、无补零、每个像素 8 字节且缓存行 16 字节时，输入行 1 实际用于输出行 0 和 1，建议保留至输出行 2；输入行 2 的保留参考也为 2。
 
 | 参数 | 默认值 | 说明 |
 |---|---:|---|
@@ -64,22 +64,22 @@
 | `cfg_prefetch_enable` | 输入 | 1 | 允许当前任务发起预取。 |
 | `req_window_index_valid` | 输入 | 1 | 表示正式请求的窗口索引有效。 |
 | `req_window_index` | 输入 | 32 | 正式请求的窗口索引。 |
-| `req_window_epoch` | 输入 | 32 | 正式请求的窗口代次。 |
-| `req_window_retire` | 输入 | 32 | 正式请求缓存行的释放顺序。 |
-| `req_window_progress` | 输入 | 32 | 当前窗口遍历进度。 |
+| `req_window_epoch` | 输入 | 32 | 正式请求对应的通道分段编号。 |
+| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留至的输出行号，或等待解码的字段。 |
+| `req_window_progress` | 输入 | 32 | 所处理请求服务的输出行号，结果图从上到下自 0 编号。 |
 | `prefetch_valid` | 输入 | 1 | 表示预取请求有效。 |
 | `prefetch_ready` | 输出 | 1 | 表示能够接收预取请求。 |
 | `prefetch_addr` | 输入 | 32 | 预取目标字节地址。 |
 | `prefetch_window_index_valid` | 输入 | 1 | 表示预取窗口索引有效。 |
 | `prefetch_window_index` | 输入 | 32 | 预取目标窗口索引。 |
-| `prefetch_window_epoch` | 输入 | 32 | 预取目标窗口代次。 |
-| `prefetch_window_retire` | 输入 | 32 | 预取缓存行的释放顺序。 |
+| `prefetch_window_epoch` | 输入 | 32 | 预取目标的通道分段编号。 |
+| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留至的输出行号，或等待解码的字段。 |
 | `prefetch_next_fragment` | 输入 | 1 | 表示预取候选为后续片段。 |
 | `prefetch_ref_valid` | 输入 | 1 | 表示预取参考位置有效。 |
 | `prefetch_ref_addr` | 输入 | 32 | 预取参考位置的字节地址。 |
 | `prefetch_ref_index_valid` | 输入 | 1 | 表示预取参考位置的窗口索引有效。 |
 | `prefetch_ref_index` | 输入 | 32 | 预取参考位置的窗口索引。 |
-| `prefetch_ref_epoch` | 输入 | 32 | 预取参考位置的窗口代次。 |
+| `prefetch_ref_epoch` | 输入 | 32 | 预取参考位置的通道分段编号。 |
 
 ![缓存请求与响应的握手示例](../figures/timing/cache-handshake.png)
 
@@ -134,32 +134,28 @@
 | `cfg_prefetch_enable` | 输入 | 1 | 允许当前任务发起预取。 |
 | `req_window_index_valid` | 输入 | 1 | 表示正式请求的窗口索引有效。 |
 | `req_window_index` | 输入 | 32 | 正式请求的窗口索引。 |
-| `req_window_epoch` | 输入 | 32 | 正式请求的窗口代次。 |
-| `req_window_retire` | 输入 | 32 | 正式请求缓存行的释放顺序。 |
-| `req_window_progress` | 输入 | 32 | 当前窗口遍历进度。 |
+| `req_window_epoch` | 输入 | 32 | 正式请求对应的通道分段编号。 |
+| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留至的输出行号，或等待解码的字段。 |
+| `req_window_progress` | 输入 | 32 | 所处理请求服务的输出行号，结果图从上到下自 0 编号。 |
 | `prefetch_valid` | 输入 | 1 | 表示预取请求有效。 |
 | `prefetch_ready` | 输出 | 1 | 表示能够接收预取请求。 |
 | `prefetch_addr` | 输入 | 32 | 预取目标字节地址。 |
 | `prefetch_window_index_valid` | 输入 | 1 | 表示预取窗口索引有效。 |
 | `prefetch_window_index` | 输入 | 32 | 预取目标窗口索引。 |
-| `prefetch_window_epoch` | 输入 | 32 | 预取目标窗口代次。 |
-| `prefetch_window_retire` | 输入 | 32 | 预取缓存行的释放顺序。 |
+| `prefetch_window_epoch` | 输入 | 32 | 预取目标的通道分段编号。 |
+| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留至的输出行号，或等待解码的字段。 |
 | `prefetch_next_fragment` | 输入 | 1 | 表示预取候选为后续片段。 |
 | `prefetch_ref_valid` | 输入 | 1 | 表示预取参考位置有效。 |
 | `prefetch_ref_addr` | 输入 | 32 | 预取参考位置的字节地址。 |
 | `prefetch_ref_index_valid` | 输入 | 1 | 表示预取参考位置的窗口索引有效。 |
 | `prefetch_ref_index` | 输入 | 32 | 预取参考位置的窗口索引。 |
-| `prefetch_ref_epoch` | 输入 | 32 | 预取参考位置的窗口代次。 |
+| `prefetch_ref_epoch` | 输入 | 32 | 预取参考位置的通道分段编号。 |
 
-![窗口缓存的请求与响应](../figures/dma-cache/windowed-request.png)
-
-![窗口缓存的预取与填充](../figures/dma-cache/windowed-fill.png)
-
-两图中的 `conv_cache_metadata_way` 和 `conv_sdp_ram` 分别表示同一组模块。请求队列、响应队列和预取队列由父模块保存，填充返回通过父模块的填充控制更新元数据；可编辑图源分别为 [windowed-request.drawio](../figures/dma-cache/windowed-request.drawio) 和 [windowed-fill.drawio](../figures/dma-cache/windowed-fill.drawio)。
+请求队列、响应队列和预取队列由父模块保存，填充返回通过父模块的填充控制更新缓存标签及状态记录。
 
 请求查询、替换选择和数据填充的详细原理见[窗口缓存数据流](windowed-dataflow.md)。
 
-前台状态包括 `FG_IDLE`、`FG_MISS`、`FG_RESP`，填充状态包括 `F_IDLE`、`F_REQ`、`F_DATA`。请求处理由 `conv_cache_request_path` 负责；各路标签、有效位、代次和替换顺序由 `conv_cache_metadata_way` 管理；每路数据由 `conv_sdp_ram` 保存；外部填充由 `conv_axi_span_reader` 执行。填充候选、预取重复检查以及元数据冲突检查共同决定是否启动填充。
+前台状态包括 `FG_IDLE`、`FG_MISS`、`FG_RESP`，填充状态包括 `F_IDLE`、`F_REQ`、`F_DATA`。请求处理由 `conv_cache_request_path` 负责；各路标签、有效位、通道分段编号和替换顺序由 `conv_cache_metadata_way` 管理；每路数据由 `conv_sdp_ram` 保存；外部填充由 `conv_axi_span_reader` 执行。填充候选、预取重复检查以及缓存标签和状态记录的冲突检查共同决定是否启动填充。
 
 `cfg_ready` 要求前台、填充、清除、预取描述、替换选择以及请求和响应队列均处于空闲状态。配置握手后采样区域、旁路、窗口和预取配置，并逐周期清除各集合有效位。正式请求处理时，越界进入错误响应，命中直接返回或进入响应状态，缺失进入 `FG_MISS`；缺失行命中或填充失败后进入 `FG_RESP`。预取接收要求已配置、启用预取、未旁路、未清除、当前没有配置请求且预取描述位置可用。重复或越界的预取描述不会推入预取队列。
 
@@ -180,10 +176,6 @@
 | `wr_data` | 输入 | `WRITE_WIDTH` | 写入数据。 |
 | `wr_strb` | 输入 | `WRITE_WIDTH/8` | 各字节写入使能。 |
 
-![缓存数据存储结构](../figures/dma-cache/ram.png)
-
-可编辑图源为 [ram.drawio](../figures/dma-cache/ram.drawio)。
-
 在时钟上升沿，`rd_en` 更新同步读取结果和读取组选择；未使能读取时，输出保持最近一次读取结果。`wr_en` 和字节使能控制写入。模块按最大读写宽度划分 32 位存储块，普通分支使用同步读取的 `regfile`，定义 `ASIC_SRAM` 时使用 `smic40_sram_1r1w`。定义 `NPU_SIM_ASSERT` 时启用仿真断言：读写宽度须为 32 位的整数倍，其字数为二的幂，且 `DEPTH` 可被最大宽度对应的字数整除；同一存储组不得同时读写。
 
 ![缓存存储器同步读写时序](../figures/timing/cache-internal.png)
@@ -192,7 +184,7 @@
 
 ### `conv_next_use_predictor`
 
-源码：[conv_next_use_predictor.sv](../../../rtl/npu/dma/cache/conv_next_use_predictor.sv)。`cfg_valid` 采样 `conv_im2col_pkg::conv_cfg_t` 类型的 `cfg` 和 32 位 `cfg_r`、`cfg_groups`，并启动任务级参数计算；`cfg_busy` 表示计算中，`cfg_eligible` 与 `enabled` 相同。基础资格要求 `cfg.input_s16=0`、`cfg.bypass_cache=0`，`cfg.input_base[3:0]=0`，`cfg.input_c` 和 `cfg.group_c` 非零且低 4 位为零，`cfg.group_offset[3:0]=0`；输入与输出的高、宽均非零。`cfg_r` 须为非零二的幂且 `cfg_r[31:28]=0`，`cfg_groups` 非零，水平与垂直步长为非零二的幂，水平与垂直膨胀率均非零。卷积核位置数须在 1 至 25 之间；派生跨度溢出或最终跨度达到 `32'hffff_ffff` 时不启用预测。
+源码：[conv_next_use_predictor.sv](../../../rtl/npu/dma/cache/conv_next_use_predictor.sv)。`cfg_valid` 采样 `conv_im2col_pkg::conv_cfg_t` 类型的 `cfg` 和 32 位 `cfg_r`、`cfg_groups`，并启动任务级参数计算；`cfg_busy` 表示计算中，`cfg_eligible` 与 `enabled` 相同。启用预测的基本条件为 `cfg.input_s16=0`、`cfg.bypass_cache=0`，`cfg.input_base[3:0]=0`，`cfg.input_c` 和 `cfg.group_c` 非零且低 4 位为零，`cfg.group_offset[3:0]=0`；输入与输出的高、宽均非零。`cfg_r` 须为非零二的幂且 `cfg_r[31:28]=0`，`cfg_groups` 非零，水平与垂直步长为非零二的幂，水平与垂直膨胀率均非零。卷积核位置数须在 1 至 25 之间；派生跨度溢出或最终跨度达到 `32'hffff_ffff` 时不启用预测。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -210,14 +202,14 @@
 | `input_x` | 输入 | 32 | 输入像素横坐标。 |
 | `channel` | 输入 | 32 | 缓存行片段起始输入通道。 |
 | `current_p` | 输入 | 32 | 当前访问的展平输出空间位置。 |
-| `current_q` | 输入 | 32 | 当前访问的归约起点。 |
+| `current_q` | 输入 | 32 | 当前访问的累加起点。 |
 | `current_group` | 输入 | 32 | 当前访问的调度分组编号。 |
 | `busy` | 输出 | 1 | 表示预测计算进行中。 |
 | `done` | 输出 | 1 | 表示预测计算完成。 |
 | `next_rank` | 输出 | 32 | 下一次完整缓存行使用顺序。 |
 
-![下一次使用顺序预测](../figures/dma-cache/predictor.png)
+![下一次使用顺序预测结果流程](../figures/dma-cache/flow-predict-result.png)
 
-可编辑图源为 [predictor.drawio](../figures/dma-cache/predictor.drawio)。
+可编辑图源为 [flow-predict-result.drawio](../figures/dma-cache/flow-predict-result.drawio)，另有 [SVG](../figures/dma-cache/flow-predict-result.svg)。
 
-未复位时，`cfg_valid` 具有最高运行优先级；配置阶段 `cfg_phase != 0` 时继续计算配置。当 `cfg_valid=0`、`cfg_phase=0` 且 `start && !busy` 时，模块采样 32 位 `input_y`、`input_x`、`channel`、`current_p`、`current_q`、`current_group`。启用时模块逐个发射卷积核位置，经过坐标范围、步长整除、空间位置、归约位置、分组和顺序计算，取有效后续访问顺序的最小值；最后一个候选到达后 `done` 有效一拍，`next_rank` 保存结果。未启用时接收 `start` 的边沿产生 `done`，结果为 `32'hffff_ffff`；没有有效后续位置也使用此值。
+未复位时，`cfg_valid` 具有最高运行优先级；配置阶段 `cfg_phase != 0` 时继续计算配置。当 `cfg_valid=0`、`cfg_phase=0` 且 `start && !busy` 时，模块采样 32 位 `input_y`、`input_x`、`channel`、`current_p`、`current_q`、`current_group`。启用时模块逐个发射卷积核位置，经过坐标范围、步长整除、空间位置、累加位置、分组和顺序计算，取有效后续访问顺序的最小值；最后一个候选到达后 `done` 有效一拍，`next_rank` 保存结果。未启用时接收 `start` 的边沿产生 `done`，结果为 `32'hffff_ffff`；没有有效后续位置也使用此值。

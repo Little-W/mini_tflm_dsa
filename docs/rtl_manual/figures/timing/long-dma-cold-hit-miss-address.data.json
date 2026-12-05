@@ -1,0 +1,19 @@
+{
+  "cache_request_addr": {
+    "1340": 4928
+  },
+  "cache_fill_state": {
+    "vA": 0,
+    "vB": 1,
+    "vC": 2
+  },
+  "m_axi_araddr": {
+    "1300": 4864
+  },
+  "m_axi_arlen": {
+    "31": 31
+  },
+  "m_axi_arburst": {
+    "1": 1
+  }
+}

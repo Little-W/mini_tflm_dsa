@@ -4,17 +4,17 @@
 
 ### `conv_cfg_skip_group`
 
-![跨组位置计算结构](../figures/conv-stream/cfg-skip-group.png)
+![配置通道组步进](../figures/conv-stream/cfg-skip-dependency.png)
 
-图示范围：分段算术、参考加法器及结果选择。
+图示已知输入下的分段计算：`low_sum` 由 `i_reduction[16:1]` 与 `i_group_channels` 相加得到；`low_sum[16]=1` 时选择 `high_increment`，否则选择 `high_base`。结果拼接所选高段、`low_sum[15:0]` 和 `i_reduction[0]`。可编辑图源：[`cfg-skip-dependency.drawio`](../figures/conv-stream/cfg-skip-dependency.drawio)。
 
-无参数。`i_reduction[31:0]` 为归约起点，`i_group_channels[15:0]` 为组宽，输出 `o_result[32:0] = {1'b0,i_reduction} + 2*i_group_channels`，保留第 33 位。模块使用 `parallel_prefix_add` 提供四态输入的参考计算。
+无参数。`i_reduction[31:0]` 为累加起点，`i_group_channels[15:0]` 为组宽，输出 `o_result[32:0] = {1'b0,i_reduction} + 2*i_group_channels`，保留第 33 位。模块使用 `parallel_prefix_add` 提供四态输入的参考计算。
 
 | 信号 | 方向 | 位宽或类型 | 作用 |
 |---|---|---|---|
-| `i_reduction` | 输入 | 32 | 配置使用的归约起点。 |
+| `i_reduction` | 输入 | 32 | 配置使用的累加起点。 |
 | `i_group_channels` | 输入 | 16 | 单个通道组的宽度。 |
-| `o_result` | 输出 | 33 | 归约起点加上两倍通道组宽度的完整结果。 |
+| `o_result` | 输出 | 33 | 累加起点加上两倍通道组宽度的完整结果。 |
 
 ### `conv_count_threshold`
 
@@ -27,9 +27,9 @@
 
 ### `conv_descriptor_group_context`
 
-![描述符组上下文结构](../figures/conv-stream/descriptor-group-context.png)
+![组范围关系寄存更新](../figures/conv-stream/group-context-update.png)
 
-图示范围：四组高段比较、标志寄存器及输出选择；寄存器的时钟、复位和写使能见正文。
+图中提交可以更新的条件为 `!i_invalid && i_fast && (p_register_descriptor || i_commit_window)`。可编辑图源：[`group-context-update.drawio`](../figures/conv-stream/group-context-update.drawio)。
 
 参数 `p_low_width=5`、`p_register_descriptor=1`；派生参数 `p_high_width=16-p_low_width`。模块保存起始通道高段与组宽高段的小于、相等及加一相等关系。
 
@@ -55,6 +55,15 @@
 
 复位将保存标志置为 `3'b010`。上升沿更新优先级为配置、描述符提交、解码写入。提交无效描述符时保持；快速描述符在寄存模式或 `i_commit_window` 有效时选择提交或窗口通道的比较结果。已知当前通道及组宽时输出保存结果；存在未知位时使用当前输入的组合比较结果。
 
+四组比较同时计算，各组由 `u_high` 比较高段大小与相等关系，并由 `u_high_next` 检查通道高段加一后是否等于组宽高段：
+
+| 结果 | 起始通道 | 组宽 |
+|---|---|---|
+| `compare_flags[0]` | `i_channel` | `i_group` |
+| `compare_flags[1]` | `i_channel` | `i_config_group` |
+| `compare_flags[2]` | `i_decode_channel` | `i_group` |
+| `compare_flags[3]` | 寄存描述符模式取 `i_commit_channel`，否则取 `i_window_channel` | `i_group` |
+
 ### `conv_im2col_group_end_select`
 
 无参数。输入 `i_word_output`、`i_input_s16` 和 `i_end[2:0]`，输出 `o_end`。非缓存字输出选择 `i_end[0]`；缓存字输出按 8 位或 16 位格式分别选择 `i_end[1]` 或 `i_end[2]`。
@@ -78,7 +87,7 @@
 
 ### `conv_im2col_tile_context`
 
-无参数。输入 `i_static_ready`、`i_idle`、`i_stream`、`i_zero_stream`、`i_wait_word`、`i_write_ready`、`i_row_last` 和 `i_chunk_end`。输出 `o_base[2:0]` 分别表示空闲接收、保存字或补零输出末行接收、缓存响应末行接收的前置资格；`o_ready[1:0]` 分别是常规场景及缓存响应场景的接收资格。空闲资格直接进入 `o_ready[0]`，其余两种资格还要求 `i_chunk_end`。
+无参数。输入 `i_static_ready`、`i_idle`、`i_stream`、`i_zero_stream`、`i_wait_word`、`i_write_ready`、`i_row_last` 和 `i_chunk_end`。输出 `o_base[2:0]` 分别表示三种接收前置条件：空闲时可以接收；使用保存字或补零输出的最后一行可以被接收；缓存响应的最后一行可以被接收。`o_ready[1:0]` 分别表示常规场景及缓存响应场景是否满足描述符接收条件。空闲条件直接进入 `o_ready[0]`，其余两种条件还要求 `i_chunk_end`。
 
 | 信号 | 方向 | 位宽或类型 | 作用 |
 |---|---|---|---|
@@ -91,11 +100,11 @@
 | `i_row_last` | 输入 | 1 | 当前输出行为描述符最后一行。 |
 | `i_chunk_end` | 输入 | 1 | 当前传输到达输出行末。 |
 | `o_base` | 输出 | 3 | 空闲、保存字或补零输出、缓存响应三类场景的接收前置条件。 |
-| `o_ready` | 输出 | 2 | 常规输出和缓存响应场景的描述符接收资格。 |
+| `o_ready` | 输出 | 2 | 分别指示常规输出和缓存响应场景是否允许接收描述符。 |
 
 ### `conv_stream_address_select`
 
-无参数。输入 `i_commit`、`i_invalid`、`i_fast`、`i_transfer`、`i_chunk_end`、`i_row_last`、`i_row_valid`、`i_geometry`、`i_column_advance`、`i_group_end`、`i_coordinate_valid` 和 `i_address_channel`。输出 `o_select[4:0]` 各位依次表示描述符地址、下一行地址、下一核地址、连续字节地址及通道地址写入资格：
+无参数。输入 `i_commit`、`i_invalid`、`i_fast`、`i_transfer`、`i_chunk_end`、`i_row_last`、`i_row_valid`、`i_geometry`、`i_column_advance`、`i_group_end`、`i_coordinate_valid` 和 `i_address_channel`。输出 `o_select[4:0]` 各位依次表示是否允许写入描述符地址、下一行地址、下一核地址、连续字节地址及通道地址：
 
 ```text
 o_select[0] = i_commit && !i_invalid && i_fast
@@ -115,15 +124,15 @@ o_select[4] = i_address_channel
 | `i_row_last` | 输入 | 1 | 当前行为分块最后一行。 |
 | `i_row_valid` | 输入 | 1 | 下一行的地址上下文有效。 |
 | `i_geometry` | 输入 | 1 | 当前分块使用几何访问方式。 |
-| `i_column_advance` | 输入 | 1 | 当前传输继续推进有效归约列。 |
+| `i_column_advance` | 输入 | 1 | 当前传输继续推进有效累加列。 |
 | `i_group_end` | 输入 | 1 | 当前传输到达通道组末尾。 |
 | `i_coordinate_valid` | 输入 | 1 | 下一卷积核位置的地址上下文有效。 |
 | `i_address_channel` | 输入 | 1 | 当前状态提交通道计算地址。 |
-| `o_select` | 输出 | 5 | 描述符、下一行、下一卷积核位置、连续字节和通道地址的写入资格。 |
+| `o_select` | 输出 | 5 | 分别允许写入描述符、下一行、下一卷积核位置、连续字节和通道地址。 |
 
 ### `conv_tile_group_range_result`
 
-无参数。输入 `i_high_before`、`i_high_equal`、`i_high_next_equal` 为高段比较结果，`i_low_borrow`、`i_low_less` 为低段借位和差值比较，`i_default_allows` 为默认列数资格；输出 `o_fits` 组合判断分块是否位于组内：
+无参数。输入 `i_high_before`、`i_high_equal`、`i_high_next_equal` 为高段比较结果，`i_low_borrow`、`i_low_less` 为低段借位和差值比较，`i_default_allows` 表示组内余量能否容纳默认列数；输出 `o_fits` 通过组合逻辑判断分块是否位于组内：
 
 ```text
 o_fits = (i_high_before && (!i_low_borrow || !i_high_next_equal ||
@@ -143,9 +152,9 @@ o_fits = (i_high_before && (!i_low_borrow || !i_high_next_equal ||
 
 ### `conv_tile_remaining_range`
 
-![分块余量范围结构](../figures/conv-stream/remaining-range.png)
+![保存余量的范围检查](../figures/conv-stream/remaining-range-dependency.png)
 
-图示范围：低段比较、高段归约及结果选择。
+`i_columns=0` 时，`low_covers` 取默认列数与低位余量的比较结果；否则取低位余量是否覆盖 `i_columns` 的结果。`u_low` 输出低位余量小于 `i_columns` 的 `low_less`，后一结果为 `!low_less`。可编辑图源：[`remaining-range-dependency.drawio`](../figures/conv-stream/remaining-range-dependency.drawio)。
 
 参数 `p_width=5`、`p_size=16`。输入 `i_remaining[16:0]` 为带符号余量，`i_columns[p_width-1:0]` 为请求列数，零表示默认 `p_size`；输出 `o_fits` 表示余量非负且足以容纳请求列数。模块调用 `parallel_unsigned_compare` 比较低段，并检查高段是否非零。
 

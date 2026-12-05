@@ -1,0 +1,93 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "conv_cfg_ready",
+      "wave": "0..............1....",
+      "period": 0.5
+    },
+    {
+      "name": "win_busy",
+      "wave": "1............0......",
+      "period": 0.5
+    },
+    {
+      "name": "count",
+      "wave": "=............=......",
+      "period": 0.5,
+      "data": [
+        "1",
+        "0"
+      ]
+    },
+    {
+      "name": "req_fire",
+      "wave": "0......1.0..........",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_range",
+      "wave": "x......1.x..........",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_hit",
+      "wave": "x......1.x..........",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_valid",
+      "wave": "0..........1.0......",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_tag",
+      "wave": "x..........=.x......",
+      "period": 0.5,
+      "data": [
+        "1"
+      ]
+    },
+    {
+      "name": "win_rsp_mask",
+      "wave": "x..........=.x......",
+      "period": 0.5,
+      "data": [
+        "FFFF"
+      ]
+    },
+    {
+      "name": "win_rsp_last",
+      "wave": "x..........1.x......",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_error",
+      "wave": "x..........0.x......",
+      "period": 0.5
+    },
+    {
+      "name": "conv_error",
+      "wave": "0...................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "最后响应与恢复完成",
+    "tock": 190
+  },
+  "foot": {
+    "text": "C190–C199；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

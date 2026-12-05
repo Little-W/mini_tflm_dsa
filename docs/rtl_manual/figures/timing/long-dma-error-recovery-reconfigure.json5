@@ -1,0 +1,73 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "rst_n",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "conv_cfg_valid",
+      "wave": "0.......1.0.........",
+      "period": 0.5
+    },
+    {
+      "name": "conv_cfg_ready",
+      "wave": "1........0..........",
+      "period": 0.5
+    },
+    {
+      "name": "win_req_valid",
+      "wave": "0...........1.0.1.0.",
+      "period": 0.5
+    },
+    {
+      "name": "win_req_ready",
+      "wave": "0.........1.........",
+      "period": 0.5
+    },
+    {
+      "name": "win_busy",
+      "wave": "0............1......",
+      "period": 0.5
+    },
+    {
+      "name": "count",
+      "wave": "=............=...=..",
+      "period": 0.5,
+      "data": [
+        "0",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "name": "failed",
+      "wave": "1........0..........",
+      "period": 0.5
+    },
+    {
+      "name": "conv_error",
+      "wave": "1........0..........",
+      "period": 0.5
+    },
+    {
+      "name": "rd_busy",
+      "wave": "0........1..........",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "排空后重新配置",
+    "tock": 93
+  },
+  "foot": {
+    "text": "C93–C102；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

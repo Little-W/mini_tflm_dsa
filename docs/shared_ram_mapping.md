@@ -66,10 +66,10 @@ ASIC 路径使用 [`smic40_sram_1r1w`](../asic/rtl/smic40_sram_1r1w.sv)，共享
 
 任意合法 bank 数量下，宏数量为 `SHARED_BANK_COUNT × 8 × (SHARED_BANK_BYTES / 2048)`。物理数据位与逻辑数据位相等，没有因深度或字宽取整而空置的数据容量。
 
-[`check_asic_mapping.py`](../test/shared_ia_ps/check_asic_mapping.py) 通过生产共享 RAM 和 SRAM 封装展开实际宏实例，覆盖 3 种 bank 大小与 4 种 bank 数量，共 12 个配置。检查包括宏数量、端口位宽、读写时钟和控制连接。宏使用接口黑盒声明；实际工艺时序、面积和功耗由 [ASIC 综合流程](../asic/README.md) 及工艺库计算。
+[`check_asic_mapping.py`](../verif/ia/cases/shared_ia_ps/check_asic_mapping.py) 通过生产共享 RAM 和 SRAM 封装展开实际宏实例，覆盖 3 种 bank 大小与 4 种 bank 数量，共 12 个配置。检查包括宏数量、端口位宽、读写时钟和控制连接。宏使用接口黑盒声明；实际工艺时序、面积和功耗由 [ASIC 综合流程](../asic/README.md) 及工艺库计算。
 
 ```bash
-python3 test/shared_ia_ps/check_asic_mapping.py \
+python3 verif/ia/cases/shared_ia_ps/check_asic_mapping.py \
   --yosys /path/to/yosys --out build/shared_ram_mapping/asic
 ```
 
@@ -125,13 +125,13 @@ S8 输出 FIFO 的容量随最大 IA 行组确定。默认 16 个 PS frame 下�
 | `fpga.parity_bytes` | 独立 parity 容量 |
 | `fpga.compatible` | 配置是否满足 FPGA 的 8 KiB bank 要求 |
 
-完整 NPU 的逻辑数组和顺序状态由 [`check_elaboration.py`](../test/capacity/check_elaboration.py) 核对。它支持 `--config` 和 `NPU_CONFIG`，报告共享 RAM 与目录的实际展开尺寸。物理共享 RAM 检查和完整逻辑容量检查使用各自明确的统计范围。
+完整 NPU 的逻辑数组和顺序状态由 [`check_elaboration.py`](../verif/capacity/cases/capacity/check_elaboration.py) 核对。它支持 `--config` 和 `NPU_CONFIG`，报告共享 RAM 与目录的实际展开尺寸。物理共享 RAM 检查和完整逻辑容量检查使用各自明确的统计范围。
 
 ```bash
 make capacity-show NPU_CONFIG=config/npu.mk
 make capacity-show NPU_CONFIG=config/npu_fpga.mk
 
-python3 test/capacity/check_elaboration.py \
+python3 verif/capacity/cases/capacity/check_elaboration.py \
   --config config/npu_fpga.mk --verilator /path/to/verilator \
   --output-root build/shared_ram_mapping/npu_elaboration
 ```

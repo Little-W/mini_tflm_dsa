@@ -15,7 +15,7 @@ ADMISSION_DESCRIPTIONS = {
     "i_current": "当前状态的空闲、保存字、填充和缓存等待标志",
     "i_check": "当前周期检查已经提交的描述符",
     "i_read_pending": "描述符首字请求正在等待返回",
-    "i_word_source": "首字的填充、保存字命中和运行字命中资格",
+    "i_word_source": "首字填充、保存字命中和运行字命中的条件",
     "i_write_ready": "下游能够接收当前输出",
     "i_row_last": "当前输出行为描述符最后一行",
     "i_chunk_end": "当前输出完成描述符最后一列",

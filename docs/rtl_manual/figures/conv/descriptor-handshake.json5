@@ -13,5 +13,5 @@
   ],
   head: { text: 'Registered descriptor: capture, wait, commit', tick: 0 },
   foot: { text: 'p_register_descriptor=1; p_parallel_commit=0; example' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

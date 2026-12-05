@@ -4,7 +4,7 @@
 
 ![计算核心结构](../figures/compute/compute-core.png)
 
-图源：[compute-core.drawio](../figures/compute/compute-core.drawio)。
+图源：[compute-core.drawio](../figures/compute/compute-core.drawio) · [SVG](../figures/compute/compute-core.svg)。
 
 阵列内部的单元连接、权重装载与提交见 [ws_systolic_array](ws_systolic_array.md)，单个计算单元的寄存与乘加路径见 [ws_systolic_cell](ws_systolic_cell.md)。
 
@@ -35,7 +35,7 @@
 | `direct_final_stream` | 输入 | 1 | 选择最终结果直接输出模式。 |
 | `active_columns` | 输入 | `$clog2(SIZE)+1` | 有效输出列数；当前模块未使用。 |
 | `ia_tile_start` | 输入 | 1 | 为当前输入分块提供部分和回放触发信号，连接 `ps_buffer.send_ia_trigger`。 |
-| `ia_calc_done` | 输入 | 1 | 标记当前输入行属于最终归约分块。 |
+| `ia_calc_done` | 输入 | 1 | 标记当前输入行属于最终累加分块。 |
 | `ia_is_init_data` | 输入 | 1 | 当前行开始新一轮部分和累加。 |
 | `ia_l1_switch` | 输入 | 1 | 一级分组切换标志；当前模块未使用。 |
 | `ia_sending_done` | 输入 | 1 | 标记当前输入行为一组输入的末行。 |
@@ -46,7 +46,7 @@
 | `ps_frame_reserve_rows` | 输入 | 32 | 预留行数。 |
 | `ps_frame_word_cap` | 输入 | 3 | 每行允许的数据字上限。 |
 | `ps_frame_init` | 输入 | 1 | 首次累加标志。 |
-| `ps_frame_final` | 输入 | 1 | 最终归约标志。 |
+| `ps_frame_final` | 输入 | 1 | 最终累加标志。 |
 | `ps_force_raw` | 输入 | 1 | 请求原始格式。 |
 | `ps_frame_ready` | 输出 | 1 | 帧接收许可。 |
 | `ps_frame_pressure` | 输出 | 1 | 帧容量压力。 |

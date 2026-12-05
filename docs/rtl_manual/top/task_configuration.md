@@ -1,12 +1,16 @@
 # 任务配置
 
+下文的 WS 表示权重驻留数据流，IS 表示输入驻留数据流；前者在阵列中保留权重，后者保留输入。
+
 [返回 NPU 顶层索引](../top.md)
 
 `npu_task_configuration` 保存矩阵尺寸、数据流、格式和复用数，并计算容量、卷积地址范围、输出缓冲预留及帧调度选择。`o_cfg_valid_q[0:2]` 表示三个准备阶段；阶段 2 的容量相位从 0 计至 7，`o_cfg_stage2_fire` 还要求矩阵控制器和帧调度器均就绪。配置阶段提供的三个字段视图来自同一份保存的配置。
 
-![任务配置准备](../figures/top/task_configuration.png)
+![任务配置准备](../figures/top/task-configuration-flow.png)
 
-[编辑任务配置图](../figures/top/task_configuration.drawio)
+[编辑任务配置图](../figures/top/task-configuration-flow.drawio)
+
+图示单项配置在三个有效寄存位置中的推进。各阶段的条件和 `o_cfg_stage2_fire` 由组合逻辑形成；有效位、计算结果以及运行配置在 `clk` 上升沿保存。配置无效信号单独送往矩阵执行控制逻辑。
 
 ## 模块端口
 
@@ -47,7 +51,7 @@
 | input | `wire logic [p_reg_width-1:0] i_lhs_row_stride_b` | 左操作数相邻行的字节间隔。 |
 | input | `wire logic signed [p_reg_width-1:0] i_lhs_zp` | 左操作数的量化零点。 |
 | input | `wire logic [p_reg_width-1:0] i_m` | 矩阵计算的输出列数。 |
-| input | `wire logic [p_reg_width-1:0] i_n` | 矩阵计算的归约长度。 |
+| input | `wire logic [p_reg_width-1:0] i_n` | 矩阵计算的累加维度长度。 |
 | input | `wire logic [31:0] i_ps_control_q` | 已保存的部分和容量及格式控制字段。 |
 | input | `wire logic signed [p_reg_width-1:0] i_q_mult_pt` | 逐张量量化乘数或逐通道乘数数组地址。 |
 | input | `wire logic signed [p_reg_width-1:0] i_q_shift_pt` | 逐张量量化移位量或逐通道移位数组地址。 |
@@ -66,7 +70,7 @@
 | output | `logic o_cfg_16bits_ia_eff` | 经过输入存储位宽筛选的十六位格式使能。 |
 | output | `logic o_cfg_16x8_q [0:2]` | 各配置阶段采用十六位乘八位格式的标志。 |
 | output | `logic [p_reg_width-1:0] o_cfg_ia_reuse_q [0:2]` | 各配置阶段保存的流式操作数分块复用数量。 |
-| output | `logic [p_reg_width-1:0] o_cfg_n_q [0:2]` | 各配置阶段保存的归约长度。 |
+| output | `logic [p_reg_width-1:0] o_cfg_n_q [0:2]` | 各配置阶段保存的累加维度长度。 |
 | output | `logic o_cfg_stage2_fire` | 配置准备的第三阶段完成事件。 |
 | output | `logic [p_reg_width-1:0] o_cfg_stream_k_q [0:2]` | 各配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。 |
 | output | `logic [p_reg_width-1:0] o_cfg_stream_m_q [0:2]` | 各配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。 |
@@ -96,7 +100,7 @@
 | output | `logic o_run_is_mode` | 当前任务采用输入驻留数据流。 |
 | output | `logic [p_reg_width-1:0] o_run_k` | 已保存的矩阵输出行数。 |
 | output | `logic [p_reg_width-1:0] o_run_m` | 已保存的矩阵输出列数。 |
-| output | `logic [p_reg_width-1:0] o_run_n` | 已保存的矩阵归约长度。 |
+| output | `logic [p_reg_width-1:0] o_run_n` | 已保存的矩阵累加维度长度。 |
 | output | `logic o_run_use_16bits` | 当前任务的输入元素为十六位。 |
 | output | `logic o_shared_allocation_invalid` | 输入激活与部分和的共享容量分配无效。 |
 | output | `logic [31:0] o_shared_ia_banks_q` | 当前任务分配给输入激活的共享存储分组数。 |

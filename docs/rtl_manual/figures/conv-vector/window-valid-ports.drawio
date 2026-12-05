@@ -1,0 +1,13 @@
+<mxfile host="app.diagrams.net"><diagram id="window-valid" name="window valid selection"><mxGraphModel grid="1" gridSize="10"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="values" value="half_valid[3:0]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="30" y="80" width="240" height="60" as="geometry"/></mxCell>
+<mxCell id="index" value="source_lane[1:0]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="30" y="200" width="240" height="60" as="geometry"/></mxCell>
+<mxCell id="mux" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=0;fillColor=#fff1cd;strokeColor=#6a5838;strokeWidth=2;" vertex="1" parent="1"><mxGeometry x="450" y="40" width="330" height="300" as="geometry"/></mxCell>
+<mxCell id="in1" value="i_values" style="text;html=0;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="470" y="90" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="in2" value="i_index" style="text;html=0;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="470" y="210" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="o" value="o_value" style="text;html=0;align=right;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="650" y="150" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="title" value="u_select&#xa;vector_window_valid_mux" style="text;html=0;align=center;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="475" y="260" width="280" height="60" as="geometry"/></mxCell>
+<mxCell id="out" value="selected_half[half]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d4e7f4;strokeColor=#36536c;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="960" y="140" width="260" height="60" as="geometry"/></mxCell>
+<mxCell id="e1" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.2333;" edge="1" parent="1" source="values" target="mux"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.6333;" edge="1" parent="1" source="index" target="mux"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.4333;entryX=0;entryY=0.5;" edge="1" parent="1" source="mux" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

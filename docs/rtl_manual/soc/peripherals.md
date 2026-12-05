@@ -1,9 +1,5 @@
 # 外设
 
-![外设结构](../figures/soc/peripherals.png)
-
-[可编辑的外设结构图](../figures/soc/peripherals.drawio)
-
 ## 外设公共端口
 
 `soc_axil_ctrl` 和 `soc_axil_simpleuart` 均使用下列时钟、复位和 AXI-Lite 从接口端口。方向以模块为参照；`AXIL_ADDR_WIDTH` 和 `AXIL_DATA_WIDTH` 的默认值均为 32，写字节使能宽度为 `AXIL_DATA_WIDTH/8`。
@@ -36,6 +32,10 @@
 
 此模块提供 32 位 AXI-Lite、`cpu_trap` 输入和 `soc_finish/soc_status/soc_progress` 输出，复位异步低有效。写地址和写数据分别接收、保存，二者均已保存且没有待接收写响应时执行写入；`BVALID` 保持至 `BREADY`。读地址握手时寄存读数据和响应，`RVALID` 保持至 `RREADY`。地址使用 `[3:2]`，所有响应为 `OKAY`。
 
+![控制寄存器写入及响应](../figures/soc/ctrl-write.png)
+
+[可编辑的控制寄存器写入流程](../figures/soc/ctrl-write.drawio)。AW 和 W 可先后或同时握手，收齐后按地址更新寄存器。
+
 除公共端口外，模块还具有以下端口：
 
 | 端口 | 方向 | 位宽 | 含义 |
@@ -55,6 +55,10 @@
 ## `soc_axil_simpleuart`
 
 此模块提供 AXI-Lite、`uart_tx/uart_rx` 和 `cfg_divider`，内部实例化目录外的 `simpleuart`。复位异步低有效。写地址和写数据可分别或同时到达；偏移 `0x4` 按字节使能写入分频器，偏移 `0x8` 访问数据。数据写入等待内部 `reg_dat_wait` 解除后产生写响应。读地址接收时寄存读数据与响应，读取数据寄存器还产生寄存的读使能脉冲；读写响应均保持至对应 `ready`。
+
+![UART 写入与等待](../figures/soc/uart-write.png)
+
+[可编辑的 UART 写入流程](../figures/soc/uart-write.drawio)。`wr_ready` 在地址和数据已保存或当拍握手，且没有待接收写响应时有效。数据寄存器写入在 `uart_data_wait` 有效期间保持请求，等待解除后产生 `wr_accept`；分频器及其他地址不受此等待信号限制。
 
 下图以复位释放后的分频寄存器写入为例：地址与数据分开接收，响应有效后等待接收方就绪。等待时间由接收方控制，图中的间隔仅为示例。
 

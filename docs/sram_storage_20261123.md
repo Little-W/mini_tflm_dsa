@@ -6,9 +6,9 @@
 
 存储实现的最终评价采用同一工艺库、工艺角、综合选项和时序约束下的总单元面积，同时检查建立时间、保持时间和功能吞吐率。总单元面积包含标准单元及 SRAM 宏；地址译码、读取选择、写入掩码、流水寄存器和参数打包控制均计入对应模块及完整 NPU。容量利用率用于说明存储形状，宏面积计算用于说明宏选择，两者分别记录。
 
-原生 DC 比较入口为 `scripts/asic/compare_memory_area.py`，使用方式见 `test/asic_memory_area/README.md`。当前记录包含结构展开、功能验证和 FPGA 映射；当前 RTL 的原生 ASIC 总面积与时序数值尚未取得。
+原生 DC 比较入口为 `scripts/asic/compare_memory_area.py`，使用方式见 `verif/asic/cases/asic_memory_area/README.md`。当前记录包含结构展开、功能验证和 FPGA 映射；当前 RTL 的原生 ASIC 总面积与时序数值尚未取得。
 
-比较入口已通过 14 项调度、文件一致性、面积累计和时序集合处理检查。参考提交和当前实现的四项真实源码输入均已完成准备，每项包含 119 个输入文件。每次原生综合须产生 18 个完整且非空的产物，面积累计值须与 DC 总面积报告一致。入口检查结果保存于 `test/asic_memory_area/validation.json`。
+比较入口已通过 14 项调度、文件一致性、面积累计和时序集合处理检查。参考提交和当前实现的四项真实源码输入均已完成准备，每项包含 119 个输入文件。每次原生综合须产生 18 个完整且非空的产物，面积累计值须与 DC 总面积报告一致。入口检查结果保存于 `verif/asic/cases/asic_memory_area/validation.json`。
 
 ## Kernel 列存储
 
@@ -18,7 +18,7 @@
 
 当前 ASIC 配置将这组小数组展开为寄存器，数据部分共有 12,288 位。FPGA 使用行为级同步 RAM，并保留 `block` 类型提示。相同局部映射中，`block` 占用 994 个 LUT、332 个 FF 和 16 个 RAMB18；`auto` 或 `distributed` 占用 1,383 个名义 LUT、588 个 FF，RAMB18 数量为零。三种配置的最长寄存器间组合级数均为 7。该比较说明 FPGA 的资源交换关系；ASIC 的寄存器和 SRAM 取舍使用工艺综合面积。
 
-128 行 SRAM 可以容纳八个 16 行分块。增加有效预取容量需要同时扩展逻辑槽位、槽位编号、DMA 上下文和预取描述符队列。当前三个物理槽位对应现有调度容量。具体控制及验证见 `test/kernel_asic_storage/README.md`。
+128 行 SRAM 可以容纳八个 16 行分块。增加有效预取容量需要同时扩展逻辑槽位、槽位编号、DMA 上下文和预取描述符队列。当前三个物理槽位对应现有调度容量。具体控制及验证见 `verif/compute/cases/kernel_asic_storage/README.md`。
 
 ## Bias 存储
 
@@ -66,9 +66,9 @@
 | 开启 | `820c2b18` | 40 | 105 | 220 KiB |
 | 开启 | 当前实现 | 42 | 101 | 212.5 KiB |
 
-关闭 IA 紧凑存储时，SRAM 物理容量减少 51.5 KiB；开启时减少 7.5 KiB。寄存器数组容量单独统计。四项完整结构报告见 `test/requant_group_buffer_npu/measurement.json`。
+关闭 IA 紧凑存储时，SRAM 物理容量减少 51.5 KiB；开启时减少 7.5 KiB。寄存器数组容量单独统计。四项完整结构报告见 `verif/arithmetic/cases/requant_group_buffer_npu/measurement.json`。
 
-`test/asic_regfile/area_model.json` 将这些宏数量乘以已有 DC 报告中的单宏面积，保留单宏面积的来源和当前源文件摘要。该文件分别列出两种 IA 配置的宏面积计算值，标准单元面积与总单元面积由原生 DC 测量填写。原生比较同时统计完整 `vec_requant`，覆盖参数成对装载及读取选择的控制开销。
+`verif/asic/cases/asic_regfile/area_model.json` 将这些宏数量乘以已有 DC 报告中的单宏面积，保留单宏面积的来源和当前源文件摘要。该文件分别列出两种 IA 配置的宏面积计算值，标准单元面积与总单元面积由原生 DC 测量填写。原生比较同时统计完整 `vec_requant`，覆盖参数成对装载及读取选择的控制开销。
 
 ## 功能与性能验证
 

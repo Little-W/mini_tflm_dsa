@@ -1,12 +1,20 @@
 # 操作数缓存桥
 
+下文的 WS 表示权重驻留数据流，IS 表示输入驻留数据流，分别在计算阵列中保留权重和输入。
+
 [返回 NPU 顶层索引](../top.md)
 
-`npu_operand_cache_bridge` 在启用缓存时于任务接收后分阶段计算操作数范围，`range_ready` 生效后接收读地址；卷积、向量、打包和部分单工作组条件选择旁路。缓存关闭时，AXI 读地址和响应直接传递，`o_operand_cache_idle=1`。读通道均使用 `arvalid/arready` 和 `rvalid/rready` 握手。
+`npu_operand_cache_bridge` 在任务接收后分阶段计算操作数范围，`range_ready` 生效后接收读地址；卷积、向量、打包和部分单工作组条件选择旁路。读通道均使用 `arvalid/arready` 和 `rvalid/rready` 握手。
 
-![操作数读取缓存](../figures/top/operand_cache_bridge.png)
+![操作数读取缓存](../figures/top/operand-cache-flow.png)
 
-[编辑操作数读取缓存图](../figures/top/operand_cache_bridge.drawio)
+[编辑操作数读取缓存图](../figures/top/operand-cache-flow.drawio)
+
+任务接收及范围准备由 `clk` 上升沿保存；地址和响应的选择、有效信号与就绪信号在当前周期内由组合逻辑产生。
+
+`single_group_bypass=1` 选择旁路：`i_cache_axi_arvalid` 传递至 `o_legacy_axi_arvalid`，`i_legacy_axi_rvalid` 传递至 `o_cache_axi_rvalid`；地址传输还受 `range_ready` 约束。
+
+图中的 `range_ready` 等待限制新读地址的接收；读响应通道按当前选择的旁路或缓存路径传递。
 
 ## 模块端口
 

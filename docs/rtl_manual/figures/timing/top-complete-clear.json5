@@ -1,0 +1,54 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "0PPPPPPP"
+    },
+    {
+      "name": "s_axil_awvalid",
+      "wave": "10.10..."
+    },
+    {
+      "name": "s_axil_wvalid",
+      "wave": "10.10..."
+    },
+    {
+      "name": "write_commit",
+      "wave": "010.10.."
+    },
+    {
+      "name": "npu_done_valid",
+      "wave": "0...10.."
+    },
+    {
+      "name": "npu_done_ready",
+      "wave": "1......."
+    },
+    {
+      "name": "npu_busy",
+      "wave": "0.1..0.."
+    },
+    {
+      "name": "done_sticky",
+      "wave": "0....1.."
+    },
+    {
+      "name": "irq",
+      "wave": "0....1.."
+    },
+    {
+      "name": "s_axil_bvalid",
+      "wave": "0.10.10."
+    }
+  ],
+  "head": {
+    "text": "顶层寄存器接口：完成与状态清除",
+    "tick": 0
+  },
+  "foot": {
+    "text": "上升沿编号与仿真记录中的 edge 一致"
+  },
+  "config": {
+    "hscale": 2
+  }
+}

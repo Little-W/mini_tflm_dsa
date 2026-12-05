@@ -173,16 +173,16 @@ python3 scripts/fpga/open_fpga_synth.py --cases soc_top \
   --wide-alu-dsp-budget 740 --wide-alu-minimum-width 1 \
   --wide-alu-maximum-chain 1 --pack-small-alu \
   --lock-file /tmp/mini_tflm_dsa_synthesis.lock
-python3 test/fpga_dsp_alu4/run.py --out build/fpga_dsp_alu4
-python3 test/fpga_alu4_mapping/run.py --out build/fpga_alu4_mapping \
+python3 verif/fpga/cases/fpga_dsp_alu4/run.py --out build/fpga_dsp_alu4
+python3 verif/fpga/cases/fpga_alu4_mapping/run.py --out build/fpga_alu4_mapping \
   --selection build/open_soc_four12/soc_top/wide_alu_mapping.json \
   --selected-netlist build/open_soc_four12/soc_top/pre_alu.json
 ```
 
 算术功能、四态行为和通道独立性见
-[四通道 DSP 算术验证](../test/fpga_dsp_alu4/README.md)；实际 JSON
+[四通道 DSP 算术验证](../verif/fpga/cases/fpga_dsp_alu4/README.md)；实际 JSON
 重写、技术映射及生产参数比较见
-[完整映射验证](../test/fpga_alu4_mapping/README.md)。每个候选分别保存
+[完整映射验证](../verif/fpga/cases/fpga_alu4_mapping/README.md)。每个候选分别保存
 测量目录，并根据功能检查、合法布局面积和时序报告选择。
 
 ### 映射复用与验证
@@ -233,7 +233,7 @@ python3 scripts/fpga/tests/run_lut_output_implementation.py \
   --out build/lut_output_implementation
 ```
 
-四个可实现电路分别覆盖两个输出之间的单向依赖、固定第六输入和动态余因子共享，全部完成布线并通过函数检查；第五个电路检查真实组合环的拒绝行为。结果见 [nextpnr_lut_output_validation.json](data/nextpnr_lut_output_validation.json)。Python分析测试还覆盖全部二输入及三输入真值表、常量、重复连接、未定义位、DSP组合路径限制及完整SoC选择结果，见 [measurement.json](../test/lut_dependencies/measurement.json)。
+四个可实现电路分别覆盖两个输出之间的单向依赖、固定第六输入和动态余因子共享，全部完成布线并通过函数检查；第五个电路检查真实组合环的拒绝行为。结果见 [nextpnr_lut_output_validation.json](data/nextpnr_lut_output_validation.json)。Python分析测试还覆盖全部二输入及三输入真值表、常量、重复连接、未定义位、DSP组合路径限制及完整SoC选择结果，见 [measurement.json](../verif/shared/cases/lut_dependencies/measurement.json)。
 
 ### 面积成本配置
 
@@ -290,14 +290,14 @@ python3 scripts/fpga/tests/test_lut_remapping.py --out build/lut_remapping_valid
 
 ## 布局与布线
 
-完整 SoC 的面积检查可使用 `test/soc_rtl_optimization/run_physical.py`。
+完整 SoC 的面积检查可使用 `verif/top/cases/soc_rtl_optimization/run_physical.py`。
 它依次执行打包、普通 LUT 配对、带寄存器的 LUT 配对、混合配对和进位
 LUT 配对，再完成合法布局与逻辑引脚检查。各次配对核对功能单元内容，
 最终 `resources.json` 保存 `physical_lut_positions`、
 `placement_complete`、`pin_mapping_passed` 及该次测量所用位置限制的检查结果。
 
 ```sh
-python3 test/soc_rtl_optimization/run_physical.py \
+python3 verif/top/cases/soc_rtl_optimization/run_physical.py \
   --source build/soc_cost/soc_top --out build/soc_physical \
   --nextpnr /path/to/nextpnr-xilinx \
   --chipdb /path/to/chipdb-xc7a200tfbg484-3.bin \
@@ -715,7 +715,7 @@ python3 scripts/fpga/test_netlist_metrics.py -v
 python3 scripts/fpga/test_dsp_alu_bit_dependencies.py --out build/dsp_alu_bit_dependencies/formal
 ```
 
-[DSP 按位依赖验证结果](../test/fpga_dsp_alu4/dependencies.json) 保存官方
+[DSP 按位依赖验证结果](../verif/fpga/cases/fpga_dsp_alu4/dependencies.json) 保存官方
 `DSP48E1` 模型的 96 项 SAT 证明：48 项覆盖 `ONE48` 的全部输出位，
 另外 48 项覆盖 `FOUR12` 的四个通道。每项保持被观察通道的相应低位
 不变，允许其他操作数位、公共进位和 `ALUMODE` 任意取值，检查 `P`

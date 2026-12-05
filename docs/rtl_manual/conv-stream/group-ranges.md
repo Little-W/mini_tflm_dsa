@@ -4,13 +4,15 @@
 
 ### `conv_im2col_group_ranges`
 
-![通道组范围结构](../figures/conv-stream/ranges-structure.png)
+![通道组的直接范围计算](../figures/conv-stream/group-range-direct.png)
 
-图示范围：配置范围、来源 0 至 4 的直接范围和来源 5 的推进范围；生成实例及外部输入按同类信号合并表示。
+图示配置范围及来源 0 至 4 的高低段并行比较。配置范围使用 `u_configured_remaining` 和 `u_configured_high`，直接范围使用各来源的 `u_remaining` 和 `u_high`；逐通道的 `u_range` 使用差值低位及高段非零条件产生相应范围位。可编辑图源：[`group-range-direct.drawio`](../figures/conv-stream/group-range-direct.drawio)。
 
-参数 `p_lanes=8`、`p_narrow_lanes=8`、`p_saved_group_lanes=8`、`p_contiguous_chunk=1`。输入 `i_cfg_group_c[15:0]`、`i_group_c[15:0]`、`i_channel[15:0]`、`i_channel_source[5:0][15:0]` 分别为新组宽、当前组宽、当前通道和六个候选起点；`i_range[p_saved_group_lanes:0]` 为保存的范围；`i_active_lane[p_lanes:0]`、`i_column_lane[p_lanes:0]`、`i_word_lane[p_lanes-1:0]` 为有效归约列、分块列和缓存字的范围；`i_chunk_selected[p_lanes:0]` 为长度选择，`i_chunk_lane[p_lanes-1:0]` 为本次传输资格；`i_narrow_output`、`i_word_output_q` 分别表示窄输出和缓存字输出。
+参数 `p_lanes=8`、`p_narrow_lanes=8`、`p_saved_group_lanes=8`、`p_contiguous_chunk=1`。输入 `i_cfg_group_c[15:0]`、`i_group_c[15:0]`、`i_channel[15:0]`、`i_channel_source[5:0][15:0]` 分别为新组宽、当前组宽、当前通道和六个候选起点；`i_range[p_saved_group_lanes:0]` 为保存的范围；`i_active_lane[p_lanes:0]`、`i_column_lane[p_lanes:0]`、`i_word_lane[p_lanes-1:0]` 为有效累加列、分块列和缓存字的范围；`i_chunk_selected[p_lanes:0]` 选择传输长度，`i_chunk_lane[p_lanes-1:0]` 逐位标记本次传输包含的通道；`i_narrow_output`、`i_word_output_q` 分别表示窄输出和缓存字输出。
 
 输出 `o_cfg_range[p_saved_group_lanes:0]` 为配置范围，`o_next_range[5:0][p_saved_group_lanes:0]` 为六个来源范围，`o_transfer_range[p_saved_group_lanes:0]` 为实际传输后的范围，`o_lane_allowed[p_lanes-1:0]` 直接取 `i_range` 低位，`o_after_chunk = i_range[0] && (&(~i_chunk_lane | i_range[p_lanes:1]))`。来源 0 至 4 按对应 `i_channel_source` 计算；来源 5 使用当前通道和 `i_chunk_selected` 确定的步长。实际传输到达组末时，传输后范围选择来源 0。`p_contiguous_chunk` 决定长度选择使用相邻通道边界还是最高有效通道。此模块引用 `i_range[p_lanes:0]`，参数应满足 `p_saved_group_lanes >= p_lanes`。
+
+来源 5 对每种步长和通道并行计算 `range_allowed`，再与 `i_chunk_selected` 对应位相与并对步长取或，得到 `o_next_range[5]`。传输后的候选范围在当前步长到达组末时取 `o_next_range[0]`，其他情况下取 `range_allowed`；`u_transfer_range` 根据 `transfer_selected` 选择实际传输后的范围。
 
 | 信号 | 方向 | 位宽或类型 | 作用 |
 |---|---|---|---|
@@ -19,11 +21,11 @@
 | `i_channel` | 输入 | `[15:0]` | 当前输出的组内通道坐标。 |
 | `i_channel_source` | 输入 | `[5:0][15:0]` | 六种范围来源的通道坐标。 |
 | `i_range` | 输入 | `[p_saved_group_lanes:0]` | 保存的当前组剩余范围。 |
-| `i_active_lane` | 输入 | `[p_lanes:0]` | 有效归约列的逐通道范围。 |
+| `i_active_lane` | 输入 | `[p_lanes:0]` | 有效累加列的逐通道范围。 |
 | `i_column_lane` | 输入 | `[p_lanes:0]` | 当前分块列的逐通道范围。 |
 | `i_word_lane` | 输入 | `[p_lanes-1:0]` | 当前缓存字能够提供的通道。 |
 | `i_chunk_selected` | 输入 | `[p_lanes:0]` | 当前传输长度的独热选择。 |
-| `i_chunk_lane` | 输入 | `[p_lanes-1:0]` | 当前传输的逐通道资格。 |
+| `i_chunk_lane` | 输入 | `[p_lanes-1:0]` | 逐位标记当前传输包含的通道。 |
 | `i_narrow_output` | 输入 | 1 | 指示输出受总线窄通道数限制。 |
 | `i_word_output_q` | 输入 | 1 | 指示当前输出使用缓存数据字。 |
 | `o_cfg_range` | 输出 | `[p_saved_group_lanes:0]` | 给出配置接收时保存的通道范围。 |

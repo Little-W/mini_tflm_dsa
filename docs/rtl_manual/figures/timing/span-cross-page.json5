@@ -1,0 +1,118 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n......."
+    },
+    {
+      "name": "req_valid",
+      "wave": "0.1.0...........",
+      "period": 0.5
+    },
+    {
+      "name": "req_ready",
+      "wave": "1..0........1...",
+      "period": 0.5
+    },
+    {
+      "name": "req_addr",
+      "wave": "x.=.x...........",
+      "period": 0.5,
+      "data": [
+        "ff8"
+      ]
+    },
+    {
+      "name": "arvalid",
+      "wave": "0..1.0...1.0....",
+      "period": 0.5
+    },
+    {
+      "name": "arready",
+      "wave": "1...............",
+      "period": 0.5
+    },
+    {
+      "name": "araddr",
+      "wave": "x..=.x...=.x....",
+      "period": 0.5,
+      "data": [
+        "ff8",
+        "1000"
+      ]
+    },
+    {
+      "name": "arlen",
+      "wave": "x..=.x...=.x....",
+      "period": 0.5,
+      "data": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "name": "arsize",
+      "wave": "x..=.x...=.x....",
+      "period": 0.5,
+      "data": [
+        "3",
+        "3"
+      ]
+    },
+    {
+      "name": "rvalid",
+      "wave": "0.....1.0...1.0.",
+      "period": 0.5
+    },
+    {
+      "name": "rready",
+      "wave": "0....1.0...1.0..",
+      "period": 0.5
+    },
+    {
+      "name": "rlast",
+      "wave": "x.....1.x...1.x.",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_valid",
+      "wave": "0.....10....10..",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_ready",
+      "wave": "1...............",
+      "period": 0.5
+    },
+    {
+      "name": "rsp_word_addr",
+      "wave": "x.....=x....=x..",
+      "period": 0.5,
+      "data": [
+        "ff8",
+        "1000"
+      ]
+    },
+    {
+      "name": "rsp_strb",
+      "wave": "x.....=x....=x..",
+      "period": 0.5,
+      "data": [
+        "ff",
+        "ff"
+      ]
+    },
+    {
+      "name": "rsp_last",
+      "wave": "x.....0x....1x..",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "跨越 4 KiB 页边界的读取",
+    "tock": 0
+  },
+  "config": {
+    "hscale": 2
+  }
+}

@@ -23,7 +23,7 @@
 
 | 方向 | 端口声明 | 含义 |
 | --- | --- | --- |
-| input | `wire logic i_accept_ready` | 已保存的后台空闲及任务接收资格 |
+| input | `wire logic i_accept_ready` | 已保存的检查结果，表示后台空闲且可以接收任务 |
 | input | `wire logic i_abort_idle` | 当前中止控制器处于空闲状态 |
 | input | `wire logic i_run_conv` | 当前运行任务使用卷积窗口读取 |
 | input | `wire logic i_run_vector` | 当前运行任务使用向量引擎 |

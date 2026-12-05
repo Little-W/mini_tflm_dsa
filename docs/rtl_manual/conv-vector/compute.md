@@ -1,12 +1,18 @@
 # 向量配置与计算
 
+下文的 PE 表示执行乘加等运算的处理单元。限幅表示将结果限制在配置的最小值和最大值之间，超出范围的值取相应边界值。
+
 ## 配置检查
 
 ### `vector_config_check`
 
-![配置检查处理顺序](../figures/conv-vector/config-check.png)
+![配置检查接收及尺寸计算](../figures/conv-vector/config-start-flow.png)
 
-图源：[config-check.drawio](../figures/conv-vector/config-check.drawio)。
+图源：[config-start-flow.drawio](../figures/conv-vector/config-start-flow.drawio)；[SVG](../figures/conv-vector/config-start-flow.svg)。空间任务的 `phase` 从 0 至 7，分别保存核位置数、输出位置数、输入像素数、权重字节数、输入字节数、输出字节数及两个坐标范围检查结果。
+
+![配置字段与地址范围检查](../figures/conv-vector/config-range-flow.png)
+
+图源：[config-range-flow.drawio](../figures/conv-vector/config-range-flow.drawio)；[SVG](../figures/conv-vector/config-range-flow.svg)。`range_index` 从 0 至 5 依次选择输出及可能启用的读取范围。启用的范围需要具有非零且可表示的大小、无地址溢出，并且读取范围与输出范围不能重叠。检查完成后 `done` 在 `COMPLETE` 状态有效，下一上升沿返回 `IDLE`。
 
 `clk` 为时钟，`rst_n` 为低有效异步复位；`start` 请求开始配置检查，`ready` 表示空闲，`done` 在完成状态有效，`error` 指示检查失败。`cfg` 为 `vector_engine_pkg::vector_engine_cfg_t` 配置，调用方在检查完成前保持其稳定。`i_input_range` 选择 `o_read_end` 的读取范围用途。输出 `kernel_count`、`position_count` 为核位置数和输出空间位置数；`input_bytes`、`output_bytes`、`weight_bytes` 为对应字节数；`o_read_end[4]` 为四个读取范围的右端点，端点不包含在范围内。`TILE`、`MAX_TAPS`、`POOL_MAX_TAPS` 分别限制向量分块和核位置数量。
 
@@ -33,9 +39,13 @@
 
 ### `vector_pe`
 
-![PE 的寄存和组合运算](../figures/conv-vector/pe.png)
+![PE 寄存后的结果选择](../figures/conv-vector/pe-result-select.png)
 
-图源：[pe.drawio](../figures/conv-vector/pe.drawio)。
+图源：[pe-result-select.drawio](../figures/conv-vector/pe-result-select.drawio)；[SVG](../figures/conv-vector/pe-result-select.svg)。图示从操作码与操作数已经寄存开始；`i_en=0` 时寄存值保持。
+
+![PE 扩展乘法分支](../figures/conv-vector/pe-extended-select.png)
+
+图源：[pe-extended-select.drawio](../figures/conv-vector/pe-extended-select.drawio)；[SVG](../figures/conv-vector/pe-extended-select.svg)。操作码 5 将 `a`、`b` 均按无符号数相乘；操作码 6 将有符号 `a` 与无符号 `b` 相乘。两条分支均加上已寄存的 `acc`，最后保留低 32 位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -47,30 +57,30 @@
 | `i_acc` | 输入 | 有符号 32 位 | 提供累加或极值初值。 |
 | `o_result` | 输出 | 有符号 32 位 | 输出当前寄存操作数的计算结果。 |
 
-`clk` 为时钟，`i_en` 为输入寄存使能，`i_op[2:0]` 为操作码，`i_a` 和 `i_b` 为有符号 16 位操作数，`i_acc` 为有符号 32 位初值，`o_result` 为有符号 32 位结果。`i_en` 有效的上升沿保存操作码及操作数，之后由组合逻辑输出结果；没有复位和有效位端口。操作码 0 为乘加，1 为加法，2 为最大值，3 为最小值，4 为有符号乘法，5 为无符号乘法，6 为有符号乘无符号乘法，其他值返回累加初值。结果保留低 32 位。`ENABLE_EXTENDED_MULTIPLY=0` 时操作码 5 和 6 输出零；`p_accumulator_preselected=1` 时直接保存 `i_acc`，调用方负责选择初值。
+`clk` 为时钟，`i_en` 为输入寄存使能，`i_op[2:0]` 为操作码，`i_a` 和 `i_b` 为有符号 16 位操作数，`i_acc` 为有符号 32 位初值，`o_result` 为有符号 32 位结果。`i_en` 有效的上升沿保存操作码及操作数，之后由组合逻辑输出结果；没有复位和有效位端口。操作码 0 为有符号乘加，1 将乘数 `b` 保存为 1 后执行加法，2、3 分别选择 `a` 与 `acc` 的最大值和最小值。操作码 4 使用有符号乘加；操作码 5 将 `a`、`b` 均按无符号数相乘，操作码 6 将有符号 `a` 与无符号 `b` 相乘，两者均加上已保存的 `acc`；其他值返回 `acc`。结果保留低 32 位。`p_accumulator_preselected=0` 时，操作码 4、5、6 将 `acc` 保存为零；`p_accumulator_preselected=1` 时保存 `i_acc`。`ENABLE_EXTENDED_MULTIPLY=0` 时操作码 5 和 6 输出零。
 
 ### `vector_reduce_alu`
 
-![归约单元的组合运算](../figures/conv-vector/reduce.png)
+![求和与极值结果选择](../figures/conv-vector/reduce-select.png)
 
-图源：[reduce.drawio](../figures/conv-vector/reduce.drawio)。
+图源：[reduce-select.drawio](../figures/conv-vector/reduce-select.drawio)；[SVG](../figures/conv-vector/reduce-select.svg)。`min` 和 `max` 表示有符号的 `i_lhs` 与 `i_rhs` 极值；同时请求时 `i_min` 优先，加法保留低 32 位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
 | `clk` | 输入 | 1 | 保留时钟接口。 |
-| `i_lhs` | 输入 | 有符号 32 位 | 提供当前归约累计值。 |
-| `i_rhs` | 输入 | 有符号 32 位 | 提供本次归约操作数。 |
-| `i_max` | 输入 | 1 | 选择最大值归约。 |
-| `i_min` | 输入 | 1 | 选择最小值归约，优先于 `i_max`。 |
-| `o_result` | 输出 | 有符号 32 位 | 输出归约组合结果。 |
+| `i_lhs` | 输入 | 有符号 32 位 | 提供当前累计值或极值。 |
+| `i_rhs` | 输入 | 有符号 32 位 | 提供本次计算的操作数。 |
+| `i_max` | 输入 | 1 | 选择两个输入中的最大值。 |
+| `i_min` | 输入 | 1 | 选择两个输入中的最小值，优先于 `i_max`。 |
+| `o_result` | 输出 | 有符号 32 位 | 输出求和或极值计算的组合结果。 |
 
 `i_lhs`、`i_rhs` 为有符号 32 位输入，`i_max`、`i_min` 选择极值，`o_result` 为组合输出；`clk` 为保留接口。两种极值选择同时有效时，最小值优先。均无效时执行 32 位加法并舍弃进位。
 
 ### `vector_round_shift`
 
-![移位和最近偶数舍入](../figures/conv-vector/round-shift.png)
+![最近偶数舍入结果选择](../figures/conv-vector/round-shift-select.png)
 
-图源：[round-shift.drawio](../figures/conv-vector/round-shift.drawio)。
+图源：[round-shift-select.drawio](../figures/conv-vector/round-shift-select.drawio)；[SVG](../figures/conv-vector/round-shift-select.svg)。图示输入位均为确定值时的舍入选择；`shift32[1]` 为保护位，`shift32[0]` 汇总更低舍弃位，`shift32[2]` 为商的最低位。递增保留低 64 位，`floor_value` 始终提供未递增的算术右移结果。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -84,9 +94,9 @@
 
 ### `vector_scalar_multiplier`
 
-![标量乘法器](../figures/conv-vector/scalar-multiplier.png)
+![标量乘法器的实例端口连接](../figures/conv-vector/scalar-multiplier-ports.png)
 
-图源：[scalar-multiplier.drawio](../figures/conv-vector/scalar-multiplier.drawio)。
+图源：[scalar-multiplier-ports.drawio](../figures/conv-vector/scalar-multiplier-ports.drawio)；[SVG](../figures/conv-vector/scalar-multiplier-ports.svg)。实例的 `i_en` 固定为 1，每个上升沿都接收输入。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -118,9 +128,9 @@
 
 ### `vector_activation_stage`
 
-![激活阶段的主要处理](../figures/conv-vector/activation.png)
+![量化加法限幅结果选择](../figures/conv-vector/activation-add-select.png)
 
-图源：[activation.drawio](../figures/conv-vector/activation.drawio)。
+图源：[activation-add-select.drawio](../figures/conv-vector/activation-add-select.drawio)；[SVG](../figures/conv-vector/activation-add-select.svg)。图示 `o_result[1]` 的选择顺序；偏移候选、输入范围标志和限幅配置在前一上升沿保存，`below_minimum` 与 `above_maximum` 由已保存数据组合产生。`adjusted_value` 以有符号数扩展至 32 位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|

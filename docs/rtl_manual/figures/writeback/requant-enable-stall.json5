@@ -7,5 +7,5 @@
   ],
   head: { text: 'requant_compute_lane: enabled-edge latency', tick: 0 },
   foot: { text: 'Example: clear inactive; pipeline initially empty' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

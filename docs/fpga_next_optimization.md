@@ -27,12 +27,12 @@ ASIC 生产配置使用 16 个向量 PE。完整结构检查同时核对阵列�
 ## 运行与结果保存
 
 ```bash
-python3 test/rtl_layout/check.py --out build/rtl_layout
-python3 test/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
-python3 test/asic_integration/run.py --out build/asic_integration --verilator verilator --jobs 1
+python3 verif/shared/cases/rtl_layout/check.py --out build/rtl_layout
+python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
+python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
 python3 scripts/fpga/open_fpga_synth.py --source-root . --cases soc_top \
   --out build/soc_measurement --max-register-path-cells 10 --require-register-path-limit
-python3 test/requant_group_buffer_npu/run.py --source-root . --out build/asic_structure
+python3 verif/arithmetic/cases/requant_group_buffer_npu/run.py --source-root . --out build/asic_structure
 python3 scripts/asic/run_ps_synthesis.py --profile npu_r16_150 \
   --prepare-only --out build/asic/npu_r16_150_prepare
 ```

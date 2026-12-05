@@ -37,7 +37,7 @@
 
 实际仲裁器、DMA、窗口队列、前端、缓存和预测器采用官方 FPGA 原语模型完成窗口测试，配置为 `SIZE=16`、`DMA_SIZE=64`、`BUS_WIDTH=32`、`LANES=4`、4 项窗口请求和 4 KiB 缓存。共接受 422 次请求，其中 418 次正常或错误完成，4 次由复位取消；4,457 项数据检查和 19 项错误结果一致。连续驻留窗口返回 512 拍、2,048 个元素，用时 1,534 周期，最大返回间隔为 3 周期；1,545 行驻留窗口记录逐字节相同，全部事务统计相同。测试包含随机坐标、背压、普通与窗口请求同时到达、授予撤销、中止、配置切换、错误排空、恢复及未完成请求期间的复位。
 
-数据来源：[measurement.json](../test/frontend_incoming_depth/measurement.json)。
+数据来源：[measurement.json](../verif/conv/cases/frontend_incoming_depth/measurement.json)。
 
 ## 2. DMA 中止条件与任务接收
 
@@ -79,7 +79,7 @@ BUS64 局部模型保留实际读保护、读通道复用、模式寄存器、�
 
 官方 FPGA 原语模型下的权重预取测试完成 29,443 周期、72,960 个数值检查、312 次 DMA 开始和 312 次完成，发送 285 个数据块，覆盖 73 次命中、25 次丢弃和 4 组刷新场景。BUS32、BUS64 的实际 DMA 测试各完成 21 项场景、905 次检查，分别包含 15 次描述符取消、5 次同周期释放、5 次授予撤销和 8 次四个上下文占满检查，最短命令接受间隔为两个周期。全部数值测试启用 UBSan。
 
-数据来源：[measurement.json](../test/npu_admission_r23/measurement.json)。
+数据来源：[measurement.json](../verif/top/cases/npu_admission_r23/measurement.json)。
 
 ## 3. DMA 返回标签选择
 
@@ -105,7 +105,7 @@ FPGA 实现对每个标签位采用一个 LUT6，保留全部标签位以及无�
 
 BUS32、BUS64 均使用完整 DMA、仲裁器和官方 FPGA 原语模型，各完成 21 项任务、905 次检查。测试覆盖五个读客户端的启动前取消、等待地址接收时取消、完成与取消同周期、已有事务按序排空、请求撤回、四个返回上下文同时占用及后续恢复；每种宽度包含 15 次取消、5 次同周期释放、5 次授予撤销和 8 次四上下文占满检查，连续命令最短接收间隔保持两个周期。
 
-数据来源：[measurement.json](../test/dma_response_tag/measurement.json)。
+数据来源：[measurement.json](../verif/dma/cases/dma_response_tag/measurement.json)。
 
 ## 4. 向量 Softmax 累加器写入资格
 
@@ -142,7 +142,7 @@ BUS32/64/128 的 TILE16/PE8 配置，加上 BUS64/TILE3/PE2、BUS32/TILE1/PE1 �
 
 重新编译的实际向量引擎、生产 DMA 和官方 FPGA 原语模型完成 TILE16/PE8/BUS64 数值验证：592 项任务全部通过，检查 168,601 个输出，其中 Add 为 143 项、135,305 个输出，Softmax 为 273 项、2,188 个输出。任务周期合计 2,979,488；每项周期和全部统计字段均与参考结果相同。输入存储观察器检查 2,985,409 周期，普通、窗口和 Pool 输入观察次数分别为 17,684、68,838 和 3,044。
 
-数据来源：[measurement.json](../test/vector_softmax_qualifier/measurement.json)。
+数据来源：[measurement.json](../verif/vector/cases/vector_softmax_qualifier/measurement.json)。
 
 ## 受测提交与报告标识
 
@@ -160,7 +160,7 @@ BUS32/64/128 的 TILE16/PE8 配置，加上 BUS64/TILE3/PE2、BUS32/TILE1/PE1 �
 
 | 报告目录 | SHA-256 |
 |---|---|
-| `test/frontend_incoming_depth` | `cf3a35cd6006cbdc23aedb1c72f0588a0266c9b7709405121a30d6b2b40af8ea` |
-| `test/npu_admission_r23` | `8213622650ccf8e3321359072ccd242a4df2968ae502dd8eb772515206bc9e06` |
-| `test/dma_response_tag` | `545d2d9fb456f68c5e6632bb4e99a90c39a012296c78aaf53376fd6d3b6fed3e` |
-| `test/vector_softmax_qualifier` | `a015c1287c62495f2df8543eba563726d23c5e6026cce16f8ab5a5df5414d116` |
+| `verif/conv/cases/frontend_incoming_depth` | `cf3a35cd6006cbdc23aedb1c72f0588a0266c9b7709405121a30d6b2b40af8ea` |
+| `verif/top/cases/npu_admission_r23` | `8213622650ccf8e3321359072ccd242a4df2968ae502dd8eb772515206bc9e06` |
+| `verif/dma/cases/dma_response_tag` | `545d2d9fb456f68c5e6632bb4e99a90c39a012296c78aaf53376fd6d3b6fed3e` |
+| `verif/vector/cases/vector_softmax_qualifier` | `a015c1287c62495f2df8543eba563726d23c5e6026cce16f8ab5a5df5414d116` |

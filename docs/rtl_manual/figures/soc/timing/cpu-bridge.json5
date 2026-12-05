@@ -32,5 +32,5 @@
   ],
   head: { text: 'pico_native_to_axi: registered direct read', tick: 0 },
   foot: { text: 'REGISTER_RESPONSE=1, ENABLE_ICACHE=0; rising-edge transfers: AR=4, R=7, CPU=8' },
-  config: { hscale: 2 },
+  config: { hscale: 3 },
 }

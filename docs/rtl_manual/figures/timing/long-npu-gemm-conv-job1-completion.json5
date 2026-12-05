@@ -1,0 +1,61 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "calc_start",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "sa_ready",
+      "wave": "0..................1",
+      "period": 0.5
+    },
+    {
+      "name": "done_valid",
+      "wave": "0......1.........0..",
+      "period": 0.5
+    },
+    {
+      "name": "done_ready",
+      "wave": "0...............1.0.",
+      "period": 0.5
+    },
+    {
+      "name": "err_code",
+      "wave": "x......=.........x..",
+      "period": 0.5,
+      "data": [
+        "0"
+      ]
+    },
+    {
+      "name": "dma_idle",
+      "wave": "0..1................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_bvalid",
+      "wave": "1.0.................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_bready",
+      "wave": "1..0................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "GEMM：完成与接收",
+    "tock": 364
+  },
+  "foot": {
+    "text": "C364–C373；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

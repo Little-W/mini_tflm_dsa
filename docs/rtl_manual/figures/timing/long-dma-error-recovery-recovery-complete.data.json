@@ -1,0 +1,12 @@
+{
+  "queue_count": {
+    "1": 1,
+    "0": 0
+  },
+  "win_rsp_tag": {
+    "1": 1
+  },
+  "win_rsp_mask": {
+    "FFFF": 65535
+  }
+}

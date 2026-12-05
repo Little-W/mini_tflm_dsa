@@ -34,8 +34,8 @@
 | `i_ix` | 输入 | `[p_coord_w-1:0]` | 当前提交位置的水平坐标 |
 | `i_iy` | 输入 | `[p_coord_w-1:0]` | 当前提交位置的垂直坐标 |
 | `i_last_kernel_col_q` | 输入 | `[15:0]` | 卷积核末列的保存值 |
-| `i_active_columns` | 输入 | `[p_tile_count_w-1:0]` | 提交描述符的有效归约列数 |
-| `i_next_group` | 输入 | `[32:0]` | 下一通道组的归约位置 |
-| `i_skip_group` | 输入 | `[32:0]` | 跳过一个通道组的归约位置 |
+| `i_active_columns` | 输入 | `[p_tile_count_w-1:0]` | 提交描述符的有效累加列数 |
+| `i_next_group` | 输入 | `[32:0]` | 下一通道组的累加位置 |
+| `i_skip_group` | 输入 | `[32:0]` | 跳过一个通道组的累加位置 |
 | `o_committing_tile_packed` | 输出 | `[p_prepared_tile_width-1:0]` | 完成操作计算的提交描述符 |
 | `o_coordinate_valid` | 输出 | `[1:0]` | 当前提交坐标分别处于有效宽度和高度内 |

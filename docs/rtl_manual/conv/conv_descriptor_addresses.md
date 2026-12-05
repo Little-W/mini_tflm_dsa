@@ -36,7 +36,7 @@
 | `i_kx0_q` | 输入 | `[15:0]` | 当前描述符的卷积核列 |
 | `i_row_wrap` | 输入 | `1` | 当前输出行在列方向回绕 |
 | `i_incoming_tap_wrap` | 输入 | `1` | 待接收描述符在核列方向回绕 |
-| `i_q_equal` | 输入 | `1` | 待接收归约位置与当前描述符相同 |
+| `i_q_equal` | 输入 | `1` | 待接收累加位置与当前描述符相同 |
 | `i_position_previous_row` | 输入 | `1` | 窗口复用前一卷积核行 |
 | `i_position_forward_tap` | 输入 | `1` | 窗口复用后一卷积核列 |
 | `i_position_backward_tap` | 输入 | `1` | 窗口复用前一卷积核列 |

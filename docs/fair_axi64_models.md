@@ -1,6 +1,6 @@
 # AXI64 完整模型与逐层比较
 
-本报告由 `test/gemmini_comparison/compare_fair_models.py` 从通过检查的仿真结果生成。
+本报告由 `verif/performance/cases/gemmini_comparison/compare_fair_models.py` 从通过检查的仿真结果生成。
 完整模型周期取每个模型两个输入的普通固件 `Invoke` 平均值；逐层数据来自独立记录固件。
 两种 Gemmini 调度分别执行整个模型，每个模型采用平均完整推理时间较短的一组作为主要比较对象。
 

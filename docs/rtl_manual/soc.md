@@ -4,9 +4,9 @@
 
 `rtl/soc_top.sv` 将处理器、本地存储接口转换器、AXI 互连、NPU、共享 RAM、UART 和程序状态寄存器连接在一起。下图中的双向箭头概括请求与响应两个方向；时序缓冲可由参数启用或旁路，具体路径以参数为准。
 
-![SoC 总体结构](figures/soc/soc_top.png)
+![SoC 总体结构](figures/soc/soc_top_connections.png)
 
-[可编辑的 SoC 总体图](figures/soc/soc_top.drawio)
+[可编辑的 SoC 总体图](figures/soc/soc_top_connections.drawio)
 
 | 顶层信号 | 方向 | 位宽 | 作用 |
 |---|---|---:|---|
@@ -21,7 +21,7 @@
 | `soc_status` | 输出 | 32 | 软件写入的程序状态码。 |
 | `cpu_trap` | 输出 | 1 | 处理器异常停止指示。 |
 
-默认地址基址为 RAM `0x0000_0000`、NPU `0x1000_0000`、UART `0x0200_0000`、控制寄存器 `0x2000_0000`。RAM 范围由 `CPU_MEM_DP` 个 32 位字确定；NPU 和控制寄存器按地址高 4 位译码，UART 按高 20 位译码。互连对 RAM 的读写分别仲裁；`npu_busy` 连接互连的 `npu_bus_lock`，该信号有效时暂停接收新的 CPU 读地址，并暂停向所有目的地发出 CPU 读、写地址；已经开始的 CPU 写事务仍可继续传输写数据。默认 CPU 中断功能关闭，NPU 中断作为顶层输出。
+默认地址基址为 RAM `0x0000_0000`、NPU `0x1000_0000`、UART `0x0200_0000`、控制寄存器 `0x2000_0000`。RAM 范围由 `CPU_MEM_DP` 个 32 位字确定；NPU 和控制寄存器按地址高 4 位译码，UART 按高 20 位译码。互连对 RAM 的读写分别仲裁；`npu_busy` 连接互连的 `npu_bus_lock`，该信号有效时暂停接收新的 CPU 读地址，并暂停向所有目的地发出 CPU 读、写地址；已经开始的 CPU 写事务仍可继续传输写数据。`npu_irq` 同时连接 CPU 的 `irq[3]` 和 SoC 顶层输出。中断为持续电平，软件写入 NPU `STATUS[2]` 清除完成状态后撤销；CPU 复位后屏蔽所有中断，软件配置中断入口后再解除屏蔽。
 
 AXI 和 AXI-Lite 各通道在 `valid && ready` 的时钟上升沿传输；请求通道与响应通道独立。图中省略了可配置的 CPU、NPU、RAM 通道缓冲，以及 NPU 和 UART 的 AXI-Lite 缓冲。
 

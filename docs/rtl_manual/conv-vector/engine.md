@@ -2,11 +2,21 @@
 
 ### `vector_engine`
 
-![向量引擎的直接实例与主要数据连接](../figures/conv-vector/engine-instances.png)
+![PE 累加输入选择](../figures/conv-vector/pe-acc-select.png)
 
-图中列出直接实例及部分数据连接；操作数和乘积路径经过组合选择，其他控制信号与数据选择见下文。`g_pe[*].u_pe` 表示按 `PE_COUNT` 生成的实例。图源：[engine-instances.drawio](../figures/conv-vector/engine-instances.drawio)。
+图源：[pe-acc-select.drawio](../figures/conv-vector/pe-acc-select.drawio)；[SVG](../figures/conv-vector/pe-acc-select.svg)。`enabled` 表示 `compute_index + lane < active`；深度卷积同组旁路条件为 `depthwise && dw_commit_vld && dw_commit_index == compute_index`。结果连接 `g_pe[lane].u_pe` 的 `i_acc`，PE 接收时还按操作码处理累加初值。`pe_a` 在通道有效时取 `input_lane`，否则取零；`pe_b` 在深度卷积时取符号扩展的 `weight_lane`，其他模式取 `rhs_lane`。
 
-向量引擎连接任务控制、地址计算、操作数存储、计算单元和结果写回，支持向量归约、逐元素乘法、量化加法、深度卷积、池化及 Softmax。`TILE` 为分块通道数，`BUS_WIDTH` 为 DMA 数据宽度，`DMA_SIZE` 为输入存储索引空间，`PE_COUNT` 为并行计算单元数，`WINDOW_LANES` 为窗口返回通道数。`SHARED_QUANT_ENABLE` 和 `SHARED_STORAGE_ENABLE` 分别选择共享量化器和共享存储，`QUANT_LANES`、`SHARED_STORAGE_ADDR_WIDTH` 指定相应尺寸，`MAX_TAPS` 和 `POOL_MAX_TAPS` 限制窗口位置数。
+引擎直接实例包括 `u_control`（`vector_engine_control`）、`u_address`（`vector_engine_address`）、`u_config_check`（`vector_config_check`）、`u_operand_store`（`vector_engine_operand_store`）、按 `PE_COUNT` 生成的 `g_pe[*].u_pe`（`vector_pe`）、`u_reduce_alu`（`vector_reduce_alu`）、`u_softmax`（`vector_softmax`）、`u_scalar_multiplier`（`vector_scalar_multiplier`）、`u_rounding`（`vector_round_shift`）、`u_activation`（`vector_activation_stage`）和 `u_writeback`（`vector_banked_writeback`）。
+
+![深度卷积发射条件](../figures/conv-vector/dw-issue-flow.png)
+
+图源：[dw-issue-flow.drawio](../figures/conv-vector/dw-issue-flow.drawio)；[SVG](../figures/conv-vector/dw-issue-flow.svg)。图表示 `DW_EXECUTE` 时的发射资格；窗口错误属于全局错误条件。最后一个通道组发射时，`dw_tap_advance` 与输入槽释放在同一周期产生。
+
+![深度卷积核位置推进](../figures/conv-vector/dw-tap-flow.png)
+
+图源：[dw-tap-flow.drawio](../figures/conv-vector/dw-tap-flow.drawio)；[SVG](../figures/conv-vector/dw-tap-flow.svg)。`dw_tap_advance` 有效时，末核位置进入 `DW_FINISH`，其余位置更新核索引和坐标后继续执行。
+
+向量引擎连接任务控制、地址计算、操作数存储、计算单元和结果写回，支持向量求和与极值计算、逐元素乘法、量化加法、深度卷积、池化及 Softmax。`TILE` 为分块通道数，`BUS_WIDTH` 为 DMA 数据宽度，`DMA_SIZE` 为输入存储索引空间，`PE_COUNT` 为并行计算单元数，`WINDOW_LANES` 为窗口返回通道数。`SHARED_QUANT_ENABLE` 和 `SHARED_STORAGE_ENABLE` 分别选择共享量化器和共享存储，`QUANT_LANES`、`SHARED_STORAGE_ADDR_WIDTH` 指定相应尺寸，`MAX_TAPS` 和 `POOL_MAX_TAPS` 限制窗口位置数。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -28,7 +38,7 @@
 | `win_req_valid` | 输出 | 1 | 指示窗口读取请求有效。 |
 | `win_req_ready` | 输入 | 1 | 指示窗口前端可接收请求。 |
 | `win_req_p0` | 输出 | 32 | 指示窗口请求的输出空间起点。 |
-| `win_req_q0` | 输出 | 32 | 指示窗口请求的归约维起点。 |
+| `win_req_q0` | 输出 | 32 | 指示窗口请求的累加位置起点。 |
 | `win_req_cols` | 输出 | 32 | 指示请求的有效通道数。 |
 | `win_req_tag` | 输出 | 2 | 指示请求分配的输入槽位。 |
 | `win_rsp_valid` | 输入 | 1 | 指示窗口响应有效。 |
@@ -74,7 +84,7 @@
 | `rd_granted` | 输入 | 1 | 指示 DMA 读取资源已授权。 |
 | `rd_im2col` | 输出 | 1 | 选择卷积窗口读取模式。 |
 | `rd_p0` | 输出 | 32 | 指定卷积读取的输出空间起点。 |
-| `rd_q0` | 输出 | 32 | 指定卷积读取的归约维起点。 |
+| `rd_q0` | 输出 | 32 | 指定卷积读取的累加位置起点。 |
 | `rd_base_addr` | 输出 | 32 | 指定线性读取的字节起始地址。 |
 | `rd_row_stride` | 输出 | 32 | 指定相邻读取行的字节步长。 |
 | `rd_rows_to_read` | 输出 | 32 | 指定读取行数。 |

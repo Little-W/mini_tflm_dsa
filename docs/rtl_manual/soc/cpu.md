@@ -2,13 +2,23 @@
 
 ## `picorv32`
 
-![CPU 结构](../figures/soc/cpu.png)
+![CPU 结构](../figures/soc/cpu_connections.png)
 
-[可编辑的 CPU 结构图](../figures/soc/cpu.drawio)
+[可编辑的 CPU 结构图](../figures/soc/cpu_connections.drawio)
 
 模块定义在 `cpu/picorv32_npu.v`。接口包括 `clk`、同步低有效 `resetn`、异常输出 `trap`、本地存储接口 `mem_valid/mem_ready/mem_instr/mem_addr/mem_wdata/mem_wstrb/mem_rdata`、提前访问接口 `mem_la_*`、协处理器接口 `pcpi_*`、`irq/eoi` 和 `trace_*`。启用 `RISCV_FORMAL` 时另提供 RVFI 信号。本地访问在 `mem_valid && mem_ready` 时完成；`mem_instr` 标识取指，`mem_wstrb` 为零表示读。协处理器请求由 `pcpi_valid` 保持，`pcpi_ready` 表示完成，`pcpi_wr` 指示写回；`pcpi_wait` 可抑制非法指令超时计数。
 
-核心实例化 `picorv32_frontend`、`pico_operand_comparison` 和 `pico_sequential_address`，并按参数选择乘法器和除法器。默认 SoC 启用迭代乘法和除法，禁用压缩指令、CPU 中断和指令缓存；外部 PCPI 输入为零，外部 PCPI 输出未连接。寄存器通常使用核心内部数组，定义 `PICORV32_REGS` 宏时使用外部寄存器模块。综合条件下还使用目录外的 `parallel_prefix_add`。
+核心实例化 `picorv32_frontend`、`pico_operand_comparison` 和 `pico_sequential_address`，并按参数选择乘法器和除法器。默认 SoC 启用迭代乘法、除法和 CPU 中断，禁用压缩指令和指令缓存；外部 PCPI 输入为零，外部 PCPI 输出未连接。NPU 完成中断接入 `irq[3]`，中断入口地址为 `CPU_RAM_BASE + 0x10`，复位后由软件解除该位的屏蔽。寄存器通常使用核心内部数组，定义 `PICORV32_REGS` 宏时使用外部寄存器模块。综合条件下还使用目录外的 `parallel_prefix_add`。
+
+核心与前端分别通过 `request_t` 和 `response_t` 传递控制及状态。比较单元接收 `reg_op1` 和 `reg_op2`；顺序地址单元接收 `selected_fetch_pc` 和前端的压缩指令标志，输出 `sequential_address_sum`。乘法器和除法器接收 `pcpi_valid`、`pcpi_insn`、`pcpi_rs1`、`pcpi_rs2`，各自的响应进入 PCPI 响应选择。
+
+### NPU 完成中断
+
+NPU 完成时，`done_sticky` 与 `irq_enable` 同时为 1 将产生 `npu_irq`。该电平接入 PicoRV32 的 `irq[3]`，并保持到软件向 NPU `STATUS` 位 2 写入 1 清除完成状态。CPU 的位 3 使用电平采样，中断入口为 `CPU_RAM_BASE + 0x10`；软件读取完成状态和写回数据后清除完成状态，再使用 PicoRV32 的 `retirq` 返回。
+
+编译 [dsa_accel.c](../../../drivers/dsa_accel.c) 时定义 `DSA_PICORV32_IRQ`，可使用 `dsa_matmul_start_irq` 异步提交矩阵任务，并通过回调或 `dsa_irq_take_result` 获取完成状态和写回数据。每次完成后 CPU 的 IRQ 3 被屏蔽；提交下一任务前取走结果。直接操作寄存器时，需配置中断入口、解除 CPU 的 IRQ 3 屏蔽，并在 NPU `CTRL` 中设置 `IRQ_ENABLE`。现有同步驱动和其他同步调用需与异步任务串行使用；异步任务执行和结果读取期间由调用方独占 NPU。
+
+提供的 [start.S](../../../veri/soc_csrc/start.S) 在偏移 `0x10` 设置入口并保存寄存器，配套的 [link.ld](../../../veri/soc_csrc/link.ld) 默认将程序链接到地址 0。若修改 `CPU_RAM_BASE`，固件也应通过链接参数 `__ram_origin` 使用相同的基址；使用 lld 时，将 `--defsym=__ram_origin=基址` 放在 `-T link.ld` 之前。
 
 ## 前端及组合辅助模块
 
@@ -25,9 +35,13 @@
 
 下图示例采用 `REGISTER_RESPONSE=1`、`ENABLE_ICACHE=0`，展示一次读地址和读响应分别等待下游的情况。响应握手后，数据和完成标志寄存，CPU 在下一上升沿接收；等待时间由下游接口决定。
 
-![CPU 本地接口至 AXI 读取时序](../figures/soc/timing/cpu-bridge.png)
+两幅局部视图取自同一完整时序图，分别展示上升沿 0 至 5 和 5 至 10。
 
-[WaveJSON 源文件](../figures/soc/timing/cpu-bridge.json5) · [SVG](../figures/soc/timing/cpu-bridge.svg) · [离线交互页面](../figures/soc/timing/cpu-bridge.html)
+![CPU 本地接口至 AXI 读取时序，上升沿 0 至 5](../figures/soc/timing/cpu-bridge-early.png)
+
+![CPU 本地接口至 AXI 读取时序，上升沿 5 至 10](../figures/soc/timing/cpu-bridge-late.png)
+
+[完整时序图](../figures/soc/timing/cpu-bridge.png) · [WaveJSON 源文件](../figures/soc/timing/cpu-bridge.json5) · [SVG](../figures/soc/timing/cpu-bridge.svg) · [离线交互页面](../figures/soc/timing/cpu-bridge.html)
 
 ## PCPI 运算模块
 

@@ -180,4 +180,4 @@ MNIST 的 NPU 初始化加首个 Invoke 的时间约为 Gemmini 的 1.31 倍。N
 
 Gemmini 硬件采用 `dwconv/gemmini-dwconv` 的 `4a33b75f975297e309847f41f81f4c0f8b20b81d`；专用软件采用 `dwconv/gemmini-rocc-tests-dwconv` 的 `576f08c217dfefb9fa2e3e087575f23699565560`。正式 NPU 生产 RTL 与驱动对应 `3a95bec65abc9b03395bb10e5e1322df4af38901`，后续测试、观察器与解析程序按结果中的 SHA-256 核验。
 
-重复执行命令见 [逐层比较说明](../test/gemmini_comparison/README_storage_comparison.md)。窗口解析器与独立核验器使用实际 `window_lanes`；9 项定向测试检查 4/8/16 路响应范围、请求和元素守恒、在途容量及周期约束，23 项逐层比较测试检查整数阈值、每个输入、RESHAPE、计时区间及完整输入集合。
+重复执行命令见 [逐层比较说明](../verif/performance/cases/gemmini_comparison/README_storage_comparison.md)。窗口解析器与独立核验器使用实际 `window_lanes`；9 项定向测试检查 4/8/16 路响应范围、请求和元素守恒、在途容量及周期约束，23 项逐层比较测试检查整数阈值、每个输入、RESHAPE、计时区间及完整输入集合。

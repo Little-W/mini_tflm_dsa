@@ -1,5 +1,7 @@
 # 向量 Softmax
 
+Softmax 将一组输入经过指数计算后，按指数值总和归一化。INT8 表示 8 位有符号整数，Q31 表示使用 31 个小数位的定点格式。
+
 ### `vector_softmax_accumulator`
 
 | 信号 | 方向 | 位宽 | 作用 |
@@ -16,13 +18,45 @@
 
 ### `vector_softmax`
 
-![Softmax 的直接实例](../figures/conv-vector/softmax-instances.png)
+![指数累加器的数据与控制端口](../figures/conv-vector/softmax-sum-ports.png)
 
-图中显示指数响应、累加器和归一化之间的主要数据关系，以及倒数估计加法器；状态框表示模块内的状态，不表示独立实例。图源：[softmax-instances.drawio](../figures/conv-vector/softmax-instances.drawio)。
+图源：[softmax-sum-ports.drawio](../figures/conv-vector/softmax-sum-ports.drawio)；[SVG](../figures/conv-vector/softmax-sum-ports.svg)。图中省略公共时钟与复位连接；另一直接实例 `u_estimate_add` 使用 `parallel_prefix_add` 生成倒数估计结果。
 
-![Softmax 的主要处理顺序](../figures/conv-vector/softmax.png)
+![Softmax 任务接收](../figures/conv-vector/softmax-start-flow.png)
 
-图源：[softmax.drawio](../figures/conv-vector/softmax.drawio)。
+图源：[softmax-start-flow.drawio](../figures/conv-vector/softmax-start-flow.drawio)；[SVG](../figures/conv-vector/softmax-start-flow.svg)。`depth` 有效范围为 1 至 `MAX_DEPTH`；接收任务的上升沿同时保存长度、初始化 `index` 和 `maximum` 并清除指数累加器。
+
+![Softmax 最大值扫描](../figures/conv-vector/softmax-max-scan.png)
+
+图源：[softmax-max-scan.drawio](../figures/conv-vector/softmax-max-scan.drawio)；[SVG](../figures/conv-vector/softmax-max-scan.svg)。`INPUT_REGISTERED` 有效时，每项先经过 `MAX_READ`。`FIND_MAX` 在同一上升沿完成最大值更新及索引推进或复位，最后一项继续下图的查表流程。
+
+![Softmax 查表请求](../figures/conv-vector/softmax-lut-request.png)
+
+图源：[softmax-lut-request.drawio](../figures/conv-vector/softmax-lut-request.drawio)；[SVG](../figures/conv-vector/softmax-lut-request.svg)。`INPUT_REGISTERED` 有效时先经过 `LUT_READ`；`LUT_REQUEST` 持续给出 `lut_req_valid`，在 `lut_req_ready` 有效时转入等待响应状态。
+
+![Softmax 查表响应及循环](../figures/conv-vector/softmax-lut-response.png)
+
+图源：[softmax-lut-response.drawio](../figures/conv-vector/softmax-lut-response.drawio)；[SVG](../figures/conv-vector/softmax-lut-response.svg)。响应错误或 `lut_rsp_data[31]` 有效时转入 `FINISH`。其余响应在同一周期产生 `exp_we` 和 `sum_i_vld`，缓存指数并提交累加；有后续元素时返回上图的“查表当前项”。最后一项经过 `LUT_DRAIN` 完成末项累加，再进入 `NORMALIZE`。
+
+![指数和归一化与倒数初值](../figures/conv-vector/softmax-normalize-flow.png)
+
+图源：[softmax-normalize-flow.drawio](../figures/conv-vector/softmax-normalize-flow.drawio)；[SVG](../figures/conv-vector/softmax-normalize-flow.svg)。`normalization_invalid = sum[31] || !(|sum[30:19])`；有效时 `NORMALIZE_COMMIT` 保存分母、结果移位量并将迭代计数置零。`RECIP_INIT_WAIT` 的上升沿保存初始 `estimate` 并进入 `RECIP_ERROR`。
+
+![倒数乘法及等待](../figures/conv-vector/softmax-recip-multiply.png)
+
+图源：[softmax-recip-multiply.drawio](../figures/conv-vector/softmax-recip-multiply.drawio)；[SVG](../figures/conv-vector/softmax-recip-multiply.svg)。该子流程适用于 `RECIP_INIT`、`RECIP_ERROR`、`RECIP_UPDATE`。乘法延迟由 `MULTIPLIER_LATENCY` 指定；`RECIP_ROUND` 保存舍入结果并转至相应的 `reciprocal_return` 状态。
+
+![倒数迭代](../figures/conv-vector/softmax-recip-iterate.png)
+
+图源：[softmax-recip-iterate.drawio](../figures/conv-vector/softmax-recip-iterate.drawio)；[SVG](../figures/conv-vector/softmax-recip-iterate.svg)。`RECIP_ERROR_WAIT` 和 `RECIP_UPDATE_WAIT` 分别在各自的上升沿保存 `residual` 和 `estimate` 并转入下一状态。`iteration` 从 0 开始，完成编号为 0、1、2 的三轮更新后进入 `RECIP_SCALE`。
+
+![Softmax 输出乘法](../figures/conv-vector/softmax-output-multiply.png)
+
+图源：[softmax-output-multiply.drawio](../figures/conv-vector/softmax-output-multiply.drawio)；[SVG](../figures/conv-vector/softmax-output-multiply.svg)。乘法延迟为零时，从 `OUTPUT_MULT` 进入 `OUTPUT_STORE` 的上升沿保存 `output_shift_base_q`；使用延迟乘法时，等待计数减至 1 后保存该值并进入 `OUTPUT_STORE`。
+
+![Softmax 结果写入与完成](../figures/conv-vector/softmax-output-store.png)
+
+图源：[softmax-output-store.drawio](../figures/conv-vector/softmax-output-store.drawio)；[SVG](../figures/conv-vector/softmax-output-store.svg)。`out_we` 在 `OUTPUT_STORE` 有效；写入最后一项后进入 `FINISH`，此时 `done` 有效，下一上升沿返回 `IDLE`。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|

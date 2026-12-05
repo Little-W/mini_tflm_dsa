@@ -15,5 +15,5 @@
   ],
   head: { text: 'Fixed-channel RAM: IA write and read', tick: 0 },
   foot: { text: 'Configure at edge 2, write at edge 4, read at edge 6' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

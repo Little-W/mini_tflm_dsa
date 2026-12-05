@@ -66,12 +66,12 @@ make capacity-show NPU_CONFIG=config/npu_fpga.mk
 make capacity-check
 make capacity-test
 
-python3 test/capacity/check_elaboration.py \
+python3 verif/capacity/cases/capacity/check_elaboration.py \
   --config config/npu.mk \
   --verilator /path/to/verilator \
   --output-root build/capacity/elaboration
 
-NPU_CONFIG=config/npu_fpga.mk python3 test/capacity/check_elaboration.py \
+NPU_CONFIG=config/npu_fpga.mk python3 verif/capacity/cases/capacity/check_elaboration.py \
   --verilator /path/to/verilator \
   --output-root build/capacity/fpga_elaboration
 ```
@@ -129,11 +129,11 @@ make capacity-solve MAX_RAM_KIB=64 REPRESENTATION=raw32
 ## 验证入口
 
 ```bash
-python3 test/ia_compact/run.py --loader-cache-blocks 64 --out build/ia_compact
-python3 test/ia_compact/run_prefetch.py --ordered-job --out build/ia_prefetch
-python3 test/capacity/run_shared_bank_registers.py --out build/capacity/registers
-python3 test/capacity/check_elaboration.py --config config/npu_fpga.mk \
+python3 verif/ia/cases/ia_compact/run.py --loader-cache-blocks 64 --out build/ia_compact
+python3 verif/ia/cases/ia_compact/run_prefetch.py --ordered-job --out build/ia_prefetch
+python3 verif/capacity/run_shared_bank_registers.py --out build/capacity/registers
+python3 verif/capacity/cases/capacity/check_elaboration.py --config config/npu_fpga.mk \
   --output-root build/capacity/elaboration
 ```
 
-覆盖 frame 更新、容量调度、共享 RAM 同周期访问、IA 格式、寄存器访问和 NPU 数值结果。完整模型测试使用 [`test/model_benchmark`](../test/model_benchmark/README.md)，保留硬件 im2col、DW、池化、Softmax 和准备好的矩阵描述符。
+覆盖 frame 更新、容量调度、共享 RAM 同周期访问、IA 格式、寄存器访问和 NPU 数值结果。完整模型测试使用[完整模型测试程序](../verif/tflm/model_benchmark/README.md)，保留硬件 im2col、DW、池化、Softmax 和准备好的矩阵描述符。

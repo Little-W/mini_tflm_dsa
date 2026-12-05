@@ -91,10 +91,10 @@
 ASIC、Verilator、Makefile 和 Vivado 入口使用完整子模块清单，package 位于消费者之前。`scripts/rtl/source_files.py` 为局部测试解析工程内的模块依赖。
 
 ```bash
-python3 test/rtl_layout/check.py --out build/rtl_layout
-python3 test/rtl_layout/check_prepared_tile_width.py --out build/prepared_tile_width
-python3 test/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
-python3 test/asic_integration/run.py --out build/asic_integration --verilator verilator --jobs 1
+python3 verif/shared/cases/rtl_layout/check.py --out build/rtl_layout
+python3 verif/shared/cases/rtl_layout/check_prepared_tile_width.py --out build/prepared_tile_width
+python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
+python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
 ```
 
 文件组织检查覆盖模块与文件名称、重复定义、NPU 文件长度、资源选择标志、显式 FPGA 原语和生产入口依赖，并单独记录资源推断属性。物理行数包括端口、注释、空行和模块主体，NPU 文件按不超过 1,500 行检查。独立 PicoRV32 主核源文件为 2,222 行，其辅助模块分别使用独立文件。

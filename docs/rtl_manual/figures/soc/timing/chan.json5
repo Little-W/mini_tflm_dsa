@@ -23,5 +23,5 @@
   ],
   head: { text: 'Two-slot channel: reset, empty, full and backpressure', tick: 0 },
   foot: { text: 'Signals are shown after each numbered edge; handshakes occur at the next rising edge.' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

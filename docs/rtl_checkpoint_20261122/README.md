@@ -2,7 +2,7 @@
 
 日期：2026 年 11 月 22 日。
 
-本版本包含已经完成模块验证、完整 NPU 仿真和真实 CPU 固件仿真的 RTL。`rtl/`、`config/` 和 `test/monitors/` 中的 119 个文件均与测试使用的固定源码副本一致，逐文件 SHA-256 见 [source_hashes.json](source_hashes.json)。RTL 使用算术表达式、数组和时序过程描述硬件，未实例化 LUT、BRAM 或 DSP 原语。新增硬件注释使用中文。
+本版本包含已经完成模块验证、完整 NPU 仿真和真实 CPU 固件仿真的 RTL。`rtl/`、`config/` 和 `verif/monitors/support/` 中的 119 个文件均与测试使用的固定源码副本一致，逐文件 SHA-256 见 [source_hashes.json](source_hashes.json)。RTL 使用算术表达式、数组和时序过程描述硬件，未实例化 LUT、BRAM 或 DSP 原语。新增硬件注释使用中文。
 
 ## 完整 SoC 综合结果
 

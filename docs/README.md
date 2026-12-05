@@ -3,6 +3,7 @@
 本目录介绍 TFLM AI DSA 的硬件结构、构建方法和验证入口。
 
 - [快速开始](getting-started.md)：获取依赖、选择模型及运行仿真。
+- [当前加速器细分性能与四网络缓存数据](current_accelerator_performance.md)：GEMM、Conv、DW 的独立任务对比，四个真实模型的逐层分类，以及请求接收阶段的累计缓存命中率。
 - [64 位 AXI 比较配置](axi64_configuration.md)：性能配置 PicoRV32、等容量数据 RAM、同步读取、可配置首拍延迟和多个在途请求。
 - [64 位 AXI 算子比较](axi64_operators_sync8.md)：相同内存时序下的 GEMM、Conv、DW，以及 Dense 逐项 1.2 倍性能检查。
 - [64 位 AXI 完整模型比较](fair_axi64_models.md)：四个 TFLM 模型、第三方 DWConv Gemmini 与硬件 Im2Col、逐层输出检查和 1000 倍周期预算。
@@ -17,7 +18,7 @@
 - [共享 IA/PS 测量方法](shared_ia_ps_performance.md)：同一硬件和固件上的 RAW32/压缩对照、逐层周期、完整网络周期与初始化成本。
 - [软件与模型](software.md)：寄存器、驱动、模型选择与 NMSIS。
 - [ASIC 综合与路径优化](asic_synthesis.md)：SMIC40 SRAM 宏、分阶段频率约束及前 100 条最大延时路径分析。
-- [仿真监视模块](../test/monitors/README.md)：TB 性能统计、层级观察与 RTL 断言配置。
+- [仿真监视模块](../verif/monitors/support/README.md)：TB 性能统计、层级观察与 RTL 断言配置。
 - [仿真与 FPGA](verification.md)：VCS、Python 接口和 Vivado 的使用。
 - [FPGA 资源与时序规划](fpga_resource_budget.md)：150 MHz、完整 SoC 的 LUT 分配，以及模块级优化与验证方法。
 - [开源 FPGA 综合](open_fpga_synthesis.md)：使用 Yosys 比较模块资源和组合逻辑级数。

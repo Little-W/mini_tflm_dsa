@@ -1,0 +1,68 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "ia_dma_busy",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "ia_dma_wr_valid[0]",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "ia_dma_wr_data[0]",
+      "wave": "x...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rvalid",
+      "wave": "0.....1.....0.1.0...",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rdata",
+      "wave": "x.....=.=.=.x.=.x...",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB",
+        "vC",
+        "vD"
+      ]
+    },
+    {
+      "name": "m_axi_rresp",
+      "wave": "x.....=.....x.=.x...",
+      "period": 0.5,
+      "data": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "name": "m_axi_rlast",
+      "wave": "x.....0.....x.0.x...",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "GEMM：读取数据返回",
+    "tock": 39
+  },
+  "foot": {
+    "text": "C39–C48；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

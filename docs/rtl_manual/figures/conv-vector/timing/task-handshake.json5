@@ -7,6 +7,6 @@
     { name: 'done_ready', wave: '0...|.1..' },
   ],
   head: { text: 'Task acceptance and completion' },
-  foot: { text: 'Gap compresses variable execution; completion wait is illustrative' },
-  config: { hscale: 2 },
+  foot: { text: 'Gap: variable execution; completion wait is illustrative' },
+  config: { hscale: 1 },
 }

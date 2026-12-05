@@ -4,7 +4,7 @@
 仓库仅保存测试源码与本报告；模型层信息、输入、权重、量化参数、golden、
 固件和运行日志均在测试时生成。生成方法与本次复验范围见
 [源码交付说明](conv_source_only.md) 和
-[`test/conv_soc_perf`](../test/conv_soc_perf/README.md)。
+[`verif/conv/cases/conv_soc_perf`](../verif/conv/cases/conv_soc_perf/README.md)。
 
 ## 1. 比较对象
 
@@ -43,7 +43,7 @@ SIZE16、IA 四个 slot、16 个 PS frame、标准 s16 内部激活、s8 权重�
 布局、输入、权重、bias、量化、输出和 scratch 地址。每个模式独立冷启动，避免
 先执行的模式为后执行模式预热 CPU / NPU 状态。初始化和完整输出校验位于计时区间外。
 
-这与 `test/conv_cosim` 不同：后者由主机编译的 C 驱动发出真实 AXI-Lite 请求，
+这与 `verif/conv/cosim` 不同：后者由主机编译的 C 驱动发出真实 AXI-Lite 请求，
 适合验证调用和硬件数值；本实验的 C 指令由 SoC 内 PicoRV32 执行，才可比较 CPU
 im2col 和驱动准备开销。主机 wall-clock 时间不用于性能结论。
 
@@ -114,7 +114,7 @@ Reduction=1-\frac{T_{hardware\ im2col}}{T_{software\ im2col+GEMM}}
 | Gesture op16 | 8×8×32 | 3×3 / 2 | 4×4×64 | 较长归约、单个原 32 行批次的尾块 |
 | MobileNetV2 op52 | 14×14×96 | 1×1 / 1 | 14×14×576 | 不需要滑窗复制的控制项、大输出通道数 |
 
-模型来源、文件 SHA 与算子元数据来自 [`test/conv_models`](../test/conv_models/README.md)。
+模型来源、文件 SHA 与算子元数据来自 [`verif/conv/cases/conv_models`](../verif/conv/cases/conv_models/README.md)。
 使用固定种子的合成输入、权重、bias、逐通道量化与完整独立 golden，保留原始
 尺寸。输入 offset 为 −7，输出 offset 为 −3，activation 范围为 [−117, 109]；
 这些是测试参数，不是各 TFLite 层原有的量化配置。不声称执行了训练权重的完整
@@ -233,7 +233,7 @@ instruction read 次数及各数据流量与等待为 0 时相同，增加的是
 
 每次执行都会在输出目录写入结果、每层周期与流量、逐输出比较、固件 / 编译源
 摘要以及精确运行命令，入口见
-[`test/conv_soc_perf`](../test/conv_soc_perf/README.md)。除主比较外，还执行
+[`verif/conv/cases/conv_soc_perf`](../verif/conv/cases/conv_soc_perf/README.md)。除主比较外，还执行
 编译期 IS 选择和额外 RAM 等待条件的定向对照；这些结果单独列出，不混入上述
 五层 WS 表。运行生成的逐次执行数据与 CSV 优先于摘要中的四舍五入值。
 这些文件保留在用户选择的输出目录，不随补丁提交。

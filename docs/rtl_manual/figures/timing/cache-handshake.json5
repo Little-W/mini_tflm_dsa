@@ -19,6 +19,6 @@
     ],
   ],
   head: { text: 'Convolution cache: request and response backpressure', tock: 0 },
-  foot: { text: 'DEMAND_DEPTH=1; A and B identify transactions; transfer at rising edge when valid and ready are high' },
-  config: { hscale: 2, skin: 'default' },
+  foot: { text: 'DEMAND_DEPTH=1; A and B identify transactions' },
+  config: { hscale: 1, skin: 'default' },
 }

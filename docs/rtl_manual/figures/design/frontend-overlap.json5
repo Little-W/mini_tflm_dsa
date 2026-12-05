@@ -1,0 +1,16 @@
+{
+  signal: [
+    { name: 'clk', wave: 'P...' },
+    { name: 'cache_rsp_success', wave: '010x' },
+    { name: 'wr_valid', wave: '010x' },
+    { name: 'wr_ready', wave: '1...' },
+    { name: 'cache_req_valid', wave: '010x' },
+    { name: 'cache_req_ready', wave: '1...' },
+    { name: 'cache_port_valid', wave: '0.10' },
+    { name: 'cache_port_ready', wave: '01..' },
+    { name: 'request_addr_q', wave: 'x.=x', data: ['B'] },
+  ],
+  head: { text: '上升沿 2 输出 A 并保存 B；上升沿 3 由缓存接收 B', tick: 0 },
+  foot: { text: '先保存描述符、行地址和请求；响应队列深度为 2；无错误、取消、描述符切换或提前请求' },
+  config: { hscale: 4 },
+}

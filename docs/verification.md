@@ -2,6 +2,56 @@
 
 以下命令在仓库根目录运行。首先执行 `git submodule update --init --recursive`，确保 PicoRV32 源码可用。
 
+## 验证目录与测试用例
+
+验证继续使用现有 UVM 环境、模块级测试台和独立整数参考模型。UVM 环境位于 `veri/env/`，测试类及序列位于 `veri/test/`，接口和文件清单位于 `veri/interface/`、`veri/flist/`；模块级测试按功能归入 `verif/`，公共只读观察器位于 `verif/monitors/support/`。
+
+`verif/cases.json` 登记用例名称、测试入口、参数和超时时间，`verif/case_manager.py` 负责列出和运行已登记用例。每次执行使用独立构建目录，并记录命令、测试入口与清单的摘要、退出状态和日志；具体 RTL 与数据摘要由对应测试入口记录。`inventory` 递归列出测试入口，并标记实验、源码快照与生成目录供单独核查。登记前应核对实际参数、工具依赖、通过条件与输出位置。
+
+管理器按登记入口的退出状态汇总结果；各测试入口负责核对实际比较数量、成功标识和数据。用例清单及被登记的脚本属于项目源码，新增或修改后需要审查其参数、文件访问和结果检查；进程工作目录本身不限制程序访问其他目录。
+
+```bash
+make case-list
+make case-inventory
+make case-run CASE_ID=dma.abort CASE_ARGS='--verilator /path/to/verilator'
+python3 verif/case_manager.py describe verif/dma/window/run_four_state.py
+python3 verif/case_manager.py run dma.shared --bus-width 64 --seed 1
+```
+
+源码目录保存手写测试台、运行脚本、用例定义、独立参考模型和必要的固定输入。编译对象、生成的 RTL 快照、固件、自动生成的向量、可执行文件、波形、日志、覆盖率和测量报告统一保存到 `build/verification/<类别>/<配置与种子>/`。编译和仿真工具从该目录运行，临时编译文件放在对应的 `tmp/` 子目录；输出路径解析后必须位于仓库 `build/` 内。
+
+每个测试用例应明确以下内容：
+
+- 稳定且唯一的名称，以及对应模块或系统功能。
+- DUT 参数、时钟、复位、数据格式、种子和仿真器选项。
+- 激励、参考模型、预期结果数量及逐项比较方式。
+- 请求与响应握手、反压、错误、中止、恢复及完成时刻的检查。
+- 超时上限、成功标识及失败条件。
+
+运行记录应包含实际命令、工具版本、源码与输入摘要、进程退出码及测试结果。通过要求进程正常退出、预期比较全部完成且没有错误或超时；UVM 还要求 `UVM_ERROR` 和 `UVM_FATAL` 汇总均为零。测试程序打印成功标识时仍须核对脚本退出状态。数值正确性、周期、资源和布线时序分别记录。
+
+```bash
+make verification-path-test
+make verification-list
+make verification SUITES="paths dma" VERILATOR=/path/to/verilator
+python3 verif/dma/abort/run.py dma_abort --verilator /path/to/verilator \
+  --out build/verification/dma_abort
+```
+
+`verification` 按 `SUITES` 给出的顺序复用原有测试入口，遇到失败立即停止。
+
+| 测试套件 | 执行内容 |
+|---|---|
+| `paths` | 构建路径、符号链接和清理范围检查 |
+| `environment` | 标准环境、嵌套文件清单、运行目录及工具调用检查 |
+| `dma` | 带 UBSan 的 DMA 中止与事务测试 |
+| `dma-four-state` | XSim 四态窗口拼接、偏置完整性和真实共享 DMA，分别运行 32 位与 64 位总线 |
+| `conv`、`vector` | 现有卷积与向量回归 |
+| `tflm-build` | TFLM 与 NMSIS 小型实际编译及生成目录检查 |
+| `uvm-axil`、`uvm-soc` | 现有 AXI-Lite 与 SoC UVM 测试 |
+
+商业仿真器及其许可证必须可用，工具启动失败不计为测试通过。使用 `python3 verif/dma/window/run_four_state.py --list` 查看四态测试的名称、参数、源文件和通过条件。
+
 ## 共享 IA/PS、DiP 与初始化配置
 
 Verilator 检查使用统一 NPU 路径，并以独立整数模型比较输出。驱动、配置和原生接口测试可在主机执行。
@@ -15,18 +65,18 @@ make shared-memory-test VERILATOR=/path/to/verilator
 
 | 检查范围 | 内容与入口 |
 |---|---|
-| DiP | 完整行输入、对角传递、权重旋转、逐行选择与两组权重的重叠加载，见 [阵列测试](../test/dip_array/README.md)和[权重测试](../test/dip_weights/README.md) |
-| 计算核心 | 生产 `compute_core`、多 K tile 的 INT32 中间和、PS 恢复与最终输出时序，见[计算核心测试](../test/compute_core/README.md) |
-| 无损 PS | COPY、literal、Rice、Sparse128、frame 分配与逐行恢复，见 [PS 测试](../test/ps_compression/README.md) |
+| DiP | 完整行输入、对角传递、权重旋转、逐行选择与两组权重的重叠加载，见 [阵列测试](../verif/shared/cases/dip_array/README.md)和[权重测试](../verif/compute/dip_weights/README.md) |
+| 计算核心 | 生产 `compute_core`、多 K tile 的 INT32 中间和、PS 恢复与最终输出时序，见[计算核心测试](../verif/compute/core/README.md) |
+| 无损 PS | COPY、literal、Rice、Sparse128、frame 分配与逐行恢复，见 [PS 测试](../verif/ps/cases/ps_compression/README.md) |
 | 共享 bank | IA/PS 独立端口、同周期访问、字节写掩码、bank 分配、结构及物理映射，见[共享 RAM 映射](shared_ram_mapping.md) |
-| AUTO 驱动 | 物理 AXI 读写拍、请求开销、WS/IS、R/W、bank 分配、严格范围与输出容量，见[容量检查](../test/capacity/README.md) |
+| AUTO 驱动 | 物理 AXI 读写拍、请求开销、WS/IS、R/W、bank 分配、严格范围与输出容量，见[容量检查](../verif/capacity/cases/capacity/README.md) |
 | Prepared 接口 | 两套驱动 API、NMSIS 适配、arena 指针与软件回退，见 [TFLM 接口](../drivers/tflm/README.md) |
-| 重复 Invoke | 模型、权重、持久配置、arena 用量和规划计数保持稳定，见[生命周期测试](../test/prepared_lifecycle/README.md) |
+| 重复 Invoke | 模型、权重、持久配置、arena 用量和规划计数保持稳定，见[生命周期测试](../verif/tflm/prepared_lifecycle/README.md) |
 
 8 KiB bank 配置另行运行完整 NPU 的最大复用测试：
 
 ```bash
-python3 test/shared_ia_ps/run_geometry_npu.py \
+python3 verif/ps/shared_geometry/run.py \
   --bank-count 7 --bus-width 64 --jobs 2 \
   --verilator /path/to/verilator --out build/shared_geometry
 ```
@@ -40,7 +90,7 @@ python3 test/shared_ia_ps/run_geometry_npu.py \
 计算核心测试直接实例化生产 `compute_core`，可通过 Verilator 的 SystemVerilog 时序模式运行：
 
 ```bash
-python3 test/compute_core/run.py --verilator /path/to/verilator \
+python3 verif/compute/core/run.py --verilator /path/to/verilator \
   --out build/compute_core --jobs 1
 ```
 
@@ -49,13 +99,13 @@ python3 test/compute_core/run.py --verilator /path/to/verilator \
 完整 NPU 的权重切换测试同时检查 RAW32 与 adaptive，记录选择权重时阵列中的有效行、相邻 IA 组的重叠、FIFO 占用及 AXI 等待。直接输出用例覆盖单 K tile 的 WS 任务、S8 输出、逐张量量化、零偏置地址和额外输出容量；其他用例覆盖 PS 更新、偏置、逐通道量化、IS、S16 输出与逐 frame 调度。
 
 ```bash
-python3 test/weight_switch/run.py --out build/weight_switch/default \
+python3 verif/vector/cases/weight_switch/run.py --out build/weight_switch/default \
   --verilator /path/to/verilator --jobs 2
-python3 test/weight_switch/run.py --out build/weight_switch/fpga \
+python3 verif/vector/cases/weight_switch/run.py --out build/weight_switch/fpga \
   --bank-bytes 8192 --verilator /path/to/verilator --jobs 2
 ```
 
-同一组输入分别在两个源码版本运行时，第二次执行可用 `--reference` 指向第一次的 `summary.json`。工具先检查输入、参考输出和物理配置，再计算周期比。完整用法见[权重切换测试](../test/weight_switch/README.md)。
+同一组输入分别在两个源码版本运行时，第二次执行可用 `--reference` 指向第一次的 `summary.json`。工具先检查输入、参考输出和物理配置，再计算周期比。完整用法见[权重切换测试](../verif/vector/cases/weight_switch/README.md)。
 
 ## C7 检查汇总
 
@@ -94,7 +144,7 @@ make vcs-nmsis-abi
 make vcs-tflm
 ```
 
-`vcs-unit` 运行 DMA、部分和存储、计算核心和 NPU 顶层测试；`vcs-axil` 和 `vcs-soc` 运行 UVM 测试；`vcs-nmsis-abi` 运行驱动接口测试。`make vcs-pcr-soc` 运行统一路径 PS 压缩的 SoC 测试。运行日志和构建产物分别位于 `build/vcs/` 和 `veri/sim/runs/`。
+`vcs-unit` 运行 DMA、部分和存储、计算核心和 NPU 顶层测试；`vcs-axil` 和 `vcs-soc` 运行 UVM 测试；`vcs-nmsis-abi` 运行驱动接口测试。`make vcs-pcr-soc` 运行统一路径 PS 压缩的 SoC 测试。构建产物和运行日志分别位于 `build/verification/vcs/unit/` 和 `build/verification/uvm/`。
 
 可用 `SIZE`、`IA_CACHE_BLOCKS`、`PS_FRAME_COUNT`、`SEED` 等变量设置参数，使用 `make help` 查看入口。
 
@@ -112,7 +162,7 @@ vivado -mode batch -source fpga/vivado/tflm_ai_dsa_soc/scripts/run_batch_synth.t
 
 FPGA 默认配置为 `config/npu_fpga.mk`，共享 bank 为 8 KiB。Yosys 实际映射检查覆盖 6、7、8、9 个 bank，对应 12、14、16、18 个 `RAMB36E1`，共享数据容量全部使用。测试命令及独立 parity 容量见[共享 RAM 映射](shared_ram_mapping.md)。
 
-本次已运行 Verilator 和 Yosys。当前环境没有 Vivado，Vivado 综合、布局布线和时序结果由上述工程流程生成。
+Vivado 综合、布局布线和时序结果由上述工程流程生成。
 
 ## ASIC
 

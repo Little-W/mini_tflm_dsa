@@ -46,10 +46,10 @@ ASIC 功能仿真使用同步读、逐位写掩码和同址并发检查模型。
 ## 运行命令
 
 ```bash
-python3 test/rtl_layout/check.py --out build/rtl_layout
-python3 test/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
-python3 test/asic_integration/run.py --out build/asic_integration --verilator verilator --jobs 1
-python3 test/requant_group_buffer_npu/run.py --source-root . --out build/asic_structure
+python3 verif/shared/cases/rtl_layout/check.py --out build/rtl_layout
+python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --verilator verilator --jobs 1
+python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
+python3 verif/arithmetic/cases/requant_group_buffer_npu/run.py --source-root . --out build/asic_structure
 python3 scripts/fpga/open_fpga_synth.py --source-root . --cases soc_top \
   --out build/soc_measurement --max-register-path-cells 10 --require-register-path-limit
 python3 scripts/asic/run_ps_synthesis.py --profile npu_r16_150 \

@@ -1,0 +1,8 @@
+<mxfile host="app.diagrams.net" type="device"><diagram id="catalog" name="通用模块分类"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="900" pageHeight="700"><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="title" value="rtl/common 模块分类" style="text;html=1;fontSize=28;fontStyle=1;align=center;" vertex="1" parent="1"><mxGeometry x="150" y="20" width="600" height="50" as="geometry"/></mxCell>
+<mxCell id="a" value="算术 arithmetic&#xa;9 个模块" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#222222;strokeWidth=2;fontSize=24;" vertex="1" parent="1"><mxGeometry x="60" y="120" width="340" height="160" as="geometry"/></mxCell>
+<mxCell id="b" value="比较 compare&#xa;9 个模块" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d6eaf8;strokeColor=#222222;strokeWidth=2;fontSize=24;" vertex="1" parent="1"><mxGeometry x="500" y="120" width="340" height="160" as="geometry"/></mxCell>
+<mxCell id="c" value="逻辑 logic&#xa;5 个模块" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d7eed5;strokeColor=#222222;strokeWidth=2;fontSize=24;" vertex="1" parent="1"><mxGeometry x="60" y="370" width="340" height="160" as="geometry"/></mxCell>
+<mxCell id="d" value="存储 memory&#xa;3 个模块" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe0e3;strokeColor=#222222;strokeWidth=2;fontSize=24;" vertex="1" parent="1"><mxGeometry x="500" y="370" width="340" height="160" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

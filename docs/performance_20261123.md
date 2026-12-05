@@ -180,7 +180,7 @@ NPU 在 3 项 GEMM 与 `Conv 32×32` 中周期较少，NVDLA 在另外 2 项卷�
 
 #### 初始化与规划计时
 
-固件通过 CPU `rdcycle` 读取完整 `MicroInterpreter::Invoke` 的起止周期。该区间包含解释器的算子调度与执行；初始化和调用结束后的输出检查分别位于区间之外。`trace` 运行逐个记录算子输出，用于数值检查，其附加记录时间不参与上表平均值。计时实现位于 [`test/model_benchmark/firmware.cc`](../test/model_benchmark/firmware.cc)。
+固件通过 CPU `rdcycle` 读取完整 `MicroInterpreter::Invoke` 的起止周期。该区间包含解释器的算子调度与执行；初始化和调用结束后的输出检查分别位于区间之外。`trace` 运行逐个记录算子输出，用于数值检查，其附加记录时间不参与上表平均值。计时实现位于 [`verif/tflm/cases/model_benchmark/firmware.cc`](../verif/tflm/cases/model_benchmark/firmware.cc)。
 
 `init_cycles` 从 `InitializeTarget` 之前开始，包含模型读取、算子注册、解释器构造、`AllocateTensors`、输入复制和张量信息记录。`planning_cycles` 累加 [`dsa_schedule_cached_plan`](../drivers/dsa_schedule_impl.h) 的测量时间，包括计划缓存查询和计划生成；该数值在调用 `Invoke` 之前读取，**已经包含在初始化周期中**。每次运行均从重新启动的模拟系统开始。当前两种配置的初始化和规划数值相同：
 
@@ -218,31 +218,31 @@ MODEL_LOW_LATENCY_RESULTS="build/performance_20261123/models_fast/results"
 MODEL_PREPARED="/absolute/path/to/npu_gemmini_bird_axi64_80k_20261117/prepared"
 MODEL_AUDIT_OUT="build/performance_20261123/model_audit"
 
-python3 test/gemmini_comparison/audit_model_outputs.py \
+python3 verif/performance/cases/gemmini_comparison/audit_model_outputs.py \
   --results-root "$MODEL_REFERENCE_RESULTS" \
   --prepared-root "$MODEL_PREPARED" \
   --out "$MODEL_AUDIT_OUT/reference.json"
 
-python3 test/gemmini_comparison/audit_model_outputs.py \
+python3 verif/performance/cases/gemmini_comparison/audit_model_outputs.py \
   --results-root "$MODEL_DEFAULT_RESULTS" \
   --prepared-root "$MODEL_PREPARED" \
-  --experiment-runner test/gemmini_comparison/run_storage_models.py \
+  --experiment-runner verif/performance/cases/gemmini_comparison/run_storage_models.py \
   --out "$MODEL_AUDIT_OUT/registered.json"
 
-python3 test/gemmini_comparison/audit_model_outputs.py \
+python3 verif/performance/cases/gemmini_comparison/audit_model_outputs.py \
   --results-root "$MODEL_LOW_LATENCY_RESULTS" \
   --prepared-root "$MODEL_PREPARED" \
-  --experiment-runner test/gemmini_comparison/run_storage_models.py \
+  --experiment-runner verif/performance/cases/gemmini_comparison/run_storage_models.py \
   --out "$MODEL_AUDIT_OUT/fast.json"
 
-python3 test/gemmini_comparison/compare_model_bytes.py \
+python3 verif/performance/cases/gemmini_comparison/compare_model_bytes.py \
   --reference "$MODEL_AUDIT_OUT/reference.json" \
   --current "$MODEL_AUDIT_OUT/registered.json" \
   --reference-results-root "$MODEL_REFERENCE_RESULTS" \
   --current-results-root "$MODEL_DEFAULT_RESULTS" \
   --out "$MODEL_AUDIT_OUT/bytes_reference_to_registered.json"
 
-python3 test/gemmini_comparison/compare_model_bytes.py \
+python3 verif/performance/cases/gemmini_comparison/compare_model_bytes.py \
   --reference "$MODEL_AUDIT_OUT/reference.json" \
   --current "$MODEL_AUDIT_OUT/fast.json" \
   --reference-results-root "$MODEL_REFERENCE_RESULTS" \
@@ -293,7 +293,7 @@ TASK_VERILATOR="$TASK_REF/tools/verilator/bin/verilator"
 export VERILATOR_ROOT="$TASK_REF/tools/verilator"
 export PYTHONPATH="$TASK_REPO/test:$TASK_REPO"
 
-"$TASK_PY" test/capacity/check_elaboration.py \
+"$TASK_PY" verif/capacity/cases/capacity/check_elaboration.py \
   --target generic --bus-width 64 --vector-pe-count 16 \
   --verilator "$TASK_VERILATOR" --output-root "$TASK_OUT/capacity_fast" \
   --set PCR_ENGINE=1 --set SIZE=16 --set IA_CACHE_BLOCKS=4 \
@@ -305,28 +305,28 @@ export PYTHONPATH="$TASK_REPO/test:$TASK_REPO"
   --set CAPACITY_BUDGET_SCOPE=logical-state \
   --set CAPACITY_REPRESENTATION=raw32 --set CONV_LOW_LATENCY=1
 
-"$TASK_PY" test/gemmini_comparison/run_storage_operators.py \
+"$TASK_PY" verif/performance/cases/gemmini_comparison/run_storage_operators.py \
   --repo "$TASK_REPO" --reference-root "$TASK_REF" \
   --workloads "$TASK_REF/workloads" --out "$TASK_OUT/operators_fast" \
   --verilator "$TASK_VERILATOR" --jobs 2 \
   --bank-bytes 4096 --bank-count 9 --cache-bytes 16384 \
   --pe-count 16 --conv-low-latency
 
-"$TASK_PY" test/gemmini_comparison/check_public_operators.py \
+"$TASK_PY" verif/performance/cases/gemmini_comparison/check_public_operators.py \
   --run "$TASK_OUT/operators_fast" --out "$TASK_OUT/comparison_fast" \
   --require-leading-gemm
 
-"$TASK_PY" test/gemmini_comparison/prepare_regression_operators.py \
+"$TASK_PY" verif/performance/cases/gemmini_comparison/prepare_regression_operators.py \
   --out "$TASK_OUT/numeric_workloads" --seed 20261123
 
-"$TASK_PY" test/gemmini_comparison/run_storage_operators.py \
+"$TASK_PY" verif/performance/cases/gemmini_comparison/run_storage_operators.py \
   --repo "$TASK_REPO" --reference-root "$TASK_REF" \
   --workloads "$TASK_OUT/numeric_workloads" --out "$TASK_OUT/numeric_fast" \
   --verilator "$TASK_VERILATOR" --jobs 2 \
   --bank-bytes 4096 --bank-count 9 --cache-bytes 16384 \
   --pe-count 16 --conv-low-latency
 
-"$TASK_PY" test/gemmini_comparison/run_storage_models.py \
+"$TASK_PY" verif/performance/cases/gemmini_comparison/run_storage_models.py \
   --repo "$TASK_REPO" --out "$TASK_OUT/models_fast" \
   --prepared "$TASK_REF/prepared" \
   --gcc "$TASK_REF/tools/xpack-riscv-none-elf-gcc-14.2.0-3/bin/riscv-none-elf-gcc" \
@@ -423,9 +423,9 @@ done
 工具自身的实际运行检查可由以下命令复现：
 
 ```bash
-python3 test/opensta_analysis/run.py \
+python3 verif/fpga/cases/opensta_analysis/run.py \
   --sta "$TASK_STA" --liberty "$TASK_LIB" --out "$TASK_OUT/opensta_tool_test"
-python3 test/standard_cell_resize/run.py \
+python3 verif/asic/cases/standard_cell_resize/run.py \
   --sta "$TASK_STA" --liberty "$TASK_LIB" --out "$TASK_OUT/drive_selection_test"
 ```
 
@@ -443,7 +443,7 @@ python3 test/standard_cell_resize/run.py \
 | [timing.json](data/performance_20261123/timing.json) | 工艺、约束、映射、时序与源码检查 |
 | [nvdla_ar2.csv](data/performance_20261123/nvdla_ar2.csv) | NVDLA 独立条件下的 6 项逐项结果 |
 
-公开实现使用固定版本：[Gemmini-BiRD](https://github.com/dwconv/gemmini-dwconv/tree/4a33b75f975297e309847f41f81f4c0f8b20b81d)、[VTA](https://github.com/apache/tvm-vta/tree/d4a15f627d5cc9762a82270d1be60a136e6af9c2)、[Google Coral NPU](https://github.com/google-coral/coralnpu/tree/f385a31b4af454be21063fca1d17351b35a3a99c)、[NVDLA](https://github.com/nvdla/hw/tree/1a65f1f5b48268accaa47c95f95c2601918be095)。公开对象的固定测量值及输入形状保存在 `test/gemmini_comparison/public_operator_reference_20261123.json`。本次对最终合并的 NPU 源码重新构建并运行全部算子；公开对象采用同一参考实验已验证的逐项结果。
+公开实现使用固定版本：[Gemmini-BiRD](https://github.com/dwconv/gemmini-dwconv/tree/4a33b75f975297e309847f41f81f4c0f8b20b81d)、[VTA](https://github.com/apache/tvm-vta/tree/d4a15f627d5cc9762a82270d1be60a136e6af9c2)、[Google Coral NPU](https://github.com/google-coral/coralnpu/tree/f385a31b4af454be21063fca1d17351b35a3a99c)、[NVDLA](https://github.com/nvdla/hw/tree/1a65f1f5b48268accaa47c95f95c2601918be095)。公开对象的固定测量值及输入形状保存在 `verif/performance/cases/gemmini_comparison/public_operator_reference_20261123.json`。本次对最终合并的 NPU 源码重新构建并运行全部算子；公开对象采用同一参考实验已验证的逐项结果。
 
 
 ## 11. 导入提交

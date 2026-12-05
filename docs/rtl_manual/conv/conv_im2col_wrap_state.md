@@ -2,15 +2,15 @@
 
 [卷积模块总览](../conv.md)
 
-![几何回绕状态的更新路径](../figures/conv/geometry-wrap-state.png)
+![回绕状态逐位更新](../figures/conv/wrap-update-flow.png)
 
-[Draw.io 图源](../figures/conv/geometry-wrap-state.drawio)
+图源：[Draw.io](../figures/conv/wrap-update-flow.drawio) · [SVG](../figures/conv/wrap-update-flow.svg)。
 
 ## 功能与时序
 
 从 6 位 `i_row_candidate`、9 位 `i_tap_candidate` 及配置、描述符、流状态生成 3 位 `o_wrap`；内部 `u_wrap_update` 选择写入和值。
 
-时序：`rst_n` 异步复位；配置、提交或流推进等条件决定各位在 `clk` 上升沿更新。
+时序：`rst_n` 异步复位；配置、提交或流推进等条件决定各位在 `clk` 上升沿更新。图示一个寄存位的写入选择，`wrap_write` 中对应的位为零时该寄存位保持原值。
 
 ## 实例层次
 

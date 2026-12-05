@@ -4,17 +4,17 @@
 
 ## 功能与时序
 
-![描述符的候选地址与提交路径](../figures/conv/im2col-descriptor.png)
+![提交描述符的字段选择](../figures/conv/descriptor-selection-flow.png)
 
-图示候选地址的主要数据通路。`p_register_descriptor` 使能时，准备地址进入 `preparing_tile`，提交处理使用保存的描述符；关闭时描述符使用直接准备结果。图源：[im2col-descriptor.drawio](../figures/conv/im2col-descriptor.drawio)。
+图示提交描述符的字段选择。`p_register_descriptor` 使能时，提交处理使用保存的描述符；关闭时使用当前准备结果。图源：[Draw.io](../figures/conv/descriptor-selection-flow.drawio) · [SVG](../figures/conv/descriptor-selection-flow.svg)。
 
-模块准备输入分块描述符、复用窗口上下文并保存提交数据。输入包括 `i_tile_valid`、`i_tile_ready`、`i_tile_p0`、`i_tile_q0`、行列数及槽号，另接收几何、缓存字和当前状态上下文；`o_tile_prepared_valid` 指示准备项有效，`o_tile_commit` 指示提交，`o_committing_tile_packed` 提供打包的描述符。`i_commit_request` 表示允许提交的资格，`p_register_descriptor` 决定描述符是否经过寄存路径。模块由 `i_clk` 工作，`i_rst_n` 异步低有效复位。
+模块准备输入分块描述符、复用窗口上下文并保存提交数据。输入包括 `i_tile_valid`、`i_tile_ready`、`i_tile_p0`、`i_tile_q0`、行列数及槽号，另接收几何、缓存字和当前状态上下文；`o_tile_prepared_valid` 指示准备项有效，`o_tile_commit` 指示提交，`o_committing_tile_packed` 提供打包的描述符。`i_commit_request` 表示允许提交准备项，`p_register_descriptor` 决定描述符是否经过寄存路径。模块由 `i_clk` 工作，`i_rst_n` 异步低有效复位。
 
 
 
-`i_tile_valid && i_tile_ready` 形成接收事件。直接模式下，该事件同时产生 `o_tile_commit`；寄存模式下，根据 `p_parallel_commit` 选择外部提交资格，或等待准备项有效、错误未置位且前端空闲或当前分块结束。`u_bounds` 检查空间、归约和通道组范围；`u_addresses` 计算候选地址和数据字匹配，`u_prepared_address` 形成准备首地址，`u_commit` 计算提交描述符；`u_word_status` 在有效快速描述符提交时保存数据字命中和填充状态。
+`i_tile_valid && i_tile_ready` 形成接收事件。直接模式下，该事件同时产生 `o_tile_commit`；寄存模式下，根据 `p_parallel_commit` 选择外部提供的提交允许信号，或等待准备项有效、错误未置位且前端空闲或当前分块结束。`u_bounds` 检查空间位置、累加位置和通道组范围；`u_addresses` 计算候选地址和数据字匹配，`u_prepared_address` 形成准备首地址，`u_commit` 计算提交描述符；`u_word_status` 在有效快速描述符提交时保存数据字命中和填充状态。
 
-`i_tile_p0` 和 `i_tile_q0` 分别给出空间位置与归约位置的起点，`i_tile_rows`、`i_tile_cols` 给出分块范围；参见[输入图像与展开矩阵示例](conv_im2col_frontend.md#输入图像与展开矩阵)及[坐标与地址计算](conv_im2col_geometry.md#坐标与地址计算)。
+`i_tile_p0` 和 `i_tile_q0` 分别给出空间位置与累加位置的起点，`i_tile_rows`、`i_tile_cols` 给出分块范围；参见[输入图像与展开矩阵示例](conv_im2col_frontend.md#输入图像与展开矩阵)及[坐标与地址计算](conv_im2col_geometry.md#坐标与地址计算)。
 
 ## 实例层次
 
@@ -35,9 +35,9 @@
 | `i_tile_valid` | 输入 | `1` | 输入描述符有效 |
 | `i_tile_ready` | 输入 | `1` | 当前允许接收描述符 |
 | `i_tile_finish` | 输入 | `1` | 当前分块在本周期完成 |
-| `i_commit_request` | 输入 | `1` | 已完成空闲及缓存响应条件合并的准备项提交资格 |
+| `i_commit_request` | 输入 | `1` | 已合并空闲及缓存响应条件，允许提交准备项 |
 | `i_tile_p0` | 输入 | `[31:0]` | 输入描述符的空间起点 |
-| `i_tile_q0` | 输入 | `[31:0]` | 输入描述符的归约起点 |
+| `i_tile_q0` | 输入 | `[31:0]` | 输入描述符的累加起点 |
 | `i_tile_rows` | 输入 | `[p_rw-1:0]` | 输入描述符的有效行数 |
 | `i_tile_cols` | 输入 | `[p_rw-1:0]` | 输入描述符的列数，零表示完整分块 |
 | `i_tile_slot` | 输入 | `[p_slot_w-1:0]` | 输入描述符的目标缓存槽 |
@@ -46,7 +46,7 @@
 | `i_error` | 输入 | `1` | 当前任务出现错误 |
 | `i_state` | 输入 | `$bits(conv_im2col_frontend_pkg::st_t)` | 前端当前运行状态 |
 | `i_c` | 输入 | `$bits(conv_im2col_pkg::conv_cfg_t)` | 当前卷积配置 |
-| `i_reduction_len` | 输入 | `[31:0]` | 当前配置的归约长度 |
+| `i_reduction_len` | 输入 | `[31:0]` | 当前配置的累加长度 |
 | `i_position_count` | 输入 | `[31:0]` | 当前配置的空间位置数量 |
 | `i_position_high_minus_one_q` | 输入 | `[p_row_high_w-1:0]` | 空间位置数量高段减一的保存值 |
 | `i_last_group_channel_q` | 输入 | `[15:0]` | 通道组末位置的保存值 |
@@ -55,10 +55,10 @@
 | `i_initial_group_relation` | 输入 | `[2:0]` | 当前起始通道已保存的高段范围关系 |
 | `i_group_range_next` | 输入 | `[5:0] [p_saved_group_lanes:0]` | 各候选通道位置的组内范围标志 |
 | `i_p0` | 输入 | `[31:0]` | 当前描述符的空间起点 |
-| `i_q0` | 输入 | `[31:0]` | 当前描述符的归约起点 |
+| `i_q0` | 输入 | `[31:0]` | 当前描述符的累加起点 |
 | `i_tap0` | 输入 | `[31:0]` | 当前描述符的卷积核位置 |
-| `i_next_group_q` | 输入 | `[32:0]` | 下一通道组的归约位置 |
-| `i_skip_group_q` | 输入 | `[32:0]` | 跳过一个通道组的归约位置 |
+| `i_next_group_q` | 输入 | `[32:0]` | 下一通道组的累加位置 |
+| `i_skip_group_q` | 输入 | `[32:0]` | 跳过一个通道组的累加位置 |
 | `i_rows_q` | 输入 | `[p_tile_count_w-1:0]` | 当前描述符保存的有效行数 |
 | `i_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前描述符保存的列数 |
 | `i_ox_q` | 输入 | `[15:0]` | 当前输出列坐标 |
@@ -119,7 +119,7 @@
 | `i_next_row_addr` | 输入 | `[31:0]` | 下一输出行起点的字节地址 |
 | `i_tile_ready_context` | 输入 | `1` | 当前运行上下文允许接收描述符 |
 | `o_tile_rows_in_range` | 输出 | `1` | 输入描述符的全部行处于空间范围内 |
-| `o_tile_q_before_end` | 输出 | `1` | 输入归约起点小于归约长度 |
+| `o_tile_q_before_end` | 输出 | `1` | 输入累加起点小于累加长度 |
 | `o_window_group_remaining_q` | 输出 | `[16:0]` | 保存窗口起点的剩余通道数 |
 | `o_incoming_next_tile_fast` | 输出 | `1` | 输入描述符可直接继承下一空间分块位置 |
 | `o_incoming_next_position_fast` | 输出 | `1` | 输入描述符可复用下一空间窗口 |

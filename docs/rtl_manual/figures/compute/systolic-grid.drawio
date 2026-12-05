@@ -1,0 +1,434 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="四行四列数据连接">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1340" pageHeight="1600">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="脉动阵列的数据连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=34;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="100" y="20" width="1140" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="4×4 连接示例；实际默认规模为 16×16" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=23;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="100" y="80" width="1140" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="column_0" value="第 0 列" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="160" y="128" width="180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="label_0_0" value="初始&#10;部分和" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="155" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_0_0" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#596879;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="184" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_0_1" value="装载&#10;权重" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="215" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_0_1" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#202830;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="244" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_0_2" value="输入&#10;数据" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="275" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_0_2" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#087DBA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="304" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="column_1" value="第 1 列" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="440" y="128" width="180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="label_1_0" value="初始&#10;部分和" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="435" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_1_0" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#596879;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="464" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_1_1" value="装载&#10;权重" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="495" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_1_1" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#202830;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="524" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_1_2" value="输入&#10;数据" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="555" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_1_2" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#087DBA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="584" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="column_2" value="第 2 列" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="720" y="128" width="180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="label_2_0" value="初始&#10;部分和" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="715" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_2_0" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#596879;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="744" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_2_1" value="装载&#10;权重" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="775" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_2_1" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#202830;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="804" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_2_2" value="输入&#10;数据" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="835" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_2_2" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#087DBA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="864" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="column_3" value="第 3 列" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="128" width="180" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="label_3_0" value="初始&#10;部分和" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="995" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_3_0" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#596879;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1024" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_3_1" value="装载&#10;权重" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1055" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_3_1" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#202830;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1084" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="label_3_2" value="输入&#10;数据" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1115" y="168" width="70" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="in_3_2" value="" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#087DBA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1144" y="238" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="row_0" value="第 0 行" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="296" width="120" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_0_0" value="计算单元&#10;PE[0,0]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="160" y="280" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_0_1" value="计算单元&#10;PE[0,1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="440" y="280" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_0_2" value="计算单元&#10;PE[0,2]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="720" y="280" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_0_3" value="计算单元&#10;PE[0,3]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="280" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="row_1" value="第 1 行" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="576" width="120" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_1_0" value="计算单元&#10;PE[1,0]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="160" y="560" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_1_1" value="计算单元&#10;PE[1,1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="440" y="560" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_1_2" value="计算单元&#10;PE[1,2]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="720" y="560" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_1_3" value="计算单元&#10;PE[1,3]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="560" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="row_2" value="第 2 行" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="856" width="120" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_2_0" value="计算单元&#10;PE[2,0]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="160" y="840" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_2_1" value="计算单元&#10;PE[2,1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="440" y="840" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_2_2" value="计算单元&#10;PE[2,2]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="720" y="840" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_2_3" value="计算单元&#10;PE[2,3]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="840" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="row_3" value="第 3 行" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="8" y="1136" width="120" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_3_0" value="计算单元&#10;PE[3,0]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="160" y="1120" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_3_1" value="计算单元&#10;PE[3,1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="440" y="1120" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_3_2" value="计算单元&#10;PE[3,2]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="720" y="1120" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="pe_3_3" value="计算单元&#10;PE[3,3]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#3E4C59;strokeWidth=2;strokeColor=#3E4C59;fillColor=#F5F7FA;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="1120" width="180" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="input_0_0" source="in_0_0" target="pe_0_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_0_1" source="in_0_1" target="pe_0_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_0_2" source="in_0_2" target="pe_0_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.8333333333333334;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_0_0" source="pe_0_0" target="pe_1_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_0_0" source="pe_0_0" target="pe_1_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_1_0" source="pe_1_0" target="pe_2_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_1_0" source="pe_1_0" target="pe_2_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_2_0" source="pe_2_0" target="pe_3_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_2_0" source="pe_2_0" target="pe_3_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out_0" value="结果 0&#10;sum_out[0]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="120" y="1360" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_output_0" source="pe_3_0" target="out_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_1_0" source="in_1_0" target="pe_0_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_1_1" source="in_1_1" target="pe_0_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_1_2" source="in_1_2" target="pe_0_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.8333333333333334;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_0_1" source="pe_0_1" target="pe_1_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_0_1" source="pe_0_1" target="pe_1_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_1_1" source="pe_1_1" target="pe_2_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_1_1" source="pe_1_1" target="pe_2_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_2_1" source="pe_2_1" target="pe_3_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_2_1" source="pe_2_1" target="pe_3_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out_1" value="结果 1&#10;sum_out[1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="400" y="1360" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_output_1" source="pe_3_1" target="out_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_2_0" source="in_2_0" target="pe_0_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_2_1" source="in_2_1" target="pe_0_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_2_2" source="in_2_2" target="pe_0_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.8333333333333334;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_0_2" source="pe_0_2" target="pe_1_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_0_2" source="pe_0_2" target="pe_1_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_1_2" source="pe_1_2" target="pe_2_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_1_2" source="pe_1_2" target="pe_2_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_2_2" source="pe_2_2" target="pe_3_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_2_2" source="pe_2_2" target="pe_3_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out_2" value="结果 2&#10;sum_out[2]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="680" y="1360" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_output_2" source="pe_3_2" target="out_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_3_0" source="in_3_0" target="pe_0_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_3_1" source="in_3_1" target="pe_0_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="input_3_2" source="in_3_2" target="pe_0_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.8333333333333334;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_0_3" source="pe_0_3" target="pe_1_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_0_3" source="pe_0_3" target="pe_1_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_1_3" source="pe_1_3" target="pe_2_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_1_3" source="pe_1_3" target="pe_2_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_2_3" source="pe_2_3" target="pe_3_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.16666666666666666;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_2_3" source="pe_2_3" target="pe_3_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="weight">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out_3" value="结果 3&#10;sum_out[3]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="960" y="1360" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_output_3" source="pe_3_3" target="out_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.16666666666666666;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="sum_output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="data_0_1" source="pe_0_1" target="pe_1_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="400" />
+              <mxPoint x="390" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_0_2" source="pe_0_2" target="pe_1_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="670" y="400" />
+              <mxPoint x="670" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_0_3" source="pe_0_3" target="pe_1_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="950" y="400" />
+              <mxPoint x="950" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wrap_left_0" value="1" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="58" y="378" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_left_0_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="430" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_0" value="1" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1238" y="598" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_0_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="650" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_out_0" source="pe_0_0" target="wrap_left_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_in_0" source="wrap_right_0" target="pe_1_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.5;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_in">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="data_1_1" source="pe_1_1" target="pe_2_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="680" />
+              <mxPoint x="390" y="900" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_1_2" source="pe_1_2" target="pe_2_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="670" y="680" />
+              <mxPoint x="670" y="900" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_1_3" source="pe_1_3" target="pe_2_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="950" y="680" />
+              <mxPoint x="950" y="900" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wrap_left_1" value="2" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="58" y="658" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_left_1_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="710" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_1" value="2" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1238" y="878" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_1_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="930" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_out_1" source="pe_1_0" target="wrap_left_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_in_1" source="wrap_right_1" target="pe_2_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.5;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_in">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="data_2_1" source="pe_2_1" target="pe_3_0" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="960" />
+              <mxPoint x="390" y="1180" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_2_2" source="pe_2_2" target="pe_3_1" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="670" y="960" />
+              <mxPoint x="670" y="1180" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="data_2_3" source="pe_2_3" target="pe_3_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="950" y="960" />
+              <mxPoint x="950" y="1180" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="wrap_left_2" value="3" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="58" y="938" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_left_2_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="990" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_2" value="3" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=25;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1238" y="1158" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_right_2_label" value="回绕连接" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="1210" width="100" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_out_2" source="pe_2_0" target="wrap_left_2" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.6666666666666666;entryX=1;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_in_2" source="wrap_right_2" target="pe_3_3" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.5;entryX=1;entryY=0.3333333333333333;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="data_wrap_in">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_0" value="输入数据：跨行向左移动" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=1;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1460" width="400" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_1" value="预取权重：同列向下装载" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="470" y="1460" width="400" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_2" value="部分和：同列向下累加" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=1;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="900" y="1460" width="400" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="wrap_note" value="同号圆端点表示同一条内部连线：第 0 列的数据送至下一行末列。" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1510" width="1260" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="path_note" value="输入 0 的路径：PE[0,0] → PE[1,3] → PE[2,2] → PE[3,1]" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=22;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1550" width="1260" height="32" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

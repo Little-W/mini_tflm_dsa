@@ -1,0 +1,80 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "count",
+      "wave": "=...................",
+      "period": 0.5,
+      "data": [
+        "4"
+      ]
+    },
+    {
+      "name": "fill_state",
+      "wave": "=...................",
+      "period": 0.5,
+      "data": [
+        "vA"
+      ]
+    },
+    {
+      "name": "m_axi_rvalid",
+      "wave": "1...0.1...........0.",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rdata",
+      "wave": "=.=.x.=.=.=.=.=.=.x.",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB",
+        "vC",
+        "vD",
+        "vE",
+        "vF",
+        "vG",
+        "vH"
+      ]
+    },
+    {
+      "name": "m_axi_rresp",
+      "wave": "=...x.=.=.=.......x.",
+      "period": 0.5,
+      "data": [
+        "0",
+        "0",
+        "2",
+        "0"
+      ]
+    },
+    {
+      "name": "m_axi_rlast",
+      "wave": "0...x.0...........x.",
+      "period": 0.5
+    },
+    {
+      "name": "conv_error",
+      "wave": "0...................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "AXI读响应错误与剩余返回",
+    "tock": 47
+  },
+  "foot": {
+    "text": "C47–C56；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

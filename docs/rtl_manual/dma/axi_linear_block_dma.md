@@ -4,9 +4,9 @@
 
 源码：[axi_linear_block_dma.sv](../../../rtl/npu/dma/block/axi_linear_block_dma.sv)。模块分别管理块读取与块写入，可同时执行两者。
 
-![线性块 DMA 读写数据路径](../figures/dma/linear-block.png)
+![线性块 DMA 写数据选择](../figures/dma/linear-write-data-flow.png)
 
-图中分别表示读地址、读响应和写入的主要处理路径；读取命令上下文还用于解释后续响应。可编辑图源为 [linear-block.drawio](../figures/dma/linear-block.drawio)。
+图中展示写数据和字节掩码的组合选择，写数据有效性和传输仍由 `m_axi_wvalid && m_axi_wready` 决定。中止时若已有写数据等待接收，控制器先保存并继续提供该数据及掩码；保存的数据被接收后，剩余数据的掩码置零。可编辑图源为 [linear-write-data-flow.drawio](../figures/dma/linear-write-data-flow.drawio)，另提供 [SVG](../figures/dma/linear-write-data-flow.svg)。
 
 读取接口使用 `rd_start`、`rd_start_ready`、`rd_tag` 和 `rd_base_addr`、`rd_row_stride`、`rd_rows_to_read`、`rd_valid_cols`、`rd_burst_len_m1`、`rd_slot_id`、`rd_use_16bits`、`rd_lhs_zp`。接收条件包含 `rd_start && rd_start_ready && !abort`。已接收描述符按顺序保存响应上下文，`rd_response_tag` 随寄存后的数据提供，`rd_finish_tag` 标识当前完成的描述符。`rd_finish_beat` 在最后一行的最后一个响应拍被接收时有效；`rd_done` 在后续寄存周期有效。`rd_error` 汇总读取响应错误。
 
@@ -14,7 +14,7 @@
 
 写入接口由 `wr_start` 和 `wr_base_addr`、`wr_row_stride`、`wr_rows_to_write`、`wr_burst_len_m1` 提供命令；`src_wvalid && src_wready` 接收 `src_wdata` 和字节掩码 `src_wmask`。模块按行地址进行字节移位，拆分跨页突发，通过 `m_axi_aw*`、`m_axi_w*` 和 `m_axi_b*` 完成写入。`abort` 出现时，已经有效且等待接收的写数据拍得到保持，已接收写地址对应的剩余突发使用零字节使能排空。
 
-![AXI 写数据末拍等待接收的时序](../figures/dma/linear-write-stall.png)
+![AXI 最后一次写数据传输等待接收的时序](../figures/dma/linear-write-stall.png)
 
 图示已接收写地址的多拍突发，其最后一拍在 `m_axi_wvalid` 有效后等待下游 `m_axi_wready`。图中上游在暂停期间保持源数据和字节掩码，并且 `abort` 保持无效。等待期间 `m_axi_wdata`、`m_axi_wstrb` 和 `m_axi_wlast` 保持，`m_axi_wvalid` 与 `m_axi_wready` 均有效的上升沿完成该拍传输。图中等待周期仅为示例，实际等待时间由下游决定。可编辑源为 [linear-write-stall.json5](../figures/dma/linear-write-stall.json5)，另提供 [SVG](../figures/dma/linear-write-stall.svg) 和[离线查看页面](../figures/dma/linear-write-stall.html)。
 
@@ -48,7 +48,7 @@
 | `rd_use_16bits` | input | `1 位` | 块读取：输入元素采用16 位格式 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 块读取：输入元素的有符号零点 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_busy` | output | `1 位` | 块读取：块传输正在执行 | 组合状态输出 |
-| `rd_done` | output | `1 位` | 块读取：本次块传输完成 | 最后一行末拍接收后的寄存周期有效 |
+| `rd_done` | output | `1 位` | 块读取：本次块传输完成 | 最后一行的最后一次数据传输被接收后，在后续寄存周期有效 |
 | `rd_finish_beat` | output | `1 位` | 当前接收数据拍结束一个读命令 | 最后一行的末个读取数据拍接收时有效 |
 | `wr_start` | input | `1 位` | 块写入：启动本次块传输 | wr_start && !wr_busy && !abort 时于上升沿接收写命令 |
 | `wr_base_addr` | input | `[REG_WIDTH-1:0]` | 块写入：本次传输的首字节地址 | wr_start && !wr_busy && !abort 时于上升沿接收写命令 |

@@ -2,9 +2,9 @@
 
 ### `conv_tile_group_low`
 
-![分块低位范围结构](../figures/conv-stream/tile-low-structure.png)
+![低位范围的通用计算](../figures/conv-stream/tile-low-general.png)
 
-图示范围：五位专用实现与通用实现两个互斥的参数分支。
+图示通用参数分支在输入已知时的并行计算，默认列数按 `p_width` 截断；`p_width=5 && p_size=16` 时使用 `conv_tile_group_low5` 专用实现。可编辑图源：[`tile-low-general.drawio`](../figures/conv-stream/tile-low-general.drawio)。
 
 参数 `p_width=5`、`p_size=16`。输入 `i_group[p_width-1:0]`、`i_first[p_width-1:0]`、`i_columns[p_width-1:0]` 分别为组宽、起点及列数低段。令 `d=(i_group-i_first) mod 2**p_width`，输出 `o_borrow = i_group < i_first`、`o_less = d < i_columns`、`o_default_allows = (|i_columns) || p_width'(p_size) <= d`。参数为五位及十六列时实例化 `conv_tile_group_low5`，其他情况使用通用比较。
 

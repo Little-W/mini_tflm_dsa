@@ -1,0 +1,114 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="双权重寄存器与逐行启用">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1480" pageHeight="1000">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="计算单元的双权重寄存器与逐行控制" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=32;fontStyle=1;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="18" width="1400" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="load_signal" value="权重装载请求&#10;store_weight_req" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#73509D;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="147" width="230" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="row_permission" value="本行装载许可 Lr" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#73509D;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="280" y="80" width="240" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="and" value="&amp;" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=1;fontColor=#73509D;strokeWidth=2;strokeColor=#73509D;fillColor=#F0EAF7;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="378" y="160" width="44" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="global_load" source="load_signal" target="and" style="edgeStyle=none;rounded=0;html=0;strokeColor=#73509D;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="row_load" source="row_permission" target="and" style="edgeStyle=none;rounded=0;html=0;strokeColor=#73509D;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_in" value="本列装载权重&#10;weight_in" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="275" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="prefetch" value="预取权重寄存器&#10;weight_prefetch" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#EEEEEE;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="290" y="260" width="220" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="active" value="工作权重寄存器&#10;weight_active" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#EEEEEE;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="590" y="260" width="220" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="commit" value="本行提交使能 Cr&#10;row_commit_weight&#10;接 commit_weight" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#73509D;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="900" y="260" width="320" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_out" value="预取权重输出&#10;weight_out" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="280" y="420" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="load_enable" source="and" target="prefetch" style="edgeStyle=none;rounded=0;html=0;strokeColor=#73509D;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="weight_input" source="weight_in" target="prefetch" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="prefetch_to_active" source="prefetch" target="active" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="commit_active" source="commit" target="active" style="edgeStyle=none;rounded=0;html=0;strokeColor=#73509D;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0;exitY=0.5;entryX=1;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="prefetch_down" source="prefetch" target="weight_out" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="data_in" value="输入数据&#10;data_in" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="580" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="data_reg" value="输入数据寄存器&#10;data_reg" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=#087DBA;fillColor=#D5E9FD;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="290" y="565" width="220" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="multiply" value="×" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=44;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=#202830;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="650" y="565" width="100" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="data_out" value="寄存数据输出&#10;data_out" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#087DBA;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="280" y="725" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="data_input" source="data_in" target="data_reg" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="registered_data" source="data_reg" target="multiply" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="data_down" source="data_reg" target="data_out" style="edgeStyle=none;rounded=0;html=0;strokeColor=#087DBA;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="active_weight" source="active" target="multiply" style="edgeStyle=none;rounded=0;html=0;strokeColor=#202830;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_in" value="上行部分和&#10;sum_in" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="870" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_reg" value="部分和寄存器&#10;sum_reg" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#F1F4F7;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="290" y="855" width="220" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="add" value="+" style="shape=ellipse;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=44;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=#596879;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="855" width="100" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_out" value="部分和输出&#10;sum_out" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#596879;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="870" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="sum_input" source="sum_in" target="sum_reg" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="registered_sum" source="sum_reg" target="add" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="product" source="multiply" target="add" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0.5;entryY=0;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1050" y="615" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="result" source="add" target="sum_out" style="edgeStyle=none;rounded=0;html=0;strokeColor=#596879;strokeWidth=3;endArrow=block;endFill=1;endSize=12;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;" edge="1" parent="1" dataKind="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="implementation" value="寄存器在 clk 上升沿更新&#10;p_exchange_weights=0&#10;乘加结果直接输出" style="shape=rect;rounded=0;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC;fontSize=27;fontStyle=0;fontColor=#202830;strokeWidth=2;strokeColor=none;fillColor=#FFFFFF;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="850" y="410" width="550" height="110" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

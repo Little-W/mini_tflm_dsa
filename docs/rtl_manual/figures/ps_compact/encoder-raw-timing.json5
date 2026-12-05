@@ -11,5 +11,5 @@
     { name: 'busy', wave: '0.1...0..' },
   ],
   head: { text: 'ps_adaptive_encoder: one raw row', tick: 0 },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

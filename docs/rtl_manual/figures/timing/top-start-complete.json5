@@ -1,0 +1,50 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "0PPPPPP"
+    },
+    {
+      "name": "write_commit",
+      "wave": "010...."
+    },
+    {
+      "name": "calc_start",
+      "wave": "0.10..."
+    },
+    {
+      "name": "npu_sa_ready",
+      "wave": "1..0.1."
+    },
+    {
+      "name": "npu_busy",
+      "wave": "0.1..0."
+    },
+    {
+      "name": "npu_done_valid",
+      "wave": "0...10."
+    },
+    {
+      "name": "npu_done_ready",
+      "wave": "1......"
+    },
+    {
+      "name": "done_sticky",
+      "wave": "0....1."
+    },
+    {
+      "name": "irq",
+      "wave": "0....1."
+    }
+  ],
+  "head": {
+    "text": "顶层寄存器接口：启动与完成",
+    "tick": 0
+  },
+  "foot": {
+    "text": "上升沿编号与仿真记录中的 edge 一致"
+  },
+  "config": {
+    "hscale": 2
+  }
+}

@@ -8,13 +8,13 @@
 
 ## 缓存字、填充与分块输出
 
-![缓存字、填充与分块输出](../figures/conv/im2col-sample-stream.png)
+![数据字的样本格式化](../figures/conv/sample-format-flow.png)
 
-图源：[Draw.io](../figures/conv/im2col-sample-stream.drawio) · [SVG](../figures/conv/im2col-sample-stream.svg)。
+图源：[Draw.io](../figures/conv/sample-format-flow.drawio) · [SVG](../figures/conv/sample-format-flow.svg)。图中展示单个通道的组合计算；通道有效掩码由范围计算产生。
 
 `WAIT_WORD` 状态下 `stream_word` 选择 `i_cache_rsp_data`，其他状态选择 `i_word_buf`。前端的 `word_buf`、`word_addr` 和有效标志保存可复用的数据字及其对齐地址；描述符检查阶段也可选择准备项保存的数据字。`u_formatter` 根据地址低位对字数据移位：INT8 每通道取一个字节，将符号扩展后的值与 `input_offset[8:0]` 相加并保留 9 位结果，再扩展为 16 位；INT16 每通道直接取 16 位有符号值。配置检查要求 INT16 的输入偏移为零且基址按两字节对齐。
 
-输出车道资格结合分块列范围、通道组范围、有效通道和窄输出设置；使用数据字时还检查字边界。`o_chunk_count` 和 `o_wr_mask` 描述本拍可输出的元素数及有效车道。填充状态 `ZERO_STREAM` 中，格式化器对有效车道输出零，且不应用 `input_offset`。前端以 `wr_valid && wr_ready` 接收输出，`stream_operation_accept` 同时要求 `!descriptor_state_context`；通道和地址寄存器按相应状态及更新资格推进。
+每个输出通道是否有效，由分块列范围、通道组范围、有效通道和窄输出设置共同决定；使用数据字时还检查字边界。`o_chunk_count` 和 `o_wr_mask` 描述本次传输可输出的元素数及有效通道。填充状态 `ZERO_STREAM` 中，格式化器对有效通道输出零，且不应用 `input_offset`。前端以 `wr_valid && wr_ready` 接收输出，`stream_operation_accept` 同时要求 `!descriptor_state_context`；通道和地址寄存器按相应状态及更新条件推进。
 
 ## 逐信号接口
 
@@ -41,27 +41,27 @@
 | `i_word_output_q` | 输入 | `1` | 当前输出使用缓存数据字 |
 | `i_c` | 输入 | `$bits(conv_im2col_pkg::conv_cfg_t)` | 当前保存的卷积配置 |
 | `i_tile_rows_in_range` | 输入 | `1` | 输入分块的全部行处于空间范围内 |
-| `i_tile_q_before_end` | 输入 | `1` | 输入归约起点小于归约长度 |
+| `i_tile_q_before_end` | 输入 | `1` | 输入累加起点小于累加长度 |
 | `i_last_group_channel_q` | 输入 | `[15:0]` | 保存的通道组末位置 |
 | `i_window_group_remaining_q` | 输入 | `[16:0]` | 保存窗口起点的剩余通道数 |
-| `i_q0` | 输入 | `[31:0]` | 当前分块的归约起点 |
+| `i_q0` | 输入 | `[31:0]` | 当前分块的累加起点 |
 | `i_col_idx` | 输入 | `[p_tile_count_w-1:0]` | 当前输出列位置 |
 | `i_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的总列数 |
-| `i_active_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的有效归约列数 |
+| `i_active_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的有效累加列数 |
 | `i_row_last_q` | 输入 | `1` | 当前输出处于分块末行 |
-| `i_past_active_q` | 输入 | `1` | 当前输出已经越过有效归约范围 |
+| `i_past_active_q` | 输入 | `1` | 当前输出已经越过有效累加范围 |
 | `i_narrow_output` | 输入 | `1` | 输出受总线窄通道范围限制 |
 | `i_ch0_q` | 输入 | `[15:0]` | 当前分块保存的组内起始通道 |
 | `i_ch0` | 输入 | `[31:0]` | 当前行使用的组内起始通道 |
-| `i_q_current` | 输入 | `[32:0]` | 当前输出的完整归约位置 |
+| `i_q_current` | 输入 | `[32:0]` | 当前输出的完整累加位置 |
 | `i_channel_addr` | 输入 | `[31:0]` | 当前通道的字节地址 |
 | `i_pad_q` | 输入 | `1` | 当前输入位置需要填充 |
 | `i_word_buf` | 输入 | `[p_cache_read_width-1:0]` | 保存的缓存数据字 |
 | `i_saved_word_addr` | 输入 | `[31:0]` | 运行寄存器保存的数据字地址 |
 | `i_word_addr` | 输入 | `[31:0]` | 保存数据字的字节地址 |
 | `i_word_valid` | 输入 | `1` | 保存的数据字有效 |
-| `i_decode_index` | 输入 | `[31:0]` | 当前归约解码位置 |
-| `i_decode_inner` | 输入 | `[31:0]` | 当前归约解码的组内通道 |
+| `i_decode_index` | 输入 | `[31:0]` | 当前累加位置的解码索引 |
+| `i_decode_inner` | 输入 | `[31:0]` | 当前累加位置解码得到的组内通道 |
 | `i_cache_req_ready` | 输入 | `1` | 缓存允许接收读取请求 |
 | `i_cache_rsp_valid` | 输入 | `1` | 缓存返回的数据有效 |
 | `i_cache_rsp_error` | 输入 | `1` | 缓存返回读取错误 |
@@ -80,7 +80,7 @@
 | `i_incoming_padding` | 输入 | `1` | 输入描述符的首个位置需要填充 |
 | `i_incoming_addr` | 输入 | `[31:0]` | 输入描述符的首个字节地址 |
 | `i_incoming_address_candidates` | 输入 | `[9:0] [31:0]` | 输入描述符的十种字节地址候选 |
-| `i_current_q_remainder` | 输入 | `[15:0]` | 小范围归约解码的组内余数 |
+| `i_current_q_remainder` | 输入 | `[15:0]` | 小范围累加位置解码的组内余数 |
 | `i_next_word_o_equal` | 输入 | `1` | 下一字节位置命中保存的数据字 |
 | `i_next_saved_word_equal` | 输入 | `1` | 下一核位置与原保存字标签匹配 |
 | `i_incoming_word_candidates` | 输入 | `[9:0] [1:0]` | 十个来源与保存字及运行字的匹配结果 |
@@ -90,9 +90,9 @@
 | `i_row_base_valid` | 输入 | `1` | 当前行起点上下文有效 |
 | `i_coordinate_address_valid` | 输入 | `1` | 当前输入坐标和地址上下文有效 |
 | `i_row_coordinate_valid` | 输入 | `1` | 下一行的输入坐标上下文有效 |
-| `i_row_request_valid` | 输入 | `1` | 下一行请求的寄存地址与元数据有效 |
+| `i_row_request_valid` | 输入 | `1` | 下一行请求的寄存地址与请求信息有效 |
 | `i_row_request_address` | 输入 | `[31:0]` | 已提前保存的下一行请求地址 |
-| `i_row_request_padding` | 输入 | `1` | 已提前保存的下一行填充资格 |
+| `i_row_request_padding` | 输入 | `1` | 已提前保存的标志，表示下一行需要输出填充值 |
 | `i_next_row_padding` | 输入 | `1` | 下一行起点需要填充 |
 | `i_next_tap_padding` | 输入 | `1` | 下一卷积核位置需要填充 |
 | `i_incoming_tap_wrap_q` | 输入 | `1` | 保存的输入卷积核列发生回绕 |
@@ -132,7 +132,7 @@
 | `o_future_request` | 输出 | `1` | 当前输出推进后需要读取下一个完整数据字 |
 | `o_request_row_context` | 输出 | `1` | 当前请求采用下一行上下文 |
 | `o_request_tap_context` | 输出 | `1` | 当前请求采用下一卷积核上下文 |
-| `o_active_after_chunk` | 输出 | `1` | 本次推进后仍处于有效归约范围 |
+| `o_active_after_chunk` | 输出 | `1` | 本次推进后仍处于有效累加范围 |
 | `o_incoming_context` | 输出 | `1` | 当前输入描述符的快速读取上下文有效 |
 | `o_incoming_word_hit` | 输出 | `1` | 输入描述符命中可直接使用的数据字 |
 | `o_incoming_tile_group_fits` | 输出 | `[1:0]` | 窗口及当前起点的输入分块均未越过通道组 |
@@ -140,6 +140,6 @@
 | `o_stream_request_addr` | 输出 | `[31:0]` | 流式推进所需的下一读取地址 |
 | `o_cache_config_valid` | 输出 | `1` | 缓存配置当前可以提交 |
 | `o_incoming_tap_wrap` | 输出 | `1` | 输入描述符推进后卷积核列回绕 |
-| `o_next_q_current` | 输出 | `[32:0]` | 本次输出后的完整归约位置 |
+| `o_next_q_current` | 输出 | `[32:0]` | 本次输出后的完整累加位置 |
 | `o_group_end_o_equal` | 输出 | `1` | 本次输出到达通道组末尾 |
 | `o_stream_advance_state` | 输出 | `$bits(conv_im2col_frontend_pkg::st_t)` | 本次输出后采用的前端运行状态 |

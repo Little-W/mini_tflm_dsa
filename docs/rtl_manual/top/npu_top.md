@@ -1,5 +1,7 @@
 # NPU 顶层
 
+下文的 IA 表示输入激活数据，kernel、bias 和 quant 分别表示驻留操作数、偏置和量化参数的读取客户端。WS 表示权重驻留数据流，IS 表示输入驻留数据流。L1 表示第一级片上输入缓存，ABI 表示软件与硬件之间的配置格式版本。
+
 [返回 NPU 顶层索引](../top.md)
 
 ## 顶层结构
@@ -10,20 +12,22 @@
 
 `npu_top` 接收外部任务配置，选择矩阵或向量计算，协调共享 DMA、可选操作数缓存和共享存储，并通过 AXI4 主接口访问外部存储。矩阵路径由 `npu_matrix_engine` 组织帧调度、操作数加载、阵列计算和输出处理；向量路径由条件生成的 `vector_engine` 执行。`axi_block_dma_arbiter` 为 IA、kernel、bias、quant、输出和向量访问分配 DMA 资源。读地址及响应经过 `npu_operand_cache_bridge`，写通道直接连接 DMA。
 
+偏置路径由数据流和帧执行参数选择。在 WS 模式下，`p_frame_exec_enabled=0` 且偏置基地址非零时，保存的偏置送入计算核心；`p_frame_exec_enabled=1` 时，保存的偏置由输出处理模块与累加结果相加。IS 模式下，输出处理模块使用相应行的偏置标量。
+
 ### 顶层接口
 
 `npu_top` 每个端口的方向、声明和作用见[模块端口参考](#npu_top)。
 
-各 AXI 通道在对应 `valid && ready` 的上升沿传输。`npu_top` 的配置是直接输入端口；寄存器和 AXI-Lite 接口位于外层。默认参数包括 `SIZE=16`、`BUS_WIDTH=32`、`REG_WIDTH=32`、`IA_CACHE_BLOCKS=4`、`OPERAND_CACHE_ENABLE=0`、`IM2COL_CACHE_BYTES=4096`、`CONV_CACHE_WAYS=2`、`CONV_LINE_BYTES=128`；`CONV_CACHE_SETS` 默认为 `IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES)`。编译宏及实例参数会改变可用路径。
+各 AXI 通道在对应 `valid && ready` 的上升沿传输。`npu_top` 的配置是直接输入端口；寄存器和 AXI-Lite 接口位于外层。默认参数包括 `SIZE=16`、`BUS_WIDTH=32`、`REG_WIDTH=32`、`IA_CACHE_BLOCKS=4`、`IM2COL_CACHE_BYTES=4096`、`CONV_CACHE_WAYS=2`、`CONV_LINE_BYTES=128`；`CONV_CACHE_SETS` 默认为 `IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES)`。编译宏及实例参数会改变可用路径。
 
 ### 任务和错误时序
 
-1. `task_accept_conditions` 汇总控制器、帧调度器、向量引擎、缓存、预取、DMA/卷积空闲及配置阶段状态，经 `task_accept_ready` 寄存后参与 `sa_ready` 生成。接收新任务或进入中止过程时清除该寄存资格。
+1. `task_accept_conditions` 汇总控制器、帧调度器、向量引擎、缓存、预取、DMA/卷积空闲及配置阶段状态，经 `task_accept_ready` 寄存后参与 `sa_ready` 生成。接收新任务或进入中止过程时清除已保存的接收允许标志。
 2. `calc_start && sa_ready` 的上升沿保存打包选择、卷积配置、部分和控制以及向量任务状态。矩阵配置通过三个有效阶段和容量计算阶段准备。其他任务输入须遵守外部配置接口在执行期间保持稳定的要求。
 3. 正常矩阵完成须等待操作数缓存、帧预取和卷积相关活动空闲；向量完成须等待引擎完成及共享存储空闲。`task_completion_pending` 寄存完成事件，`done_valid` 在 `done_ready` 接收前保持。
 4. `task_fault` 触发 `AB_IDLE → AB_DRAIN → AB_RESET → AB_DONE`。排空等待 DMA 空闲、卷积空闲和操作数缓存空闲，随后复位内部核心，并在 `AB_DONE` 保持完成响应至 `done_ready`。总线或卷积错误使用 `2'b11`，其他被该中止控制器捕获的故障使用 `2'b10`；不支持的向量请求返回 `2'b01`。普通矩阵和向量的其他错误码由各自控制器提供。
 
-以下为矩阵任务接收示例。图中 `cfg_valid_q` 各阶段在后级空闲时逐拍推进；接收边沿后，`sa_ready` 随接收资格寄存器清零而降低。图中仅表示一次任务接收，配置提交还需等待容量相位和控制器就绪。
+以下为矩阵任务接收示例。图中 `cfg_valid_q` 各阶段在后级空闲时逐周期推进；接收边沿后，接收允许标志寄存器清零，`sa_ready` 随之降低。图中仅表示一次任务接收，配置提交还需等待容量计算阶段完成和控制器就绪。
 
 ![矩阵任务接收时序](../figures/top/task_start.png)
 
@@ -35,9 +39,13 @@
 
 [时序源文件](../figures/top/task_completion.json5) · [SVG](../figures/top/task_completion.svg) · [离线编辑页面](../figures/top/task_completion.html)
 
-![任务接收资格](../figures/top/task_accept.png)
+![任务接收条件](../figures/top/task-accept-flow.png)
 
-[编辑任务接收资格图](../figures/top/task_accept.drawio)
+[编辑任务接收条件图](../figures/top/task-accept-flow.drawio)
+
+该图描述确定的二值输入。启用 `p_exclusive_vector` 时，图中的判断还要求已保存的接收允许标志与向量运行状态满足模块使用的互斥条件。
+
+无故障时，`i_accept_ready && i_abort_idle` 决定是否可以接收任务；硬件支持向量运算，并且 `i_calc_start && o_ready && i_vector_enable && !i_conv_enable` 时，模块输出 `o_vector_start`。
 
 ## 模块端口
 

@@ -4,9 +4,9 @@
 
 源码：[axi_write_page_guard.sv](../../../rtl/npu/dma/block/axi_write_page_guard.sv)。`s_aw*`、`s_w*`、`s_b*` 为客户端 AXI 写通道，`m_aw*`、`m_w*`、`m_b*` 为存储侧写通道，`idle` 表示没有待完成的写请求或响应。
 
-![写突发页边界处理](../figures/dma/write-page-guard.png)
+![写突发页边界处理](../figures/dma/write-page-guard-flow.png)
 
-图中分别表示页内直通和跨页拆分两种路径；可编辑图源为 [write-page-guard.drawio](../figures/dma/write-page-guard.drawio)。
+图中展示页内直通及跨页拆分的状态转换。跨页地址的接收条件为 `s_awvalid && s_awready && !page_local`，此时 `s_awready` 仅在此前的直通响应全部完成后有效。`DATA` 状态在 `s_wvalid && m_wready && segment_left_q == 1` 时进入响应状态。可编辑图源为 [write-page-guard-flow.drawio](../figures/dma/write-page-guard-flow.drawio)，另提供 [SVG](../figures/dma/write-page-guard-flow.svg)。
 
 页内写突发直接传递；写数据仅在存在已接收地址而尚未完成数据的突发时发送。跨页命令等待先前直通响应完成后接收，再依次经过 `ADDRESS`、`DATA` 和 `RESPONSE` 状态。每段生成独立的物理 `m_awlen` 和 `m_wlast`，各段响应中第一个非零 `m_bresp` 被保存，最后由 `s_bvalid/s_bready` 返回一次合并响应。复位为低有效异步复位。
 

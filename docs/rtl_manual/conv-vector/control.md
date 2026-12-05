@@ -1,18 +1,46 @@
 # 向量任务控制
 
+下文的激活限幅表示：小于配置下限时取下限，大于配置上限时取上限，其余值保持不变。
+
 ### `vector_engine_control`
 
-![向量控制器的直接实例](../figures/conv-vector/control-instances.png)
+![核位置与纵坐标选择的实例连接](../figures/conv-vector/tap-select-ports.png)
 
-图中的连线表示核位置和纵坐标的独热选择信号；其余实例分别完成错误选择和位置比较。图源：[control-instances.drawio](../figures/conv-vector/control-instances.drawio)。
+图源：[tap-select-ports.drawio](../figures/conv-vector/tap-select-ports.drawio)；[SVG](../figures/conv-vector/tap-select-ports.svg)。两条选择信号分别为 `tap_weight_select` 和 `tap_y_select`，其对应候选数据与选择结果分别连接两个 `onehot_mux`。其他直接实例包括 `vector_engine_error_select` 类型的 `u_error_select` 和 `unsigned_compare` 类型的 `u_next_position_compare`。
 
-![向量控制器的主要处理顺序](../figures/conv-vector/control.png)
+![任务接收与配置检查](../figures/conv-vector/control-check-flow.png)
 
-图源：[control.drawio](../figures/conv-vector/control.drawio)。
+图源：[control-check-flow.drawio](../figures/conv-vector/control-check-flow.drawio)；[SVG](../figures/conv-vector/control-check-flow.svg)。任务在 `IDLE` 接收；检查器就绪后进入 `CHECK_WAIT`，检查完成且无错误时保存检查结果并进入 `CONFIGURE`。
+
+![DMA 配置与执行类型选择](../figures/conv-vector/control-configure-flow.png)
+
+图源：[control-configure-flow.drawio](../figures/conv-vector/control-configure-flow.drawio)；[SVG](../figures/conv-vector/control-configure-flow.svg)。`CONFIGURE` 中 `dma_cfg_valid` 有效，等待 `dma_cfg_ready`，随后根据 `spatial` 选择空间任务或向量任务的初始化状态。
+
+![DMA 操作数读取与检查](../figures/conv-vector/control-load-flow.png)
+
+图源：[control-load-flow.drawio](../figures/conv-vector/control-load-flow.drawio)；[SVG](../figures/conv-vector/control-load-flow.svg)。`LOAD_REQ` 保持读取请求直到 `rd_granted`；读取完成时保存 `read_error_q`，在 `LOAD_VERIFY` 使用 `load_completion_error || param_bad_seen` 检查错误。无错误时按下表选择后续状态。
+
+| `load_kind` | 后续选择 |
+|---|---|
+| `LD_WEIGHT` | `c.bias_base == 0` 时选择 `LD_MULT`，否则选择 `LD_BIAS`，返回 `LOAD_REQ`。 |
+| `LD_BIAS` | 选择 `LD_MULT`，返回 `LOAD_REQ`。 |
+| `LD_MULT` | 选择 `LD_SHIFT`，返回 `LOAD_REQ`。 |
+| `LD_SHIFT` | 转入 `OUTPUT_INIT`。 |
+| `LD_A` | `binary_vector` 时选择 `LD_B` 并返回 `LOAD_REQ`；否则 `softmax_s8` 时转入 `SOFT_START`，其余转入 `EXECUTE`。 |
+| `LD_B` | `add_s8` 时转入 `ADD_MULT`，其余转入 `EXECUTE`。 |
+| 其他 | 转入 `FAILED`。 |
+
+![正常结束与完成响应](../figures/conv-vector/control-drain-flow.png)
+
+图源：[control-drain-flow.drawio](../figures/conv-vector/control-drain-flow.drawio)；[SVG](../figures/conv-vector/control-drain-flow.svg)。`DRAIN` 的排空条件是 `!writeback_busy && !win_busy && input_reserved == 0 && !q_active && !dw_work_pending && dma_cfg_ready`；条件同时满足后进入 `DONE`，完成响应保持至 `done_ready` 有效。
+
+![错误状态的排空处理](../figures/conv-vector/control-failed-flow.png)
+
+图源：[control-failed-flow.drawio](../figures/conv-vector/control-failed-flow.drawio)；[SVG](../figures/conv-vector/control-failed-flow.svg)。`input_drain_ready` 对应输入端口 `i_input_drain_ready`；其有效的上升沿清除 `q_active` 和 `q_valid`，并进入 `DONE`。写回、窗口响应及共享存储错误的全局处理也可能在运行期间使控制器转入 `FAILED`。
 
 该模块保存任务配置、运算类型、当前状态、输出位置、通道分块、核位置和量化流水状态。`i_start` 在空闲状态提交 `i_cfg`，`o_ready` 表示空闲；`o_done_valid` 表示任务结束并保持到 `i_done_ready`，`o_error` 提供错误编码。`o_dma_cfg_valid` 与 `i_dma_cfg_ready` 完成 DMA 配置握手；`o_rd_req` 请求读取资源，`i_rd_granted` 表示获得授权。DMA 完成和错误由 `i_rd_done`、`i_rd_error`、`i_wr_done`、`i_wr_error` 输入，并在内部寄存后输出给其他逻辑。
 
-控制器按配置检查、DMA 配置、分块初始化、数据加载、计算和写回的顺序运行。深度卷积在 `DW_EXECUTE` 逐组发射操作数，在 `DW_FINISH` 保存输出快照；普通空间计算通过 `TAP_CHECK` 和 `WINDOW_WAIT` 等待有效输入。向量结果可逐元素写出或进行串行归约；Softmax 查表通过 DMA 读取。写回、窗口或共享存储错误将控制器带入 `FAILED`，等待 `i_input_drain_ready` 后进入完成状态。`clk` 为时钟，`rst_n` 为低有效异步复位。
+控制器按配置检查、DMA 配置、分块初始化、数据加载、计算和写回的顺序运行。深度卷积在 `DW_EXECUTE` 逐组发射操作数，在 `DW_FINISH` 保存输出快照；普通空间计算通过 `TAP_CHECK` 和 `WINDOW_WAIT` 等待有效输入。向量结果可逐元素写出，也可串行求和或计算极值；Softmax 查表通过 DMA 读取。写回、窗口或共享存储错误将控制器带入 `FAILED`，等待 `i_input_drain_ready` 后进入完成状态。`clk` 为时钟，`rst_n` 为低有效异步复位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -67,8 +95,8 @@
 | `o_avg_pool` | 输出 | 1 | 指示平均池化任务。 |
 | `o_max_pool` | 输出 | 1 | 指示最大值池化任务。 |
 | `o_min_pool` | 输出 | 1 | 指示最小值池化任务。 |
-| `o_vector_max` | 输出 | 1 | 指示向量最大值归约。 |
-| `o_vector_min` | 输出 | 1 | 指示向量最小值归约。 |
+| `o_vector_max` | 输出 | 1 | 指示向量最大值计算。 |
+| `o_vector_min` | 输出 | 1 | 指示向量最小值计算。 |
 | `o_vector_hadamard` | 输出 | 1 | 指示向量逐元素乘法。 |
 | `i_channels` | 输入 | 32 | 提供空间任务的通道总数。 |
 | `o_position` | 输出 | 32 | 提供当前线性输出位置。 |
@@ -95,7 +123,7 @@
 | `i_vector_has_more` | 输入 | 1 | 指示当前分块后仍有向量元素。 |
 | `o_compute_index` | 输出 | `p_tile_index_w` | 提供当前计算组首元素索引。 |
 | `o_quant_index` | 输出 | `p_tile_index_w` | 提供串行量化元素索引。 |
-| `o_reduce_index` | 输出 | `p_tile_index_w` | 提供串行归约元素索引。 |
+| `o_reduce_index` | 输出 | `p_tile_index_w` | 提供串行计算的元素索引。 |
 | `o_compute_pool_group` | 输出 | `p_pool_group_count` | 选择当前池化并行计算组。 |
 | `i_compute_group_last_q` | 输入 | 1 | 提供保存的计算组末项条件。 |
 | `i_pool_pixel_has_more_q` | 输入 | 1 | 提供保存的池化后续像素条件。 |
@@ -123,8 +151,8 @@
 | `o_add_stage` | 输出 | 2 | 提供八位量化加法的当前缩放阶段。 |
 | `o_add_scaled_a` | 输出 | 有符号 32 位 | 提供保存的第一路加法缩放值。 |
 | `o_add_rounded` | 输出 | 有符号 64 位 | 提供保存的加法舍入中间值。 |
-| `o_reduce_acc` | 输出 | 有符号 32 位 | 提供保存的串行归约累计值。 |
-| `i_reduce_next` | 输入 | 有符号 32 位 | 提供归约单元的下一累计值。 |
+| `o_reduce_acc` | 输出 | 有符号 32 位 | 提供保存的串行累计值或极值。 |
+| `i_reduce_next` | 输入 | 有符号 32 位 | 提供求和或极值单元的下一结果。 |
 | `o_input_y` | 输出 | 有符号 34 位 | 提供当前输入纵坐标。 |
 | `o_input_x` | 输出 | 有符号 34 位 | 提供当前输入横坐标。 |
 | `o_input_origin_x` | 输出 | 有符号 34 位 | 提供输出窗口起点横坐标。 |
@@ -199,7 +227,7 @@
 | `o_pool_taps_remaining` | 输出 | `p_tap_count_w` | 提供尚需读取的池化窗口位置数。 |
 | `o_pool_pixels` | 输出 | `p_input_index_w+1` | 提供当前池化批次像素数。 |
 | `o_pool_received` | 输出 | `p_input_index_w+1` | 提供池化批次已接收元素数。 |
-| `o_pool_pixel` | 输出 | `p_input_index_w+1` | 提供当前归约的池化像素索引。 |
+| `o_pool_pixel` | 输出 | `p_input_index_w+1` | 提供当前池化运算的像素索引。 |
 | `o_pool_elements` | 输出 | `p_input_index_w+1` | 提供当前池化批次所需元素总数。 |
 | `i_pool_next_elements` | 输入 | `p_input_index_w+1` | 提供下一池化批次所需元素数。 |
 | `i_pool_next_pixels` | 输入 | `p_input_index_w+1` | 提供下一池化批次像素数。 |
@@ -210,7 +238,7 @@
 | `i_pool_read_complete_saved` | 输入 | 1 | 提供保存的池化读取完整条件。 |
 | `i_position_next` | 输入 | 32 | 提供当前输出位置加一。 |
 | `i_write_origin_next` | 输入 | 32 | 提供下一写回起始字节地址。 |
-| `i_serial_acc_read_data` | 输入 | 有符号 32 位 | 提供串行归约或量化累计值。 |
+| `i_serial_acc_read_data` | 输入 | 有符号 32 位 | 提供串行计算或量化操作的累计值。 |
 | `i_params_o_multiplier` | 输入 | 有符号 32 位 | 提供串行量化当前通道乘数。 |
 | `i_params_o_right_shift` | 输入 | 6 | 提供串行量化当前通道右移量。 |
 | `i_rounding_result` | 输入 | 有符号 64 位 | 提供右移舍入结果。 |

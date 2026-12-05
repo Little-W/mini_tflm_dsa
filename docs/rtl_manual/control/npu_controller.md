@@ -1,8 +1,14 @@
 # `npu_controller`
 
-![控制器组成](../figures/control/controller.png)
+![控制器状态与任务执行](../figures/control/controller-state-flow.png)
 
-可编辑图源：[controller.drawio](../figures/control/controller.drawio)。图中的 `u_issue_requests` 为实际实例；其余方框表示模块边界及内部逻辑。`p_external_ia_issue=1` 时，`send_ia_trigger` 选择外部 `i_ia_issue_qualified`，否则选择 `u_issue_requests.o_trigger`。
+可编辑图源：[controller-state-flow.drawio](../figures/control/controller-state-flow.drawio)。图示状态推进条件，`done_valid` 和控制信号由寄存器更新。`p_external_ia_issue=1` 时，`send_ia_trigger` 选择外部 `i_ia_issue_qualified`，否则选择 `u_issue_requests.o_trigger`；状态转换使用 `issue_ia_now`。
+
+进入 `ERROR` 后，控制器在处于该状态的下一个上升沿更新 `err_code` 和 `done_valid`；当 `done_ready=1` 时，状态在上升沿返回 `IDLE`。
+
+![控制器完成状态处理](../figures/control/controller-completion-flow.png)
+
+[编辑完成状态处理图](../figures/control/controller-completion-flow.drawio)。`done_valid` 为寄存输出，其更新依据包括 `oa_calc_over`、`WAIT_DONE` 和 `ERROR`。
 
 ### 功能与完整接口
 
@@ -27,7 +33,7 @@
 | `q_shift_pt` | 输入 | `REG_WIDTH`，有符号 | 整张量移位参数或逐通道移位表首地址，参与配置检查。 |
 | `use_per_channel` | 输入 | 1 | 置位时按逐通道参数地址检查配置。 |
 | `k` | 输入 | `REG_WIDTH` | 输出矩阵行数，零值使配置无效。 |
-| `n` | 输入 | `REG_WIDTH` | 归约长度，零值使配置无效。 |
+| `n` | 输入 | `REG_WIDTH` | 累加维度长度，零值使配置无效。 |
 | `m` | 输入 | `REG_WIDTH` | 输出矩阵列数，零值使配置无效。 |
 | `lhs_row_stride_b` | 输入 | `REG_WIDTH` | 左操作数相邻行的字节步长。 |
 | `dst_row_stride_b` | 输入 | `REG_WIDTH` | 输出矩阵相邻行的字节步长。 |
@@ -44,7 +50,7 @@
 | `send_ia_trigger` | 输出 | 1 | 本周期输入组发送触发；来源由 `p_external_ia_issue` 选择。 |
 | `o_ia_issue_eligible` | 输出 | 1 | 部分和、输入、辅助条件、控制状态及输出空间已满足。 |
 | `o_ia_issue_prepared` | 输出 | 1 | 部分和、输入、辅助条件及控制状态已满足，尚未检查输出空间。 |
-| `i_ia_issue_qualified` | 输入 | 1 | 外部形成的完整发送资格，在外部选择模式下直接驱动触发。 |
+| `i_ia_issue_qualified` | 输入 | 1 | 外部已合并全部发送条件；选择外部控制时，直接使用此结果触发发送。 |
 | `ia_sending_done` | 输入 | 1 | 当前输入组发送完成，`IA_WAIT` 据此返回权重处理。 |
 | `ia_data_valid` | 输入 | 1 | 待发送的输入激活数据已就绪。 |
 | `ps_frame_ready` | 输入 | 1 | 部分和存储已准备接收当前帧。 |
@@ -66,7 +72,7 @@
 
 1. `sa_ready` 在 `IDLE` 为高。`IDLE && calc_start` 边沿保存输入精度并检查配置。必需的三个基址、三个维度及三个步长均须非零；分块错误也使配置无效。实际 `check_config_valid` 在逐通道模式下仅当 `q_mult_pt` 与 `q_shift_pt` **同时为零**时将量化参数判为无效；`get_error_type` 在任一为零时归类为配置错误。
 2. 配置有效时进入 `INIT`，该状态边沿使五个 `init_cfg_*` 寄存输出置位，随后默认清零。`use_16bits` 在同一边沿更新。控制器通过 `send_weight_trigger` 预取不在阵列驻留的块；发送完成后保存 `shadow_ready`，在 `WEIGHT_START` 提交。已有驻留块允许一次复用。
-3. 输入发送资格组合考虑 `ps_frame_ready`、输入数据、计算尾部、量化参数、偏置、输出空间及任务完成状态。`compute_tail_count` 在发送组而未同时完成尾部时加一，在尾部完成而未同时发送时减一；同时发生时保持。`partial_sum_advance_ready` 可允许尾部尚未全部结束时推进。
+3. 是否允许发送输入，由 `ps_frame_ready`、输入数据、计算末端尚未完成的工作、量化参数、偏置、输出空间及任务完成状态共同决定。`compute_tail_count` 在发送组而未同时完成末端工作时加一，在末端工作完成而未同时发送时减一；同时发生时保持。`partial_sum_advance_ready` 可允许末端工作尚未全部结束时继续推进。
 4. `IA_WAIT` 等待 `ia_sending_done` 后返回驻留块处理。`oa_calc_over` 触发完成路径；`done_valid` 为寄存输出，由 `oa_calc_over`、`WAIT_DONE` 或 `ERROR` 的当前值形成。`WAIT_DONE` 和 `ERROR` 等待 `done_ready`。错误码在 `ERROR` 状态边沿更新，必需地址缺失优先报告 `2'b10`，其他已识别配置错误为 `2'b01`。
 
 ### 启动时序示例

@@ -106,7 +106,7 @@ WS 中 IA 保存激活；IS 中 IA 保存 S8 权重，另一加载器处理激�
 
 全阵列的 `weight_load_select` 等于第零行下一状态选择位的反值。某行只有在本周期进入该行的选择位与 `weight_load_select` 不同时，才接受 `store_weight_req`。这一条件使仍在使用目标权重块的行保持原值；该行提交另一块权重的同一边沿即可写入新的预取权重。加载顺序从最后一行开始，第 `r` 行需要的权重位于最后 `SIZE-r` 次移位中。
 
-完整权重块的 `SIZE` 次加载完成后才允许提交该块。提交新块的同一周期可以开始加载下一块。复位将全部行选择位清零，并在时钟边沿依据原有的 bank 相位恢复两组权重的顺序，然后清零同步相位记录；首次提交前先完整加载预取权重。算术、连续提交、复位及逐行权重检查见 [DiP 阵列测试](../test/dip_array/README.md)、[权重加载测试](../test/dip_weights/README.md) 和[计算核心测试](../test/compute_core/README.md)。
+完整权重块的 `SIZE` 次加载完成后才允许提交该块。提交新块的同一周期可以开始加载下一块。复位将全部行选择位清零，并在时钟边沿依据原有的 bank 相位恢复两组权重的顺序，然后清零同步相位记录；首次提交前先完整加载预取权重。算术、连续提交、复位及逐行权重检查见 [DiP 阵列测试](../verif/shared/cases/dip_array/README.md)、[权重加载测试](../verif/compute/dip_weights/README.md) 和[计算核心测试](../verif/compute/core/README.md)。
 
 控制器在权重已加载完成后即可发出 `weight_commit`。IA 行组启动还需满足输入数据、PS frame、偏置、量化参数和输出 FIFO 的接收条件。`compute_tail_count` 记录已启动但尚未完成的行组；跨 K 的部分和保存与恢复仍由对应 frame 的完成状态控制。
 

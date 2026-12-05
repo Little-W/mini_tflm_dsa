@@ -1,5 +1,7 @@
 # `conv_im2col_geometry`
 
+NHWC 表示按批次、高度、宽度、通道排列张量数据，同一像素的各通道连续存放。`epoch` 是通道偏移按缓存行大小换算出的分段编号；短像素模式取 0。输入行、输出行、像素编号及缓存位置的定义见[窗口缓存说明](../design/window-cache-reuse.md)。
+
 [卷积模块总览](../conv.md)
 
 ## 功能与时序
@@ -16,11 +18,13 @@
 
 ## 坐标与地址计算
 
-![p、q 解码与 NHWC 字节地址](../figures/conv/im2col-address-walk.png)
+![p、q 解码与 NHWC 字节地址示例](../figures/conv/coordinate-example-flow.png)
 
-图源：[Draw.io](../figures/conv/im2col-address-walk.drawio) · [SVG](../figures/conv/im2col-address-walk.svg)。
+图源：[Draw.io](../figures/conv/coordinate-example-flow.drawio) · [SVG](../figures/conv/coordinate-example-flow.svg)。
 
 `p` 按 `output_w` 分解为输出行和列；`q` 按 `group_c` 和 `kernel_w` 分解为组内通道、核行和核列。有效输入坐标由输出坐标、步长、核坐标、膨胀率和上方及左侧填充共同决定。有效坐标按 NHWC 排列计算像素索引，叠加组偏移和组内通道后，按 `input_s16` 选择每元素 1 或 2 字节；地址运算保留 RTL 的 32 位结果。图中的 `p=3, q=5` 与[前端示例](conv_im2col_frontend.md#输入图像与展开矩阵)使用相同配置。
+
+具体地，`oy=p/output_w`、`ox=p%output_w`；令 `tap=q/group_c`，则 `ch=q%group_c`、`ky=tap/kernel_w`、`kx=tap%kernel_w`。输入坐标为 `iy=oy*stride_h+ky*dilation_h-pad_top`、`ix=ox*stride_w+kx*dilation_w-pad_left`。有效坐标的字节地址为 `input_base+((iy*input_w+ix)*input_c+group_offset+ch)*元素字节数`。
 
 ## 实例层次
 
@@ -42,7 +46,7 @@
 | `i_state` | 输入 | `$bits(conv_im2col_frontend_pkg::st_t)` | 当前运行状态。 |
 | `i_c` | 输入 | `$bits(conv_im2col_pkg::conv_cfg_t)` | 已保存的卷积配置。 |
 | `i_p0` | 输入 | `[31:0]` | 分块起始输出位置。 |
-| `i_q0` | 输入 | `[31:0]` | 分块起始归约位置。 |
+| `i_q0` | 输入 | `[31:0]` | 分块起始累加位置。 |
 | `i_tap0` | 输入 | `[31:0]` | 分块初始卷积核位置。 |
 | `i_ox_q` | 输入 | `[15:0]` | 当前输出列坐标。 |
 | `i_oy_q` | 输入 | `[15:0]` | 当前输出行坐标。 |
@@ -109,7 +113,7 @@
 | `o_cfg_basic_valid` | 输出 | `1` | 新配置的基本参数有效。 |
 | `o_cfg_prepare_phase` | 输出 | `[2:0]` | 配置计算和检查阶段。 |
 | `o_cfg_input_bytes` | 输出 | `[63:0]` | 计算得到的输入张量字节数。 |
-| `o_cfg_red` | 输出 | `[31:0]` | 计算得到的归约长度。 |
+| `o_cfg_red` | 输出 | `[31:0]` | 计算得到的累加长度。 |
 | `o_cfg_positions` | 输出 | `[31:0]` | 计算得到的输出位置总数。 |
 | `o_last_group_channel_q` | 输出 | `[15:0]` | 通道组内最后一个有效通道索引。 |
 | `o_group_nonzero_q` | 输出 | `1` | 配置中的每组通道数非零。 |
@@ -134,10 +138,10 @@
 | `o_window_index_valid_q` | 输出 | `1` | 窗口索引满足缓存配置的使用条件。 |
 | `o_window_index_shift_q` | 输出 | `[4:0]` | 窗口索引的右移位数。 |
 | `o_pf_step_base` | 输出 | `[31:0]` | 预取跨度计算的最小像素步长。 |
-| `o_current_q_div3` | 输出 | `[4:0]` | 当前归约位置除以三的商。 |
-| `o_current_q_remainder` | 输出 | `[15:0]` | 当前归约位置除以三的余数。 |
+| `o_current_q_div3` | 输出 | `[4:0]` | 当前累加位置除以三的商。 |
+| `o_current_q_remainder` | 输出 | `[15:0]` | 当前累加位置除以三的余数。 |
 | `o_incoming_req_index` | 输出 | `[31:0]` | 描述符来源的完整窗口索引。 |
-| `o_incoming_req_epoch` | 输出 | `[31:0]` | 输入描述符对应的缓存纪元。 |
+| `o_incoming_req_epoch` | 输出 | `[31:0]` | 输入描述符对应的通道分段编号。 |
 | `o_epoch_o_sum` | 输出 | `[4:0] [31:0]` | 不同请求来源的通道偏移累加结果。 |
 | `o_stream_channel_full` | 输出 | `[31:0]` | 流式推进后的完整通道索引。 |
 | `o_bound_sum` | 输出 | `[p_coord_w-1:0]；数组 [7]` | 七种候选坐标的边界计算结果。 |

@@ -11,6 +11,6 @@
     { name: 'data_out', wave: '0...3.0.', data: ['A'] },
   ],
   head: { text: 'Immediate replay of a two-row frame', tick: 0 },
-  foot: { text: 'Empty FIFO; both rows equal A; commit and trigger sampled at edge 3' },
-  config: { hscale: 2 },
+  foot: { text: 'Empty FIFO; two A rows; commit and trigger at edge 3' },
+  config: { hscale: 1 },
 }

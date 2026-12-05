@@ -4,9 +4,11 @@
 
 本节对应 `rtl/axi_top` 中的三个模块。`axil_top_with_ram` 实例化 `npu_axil_top` 和 `soc_axi_ram`；`npu_axil_top` 实例化 `npu_axil_reg_if` 与 `npu_top`。图中双向箭头表示两个方向的通道或控制与状态信号，并非单根双向信号。
 
-![AXI 封装层次](figures/axi_top/hierarchy.png)
+![AXI 封装接口与连接](figures/axi_top/hierarchy-ports.png)
 
-可编辑图源：[hierarchy.drawio](figures/axi_top/hierarchy.drawio)。
+可编辑图源：[hierarchy-ports.drawio](figures/axi_top/hierarchy-ports.drawio)。`npu_top` 向寄存器接口返回 `npu_sa_ready`、`npu_done_valid` 和 `npu_err_code`；`npu_done_ready` 沿相反方向传递。
+
+写地址与写数据分开到达、响应等待接收及启动完成的交互，见[顶层寄存器时序用例](timing/top-control.md)。
 
 ## 共同 AXI-Lite 接口
 
@@ -39,6 +41,8 @@
 ## `npu_axil_reg_if`
 
 此模块保存配置、接收任务完成信息，并提供状态和中断。除共同接口外：
+
+下表中的 WS 表示权重驻留数据流，IS 表示输入驻留数据流，分别在计算阵列中保留权重和输入。ADD 表示逐元素加法，IRQ 表示中断请求，ABI 表示软件与硬件之间的配置格式版本。
 
 | 信号 | 方向及宽度 | 功能 |
 |---|---|---|
@@ -78,7 +82,7 @@
 | `q_mult_pt` | 输出，有符号 `REG_WIDTH` | `use_per_channel=0` 时为逐张量量化乘数；`use_per_channel=1` 时为逐通道乘数表的首地址。 |
 | `q_shift_pt` | 输出，有符号 `REG_WIDTH` | `use_per_channel=0` 时为逐张量量化移位量；`use_per_channel=1` 时为逐通道移位表的首地址。 |
 | `k` | 输出，`REG_WIDTH` | 输出矩阵行数。 |
-| `n` | 输出，`REG_WIDTH` | 矩阵乘法的归约长度。 |
+| `n` | 输出，`REG_WIDTH` | 矩阵乘法的累加维度长度。 |
 | `m` | 输出，`REG_WIDTH` | 输出矩阵列数。 |
 | `lhs_row_stride_b` | 输出，`REG_WIDTH` | 左操作数相邻行的字节步长。 |
 | `rhs_col_stride_b` | 输出，`REG_WIDTH` | 右操作数相邻列的字节步长。 |
@@ -97,9 +101,13 @@
 
 ### AXI-Lite 时序示例
 
-![AXI-Lite 启动和完成时序](figures/axi_top/axil-start-completion.png)
+以下两幅图取自同一完整时序图，分别展示时刻 0 至 6 和 5 至 12。
 
-[可编辑 WaveJSON](figures/axi_top/axil-start-completion.json5) · [SVG](figures/axi_top/axil-start-completion.svg) · [离线编辑页面](figures/axi_top/axil-start-completion.html)
+![AXI-Lite 启动时序](figures/axi_top/axil-start-completion-early.png)
+
+![AXI-Lite 完成时序](figures/axi_top/axil-start-completion-late.png)
+
+[完整时序图](figures/axi_top/axil-start-completion.png) · [可编辑 WaveJSON](figures/axi_top/axil-start-completion.json5) · [SVG](figures/axi_top/axil-start-completion.svg) · [离线编辑页面](figures/axi_top/axil-start-completion.html)
 
 图中每格表示一个 `clk` 周期，信号在每格末尾的上升沿采样。示例中写地址和写数据分别在时刻 2 和 3 接收；在时刻 4 提交写入，随后 `calc_start`、`npu_busy` 和 `s_axil_bvalid` 有效。假设写入的 `CTRL[0]` 和 `s_axil_wstrb[0]` 均为 1，且核心已准备好。响应在 `s_axil_bready` 置位前保持，时刻 7 完成写响应握手。时刻 10 完成任务握手，随后忙状态清除，完成标志置位。`done_sticky` 为寄存器接口内部状态。斜线区域表示图中未限定的值；核心启动后的 `npu_sa_ready` 随执行状态变化。任务完成时间由执行过程决定，图中等待长度仅为示例；写地址与数据到达顺序和响应背压时长也可变化。
 
@@ -124,12 +132,12 @@
 | `0x074`–`0x098` | 卷积输入基地址、尺寸、通道、分组偏移、卷积核、输出、步长、扩张、填充和输入偏移。每个尺寸对的高、低 16 位顺序见源文件的读回拼接。 |
 | `0x09c`–`0x0ac` | 卷积能力及保留统计字。 |
 | `0x0b0`–`0x0e0` | 向量操作、长度、能力、保留统计、池化限制、加法量化参数和 Softmax 限制。 |
-| `0x0e4`–`0x0f4` | 矩阵能力、部分和行数、输出银行数量、DMA 最大字节数及 AXI 数据宽度。 |
+| `0x0e4`–`0x0f4` | 矩阵能力、部分和行数、输出存储体数量、DMA 最大字节数及 AXI 数据宽度。 |
 | `0x0fc` | 标识值 `0x4e505531`。 |
-| `0x100`–`0x110` | 共享存储容量、银行容量、分配数量、合法数量掩码及目录行数。 |
+| `0x100`–`0x110` | 共享存储容量、单个存储体的容量、分配数量、合法数量掩码及目录行数。 |
 | `0x120`–`0x13c` | 部分和控制、能力、保留统计、部分和池、输入缓存和卷积缓存容量。 |
 
-`CTRL[1:10]` 依次控制 16 位输入、逐通道量化、数据流、IRQ 使能、16×8 格式、卷积、缓存旁路、向量、左分块布局和右分块布局；位 0 为启动写入。共享银行数量仅在能力允许且数量对应掩码有效时更新，否则写响应为 `SLVERR`。参数决定能力字段和可用容量；配置寄存器按字节使能写入。
+`CTRL[1:10]` 依次控制 16 位输入、逐通道量化、数据流、IRQ 使能、16×8 格式、卷积、缓存旁路、向量、左分块布局和右分块布局；位 0 为启动写入。共享存储体数量仅在能力允许且数量对应掩码有效时更新，否则写响应为 `SLVERR`。参数决定能力字段和可用容量；配置寄存器按字节使能写入。
 
 ## `npu_axil_top`
 

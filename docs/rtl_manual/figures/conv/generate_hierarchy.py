@@ -54,9 +54,9 @@ def instances(path: Path, names: set[str]) -> list[tuple[str, str, int]]:
 
 
 def diagram(path: Path, children: list[tuple[str, str, int]]) -> None:
-    columns = min(3, len(children))
+    columns = min(2, len(children))
     rows = (len(children) + columns - 1) // columns
-    width, height = max(700, 45 + 375 * columns), 100 + rows * 130
+    width, height = max(700, 45 + 555 * columns), 110 + rows * 140
     mxfile = ET.Element("mxfile", host="app.diagrams.net", version="24.7.17")
     page = ET.SubElement(mxfile, "diagram", name=path.stem, id=path.stem)
     model = ET.SubElement(page, "mxGraphModel", grid="1", page="1", pageWidth=str(width), pageHeight=str(height))
@@ -64,17 +64,17 @@ def diagram(path: Path, children: list[tuple[str, str, int]]) -> None:
     ET.SubElement(graph, "mxCell", id="0")
     ET.SubElement(graph, "mxCell", id="1", parent="0")
     frame = ET.SubElement(graph, "mxCell", id="frame", value=f"{path.stem} 实例层次",
-                          style="rounded=1;absoluteArcSize=1;arcSize=20;whiteSpace=wrap;html=0;fillColor=#f7f9fc;strokeColor=#456180;fontSize=20;fontStyle=1;verticalAlign=top;spacingTop=14;",
+                          style="rounded=1;absoluteArcSize=1;arcSize=20;whiteSpace=wrap;html=0;fillColor=#f7f9fc;strokeColor=#456180;fontSize=24;fontStyle=1;verticalAlign=top;spacingTop=14;",
                           vertex="1", parent="1")
     ET.SubElement(frame, "mxGeometry", x="10", y="10", width=str(width-20), height=str(height-20), **{"as": "geometry"})
     for index, (kind, instance, line) in enumerate(children):
         cell = ET.SubElement(graph, "mxCell", id=f"n{index}",
                              value=f"{instance}  ·  L{line}\n{kind}",
-                             style="rounded=1;whiteSpace=wrap;html=0;fillColor=#e9f3e8;strokeColor=#628765;fontSize=15;fontStyle=1;",
+                             style="rounded=1;whiteSpace=wrap;html=0;fillColor=#e9f3e8;strokeColor=#628765;fontSize=24;fontStyle=1;",
                              vertex="1", parent="1")
-        left_margin = (width - (columns * 375 - 35)) // 2
-        ET.SubElement(cell, "mxGeometry", x=str(left_margin + (index % columns)*375),
-                      y=str(65 + (index // columns)*130), width="340", height="95", **{"as": "geometry"})
+        left_margin = (width - (columns * 555 - 35)) // 2
+        ET.SubElement(cell, "mxGeometry", x=str(left_margin + (index % columns)*555),
+                      y=str(70 + (index // columns)*140), width="520", height="105", **{"as": "geometry"})
     ET.ElementTree(mxfile).write(OUT / f"{path.stem}.drawio", encoding="utf-8", xml_declaration=True)
 
 

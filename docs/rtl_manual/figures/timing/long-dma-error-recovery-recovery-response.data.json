@@ -1,0 +1,14 @@
+{
+  "win_rsp_tag": {
+    "0": 0
+  },
+  "win_rsp_mask": {
+    "FFFF": 65535
+  },
+  "win_rsp_data0": {
+    "3D": 61
+  },
+  "win_rsp_data15": {
+    "FF8E": 65422
+  }
+}

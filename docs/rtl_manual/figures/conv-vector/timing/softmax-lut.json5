@@ -8,6 +8,6 @@
     { name: 'exp_we', wave: '0....10..' },
   ],
   head: { text: 'Softmax LUT request and successful response', tick: 0 },
-  foot: { text: 'Response bit 31 is zero; request and response waits vary' },
-  config: { hscale: 2 },
+  foot: { text: 'Response bit 31 is zero; waits vary' },
+  config: { hscale: 1 },
 }

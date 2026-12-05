@@ -12,4 +12,4 @@
 | `i_write_valid` | 输入 | 1 | 写地址位于已分配空间。 |
 | `i_address_equal` | 输入 | 1 | 读写地址相同。 |
 | `i_access_enabled` | 输入 | 1 | 当前配置允许访问。 |
-| `o_request_fault` | 输出 | 1 | 请求许可、地址或同址冲突故障。 |
+| `o_request_fault` | 输出 | 1 | 请求许可、地址或相同地址读写冲突故障。 |

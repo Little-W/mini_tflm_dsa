@@ -59,7 +59,7 @@ S8偏移隔离前端的SHA-256为 `09e839975af58a95997d9eefe7d7d1088c566c56e786e
 | 向量配置 | 单元状态归纳及实际仲裁、DMA表达式比较；两组完整NPU等待条件，每组15个任务、1,974项数值检查，两种配置表达式的公开接口记录逐字节相同。 |
 | 前端递增通道范围 | 8组边界等式与4组范围合并证明；覆盖任意四个16位阈值和全部掩码；实际非幂次窗口测试完成960个请求、7,916项数值检查，249,411行逐周期记录相同。 |
 
-模块报告保存于 [IA加载许可](../test/ia_reuse_admission/README.md)、[S8偏移](../test/frontend_s8_offset/README.md)、[向量配置](../test/vector_configuration_offer/README.md) 和 [递增通道范围](../test/frontend_group_step/README.md)。
+模块报告保存于 [IA加载许可](../verif/ia/cases/ia_reuse_admission/README.md)、[S8偏移](../verif/conv/cases/frontend_s8_offset/README.md)、[向量配置](../verif/vector/cases/vector_configuration_offer/README.md) 和 [递增通道范围](../verif/conv/cases/frontend_group_step/README.md)。
 
 ### 各隔离版本的映射范围
 

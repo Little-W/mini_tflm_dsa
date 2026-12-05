@@ -27,5 +27,5 @@
   ],
   head: { text: 'AXI-Lite UART divider write with response backpressure', tock: 0 },
   foot: { text: 'AW: cycle 1; W and register write: cycle 3; B: cycle 6' },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

@@ -1,8 +1,8 @@
 # 权重加载器
 
-![权重加载器架构](../figures/loaders/kernel.png)
+![权重加载器实例连接](../figures/loaders/kernel-instances.png)
 
-可编辑图源：[kernel.drawio](../figures/loaders/kernel.drawio)。
+可编辑图源：[kernel-instances.drawio](../figures/loaders/kernel-instances.drawio) · [SVG](../figures/loaders/kernel-instances.svg)。缓冲器的 `weight_data_valid` 经顶层条件处理后反馈控制器，`weight_sending_done` 经顶层寄存后反馈；发送启动信号直接连接缓冲器。
 
 ### 功能与接口
 
@@ -28,7 +28,7 @@
 
 | 模块 | 输入与输出 | 行为及时序 |
 |---|---|---|
-| `kernel_loader_ctrl` | `cfg_*`、加载授予和完成、发送触发及缓冲状态；输出 `load_weight_req`, `dma_*`, `buf_*`, `ctrl_all_done` | 遍历块列、归约块行、列组和重复组；请求被接收时更新描述符和计数。 |
+| `kernel_loader_ctrl` | `cfg_*`、加载授予和完成、发送触发及缓冲状态；输出 `load_weight_req`, `dma_*`, `buf_*`, `ctrl_all_done` | 遍历块列、累加维度块行、列组和重复组；请求被接收时更新描述符和计数。 |
 | `kernel_loader_buffer` | `load_start`, `row_valid/row_slot/row_idx/row_data`, `load_done/done_slot`, `send_start`, `discard_head`；输出 `load_ready`, `load_slot_id`, `load_commit`, `weight_data_valid`, `weight_out` 等 | 两个逻辑装载槽对应三个物理存储槽，发送时交换物理槽；输入行和完成信息先寄存，再写入和提交。模块内部复位为同步低有效。 |
 | `kernel_burst_encode` | `i_columns`, `i_use16`, `i_tile_packed` → `o_length_m1` | 组合计算每行传输拍数减一；普通模式列数为零时输出零。 |
 | `kernel_candidate_equal` | `i_current`, `i_saved` → `o_equal` | 分组比较完整描述符字段。 |
@@ -42,12 +42,16 @@
 | `kernel_count_next_reaches` | `i_value`, `i_limit` → `o_reaches` | 比较定宽加一后的值是否达到或超过上界，考虑回绕。 |
 | `kernel_count_compare` | `i_lhs`, `i_rhs` → `o_ge` | 分组无符号比较，大于或等于时输出有效。本目录当前没有实例引用。 |
 
-### 权重加载器直接子模块结构
+### 权重加载器控制与缓冲结构
 
-![kernel_loader_ctrl 结构](../figures/loaders/kernel_ctrl.png)
+![kernel_loader_ctrl 状态转换](../figures/loaders/kernel_ctrl-states.png)
 
-[kernel_loader_ctrl 可编辑图源](../figures/loaders/kernel_ctrl.drawio)。控制器使用 `u_traversal_count` 和 `u_completion` 形成遍历和任务完成相关结果；`u_group_step` 的乘积在计数位宽与寄存器位宽均不小于 11 时参与组步长选择。
+[状态图源](../figures/loaders/kernel_ctrl-states.drawio) · [SVG](../figures/loaders/kernel_ctrl-states.svg)。图示 `clear=0` 的状态转换；`clear=1` 时请求和完成输出被关闭，控制器在上升沿返回 `S_IDLE`。
 
-![kernel_loader_buffer 结构](../figures/loaders/kernel_buffer.png)
+![kernel_loader_ctrl 装载与发送条件](../figures/loaders/kernel_ctrl-requests.png)
 
-[kernel_loader_buffer 可编辑图源](../figures/loaders/kernel_buffer.drawio)。`u_column` 是按列生成的同步存储实例；`u_select` 是块边长为二的幂时的旋转选择实例，其他边长采用数组索引选择。
+[条件图源](../figures/loaders/kernel_ctrl-requests.drawio) · [SVG](../figures/loaders/kernel_ctrl-requests.svg)。`S_RUN` 中两组组合条件可以同时成立，分别控制装载请求和发送启动。控制器使用 `u_traversal_count` 和 `u_completion` 形成遍历和任务完成相关结果；`u_group_step` 的乘积在计数位宽与寄存器位宽均不小于 11 时参与组步长选择。
+
+![kernel_loader_buffer 权重发送过程](../figures/loaders/kernel-buffer-send-flow.png)
+
+[发送过程图源](../figures/loaders/kernel-buffer-send-flow.drawio) · [SVG](../figures/loaders/kernel-buffer-send-flow.svg)。图示复位和 `cache_flush` 均无效时的发送过程：`send_fire` 被采样的上升沿置位 `send_pending`，下一上升沿交换物理槽位并置位 `send_prefetch`；`emit_fire` 对应的输出与完成判断发生在同一上升沿。`send_complete_event` 要求 `emit_fire` 有效，并且 `SIZE=1`，或已越过预取阶段且 `emit_col_idx=0`。`u_column` 是按列生成的同步存储实例；`u_select` 是块边长为二的幂时的旋转选择实例，其他边长采用数组索引选择。

@@ -1,0 +1,95 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "cache_port_valid",
+      "wave": "01.0................",
+      "period": 0.5
+    },
+    {
+      "name": "cache_port_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "request_addr_q",
+      "wave": "x=.x................",
+      "period": 0.5,
+      "data": [
+        "1340"
+      ]
+    },
+    {
+      "name": "req_fire",
+      "wave": "01.0................",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_range",
+      "wave": "x1.x................",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_hit",
+      "wave": "x0.x................",
+      "period": 0.5
+    },
+    {
+      "name": "fill_state",
+      "wave": "=........=.=........",
+      "period": 0.5,
+      "data": [
+        "vA",
+        "vB",
+        "vC"
+      ]
+    },
+    {
+      "name": "m_axi_arvalid",
+      "wave": "0..........1.....0..",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_arready",
+      "wave": "0...............1.0.",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_araddr",
+      "wave": "x..........=.....x..",
+      "period": 0.5,
+      "data": [
+        "1300"
+      ]
+    },
+    {
+      "name": "m_axi_arlen",
+      "wave": "x..........=.....x..",
+      "period": 0.5,
+      "data": [
+        "31"
+      ]
+    },
+    {
+      "name": "m_axi_arburst",
+      "wave": "x..........=.....x..",
+      "period": 0.5,
+      "data": [
+        "1"
+      ]
+    }
+  ],
+  "head": {
+    "text": "缓存未命中与AXI地址等待",
+    "tock": 36
+  },
+  "foot": {
+    "text": "C36–C45；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

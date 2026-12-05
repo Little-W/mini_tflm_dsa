@@ -4,7 +4,7 @@
 
 ## 功能与时序
 
-向量引擎连接任务控制、地址计算、操作数存储、运算和结果写回，支持向量归约、逐元素运算、量化加法、深度卷积、池化和 Softmax。主要实例包括 `u_control`、`u_address`、`u_operand_store`、`u_config_check`、`u_writeback`、生成数组中的 `u_pe`、`u_reduce_alu`、`u_scalar_multiplier`、`u_softmax`、`u_rounding` 和 `u_activation`。
+向量引擎连接任务控制、地址计算、操作数存储、运算和结果写回，支持向量求和与极值计算、逐元素运算、量化加法、深度卷积、池化和 Softmax。主要实例包括 `u_control`、`u_address`、`u_operand_store`、`u_config_check`、`u_writeback`、生成数组中的 `u_pe`、`u_reduce_alu`、`u_scalar_multiplier`、`u_softmax`、`u_rounding` 和 `u_activation`。
 
 
 
@@ -34,7 +34,7 @@
 | `win_req_valid` | 输出 | `1` | 窗口读取请求有效 |
 | `win_req_ready` | 输入 | `1` | 窗口读取请求可接收 |
 | `win_req_p0` | 输出 | `[31:0]` | 窗口请求的输出空间起点 |
-| `win_req_q0` | 输出 | `[31:0]` | 窗口请求的归约维起点 |
+| `win_req_q0` | 输出 | `[31:0]` | 窗口请求的累加位置起点 |
 | `win_req_cols` | 输出 | `[31:0]` | 窗口请求的有效通道数量 |
 | `win_req_tag` | 输出 | `[1:0]` | 窗口请求使用的输入存储编号 |
 | `win_rsp_valid` | 输入 | `1` | 窗口响应数据有效 |
@@ -80,7 +80,7 @@
 | `rd_granted` | 输入 | `1` | DMA 读取通道已授权 |
 | `rd_im2col` | 输出 | `1` | 本次 DMA 读取使用卷积窗口模式 |
 | `rd_p0` | 输出 | `[31:0]` | 卷积读取的输出空间起点 |
-| `rd_q0` | 输出 | `[31:0]` | 卷积读取的归约维起点 |
+| `rd_q0` | 输出 | `[31:0]` | 卷积读取的累加位置起点 |
 | `rd_base_addr` | 输出 | `[31:0]` | 线性读取的字节起始地址 |
 | `rd_row_stride` | 输出 | `[31:0]` | 相邻读取行的字节地址步长 |
 | `rd_rows_to_read` | 输出 | `[31:0]` | 本次读取的行数 |

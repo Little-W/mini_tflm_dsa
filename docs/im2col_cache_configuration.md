@@ -76,10 +76,10 @@ $$H_{eff}=1+(K_h-1)D_h.$$
 
 ```bash
 make capacity-test
-python3 test/conv_frontend/tools/run_rtl.py --help
-python3 test/cache_pipeline/run.py --help
-python3 test/window_dma/run.py --help
-python3 test/ia_shared/run.py --help
+python3 verif/conv/frontend/tools/run_rtl.py --help
+python3 verif/cache/pipeline/run.py --help
+python3 verif/dma/ordered_window/run.py --help
+python3 verif/ia/shared/run.py --help
 ```
 
 容量测试检查数据容量、元数据位数、配置优先级和独立枚举得到的集合占用。前端测试覆盖 S8/S16、通道尾部、非整数倍地址、边界补零、stride、背压和 DMA 错误。窗口 DMA 测试检查连续请求、普通 DMA 与窗口请求并存、任务中止及随后的任务恢复。IA 共享存储测试逐项核对写入掩码、数据值、同步读取和 IA/PS 同时访问。

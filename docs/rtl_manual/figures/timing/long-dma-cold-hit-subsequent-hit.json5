@@ -1,0 +1,79 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "win_frontend_valid",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "fe_tile_ready",
+      "wave": "0........1.0........",
+      "period": 0.5
+    },
+    {
+      "name": "cache_port_valid",
+      "wave": "0......1.0..........",
+      "period": 0.5
+    },
+    {
+      "name": "cache_port_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "request_addr_q",
+      "wave": "x......=.x..........",
+      "period": 0.5,
+      "data": [
+        "1350"
+      ]
+    },
+    {
+      "name": "req_fire",
+      "wave": "0......1.0..........",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_range",
+      "wave": "x......1.x..........",
+      "period": 0.5
+    },
+    {
+      "name": "lookup_hit",
+      "wave": "x......1.x..........",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_valid",
+      "wave": "0..........1.0......",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_tag",
+      "wave": "x..........=.x......",
+      "period": 0.5,
+      "data": [
+        "1"
+      ]
+    }
+  ],
+  "head": {
+    "text": "后续窗口的缓存命中",
+    "tock": 99
+  },
+  "foot": {
+    "text": "C99–C108；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

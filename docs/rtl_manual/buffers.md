@@ -13,7 +13,7 @@
 | [`ia_channel_segment_enable`](buffers/ia-channel-segment-enable.md) | IA 分段访问选择 |
 | [`ia_ps_role_ram`](buffers/ia-ps-role-ram.md) | 双地址共享存储段 |
 | [`ps_channel_read_enable`](buffers/ps-channel-read-enable.md) | PS 通道读使能 |
-| [`ps_channel_write_enable`](buffers/ps-channel-write-enable.md) | PS 通道写入资格 |
+| [`ps_channel_write_enable`](buffers/ps-channel-write-enable.md) | 判断部分和通道是否允许写入 |
 | [`ps_channel_request_fault`](buffers/ps-channel-request-fault.md) | PS 请求故障判断 |
 | [`shared_ram_capacity_next`](buffers/shared-ram-capacity-next.md) | 存储故障状态计算 |
 | [`shared_ram_read_mux`](buffers/shared-ram-read-mux.md) | 存储读数据选择 |

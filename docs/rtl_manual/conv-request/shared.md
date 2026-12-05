@@ -48,7 +48,7 @@
 
 ## `conv_coordinate_upper_group`
 
-源文件：[`conv_coordinate_upper_group.sv`](../../../rtl/npu/conv/im2col/shared/conv_coordinate_upper_group.sv)。逐位合并相邻输入的进位关系，输出各位零值资格的归约结果。
+源文件：[`conv_coordinate_upper_group.sv`](../../../rtl/npu/conv/im2col/shared/conv_coordinate_upper_group.sv)。逐位合并相邻输入的进位关系，对各位是否为零的检查结果执行逻辑与运算，然后输出结果。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
@@ -58,7 +58,7 @@
 
 ## `conv_descriptor_match`
 
-源文件：[`conv_descriptor_match.sv`](../../../rtl/npu/conv/im2col/shared/conv_descriptor_match.sv)。比较两个定宽字段。`p_preserve_groups` 为高时按三位一组比较并归约，`p_reduce_group_width` 可指定末级分组；为低时直接比较完整字段。
+源文件：[`conv_descriptor_match.sv`](../../../rtl/npu/conv/im2col/shared/conv_descriptor_match.sv)。比较两个定宽字段。`p_preserve_groups` 为高时按三位一组比较，并对各组比较结果取与；`p_reduce_group_width` 可指定末级分组。`p_preserve_groups` 为低时直接比较完整字段。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
@@ -76,9 +76,10 @@
 | `i_b` | 输入 | 32 位，定宽偏移。 |
 | `o_sum` | 输出 | 32 位模加法结果。 |
 
-![完整地址加法](../figures/conv-request/full-address-add.png)
-
-可编辑图源：[`full-address-add.drawio`](../figures/conv-request/full-address-add.drawio)。
+| 输入条件 | `o_sum` 的来源 |
+|---|---|
+| `i_a`、`i_b` 均为已知值 | `u_sum` 以 `i_a` 为 `i_base`、`i_b` 为 `i_delta` 产生 `prepared_sum`。 |
+| 输入含未知位 | 使用 `i_a + i_b` 的定宽结果。 |
 
 ## `conv_geometry_movement_add`
 

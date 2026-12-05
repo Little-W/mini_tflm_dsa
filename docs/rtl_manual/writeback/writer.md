@@ -1,8 +1,8 @@
 # 写回控制
 
-![写回控制](../figures/writeback/writer.png)
+![写回控制状态转换](../figures/writeback/writer-flow.png)
 
-图源：[writer.drawio](../figures/writeback/writer.drawio)。
+图源：[writer-flow.drawio](../figures/writeback/writer-flow.drawio) · [SVG](../figures/writeback/writer-flow.svg)。
 
 ### `oa_writer`
 
@@ -18,9 +18,13 @@
 
 ### 写回握手与背压示例
 
-![写回握手与背压](../figures/writeback/writer-backpressure.png)
+以下两幅图取自同一完整时序图，分别展示时刻 0 至 6 和 5 至 10。
 
-图示最后一个写回块，授予信号在 `S_REQ` 与 `S_START` 期间保持有效。写数据 `D0` 在 DMA 未就绪时保持稳定，刻度 7 的上升沿接收 `D0`，刻度 8 的上升沿接收 `D1`；随后 `dma_done` 产生，刻度 9 的上升沿更新完成状态。数据与授予持续时间是此示例的输入条件。[WaveJSON 源文件](../figures/writeback/writer-backpressure.json5) · [SVG](../figures/writeback/writer-backpressure.svg) · [离线交互页面](../figures/writeback/writer-backpressure.html)。
+![写回请求与启动](../figures/writeback/writer-backpressure-early.png)
+
+![写回背压与完成](../figures/writeback/writer-backpressure-late.png)
+
+图示最后一个写回块，授予信号在 `S_REQ` 与 `S_START` 期间保持有效。写数据 `D0` 在 DMA 未就绪时保持稳定，刻度 7 的上升沿接收 `D0`，刻度 8 的上升沿接收 `D1`；随后 `dma_done` 产生，刻度 9 的上升沿更新完成状态。数据与授予持续时间是此示例的输入条件。[完整时序图](../figures/writeback/writer-backpressure.png) · [WaveJSON 源文件](../figures/writeback/writer-backpressure.json5) · [SVG](../figures/writeback/writer-backpressure.svg) · [离线交互页面](../figures/writeback/writer-backpressure.html)。
 
 [`oa_writer_compare`](../../../rtl/npu/writeback/writer/oa_writer_compare.sv) 为组合比较器：输入 `i_value`、排他上界 `i_limit`，输出 `o_less`，用于块坐标及合并列范围判断。
 

@@ -1,9 +1,0 @@
-<mxfile host="app.diagrams.net"><diagram name="ws_systolic_array"><mxGraphModel dx="1200" dy="500" grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1200" pageHeight="500"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="first" value="第 0 行&#xa;ws_systolic_cell × SIZE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#34495e;fontSize=20;" vertex="1" parent="1"><mxGeometry x="80" y="130" width="270" height="110" as="geometry"/></mxCell>
-<mxCell id="middle" value="后续行&#xa;ws_systolic_cell × SIZE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#34495e;fontSize=20;" vertex="1" parent="1"><mxGeometry x="490" y="130" width="270" height="110" as="geometry"/></mxCell>
-<mxCell id="out" value="sum_out&#xa;最后一行结果" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d9eaf6;strokeColor=#34495e;fontSize=20;" vertex="1" parent="1"><mxGeometry x="900" y="130" width="220" height="110" as="geometry"/></mxCell>
-<mxCell id="a" value="" style="edgeStyle=none;endArrow=block;html=1;strokeWidth=2;" edge="1" parent="1" source="first" target="middle"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="b" value="" style="edgeStyle=none;endArrow=block;html=1;strokeWidth=2;" edge="1" parent="1" source="middle" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="la" value="激活：右邻列&#xa;权重、部分和：同列" style="text;html=1;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1"><mxGeometry x="350" y="120" width="140" height="50" as="geometry"/></mxCell>
-<mxCell id="lb" value="部分和" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="785" y="145" width="90" height="25" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>

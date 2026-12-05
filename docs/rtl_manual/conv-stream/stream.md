@@ -2,7 +2,7 @@
 
 `conv_im2col_stream` 的输出传输条件为 `i_wr_valid && i_wr_ready`。在流式推进和下一行推进的读取请求中，此条件分别与预先计算的 `stream_request_eligible`、`row_request_eligible` 相与。`o_cache_rsp_ready` 在 `WAIT_WORD` 状态且 `i_wr_ready || i_cache_rsp_error` 时为 1；读取错误因此可以在下游未就绪时被接收。请求地址按卷积核位置、输入描述符、下一行、流式下一字和当前地址的顺序选择，具体选择条件见源代码。
 
-`i_cache_req_ready` 影响推进后的状态：选定的流式读取请求，或者满足下一行读取资格的行请求，被缓存接受时将目标状态设置为 `WAIT_WORD`；尚未接受时保留 `FETCH`。在已寄存描述符路径中，地址推进使用输入 `i_stream_operation_accept` 和 `i_stream_transfer_accept`；描述符提交参与地址更新选择。`i_rst_n` 为异步低有效复位，地址和通道位置寄存器复位为零。
+`i_cache_req_ready` 影响推进后的状态：选定的流式读取请求，或者满足下一行读取条件的行请求，被缓存接受时将目标状态设置为 `WAIT_WORD`；尚未接受时保留 `FETCH`。在已寄存描述符路径中，地址推进使用输入 `i_stream_operation_accept` 和 `i_stream_transfer_accept`；描述符提交参与地址更新选择。`i_rst_n` 为异步低有效复位，地址和通道位置寄存器复位为零。
 
 ## 时序示例
 
@@ -66,27 +66,27 @@
 | `i_word_output_q` | 输入 | 1 位 | 当前输出使用缓存数据字 |
 | `i_c` | 输入 | `conv_im2col_pkg::conv_cfg_t` | 当前保存的卷积配置 |
 | `i_tile_rows_in_range` | 输入 | 1 位 | 输入分块的全部行处于空间范围内 |
-| `i_tile_q_before_end` | 输入 | 1 位 | 输入归约起点小于归约长度 |
+| `i_tile_q_before_end` | 输入 | 1 位 | 输入累加起点小于累加长度 |
 | `i_last_group_channel_q` | 输入 | `[15:0]` | 保存的通道组末位置 |
 | `i_window_group_remaining_q` | 输入 | `[16:0]` | 保存窗口起点的剩余通道数 |
-| `i_q0` | 输入 | `[31:0]` | 当前分块的归约起点 |
+| `i_q0` | 输入 | `[31:0]` | 当前分块的累加起点 |
 | `i_col_idx` | 输入 | `[p_tile_count_w-1:0]` | 当前输出列位置 |
 | `i_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的总列数 |
-| `i_active_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的有效归约列数 |
+| `i_active_cols_q` | 输入 | `[p_tile_count_w-1:0]` | 当前分块的有效累加列数 |
 | `i_row_last_q` | 输入 | 1 位 | 当前输出处于分块末行 |
-| `i_past_active_q` | 输入 | 1 位 | 当前输出已经越过有效归约范围 |
+| `i_past_active_q` | 输入 | 1 位 | 当前输出已经越过有效累加范围 |
 | `i_narrow_output` | 输入 | 1 位 | 输出受总线窄通道范围限制 |
 | `i_ch0_q` | 输入 | `[15:0]` | 当前分块保存的组内起始通道 |
 | `i_ch0` | 输入 | `[31:0]` | 当前行使用的组内起始通道 |
-| `i_q_current` | 输入 | `[32:0]` | 当前输出的完整归约位置 |
+| `i_q_current` | 输入 | `[32:0]` | 当前输出的完整累加位置 |
 | `i_channel_addr` | 输入 | `[31:0]` | 当前通道的字节地址 |
 | `i_pad_q` | 输入 | 1 位 | 当前输入位置需要填充 |
 | `i_word_buf` | 输入 | `[p_cache_read_width-1:0]` | 保存的缓存数据字 |
 | `i_saved_word_addr` | 输入 | `[31:0]` | 运行寄存器保存的数据字地址 |
 | `i_word_addr` | 输入 | `[31:0]` | 保存数据字的字节地址 |
 | `i_word_valid` | 输入 | 1 位 | 保存的数据字有效 |
-| `i_decode_index` | 输入 | `[31:0]` | 当前归约解码位置 |
-| `i_decode_inner` | 输入 | `[31:0]` | 当前归约解码的组内通道 |
+| `i_decode_index` | 输入 | `[31:0]` | 当前累加位置的解码索引 |
+| `i_decode_inner` | 输入 | `[31:0]` | 当前累加位置解码得到的组内通道 |
 | `i_cache_req_ready` | 输入 | 1 位 | 缓存允许接收读取请求 |
 | `i_cache_rsp_valid` | 输入 | 1 位 | 缓存返回的数据有效 |
 | `i_cache_rsp_error` | 输入 | 1 位 | 缓存返回读取错误 |
@@ -105,7 +105,7 @@
 | `i_incoming_padding` | 输入 | 1 位 | 输入描述符的首个位置需要填充 |
 | `i_incoming_addr` | 输入 | `[31:0]` | 输入描述符的首个字节地址 |
 | `i_incoming_address_candidates` | 输入 | `[9:0][31:0]` | 输入描述符的十种字节地址候选 |
-| `i_current_q_remainder` | 输入 | `[15:0]` | 小范围归约解码的组内余数 |
+| `i_current_q_remainder` | 输入 | `[15:0]` | 小范围累加位置解码的组内余数 |
 | `i_next_word_o_equal` | 输入 | 1 位 | 下一字节位置命中保存的数据字 |
 | `i_next_saved_word_equal` | 输入 | 1 位 | 下一卷积核位置与原保存字标签匹配 |
 | `i_incoming_word_candidates` | 输入 | `[9:0][1:0]` | 十个来源与保存字及运行字的匹配结果 |
@@ -115,9 +115,9 @@
 | `i_row_base_valid` | 输入 | 1 位 | 当前行起点上下文有效 |
 | `i_coordinate_address_valid` | 输入 | 1 位 | 当前输入坐标和地址上下文有效 |
 | `i_row_coordinate_valid` | 输入 | 1 位 | 下一行的输入坐标上下文有效 |
-| `i_row_request_valid` | 输入 | 1 位 | 下一行请求的寄存地址与元数据有效 |
+| `i_row_request_valid` | 输入 | 1 位 | 下一行请求的寄存地址与请求信息有效 |
 | `i_row_request_address` | 输入 | `[31:0]` | 已提前保存的下一行请求地址 |
-| `i_row_request_padding` | 输入 | 1 位 | 已提前保存的下一行填充资格 |
+| `i_row_request_padding` | 输入 | 1 位 | 已提前保存的标志，表示下一行需要输出填充值 |
 | `i_next_row_padding` | 输入 | 1 位 | 下一行起点需要填充 |
 | `i_next_tap_padding` | 输入 | 1 位 | 下一卷积核位置需要填充 |
 | `i_incoming_tap_wrap_q` | 输入 | 1 位 | 保存的输入卷积核列发生回绕 |
@@ -140,8 +140,8 @@
 | `o_initial_group_remaining` | 输出 | `[16:0]` | 当前分块起点的完整剩余通道数 |
 | `o_initial_group_relation` | 输出 | `[2:0]` | 当前起始通道高段的加一相等、相等、小于标志 |
 | `o_group_range_next` | 输出 | `[5:0][p_saved_group_lanes:0]` | 六种起始通道对应的组末范围标志 |
-| `o_cfg_next_group` | 输出 | `[32:0]` | 配置对应的下一组归约位置 |
-| `o_cfg_skip_group` | 输出 | `[32:0]` | 配置对应的跳核归约位置 |
+| `o_cfg_next_group` | 输出 | `[32:0]` | 配置对应的下一组累加位置 |
+| `o_cfg_skip_group` | 输出 | `[32:0]` | 配置对应的跳核累加位置 |
 | `o_chunk_lane_allowed` | 输出 | `[p_lanes-1:0]` | 本次输出的逐通道范围许可 |
 | `o_chunk_selected` | 输出 | `[p_lanes:0]` | 本次输出长度的独热选择 |
 | `o_chunk_reaches_end` | 输出 | 1 位 | 本次输出到达分块末列 |
@@ -157,7 +157,7 @@
 | `o_future_request` | 输出 | 1 位 | 当前输出推进后需要读取下一个完整数据字 |
 | `o_request_row_context` | 输出 | 1 位 | 当前请求采用下一行上下文 |
 | `o_request_tap_context` | 输出 | 1 位 | 当前请求采用下一卷积核上下文 |
-| `o_active_after_chunk` | 输出 | 1 位 | 本次推进后仍处于有效归约范围 |
+| `o_active_after_chunk` | 输出 | 1 位 | 本次推进后仍处于有效累加范围 |
 | `o_incoming_context` | 输出 | 1 位 | 当前输入描述符的快速读取上下文有效 |
 | `o_incoming_word_hit` | 输出 | 1 位 | 输入描述符命中可直接使用的数据字 |
 | `o_incoming_tile_group_fits` | 输出 | `[1:0]` | 窗口及当前起点的输入分块未越过通道组 |
@@ -165,7 +165,7 @@
 | `o_stream_request_addr` | 输出 | `[31:0]` | 流式推进所需的下一读取地址 |
 | `o_cache_config_valid` | 输出 | 1 位 | 缓存配置当前可以提交 |
 | `o_incoming_tap_wrap` | 输出 | 1 位 | 输入描述符推进后卷积核列回绕 |
-| `o_next_q_current` | 输出 | `[32:0]` | 本次输出后的完整归约位置 |
+| `o_next_q_current` | 输出 | `[32:0]` | 本次输出后的完整累加位置 |
 | `o_group_end_o_equal` | 输出 | 1 位 | 本次输出到达通道组末尾 |
 | `o_stream_advance_state` | 输出 | `conv_im2col_frontend_pkg::st_t` | 本次输出后采用的前端运行状态 |
 
@@ -184,108 +184,280 @@
 
 #### 地址及范围准备
 
-![地址步进和初始组余量](../figures/conv-stream/top-a-address.png)
+地址低位选择、初始组余量和下一字地址计算分别由以下实例完成。`u_step_address` 在 `p_chunk_count_w + 1 < 32 && p_lanes <= 16` 时生成，其余三个实例始终存在。
 
-图示范围：地址低位选择、初始组余量和两个下一字地址候选；方框内列出与父级逻辑的连接。
+| 实例 | 端口 | 父级信号或常量 |
+|---|---|---|
+| `u_step_address` | `i_select` | `o_chunk_selected` |
+| `u_step_address` | `i_data` | `low_for_step` |
+| `u_step_address` | `o_data` | `address_low` |
+| `u_initial_group_remaining` | `i_a` | `{1'b0, i_c.group_c}` |
+| `u_initial_group_remaining` | `i_b` | `~{1'b0, i_ch0_q}` |
+| `u_initial_group_remaining` | `i_carry` | `1'b1` |
+| `u_initial_group_remaining` | `o_sum` | `initial_group_remaining_value` |
+| `u_initial_group_remaining` | `o_carry` | `unused_initial_group_carry` |
+| `u_stream_request_word` | `i_value` | `request_increment_i_value` |
+| `u_stream_request_word` | `i_enable` | `request_increment_i_enable` |
+| `u_stream_request_word` | `o_result` | `request_increment_o_result` |
+| `u_stream_request_reference` | `i_a` | `request_increment_i_value` |
+| `u_stream_request_reference` | `i_b` | `(32-p_word_shift)'(1)` |
+| `u_stream_request_reference` | `i_carry` | `1'b0` |
+| `u_stream_request_reference` | `o_sum` | `request_increment_reference` |
+| `u_stream_request_reference` | `o_carry` | `request_increment_reference_carry` |
 
-![分块组范围检查](../figures/conv-stream/top-a-range.png)
+`request_increment_i_enable` 固定为 `1'b1`。输入地址已知时选择 `u_stream_request_word` 的结果；含未知位时使用 `u_stream_request_reference` 的结果。
 
-图示范围：两种分块范围分支及低段比较、高段上下文到结果选择的连接；生成条件列于图中。
+![分块组范围检查](../figures/conv-stream/tile-group-range-short.png)
 
-![保存字匹配和推进](../figures/conv-stream/top-a-word.png)
+图示 `p_tile_count_w < 16 && p_rw <= p_tile_count_w` 时的范围检查。`source=0` 使用保存的组余量；`source=1` 的 `u_low_range` 产生 `low_borrow`、`low_less` 和 `default_allows`，`u_group_context` 提供 `high_before`、`high_equal` 和 `high_next_equal`，`u_result` 组合上述结果。可编辑图源：[`tile-group-range-short.drawio`](../figures/conv-stream/tile-group-range-short.drawio)。
 
-图示范围：固定步长字标签匹配与字推进之间的 `shared_word_equal`；匹配结果经父级组合逻辑参与参考命中的路径以文字列出。
+当 `p_tile_count_w < 16 && p_rw > p_tile_count_w` 时，两个来源使用拆分比较，高位借助 `u_high_next` 判定进位后的相等关系；当 `p_tile_count_w >= 16` 时，使用完整宽度的通道起点与请求列数比较。`source=0` 的起始通道为 `i_window_next_ch`，`source=1` 使用 `i_ch0_q`；`i_tile_cols=0` 时请求列数取 `p_size`。
 
-![流式剩余范围](../figures/conv-stream/top-a-format.png)
+![保存字匹配和推进](../figures/conv-stream/word-progress-path.png)
 
-图示范围：列范围和有效归约范围的两个并行实例及其父级信号。
+图示范围：固定步长字标签匹配到 `u_word_progress` 的直接输入与参考命中计算；短通道分支要求 `p_lanes <= 16 && p_lanes <= p_cache_read_bytes`。可编辑图源：[`word-progress-path.drawio`](../figures/conv-stream/word-progress-path.drawio)。
+
+当 `p_tile_count_w >= p_chunk_count_w` 时，两个并行实例分别计算传输后是否还有分块列和有效累加位置；其相同端口接收同一父级信号。
+
+| 端口 | `u_column_after` 父级信号 | `u_active_after` 父级信号 |
+|---|---|---|
+| `i_first_allowed` | `column_lane_allowed_q[0]` | `active_lane_allowed_q[0]` |
+| `i_static_lane` | `static_lane` | `static_lane` |
+| `i_word_s8` | `word_lane_s8` | `word_lane_s8` |
+| `i_word_s16` | `word_lane_s16` | `word_lane_s16` |
+| `i_input_s16` | `i_c.input_s16` | `i_c.input_s16` |
+| `i_after_lane` | `column_after_lane` | `active_after_lane` |
+| `i_word_output` | `i_word_output_q` | `i_word_output_q` |
+| `o_after` | `column_after_chunk` | `o_active_after_chunk` |
 
 #### 请求和缓存字复用
 
-![请求资格和缓存字复用](../figures/conv-stream/top-b-requests.png)
+![请求资格与缓存字命中](../figures/conv-stream/request-context-path.png)
 
-图示范围：`u_word_hits`、`u_request_context` 和 `u_request_control` 之间的直接连接及相关输入。`stream_request_eligible` 和 `row_request_eligible` 还用于父级输出请求计算。
+图示范围：`u_word_hits`、`u_request_context` 和 `u_request_control` 之间的主要连接。`stream_request_eligible` 和 `row_request_eligible` 还用于父级输出请求计算。可编辑图源：[`request-context-path.drawio`](../figures/conv-stream/request-context-path.drawio)。
 
 #### 通道组及寄存范围
 
-![通道组、末列与样本输出](../figures/conv-stream/top-group-datapath.png)
+![通道组范围与样本掩码](../figures/conv-stream/group-mask-path.png)
 
-图示范围：短通道分支中 `u_ranges` 的通道资格分别送至 `u_end` 和父级掩码逻辑，掩码再送至 `u_formatter`；`u_group_progress` 并行计算组末和剩余条件。图中仅列出与这些路径相关的端口。
+图示范围：`p_lanes <= 16` 时，`u_ranges` 输出各通道是否有效的标志，分别送至 `u_end` 和父级掩码逻辑，掩码再送至 `u_formatter`；`u_group_progress` 并行计算是否到达组末，以及推进后是否仍有有效通道。`u_end` 还要求 `p_tile_count_w >= p_chunk_count_w`。各实例的完整端口列于本节后部。可编辑图源：[`group-mask-path.drawio`](../figures/conv-stream/group-mask-path.drawio)。
 
-![译码匹配和通道组范围寄存](../figures/conv-stream/top-c-network-group.png)
+![译码匹配和通道组范围寄存](../figures/conv-stream/group-range-register-path.png)
 
-图示范围：寄存描述符分支中，`u_decode_index_match` 到 `u_selection`，以及选中范围到 `group_range_q` 的连接。
+图示范围：`p_lanes <= 16`、寄存描述符分支及输入已知时，`u_decode_index_match` 到 `u_selection`，以及选中范围到 `group_range_q` 的连接。`group_range_q` 在 `i_rst_n` 低电平时异步清零；`|range_update_select` 有效时在 `i_clk` 上升沿写入，否则保持。仿真输入含未知位时，`range_update_value` 使用参考选择逻辑。可编辑图源：[`group-range-register-path.drawio`](../figures/conv-stream/group-range-register-path.drawio)。
 
-![字节范围选择和保存](../figures/conv-stream/top-c-network-word.png)
+![字节范围选择和保存](../figures/conv-stream/word-range-register-path.png)
 
-图示范围：非寄存描述符分支中，`u_word_range` 的字节范围经 `u_range` 和父级选择逻辑送至 `word_available_q`；其他参数分支在图中说明。
+图示范围：启用 `p_saved_word_range` 且未启用 `p_register_descriptor` 时，`u_word_range` 的运行地址范围与描述符候选范围分别构成 `range_data`，由 `u_range` 根据 `range_select` 选择，结果送至 `word_available_q`。输入已知时，`available_write_value` 取 `parallel_available`；仿真输入含未知位时使用 `next_available`。`word_available_q` 异步复位置为全 1，`|address_update_select` 有效时在 `i_clk` 上升沿写入，否则保持。启用寄存描述符时使用运行来源与提交来源的选择结果；未启用 `p_saved_word_range` 时 `word_available_q` 为零。可编辑图源：[`word-range-register-path.drawio`](../figures/conv-stream/word-range-register-path.drawio)。
 
-字推进图中的间接参考命中路径为：每个 `u_match` 产生 `shared_word_equal[word_step]`；父级根据每个步长的 `offset_sum` 选择对应的 `shared_word_equal`，并结合 `WAIT_WORD`、`i_word_valid` 和地址对齐条件计算 `step_saved_hit[step]`。所有步长的 `step_saved_hit` 与 `o_chunk_selected` 按位相与后归约或，连接 `u_word_progress.i_reference`。`u_word_progress.i_equal` 则直接接收完整的 `shared_word_equal` 数组。
+字推进图中的间接参考命中路径为：每个 `u_match` 产生 `shared_word_equal[word_step]`；父级根据每个步长的 `offset_sum` 选择对应的 `shared_word_equal`，并结合 `WAIT_WORD`、`i_word_valid` 和地址对齐条件计算 `step_saved_hit[step]`。所有步长的 `step_saved_hit` 与 `o_chunk_selected` 按位相与，再对结果的各位取或，连接 `u_word_progress.i_reference`。`u_word_progress.i_equal` 则直接接收完整的 `shared_word_equal` 数组。
 
 #### 直接实例的端口连接
 
-下列图分别展开各实例的端口与父级网络。各图标题给出生成条件；跨实例的数据传递参见上面的分图及正文。每张图对应的可编辑 Draw.io 图源与 PNG 位于同一目录，并使用相同文件名。
+下列各项说明实例的端口与父级网络；跨实例的数据传递参见上面的分图及正文。
 
-![通道字标签比较实例](../figures/conv-stream/top-b-extra-01-u_channel_word_match.png)
+`u_channel_word_match` 比较当前地址与保存字地址的标签：
 
-图示范围：`u_channel_word_match` 的输入标签和比较输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_a` | `o_addr[31:p_word_shift]` |
+| `i_b` | `i_word_addr[31:p_word_shift]` |
+| `o_equal` | `channel_word_equal` |
 
-![宽通道组末比较实例](../figures/conv-stream/top-b-extra-02-u_group_end.png)
+`p_lanes > 16` 时，`g_group_end_wide.u_group_end` 的连接如下。
+其中 `group_end_i_a={1'b0,o_ch_q}`，`group_end_i_b=17'(o_chunk_count)`，
+`group_end_i_target={1'b0,i_c.group_c}`，`group_end_i_carry_in=1'b0`。
 
-图示范围：`p_lanes > 16` 时的 `u_group_end` 加法相等比较。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_a` | `group_end_i_a` |
+| `i_b` | `group_end_i_b` |
+| `i_target` | `group_end_i_target` |
+| `i_carry_in` | `group_end_i_carry_in` |
+| `o_equal` | `o_group_end_o_equal` |
 
-![通道组范围实例](../figures/conv-stream/top-b-extra-03-u_ranges.png)
+`p_lanes <= 16` 时，`g_short_group_lane.u_ranges` 的连接如下：
 
-图示范围：`p_lanes <= 16` 时的 `u_ranges` 输入、输出及父级网络。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_cfg_group_c` | `i_cfg.group_c` |
+| `i_group_c` | `i_c.group_c` |
+| `i_channel` | `o_ch_q` |
+| `i_channel_source` | `o_group_range_channel` |
+| `i_range` | `group_range_q` |
+| `i_active_lane` | `active_lane_allowed_q` |
+| `i_column_lane` | `column_lane_allowed_q` |
+| `i_word_lane` | `word_lane_allowed` |
+| `i_chunk_selected` | `o_chunk_selected` |
+| `i_chunk_lane` | `o_chunk_lane_allowed` |
+| `i_narrow_output` | `i_narrow_output` |
+| `i_word_output_q` | `i_word_output_q` |
+| `o_cfg_range` | `group_range_cfg` |
+| `o_next_range` | `o_group_range_next` |
+| `o_transfer_range` | `group_transfer_range` |
+| `o_lane_allowed` | `group_lane_allowed` |
+| `o_after_chunk` | `unused_group_after_chunk` |
 
-![通道组推进实例](../figures/conv-stream/top-b-extra-04-u_group_progress.png)
+同一参数范围内，`g_short_group_lane.u_group_progress` 的连接如下：
 
-图示范围：`p_lanes <= 16` 时的 `u_group_progress` 输入、输出及父级网络。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_group_range` | `group_range_q[p_lanes:0]` |
+| `i_active_lane` | `active_lane_allowed_q[p_lanes-1:0]` |
+| `i_column_lane` | `column_lane_allowed_q[p_lanes-1:0]` |
+| `i_static_lane` | `static_lane` |
+| `i_word_s8` | `word_lane_s8` |
+| `i_word_s16` | `word_lane_s16` |
+| `i_narrow_output` | `i_narrow_output` |
+| `i_past_active` | `i_past_active_q` |
+| `i_word_output` | `i_word_output_q` |
+| `i_input_s16` | `i_c.input_s16` |
+| `o_end` | `o_group_end_o_equal` |
+| `o_after` | `group_after_chunk` |
 
-![传输末列实例](../figures/conv-stream/top-b-extra-05-u_end.png)
+当 `p_tile_count_w >= p_chunk_count_w` 时，`g_direct_chunk_end.u_end` 的连接如下：
 
-图示范围：`u_end` 的范围输入、格式控制和行末输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_column_lane` | `column_lane_allowed_q` |
+| `i_group_lane` | `group_lane_allowed` |
+| `i_active_lane` | `active_lane_allowed_q[p_lanes-1:0]` |
+| `i_word_s8` | `word_lane_s8` |
+| `i_word_s16` | `word_lane_s16` |
+| `i_narrow_output` | `i_narrow_output` |
+| `i_past_active` | `i_past_active_q` |
+| `i_word_output` | `i_word_output_q` |
+| `i_input_s16` | `i_c.input_s16` |
+| `o_end` | `o_chunk_reaches_end` |
 
-![样本格式化实例](../figures/conv-stream/top-b-extra-06-u_formatter.png)
+`u_formatter` 的输入字在 `WAIT_WORD` 时选择 `i_cache_rsp_data`，其他情况下选择 `i_word_buf`。
+该实例的端口连接如下：
 
-图示范围：`u_formatter` 的缓存字、字节偏移、格式、掩码和样本输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_word` | `stream_word` |
+| `i_byte_offset` | `o_addr[p_word_shift-1:0]` |
+| `i_stream_context` | `stream_context` |
+| `i_input_s16` | `i_c.input_s16` |
+| `i_input_offset` | `i_c.input_offset[8:0]` |
+| `i_mask` | `o_wr_mask` |
+| `o_data` | `o_wr_data` |
 
-![归约索引匹配实例](../figures/conv-stream/top-c-01-u_decode_index_match.png)
+`u_decode_index_match` 的连接如下：
 
-图示范围：`u_decode_index_match` 的两个比较输入和 `decode_index_matches` 输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_a` | `i_decode_index` |
+| `i_b` | `i_q0` |
+| `o_equal` | `decode_index_matches` |
 
-![寄存描述符范围选择实例](../figures/conv-stream/top-c-02-u_selection.png)
+当 `p_lanes <= 16 && p_register_descriptor` 时，`u_selection` 的连接如下：
 
-图示范围：寄存描述符分支中 `u_selection` 的控制、候选范围和输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_state` | `i_state` |
+| `i_q_nonzero` | `q_nonzero` |
+| `i_group_shape` | `i_group_shape_o_valid` |
+| `i_group_three` | `i_c.group_c == 16'd3` |
+| `i_q_before_limit` | `range_q_before_limit` |
+| `i_decode_match` | `decode_index_matches` |
+| `i_configure` | `range_update_select[1]` |
+| `i_commit` | `range_commit_context` |
+| `i_chunk_end` | `o_chunk_reaches_end` |
+| `i_candidate` | `range_candidate` |
+| `o_select` | `range_data_select` |
+| `o_value` | `selected_range_value` |
 
-![直接描述符范围选择实例](../figures/conv-stream/top-c-03-u_value.png)
+当 `p_lanes <= 16 && !p_register_descriptor` 时，`u_value` 的连接如下：
 
-图示范围：直接描述符分支中 `u_value` 的选择、候选范围及输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_select` | `range_data_select` |
+| `i_data` | `range_candidate` |
+| `o_data` | `selected_range_value` |
 
-![通道数据选择实例](../figures/conv-stream/top-c-04-u_channel_data.png)
+`u_channel_data` 的连接如下：
 
-图示范围：`u_channel_data` 的选择位、候选通道值及输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_select` | `channel_data_select` |
+| `i_data` | `channel_data_candidate` |
+| `o_data` | `channel_selected_value` |
 
-![配置跨组计算实例](../figures/conv-stream/top-c-05-u_cfg_skip_group.png)
+`u_cfg_skip_group` 的连接如下：
 
-图示范围：`u_cfg_skip_group` 的归约起点、组宽和计算结果。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_reduction` | `i_q0` |
+| `i_group_channels` | `i_c.group_c` |
+| `o_result` | `o_cfg_skip_group` |
 
-![地址写入选择实例](../figures/conv-stream/top-c-06-u_address_choice.png)
+`u_address_choice` 的连接如下：
 
-图示范围：`u_address_choice` 的提交、传输、行列及地址状态条件和选择位。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_commit` | `i_tile_commit` |
+| `i_invalid` | `committing_tile.invalid` |
+| `i_fast` | `committing_tile.fast` |
+| `i_transfer` | `address_transfer_write` |
+| `i_chunk_end` | `o_chunk_reaches_end` |
+| `i_row_last` | `i_row_last_q` |
+| `i_row_valid` | `i_row_base_valid` |
+| `i_geometry` | `i_geometry_tile` |
+| `i_column_advance` | `address_column_advance` |
+| `i_group_end` | `o_group_end_o_equal` |
+| `i_coordinate_valid` | `i_coordinate_address_valid` |
+| `i_address_channel` | `i_state[$clog2(ADDRESS_CHANNEL)]` |
+| `o_select` | `address_update_select` |
 
-![字内范围计算实例](../figures/conv-stream/top-c-07-u_word_range.png)
+启用 `p_saved_word_range` 时，`u_word_range` 的连接如下：
 
-图示范围：`u_word_range` 的地址低位来源、推进条件和范围输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_source_low` | `source_low` |
+| `i_chunk_end` | `o_chunk_reaches_end` |
+| `i_group_end` | `o_group_end_o_equal` |
+| `i_coordinate_valid` | `i_coordinate_address_valid` |
+| `o_source_available` | `source_available` |
+| `o_running_available` | `running_available` |
 
-![字内范围选择实例](../figures/conv-stream/top-c-08-u_range.png)
+当 `p_saved_word_range && !p_register_descriptor` 时，`u_range` 的连接如下：
 
-图示范围：直接描述符分支中 `u_range` 的选择位、范围候选和输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_select` | `range_select` |
+| `i_data` | `range_data` |
+| `o_data` | `parallel_available` |
 
-![有效范围阈值实例](../figures/conv-stream/top-c-09-u_active.png)
+描述符有效范围比较中，`u_active` 对每个 `lane` 使用 `source=0`：
 
-图示范围：各 `lane` 的描述符有效范围阈值比较实例。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_count` | `active_update_candidate[source]` |
+| `o_above` | `candidate_allowed[source]` |
 
-![流式推进控制实例](../figures/conv-stream/top-c-10-u_stream_control.png)
+`u_stream_control` 的连接如下：
 
-图示范围：`u_stream_control` 的行、列、组、缓存命中和请求条件，以及状态和请求选择输出。
+| 实例端口 | 父级信号 |
+|---|---|
+| `i_chunk_end` | `o_chunk_reaches_end` |
+| `i_row_last` | `i_row_last_q` |
+| `i_row_base_valid` | `i_row_base_valid` |
+| `i_geometry_tile` | `i_geometry_tile` |
+| `i_next_row_padding` | `i_next_row_padding` |
+| `i_next_row_word_hit` | `next_row_word_hit` |
+| `i_row_coordinate_valid` | `i_row_coordinate_valid` |
+| `i_past_active` | `i_past_active_q` |
+| `i_active_after` | `o_active_after_chunk` |
+| `i_group_end` | `o_group_end_o_equal` |
+| `i_coordinate_address_valid` | `i_coordinate_address_valid` |
+| `i_next_tap_padding` | `i_next_tap_padding` |
+| `i_next_word_equal` | `i_next_word_o_equal` |
+| `i_padding` | `i_pad_q` |
+| `i_tap_context` | `o_request_tap_context` |
+| `i_word_boundary` | `word_boundary` |
+| `i_stream_eligible` | `stream_request_eligible` |
+| `o_state` | `stream_static_state` |
+| `o_request_selected` | `stream_request_selected` |
+| `o_row_selected` | `stream_row_selected` |
+| `o_tap_selected` | `stream_tap_selected` |

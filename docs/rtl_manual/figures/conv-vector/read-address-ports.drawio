@@ -1,0 +1,18 @@
+<mxfile host="app.diagrams.net"><diagram id="read-ports" name="read address ports"><mxGraphModel grid="1" gridSize="10"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="sel" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;" vertex="1" parent="1"><mxGeometry x="30" y="40" width="300" height="400" as="geometry"/></mxCell>
+<mxCell id="add" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=0;fillColor=#fff1cd;strokeColor=#6a5838;strokeWidth=2;" vertex="1" parent="1"><mxGeometry x="510" y="40" width="300" height="400" as="geometry"/></mxCell>
+<mxCell id="a" value="o_base" style="text;html=0;align=right;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="205" y="75" width="105" height="40" as="geometry"/></mxCell>
+<mxCell id="b" value="o_offset" style="text;html=0;align=right;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="205" y="175" width="105" height="40" as="geometry"/></mxCell>
+<mxCell id="c" value="o_channel" style="text;html=0;align=right;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="200" y="275" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="d" value="i_base" style="text;html=0;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="75" width="105" height="40" as="geometry"/></mxCell>
+<mxCell id="e" value="i_offset" style="text;html=0;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="175" width="105" height="40" as="geometry"/></mxCell>
+<mxCell id="f" value="i_channel" style="text;html=0;align=left;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="275" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="g" value="o_address" style="text;html=0;align=right;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="680" y="175" width="110" height="40" as="geometry"/></mxCell>
+<mxCell id="seltitle" value="u_read_select&#xa;vector_read_address_select" style="text;html=0;align=center;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="45" y="350" width="270" height="70" as="geometry"/></mxCell>
+<mxCell id="addtitle" value="u_read_address&#xa;vector_read_address_add" style="text;html=0;align=center;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="525" y="350" width="270" height="70" as="geometry"/></mxCell>
+<mxCell id="out" value="rd_base_addr" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d4e7f4;strokeColor=#36536c;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="900" y="165" width="210" height="60" as="geometry"/></mxCell>
+<mxCell id="e1" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.1375;entryX=0;entryY=0.1375;" edge="1" parent="1" source="sel" target="add"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.3875;entryX=0;entryY=0.3875;" edge="1" parent="1" source="sel" target="add"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.6375;entryX=0;entryY=0.6375;" edge="1" parent="1" source="sel" target="add"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e4" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.3875;entryX=0;entryY=0.5;" edge="1" parent="1" source="add" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

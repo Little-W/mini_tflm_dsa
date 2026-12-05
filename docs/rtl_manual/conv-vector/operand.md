@@ -1,24 +1,24 @@
 # 向量操作数存储
 
+下文的 PE 表示执行乘加等运算的处理单元。
+
 ### `vector_engine_operand_store`
 
-![操作数存储的部分实例](../figures/conv-vector/operand-instances.png)
+![八通道窗口有效位的分组选取](../figures/conv-vector/window-valid-ports.png)
 
-图中展示八通道窗口映射、对应有效位选择、私有权重存储及量化参数存储；窗口映射和私有权重实例分别由参数条件生成。图源：[operand-instances.drawio](../figures/conv-vector/operand-instances.drawio)。
-
-![操作数存储的其余直接实例](../figures/conv-vector/operand-helpers.png)
-
-图中列出其余直接实例及模块类型；各项由父模块中的逻辑与寄存器连接。图源：[operand-helpers.drawio](../figures/conv-vector/operand-helpers.drawio)。
+图源：[window-valid-ports.drawio](../figures/conv-vector/window-valid-ports.drawio)；[SVG](../figures/conv-vector/window-valid-ports.svg)。当 `p_window_lanes == 8` 时，每个目标银行的 `g_window_bank[*].g_grouped_valid.g_half[*].u_select` 从四个有效位中选出一位；`g_window_bank_map.u_map` 生成对应的 `source_lane`，其低两位选择组内元素，高一位选择两个分组的结果。私有权重由 `g_private_weights.u_weights`（`vector_weight_store`）保存，量化参数由 `u_quant_params`（`vector_quant_params`）保存。
 
 核位置与末项条件由 `u_weight_tap_increment`、`u_weight_prefetch_increment`、`u_tap_last_wide`、`u_tap_last_config`、`u_tap_last_zero` 和 `u_tap_last_increment` 计算；偏置数据保存在 `g_bias_storage[*].u_bias_storage`。
 
-![操作数存储的主要输入路径](../figures/conv-vector/operand-store.png)
+两个位置递增实例使用 `parallel_prefix_add`，四个末项检查实例使用 `add_equal`；偏置存储实例使用 `regfile`。
 
-图源：[operand-store.drawio](../figures/conv-vector/operand-store.drawio)。
+![窗口响应写入输入存储](../figures/conv-vector/window-bank-write-flow.png)
+
+图源：[window-bank-write-flow.drawio](../figures/conv-vector/window-bank-write-flow.drawio)；[SVG](../figures/conv-vector/window-bank-write-flow.svg)。图示窗口响应的单个通道，`window_write_valid[lane]` 要求响应已接收、该通道的掩码有效且列索引位于 `active` 范围内。启用 `p_input_bank_storage` 时，响应边沿保存原始数据、银行位置及有效位，经过循环选择后在下一上升沿写入银行存储；关闭时由当拍组合选择直接写入输入寄存器。
 
 该模块保存输入、第二路向量、权重、偏置、量化参数和累加结果，按计算组向 PE 输出操作数。窗口响应数据由 `i_win_rsp_col`、`i_win_rsp_data`、`i_win_rsp_mask` 和 `i_window_response_fire` 提供；DMA 格式化数据由 `i_rd_data`、`i_rd_valid`、`i_rd_col_base` 提供，原始数据和有效位由 `i_rd_raw_data`、`i_rd_raw_valid` 提供。`i_state`、`i_load_kind`、`i_c`、当前索引及运算类型控制数据接收和读取。`o_input_lane`、`o_rhs_lane`、`o_weight_lane`、`o_accum_lane` 分别输出当前计算组的输入、第二操作数、权重和累加初值。
 
-`p_shared_storage_enable` 选择共享权重存储；启用时通过 `o_weight_read_en`、`o_weight_read_addr` 发出读取，使用 `i_weight_read_valid`、`i_weight_read_data` 接收结果，并通过 `o_weight_write_en`、`o_weight_write_addr`、`o_weight_write_data`、`o_weight_write_mask` 写入权重。未启用时使用内部 `vector_weight_store`。量化参数由内部 `vector_quant_params` 保存，提供串行参数和可选的并行参数输出。初始化、计算提交及结果字节写入分别更新累加存储；结果字节写入对低八位具有优先级。窗口数据在特定银行配置下经过寄存后写入，`o_window_write_pending` 指示尚待写入的数据。`clk` 为时钟，`rst_n` 为低有效复位。
+`p_shared_storage_enable` 选择共享权重存储；启用时通过 `o_weight_read_en`、`o_weight_read_addr` 发出读取，使用 `i_weight_read_valid`、`i_weight_read_data` 接收结果，并通过 `o_weight_write_en`、`o_weight_write_addr`、`o_weight_write_data`、`o_weight_write_mask` 写入权重。未启用时使用内部 `vector_weight_store`。量化参数由内部 `vector_quant_params` 保存，提供串行参数和可选的并行参数输出。初始化、计算提交及结果字节写入分别更新累加存储；结果字节写入对低八位具有优先级。窗口数据在特定存储体配置下经过寄存后写入，`o_window_write_pending` 指示尚待写入的数据。`clk` 为时钟，`rst_n` 为低有效复位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -59,8 +59,8 @@
 | `i_softmax_s8` | 输入 | 1 | 指示八位 Softmax 任务。 |
 | `i_max_pool` | 输入 | 1 | 指示最大值池化任务。 |
 | `i_min_pool` | 输入 | 1 | 指示最小值池化任务。 |
-| `i_vector_max` | 输入 | 1 | 指示向量最大值归约任务。 |
-| `i_vector_min` | 输入 | 1 | 指示向量最小值归约任务。 |
+| `i_vector_max` | 输入 | 1 | 指示向量最大值计算任务。 |
+| `i_vector_min` | 输入 | 1 | 指示向量最小值计算任务。 |
 | `i_vector_hadamard` | 输入 | 1 | 指示向量逐元素乘法任务。 |
 | `i_active` | 输入 | `p_active_count_w` | 提供当前分块有效元素数。 |
 | `i_active_lane_mask` | 输入 | `p_tile` | 指示当前分块各通道是否有效。 |

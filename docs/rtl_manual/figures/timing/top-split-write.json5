@@ -1,0 +1,54 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "0PPPPPPP"
+    },
+    {
+      "name": "s_axil_awvalid",
+      "wave": "10......"
+    },
+    {
+      "name": "s_axil_awready",
+      "wave": "10....1."
+    },
+    {
+      "name": "s_axil_wvalid",
+      "wave": "0.10...."
+    },
+    {
+      "name": "s_axil_wready",
+      "wave": "1..0..1."
+    },
+    {
+      "name": "awvalid_q",
+      "wave": "01..0..."
+    },
+    {
+      "name": "wvalid_q",
+      "wave": "0..10..."
+    },
+    {
+      "name": "write_commit",
+      "wave": "0..10..."
+    },
+    {
+      "name": "s_axil_bvalid",
+      "wave": "0...1.0."
+    },
+    {
+      "name": "s_axil_bready",
+      "wave": "0....10."
+    }
+  ],
+  "head": {
+    "text": "顶层寄存器接口：写地址与数据分别到达",
+    "tick": 0
+  },
+  "foot": {
+    "text": "上升沿编号与仿真记录中的 edge 一致"
+  },
+  "config": {
+    "hscale": 2
+  }
+}

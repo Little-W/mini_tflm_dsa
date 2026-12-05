@@ -106,4 +106,4 @@ ResNet-8 每次推理实际提交并完成 3 个 Add 任务，整网完成 14 �
 
 `summary/models.csv` 提供整网结果，`summary/operators.csv` 提供算子类别结果，`summary/layers.csv` 提供每个输入的每层周期、占比、任务数与读写字节。
 
-运行方式见 `test/model_benchmark/README.md`。
+运行方式见[完整模型测试](../verif/tflm/model_benchmark/README.md)。

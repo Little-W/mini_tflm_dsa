@@ -1,0 +1,17 @@
+{
+  signal: [
+    { name: 'i_clk', wave: 'P...', period: 2 },
+    { name: 'i_rst_n', wave: '01......' },
+    { name: 'i_request_valid', wave: '01...0..' },
+    { name: 'i_cache_ready', wave: '0..1....' },
+    { name: 'i_address', wave: '=2.3....', data: ['0x0', '0x100', '0x200'] },
+    { name: 'o_request_ready', wave: '1.01....' },
+    { name: 'o_pending', wave: '0.1...0.' },
+    { name: 'o_cache_valid', wave: '0.1...0.' },
+    { name: 'o_address', wave: 'x.=.2...', data: ['0x100', '0x200'] },
+    { name: 'o_preview_valid', wave: '0.1.....' },
+  ],
+  head: { text: '缓存接收旧请求并保存新请求', tick: 0 },
+  foot: { text: '横轴每两格为一个时钟周期；上升沿位于 2、4、6' },
+  config: { hscale: 2 },
+}

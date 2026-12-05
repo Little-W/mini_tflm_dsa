@@ -1,0 +1,85 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "fe_wr_valid",
+      "wave": "0....1.0............",
+      "period": 0.5
+    },
+    {
+      "name": "fe_input_ready",
+      "wave": "1......0........1...",
+      "period": 0.5
+    },
+    {
+      "name": "fe_output_valid",
+      "wave": "0......1.........0..",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_valid",
+      "wave": "0......1.........0..",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_ready",
+      "wave": "0...............1...",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_tag",
+      "wave": "x......=.........x..",
+      "period": 0.5,
+      "data": [
+        "0"
+      ]
+    },
+    {
+      "name": "win_rsp_mask",
+      "wave": "x......=.........x..",
+      "period": 0.5,
+      "data": [
+        "FFFF"
+      ]
+    },
+    {
+      "name": "win_rsp_data[0]",
+      "wave": "x......=.........x..",
+      "period": 0.5,
+      "data": [
+        "3D"
+      ]
+    },
+    {
+      "name": "win_rsp_data[15]",
+      "wave": "x......=.........x..",
+      "period": 0.5,
+      "data": [
+        "FF8E"
+      ]
+    },
+    {
+      "name": "win_rsp_last",
+      "wave": "x......1.........x..",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_error",
+      "wave": "x......0.........x..",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "窗口输出及背压保持",
+    "tock": 82
+  },
+  "foot": {
+    "text": "C82–C91；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

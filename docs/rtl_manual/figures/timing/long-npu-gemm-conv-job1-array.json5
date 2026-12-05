@@ -1,0 +1,59 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "ia_dma_busy",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "ia_row_valid",
+      "wave": "0....1..............",
+      "period": 0.5
+    },
+    {
+      "name": "ia_vec_in[0]",
+      "wave": "x....=.=.=.=.=.=.=.=",
+      "period": 0.5,
+      "data": [
+        "FFFD",
+        "5",
+        "0",
+        "FFFB",
+        "3",
+        "FFFE",
+        "6",
+        "a"
+      ],
+      "node": "...................a"
+    },
+    {
+      "name": "weight_commit",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "acc_data_valid",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "acc_data_out[0]",
+      "wave": "x...................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "GEMM：阵列输入与计算",
+    "tock": 189
+  },
+  "foot": {
+    "text": "C189–C198；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

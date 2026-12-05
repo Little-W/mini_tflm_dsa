@@ -1,6 +1,6 @@
 # `ps_channel_write_enable`
 
-写请求和目标有效且不存在有效读请求同址冲突时输出 `o_selection_eligible`；再合并访问许可得到 `o_access_eligible`。此模块为组合逻辑。
+写请求和目标有效且不存在有效读请求与写请求的地址冲突时输出 `o_selection_eligible`；再合并访问许可得到 `o_access_eligible`。此模块为组合逻辑。
 
 无参数。
 

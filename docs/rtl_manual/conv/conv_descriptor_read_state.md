@@ -8,7 +8,7 @@
 
 ## 功能与时序
 
-保存 32 位 `i_incoming_address` 的字标签、32 位 `i_columns` 导出的字节数及单行、窄通道和命中资格；输出 `[31:p_word_shift]` 的 `o_prepared_tag`、准备与运行读取等待标志、单字资格和取消请求。
+模块保存 32 位 `i_incoming_address` 的字标签、由 32 位 `i_columns` 计算的字节数，以及是否为单行、是否使用窄通道和是否命中的检查结果；输出 `[31:p_word_shift]` 的 `o_prepared_tag`、准备与运行项的等待读取标志、是否可以在一个数据字内完成的标志，以及取消请求信号。
 
 时序：`i_accept` 保存地址上下文；`i_commit` 转移等待读取状态，`i_response_consumed` 清除运行等待；`i_configure` 或 `i_error` 清除等待状态，`i_rst_n` 异步复位。
 

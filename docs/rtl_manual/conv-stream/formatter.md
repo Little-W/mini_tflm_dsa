@@ -1,12 +1,14 @@
 # 样本格式化
 
-![样本格式化结构](../figures/conv-stream/formatter.png)
-
-图示范围：字节选择、样本偏移计算以及 8 位和 16 位格式的输出选择；外部控制输入见正文。
-
 ### `conv_stream_formatter`
 
 参数为 `p_lanes=2`、`p_word_shift=2`、`p_cache_read_width=32`。模块是组合逻辑，没有时钟或握手接口。`i_word` 右移 `8*i_byte_offset` 位得到 `selected_word`。对于每个通道，当 `i_stream_context && i_mask[lane]` 为 0 时输出零；否则 `i_input_s16` 为 1 时，选择对应的 16 位数据并作为有符号数输出。为 0 时，选择对应的 8 位字节，符号扩展为 9 位后加上 `i_input_offset`，所得 9 位结果再符号扩展为 16 位。加法保留低 9 位。
+
+| 通道条件 | `o_data[lane]` 的来源 |
+|---|---|
+| `i_stream_context` 或 `i_mask[lane]` 为 0 | 16 位零。 |
+| 两者均为 1，且 `i_input_s16=1` | 从 `selected_word` 按 `lane*16` 选出的 16 位样本。 |
+| 两者均为 1，且 `i_input_s16=0` | 对应字节经 9 位符号扩展、偏移相加和 16 位符号扩展后的结果。 |
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|

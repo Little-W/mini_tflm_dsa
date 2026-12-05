@@ -6,11 +6,11 @@
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
-| `i_idle` | 输入 | 1 位，空闲阶段接收资格。 |
-| `i_output` | 输入 | 1 位，输出阶段接收资格。 |
-| `i_early` | 输入 | 1 位，提前准备下一描述符的资格。 |
+| `i_idle` | 输入 | 1 位，空闲阶段满足接收条件。 |
+| `i_output` | 输入 | 1 位，输出阶段满足接收条件。 |
+| `i_early` | 输入 | 1 位，允许提前准备下一描述符。 |
 | `i_prepared` | 输入 | 1 位，准备槽含有效描述符。 |
-| `i_commit_context` | 输入 | 2 位，空闲及输出末拍提交前置条件。 |
+| `i_commit_context` | 输入 | 2 位，空闲时及最后一次输出传输时的提交前置条件。 |
 | `i_configure` | 输入 | 1 位，当前周期接收配置，禁止四项许可。 |
 | `o_terms` | 输出 | 4 位，空闲普通、空闲快速、输出普通及输出快速许可。 |
 
@@ -18,13 +18,13 @@
 
 ## `conv_descriptor_admission`
 
-源文件：[`conv_descriptor_admission.sv`](../../../rtl/npu/conv/conv_descriptor_admission.sv)。实例化 `conv_descriptor_admission_terms` 并合并列末和快速复用条件，组合输出描述符接收资格。
+源文件：[`conv_descriptor_admission.sv`](../../../rtl/npu/conv/conv_descriptor_admission.sv)。实例化 `conv_descriptor_admission_terms` 并合并列末和快速复用条件，通过组合逻辑判断是否允许接收描述符。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
-| `i_idle_context` | 输入 | 1 位，空闲接收资格。 |
-| `i_output_context` | 输入 | 1 位，输出阶段接收资格。 |
-| `i_early_output` | 输入 | 1 位，提前准备资格。 |
+| `i_idle_context` | 输入 | 1 位，空闲时满足接收条件。 |
+| `i_output_context` | 输入 | 1 位，输出阶段满足接收条件。 |
+| `i_early_output` | 输入 | 1 位，允许提前准备描述符。 |
 | `i_chunk_end` | 输入 | 1 位，本次输出到达分块末列。 |
 | `i_prepared_valid` | 输入 | 1 位，准备槽包含有效描述符。 |
 | `i_commit_context` | 输入 | 2 位，提交前置条件。 |
@@ -47,7 +47,7 @@
 
 ## `conv_descriptor_response_admission`
 
-源文件：[`conv_descriptor_response_admission.sv`](../../../rtl/npu/conv/conv_descriptor_response_admission.sv)。组合准备普通接收、准备槽提交与提前接收资格，最后合并配置许可和快速复用条件。
+源文件：[`conv_descriptor_response_admission.sv`](../../../rtl/npu/conv/conv_descriptor_response_admission.sv)。通过组合逻辑分别检查普通接收、准备槽提交与提前接收条件，最后合并配置许可和快速复用条件。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
@@ -72,7 +72,7 @@
 
 ## `conv_stream_range_after`
 
-源文件：[`conv_stream_range_after.sv`](../../../rtl/npu/conv/conv_stream_range_after.sv)。分别计算缓存字输出和补零输出推进后的范围资格，`i_word_output` 选择结果。
+源文件：[`conv_stream_range_after.sv`](../../../rtl/npu/conv/conv_stream_range_after.sv)。分别检查缓存字输出和补零输出推进后是否仍在有效范围内，`i_word_output` 选择结果。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|

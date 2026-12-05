@@ -2,23 +2,25 @@
 
 ### `vector_engine_address`
 
-![地址模块的部分实例与连接](../figures/conv-vector/address-instances.png)
+![读取地址选择与加法实例连接](../figures/conv-vector/read-address-ports.png)
 
-图中展示读取地址生成与窗口请求资格的主要实例，灰色框表示实例之间的组合逻辑。图源：[address-instances.drawio](../figures/conv-vector/address-instances.drawio)。
-
-![地址模块的其余直接实例](../figures/conv-vector/address-helpers.png)
-
-图中列出其余直接实例及模块类型；各项由父模块中的逻辑与寄存器连接。图源：[address-helpers.drawio](../figures/conv-vector/address-helpers.drawio)。
+图源：[read-address-ports.drawio](../figures/conv-vector/read-address-ports.drawio)；[SVG](../figures/conv-vector/read-address-ports.svg)。三条连接依次对应 `read_address_base`、`read_address_offset` 和 `read_address_channel`；`rd_base_addr` 连接本模块输出 `o_rd_base_addr`。窗口坐标由 `u_window_bounds` 检查，请求资格由 `u_window_request_qualify` 形成。
 
 其他直接实例包括窗口接收计数的 `u_window_count_equal` 和 `u_window_count_sum`，坐标区间比较的 `g_coordinate_interval[*].u_bound`，池化计数比较的 `u_pool_count_equal`，位置和向量长度处理的 `u_position_next`、`u_vector_length_compare`，以及三个坐标范围检查实例 `u_input_row_bound`、`u_origin_column_bound`、`u_origin_row_bound`。窗口位置比较使用 `u_window_position`；参数地址关系和行尾检查使用 `u_parameter_stride`、`u_parameter_stride_equal`、`u_parameter_bases_equal`、`u_parameter_bias_order` 和 `u_parameter_row_end`；输出地址计算使用 `u_write_origin` 与 `u_write_origin_four_state`。
 
-![窗口请求的主要地址与资格计算](../figures/conv-vector/address.png)
+其中，`u_window_count_equal`、`u_pool_count_equal` 和 `u_parameter_stride_equal` 使用 `add_equal`；`u_window_count_sum` 使用 `vector_window_count_add`；`g_coordinate_interval[*].u_bound` 使用 `vector_interval_bound`；三个坐标范围实例使用 `vector_coordinate_bound`。`u_position_next`、`u_parameter_stride` 和 `u_write_origin_four_state` 使用 `parallel_prefix_add`；`u_vector_length_compare` 使用 `unsigned_compare`；`u_window_position` 与 `u_parameter_bias_order` 使用 `parallel_unsigned_compare`；`u_parameter_bases_equal` 使用 `parallel_equal`；`u_parameter_row_end` 使用 `vector_parameter_row_end`；`u_write_origin` 使用 `vector_read_address_add`。
 
-图源：[address.drawio](../figures/conv-vector/address.drawio)。
+![窗口请求进入队列和前端](../figures/conv-vector/window-request-flow.png)
+
+图源：[window-request-flow.drawio](../figures/conv-vector/window-request-flow.drawio)；[SVG](../figures/conv-vector/window-request-flow.svg)。图示未发生错误、请求资格保持有效的正常路径；窗口队列保存描述符和标签，按队列顺序向前端提交，前端负责读取并生成数据。
+
+![窗口响应接收和输入槽更新](../figures/conv-vector/window-response-flow.png)
+
+图源：[window-response-flow.drawio](../figures/conv-vector/window-response-flow.drawio)；[SVG](../figures/conv-vector/window-response-flow.svg)。响应在 `win_rsp_valid && win_rsp_ready` 时接收，按标签、列和掩码更新向量输入槽；最后一拍触发槽状态和错误检查。窗口返回与计算可以并行，同槽位的释放和清除具有各自的更新优先级；就绪后是否发射计算仍需检查当前控制状态和操作数条件。
 
 该模块生成 DMA 描述符、窗口请求、地址偏移和坐标边界，同时维护输入窗口槽位的预留与就绪状态。`i_start`、`i_cfg`、`i_c` 和控制器状态提供任务及执行上下文；`o_dma_conv_enable`、`o_dma_range_enable`、`o_dma_conv_cfg`、`o_dma_range_base`、`o_dma_range_end` 提供 DMA 配置；`o_rd_start`、`o_rd_im2col`、`o_rd_p0`、`o_rd_q0`、`o_rd_base_addr`、`o_rd_row_stride`、`o_rd_rows_to_read`、`o_rd_valid_cols`、`o_rd_burst_len_m1`、`o_rd_use_16bits` 提供读取启动与描述符，`i_rd_req && i_rd_granted` 产生 `o_rd_start`。
 
-`o_win_req_valid && i_win_req_ready` 提交窗口请求，`o_win_req_p0`、`o_win_req_q0`、`o_win_req_cols` 和 `o_win_req_tag` 描述请求；`i_win_rsp_valid && o_win_rsp_ready` 接收响应，响应标签、掩码、末拍和错误分别由 `i_win_rsp_tag`、`i_win_rsp_mask`、`i_win_rsp_last`、`i_win_rsp_error` 提供。模块统计有效元素数，在末拍检查数量与错误；就绪槽位在计算消费后释放。参数 `p_registered_read_phase` 选择读取模式资格的来源，其他参数指定通道、数据总线、窗口和存储尺寸。`clk` 为时钟，`rst_n` 为低有效复位。
+`o_win_req_valid && i_win_req_ready` 提交窗口请求，`o_win_req_p0`、`o_win_req_q0`、`o_win_req_cols` 和 `o_win_req_tag` 描述请求；`i_win_rsp_valid && o_win_rsp_ready` 接收响应，响应标签、掩码、最后一次响应的标志和错误分别由 `i_win_rsp_tag`、`i_win_rsp_mask`、`i_win_rsp_last`、`i_win_rsp_error` 提供。模块统计有效元素数，并在接收最后一次响应时检查数量与错误；计算使用完槽位后将其释放。参数 `p_registered_read_phase` 选择直接计算或已保存的读取模式检查结果，其他参数指定通道、数据总线、窗口和存储尺寸。`clk` 为时钟，`rst_n` 为低有效复位。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -35,7 +37,7 @@
 | `o_win_req_valid` | 输出 | 1 | 指示窗口读取请求有效。 |
 | `i_win_req_ready` | 输入 | 1 | 指示窗口前端可接收请求。 |
 | `o_win_req_p0` | 输出 | 32 | 提供请求的线性输出位置起点。 |
-| `o_win_req_q0` | 输出 | 32 | 提供请求的归约位置起点。 |
+| `o_win_req_q0` | 输出 | 32 | 提供请求的累加位置起点。 |
 | `o_win_req_cols` | 输出 | 32 | 提供请求的有效通道数。 |
 | `o_win_req_tag` | 输出 | 2 | 提供请求分配的输入槽标签。 |
 | `i_win_rsp_valid` | 输入 | 1 | 指示窗口响应有效。 |
@@ -52,7 +54,7 @@
 | `i_rd_granted` | 输入 | 1 | 指示共享 DMA 读取资源已授权。 |
 | `o_rd_im2col` | 输出 | 1 | 指示 DMA 读取是否使用卷积展开。 |
 | `o_rd_p0` | 输出 | 32 | 提供 DMA 卷积读取输出位置起点。 |
-| `o_rd_q0` | 输出 | 32 | 提供 DMA 卷积读取归约位置起点。 |
+| `o_rd_q0` | 输出 | 32 | 提供 DMA 卷积读取的累加位置起点。 |
 | `o_rd_base_addr` | 输出 | 32 | 提供 DMA 读取字节起始地址。 |
 | `o_rd_row_stride` | 输出 | 32 | 提供 DMA 相邻读取行的字节步长。 |
 | `o_rd_rows_to_read` | 输出 | 32 | 提供 DMA 读取行数。 |
@@ -173,7 +175,7 @@
 | `i_pool_taps_remaining` | 输入 | `p_tap_count_w` | 提供尚需读取的池化窗口位置数。 |
 | `i_pool_pixels` | 输入 | `p_input_index_w+1` | 提供当前池化批次的像素数。 |
 | `i_pool_received` | 输入 | `p_input_index_w+1` | 提供池化批次已接收元素数。 |
-| `i_pool_pixel` | 输入 | `p_input_index_w+1` | 提供当前归约的池化像素索引。 |
+| `i_pool_pixel` | 输入 | `p_input_index_w+1` | 提供当前池化运算的像素索引。 |
 | `i_pool_elements` | 输入 | `p_input_index_w+1` | 提供当前池化批次所需元素总数。 |
 | `o_pool_next_elements` | 输出 | `p_input_index_w+1` | 提供下一池化批次所需元素数。 |
 | `o_pool_next_pixels` | 输出 | `p_input_index_w+1` | 提供下一池化批次像素数。 |
@@ -183,9 +185,9 @@
 | `o_position_next` | 输出 | 32 | 提供当前输出位置加一。 |
 | `o_write_origin_next` | 输出 | 32 | 提供下一写回起始字节地址。 |
 
-配置检查完成时保存坐标有效区间和输出末列；窗口末拍被接收后保存标签、错误和数量检查结果，下一周期产生 `o_window_response_fault`。槽位就绪与预留标志在上升沿更新。`o_input_drain_ready` 还检查 DMA、窗口、写回、共享权重和共享量化在途情况；启用共享存储时也等待共享存储返回有效位撤销。
+配置检查完成时保存坐标有效区间和输出末列；窗口的最后一次响应被接收后保存标签、错误和数量检查结果，下一周期产生 `o_window_response_fault`。槽位就绪与预留标志在上升沿更新。`o_input_drain_ready` 还检查 DMA、窗口、写回、共享权重和共享量化在途情况；启用共享存储时也等待共享存储返回有效位撤销。
 
-![窗口请求及末拍数量错误示例](../figures/conv-vector/timing/window-handshake.png)
+![窗口请求及最后一次响应的数量错误示例](../figures/conv-vector/timing/window-handshake.png)
 
 示例中 `rst_n=1`，请求和响应分别在对应 `valid` 与 `ready` 同时有效的上升沿传输。图中仅示出一个请求，深度卷积槽位暂不可写、随后释放；末次响应没有报告读取错误，但有效元素累计数量不符，因此接收边沿后的周期 `o_window_response_fault` 有效。请求和响应等待长度由实际就绪状态决定。图源及输出：[JSON5](../figures/conv-vector/timing/window-handshake.json5)、[SVG](../figures/conv-vector/timing/window-handshake.svg)、[HTML](../figures/conv-vector/timing/window-handshake.html)。
 
@@ -296,6 +298,6 @@
 | `i_idle` | 输入 | 1 | 指示槽位空闲且满足请求条件。 |
 | `i_release_enabled` | 输入 | 1 | 允许槽位释放后立即接收请求。 |
 | `i_release` | 输入 | 1 | 指示本拍释放槽位。 |
-| `o_valid` | 输出 | 1 | 输出空闲或同拍释放的请求资格。 |
+| `o_valid` | 输出 | 1 | 指示槽位空闲，或允许在本周期释放槽位后接收请求。 |
 
 `i_idle` 表示槽位空闲且满足请求条件，`i_release_enabled` 允许本拍释放后接收请求，`i_release` 表示槽位本拍释放。输出 `o_valid = i_idle || (i_release_enabled && i_release)`。

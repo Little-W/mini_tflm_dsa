@@ -1,14 +1,16 @@
 # 预取辅助模块
 
+窗口模式中的 `epoch` 表示通道分段编号；预取选择会使用这一编号与工作请求或缺失请求比较。字段来源见[窗口缓存复用原理](../design/window-cache-reuse.md)。
+
 | 模块 | 功能与行为 |
 |---|---|
 | [`conv_cache_next_line`](../../../rtl/npu/dma/cache/prefetch/conv_cache_next_line.sv) | 对 32 位地址加 `2**p_line_shift`，保留低位字节偏移并输出最高位进位，默认 `p_line_shift=7`。 |
-| [`conv_cache_increment_bit`](../../../rtl/npu/dma/cache/prefetch/conv_cache_increment_bit.sv) | 输出当前位与所有低位的与归约值的异或，默认低位输入宽度为 1。 |
+| [`conv_cache_increment_bit`](../../../rtl/npu/dma/cache/prefetch/conv_cache_increment_bit.sv) | 对所有低位取与，再将结果与当前位异或；默认低位输入宽度为 1。 |
 | [`conv_cache_offer_duplicate`](../../../rtl/npu/dma/cache/prefetch/conv_cache_offer_duplicate.sv) | 默认标签宽度 25、条目数 10。分别检查当前与下一片段是否匹配在途填充标签或有效缓存及预取条目；当前片段重复且下一片段有效时选择下一片段，并报告所选片段是否重复。 |
 | [`conv_cache_offer_match_select`](../../../rtl/npu/dma/cache/prefetch/conv_cache_offer_match_select.sv) | 根据捕获状态、当前匹配和复位期间的候选匹配选择结果；`p_capture_matches` 控制捕获状态与匹配结果的关系。 |
 | [`conv_cache_prefetch_check_ready`](../../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_check_ready.sv) | 预取待处理且查询就绪，并且没有同组填充占用时输出就绪。 |
 | [`conv_cache_prefetch_check`](../../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_check.sv) | 在检查就绪条件基础上排除同组启动；配置期间输出 0。 |
-| [`conv_cache_prefetch_epoch_value`](../../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_epoch_value.sv) | 推入时根据工作请求处理事件选择两个待入队代次比较结果，否则选择队列条目的比较结果。 |
+| [`conv_cache_prefetch_epoch_value`](../../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_epoch_value.sv) | 推入时根据工作请求处理事件选择两个待入队通道分段编号的比较结果，否则选择队列条目的比较结果。 |
 | [`conv_cache_prefetch_priority`](../../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv) | 默认深度 8，从队首开始循环选择第一个匹配位置并输出独热结果；没有匹配时选择队首。 |
 
 ## 辅助模块端口清单
@@ -70,8 +72,8 @@
 | `i_configure` | 输入 | 1 | 接收配置时清除检查结果。 |
 | `i_pending` | 输入 | 1 | 存在已保存的有效活动预取项。 |
 | `i_lookup_ready` | 输入 | 1 | 预取标签与组号快照就绪。 |
-| `i_fill_busy` | 输入 | 1 | 本周期更新填充元数据。 |
-| `i_fill_set_match` | 输入 | 1 | 填充元数据与预取查询使用同一组。 |
+| `i_fill_busy` | 输入 | 1 | 本周期更新填充所需的缓存标签及状态记录。 |
+| `i_fill_set_match` | 输入 | 1 | 填充记录与预取查询使用同一组。 |
 | `i_launch` | 输入 | 1 | 本周期开始替换填充。 |
 | `i_launch_set_match` | 输入 | 1 | 替换填充与预取查询使用同一组。 |
 | `o_next_checked` | 输出 | 1 | 下一周期可使用保存的预取命中结果。 |
@@ -82,7 +84,7 @@
 |---|---|---|---|
 | `i_pending` | 输入 | 1 | 存在有效活动预取项。 |
 | `i_lookup_ready` | 输入 | 1 | 预取标签与组号快照就绪。 |
-| `i_fill_busy` | 输入 | 1 | 本周期更新填充元数据。 |
+| `i_fill_busy` | 输入 | 1 | 本周期更新填充所需的缓存标签及状态记录。 |
 | `i_fill_set_match` | 输入 | 1 | 填充更新与预取查询使用同一组。 |
 | `o_eligible` | 输出 | 1 | 活动预取与快照就绪且无同组填充更新时置位。 |
 
@@ -92,10 +94,10 @@
 |---|---|---|---|
 | `i_push` | 输入 | 1 | 本周期压入预取候选。 |
 | `i_fire` | 输入 | 1 | 本周期消费工作请求。 |
-| `i_offer_work` | 输入 | 1 | 预取候选与工作请求代次相同。 |
-| `i_offer_demand` | 输入 | 1 | 预取候选与缺失请求代次相同。 |
-| `i_slot_work` | 输入 | 1 | 当前槽位与工作请求代次相同。 |
-| `o_value` | 输出 | 1 | 压入时根据工作请求是否消费选择候选代次比较值，否则保留槽位比较值。 |
+| `i_offer_work` | 输入 | 1 | 预取候选与工作请求的通道分段编号相同。 |
+| `i_offer_demand` | 输入 | 1 | 预取候选与缺失请求的通道分段编号相同。 |
+| `i_slot_work` | 输入 | 1 | 当前队列位置与工作请求的通道分段编号相同。 |
+| `o_value` | 输出 | 1 | 推入时根据工作请求是否被处理选择候选编号比较值，否则保留队列位置的比较值。 |
 
 ### conv_cache_prefetch_priority
 
@@ -103,26 +105,8 @@
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
-| `i_match` | 输入 | `p_depth` | 各队列位置的代次匹配位。 |
+| `i_match` | 输入 | `p_depth` | 各队列位置的通道分段编号匹配位。 |
 | `i_head` | 输入 | `p_address_width` | 循环队列的起始位置。 |
 | `o_select` | 输出 | `p_depth` | 从队首起按循环次序选择的首个匹配位置；无匹配时选择队首。 |
 
-## 辅助模块结构图
-
-### 下一缓存行地址
-
-![下一缓存行地址计算](../figures/dma-cache/helper-conv_cache_next_line.png)
-
-可编辑图源：[helper-conv_cache_next_line.drawio](../figures/dma-cache/helper-conv_cache_next_line.drawio)。
-
-### 预取重复检查
-
-![预取重复检查结构](../figures/dma-cache/helper-conv_cache_offer_duplicate.png)
-
-可编辑图源：[helper-conv_cache_offer_duplicate.drawio](../figures/dma-cache/helper-conv_cache_offer_duplicate.drawio)。
-
-### 预取查询检查
-
-![预取查询检查结构](../figures/dma-cache/helper-conv_cache_prefetch_check.png)
-
-可编辑图源：[helper-conv_cache_prefetch_check.drawio](../figures/dma-cache/helper-conv_cache_prefetch_check.drawio)。
+预取候选接收、去重与队列发送见[窗口缓存数据流](windowed-dataflow.md)。

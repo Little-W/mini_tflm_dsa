@@ -1,0 +1,79 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "ia_dma_start",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "ia_dma_wr_valid[0]",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "ia_dma_wr_data[0]",
+      "wave": "x...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_arvalid",
+      "wave": "0....1.0............",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_arready",
+      "wave": "0.....1.0.....1.0...",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_araddr",
+      "wave": "x....=.x............",
+      "period": 0.5,
+      "data": [
+        "vA"
+      ]
+    },
+    {
+      "name": "m_axi_arlen",
+      "wave": "x....=.x............",
+      "period": 0.5,
+      "data": [
+        "1"
+      ]
+    },
+    {
+      "name": "m_axi_rvalid",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rready",
+      "wave": "0......1............",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rdata",
+      "wave": "x...................",
+      "period": 0.5
+    },
+    {
+      "name": "m_axi_rlast",
+      "wave": "x...................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "普通卷积：读取地址与等待",
+    "tock": 655
+  },
+  "foot": {
+    "text": "C655–C664；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

@@ -4,9 +4,13 @@
 
 源码：[axi_dual_block_dma.sv](../../../rtl/npu/dma/block/axi_dual_block_dma.sv)。该模块组合线性块传输、图像展开前端、窗口队列以及 AXI 地址和写数据保护。图像功能取决于 `DATA_WIDTH`、`BUS_WIDTH`、`REG_WIDTH` 和 `IM2COL_SIZE` 的支持条件。
 
-![双通道 DMA 内部主要连接](../figures/dma/dual-block.png)
+![双通道 DMA 读取连接](../figures/dma/dual-read-structure.png)
 
-图中读地址缓冲与范围检查表示支持图像配置时的路径；读响应从范围检查器返回线性引擎。写地址与响应通过图中 `AW / B` 连接，写数据通过写数据缓冲。可编辑图源为 [dual-block.drawio](../figures/dma/dual-block.drawio)。
+读取连接图源：[dual-read-structure.drawio](../figures/dma/dual-read-structure.drawio) · [SVG](../figures/dma/dual-read-structure.svg)。图示 `CONV_SUPPORTED=1` 时的路径：读地址经过缓冲和范围检查，读响应从范围检查器返回线性引擎；窗口描述符经过选择后送入前端，前端响应经过寄存后返回队列。`job_read_guard=0` 时，`m_axi_arvalid` 由 `guard_arvalid` 直接驱动，复用器的数据及就绪信号直通 A 路。当 `CONV_SUPPORTED=0` 时，线性读取直接连接外部接口。
+
+![双通道 DMA 写入连接](../figures/dma/dual-write-structure.png)
+
+写入连接图源：[dual-write-structure.drawio](../figures/dma/dual-write-structure.drawio) · [SVG](../figures/dma/dual-write-structure.svg)。写地址与响应通过 `AW / B` 连接，写数据经过写数据缓冲。
 
 任务配置、块读取、块写入、窗口和 AXI 接口的各信号见下文的 `axi_dual_block_dma` 逐端口表。
 
@@ -28,7 +32,7 @@
 | `win_req_valid` | input | `1 位` | 有序窗口读取请求有效 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_ready` | output | `1 位` | 窗口队列可接收新请求 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_p0` | input | `[31:0]` | 窗口请求的起始空间位置 | win_req_valid && win_req_ready 时于上升沿传输 |
-| `win_req_q0` | input | `[31:0]` | 窗口请求的归约起点 | win_req_valid && win_req_ready 时于上升沿传输 |
+| `win_req_q0` | input | `[31:0]` | 窗口请求的累加维度起点 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_cols` | input | `[31:0]` | 窗口请求的有效列数 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_req_tag` | input | `[1:0]` | 窗口响应目的端标签 | win_req_valid && win_req_ready 时于上升沿传输 |
 | `win_rsp_valid` | output | `1 位` | 窗口响应数据有效 | win_rsp_valid && win_rsp_ready 时于上升沿传输 |
@@ -54,12 +58,12 @@
 | `rd_im2col` | input | `1 位` | 块读取：选择图像展开读取 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_wide_im2col` | input | `1 位` | 块读取：选择宽数据通道的图像展开读取 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_p0` | input | `[31:0]` | 块读取：逻辑矩阵块的起始行坐标 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
-| `rd_q0` | input | `[31:0]` | 块读取：逻辑矩阵块的归约起点 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
+| `rd_q0` | input | `[31:0]` | 块读取：逻辑矩阵块的累加维度起点 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_group` | input | `[31:0]` | 块读取：当前调度分组编号 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_start` | input | `1 位` | 块读取：启动本次块传输 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_tag` | input | `[RD_TAG_WIDTH-1:0]` | 读命令携带的客户端标签 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_start_ready` | output | `1 位` | 读命令队列可接收新命令 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
-| `rd_resource_ready` | output | `1 位` | 当前读命令所需资源可用，配置握手单独控制 | 组合读资源资格；配置握手条件单独控制 |
+| `rd_resource_ready` | output | `1 位` | 当前读命令所需资源可用，配置握手单独控制 | 通过组合逻辑检查读取资源是否可用；配置握手条件单独控制 |
 | `rd_response_tag` | output | `[RD_TAG_WIDTH-1:0]` | 当前读取数据对应的客户端标签 | 与对应的有效读取数据同周期使用 |
 | `rd_finish_tag` | output | `[RD_TAG_WIDTH-1:0]` | 当前完成事件对应的客户端标签 | rd_finish_beat 有效时标识完成的读命令 |
 | `rd_linear_read_mode` | input | `1 位` | 块读取：启用逐行单拍读取模式 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
@@ -74,7 +78,7 @@
 | `rd_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 块读取：输入元素的有符号零点 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_busy` | output | `1 位` | 块读取：块传输正在执行 | 组合状态输出 |
 | `rd_done` | output | `1 位` | 块读取：本次块传输完成 | 线性读取结束后的寄存周期或图像命令输出排空后有效 |
-| `rd_finish_beat` | output | `1 位` | 当前接收数据拍结束一个读命令 | 线性读取末拍接收时或图像命令完成时有效 |
+| `rd_finish_beat` | output | `1 位` | 当前接收的数据结束一个读命令 | 线性读取的最后一次数据传输被接收时或图像命令完成时有效 |
 | `wr_start` | input | `1 位` | 块写入：启动本次块传输 | wr_start && !wr_busy && !abort 时于上升沿接收写命令 |
 | `wr_base_addr` | input | `[REG_WIDTH-1:0]` | 块写入：本次传输的首字节地址 | wr_start && !wr_busy && !abort 时于上升沿接收写命令 |
 | `wr_row_stride` | input | `[REG_WIDTH-1:0]` | 块写入：相邻传输行的字节步长 | wr_start && !wr_busy && !abort 时于上升沿接收写命令 |

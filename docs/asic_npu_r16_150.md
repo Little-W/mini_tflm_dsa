@@ -103,7 +103,7 @@ python3 scripts/asic/run_ps_synthesis.py \
 ## 本地验证范围
 
 ```bash
-python3 test/asic_profile/check.py
+python3 verif/asic/cases/asic_profile/check.py
 ```
 
 本地已执行生产配置和已有配置的 `prepare-only`，并通过 Python 与 Tcl 命令模型检查。检查覆盖完整生产参数、RAW 空间、源码摘要、约束副本、Tcl 字面字符串、各 5,000 个不同端点的排序与导出、SRAM 双向条件弧、库弧查询兼容分支、面积和保持时间未达标的状态记录及警告上下文。

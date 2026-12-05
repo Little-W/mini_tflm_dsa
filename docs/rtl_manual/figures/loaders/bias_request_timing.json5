@@ -8,5 +8,5 @@
     { name: 'load_group_done', wave: '0.....10.' },
   ],
   head: { text: 'bias_loader_ctrl：无尾块拆分的装载', tick: 0 },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }

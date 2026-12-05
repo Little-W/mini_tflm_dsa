@@ -315,12 +315,8 @@ Add 复用公共输入、输出、offset、输出 multiplier、输出 shift 和�
 默认顶层的 16 PE 配置返回 `0x0131107f`；8 PE 和 4 PE 配置分别返回
 `0x0131087f` 和 `0x0131047f`。
 
-`drivers/dsa_dw_pool.h`、`drivers/dsa_dw_pool_impl.h` 和
-`drivers/tflm/NMSIS/NN/Include/riscv_dw_pool_acc.h` 提供源代码兼容定义。
-`dsa_dw_pool_config_t`、`dsa_dw_pool_operation_t`、四个 `dsa_dw_pool_*` 函数、
-原寄存器名称和能力宏映射到 VCE 接口；`DSA_DW_POOL_MAX_TAPS` 保持为 49。
-仅定义 `DSA_NN_DW_POOL_ENABLE` 时，该值用于设置 `DSA_NN_VECTOR_ENABLE`；
-同时指定两者时，新名称优先。
+软件通过 `drivers/dsa_vector.h` 提供的接口配置向量运算；
+`DSA_DW_MAX_TAPS` 指定深度卷积核面积上限。
 顶层保留 `ENABLE_DW_POOL`、`DW_PE_COUNT`，并提供
 `ENABLE_VECTOR_ENGINE` 与 `VECTOR_PE_COUNT`。
 标准核心支持 VCE；不支持该单元的构建返回零能力，软件在启动前选择适用实现。
@@ -337,4 +333,4 @@ Add 复用公共输入、输出、offset、输出 multiplier、输出 shift 和�
 完整推理计时与逐层输出记录分别构建，逐层结果与已记录的 RNE 参考张量比较。
 测试记录每个算子的周期、占比、硬件任务、实际读写字节及错误状态。
 
-运行方式见 [`test/model_benchmark/README.md`](../test/model_benchmark/README.md)。
+运行方式见 [完整模型测试](../verif/tflm/model_benchmark/README.md)。

@@ -1,0 +1,87 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "conv_cfg_ready",
+      "wave": "0..............1....",
+      "period": 0.5
+    },
+    {
+      "name": "win_busy",
+      "wave": "1............0......",
+      "period": 0.5
+    },
+    {
+      "name": "count",
+      "wave": "=............=......",
+      "period": 0.5,
+      "data": [
+        "1",
+        "0"
+      ]
+    },
+    {
+      "name": "active_count",
+      "wave": "=............=......",
+      "period": 0.5,
+      "data": [
+        "1",
+        "0"
+      ]
+    },
+    {
+      "name": "win_rsp_valid",
+      "wave": "0..........1.0......",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_ready",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_tag",
+      "wave": "x..........=.x......",
+      "period": 0.5,
+      "data": [
+        "3"
+      ]
+    },
+    {
+      "name": "win_rsp_mask",
+      "wave": "x..........=.x......",
+      "period": 0.5,
+      "data": [
+        "FFFF"
+      ]
+    },
+    {
+      "name": "win_rsp_last",
+      "wave": "x..........1.x......",
+      "period": 0.5
+    },
+    {
+      "name": "win_rsp_error",
+      "wave": "x..........0.x......",
+      "period": 0.5
+    },
+    {
+      "name": "conv_busy",
+      "wave": "1............0......",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "末个窗口响应与队列排空",
+    "tock": 137
+  },
+  "foot": {
+    "text": "C137–C146；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

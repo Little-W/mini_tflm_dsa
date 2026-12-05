@@ -1,0 +1,73 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "n........."
+    },
+    {
+      "name": "acc_data_valid",
+      "wave": "1...................",
+      "period": 0.5
+    },
+    {
+      "name": "acc_data_out[0]",
+      "wave": "==.=.=.=.=.=.=.=.=.=",
+      "period": 0.5,
+      "data": [
+        "a",
+        "vA",
+        "30",
+        "32",
+        "vB",
+        "50",
+        "vC",
+        "13",
+        "49",
+        "vD",
+        "b"
+      ],
+      "node": "a..................b"
+    },
+    {
+      "name": "requant_group_start",
+      "wave": "0...................",
+      "period": 0.5
+    },
+    {
+      "name": "requant_out_valid",
+      "wave": "0....1..............",
+      "period": 0.5
+    },
+    {
+      "name": "requant_out[0]",
+      "wave": "x....=.=.=.=.=.=.=.=",
+      "period": 0.5,
+      "data": [
+        "2",
+        "FB",
+        "2",
+        "0",
+        "FF",
+        "2",
+        "FB",
+        "c"
+      ],
+      "node": "...................c"
+    },
+    {
+      "name": "oa_dma_src_wvalid",
+      "wave": "0...................",
+      "period": 0.5
+    }
+  ],
+  "head": {
+    "text": "GEMM：量化数据返回",
+    "tock": 214
+  },
+  "foot": {
+    "text": "C214–C223；左半段PRE，右半段POST；上升沿位于中间"
+  },
+  "config": {
+    "hscale": 1
+  }
+}

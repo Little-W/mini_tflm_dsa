@@ -28,7 +28,7 @@ flowchart TD
     F --> G[输出核对与周期统计]
 ```
 
-公共入口为 [`generate_vectors.py`](../test/conv_models/generate_vectors.py)。
+公共入口为 [`generate_vectors.py`](../verif/conv/cases/conv_models/generate_vectors.py)。
 它现场提取四个模型的算子信息，选择原十个普通 s8 Conv 层，使用固定种子
 `20261115` 构造输入、权重、bias、逐通道 multiplier 与 shift。独立输出由
 标量 C 卷积和 NMSIS 量化计算。生产 C planner 决定分块参数。
@@ -39,7 +39,7 @@ flowchart TD
 ```bash
 make conv-vectors
 
-python3 test/conv_models/generate_vectors.py \
+python3 verif/conv/cases/conv_models/generate_vectors.py \
   --layers justure_detect:sg0:op7 \
   --seed 20261115 --tiling-policy driver-auto \
   --out /tmp/conv-vectors
@@ -64,7 +64,7 @@ python3 test/conv_models/generate_vectors.py \
 
 测试不依赖旧补丁中的 `evidence_*`、`results*`、`pre_optional_drain` 或
 源码快照目录。只服务历史交付归档的脚本与报告一并移除。PCR 拒绝测试保留在
-独立的 [`test/conv_pcr_guard`](../test/conv_pcr_guard/README.md)。
+独立的 [`verif/conv/driver/pcr_guard`](../verif/conv/driver/pcr_guard/README.md)。
 
 ## 4. 构建与运行
 
@@ -90,11 +90,11 @@ make conv-soc-perf VERILATOR=/path/to/verilator \
 `make conv-verify` 组合普通验证入口；真实 CPU 性能运行保持独立。
 `CONV_BUILD_DIR` 可以指定另一个输出根目录，单个 runner 的 `--out` 或 `--build`
 参数见其 README。简单 host / 独立模块 runner 默认使用各自的 `build/conv_*`
-目录。默认生成目录以及 `test/conv_*/` 下的常见产物受 `.gitignore` 管理。
+目录。默认生成目录以及 `verif/conv/cases/conv_**/` 下的常见产物受 `.gitignore` 管理。
 
 SoC runner 会自动准备本次需要的层，不要求先执行 `make conv-vectors`。
 IS、额外 RAM 等待、官方内存例程构建及结果审计的命令见
-[SoC 测试说明](../test/conv_soc_perf/README.md)。
+[SoC 测试说明](../verif/conv/cases/conv_soc_perf/README.md)。
 
 ## 5. GEMM 对照基线也现场执行
 

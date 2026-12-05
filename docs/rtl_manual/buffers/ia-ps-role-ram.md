@@ -1,5 +1,7 @@
 # `ia_ps_role_ram`
 
+IA 表示输入激活数据，PS 表示部分和。
+
 同步双地址存储，端口 A 可按字节写 IA 或读 PS，端口 B 可整字写 PS 或读 IA；均受 `i_access_enable` 控制。读输出在相应端口读取或写入时更新。
 
 参数默认值：`p_depth=128`、`p_addr_width=$clog2(p_depth)`。

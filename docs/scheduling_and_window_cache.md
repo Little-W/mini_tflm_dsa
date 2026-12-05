@@ -115,7 +115,7 @@ policy 3 的需求接口使用独立的请求队列和响应队列，默认 `DEM
 
 ### 3.1 命中率和字节统计
 
-性能分析在 [`test/monitors`](../test/monitors/README.md) 中实现，通过层级引用读取硬件状态。命中、字节、预取和在途请求统计均保存在 TB 中。缓存 RTL 提供请求处理和替换所需的状态。
+性能分析在 [`verif/monitors/support`](../verif/monitors/support/README.md) 中实现，通过层级引用读取硬件状态。命中、字节、预取和在途请求统计均保存在 TB 中。缓存 RTL 提供请求处理和替换所需的状态。
 
 缓存的需求命中率定义为：
 
@@ -142,7 +142,7 @@ TB 监视模块中的 `stat_lookup_hits` 和 `stat_lookup_misses` 记录请求�
 
 99% 目标以包含初次访问的需求命中率衡量，同时报告执行周期、总读取字节、预取字节及预取利用情况。组件测试和实际 VCE 调度的请求间隔分别记录。低空间复用任务、容量冲突和无效预取的性能影响通过实际传输字节及执行周期分析。
 
-[`test/cache_pipeline`](../test/cache_pipeline) 对缓存流水进行独立 RTL 验证，默认四项在途、两路缓存配置的测量如下。
+[`verif/cache/cases/cache_pipeline`](../verif/cache/cases/cache_pipeline) 对缓存流水进行独立 RTL 验证，默认四项在途、两路缓存配置的测量如下。
 
 | 场景 | 实际检查结果 |
 | --- | --- |
@@ -487,7 +487,7 @@ A 使用 `rows=M`，B 使用 `rows=N`。每个 tile 在归约维度保留 16 个
 
 矩阵和空间算子的 Invoke 通过保存的层配置指针调用 NMSIS 的 `riscv_nn_execute_prepared_s8`，后者提交 `dsa_prepared_execute`。Add 使用 `riscv_nn_execute_prepared_add_s8`，Softmax 使用 `riscv_nn_execute_prepared_softmax_s8`；Softmax 配置保存 `dsa_softmax_plan_t`、行数及元素数量。执行阶段读取本次输入、输出地址，检查 32 位地址范围、输入输出及只读张量重叠、描述符有效性和设备状态，再提交固定配置与启动命令。计划搜索、设备容量查询、权重打包和 PS 上界扫描都在 Prepare 完成。形状、静态权重、量化、设备容量或运行时 RAW 策略变化时，调用者重新执行 Prepare。
 
-`dsa_set_ps_force_raw()` 应在 `AllocateTensors()` 或相应 `dsa_prepare_*` 之前设置。已经准备的描述符继续使用其保存的策略。初始化总周期、规划周期和 Invoke 周期分别报告；`dsa_last_planning_cycles()` 与 `dsa_total_planning_cycles()` 提供规划计数。[连续 Invoke 测试](../test/prepared_lifecycle/README.md)检查规划计数不增加、Prepare 调用次数和 arena 用量不增加，并验证配置和只读张量内容保持不变。实现见 [`dsa_prepared_impl.h`](../drivers/dsa_prepared_impl.h)、[`dsa_schedule_impl.h`](../drivers/dsa_schedule_impl.h)、[`riscv_nn_prepared.h`](../drivers/tflm/NMSIS/NN/Include/riscv_nn_prepared.h) 和 [`nmsis_nn/prepared.h`](../drivers/tflm/tflm/tflite-micro/tensorflow/lite/micro/kernels/nmsis_nn/prepared.h)。
+`dsa_set_ps_force_raw()` 应在 `AllocateTensors()` 或相应 `dsa_prepare_*` 之前设置。已经准备的描述符继续使用其保存的策略。初始化总周期、规划周期和 Invoke 周期分别报告；`dsa_last_planning_cycles()` 与 `dsa_total_planning_cycles()` 提供规划计数。[连续 Invoke 测试](../verif/tflm/prepared_lifecycle/README.md)检查规划计数不增加、Prepare 调用次数和 arena 用量不增加，并验证配置和只读张量内容保持不变。实现见 [`dsa_prepared_impl.h`](../drivers/dsa_prepared_impl.h)、[`dsa_schedule_impl.h`](../drivers/dsa_schedule_impl.h)、[`riscv_nn_prepared.h`](../drivers/tflm/NMSIS/NN/Include/riscv_nn_prepared.h) 和 [`nmsis_nn/prepared.h`](../drivers/tflm/tflm/tflite-micro/tensorflow/lite/micro/kernels/nmsis_nn/prepared.h)。
 
 ### 7.1 API 示例
 
@@ -568,7 +568,7 @@ RISC-V 提交函数将 MMIO 基地址保留在一个寄存器中，减少固定�
 提交内存规划时先确定所有者的地址，再设置别名地址；张量编号不限制这一顺序。
 Reshape 的输入和输出地址相同时直接完成，其他情况执行原有复制操作。
 
-[`test/reshape_alias`](../test/reshape_alias) 使用实际内存规划与分配代码，检查连续别名、
+[`verif/tflm/reshape_alias`](../verif/tflm/reshape_alias) 使用实际内存规划与分配代码，检查连续别名、
 分支、图输出、张量编号顺序、无关缓冲区写入及重复推理，并通过 ASan 和 UBSan 检查访问行为。
 
 ## 8. 物理存储与容量报告
@@ -604,13 +604,13 @@ FPGA 工程使用 8 KiB bank。每个 bank 为 128 位宽、512 行，由两个 
 
 完整 NPU 还包含两个权重缓冲槽、偏置与量化数组、S8/S16 输出 FIFO、4 KiB 窗口缓存、缓存标记和预取队列、VCE 数据缓冲，以及控制和算术流水寄存器。IA 与 PS 共享的数据 bank 只计算一次，窗口缓存和输出缓冲按独立数组计算。
 
-[`scripts/capacity/model.py`](../scripts/capacity/model.py) 给出参数化容量，[`check_elaboration.py`](../test/capacity/check_elaboration.py) 按相同参数检查 RTL 实际展开。报告区分逻辑数据数组、完整顺序状态、ASIC 宏数据容量和 FPGA 的数据及 parity 容量。两种目标配置可分别检查：
+[`scripts/capacity/model.py`](../scripts/capacity/model.py) 给出参数化容量，[`check_elaboration.py`](../verif/capacity/cases/capacity/check_elaboration.py) 按相同参数检查 RTL 实际展开。报告区分逻辑数据数组、完整顺序状态、ASIC 宏数据容量和 FPGA 的数据及 parity 容量。两种目标配置可分别检查：
 
 ```bash
 make capacity-show NPU_CONFIG=config/npu.mk
 make capacity-show NPU_CONFIG=config/npu_fpga.mk
 
-python3 test/capacity/check_elaboration.py \
+python3 verif/capacity/cases/capacity/check_elaboration.py \
   --config config/npu_fpga.mk --verilator /path/to/verilator \
   --output-root build/shared_ram_mapping/npu_elaboration
 ```
@@ -623,21 +623,21 @@ python3 test/capacity/check_elaboration.py \
 
 | 测试入口 | 主要检查内容 |
 | --- | --- |
-| [`test/dip_array/run.py`](../test/dip_array/run.py) | 整行 DiP 运算、逐行权重选择、重叠加载、输入空隙、连续选择与复位 |
-| [`test/dip_weights/run.py`](../test/dip_weights/run.py) | 生产权重加载器、旋转索引、双缓冲、尾部补零与逐行权重值 |
-| [`test/compute_core/run.py`](../test/compute_core/run.py) | 生产计算核心、多 K tile 中间和、PS 恢复、最终输出与完成时序 |
-| [`test/cache_pipeline/run.py`](../test/cache_pipeline/run.py) | 四项在途、连续命中吞吐、顺序与背压、接受时统计、错误、复位和配置排空 |
-| [`test/window_dma/run.py`](../test/window_dma/run.py) | 带 tag 的有序窗口请求、描述队列容量、连续返回、背压、错误与配置切换 |
-| [`test/conv_span_handoff/run.py`](../test/conv_span_handoff/run.py) | 最后读数据与下一地址的同周期握手、双客户端切换、地址反压和错误响应 |
-| [`test/windowed_cache/run.py`](../test/windowed_cache/run.py) | 命中、初次访问、重复访问、预取利用、读取字节与连续请求压力 |
-| [`test/vector_engine/run.py`](../test/vector_engine/run.py) | DW、池化、Add、向量计算、Softmax、并行计数与 AXI 行为 |
-| [`test/vector_softmax/run.py`](../test/vector_softmax/run.py) | Softmax 定点算术与输出一致性 |
-| [`test/conv_frontend`](../test/conv_frontend) | 卷积几何、不同 tile 大小、缓存策略、S16 与错误响应 |
-| [`test/matrix_layout/run.py`](../test/matrix_layout/run.py) | IA4/8/16、packed 与通用布局、严格地址范围、容量寄存器及错误恢复 |
-| [`test/linear_dma_write_4k/run.py`](../test/linear_dma_write_4k/run.py) | 4 KiB 与 256 拍写分段、字节使能、1/4 个未完成事务、随机背压及错误后的任务 |
-| [`test/prepared_dispatch/run.py`](../test/prepared_dispatch/run.py) | Prepare/Execute、动态激活地址和固定配置 |
-| [`test/reshape_alias/run.py`](../test/reshape_alias/run.py) | 静态 Reshape 的共享存储、生命周期、分支和重复推理 |
-| [`test/nmsis_runtime/run.py`](../test/nmsis_runtime/run.py) | 算子运行时选择及软件执行路径 |
+| [`verif/compute/dip_array/run.py`](../verif/compute/dip_array/run.py) | 整行 DiP 运算、逐行权重选择、重叠加载、输入空隙、连续选择与复位 |
+| [`verif/compute/dip_weights/run.py`](../verif/compute/dip_weights/run.py) | 生产权重加载器、旋转索引、双缓冲、尾部补零与逐行权重值 |
+| [`verif/compute/core/run.py`](../verif/compute/core/run.py) | 生产计算核心、多 K tile 中间和、PS 恢复、最终输出与完成时序 |
+| [`verif/cache/pipeline/run.py`](../verif/cache/pipeline/run.py) | 四项在途、连续命中吞吐、顺序与背压、接受时统计、错误、复位和配置排空 |
+| [`verif/dma/ordered_window/run.py`](../verif/dma/ordered_window/run.py) | 带 tag 的有序窗口请求、描述队列容量、连续返回、背压、错误与配置切换 |
+| [`verif/conv/span_handoff/run.py`](../verif/conv/span_handoff/run.py) | 最后读数据与下一地址的同周期握手、双客户端切换、地址反压和错误响应 |
+| [`verif/cache/windowed/run.py`](../verif/cache/windowed/run.py) | 命中、初次访问、重复访问、预取利用、读取字节与连续请求压力 |
+| [`verif/vector/engine/run.py`](../verif/vector/engine/run.py) | DW、池化、Add、向量计算、Softmax、并行计数与 AXI 行为 |
+| [`verif/vector/softmax/run.py`](../verif/vector/softmax/run.py) | Softmax 定点算术与输出一致性 |
+| [`verif/conv/frontend`](../verif/conv/frontend) | 卷积几何、不同 tile 大小、缓存策略、S16 与错误响应 |
+| [`verif/compute/matrix_layout/run.py`](../verif/compute/matrix_layout/run.py) | IA4/8/16、packed 与通用布局、严格地址范围、容量寄存器及错误恢复 |
+| [`verif/dma/linear_write_4k/run.py`](../verif/dma/linear_write_4k/run.py) | 4 KiB 与 256 拍写分段、字节使能、1/4 个未完成事务、随机背压及错误后的任务 |
+| [`verif/tflm/prepared_dispatch/run.py`](../verif/tflm/prepared_dispatch/run.py) | Prepare/Execute、动态激活地址和固定配置 |
+| [`verif/tflm/reshape_alias/run.py`](../verif/tflm/reshape_alias/run.py) | 静态 Reshape 的共享存储、生命周期、分支和重复推理 |
+| [`verif/tflm/nmsis_runtime/run.py`](../verif/tflm/nmsis_runtime/run.py) | 算子运行时选择及软件执行路径 |
 
 组件记录分别保留源码 SHA256、参数、数值校验结果和适用模块。重新构建时检查编译前后的源码摘要，并记录实际运行的存储器时延配置。最终完整 SoC 测量另行检查全部模型输出、中间张量、在途请求完成情况和内存访问范围。
 

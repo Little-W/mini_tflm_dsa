@@ -10,15 +10,15 @@
 
 源码：[operand_read_cache.sv](../../../rtl/npu/dma/operand_read_cache.sv)。模块缓存任务内原始操作数字节，分别使用 A 和 B 两个区域；默认容量分别为 256 KiB 和 32 KiB。缓存使用 16 字节扇区，满足条件时可按 64 字节分配。
 
-![操作数读取缓存](../figures/dma/operand-cache.png)
+![操作数读取缓存响应选择](../figures/dma/operand-response-flow.png)
 
-图示请求、响应和存储的主要关系，可编辑图源为 [operand-cache.drawio](../figures/dma/operand-cache.drawio)。
+图示队首请求的响应选择。`requested` 为 `!q_wide[head] || (beat >= q_first[head] && beat < q_first[head] + 4)`；扩展读取中，客户端请求范围之外的数据继续由存储侧接收。可编辑图源为 [operand-response-flow.drawio](../figures/dma/operand-response-flow.drawio)，另提供 [SVG](../figures/dma/operand-response-flow.svg)。
 
-配置输入包括 `flush`、`prefetch_enable`、`a_base`、`a_bytes`、`b_base`、`b_bytes`。`s_arvalid/ready` 和 `s_rvalid/ready` 是客户端读接口，`m_arvalid/ready` 和 `m_rvalid/ready` 是存储侧读接口，两侧各自携带地址、长度、大小、突发类型和响应字段。`idle` 表示请求、在途读取以及元数据提交均已完成。
+配置输入包括 `flush`、`prefetch_enable`、`a_base`、`a_bytes`、`b_base`、`b_bytes`。`s_arvalid/ready` 和 `s_rvalid/ready` 是客户端读接口，`m_arvalid/ready` 和 `m_rvalid/ready` 是存储侧读接口，两侧各自携带地址、长度、大小、突发类型和响应字段。`idle` 表示请求、在途读取以及缓存标签和有效状态更新均已完成。
 
 客户端地址通道输入 `s_arvalid`、`s_araddr`、`s_arlen`、`s_arsize`、`s_arburst`，输出 `s_arready`；响应通道输出 `s_rvalid`、`s_rdata`、`s_rresp`、`s_rlast`，输入 `s_rready`。存储侧输出 `m_arvalid`、`m_araddr`、`m_arlen`、`m_arsize`、`m_arburst`，输入 `m_arready`；响应通道输入 `m_rvalid`、`m_rdata`、`m_rresp`、`m_rlast`，输出 `m_rready`。地址宽度为 `AW`，数据宽度为 `DW`。
 
-命中资格要求 16 字节对齐、四拍、每拍四字节、递增突发以及访问位于配置区域内。命中从同步存储读取并按请求顺序返回；未命中从存储侧读取并在接收有效数据时填充。启用预取且整个 64 字节区域处于配置范围时，外部读取可扩展为 16 拍，客户端只接收所请求的四拍。宽分配的客户端末拍可能早于外部 `m_rlast`，因此 `idle` 还等待物理末拍与元数据提交。`flush` 清除请求和有效状态，同时采样新的区域与预取配置。
+缓存命中要求地址按 16 字节对齐、突发包含四次数据传输、每次传输四字节、地址递增，并且访问位于配置区域内。命中时从同步存储读取并按请求顺序返回；未命中时从存储侧读取，并在接收有效数据时填充。启用预取且整个 64 字节区域处于配置范围时，外部读取可扩展为 16 次数据传输，客户端只接收所请求的四次。扩大分配范围时，客户端的最后一次数据传输可能早于外部 `m_rlast`，因此 `idle` 还要等待外部最后一次数据传输完成，以及缓存标签和有效状态更新。`flush` 清除请求和有效状态，同时采样新的区域与预取配置。
 
 
 ## 逐端口参考

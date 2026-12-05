@@ -1,8 +1,10 @@
 # `ia_ps_channel_ram`
 
-![固定通道共享存储](../figures/buffers/channel-ram.png)
+IA 表示输入激活数据，PS 表示部分和；每个物理存储块可以按配置供相应数据使用。
 
-图源：[channel-ram.drawio](../figures/buffers/channel-ram.drawio)。固定 PS 区和可分配段在图中合并展示；斜向连接表示 IA 对可分配段的读写。
+![固定通道共享存储](../figures/buffers/channel-ram-routing.png)
+
+图源：[channel-ram-routing.drawio](../figures/buffers/channel-ram-routing.drawio)。图示 IA 固定块、一个共享段以及一个 PS 固定通道；共享段的实际归属由配置决定。
 
 `ia_ps_channel_ram.sv` 提供两个 128 位 IA 通道和四个 128 位 PS 通道。`i_cfg_valid` 接收 IA 块数，支持 1、2、4，且不能超过物理 IA 最大块数；最大块数由总块数决定。配置有效、无已记录故障且当前未配置时，`i_access_enable` 允许访问。非法配置、越界、同块多读或多写以及相关同地址读写冲突会记录 `o_capacity_fault`；合法重新配置可清除已记录故障，配置周期发生的访问故障仍参与结果。PS 通道地址表示 512 位 PS 行号，每通道存储该行的 128 位片段。
 

@@ -1,0 +1,19 @@
+<mxfile host="app.diagrams.net"><diagram id="scalar-ports" name="scalar multiplier ports"><mxGraphModel grid="1" gridSize="10"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" value="a[31:0]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="80" width="180" height="50" as="geometry"/></mxCell>
+<mxCell id="b" value="b[31:0]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="180" width="180" height="50" as="geometry"/></mxCell>
+<mxCell id="clk" value="clk" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="280" width="180" height="50" as="geometry"/></mxCell>
+<mxCell id="one" value="1'b1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d9ead3;strokeColor=#36543b;strokeWidth=2;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="380" width="180" height="50" as="geometry"/></mxCell>
+<mxCell id="mul" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=0;fillColor=#fff1cd;strokeColor=#6a5838;strokeWidth=2;" vertex="1" parent="1"><mxGeometry x="430" y="50" width="440" height="440" as="geometry"/></mxCell>
+<mxCell id="title" value="u_multiplier&#xa;registered_multiplier_s32" style="text;html=0;align=center;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="465" y="410" width="370" height="60" as="geometry"/></mxCell>
+<mxCell id="pa" value="i_a" style="text;html=0;align=left;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="460" y="85" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="pb" value="i_b" style="text;html=0;align=left;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="460" y="185" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="pc" value="clk" style="text;html=0;align=left;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="460" y="285" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="pen" value="i_en" style="text;html=0;align=left;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="460" y="385" width="100" height="40" as="geometry"/></mxCell>
+<mxCell id="po" value="o_product" style="text;html=0;align=right;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="690" y="240" width="150" height="40" as="geometry"/></mxCell>
+<mxCell id="out" value="product[63:0]" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d4e7f4;strokeColor=#36536c;strokeWidth=2;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1040" y="235" width="220" height="50" as="geometry"/></mxCell>
+<mxCell id="e1" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.125;" edge="1" parent="1" source="a" target="mul"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.352;" edge="1" parent="1" source="b" target="mul"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.58;" edge="1" parent="1" source="clk" target="mul"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e4" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.807;" edge="1" parent="1" source="one" target="mul"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e5" style="edgeStyle=none;endArrow=block;endFill=1;strokeWidth=2;exitX=1;exitY=0.477;entryX=0;entryY=0.5;" edge="1" parent="1" source="mul" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

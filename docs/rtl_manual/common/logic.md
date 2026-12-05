@@ -24,7 +24,9 @@
 
 ## `onehot_mux` 与 `onehot_mux_group`
 
-![onehot_mux 结构](../figures/common/onehot_mux.png)
+![onehot_mux 数据位选择路径](../figures/common/onehot-mux-path.png)
+
+[可编辑的选择路径图](../figures/common/onehot-mux-path.drawio)
 
 源码：`rtl/common/logic/onehot_mux.sv` 和 `rtl/common/logic/onehot_mux_group.sv`。按选择位屏蔽候选数据后逐位或归并；多个选择位同时有效时输出所选数据的按位或，全零选择输出零。前者 `p_choices=8`、`p_width=1` 分别指定候选数与每项宽度，`p_preserve_groups=0` 控制分组三路结果的保留；后者 `p_count=3` 为单组候选数。
 

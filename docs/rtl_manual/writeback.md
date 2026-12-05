@@ -4,11 +4,9 @@
 
 ## 总体结构
 
-![写回总体结构](figures/writeback/overview.png)
+![输出处理接口](figures/top/output-pipeline-ports.png)
 
-可编辑图源：[overview.drawio](figures/writeback/overview.drawio)。`npu_output_pipeline` 中，累加结果经外部 `registered_vector_add` 加偏置后进入 `vec_requant`；量化输出根据 `i_run_16x8` 进入 S8 或 S16 缓存。所选缓存的数据、掩码和请求送给 `oa_writer`，后者通过共享 DMA 写回。深度卷积共享量化接口和量化参数 DMA 读取接口独立于这条写数据路径。实际连接见 [npu_output_pipeline.sv](../../rtl/npu/top/npu_output_pipeline.sv)。
-
-同一数据通路的代码化结构图：[Graphviz 源文件](figures/writeback/writeback-structure.dot)、[SVG](figures/writeback/writeback-structure.svg)。
+可编辑图源：[output-pipeline-ports.drawio](figures/top/output-pipeline-ports.drawio)。`npu_output_pipeline` 中，累加结果经 `registered_vector_add` 加偏置后进入 `vec_requant`；量化输出根据 `i_run_16x8` 进入 S8 或 S16 缓存。所选缓存的数据、掩码和请求送给 `oa_writer`，后者通过共享 DMA 写回。深度卷积共享量化接口和量化参数 DMA 读取接口独立于这条写数据路径。双向箭头表示请求、数据和接收条件的不同方向。实际连接见 [npu_output_pipeline.sv](../../rtl/npu/top/npu_output_pipeline.sv)。
 
 ## 分册目录
 

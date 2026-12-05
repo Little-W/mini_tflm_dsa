@@ -5,7 +5,7 @@
 <mxCell id="a" value="" style="edgeStyle=none;endArrow=block;html=1;strokeWidth=2;" edge="1" parent="1" source="mux" target="array"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="b" value="" style="edgeStyle=none;endArrow=block;html=1;strokeWidth=2;" edge="1" parent="1" source="array" target="ps"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="c" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=block;html=1;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="ps" target="mux"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="885" y="370"/><mxPoint x="190" y="370"/></Array></mxGeometry></mxCell>
-<mxCell id="la" value="sum_in" style="text;html=1;align=center;verticalAlign=middle;fontSize=14;" vertex="1" parent="1"><mxGeometry x="305" y="175" width="90" height="25" as="geometry"/></mxCell>
-<mxCell id="lb" value="systolic_sum" style="text;html=1;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1"><mxGeometry x="662" y="175" width="96" height="25" as="geometry"/></mxCell>
+<mxCell id="la" value="sum_in" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="305" y="175" width="90" height="25" as="geometry"/></mxCell>
+<mxCell id="lb" value="systolic_sum" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="662" y="175" width="96" height="25" as="geometry"/></mxCell>
 <mxCell id="lc" value="ps_data_out" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;" vertex="1" parent="1"><mxGeometry x="465" y="335" width="145" height="25" as="geometry"/></mxCell>
 </root></mxGraphModel></diagram></mxfile>

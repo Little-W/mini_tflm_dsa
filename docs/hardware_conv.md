@@ -5,7 +5,7 @@ im2col、原图 cache、读范围保护和读响应复用现在都位于共享 D
 IA loader 与 IS 的 kernel loader 使用同一矩阵返回合同。本文保留初始集成和
 容量实验的历史结果与设计解释。生成向量与本轮验证见 [源码交付说明](conv_source_only.md)，
 当前 DMA 重构的源码 / 周期 / 验证以新设计说明和
-[`test/conv_dma`](../test/conv_dma/README.md) 为准。
+[`verif/conv/cases/conv_dma`](../verif/conv/cases/conv_dma/README.md) 为准。
 
 ## 交付范围与固定基线
 
@@ -62,7 +62,7 @@ addr = input_base + (iy * input_w + ix) * input_c
 真实 SoC RAM 原先没有保存 ARSIZE，连续窄读会错误地逐 word 递增。本次补齐
 ARSIZE / burst 描述符、正确 byte lane、INCR / FIXED 地址推进、RAM 容量及
 4 KiB 检查，保留原完整 word 响应流水。详见
-[SoC RAM 回归](../test/conv_soc_ram/README.md)。
+[SoC RAM 回归](../verif/conv/cases/conv_soc_ram/README.md)。
 
 ## 卷积核尺寸及运行时配置
 
@@ -163,7 +163,7 @@ wrapper 的深度实际为 `2^ceil(log2(IA_CACHE_BLOCKS * SIZE))`，非二次幂
 这两个层中，4 KiB 没有比 512 B 带来更多收益；512 B 是较大层的**已测最小零重复**
 配置，256 B 对该层出现明显冲突 / 容量重读。不能由两层推出所有网络的最优容量。
 这些是逻辑存储位和周期 / AXI 流量结果，尚无工艺映射后的面积与功耗结论。完整
-数据见 [复现入口](../test/conv_npu/capacity.py)。
+数据见 [复现入口](../verif/conv/npu/capacity.py)。
 
 ### LRU 基线：真实 CNN 层尺寸与生产默认分块
 
@@ -171,7 +171,7 @@ wrapper 的深度实际为 `2^ceil(log2(IA_CACHE_BLOCKS * SIZE))`，非二次幂
 四个 TFLite 文件，从 63 个普通 INT8 Conv 中选取 10 层，保持原始输入 / 输出
 HWC、kernel、stride、dilation 与四边 padding。通过实际 builtin opcode 区分
 普通 Conv 和 depthwise，未将后者计入支持范围。模型路径、SHA-256、算子索引和
-完整形状见 [模型清单](../test/conv_models/README.md)。
+完整形状见 [模型清单](../verif/conv/cases/conv_models/README.md)。
 
 各层采用相同固定种子的合成输入、权重、bias 与量化参数，逐元素对照直接 C
 卷积及仓库真实 NMSIS 量化参考。这里验证真实模型**尺寸**下的正确性和访存，
@@ -224,7 +224,7 @@ MobileNetV2 op52 的自动设置是 R=2、W=16、3 个输出通道组。每个�
 因此，仅按 LRU 基线不能把 4 KiB 一概判为浪费，也不能用前两个小层的结果直接
 将缓存设为 512 B。本文还比较了几何替换、选择性存入和索引优化下的 1 KiB 配置。
 完整六模式流量、周期及逐字节 CSV 见
-[复现入口](../test/conv_models/README.md)。
+[复现入口](../verif/conv/cases/conv_models/README.md)。
 
 ### 直接复用 IA 的设计评审
 
@@ -249,7 +249,7 @@ channel 片段到下一 kernel tap 相隔四个 q 组，IA 只能容纳两个组
 缓存并接受重读；小工作集、低通道空间窗口仍有直接复用的价值。
 
 详细公式、读口时序、old/new 前缀方案和限制见
-[IA 直接复用设计评审](../test/conv_reuse/IA_REUSE_DESIGN_REVIEW.md)。
+[IA 直接复用设计评审](../verif/conv/cases/conv_reuse/IA_REUSE_DESIGN_REVIEW.md)。
 **当前生产 RTL 尚未实现 IA 读回查找 / 拷贝路径**；现有复用 PASS、周期与缓存容量
 实验均属于原始输入地址缓存方案。该设计评审没有被混入已完成的 RTL 验证结果。
 
@@ -270,8 +270,8 @@ channel 片段到下一 kernel tap 相隔四个 q 组，IA 只能容纳两个组
 标准入口当前默认开启缓存，没有自动稀疏判定或公开的每层旁路参数。旁路仍按有效
 32 位字取数，收益应使用实际轨迹衡量，不能由 kernel 大小单独推断。
 
-逐地址复用核验由 [专用复用测试](../test/conv_reuse/README.md) 与原 NPU 的
-[输入访问统计](../test/conv_npu/README.md) 提供，记录实际 AXI 接受的输入字节，
+逐地址复用核验由 [专用复用测试](../verif/conv/cases/conv_reuse/README.md) 与原 NPU 的
+[输入访问统计](../verif/conv/npu/README.md) 提供，记录实际 AXI 接受的输入字节，
 与权重、bias、量化参数读取分开。
 
 SIZE=4/8/16 的逐地址计数均确认：上述 75 B 稠密输入的每个字节恰好读取一次，
@@ -282,7 +282,7 @@ SIZE=4/8/16 的逐地址计数均确认：上述 75 B 稠密输入的每个字�
 同时，测试如实记录整行预取成本：矩形 stride / dilation 案例逻辑需要 200 个不同
 字节，实际读取 272 个不同字节；分组案例需要 126 个，实际读取 336 个。两者的
 单任务重复读取仍为零，但分别多取 72 B 和 210 B。详见
-[复现入口](../test/conv_npu/README.md)。
+[复现入口](../verif/conv/npu/README.md)。
 
 计数依据 AXI `ARLEN/ARSIZE` 指定的有效 byte lane；它不等于 32 位 R 总线所有
 数据线的传输位数，也不代表 DRAM 芯片内部取数粒度或能耗。
@@ -314,29 +314,29 @@ SIZE=4/8/16 的逐地址计数均确认：上述 75 B 稠密输入的每个字�
 
 | 层级 | 实际检查 | 结果及证据 |
 |---|---|---|
-| 独立数学参考 | 150 个形状，33366 个 INT32 输出，Python 与 GCC C 直接卷积 | PASS；[复现入口](../test/conv_frontend/README.md) |
-| 前端 / adapter RTL | 8 配置 × 37 任务；SIZE 4/8/16，1/2 ways，8/16/32/256 B line；随机 AR/R/写端等待 | PASS；[复现入口](../test/conv_frontend/README.md) |
-| 精确 span 读器 | 251 请求、913763 B、2043 bursts；非对齐、4 KiB、高地址、错误排空 | PASS；[复现入口](../test/conv_frontend/README.md) |
-| 前端控制 | 23 个非法配置、描述符及恢复检查 | PASS；[复现入口](../test/conv_frontend/README.md) |
-| 复用专项 RTL | cache 12 请求、真实 frontend 8 tile；冷填充、重复 / 重叠 tile 零外读、LRU 逐出、旁路单字保持、全 padding、任务失效 | PASS；[复现入口](../test/conv_reuse/README.md) |
-| 共享读取保护器 | 10 逻辑请求、46 返回 word，2 个真实 RRESP 错误；4 GiB 进位和低地址别名检查 | PASS；[复现入口](../test/conv_guard/README.md) |
-| 生产 SoC RAM | 6 组 × 270 命令，每组 3809 响应；outstanding 1/3/4，固定 / 随机等待 | PASS；[复现入口](../test/conv_soc_ram/README.md) |
-| 原 NPU 完整 Conv 路径 | SIZE 4/8/16，共 54 任务；矩形 / stride / dilation / group、整内存核验、读错误恢复、Conv→IS GEMM→Conv | PASS；[复现入口](../test/conv_npu/README.md) |
-| 原 NPU 逐输入字节核验 | 18 条额外命令；输入 / 权重流量分离，逐地址访问次数、未用预取、padding、多输出通道组 | PASS；[复现入口](../test/conv_npu/README.md) |
-| 两套 C 驱动 / NMSIS 入口 | `-Wall -Wextra -Werror` + UBSan，9 个真实入口、batch/group、无能力 / busy / 错误 / timeout | PASS；[复现入口](../test/conv_driver/README.md) |
-| 真实 C→AXI-Lite→NPU→生产 RAM | SIZE=4，固定 / 随机等待各 6 例；每组 1035 个硬件输出 + 100 个软件回退输出、10 条硬件命令 | PASS；[复现入口](../test/conv_cosim/README.md) |
-| AXI-Lite 协议 | 6 组 / 103 项，WSTRB、busy 写 / 重复 START 拒绝、错误保持 / W1C / 恢复；2 有效任务 250 输出 + 1 无效任务 | PASS；[复现入口](../test/conv_cosim/README.md) |
-| 裁剪配置能力 | `ENABLE_PER_CHANNEL=0`，15 项；驱动不 START；强制 Conv 返回 err=1，AR/AW/W VALID 全周期为零 | PASS；[复现入口](../test/conv_cosim/README.md) |
-| 真实容量比较 | SIZE=16，256/512/1024/2048/4096 B 五档，各运行两个相同层 | PASS；[复现入口](../test/conv_npu/capacity.py) |
-| 真实 CNN 模型尺寸 | 4 个模型提取 10 个原始普通 Conv 尺寸；5 档缓存 + 旁路；生产自动分块 60 配置，84 次实际运行含压力对照 | PASS；[复现入口](../test/conv_models/README.md)；24 条新增自动分块 + 36 条完全相同 descriptor 的实际记录复用 |
-| 模型元数据 / 生产分块参考 | 全部 63 个普通 Conv，11986 通道量化参数、63 个激活范围和几何；实际 C planner 比较推荐 10 层 | PASS；[复现入口](../test/conv_models/verify_metadata.py)、[复现入口](../test/conv_models/driver_tiling_oracle.py)；不是新增 RTL 输出 |
-| 旧 GEMM / WS / IS / PCR | 固定原 commit 与修改后各 20 例；输出、周期、AR 请求 / 字节、R 拍数、W 字节逐项比较 | 全部相同；[复现入口](../test/conv_regression/run.py) |
-| 数据 RAM 逻辑推断 | 一个 1024×32 `$mem_v2`；1 同步读 + 1 同步写，4 个独立字节写使能 | PASS；[复现入口](../test/conv_ram_inference/README.md) |
-| 几何预测器最终 RTL | 31 配置、13046 向量；未来事件、拒绝条件、done 时序 | PASS；[复现入口](../test/conv_replacement/predictor_test.py) |
+| 独立数学参考 | 150 个形状，33366 个 INT32 输出，Python 与 GCC C 直接卷积 | PASS；[复现入口](../verif/conv/cases/conv_frontend/README.md) |
+| 前端 / adapter RTL | 8 配置 × 37 任务；SIZE 4/8/16，1/2 ways，8/16/32/256 B line；随机 AR/R/写端等待 | PASS；[复现入口](../verif/conv/cases/conv_frontend/README.md) |
+| 精确 span 读器 | 251 请求、913763 B、2043 bursts；非对齐、4 KiB、高地址、错误排空 | PASS；[复现入口](../verif/conv/cases/conv_frontend/README.md) |
+| 前端控制 | 23 个非法配置、描述符及恢复检查 | PASS；[复现入口](../verif/conv/cases/conv_frontend/README.md) |
+| 复用专项 RTL | cache 12 请求、真实 frontend 8 tile；冷填充、重复 / 重叠 tile 零外读、LRU 逐出、旁路单字保持、全 padding、任务失效 | PASS；[复现入口](../verif/conv/cases/conv_reuse/README.md) |
+| 共享读取保护器 | 10 逻辑请求、46 返回 word，2 个真实 RRESP 错误；4 GiB 进位和低地址别名检查 | PASS；[复现入口](../verif/conv/cases/conv_guard/README.md) |
+| 生产 SoC RAM | 6 组 × 270 命令，每组 3809 响应；outstanding 1/3/4，固定 / 随机等待 | PASS；[复现入口](../verif/conv/cases/conv_soc_ram/README.md) |
+| 原 NPU 完整 Conv 路径 | SIZE 4/8/16，共 54 任务；矩形 / stride / dilation / group、整内存核验、读错误恢复、Conv→IS GEMM→Conv | PASS；[复现入口](../verif/conv/npu/README.md) |
+| 原 NPU 逐输入字节核验 | 18 条额外命令；输入 / 权重流量分离，逐地址访问次数、未用预取、padding、多输出通道组 | PASS；[复现入口](../verif/conv/npu/README.md) |
+| 两套 C 驱动 / NMSIS 入口 | `-Wall -Wextra -Werror` + UBSan，9 个真实入口、batch/group、无能力 / busy / 错误 / timeout | PASS；[复现入口](../verif/conv/driver/README.md) |
+| 真实 C→AXI-Lite→NPU→生产 RAM | SIZE=4，固定 / 随机等待各 6 例；每组 1035 个硬件输出 + 100 个软件回退输出、10 条硬件命令 | PASS；[复现入口](../verif/conv/cosim/README.md) |
+| AXI-Lite 协议 | 6 组 / 103 项，WSTRB、busy 写 / 重复 START 拒绝、错误保持 / W1C / 恢复；2 有效任务 250 输出 + 1 无效任务 | PASS；[复现入口](../verif/conv/cosim/README.md) |
+| 裁剪配置能力 | `ENABLE_PER_CHANNEL=0`，15 项；驱动不 START；强制 Conv 返回 err=1，AR/AW/W VALID 全周期为零 | PASS；[复现入口](../verif/conv/cosim/README.md) |
+| 真实容量比较 | SIZE=16，256/512/1024/2048/4096 B 五档，各运行两个相同层 | PASS；[复现入口](../verif/conv/npu/capacity.py) |
+| 真实 CNN 模型尺寸 | 4 个模型提取 10 个原始普通 Conv 尺寸；5 档缓存 + 旁路；生产自动分块 60 配置，84 次实际运行含压力对照 | PASS；[复现入口](../verif/conv/cases/conv_models/README.md)；24 条新增自动分块 + 36 条完全相同 descriptor 的实际记录复用 |
+| 模型元数据 / 生产分块参考 | 全部 63 个普通 Conv，11986 通道量化参数、63 个激活范围和几何；实际 C planner 比较推荐 10 层 | PASS；[复现入口](../verif/conv/models/verify_metadata.py)、[复现入口](../verif/conv/cases/conv_models/driver_tiling_oracle.py)；测试对象为模型元数据和 C planner |
+| 旧 GEMM / WS / IS / PCR | 固定原 commit 与修改后各 20 例；输出、周期、AR 请求 / 字节、R 拍数、W 字节逐项比较 | 全部相同；[复现入口](../verif/conv/regression/run.py) |
+| 数据 RAM 逻辑推断 | 一个 1024×32 `$mem_v2`；1 同步读 + 1 同步写，4 个独立字节写使能 | PASS；[复现入口](../verif/conv/cases/conv_ram_inference/README.md) |
+| 几何预测器最终 RTL | 31 配置、13046 向量；未来事件、拒绝条件、done 时序 | PASS；[复现入口](../verif/conv/cases/conv_replacement/predictor_test.py) |
 | 选择性存入历史 RTL | 39 事务；未来替换、临时 line、延迟 hint、错误排空、范围和 LRU 回退 | PASS |
-| 专用替换最终 NPU | 6 构建 / 25 命令；10 层覆盖新默认 1 KiB，3 困难层多容量 / 策略对照 | PASS；[复现入口](../test/conv_replacement/README.md) |
-| 专用替换后的 C/RTL | SIZE=4、新默认 1 KiB；固定 / 随机等待各 6 例，原 NMSIS、AXI-Lite、NPU 与生产 RAM；覆盖新默认容量与几何未启用路径，SIZE=16 几何快路由上述 25 条 NPU 命令覆盖 | PASS；[复现入口](../test/conv_cosim/README.md) |
-| 最终源码原功能回归 | SIZE 4/8/16 共 18 例，加 PCR WS/IS 两例；原 20 项全部重跑，输出、周期及总线指标与最初基线相同 | PASS；[复现入口](../test/conv_regression/run.py) |
+| 专用替换最终 NPU | 6 构建 / 25 命令；10 层覆盖新默认 1 KiB，3 困难层多容量 / 策略对照 | PASS；[复现入口](../verif/conv/cases/conv_replacement/README.md) |
+| 专用替换后的 C/RTL | SIZE=4、新默认 1 KiB；固定 / 随机等待各 6 例，原 NMSIS、AXI-Lite、NPU 与生产 RAM；覆盖新默认容量与几何未启用路径，SIZE=16 几何快路由上述 25 条 NPU 命令覆盖 | PASS；[复现入口](../verif/conv/cosim/README.md) |
+| 最终源码原功能回归 | SIZE 4/8/16 共 18 例，加 PCR WS/IS 两例；原 20 项全部重跑，输出、周期及总线指标与最初基线相同 | PASS；[复现入口](../verif/conv/regression/run.py) |
 
 完整 C/RTL 协同仿真运行真实 NMSIS 与生产驱动。硬件调用期间宿主 CPU 的输入、
 权重和输出页面设为 `PROT_NONE`，`ctx=NULL`；CPU 不能通过这些页面执行取窗、
@@ -365,7 +365,7 @@ tag 面积、布局布线、最高频率和功耗评估。
 新增前端的位宽、锁存、多驱动等诊断经过审查，没有通过删除断言制造 PASS。
 完整 NPU 构建保留原模块警告；SIZE=4 C/RTL 构建共 9 条，来源为原 oa_writer、
 vec_requant_s64、小字段比较、clock-gate latch 写法和 vec_s8_to_fifo 临时变量。
-具体数量、审查结论和完整日志见 [C/RTL 说明](../test/conv_cosim/README.md)。
+具体数量、审查结论和完整日志见 [C/RTL 说明](../verif/conv/cosim/README.md)。
 
 原 LRU 阶段的 capability 修复与后续默认 1 KiB / 几何策略实验分批执行；
 表中的历史次数保留原范围，不将不同阶段计成同一批新运行。当前生产架构为
@@ -381,7 +381,7 @@ make conv-verify VERILATOR=/absolute/path/to/verilator YOSYS=yosys
 ```
 
 官方 Verilator 源码构建入口为
-[`test/conv_regression/build_verilator.sh`](../test/conv_regression/build_verilator.sh)，
+[`verif/conv/cases/conv_regression/build_verilator.sh`](../verif/conv/cases/conv_regression/build_verilator.sh)，
 固定上述源码 commit 与依赖校验值。日志保留完整编译命令、工具版本和参与构建的
 源文件摘要。默认构建目录是 `build/conv_verify`；可通过 `CONV_BUILD_DIR` 改到
 空间充足的临时目录，`CONV_JOBS` 控制 NPU / C-RTL / GEMM 构建并行度。

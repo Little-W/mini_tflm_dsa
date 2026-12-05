@@ -2,9 +2,9 @@
 
 [卷积模块总览](../conv.md)
 
-![通道索引计算中的进位选择路径](../figures/conv/geometry-stream-epoch.png)
+![通道索引的低位与高位计算](../figures/conv/channel-sum-flow.png)
 
-[Draw.io 图源](../figures/conv/geometry-stream-epoch.drawio)
+图源：[Draw.io](../figures/conv/channel-sum-flow.drawio) · [SVG](../figures/conv/channel-sum-flow.svg)。
 
 ## 功能与时序
 

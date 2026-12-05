@@ -118,7 +118,7 @@ batch、扩张率和 DW 通道倍数均为 1。stride 2 的上、左填充为 0�
 
 Gemmini 侧使用官方 `tiled_matmul`。对于 64 B 最大突发，在三个容量配置中枚举合法 WS/OS、`I/J/K` 分块和受支持物理转置。共考虑 35,585 个候选，2,524 个执行到结束并通过数值、内存及事务检查；其他候选由经过实际传输量核对的读取下界排除，或运行至已经超过当前最快正确结果的周期数。最终 93 个选定 GEMM 又独立运行一次，全部通过，周期与搜索结果相同。
 
-这些结果对应明确的硬件参数和搜索集合。三个容量配置的结果分别保留，不以逐项切换物理存储容量构造一台虚拟设备。在三个 64 B 突发配置中，SP256+ACC64 KiB 在本组 31 项中均达到最短值或并列最短值。另行测量的 128 B 配置保留相同阵列、存储容量和外部服务条件。64 B 和 128 B 两种张量起始边界分别搜索，共检查 32,542 个合法候选，1,851 次执行到结束的 RTL 测试全部通过；最终选出的 31 项再独立执行一次。搜索和运行方法见 [Gemmini RTL 测试说明](../test/gemmini_comparison/gemmini_rtl/README.md)。
+这些结果对应明确的硬件参数和搜索集合。三个容量配置的结果分别保留，不以逐项切换物理存储容量构造一台虚拟设备。在三个 64 B 突发配置中，SP256+ACC64 KiB 在本组 31 项中均达到最短值或并列最短值。另行测量的 128 B 配置保留相同阵列、存储容量和外部服务条件。64 B 和 128 B 两种张量起始边界分别搜索，共检查 32,542 个合法候选，1,851 次执行到结束的 RTL 测试全部通过；最终选出的 31 项再独立执行一次。搜索和运行方法见 [Gemmini RTL 测试说明](../verif/performance/cases/gemmini_comparison/gemmini_rtl/README.md)。
 
 ## 4. 共同算子结果
 
@@ -421,14 +421,14 @@ MNIST 的 NPU 忙碌时间为 42,345 周期，其余 Invoke 时间为 21,067 周
 完整模型命令示例：
 
 ```bash
-python3 test/model_benchmark/run_suite.py \
+python3 verif/tflm/model_benchmark/run_suite.py \
   --prepared "$PREPARED_MODELS" --out build/model_measurements \
   --gcc "$RISCV_GCC" --verilator "$VERILATOR" \
   --ia-cache-blocks 8 --ps-storage-rows 799 --s16-output-banks 4 \
   --jobs 2 --run-jobs 5 --modes hw sw
 ```
 
-共同 GEMM、原生 Conv/DW 和 Gemmini 搜索的完整命令分别见 [共同算子说明](../test/gemmini_comparison/README.md)、[官方 Gemmini 构建说明](../test/gemmini_comparison/gemmini_rtl/README.md) 和 [性能分析工具](../test/performance_analysis/README.md)。交付包包含最终源码补丁、逐项结果、共同数学张量、模型与输入、生成配置和文件摘要。
+共同 GEMM、原生 Conv/DW 和 Gemmini 搜索的完整命令分别见 [共同算子说明](../verif/performance/cases/gemmini_comparison/README.md)、[官方 Gemmini 构建说明](../verif/performance/cases/gemmini_comparison/gemmini_rtl/README.md) 和 [性能分析工具](../verif/performance/cases/performance_analysis/README.md)。交付包包含最终源码补丁、逐项结果、共同数学张量、模型与输入、生成配置和文件摘要。
 
 ## 参考资料
 

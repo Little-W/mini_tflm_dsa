@@ -9,5 +9,5 @@
     { name: 'weight_sending_done', wave: '0....10..' },
   ],
   head: { text: 'kernel_loader_buffer：两列权重发送', tick: 0 },
-  config: { hscale: 2 },
+  config: { hscale: 1 },
 }
