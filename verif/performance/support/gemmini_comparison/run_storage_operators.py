@@ -500,9 +500,10 @@ def build(args, runner, profile):
     if args.synthesis:
         monitor_root = out / 'synthesis_monitors'
         monitor_root.mkdir(exist_ok=True)
+        monitor_support = (args.repo / 'verif/monitors/support').resolve()
         # 生产模块使用综合表达式，观察模块继续检查协议与数据。
         for index, path in enumerate(sources):
-            if path.is_relative_to(args.repo / 'verif/monitors/support'):
+            if path.resolve().is_relative_to(monitor_support):
                 selected = monitor_root / path.name
                 selected.write_text('`undef SYNTHESIS\n' + path.read_text() + '\n`define SYNTHESIS 1\n')
                 sources[index] = selected

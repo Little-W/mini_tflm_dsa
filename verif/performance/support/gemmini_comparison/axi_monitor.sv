@@ -45,10 +45,10 @@ module common_gemm_axi_monitor #(
             if (active) begin
                 if (arvalid && arready) begin
                     if (first_ar < 0) first_ar = longint'(tick - launch_tick);
-                    read_accept_tick[read_commands % 64] = tick;
+                    read_accept_tick[6'(read_commands % 64)] = tick;
                     read_commands++;
                     bytes_in_burst = (64'(arlen) + 1) << arsize;
-                    assert (bytes_in_burst <= DMA_MAX_BYTES)
+                    assert (bytes_in_burst <= 64'(DMA_MAX_BYTES))
                         else $fatal(1, "AXI read exceeds the configured DMA limit");
                     if (bytes_in_burst > read_burst_bytes_max) read_burst_bytes_max = bytes_in_burst;
                 end
@@ -58,7 +58,7 @@ module common_gemm_axi_monitor #(
                     last_r = longint'(tick - launch_tick);
                     read_beats++;
                     if (read_first) begin
-                        latency = tick - read_accept_tick[read_completions % 64];
+                        latency = tick - read_accept_tick[6'(read_completions % 64)];
                         if (read_completions == 0) first_read_latency = latency;
                         if (latency < read_latency_min) read_latency_min = latency;
                         if (latency > read_latency_max) read_latency_max = latency;
@@ -70,7 +70,7 @@ module common_gemm_axi_monitor #(
                     if (first_aw < 0) first_aw = longint'(tick - launch_tick);
                     write_commands++;
                     bytes_in_burst = (64'(awlen) + 1) << awsize;
-                    assert (bytes_in_burst <= DMA_MAX_BYTES)
+                    assert (bytes_in_burst <= 64'(DMA_MAX_BYTES))
                         else $fatal(1, "AXI write exceeds the configured DMA limit");
                     if (bytes_in_burst > write_burst_bytes_max) write_burst_bytes_max = bytes_in_burst;
                 end
