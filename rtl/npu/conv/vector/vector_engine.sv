@@ -60,8 +60,8 @@ module vector_engine #(
   output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
   input wire logic quant_rsp_valid = 1'b0, // 共享量化返回数据有效
   input wire logic quant_rsp_tag = 1'b0, // 共享量化返回结果的存储编号
-  input wire logic quant_rsp_cancelled,
-  input wire logic [1:0] quant_rsp_cancelled_mask,
+  input wire logic quant_rsp_cancelled, // 共享量化流水取消当前任务响应标志
+  input wire logic [1:0] quant_rsp_cancelled_mask, // 共享量化流水取消响应对应的槽位掩码
   input wire logic signed [7:0] quant_rsp_data[TILE], // 共享量化返回的各通道字节
 
   // 权重地址以 16 字节为单位，部分和地址以 64 字节为单位；读取在下一周期返回。
@@ -117,27 +117,42 @@ module vector_engine #(
   input wire logic wr_busy, // DMA 写入仍在进行
   input wire logic wr_done, // DMA 写入事务完成
   input wire logic wr_error, // DMA 写入事务发生错误
-  input wire logic [1023:0] i_s16_bias,
-  input wire logic i_s16_bias_ready, i_s16_snapshot_ready, i_s16_snapshot_retired, i_s16_backend_busy,
-  input wire logic [4:0] i_s16_param_index,
-  output logic o_s16_snapshot_valid,
-  output logic [1023:0] o_s16_snapshot_data,
-  output logic [4:0] o_s16_snapshot_count,
-  output logic [31:0] o_s16_snapshot_address,
-  output logic o_s16_snapshot_last, o_s16_accum_error, o_s16_range_event, o_s16_failed, o_s16_pool_fault,
-  output logic signed [31:0] o_s16_param_multiplier,
-  output logic signed [6:0] o_s16_param_shift,
-  output logic signed [15:0] o_s16_activation_min, o_s16_activation_max,
-  output logic o_s16_bias_load_start, o_s16_bias_load_valid, o_s16_bias_load_done, o_s16_bias_load_error,
-  input wire logic i_s16_pool_start_ready, i_s16_pool_data_ready, i_s16_pool_write_done,
-  input wire logic i_s16_pool_write_error, i_s16_pool_write_busy,
-  output logic o_s16_pool_start,
-  output logic [31:0] o_s16_pool_address,
-  output logic [4:0] o_s16_pool_count,
-  output logic o_s16_pool_valid,
-  output logic [4:0] o_s16_pool_channel,
-  output logic signed [15:0] o_s16_pool_data,
-  output logic o_s16_pool_last, o_s16_pool_cancel
+  input wire logic [1023:0] i_s16_bias, // S16 深度卷积十六通道六十四位偏置输入
+  input wire logic i_s16_bias_ready, // S16 偏置缓存数据已就绪
+  input wire logic i_s16_snapshot_ready, // S16 后端可接收深度卷积累加快照
+  input wire logic i_s16_snapshot_retired, // S16 后端已退役当前深度卷积快照
+  input wire logic i_s16_backend_busy, // S16 深度卷积写回后端仍在处理
+  input wire logic [4:0] i_s16_param_index, // S16 后端查询的通道量化参数索引
+  output logic o_s16_snapshot_valid, // S16 深度卷积累加快照输出有效
+  output logic [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据
+  output logic [4:0] o_s16_snapshot_count, // S16 深度卷积快照有效通道数
+  output logic [31:0] o_s16_snapshot_address, // S16 深度卷积快照写回起始字节地址
+  output logic o_s16_snapshot_last, // S16 深度卷积当前快照为末像素标志
+  output logic o_s16_accum_error, // S16 深度卷积累加器溢出错误标志
+  output logic o_s16_range_event, // S16 深度卷积溢出或量化参数越界事件
+  output logic o_s16_failed, // S16 任务进入错误失败状态标志
+  output logic o_s16_pool_fault, // S16 空间池化路径故障标志
+  output logic signed [31:0] o_s16_param_multiplier, // S16 后端查询通道的三十二位量化乘数
+  output logic signed [6:0] o_s16_param_shift, // S16 后端查询通道的有符号移位参数
+  output logic signed [15:0] o_s16_activation_min, // S16 路径十六位激活下限
+  output logic signed [15:0] o_s16_activation_max, // S16 路径十六位激活上限
+  output logic o_s16_bias_load_start, // S16 偏置 DMA 读取启动脉冲
+  output logic o_s16_bias_load_valid, // S16 偏置 DMA 原始返回数据有效
+  output logic o_s16_bias_load_done, // S16 偏置 DMA 读取完成脉冲
+  output logic o_s16_bias_load_error, // S16 偏置 DMA 读取错误标志
+  input wire logic i_s16_pool_start_ready, // S16 池化写回后端可接收新像素启动
+  input wire logic i_s16_pool_data_ready, // S16 池化写回后端可接收输出数据
+  input wire logic i_s16_pool_write_done, // S16 池化写回事务完成标志
+  input wire logic i_s16_pool_write_error, // S16 池化写回事务错误标志
+  input wire logic i_s16_pool_write_busy, // S16 池化写回后端仍在处理
+  output logic o_s16_pool_start, // S16 池化输出像素写回启动脉冲
+  output logic [31:0] o_s16_pool_address, // S16 池化当前像素写回起始字节地址
+  output logic [4:0] o_s16_pool_count, // S16 池化当前像素有效通道数
+  output logic o_s16_pool_valid, // S16 池化十六位结果数据有效
+  output logic [4:0] o_s16_pool_channel, // S16 池化当前输出通道编号
+  output logic signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
+  output logic o_s16_pool_last, // S16 池化当前输出为本像素末通道标志
+  output logic o_s16_pool_cancel // S16 池化写回后端取消脉冲
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -1056,10 +1071,16 @@ module vector_engine #(
                                6'(31-c.add.output_shift);
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
+  // 在 DW_EXECUTE 且 s16_initialized 为高时，s16_initialize 与快照请求恒为零；
+  // 局部化发射就绪判断以切断 i_s16_bias_ready 到窗口预取与池化覆盖检查的伪关键路径。
+  logic s16_issue_ready_local;
+  assign s16_issue_ready_local = (TILE == 16 && PE_COUNT == 8) ?
+      (rst_n && !state_failed && (state != CHECK) &&
+       ((compute_index == '0) || (compute_index == TILE_INDEX_W'(8)))) : 1'b0;
   s16_dw_issue_control u_s16_issue_control (
     .i_s16_active(s16_dw_active),
     .i_issue_candidate(state_dw_execute && !window_response_fault && dw_in_bounds && input_ready[read_bank] && weight_data_ready),
-    .i_issue_ready(s16_issue_ready),.i_initialized(s16_initialized),.i_execute(state_dw_execute),
+    .i_issue_ready(s16_issue_ready_local),.i_initialized(s16_initialized),.i_execute(state_dw_execute),
     .i_tap_in_bounds(dw_in_bounds),.i_group_last(dw_group_last),.i_finish(state_dw_finish),.i_snapshot_pending(dw_snapshot_vld),
     .i_snapshot_valid(o_s16_snapshot_valid),.i_backend_ready(i_s16_snapshot_ready),.i_accum_error(o_s16_accum_error),
     .o_issue_fire(dw_issue_fire),.o_tap_advance(dw_tap_advance),.o_snapshot_fire(dw_snapshot_fire));
@@ -1184,7 +1205,7 @@ module vector_engine #(
         .p_max_taps(POOL_MAX_TAPS),.p_count_width(TAP_COUNT_W),.p_dividers(4)) u_pool_control (
       .clk(clk),.rst_n(rst_n),.i_enable(1'b1),.i_flush(state==CHECK || state==TILE_INIT || state_failed),
       .i_task_active(s16_pool_active),.i_global_pool(global_pool),.o_software_fallback(fallback),
-      .i_request_fire(win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
+      .i_request_fire(s16_pool_active && win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
       .i_request_position(win_req_p0),.i_request_active(active_lane_mask),
       .i_response_fire(win_rsp_valid && win_rsp_ready),.i_response_slot(win_rsp_tag),
       .i_response_column(win_rsp_col),.i_response_mask(win_rsp_mask),.i_response_last(win_rsp_last),

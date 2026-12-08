@@ -8,7 +8,8 @@ module vector_pe #(
   input wire logic clk, // 模块工作时钟。
   input wire logic i_en, // 保存本周期操作码、操作数和累加初值。
   input wire logic [2:0] i_op, // 选择乘加、求和、极值或扩展乘法的操作码。
-  input wire logic signed [15:0] i_a /* 第一个十六位运算输入。 */, i_b /* 第二个十六位运算输入。 */,
+  input wire logic signed [15:0] i_a, // 第一个十六位有符号运算输入。
+  input wire logic signed [15:0] i_b, // 第二个十六位有符号运算输入。
   input wire logic signed [31:0] i_acc, // 三十二位累加初值或极值比较初值。
   output logic signed [31:0] o_result // 当前已寄存操作数的三十二位计算结果。
 );
@@ -19,7 +20,7 @@ module vector_pe #(
   logic signed [31:0] product_ss, extended_a;
   logic signed [32:0] mac_value;
   logic acc_high_equal, acc_less_than_a;
-  (* use_dsp = "simd" *) wire [16:0] low_difference;
+  logic [16:0] low_difference;
   logic signed [31:0] extremum;
   logic result_multiply, result_zero, result_compare;
   logic compare_select;

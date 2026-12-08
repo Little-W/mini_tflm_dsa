@@ -25,7 +25,7 @@ module vector_round_shift #(
   logic [4:0] discarded_groups;
   logic [5:0] discarded_bytes;
   logic increment;
-  (* keep = 1 *) logic [7:0] byte_carry;
+  logic [7:0] byte_carry;
 
   //! 1. 低位移位
   //! ----------------
@@ -107,17 +107,14 @@ module vector_round_shift #(
   assign floor_value = $signed(shift32[65:2]);
 
   // 高字节产生进位时，全部较低商位均为一，最低商位已经满足舍入条件。
-  // 因此高字节只需检查保护位和低位全一条件。
-  (* keep = "true" *) logic [6:0] byte_all_ones;
+  // 去掉层级保留约束，直接并行归约各字节全一条件以缩短组合路径。
+  logic [6:0] byte_all_ones;
   for (genvar part = 0; part < 7; part++) begin : g_byte_all_ones
     assign byte_all_ones[part] = &floor_value[part*8+:8];
   end
   assign byte_carry[0] = increment;
   for (genvar part = 1; part < 8; part++) begin : g_byte_prefix
-    // 各字节的进位独立归并相应低位和保护位，保持平衡的组合层次。
-    (* keep_hierarchy = "yes" *) add_equal_reduce #(.p_width(part+1)) u_carry (
-      .i_equal({shift32[1],byte_all_ones[part-1:0]}), .o_equal(byte_carry[part])
-    );
+    assign byte_carry[part] = shift32[1] && (&byte_all_ones[part-1:0]);
   end
 
   // 每个字节直接合并商位与舍入进位，限制进位传播范围。

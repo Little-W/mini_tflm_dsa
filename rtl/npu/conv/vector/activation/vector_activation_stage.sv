@@ -74,8 +74,9 @@ module vector_activation_stage (
         adjusted_value <= adjusted_candidate;
         minimum_value <= cfg_minimum;
         maximum_value <= cfg_maximum;
-        above_range <= i_add_rounding_value > 64'sd255;
-        below_range <= i_add_rounding_value < -64'sd256;
+        // 直接通过高位符号与归约判断 [-256, 255] 范围，消除两条 64 位比较器进位链。
+        above_range <= !i_add_rounding_value[63] && (|i_add_rounding_value[62:8]);
+        below_range <= i_add_rounding_value[63] && !(&i_add_rounding_value[62:8]);
         minimum_high_zero <= !(|cfg_minimum[30:9]);
         maximum_high_zero <= !(|cfg_maximum[30:9]);
         minimum_high_ones <= &cfg_minimum[30:9];

@@ -885,7 +885,7 @@ module vector_engine_address #(
   // 槽位范围、预留和故障资格先并行完成，权重返回触发的发射只参与末级选择。
   assign window_request_idle = window_slot_available && !window_response_fault &&
       !input_reserved[wf_bank] && (depthwise || !input_ready[wf_bank]);
-  assign window_request_release_enabled = window_slot_available && !window_response_fault &&
+  assign window_request_release_enabled = window_slot_available && depthwise && !window_response_fault &&
       !input_reserved[wf_bank] && dw_group_last && (wf_bank == read_bank);
   vector_window_request_qualify u_window_request_qualify (
       .i_idle(window_request_idle), .i_release_enabled(window_request_release_enabled),
@@ -1010,8 +1010,10 @@ module vector_engine_address #(
   always_ff @(posedge clk) begin
     cache_power_two <= cache_power_two_next;
     cache_channel_shift <= cache_channel_shift_next;
+    // 16 PE 配置使用四组完整输入缓存（4*p_tile），同步放大全局池化单次突发像素容量以减少 DMA 停顿。
     pool_capacity <= cache_power_two_next && active >= 4 ?
-        (p_input_index_w+1)'(2*p_tile) >> cache_channel_shift_next : (p_input_index_w+1)'(1);
+        (p_input_index_w+1)'(p_pe_count >= 16 ? 4*p_tile : 2*p_tile) >> cache_channel_shift_next :
+        (p_input_index_w+1)'(1);
     avg_power_two <= avg_power_two_next;
     avg_shift <= avg_shift_next;
   end
@@ -1069,15 +1071,17 @@ module vector_engine_address #(
   assign rd_start = rd_req && rd_granted;
 
   // 等距参数数组由二维 DMA 连续读取，接收端在每行结束后切换参数类型。
-  // 两个地址的完整三十二位差值由分段算术和并行进位修正生成。
+  // 采用 16+16 进位选择行为级减法，将 32 位地址差值组合深度压缩至 6 级以内。
+  logic [16:0] param_stride_lo, param_stride_hi0, param_stride_hi1;
   assign parameter_stride_i_b = ~c.multiplier_base;
-  parallel_prefix_add #(.p_width(32),
-        .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1),
-        .p_keep_carry(1'b0), .p_preserve_grouped_unknowns(1'b1),
-        .p_direct_subtract(1'b1)) u_parameter_stride (
-      .i_a(c.shift_base), .i_b(parameter_stride_i_b), .i_carry(1'b1),
-      .o_sum(parameter_row_stride_next), .o_carry(parameter_stride_carry)
-  );
+  assign param_stride_lo  = {1'b0, c.shift_base[15:0]}  + {1'b0, parameter_stride_i_b[15:0]}  + 17'd1;
+  assign param_stride_hi0 = {1'b0, c.shift_base[31:16]} + {1'b0, parameter_stride_i_b[31:16]};
+  assign param_stride_hi1 = {1'b0, c.shift_base[31:16]} + {1'b0, parameter_stride_i_b[31:16]} + 17'd1;
+  assign parameter_row_stride_next = {
+      param_stride_lo[16] ? param_stride_hi1[15:0] : param_stride_hi0[15:0],
+      param_stride_lo[15:0]
+  };
+  assign parameter_stride_carry = param_stride_lo[16] ? param_stride_hi1[16] : param_stride_hi0[16];
   add_equal #(.p_width(32)) u_parameter_stride_equal (
       .i_a(c.bias_base), .i_b(c.shift_base), .i_target({c.multiplier_base[30:0], 1'b0}),
       .i_carry_in(1'b0), .o_equal(parameter_stride_equal)

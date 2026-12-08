@@ -428,25 +428,12 @@ module vector_engine_operand_store #(
     localparam int p_bank_shift = $clog2(p_pe_count);
     localparam int p_bank_rows = p_dma_size / p_pe_count;
     logic [p_input_index_w:0] vector_base;
-    logic signed [15:0] bank_current [p_pe_count], bank_next [p_pe_count];
     always_comb begin
       if (state==vector_engine_control_pkg::EXECUTE && global_pool)
         vector_base = (p_input_index_w+1)'(pool_input_index) + (p_input_index_w+1)'(compute_index);
       else if (spatial && !global_pool)
         vector_base = (p_input_index_w+1)'(input_read_base) + (p_input_index_w+1)'(compute_index);
       else vector_base = (p_input_index_w+1)'(compute_index);
-    end
-    for (genvar bank=0;bank<p_pe_count;bank++) begin : g_bank
-      always_comb begin
-        bank_current[bank] = '0;
-        bank_next[bank] = '0;
-        for (int row=0;row<p_bank_rows;row++) begin
-          if ((vector_base >> p_bank_shift)==(p_input_index_w+1)'(row))
-            bank_current[bank] = input_buf[row*p_pe_count+bank];
-          if ((vector_base >> p_bank_shift)+1==(p_input_index_w+1)'(row))
-            bank_next[bank] = input_buf[row*p_pe_count+bank];
-        end
-      end
     end
     if (p_tile==16 && p_pe_count==8 && p_dma_size==64) begin : g_aligned_lanes
       localparam int p_stored_rows = (2*p_tile)/p_pe_count;
@@ -477,7 +464,65 @@ module vector_engine_operand_store #(
         assign input_lane[lane] = read_valid ?
             (half_group ? read_data[(lane+4)%p_pe_count] : read_data[lane]) : 16'sd0;
       end
+    end else if (p_tile==16 && p_pe_count==16 && p_dma_size==64) begin : g_aligned_lanes_pe16
+      // 16 PE 配置下输入偏移始终按 4/8/16 元素对齐，按四行直读并仅对低八路执行半组/四分之一组局部选择，
+      // 消除通用十六路交叉开关及其高扇出基址瓶颈。
+      localparam int p_stored_rows = p_dma_size / p_pe_count;
+      localparam int p_row_width = $clog2(p_stored_rows);
+      logic [p_row_width-1:0] read_row_grp [4];
+      logic signed [15:0] read_data [p_pe_count];
+      logic read_valid;
+      logic half_group;
+      logic quarter_group;
+
+      for (genvar grp = 0; grp < 4; grp++) begin : g_row_sel_dup
+        assign read_row_grp[grp] = vector_base[p_bank_shift+:p_row_width];
+      end
+      assign half_group = vector_base[3];
+      assign quarter_group = state==vector_engine_control_pkg::EXECUTE && global_pool &&
+          active==p_active_count_w'(4) && vector_base[2];
+      assign read_valid = (vector_base >> p_bank_shift) < (p_input_index_w+1)'(p_stored_rows);
+
+      for (genvar bank=0;bank<p_pe_count;bank++) begin : g_read_bank
+        logic signed [15:0] rows [p_stored_rows];
+        for (genvar row=0;row<p_stored_rows;row++) begin : g_row
+          assign rows[row] = input_buf[row*p_pe_count+bank];
+        end
+        assign read_data[bank] = rows[read_row_grp[bank / 4]];
+      end
+      for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
+        if (lane < 4) begin : g_quarter_lane
+          logic signed [15:0] q_data;
+          always_comb begin
+            case ({half_group, quarter_group})
+              2'b00: q_data = read_data[lane];
+              2'b01: q_data = read_data[lane + 4];
+              2'b10: q_data = read_data[lane + 8];
+              default: q_data = read_data[lane + 12];
+            endcase
+          end
+          assign input_lane[lane] = read_valid ? q_data : 16'sd0;
+        end else if (lane < 8) begin : g_half_lane
+          assign input_lane[lane] = read_valid ?
+              (half_group ? read_data[lane + 8] : read_data[lane]) : 16'sd0;
+        end else begin : g_direct_lane
+          assign input_lane[lane] = read_valid ? read_data[lane] : 16'sd0;
+        end
+      end
     end else begin : g_general_lanes
+      logic signed [15:0] bank_current [p_pe_count], bank_next [p_pe_count];
+      for (genvar bank=0;bank<p_pe_count;bank++) begin : g_bank
+        always_comb begin
+          bank_current[bank] = '0;
+          bank_next[bank] = '0;
+          for (int row=0;row<p_bank_rows;row++) begin
+            if ((vector_base >> p_bank_shift)==(p_input_index_w+1)'(row))
+              bank_current[bank] = input_buf[row*p_pe_count+bank];
+            if ((vector_base >> p_bank_shift)+1==(p_input_index_w+1)'(row))
+              bank_next[bank] = input_buf[row*p_pe_count+bank];
+          end
+        end
+      end
       for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
         logic [p_bank_shift:0] lane_sum;
         assign lane_sum = {1'b0,vector_base[p_bank_shift-1:0]} + (p_bank_shift+1)'(lane);

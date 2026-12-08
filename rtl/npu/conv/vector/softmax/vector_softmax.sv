@@ -183,14 +183,13 @@ module vector_softmax #(
   // 初值和迭代更新共用完整三十二位模加法，操作数选择与后续舍入分属不同周期。
   assign estimate_lhs = estimate_initial_q ? 32'd1515870810 : estimate;
   assign estimate_rhs = estimate_initial_q ? reciprocal_q31 : update_saturated;
-  parallel_prefix_add #(
-      .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-      .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1),
-      .p_keep_carry(1'b0), .p_preserve_grouped_unknowns(1'b1)
-  ) u_estimate_add (
-      .i_a(estimate_lhs), .i_b(estimate_rhs), .i_carry(1'b0),
-      .o_sum(estimate_next), .o_carry(unused_estimate_carry)
-  );
+  // 采用 16+16 进位选择行为级加法，压缩 32 位倒数迭代加法关键路径并降低 LUT 占用。
+  logic [16:0] est_sum_lo, est_sum_hi0, est_sum_hi1;
+  assign est_sum_lo  = {1'b0, estimate_lhs[15:0]}  + {1'b0, estimate_rhs[15:0]};
+  assign est_sum_hi0 = {1'b0, estimate_lhs[31:16]} + {1'b0, estimate_rhs[31:16]};
+  assign est_sum_hi1 = {1'b0, estimate_lhs[31:16]} + {1'b0, estimate_rhs[31:16]} + 17'd1;
+  assign estimate_next = {est_sum_lo[16] ? est_sum_hi1[15:0] : est_sum_hi0[15:0], est_sum_lo[15:0]};
+  assign unused_estimate_carry = est_sum_lo[16] ? est_sum_hi1[16] : est_sum_hi0[16];
   assign residual_next = 32'h2000_0000 - $unsigned(reciprocal_q31);
   assign reciprocal_scaled ={estimate,1'b0};
   assign reciprocal_saturated =

@@ -38,17 +38,13 @@ module vector_reduce_alu (
   assign lhs_less = (i_lhs[31] ^ i_rhs[31]) ? i_lhs[31] : (|less_terms);
   assign lhs_greater = (i_lhs[31] ^ i_rhs[31]) ? i_rhs[31] : (|greater_terms);
 
-  parallel_prefix_add #(
-      .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-      .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1),
-      .p_keep_carry(1'b0), .p_preserve_grouped_unknowns(1'b1)
-  ) u_sum (
-    .i_a(sum_i_a),
-    .i_b(sum_i_b),
-    .i_carry(sum_i_carry),
-    .o_sum(sum_o_sum),
-    .o_carry(unused_sum_carry)
-  );
+  // 采用 16+16 进位选择行为级加法，将 32 位归约加法深度压缩至 6 级以内并节省 LUT。
+  logic [16:0] sum_lo, sum_hi0, sum_hi1;
+  assign sum_lo  = {1'b0, sum_i_a[15:0]}  + {1'b0, sum_i_b[15:0]}  + {16'd0, sum_i_carry};
+  assign sum_hi0 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]};
+  assign sum_hi1 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]} + 17'd1;
+  assign sum_o_sum = {sum_lo[16] ? sum_hi1[15:0] : sum_hi0[15:0], sum_lo[15:0]};
+  assign unused_sum_carry = sum_lo[16] ? sum_hi1[16] : sum_hi0[16];
 
   // 同时请求极大值与极小值时，极小值操作优先；加法按 INT32 保留低 32 位。
   always_comb begin
