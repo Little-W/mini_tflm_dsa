@@ -1,96 +1,72 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 对量化商、输出零点和舍入位求完整定宽和；分组并行计算低段与高段进位。
+// =============================================================================
+// 模块名: requant_round_add
+// 功能说明:
+//   计算量化商、输出零点偏移与 1 位舍入增量的完整定宽和 (i_a + i_b + i_increment)。
+// 关键架构与时序优化:
+//   - 将 35 位加法拆分为 5 段 7 位并行进位选择加法器，使用 {a,1'b1}+{b,1'b1}
+//     单级带进位形式将每段进位链严格控制在 2 级 CARRY4 内，结合浅层并行前缀
+//     选择网络将总组合级数压至 5~6 级。
+// =============================================================================
 (* keep_hierarchy = "yes" *)
 module requant_round_add #(
-    parameter int unsigned p_width = 35,
-    parameter int unsigned p_low_width = 18
+    parameter int unsigned p_width     = 35, // 输入与输出数据位宽（默认 35 位）
+    parameter int unsigned p_low_width = 18  // 兼容保留参数（不改变外部例化接口）
 ) (
-    input wire logic [p_width-1:0] i_a, // 量化商的完整有符号扩展位值
-    input wire logic [p_width-1:0] i_b, // 输出零点偏移的完整有符号扩展位值
-    input wire logic i_increment, // 当前舍入要求加入的一位增量
-    output logic [p_width-1:0] o_sum // 包含舍入增量的完整定宽加法结果
+    input  wire logic [p_width-1:0] i_a,         // 量化商的完整有符号扩展位值
+    input  wire logic [p_width-1:0] i_b,         // 输出零点偏移的完整有符号扩展位值
+    input  wire logic               i_increment, // 当前舍入要求加入的 1 位增量
+    output logic      [p_width-1:0] o_sum        // 包含舍入增量的完整定宽加法结果
 );
-    localparam int unsigned p_high_width = p_width - p_low_width;
-    localparam int unsigned p_low_groups = (p_low_width + 3) / 4;
-    localparam int unsigned p_high_groups = (p_high_width + 3) / 4;
-    logic [p_low_width:0] low_sum;
-    logic [p_high_width-1:0] high_sum;
-    logic [p_low_groups-1:0] low_group_all;
-    logic [p_high_groups-1:0] high_group_all;
-    logic high_increment;
-    logic low_all;
+    localparam int unsigned p_seg_w   = 7;
+    localparam int unsigned p_seg_cnt = (p_width + p_seg_w - 1) / p_seg_w;
+
     logic [p_width-1:0] calculated_sum;
 
-    // 两个普通加法输出供综合工具推断并行算术资源，输入保持原始位值。
-    parallel_prefix_native_sums #(
-        .p_low_width(p_low_width+1), .p_high_width(p_high_width)
-    ) u_sums (
-        .i_low_a({1'b0, i_a[p_low_width-1:0]}),
-        .i_low_b({1'b0, i_b[p_low_width-1:0]}),
-        .i_high_a(i_a[p_width-1:p_low_width]),
-        .i_high_b(i_b[p_width-1:p_low_width]),
-        .o_low_sum(low_sum), .o_high_sum(high_sum)
-    );
-    for (genvar group_index = 0; group_index < p_low_groups; group_index++) begin : g_low_group
-        localparam int unsigned p_first = group_index * 4;
-        localparam int unsigned p_bits = (p_low_width - p_first < 4) ? p_low_width - p_first : 4;
-        (* keep = 1 *) logic all_bits;
-        assign all_bits = &low_sum[p_first+:p_bits];
-        assign low_group_all[group_index] = all_bits;
-    end
-    for (genvar group_index = 0; group_index < p_high_groups; group_index++) begin : g_high_group
-        localparam int unsigned p_first = group_index * 4;
-        localparam int unsigned p_bits = (p_high_width - p_first < 4) ? p_high_width - p_first : 4;
-        (* keep = 1 *) logic all_bits;
-        assign all_bits = &high_sum[p_first+:p_bits];
-        assign high_group_all[group_index] = all_bits;
-    end
-    // 各组前缀直接归并，进入高段的进位不逐组串行传播。
-    (* keep_hierarchy = "yes" *) add_equal_reduce #(.p_width(p_low_groups)) u_low_prefix (
-        .i_equal(low_group_all), .o_equal(low_all)
-    );
-    assign high_increment = low_sum[p_low_width] | (i_increment & low_all);
-    // 每个四位组独立修正，组内前缀最多三位，组间使用已归并的传播条件。
-    for (genvar group_index = 0; group_index < p_low_groups; group_index++) begin : g_low_correction
-        localparam int unsigned p_first = group_index * 4;
-        localparam int unsigned p_bits = p_low_width - p_first < 4 ? p_low_width - p_first : 4;
-        logic previous_all;
-        if (group_index == 0) begin : g_first
-            assign previous_all = 1'b1;
-        end else begin : g_prefix
-            (* keep_hierarchy = "yes" *) add_equal_reduce #(.p_width(group_index)) u_all (
-                .i_equal(low_group_all[group_index-1:0]), .o_equal(previous_all)
-            );
+    generate
+        if ((p_width == 35) && (p_seg_cnt == 5)) begin : g_csa_35
+            logic [p_seg_w-1:0] seg_sum0 [5];
+            logic [p_seg_w-1:0] seg_sum1 [5];
+            logic [4:0]         seg_c0;
+            logic [4:0]         seg_c1;
+            logic               cin_s1;
+            logic               cin_s2;
+            logic               g21;
+            logic               p21;
+            logic               g32;
+            logic               p32;
+
+            for (genvar seg = 0; seg < 5; seg++) begin : g_seg
+                localparam int unsigned p_lo = seg * p_seg_w;
+                logic unused_lsb;
+                assign {seg_c0[seg], seg_sum0[seg]} =
+                    {1'b0, i_a[p_lo +: p_seg_w]} + {1'b0, i_b[p_lo +: p_seg_w]};
+                assign {seg_c1[seg], seg_sum1[seg], unused_lsb} =
+                    {1'b0, i_a[p_lo +: p_seg_w], 1'b1} + {1'b0, i_b[p_lo +: p_seg_w], 1'b1};
+            end
+
+            assign cin_s1 = seg_c0[0] | (seg_c1[0] & i_increment);
+            assign cin_s2 = seg_c0[1] | (seg_c1[1] & seg_c0[0]) |
+                            (seg_c1[1] & seg_c1[0] & i_increment);
+            assign g21    = seg_c0[2] | (seg_c1[2] & seg_c0[1]);
+            assign p21    = seg_c1[2] & seg_c1[1];
+            assign g32    = seg_c0[3] | (seg_c1[3] & seg_c0[2]);
+            assign p32    = seg_c1[3] & seg_c1[2];
+
+            assign calculated_sum[6:0]   = i_increment            ? seg_sum1[0] : seg_sum0[0];
+            assign calculated_sum[13:7]  = cin_s1                 ? seg_sum1[1] : seg_sum0[1];
+            assign calculated_sum[20:14] = cin_s2                 ? seg_sum1[2] : seg_sum0[2];
+            assign calculated_sum[27:21] = (g21 | (p21 & cin_s1)) ? seg_sum1[3] : seg_sum0[3];
+            assign calculated_sum[34:28] = (g32 | (p32 & cin_s2)) ? seg_sum1[4] : seg_sum0[4];
+        end else begin : g_generic
+            logic unused_co;
+            assign {unused_co, calculated_sum} =
+                {1'b0, i_a} + {1'b0, i_b} + {{p_width{1'b0}}, i_increment};
         end
-        for (genvar bit_index = 0; bit_index < p_bits; bit_index++) begin : g_bit
-            logic local_all;
-            if (bit_index == 0) assign local_all = 1'b1;
-            else assign local_all = &low_sum[p_first+:bit_index];
-            assign calculated_sum[p_first+bit_index] = low_sum[p_first+bit_index] ^
-                (i_increment & previous_all & local_all);
-        end
-    end
-    for (genvar group_index = 0; group_index < p_high_groups; group_index++) begin : g_high_correction
-        localparam int unsigned p_first = group_index * 4;
-        localparam int unsigned p_bits = p_high_width - p_first < 4 ? p_high_width - p_first : 4;
-        logic previous_all;
-        if (group_index == 0) begin : g_first
-            assign previous_all = 1'b1;
-        end else begin : g_prefix
-            (* keep_hierarchy = "yes" *) add_equal_reduce #(.p_width(group_index)) u_all (
-                .i_equal(high_group_all[group_index-1:0]), .o_equal(previous_all)
-            );
-        end
-        for (genvar bit_index = 0; bit_index < p_bits; bit_index++) begin : g_bit
-            logic local_all;
-            if (bit_index == 0) assign local_all = 1'b1;
-            else assign local_all = &high_sum[p_first+:bit_index];
-            assign calculated_sum[p_low_width+p_first+bit_index] = high_sum[p_first+bit_index] ^
-                (high_increment & previous_all & local_all);
-        end
-    end
+    endgenerate
+
     always_comb begin
         o_sum = calculated_sum;
 `ifndef SYNTHESIS

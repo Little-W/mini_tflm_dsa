@@ -1,230 +1,391 @@
+// SPDX-License-Identifier: Apache-2.0
+// =============================================================================
+// 模块名称：ia_ps_shared_ram
+// 功能说明：输入激活（IA）与部分和（PS）共享片上存储阵列。
+//           将多个物理存储体（1R1W、128 位宽、支持逐字节写掩码）按任务配置
+//           动态划分为 IA 区（1/2/4 块，低位交织）与 PS 区（剩余块，高位寻址）。
+//           关键优化设计：
+//           1. 将 IA（2 端口）与 PS（4 端口）仲裁按物理块角色（纯 IA、共享、纯 PS）
+//              解耦，直接生成紧凑的 1/2 位端口选择编码，替代 6 路宽位宽或门树；
+//           2. 仅对 128 位写数据多路选择保留紧凑编码信号，解除控制/行比较路径上的
+//              综合阻隔，并将全局故障判定与按块冲突路径解耦，大幅压缩组合深度；
+//           3. 将 access_enabled 门控移至物理存储使能与故障锁存末端，切断
+//              capacity_fault 经仲裁与冲突树返回自身的超长组合环路；
+//           4. PS 读返回采用寄存器化两级 4:1 选择编码（每比特严格映射为 2 级 LUT6），
+//              IA 读返回采用 2 位选择单级 4:1 LUT6，显著降低 LUT 占用与组合逻辑深度。
+// =============================================================================
 `timescale 1ns/1ps
-
-
-// 每个物理存储块提供一个同步读端口和一个带字节掩码的写端口。
 `default_nettype none
 
 module ia_ps_shared_ram #(
-    parameter int BANK_BYTES = 2048,
-    parameter int TOTAL_BYTES = 14336,
-    parameter int IA_ADDR_BITS = $clog2(TOTAL_BYTES/16),
-    parameter int PS_ADDR_BITS = $clog2(TOTAL_BYTES/16),
-    parameter int BANK_COUNT_BITS = $clog2(TOTAL_BYTES/BANK_BYTES+1)
+    parameter int BANK_BYTES      = 2048,
+    parameter int TOTAL_BYTES     = 14336,
+    parameter int IA_ADDR_BITS    = $clog2(TOTAL_BYTES / 16),
+    parameter int PS_ADDR_BITS    = $clog2(TOTAL_BYTES / 16),
+    parameter int BANK_COUNT_BITS = $clog2(TOTAL_BYTES / BANK_BYTES + 1)
 ) (
-    input  wire logic clk /* 工作时钟 */,
-    input  wire logic rst_n /* 低有效复位 */,
-    input  wire logic cfg_valid /* 接收本次共享存储空间分配配置 */,
-    input  wire logic [BANK_COUNT_BITS-1:0] cfg_ia_banks /* 分配给输入数据的物理共享存储块数 */,
-    output logic capacity_fault /* 存储分配或访问发生越界及端口冲突 */,
-    input  wire logic [1:0] ia_read_en /* 两个输入数据通道的读使能 */,
-    input  wire logic [1:0] ia_write_en /* 两个输入数据通道的写使能 */,
-    input  wire logic [IA_ADDR_BITS-1:0] ia_read_addr [0:1] /* 两个输入数据通道的存储字读取地址 */,
-    input  wire logic [IA_ADDR_BITS-1:0] ia_write_addr [0:1] /* 两个输入数据通道的存储字写入地址 */,
-    output logic [127:0] ia_read_data [0:1] /* 两个输入数据通道同步返回的各128 位数据 */,
-    input  wire logic [127:0] ia_write_data [0:1] /* 两个输入数据通道的各128 位写数据 */,
-    input  wire logic [15:0] ia_write_mask [0:1] /* 两个输入数据通道的逐字节写使能 */,
-    input  wire logic [3:0] ps_read_en /* 四个部分和存储通道的读使能 */,
-    input  wire logic [3:0] ps_write_en /* 四个部分和存储通道的写使能 */,
-    input  wire logic [PS_ADDR_BITS-1:0] ps_read_addr [0:3] /* 四个部分和通道的存储字读取地址 */,
-    input  wire logic [PS_ADDR_BITS-1:0] ps_write_addr [0:3] /* 四个部分和通道的存储字写入地址 */,
-    output logic [127:0] ps_read_data [0:3] /* 四个部分和通道同步返回的各128 位数据 */,
-    input  wire logic [127:0] ps_write_data [0:3] /* 四个部分和通道的各128 位写数据 */
+    input  wire logic                       clk,                  // 模块工作时钟
+    input  wire logic                       rst_n,                // 低有效异步复位
+    input  wire logic                       cfg_valid,            // 共享存储分配配置有效脉冲
+    input  wire logic [BANK_COUNT_BITS-1:0] cfg_ia_banks,         // 分配给 IA 区的物理存储块数量（合法值 1/2/4）
+    output logic                            capacity_fault,       // 容量配置非法、越界访问或端口冲突故障锁存标志
+    input  wire logic [1:0]                 ia_read_en,           // 2 路 IA 通道读使能
+    input  wire logic [1:0]                 ia_write_en,          // 2 路 IA 通道写使能
+    input  wire logic [IA_ADDR_BITS-1:0]    ia_read_addr  [0:1],  // 2 路 IA 通道 128 位字读地址
+    input  wire logic [IA_ADDR_BITS-1:0]    ia_write_addr [0:1],  // 2 路 IA 通道 128 位字写地址
+    output logic      [127:0]               ia_read_data  [0:1],  // 2 路 IA 通道同步返回的 128 位读数据
+    input  wire logic [127:0]               ia_write_data [0:1],  // 2 路 IA 通道 128 位写数据
+    input  wire logic [15:0]                ia_write_mask [0:1],  // 2 路 IA 通道逐字节写掩码
+    input  wire logic [3:0]                 ps_read_en,           // 4 路 PS 通道读使能
+    input  wire logic [3:0]                 ps_write_en,          // 4 路 PS 通道写使能
+    input  wire logic [PS_ADDR_BITS-1:0]    ps_read_addr  [0:3],  // 4 路 PS 通道 128 位字读地址
+    input  wire logic [PS_ADDR_BITS-1:0]    ps_write_addr [0:3],  // 4 路 PS 通道 128 位字写地址
+    output logic      [127:0]               ps_read_data  [0:3],  // 4 路 PS 通道同步返回的 128 位读数据
+    input  wire logic [127:0]               ps_write_data [0:3]   // 4 路 PS 通道 128 位写数据
 );
     //! 0. 常量与内部信号
     //! --------------------
-
-    localparam int p_banks = TOTAL_BYTES / BANK_BYTES;
-    localparam int p_rows = BANK_BYTES / 16;
-    localparam int p_row_bits = $clog2(p_rows);
-    localparam int p_bank_bits = (p_banks <= 1) ? 1 : $clog2(p_banks);
+    localparam int p_banks      = TOTAL_BYTES / BANK_BYTES;
+    localparam int p_rows       = BANK_BYTES / 16;
+    localparam int p_row_bits   = $clog2(p_rows);
+    localparam int p_bank_bits  = (p_banks <= 1) ? 1 : $clog2(p_banks);
+    localparam int p_ps_hi_bits = (PS_ADDR_BITS > p_row_bits) ? (PS_ADDR_BITS - p_row_bits) : 1;
 
     logic configured;
     logic [BANK_COUNT_BITS-1:0] ia_banks_q;
-    logic valid_configuration, access_enabled, access_fault;
-    logic [p_banks-1:0] read_en, write_en, bank_fault;
+    logic cfg_ia_is_1, cfg_ia_is_2, cfg_ia_is_4;
+    logic valid_configuration, access_enabled;
+    logic any_req_en, raw_access_fault;
+
+    logic [p_banks-1:0]    read_en, write_en;
     logic [p_row_bits-1:0] read_addr [p_banks], write_addr [p_banks];
-    logic [127:0] write_data [p_banks], read_data [p_banks];
-    logic [15:0] write_mask [p_banks];
+    logic [127:0]          write_data [p_banks], read_data [p_banks];
+    logic [15:0]           write_mask [p_banks];
+
     logic [p_row_bits-1:0] ia_read_row [2], ia_write_row [2];
-    logic [1:0] ia_read_bank [2], ia_write_bank [2];
-    logic [1:0] ia_read_range, ia_write_range;
-    logic [3:0] ps_read_range, ps_write_range;
-    logic [p_banks-1:0] ps_read_selected [4];
-    logic [p_bank_bits-1:0] ia_read_bank_hold [2], ps_read_bank_hold [4];
-    logic [p_bank_bits-1:0] ps_return_bank [4];
-    logic ia_address_collision [2][2];
-    logic ps_address_collision [4][4];
+    logic [1:0]            ia_read_bank [2], ia_write_bank [2];
+    logic [1:0]            ia_read_range, ia_write_range;
+    logic [1:0]            ia_wr_mask_nonzero;
+    logic                  ia_addr_eq [2][2];
 
-    //! 1. 地址译码与端口仲裁
-    //! ------------------------
+    logic [p_ps_hi_bits-1:0] ps_read_bank_off [4], ps_write_bank_off [4];
+    logic [3:0]              ps_read_range, ps_write_range;
+    logic [p_bank_bits-1:0]  ps_return_bank [4];
+    logic [1:0]              ps_return_top_sel [4];
+    logic [15:0]             ps_col_global_terms;
+    logic [5:0]              ps_rd_conf_terms, ps_wr_conf_terms;
+    logic [3:0]              ia_col_global_terms;
+    logic                    ia_rd_conf_global, ia_wr_conf_global;
 
-    assign valid_configuration = (cfg_ia_banks == BANK_COUNT_BITS'(1) ||
-        cfg_ia_banks == BANK_COUNT_BITS'(2) || cfg_ia_banks == BANK_COUNT_BITS'(4)) && int'(cfg_ia_banks) < p_banks;
+    logic [1:0]             ia_read_bank_hold [2];
+    logic [p_bank_bits-1:0] ps_read_bank_hold [4];
+    logic [1:0]             ps_read_top_sel_q [4];
+
+    //! 1. 全局配置译码、地址拆分与输入侧全局故障预检测
+    //! ------------------------------------------------
+    assign valid_configuration = ((cfg_ia_banks == BANK_COUNT_BITS'(1)) ||
+                                  (cfg_ia_banks == BANK_COUNT_BITS'(2)) ||
+                                  (cfg_ia_banks == BANK_COUNT_BITS'(4))) &&
+                                 (int'(cfg_ia_banks) < p_banks);
     assign access_enabled = configured && !capacity_fault && !cfg_valid;
 
-    // IA 按 1、2、4 个存储块交织，低位选择存储块，其余位选择行。
-    for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_address
-        logic [IA_ADDR_BITS-1:0] read_row_full, write_row_full;
-        always_comb begin
-            ia_read_bank[port_index] = '0;
-            ia_write_bank[port_index] = '0;
-            read_row_full = ia_read_addr[port_index];
-            write_row_full = ia_write_addr[port_index];
-            case (ia_banks_q)
-                BANK_COUNT_BITS'(2): begin
-                    ia_read_bank[port_index] = {1'b0, ia_read_addr[port_index][0]};
+    // ia_banks_q 仅在合法配置（1/2/4）下更新且复位为 1，天然独热编码，直接按位引出以消除 3 位译码开销。
+    assign cfg_ia_is_1 = ia_banks_q[0];
+    assign cfg_ia_is_2 = ia_banks_q[1];
+    assign cfg_ia_is_4 = ia_banks_q[2];
+
+    assign any_req_en = (|ia_read_en) || (|ia_write_en) || (|ps_read_en) || (|ps_write_en);
+
+    // 全局冲突与同址读写故障直接基于输入地址并行预计算，与按块仲裁路径完全解耦。
+    generate
+        for (genvar r = 0; r < 2; r++) begin : g_ia_eq_r
+            for (genvar w = 0; w < 2; w++) begin : g_ia_eq_w
+                assign ia_addr_eq[r][w] = (ia_read_addr[r] == ia_write_addr[w]);
+                assign ia_col_global_terms[2 * r + w] = ia_read_en[r] && ia_write_en[w] &&
+                                                        ia_wr_mask_nonzero[w] && ia_addr_eq[r][w];
+            end
+        end
+
+        for (genvar r = 0; r < 4; r++) begin : g_ps_eq_r
+            for (genvar w = 0; w < 4; w++) begin : g_ps_eq_w
+                assign ps_col_global_terms[4 * r + w] = ps_read_en[r] && ps_write_en[w] &&
+                                                        (ps_read_addr[r] == ps_write_addr[w]);
+            end
+        end
+
+        // IA 按 1、2、4 块低位交织：低位选块，高位选行；同时预计算每路写掩码是否非零。
+        for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_address
+            logic [IA_ADDR_BITS-1:0] read_row_full, write_row_full;
+            always_comb begin
+                ia_read_bank[port_index]  = 2'd0;
+                ia_write_bank[port_index] = 2'd0;
+                read_row_full             = ia_read_addr[port_index];
+                write_row_full            = ia_write_addr[port_index];
+                if (cfg_ia_is_2) begin
+                    ia_read_bank[port_index]  = {1'b0, ia_read_addr[port_index][0]};
                     ia_write_bank[port_index] = {1'b0, ia_write_addr[port_index][0]};
-                    read_row_full = ia_read_addr[port_index] >> 1;
-                    write_row_full = ia_write_addr[port_index] >> 1;
-                end
-                BANK_COUNT_BITS'(4): begin
-                    ia_read_bank[port_index] = ia_read_addr[port_index][1:0];
+                    read_row_full             = ia_read_addr[port_index] >> 1;
+                    write_row_full            = ia_write_addr[port_index] >> 1;
+                end else if (cfg_ia_is_4) begin
+                    ia_read_bank[port_index]  = ia_read_addr[port_index][1:0];
                     ia_write_bank[port_index] = ia_write_addr[port_index][1:0];
-                    read_row_full = ia_read_addr[port_index] >> 2;
-                    write_row_full = ia_write_addr[port_index] >> 2;
+                    read_row_full             = ia_read_addr[port_index] >> 2;
+                    write_row_full            = ia_write_addr[port_index] >> 2;
                 end
-                default: begin end
-            endcase
+            end
+            assign ia_read_row[port_index]        = p_row_bits'(read_row_full);
+            assign ia_write_row[port_index]       = p_row_bits'(write_row_full);
+            assign ia_read_range[port_index]      = (int'(read_row_full) < p_rows);
+            assign ia_write_range[port_index]     = (int'(write_row_full) < p_rows);
+            assign ia_wr_mask_nonzero[port_index] = |ia_write_mask[port_index];
         end
-        assign ia_read_row[port_index] = p_row_bits'(read_row_full);
-        assign ia_write_row[port_index] = p_row_bits'(write_row_full);
-        assign ia_read_range[port_index] = int'(read_row_full) < p_rows;
-        assign ia_write_range[port_index] = int'(write_row_full) < p_rows;
-    end
 
-    for (genvar port_index = 0; port_index < 4; port_index++) begin : g_ps_range
-        assign ps_read_range[port_index] =
-            (ia_banks_q == BANK_COUNT_BITS'(1) && (int'(ps_read_addr[port_index]) >> p_row_bits) < p_banks-1) ||
-            (ia_banks_q == BANK_COUNT_BITS'(2) && (int'(ps_read_addr[port_index]) >> p_row_bits) < p_banks-2) ||
-            (ia_banks_q == BANK_COUNT_BITS'(4) && (int'(ps_read_addr[port_index]) >> p_row_bits) < p_banks-4);
-        assign ps_write_range[port_index] =
-            (ia_banks_q == BANK_COUNT_BITS'(1) && (int'(ps_write_addr[port_index]) >> p_row_bits) < p_banks-1) ||
-            (ia_banks_q == BANK_COUNT_BITS'(2) && (int'(ps_write_addr[port_index]) >> p_row_bits) < p_banks-2) ||
-            (ia_banks_q == BANK_COUNT_BITS'(4) && (int'(ps_write_addr[port_index]) >> p_row_bits) < p_banks-4);
-    end
+        // PS 高位为相对块号，按固定偏移映射物理块号并预计算两级 4:1 返回选择编码。
+        for (genvar port_index = 0; port_index < 4; port_index++) begin : g_ps_address
+            if (PS_ADDR_BITS > p_row_bits) begin : g_hi_slice
+                assign ps_read_bank_off[port_index]  = ps_read_addr[port_index][PS_ADDR_BITS-1:p_row_bits];
+                assign ps_write_bank_off[port_index] = ps_write_addr[port_index][PS_ADDR_BITS-1:p_row_bits];
+            end else begin : g_hi_zero
+                assign ps_read_bank_off[port_index]  = '0;
+                assign ps_write_bank_off[port_index] = '0;
+            end
 
-    // IA 和 PS 分别占用不同的存储块，同类逻辑地址的比较结果由各块共用。
-    for (genvar read_port = 0; read_port < 2; read_port++) begin : g_ia_collision
-        for (genvar write_port = 0; write_port < 2; write_port++) begin : g_write
-            assign ia_address_collision[read_port][write_port] = ia_read_addr[read_port] == ia_write_addr[write_port];
-        end
-    end
-    for (genvar read_port = 0; read_port < 4; read_port++) begin : g_ps_collision
-        for (genvar write_port = 0; write_port < 4; write_port++) begin : g_write
-            assign ps_address_collision[read_port][write_port] = ps_read_addr[read_port] == ps_write_addr[write_port];
-        end
-    end
+            assign ps_read_range[port_index] =
+                (cfg_ia_is_1 && (int'(ps_read_bank_off[port_index]) < (p_banks - 1))) ||
+                (cfg_ia_is_2 && (int'(ps_read_bank_off[port_index]) < (p_banks - 2))) ||
+                (cfg_ia_is_4 && (int'(ps_read_bank_off[port_index]) < (p_banks - 4)));
 
-    // 每个存储块独立选择编号最小的请求端口；同块多请求和同地址读写会记录容量错误。
-    for (genvar bank = 0; bank < p_banks; bank++) begin : g_port_route
-        logic [5:0] read_request, write_request, read_grant, write_grant, read_hit, write_hit;
-        logic [19:0] collision_terms;
-        logic collision, ia_bank;
-        logic [1:0] ps_write_port;
-        logic [5:0][p_row_bits-1:0] read_row_terms, write_row_terms;
-        logic [5:0][15:0] mask_terms;
+            assign ps_write_range[port_index] =
+                (cfg_ia_is_1 && (int'(ps_write_bank_off[port_index]) < (p_banks - 1))) ||
+                (cfg_ia_is_2 && (int'(ps_write_bank_off[port_index]) < (p_banks - 2))) ||
+                (cfg_ia_is_4 && (int'(ps_write_bank_off[port_index]) < (p_banks - 4)));
 
-        for (genvar read_port = 0; read_port < 2; read_port++) begin : g_ia_collision
-            for (genvar write_port = 0; write_port < 2; write_port++) begin : g_write
-                assign collision_terms[2*read_port+write_port] = read_grant[read_port] && write_grant[write_port] &&
-                    (|ia_write_mask[write_port]) && ia_address_collision[read_port][write_port];
+            always_comb begin
+                if (cfg_ia_is_1) begin
+                    ps_return_bank[port_index] = p_bank_bits'(ps_read_bank_off[port_index]) + p_bank_bits'(1);
+                end else if (cfg_ia_is_2) begin
+                    ps_return_bank[port_index] = p_bank_bits'(ps_read_bank_off[port_index]) + p_bank_bits'(2);
+                end else begin
+                    ps_return_bank[port_index] = p_bank_bits'(ps_read_bank_off[port_index]) + p_bank_bits'(4);
+                end
+            end
+
+            // 当 p_banks 在 5..7 之间时，预编码第二级 4:1 选择（00->0..3, 01->4, 10->5, 11->6）
+            always_comb begin
+                ps_return_top_sel[port_index] = 2'd0;
+                if (p_banks > 4 && p_banks <= 7) begin
+                    if (ps_return_bank[port_index][2]) begin
+                        case (ps_return_bank[port_index][1:0])
+                            2'd0:    ps_return_top_sel[port_index] = 2'd1;
+                            2'd1:    ps_return_top_sel[port_index] = 2'd2;
+                            2'd2:    ps_return_top_sel[port_index] = 2'd3;
+                            default: ps_return_top_sel[port_index] = 2'd0;
+                        endcase
+                    end
+                end
             end
         end
-        for (genvar read_port = 0; read_port < 4; read_port++) begin : g_ps_collision
-            for (genvar write_port = 0; write_port < 4; write_port++) begin : g_write
-                assign collision_terms[4+4*read_port+write_port] = read_grant[read_port+2] && write_grant[write_port+2] &&
-                    ps_address_collision[read_port][write_port];
+    endgenerate
+
+    // 两两端口同块冲突直接比较块号，避免经由按块请求译码再汇聚。
+    assign ia_rd_conf_global = ia_read_en[0]  && ia_read_en[1]  && (ia_read_bank[0]  == ia_read_bank[1]);
+    assign ia_wr_conf_global = ia_write_en[0] && ia_write_en[1] && (ia_write_bank[0] == ia_write_bank[1]);
+
+    assign ps_rd_conf_terms[0] = ps_read_en[0] && ps_read_en[1] && (ps_read_bank_off[0] == ps_read_bank_off[1]);
+    assign ps_rd_conf_terms[1] = ps_read_en[0] && ps_read_en[2] && (ps_read_bank_off[0] == ps_read_bank_off[2]);
+    assign ps_rd_conf_terms[2] = ps_read_en[0] && ps_read_en[3] && (ps_read_bank_off[0] == ps_read_bank_off[3]);
+    assign ps_rd_conf_terms[3] = ps_read_en[1] && ps_read_en[2] && (ps_read_bank_off[1] == ps_read_bank_off[2]);
+    assign ps_rd_conf_terms[4] = ps_read_en[1] && ps_read_en[3] && (ps_read_bank_off[1] == ps_read_bank_off[3]);
+    assign ps_rd_conf_terms[5] = ps_read_en[2] && ps_read_en[3] && (ps_read_bank_off[2] == ps_read_bank_off[3]);
+
+    assign ps_wr_conf_terms[0] = ps_write_en[0] && ps_write_en[1] && (ps_write_bank_off[0] == ps_write_bank_off[1]);
+    assign ps_wr_conf_terms[1] = ps_write_en[0] && ps_write_en[2] && (ps_write_bank_off[0] == ps_write_bank_off[2]);
+    assign ps_wr_conf_terms[2] = ps_write_en[0] && ps_write_en[3] && (ps_write_bank_off[0] == ps_write_bank_off[3]);
+    assign ps_wr_conf_terms[3] = ps_write_en[1] && ps_write_en[2] && (ps_write_bank_off[1] == ps_write_bank_off[2]);
+    assign ps_wr_conf_terms[4] = ps_write_en[1] && ps_write_en[3] && (ps_write_bank_off[1] == ps_write_bank_off[3]);
+    assign ps_wr_conf_terms[5] = ps_write_en[2] && ps_write_en[3] && (ps_write_bank_off[2] == ps_write_bank_off[3]);
+
+    assign raw_access_fault = ia_rd_conf_global || ia_wr_conf_global || (|ia_col_global_terms) ||
+                              (|ps_rd_conf_terms) || (|ps_wr_conf_terms) || (|ps_col_global_terms) ||
+                              (|(ia_read_en  & ~ia_read_range))  ||
+                              (|(ia_write_en & ~ia_write_range)) ||
+                              (|(ps_read_en  & ~ps_read_range))  ||
+                              (|(ps_write_en & ~ps_write_range));
+
+    //! 2. 按物理块角色解耦的仲裁、路由与写抑制检测
+    //! --------------------------------------------
+    generate
+        for (genvar bank = 0; bank < p_banks; bank++) begin : g_port_route
+            logic rd_any_raw, wr_any_raw;
+            logic collision_raw;
+
+            if (bank == 0) begin : g_ia_only
+                // 第 0 块恒属于 IA，仅需 2 路 IA 仲裁与 2:1 路由。
+                logic [1:0] ia_rd_req, ia_wr_req;
+                logic [1:0] ia_rd_grant, ia_wr_grant;
+                logic ia_rd_sel, ia_wr_sel;
+                logic [3:0] ia_col_terms;
+
+                for (genvar p = 0; p < 2; p++) begin : g_ia_req
+                    assign ia_rd_req[p] = ia_read_en[p]  && ia_read_range[p]  && (ia_read_bank[p]  == 2'd0);
+                    assign ia_wr_req[p] = ia_write_en[p] && ia_write_range[p] && (ia_write_bank[p] == 2'd0);
+                end
+
+                assign ia_rd_grant[0] = ia_rd_req[0];
+                assign ia_rd_grant[1] = ia_rd_req[1] && !ia_rd_req[0];
+                assign ia_wr_grant[0] = ia_wr_req[0];
+                assign ia_wr_grant[1] = ia_wr_req[1] && !ia_wr_req[0];
+                assign ia_rd_sel      = !ia_rd_req[0];
+                assign ia_wr_sel      = !ia_wr_req[0];
+                assign rd_any_raw     = ia_rd_req[0] || ia_rd_req[1];
+                assign wr_any_raw     = ia_wr_req[0] || ia_wr_req[1];
+
+                assign read_addr[bank]  = ia_rd_sel ? ia_read_row[1]   : ia_read_row[0];
+                assign write_addr[bank] = ia_wr_sel ? ia_write_row[1]  : ia_write_row[0];
+                assign write_data[bank] = ia_wr_sel ? ia_write_data[1] : ia_write_data[0];
+                assign write_mask[bank] = ia_wr_sel ? ia_write_mask[1] : ia_write_mask[0];
+
+                for (genvar r = 0; r < 2; r++) begin : g_col_r
+                    for (genvar w = 0; w < 2; w++) begin : g_col_w
+                        assign ia_col_terms[2 * r + w] = ia_rd_grant[r] && ia_wr_grant[w] &&
+                                                         ia_wr_mask_nonzero[w] && ia_addr_eq[r][w];
+                    end
+                end
+                assign collision_raw = |ia_col_terms;
+
+            end else if (bank >= 4) begin : g_ps_only
+                // 第 4 及以上块恒属于 PS，仅需 4 路 PS 仲裁与 4:1 LUT6 路由，写掩码恒全 1。
+                logic [3:0] ps_rd_req, ps_wr_req;
+                logic [1:0] ps_rd_sel, ps_wr_sel_ctrl;
+                (* keep = 1 *) logic [1:0] ps_wr_sel_data;
+                logic same_row;
+
+                for (genvar p = 0; p < 4; p++) begin : g_ps_req
+                    logic rd_hit, wr_hit;
+                    assign rd_hit =
+                        (cfg_ia_is_1 && (int'(ps_read_bank_off[p]) == (bank - 1))) ||
+                        (cfg_ia_is_2 && (int'(ps_read_bank_off[p]) == (bank - 2))) ||
+                        (cfg_ia_is_4 && (int'(ps_read_bank_off[p]) == (bank - 4)));
+                    assign wr_hit =
+                        (cfg_ia_is_1 && (int'(ps_write_bank_off[p]) == (bank - 1))) ||
+                        (cfg_ia_is_2 && (int'(ps_write_bank_off[p]) == (bank - 2))) ||
+                        (cfg_ia_is_4 && (int'(ps_write_bank_off[p]) == (bank - 4)));
+                    assign ps_rd_req[p] = ps_read_en[p]  && rd_hit;
+                    assign ps_wr_req[p] = ps_write_en[p] && wr_hit;
+                end
+
+                assign ps_rd_sel[1]      = !(ps_rd_req[0] || ps_rd_req[1]);
+                assign ps_rd_sel[0]      = !ps_rd_req[0] && (ps_rd_req[1] || !ps_rd_req[2]);
+                assign ps_wr_sel_ctrl[1] = !(ps_wr_req[0] || ps_wr_req[1]);
+                assign ps_wr_sel_ctrl[0] = !ps_wr_req[0] && (ps_wr_req[1] || !ps_wr_req[2]);
+                assign ps_wr_sel_data[1] = !(ps_wr_req[0] || ps_wr_req[1]);
+                assign ps_wr_sel_data[0] = !ps_wr_req[0] && (ps_wr_req[1] || !ps_wr_req[2]);
+
+                assign rd_any_raw = |ps_rd_req;
+                assign wr_any_raw = |ps_wr_req;
+
+                assign read_addr[bank]  = ps_read_addr[ps_rd_sel][p_row_bits-1:0];
+                assign write_addr[bank] = ps_write_addr[ps_wr_sel_ctrl][p_row_bits-1:0];
+                assign write_data[bank] = ps_write_data[ps_wr_sel_data];
+                assign write_mask[bank] = 16'hFFFF;
+
+                assign same_row      = (read_addr[bank] == write_addr[bank]);
+                assign collision_raw = rd_any_raw && wr_any_raw && same_row;
+
+            end else begin : g_shared_role
+                // 第 1..3 块按 ia_banks_q 在 IA 与 PS 角色间互斥切换。
+                logic ia_bank;
+                logic [1:0] ia_rd_req, ia_wr_req;
+                logic [1:0] ia_rd_grant, ia_wr_grant;
+                logic [3:0] ps_rd_req, ps_wr_req;
+                logic ia_rd_sel, ia_wr_sel;
+                logic [1:0] ps_rd_sel, ps_wr_sel_ctrl;
+                (* keep = 1 *) logic [1:0] ps_wr_sel_data;
+                logic ia_rd_any, ia_wr_any, ps_rd_any, ps_wr_any;
+                logic [3:0] ia_col_terms;
+                logic ps_same_row, ps_col, ia_col;
+                logic [p_row_bits-1:0] ps_rd_row_mux, ps_wr_row_mux;
+                logic [127:0]          ps_wr_data_mux;
+
+                assign ia_bank = (bank == 1) ? !cfg_ia_is_1 : cfg_ia_is_4;
+
+                for (genvar p = 0; p < 2; p++) begin : g_ia_req
+                    assign ia_rd_req[p] = ia_read_en[p]  && ia_read_range[p]  && (ia_read_bank[p]  == 2'(bank));
+                    assign ia_wr_req[p] = ia_write_en[p] && ia_write_range[p] && (ia_write_bank[p] == 2'(bank));
+                end
+
+                for (genvar p = 0; p < 4; p++) begin : g_ps_req
+                    logic rd_hit, wr_hit;
+                    assign rd_hit =
+                        (cfg_ia_is_1 && (int'(ps_read_bank_off[p]) == (bank - 1))) ||
+                        (cfg_ia_is_2 && (bank >= 2) && (int'(ps_read_bank_off[p]) == (bank - 2)));
+                    assign wr_hit =
+                        (cfg_ia_is_1 && (int'(ps_write_bank_off[p]) == (bank - 1))) ||
+                        (cfg_ia_is_2 && (bank >= 2) && (int'(ps_write_bank_off[p]) == (bank - 2)));
+                    assign ps_rd_req[p] = ps_read_en[p]  && rd_hit;
+                    assign ps_wr_req[p] = ps_write_en[p] && wr_hit;
+                end
+
+                assign ia_rd_grant[0]    = ia_rd_req[0];
+                assign ia_rd_grant[1]    = ia_rd_req[1] && !ia_rd_req[0];
+                assign ia_wr_grant[0]    = ia_wr_req[0];
+                assign ia_wr_grant[1]    = ia_wr_req[1] && !ia_wr_req[0];
+                assign ia_rd_sel         = !ia_rd_req[0];
+                assign ia_wr_sel         = !ia_wr_req[0];
+                assign ps_rd_sel[1]      = !(ps_rd_req[0] || ps_rd_req[1]);
+                assign ps_rd_sel[0]      = !ps_rd_req[0] && (ps_rd_req[1] || !ps_rd_req[2]);
+                assign ps_wr_sel_ctrl[1] = !(ps_wr_req[0] || ps_wr_req[1]);
+                assign ps_wr_sel_ctrl[0] = !ps_wr_req[0] && (ps_wr_req[1] || !ps_wr_req[2]);
+                assign ps_wr_sel_data[1] = !(ps_wr_req[0] || ps_wr_req[1]);
+                assign ps_wr_sel_data[0] = !ps_wr_req[0] && (ps_wr_req[1] || !ps_wr_req[2]);
+
+                assign ia_rd_any  = ia_rd_req[0] || ia_rd_req[1];
+                assign ia_wr_any  = ia_wr_req[0] || ia_wr_req[1];
+                assign ps_rd_any  = |ps_rd_req;
+                assign ps_wr_any  = |ps_wr_req;
+                assign rd_any_raw = ia_bank ? ia_rd_any : ps_rd_any;
+                assign wr_any_raw = ia_bank ? ia_wr_any : ps_wr_any;
+
+                // PS 4:1（1 LUT6/bit）+ 角色与 IA 2:1 合并（1 LUT5/bit），总计仅 2 LUT/bit
+                assign ps_rd_row_mux    = ps_read_addr[ps_rd_sel][p_row_bits-1:0];
+                assign ps_wr_row_mux    = ps_write_addr[ps_wr_sel_ctrl][p_row_bits-1:0];
+                assign ps_wr_data_mux   = ps_write_data[ps_wr_sel_data];
+                assign read_addr[bank]  = ia_bank ? (ia_rd_sel ? ia_read_row[1]   : ia_read_row[0])   : ps_rd_row_mux;
+                assign write_addr[bank] = ia_bank ? (ia_wr_sel ? ia_write_row[1]  : ia_write_row[0])  : ps_wr_row_mux;
+                assign write_data[bank] = ia_bank ? (ia_wr_sel ? ia_write_data[1] : ia_write_data[0]) : ps_wr_data_mux;
+                assign write_mask[bank] = ia_bank ? (ia_wr_sel ? ia_write_mask[1] : ia_write_mask[0]) : 16'hFFFF;
+
+                for (genvar r = 0; r < 2; r++) begin : g_col_r
+                    for (genvar w = 0; w < 2; w++) begin : g_col_w
+                        assign ia_col_terms[2 * r + w] = ia_rd_grant[r] && ia_wr_grant[w] &&
+                                                         ia_wr_mask_nonzero[w] && ia_addr_eq[r][w];
+                    end
+                end
+                assign ia_col        = |ia_col_terms;
+                assign ps_same_row   = (ps_rd_row_mux == ps_wr_row_mux);
+                assign ps_col        = ps_rd_any && ps_wr_any && ps_same_row;
+                assign collision_raw = ia_bank ? ia_col : ps_col;
             end
-        end
-        assign collision = |collision_terms;
-        for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_port
-            assign read_hit[port_index] = (bank < 4) && ia_read_bank[port_index] == 2'(bank);
-            assign write_hit[port_index] = (bank < 4) && ia_write_bank[port_index] == 2'(bank);
-            assign read_request[port_index] = access_enabled && ia_read_en[port_index] && ia_read_range[port_index] && read_hit[port_index];
-            assign write_request[port_index] = access_enabled && ia_write_en[port_index] && ia_write_range[port_index] && write_hit[port_index];
-            assign read_row_terms[port_index] = ia_read_row[port_index] & {p_row_bits{read_grant[port_index]}};
-            assign write_row_terms[port_index] = ia_write_row[port_index] & {p_row_bits{write_grant[port_index]}};
-            assign mask_terms[port_index] = ia_write_mask[port_index] & {16{write_grant[port_index]}};
-        end
-        for (genvar port_index = 0; port_index < 4; port_index++) begin : g_ps_port
-            // 固定物理块偏移分别译码，避免请求路径上的可变加法。
-            assign read_hit[port_index+2] =
-                (ia_banks_q == BANK_COUNT_BITS'(1) && bank >= 1 && (int'(ps_read_addr[port_index]) >> p_row_bits) == bank-1) ||
-                (ia_banks_q == BANK_COUNT_BITS'(2) && bank >= 2 && (int'(ps_read_addr[port_index]) >> p_row_bits) == bank-2) ||
-                (ia_banks_q == BANK_COUNT_BITS'(4) && bank >= 4 && (int'(ps_read_addr[port_index]) >> p_row_bits) == bank-4);
-            assign write_hit[port_index+2] =
-                (ia_banks_q == BANK_COUNT_BITS'(1) && bank >= 1 && (int'(ps_write_addr[port_index]) >> p_row_bits) == bank-1) ||
-                (ia_banks_q == BANK_COUNT_BITS'(2) && bank >= 2 && (int'(ps_write_addr[port_index]) >> p_row_bits) == bank-2) ||
-                (ia_banks_q == BANK_COUNT_BITS'(4) && bank >= 4 && (int'(ps_write_addr[port_index]) >> p_row_bits) == bank-4);
-            assign ps_read_selected[port_index][bank] = read_hit[port_index+2];
-            assign read_request[port_index+2] = access_enabled && ps_read_en[port_index] && read_hit[port_index+2];
-            assign write_request[port_index+2] = access_enabled && ps_write_en[port_index] && write_hit[port_index+2];
-            assign read_row_terms[port_index+2] = ps_read_addr[port_index][p_row_bits-1:0] & {p_row_bits{read_grant[port_index+2]}};
-            assign write_row_terms[port_index+2] = ps_write_addr[port_index][p_row_bits-1:0] & {p_row_bits{write_grant[port_index+2]}};
-            assign mask_terms[port_index+2] = {16{write_grant[port_index+2]}};
-        end
-        assign read_grant[0] = read_request[0];
-        assign write_grant[0] = write_request[0];
-        for (genvar port_index = 1; port_index < 6; port_index++) begin : g_priority
-            assign read_grant[port_index] = read_request[port_index] && !(|read_request[port_index-1:0]);
-            assign write_grant[port_index] = write_request[port_index] && !(|write_request[port_index-1:0]);
-        end
-        assign read_addr[bank] = read_row_terms[0] | read_row_terms[1] | read_row_terms[2] |
-            read_row_terms[3] | read_row_terms[4] | read_row_terms[5];
-        assign write_addr[bank] = write_row_terms[0] | write_row_terms[1] | write_row_terms[2] |
-            write_row_terms[3] | write_row_terms[4] | write_row_terms[5];
-        assign write_mask[bank] = collision ? 16'd0 :
-            (mask_terms[0] | mask_terms[1] | mask_terms[2] | mask_terms[3] | mask_terms[4] | mask_terms[5]);
 
-        // 第零块始终属于 IA，编号不小于四的块始终属于 PS；中间块按配置选择数据源。
-        // 写使能独立控制存储更新，闲置端口的宽数据无需逐位清零。
-        assign ps_write_port = {write_grant[4] || write_grant[5], write_grant[3] || write_grant[5]};
-        assign ia_bank = (bank < 1) || ((bank < 2) && ia_banks_q == BANK_COUNT_BITS'(2)) ||
-            ((bank < 4) && ia_banks_q == BANK_COUNT_BITS'(4));
-        if (bank == 0) begin : g_ia_only
-            assign write_data[bank] = write_grant[1] ? ia_write_data[1] : ia_write_data[0];
-        end else if (bank >= 4) begin : g_ps_only
-            assign write_data[bank] = ps_write_data[ps_write_port];
-        end else begin : g_shared_role
-            assign write_data[bank] = ia_bank ? (write_grant[1] ? ia_write_data[1] : ia_write_data[0]) : ps_write_data[ps_write_port];
+            // access_enabled 仅在最终 BRAM 使能处门控，不参与前端仲裁与冲突树
+            assign read_en[bank]  = access_enabled && rd_any_raw;
+            assign write_en[bank] = access_enabled && wr_any_raw && !collision_raw;
         end
-        assign read_en[bank] = |read_request;
-        assign write_en[bank] = (|write_request) && !collision;
-        assign bank_fault[bank] = collision || (|(read_request & ~read_grant)) || (|(write_request & ~write_grant));
-    end
-    always_comb begin
-        access_fault = |bank_fault;
-        if (access_enabled) begin
-            access_fault = (|bank_fault) || (|(ia_read_en & ~ia_read_range)) || (|(ia_write_en & ~ia_write_range)) ||
-                (|(ps_read_en & ~ps_read_range)) || (|(ps_write_en & ~ps_write_range));
-        end else if (|ia_read_en || |ia_write_en || |ps_read_en || |ps_write_en) begin
-            access_fault = 1'b1;
-        end
-    end
-    for (genvar port_index = 0; port_index < 4; port_index++) begin : g_return_address
-        // 返回选择只在有效请求时保存，空闲期间继续输出对应物理存储块的读寄存器。
-        for (genvar bit_index = 0; bit_index < p_bank_bits; bit_index++) begin : g_bit
-            logic [p_banks-1:0] selected_bits;
-            for (genvar bank = 0; bank < p_banks; bank++) begin : g_bank
-                assign selected_bits[bank] = 1'(bank >> bit_index) && ps_read_selected[port_index][bank];
-            end
-            assign ps_return_bank[port_index][bit_index] = |selected_bits;
-        end
-    end
+    endgenerate
 
-    //! 2. 配置与返回位置寄存
-    //! ------------------------
-
+    //! 3. 配置状态、故障锁存与读返回块号寄存
+    //! ----------------------------------------
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            configured <= 1'b0;
-            ia_banks_q <= BANK_COUNT_BITS'(1);
+            configured     <= 1'b0;
+            ia_banks_q     <= BANK_COUNT_BITS'(1);
             capacity_fault <= 1'b0;
             for (int port_index = 0; port_index < 2; port_index++) begin
-                ia_read_bank_hold[port_index] <= '0;
+                ia_read_bank_hold[port_index] <= 2'd0;
             end
             for (int port_index = 0; port_index < 4; port_index++) begin
                 ps_read_bank_hold[port_index] <= '0;
+                ps_read_top_sel_q[port_index] <= 2'd0;
             end
         end else begin
             if (cfg_valid) begin
@@ -232,76 +393,143 @@ module ia_ps_shared_ram #(
                 if (valid_configuration) begin
                     ia_banks_q <= cfg_ia_banks;
                 end
-                capacity_fault <= !valid_configuration || access_fault;
-            end else if (access_fault) begin
-                capacity_fault <= 1'b1;
+                capacity_fault <= !valid_configuration || any_req_en;
+            end else if (!capacity_fault) begin
+                if (configured ? raw_access_fault : any_req_en) begin
+                    capacity_fault <= 1'b1;
+                end
             end
+
             if (access_enabled) begin
                 for (int port_index = 0; port_index < 2; port_index++) begin
                     if (ia_read_en[port_index]) begin
-                        ia_read_bank_hold[port_index] <= p_bank_bits'(ia_read_bank[port_index]);
+                        ia_read_bank_hold[port_index] <= ia_read_bank[port_index];
                     end
                 end
                 for (int port_index = 0; port_index < 4; port_index++) begin
                     if (ps_read_en[port_index] && ps_read_range[port_index]) begin
                         ps_read_bank_hold[port_index] <= ps_return_bank[port_index];
+                        ps_read_top_sel_q[port_index] <= ps_return_top_sel[port_index];
                     end
                 end
             end
         end
     end
 
-    //! 3. 读数据选择与物理存储
-    //! --------------------------
-
-    for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_return
-        assign ia_read_data[port_index] = read_data[ia_read_bank_hold[port_index]];
-    end
-    for (genvar port_index = 0; port_index < 4; port_index++) begin : g_ps_return
-        logic [127:0] return_i_data [p_banks];
-        logic [p_bank_bits-1:0] return_i_select;
-        logic [127:0] return_o_data;
-        assign return_i_data = read_data;
-        assign return_i_select = ps_read_bank_hold[port_index];
-        assign ps_read_data[port_index] = return_o_data;
-        shared_ram_read_mux #(.p_width(128), .p_inputs(p_banks), .p_select_width(p_bank_bits)) u_return (
-            .i_data(return_i_data), .i_select(return_i_select), .o_data(return_o_data)
-        );
-    end
-    for (genvar bank = 0; bank < p_banks; bank++) begin : g_bank
-        logic ram_i_wr_en, ram_i_rd_en;
-        logic [p_row_bits-1:0] ram_i_wr_addr, ram_i_rd_addr;
-        logic [127:0] ram_i_wr_data, ram_o_rd_data;
-        logic [15:0] ram_i_wr_mask;
-        assign ram_i_wr_en = write_en[bank];
-        assign ram_i_wr_addr = write_addr[bank];
-        assign ram_i_wr_data = write_data[bank];
-        assign ram_i_wr_mask = write_mask[bank];
-        assign ram_i_rd_en = read_en[bank];
-        assign ram_i_rd_addr = read_addr[bank];
-        assign read_data[bank] = ram_o_rd_data;
-`ifdef ASIC_SRAM
-        logic [127:0] ram_i_bit_write_mask;
-        for (genvar byte_index = 0; byte_index < 16; byte_index++) begin : g_mask
-            assign ram_i_bit_write_mask[byte_index*8+:8] = {8{ram_i_wr_mask[byte_index]}};
+    //! 4. 读数据选择与物理存储体例化
+    //! --------------------------------
+    generate
+        // IA 仅访问 0..3 号物理存储体，使用 2 位选择实现单级 4:1 LUT6 读返回
+        for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_return
+            logic [1:0] sel;
+            assign sel = ia_read_bank_hold[port_index];
+            assign ia_read_data[port_index] = sel[1] ?
+                (sel[0] ? read_data[3] : read_data[2]) :
+                (sel[0] ? read_data[1] : read_data[0]);
         end
-        // 包装模块按逻辑深度选择存储尺寸，地址范围仍由本模块检查。
-        smic40_sram_1r1w #(.DATA_WIDTH(128), .DEPTH(p_rows), .ADDR_WIDTH(p_row_bits)) u_ram (
-            .clk(clk), .write_enable(ram_i_wr_en), .write_address(ram_i_wr_addr),
-            .write_data(ram_i_wr_data), .write_mask(ram_i_bit_write_mask),
-            .read_enable(ram_i_rd_en), .read_address(ram_i_rd_addr), .read_data(ram_o_rd_data)
-        );
+
+        // PS 读返回：5..7 块采用寄存器化两级 4:1（每比特严格 2 级 LUT6），其余规格调用通用多路器
+        for (genvar port_index = 0; port_index < 4; port_index++) begin : g_ps_return
+            if (p_banks > 4 && p_banks <= 7) begin : g_two_level_4to1
+                logic [1:0]   grp_sel, top_sel;
+                logic [127:0] group0_data;
+                logic [127:0] hi_data [3];
+
+                assign grp_sel = ps_read_bank_hold[port_index][1:0];
+                assign top_sel = ps_read_top_sel_q[port_index];
+
+                for (genvar idx = 0; idx < 3; idx++) begin : g_hi_pad
+                    if ((4 + idx) < p_banks) begin : g_present
+                        assign hi_data[idx] = read_data[4 + idx];
+                    end else begin : g_zero
+                        assign hi_data[idx] = 128'd0;
+                    end
+                end
+
+                assign group0_data = grp_sel[1] ?
+                    (grp_sel[0] ? read_data[3] : read_data[2]) :
+                    (grp_sel[0] ? read_data[1] : read_data[0]);
+
+                assign ps_read_data[port_index] = top_sel[1] ?
+                    (top_sel[0] ? hi_data[2] : hi_data[1]) :
+                    (top_sel[0] ? hi_data[0] : group0_data);
+            end else begin : g_generic_mux
+                logic [127:0]           return_i_data [p_banks];
+                logic [p_bank_bits-1:0] return_i_select;
+                logic [127:0]           return_o_data;
+                assign return_i_data            = read_data;
+                assign return_i_select          = ps_read_bank_hold[port_index];
+                assign ps_read_data[port_index] = return_o_data;
+
+                shared_ram_read_mux #(
+                    .p_width       (128),
+                    .p_inputs      (p_banks),
+                    .p_select_width(p_bank_bits)
+                ) u_return (
+                    .i_data  (return_i_data),
+                    .i_select(return_i_select),
+                    .o_data  (return_o_data)
+                );
+            end
+        end
+
+        for (genvar bank = 0; bank < p_banks; bank++) begin : g_bank
+            logic                  ram_i_wr_en, ram_i_rd_en;
+            logic [p_row_bits-1:0] ram_i_wr_addr, ram_i_rd_addr;
+            logic [127:0]          ram_i_wr_data, ram_o_rd_data;
+            logic [15:0]           ram_i_wr_mask;
+
+            assign ram_i_wr_en     = write_en[bank];
+            assign ram_i_wr_addr   = write_addr[bank];
+            assign ram_i_wr_data   = write_data[bank];
+            assign ram_i_wr_mask   = write_mask[bank];
+            assign ram_i_rd_en     = read_en[bank];
+            assign ram_i_rd_addr   = read_addr[bank];
+            assign read_data[bank] = ram_o_rd_data;
+
+`ifdef ASIC_SRAM
+            logic [127:0] ram_i_bit_write_mask;
+            for (genvar byte_index = 0; byte_index < 16; byte_index++) begin : g_mask
+                assign ram_i_bit_write_mask[byte_index * 8 +: 8] = {8{ram_i_wr_mask[byte_index]}};
+            end
+            smic40_sram_1r1w #(
+                .DATA_WIDTH(128),
+                .DEPTH     (p_rows),
+                .ADDR_WIDTH(p_row_bits)
+            ) u_ram (
+                .clk          (clk),
+                .write_enable (ram_i_wr_en),
+                .write_address(ram_i_wr_addr),
+                .write_data   (ram_i_wr_data),
+                .write_mask   (ram_i_bit_write_mask),
+                .read_enable  (ram_i_rd_en),
+                .read_address (ram_i_rd_addr),
+                .read_data    (ram_o_rd_data)
+            );
 `else
-        regfile #(.p_data_width(128), .p_depth(p_rows), .p_addr_width(p_row_bits), .p_write_unit(8)) u_ram (
-            .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
-            .i_wr_data(ram_i_wr_data), .i_wr_mask(ram_i_wr_mask),
-            .i_rd_en(ram_i_rd_en), .i_rd_addr(ram_i_rd_addr), .o_rd_data(ram_o_rd_data)
-        );
+            regfile #(
+                .p_data_width(128),
+                .p_depth     (p_rows),
+                .p_addr_width(p_row_bits),
+                .p_write_unit(8)
+            ) u_ram (
+                .clk      (clk),
+                .i_wr_en  (ram_i_wr_en),
+                .i_wr_addr(ram_i_wr_addr),
+                .i_wr_data(ram_i_wr_data),
+                .i_wr_mask(ram_i_wr_mask),
+                .i_rd_en  (ram_i_rd_en),
+                .i_rd_addr(ram_i_rd_addr),
+                .o_rd_data(ram_o_rd_data)
+            );
 `endif
-    end
+        end
+    endgenerate
+
 `ifdef NPU_SIM_ASSERT
     initial begin
-        if (BANK_BYTES < 32 || (BANK_BYTES & (BANK_BYTES-1)) != 0 || TOTAL_BYTES % BANK_BYTES != 0 || p_banks < 4) begin
+        if (BANK_BYTES < 32 || (BANK_BYTES & (BANK_BYTES - 1)) != 0 ||
+            TOTAL_BYTES % BANK_BYTES != 0 || p_banks < 4) begin
             $fatal(1, "Invalid shared SRAM dimensions");
         end
     end
