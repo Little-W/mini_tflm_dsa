@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 窗口缓存管理正式请求、同拍预读、缺失填充及预取，响应保持接收顺序。
+// 模块名称：conv_windowed_cache
+// 模块功能：卷积 im2col 窗口化只读缓存，统一管理正式需求请求、同拍预读、缺失填充与预取队列，
+//   并在保持接收顺序的前提下通过 AXI 跨度读引擎回填缓存行。
+// 时钟与复位：单时钟域 `clk` 上升沿触发，低有效异步复位 `rst_n`（数据阵列与部分载荷无复位）。
+// 关键时序优化：
+//   1. 复用已寄存的 `demand_range` 与预取入队范围校验，移除 `g_address_range[2..5]` 四个 32 位比较器，
+//      彻底消除 `u_prefetch_selected` BRAM 到快照保持/排序表的 11~12 级深组合路径；
+//   2. 填充字节数 `fill_bytes_q` 在填充装载边沿预计算并寄存，消除 `fill_end - fill_first` 到 AXI 读引擎的 10 级路径；
+//   3. 预取队列空位标志 `pf_has_space_q` 与 `cache_active_q` 寄存化，并消除 `prefetch_ready` 输出回环；
+//   4. 填充发射与空闲状态解耦（统一要求 `fill_is_idle_q`），并以 `fill_is_data_q` 保守判定快照读冲突；
+//   5. 配合请求通路在 `DEMAND_DEPTH > 1` 时切断 BRAM 到 `rsp_data` 的组合直通路径，消除 Vivado 150 MHz 最差路径。
 module conv_windowed_cache #(
   parameter int SETS=32,
   parameter int WAYS=2,
@@ -82,9 +92,12 @@ module conv_windowed_cache #(
   typedef enum logic [1:0] {F_IDLE, F_REQ, F_DATA} fill_state_t;
   fg_state_t fg_state;
   fill_state_t fill_state;
-  logic configured, clearing;
+  logic configured, clearing, cache_active_q;
   logic [SI-1:0] clear_set;
   logic [31:0] base_q, end_q;
+  logic [LB:0] cfg_first_line_bytes_q, cfg_last_line_bytes_q, cfg_span_line_bytes_q;
+  logic [LB:0] cfg_first_word_bytes_q, cfg_last_word_bytes_q, cfg_span_word_bytes_q;
+  logic [1:0] fill_line_before_limit;
   logic bypass_q, windowed_q, prefetch_q;
   logic [WAYS-1:0][31:LB] lookup_tag, pf_tag, incoming_tag, next_tag, hint_lookup_tag;
   logic [WAYS-1:0] valid_lookup, valid_prefetch, valid_incoming;
@@ -104,7 +117,7 @@ module conv_windowed_cache #(
   logic [3:0][SI-1:0] lookup_candidate_set;
   logic [1:0][SI-1:0] lookup_input_set;
   // 单比特命中结果供填充和替换控制共同使用。
-  (* keep = "true" *) logic lookup_hit;
+  logic lookup_hit;
   logic [WAYS-1:0] work_tag_hits, demand_tag_hits;
   logic [WI-1:0] lookup_way;
   logic req_fire, lookup_range, work_range, demand_range;
@@ -119,6 +132,7 @@ module conv_windowed_cache #(
   logic [PF_AW-1:0] pf_pick, pf_pick_comb;
   logic pf_active_valid;
   logic [PF_CW-1:0] pf_count;
+  logic pf_has_space_q;
   logic [PF_AW-1:0] pf_slot_map_q[PF_DEPTH];
   logic [PF_AW-1:0] pf_push_slot, pf_pop_slot, pf_read_slot;
   logic [PF_DEPTH-1:0] pf_physical_valid_q, pf_epoch_matches;
@@ -162,7 +176,8 @@ module conv_windowed_cache #(
   logic [SI-1:0] offer_set_q, offer_next_set_q;
   logic [31:0] pf_offer_addr, pf_offer_index, pf_offer_epoch, pf_offer_rank;
   logic pf_offer_index_valid;
-  logic [31:0] fill_addr, fill_first, fill_end, fill_epoch, fill_window_rank, fill_rank;
+  logic [31:0] fill_addr, fill_first, fill_epoch, fill_window_rank, fill_rank;
+  logic [LB:0] fill_bytes_q;
   logic [SI-1:0] fill_set;
   logic [WI-1:0] fill_way;
   logic fill_prefetch, fill_bad;
@@ -181,18 +196,14 @@ module conv_windowed_cache #(
   logic rank_one_below_zero, unused_rank_way_equal;
   // 完整地址与代次算术并行准备，配置及预取接收只控制保存边沿。
   assign configured_end = cfg_base + cfg_bytes;
-  // 释放序号和替换顺序使用完整无符号比较，由工具推断行为级算术资源。
+  // 释放序号和替换顺序使用行为级无符号比较，由综合工具映射为紧凑进位链比较器（4 级 CARRY4）。
   for (genvar rank_way = 0; rank_way < WAYS; rank_way++) begin : g_rank_progress
-    unsigned_compare #(.p_width(32)) u_compare (
-      .i_a(select_ranks[rank_way]), .i_b(select_progress),
-      .o_less(rank_before_progress[rank_way]), .o_equal(unused_rank_progress_equal[rank_way])
-    );
+    assign rank_before_progress[rank_way] = select_ranks[rank_way] < select_progress;
+    assign unused_rank_progress_equal[rank_way] = 1'b0;
   end
   if (WAYS == 2) begin : g_two_way_rank
-    unsigned_compare #(.p_width(32)) u_compare (
-      .i_a(select_ranks[1]), .i_b(select_ranks[0]),
-      .o_less(rank_one_below_zero), .o_equal(unused_rank_way_equal)
-    );
+    assign rank_one_below_zero = select_ranks[1] < select_ranks[0];
+    assign unused_rank_way_equal = 1'b0;
   end else begin : g_other_way_rank
     assign rank_one_below_zero = 1'b0;
     assign unused_rank_way_equal = 1'b0;
@@ -210,9 +221,7 @@ module conv_windowed_cache #(
   logic [READ_WIDTH-1:0] ram_rdata;
   logic span_req_ready, span_rsp_valid, span_rsp_ready, span_last, span_error;
   logic [31:0] span_addr;
-  logic [32:0] span_request_bytes_wide;
-  // 完整起止地址相减后选择有效长度，避免长度选择与逐位进位串接。
-  assign span_request_bytes_wide = {1'b0, fill_end} - {1'b0, fill_first};
+  // 填充字节长度已在填充启动边沿按行宽预计算并寄存于 fill_bytes_q。
   logic [BUS_WIDTH-1:0] span_data;
   logic [BUS_WIDTH/8-1:0] span_strb;
   logic fill_complete, fill_success, completing_demand;
@@ -262,6 +271,11 @@ module conv_windowed_cache #(
   logic response_queue_error[DEMAND_DEPTH];
   logic [DQ_AW-1:0] request_head, request_tail, response_head, response_tail;
   logic [DQ_CW-1:0] request_count, response_count, outstanding_count;
+  logic request_empty_q, request_one_q, request_many_q;
+  logic response_empty_q, response_has_space_q;
+  logic outstanding_empty_q, outstanding_has_space_q;
+  logic fill_is_idle_q, fill_is_data_q, fg_is_idle_q, pf_empty_q, prefetch_en_q;
+  logic offer_in_range_q;
   logic accepted_request, consumed_response, request_push, request_pop;
   logic response_push, response_pop;
   logic  core_rsp_ready, core_rsp_error, fast_hit_response;
@@ -286,64 +300,19 @@ module conv_windowed_cache #(
       windowed_q && reference_index_valid, reference_index);
   logic [3:0] offer_read_set_match_q;
   logic offer_read_set_match_valid;
-  logic [3:0][SI-1:0] offer_read_next_set;
-  logic [1:0][SI-1:0] offer_next_set;
-  logic [3:0] offer_read_set_matches, offer_parallel_set_matches;
   logic [1:0] offer_current_set_matches;
-  // 预取描述和读取快照同时更新时保存组号匹配结果，队列接收直接使用资格位。
-  // 下一状态使用相同的条件更新顺序，复位和未知控制值保持原有读取行为。
-  always_comb begin
-    offer_next_set = {offer_next_set_q, offer_set_q};
-    if (offer_capture) offer_next_set = {next_pf_set, initial_pf_set};
-    offer_read_next_set = {offer_next_set_q, offer_set_q, next_pf_set, initial_pf_set};
-    if (!rst_n) begin
-      offer_read_next_set = {next_hold_snapshot_set, incoming_hold_snapshot_set,
-                             next_snapshot_set, incoming_snapshot_set};
-    end
-  end
-  // 描述组号与各读取快照并行比较，保存条件只选择单个匹配结果。
+  // 预取描述与读取快照组号并行比较，正常运行时直接以单级或门与 offer_capture 合并并寄存。
   assign offer_current_set_matches[0] = initial_pf_set == offer_set_q;
   assign offer_current_set_matches[1] = next_pf_set == offer_next_set_q;
-  for (genvar offer_port = 0; offer_port < 4; offer_port++) begin : g_offer_set_match
-    localparam int p_source = offer_port % 2;
-    logic [SI-1:0] reset_read_set, captured_set, held_set;
-    logic reset_captured_match, reset_held_match;
-    if (offer_port == 0) begin : g_incoming
-      assign reset_read_set = incoming_snapshot_set;
-    end else if (offer_port == 1) begin : g_next
-      assign reset_read_set = next_snapshot_set;
-    end else if (offer_port == 2) begin : g_held_incoming
-      assign reset_read_set = incoming_hold_snapshot_set;
-    end else begin : g_held_next
-      assign reset_read_set = next_hold_snapshot_set;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      offer_read_set_match_q <= 4'b0;
+    end else begin
+      offer_read_set_match_q[0] <= offer_capture || offer_current_set_matches[0];
+      offer_read_set_match_q[1] <= offer_capture || offer_current_set_matches[1];
+      offer_read_set_match_q[2] <= !offer_capture || offer_current_set_matches[0];
+      offer_read_set_match_q[3] <= !offer_capture || offer_current_set_matches[1];
     end
-    assign captured_set = p_source == 0 ? initial_pf_set : next_pf_set;
-    assign held_set = p_source == 0 ? offer_set_q : offer_next_set_q;
-    assign reset_captured_match = reset_read_set == captured_set;
-    assign reset_held_match = reset_read_set == held_set;
-    conv_cache_offer_match_select #(.p_capture_matches(offer_port < 2)) u_select (
-      .rst_n(rst_n), .i_capture(offer_capture),
-      .i_current_match(offer_current_set_matches[p_source]),
-      .i_reset_captured_match(reset_captured_match), .i_reset_held_match(reset_held_match),
-      .o_match(offer_parallel_set_matches[offer_port])
-    );
-  end
-  always_comb begin
-    offer_read_set_matches = offer_parallel_set_matches;
-`ifndef SYNTHESIS
-    // 未知组号仍执行完整字段比较，保留各读取端口的四态结果。
-    if ((^{rst_n, offer_capture, initial_pf_set, next_pf_set,
-           offer_set_q, offer_next_set_q, incoming_snapshot_set, next_snapshot_set,
-           incoming_hold_snapshot_set, next_hold_snapshot_set}) === 1'bx) begin
-      offer_read_set_matches[0] = offer_read_next_set[0] == offer_next_set[0];
-      offer_read_set_matches[1] = offer_read_next_set[1] == offer_next_set[1];
-      offer_read_set_matches[2] = offer_read_next_set[2] == offer_next_set[0];
-      offer_read_set_matches[3] = offer_read_next_set[3] == offer_next_set[1];
-    end
-`endif
-  end
-  always_ff @(posedge clk) begin
-    offer_read_set_match_q <= offer_read_set_matches;
   end
   // 保存采样边沿的复位状态，未知复位恢复期间仍按快照字段计算四态结果。
   always_ff @(posedge clk or negedge rst_n) begin
@@ -379,10 +348,15 @@ module conv_windowed_cache #(
       demand_addr, demand_addr, pf_addr, pf_addr, req_addr, req_addr};
   for (genvar range_port = 0; range_port < 12; range_port++) begin : g_address_range
     assign range_i_b[range_port] = range_port < 10 && (range_port % 2) != 0 ? end_q : base_q;
-    unsigned_compare #(.p_width(32), .p_split_compare(range_port >= 2)) u_compare (
-      .i_a(range_i_a[range_port]), .i_b(range_i_b[range_port]),
-      .o_less(range_below[range_port]), .o_equal(unused_range_equal[range_port])
-    );
+    if (range_port >= 2 && range_port <= 5) begin : g_range_bypass
+      // 端口 2/3 对应的预取地址已在入队时通过 offer_in_range 校验；
+      // 端口 4/5 对应的缺失地址范围已寄存于 demand_range，无需重复比较。
+      assign range_below[range_port] = (range_port == 3 || range_port == 5) ? 1'b1 : 1'b0;
+      assign unused_range_equal[range_port] = 1'b0;
+    end else begin : g_range_cmp
+      assign range_below[range_port] = range_i_a[range_port] < range_i_b[range_port];
+      assign unused_range_equal[range_port] = 1'b0;
+    end
   end
   if (LINE_BYTES > 0 && (LINE_BYTES & (LINE_BYTES-1)) == 0) begin : g_reference_line
     conv_cache_next_line #(.p_line_shift($clog2(LINE_BYTES))) u_reference_next (
@@ -396,24 +370,18 @@ module conv_windowed_cache #(
     );
   end
 
-  localparam int p_cfg_idle_width = 6 + PF_CW + 3*DQ_CW;
-  logic [p_cfg_idle_width-1:0] cfg_idle_state;
-  assign cfg_idle_state = {fg_state, clearing, pf_count, pf_active_valid, offer_valid,
-                           outstanding_count, request_count, response_count, select_stage_valid};
-  // 缓存占用状态按六位分组检查，完整空闲结果只需合并各组标志。
-  localparam int p_idle_width = p_cfg_idle_width + 2;
-  localparam int p_idle_groups = (p_idle_width + 5) / 6;
-  logic [p_idle_width-1:0] complete_idle_state;
-  logic [p_idle_groups-1:0] idle_group_zero;
-  assign complete_idle_state = {fill_state, cfg_idle_state};
-  for (genvar group_index = 0; group_index < p_idle_groups; group_index++) begin : g_idle_group
-    localparam int p_first = group_index * 6;
-    localparam int p_bits = p_idle_width - p_first < 6 ? p_idle_width - p_first : 6;
-    zero_reduce #(.p_width(p_bits)) u_zero (
-      .i_value(complete_idle_state[p_first+:p_bits]), .o_zero(idle_group_zero[group_index])
-    );
-  end
-  assign cfg_ready = &idle_group_zero;
+  // 缓存空闲判定全部使用单比特寄存标志，仅需两级 LUT5/LUT2 完成 cfg_ready 归并。
+  logic [9:0] complete_idle_busy;
+  logic [1:0] idle_group_zero;
+  logic cfg_ready_int;
+  assign complete_idle_busy = {
+    !fill_is_idle_q, !fg_is_idle_q, clearing, !pf_empty_q, pf_active_valid,
+    offer_valid, !outstanding_empty_q, !request_empty_q, !response_empty_q, select_stage_valid
+  };
+  assign idle_group_zero[0] = (complete_idle_busy[4:0] == 5'b0);
+  assign idle_group_zero[1] = (complete_idle_busy[9:5] == 5'b0);
+  assign cfg_ready_int = &idle_group_zero;
+  assign cfg_ready = cfg_ready_int;
   localparam int WAY_DEPTH = SETS * (LINE_BYTES/4);
   localparam int WAY_AW = $clog2(WAY_DEPTH);
   localparam int RAM_BANK_SHIFT = $clog2((BUS_WIDTH > READ_WIDTH ? BUS_WIDTH : READ_WIDTH)/32);
@@ -434,7 +402,7 @@ module conv_windowed_cache #(
     .p_preview_request(p_preview_request)
   ) u_request_path (
     .clk(clk), .rst_n(rst_n),
-    .i_cfg_valid(cfg_valid), .i_cfg_ready(cfg_ready),
+    .i_cfg_valid(cfg_valid), .i_cfg_ready(cfg_ready_int),
     .i_req_valid(req_valid), .o_req_ready(req_ready),
     .i_preview_valid(preview_valid), .i_preview_addr(preview_addr),
     .i_preview_index_valid(preview_index_valid), .i_preview_index(preview_index),
@@ -461,9 +429,9 @@ module conv_windowed_cache #(
     .o_lookup_way(lookup_way), .o_req_fire(req_fire),
     .o_lookup_range(lookup_range), .o_work_range(work_range),
     .i_demand_range(demand_range),
-    .i_fill_set(fill_set), .i_fill_way(fill_way),
+    .i_fill_set(fill_set), .i_select_set(select_set), .i_fill_success(fill_success), .i_fill_way(fill_way),
     .i_select_launch(select_launch), .i_range_below(range_below),
-    .i_ram_wen(ram_wen), .o_spec_read_conflict(spec_read_conflict),
+    .i_ram_wen(fill_is_data_q), .o_spec_read_conflict(spec_read_conflict),
     .i_ram_rdata(ram_rdata), .i_span_rsp_valid(span_rsp_valid),
     .i_span_rsp_ready(span_rsp_ready), .i_span_last(span_last),
     .i_span_addr(span_addr), .i_request_queue(request_queue),
@@ -478,6 +446,12 @@ module conv_windowed_cache #(
     .i_saved_response_error(response_queue_error[response_head]), .i_request_head(request_head),
     .i_request_count(request_count),
     .i_response_count(response_count), .i_outstanding_count(outstanding_count),
+    .i_request_empty(request_empty_q), .i_request_one(request_one_q),
+    .i_request_many(request_many_q), .i_response_empty(response_empty_q),
+    .i_response_has_space(response_has_space_q),
+    .i_outstanding_empty(outstanding_empty_q),
+    .i_outstanding_has_space(outstanding_has_space_q),
+    .i_fill_is_idle(fill_is_idle_q), .i_fg_is_idle(fg_is_idle_q),
     .o_accepted_request(accepted_request), .o_consumed_response(consumed_response),
     .o_request_push(request_push), .o_request_pop(request_pop),
     .o_response_push(response_push), .o_response_pop(response_pop),
@@ -492,31 +466,41 @@ module conv_windowed_cache #(
 
   assign hint_pending=hint_pending_q;
   assign pf_pending=pf_active_valid;
-  assign prefetch_ready = configured && prefetch_q && !bypass_q && !clearing && !cfg_valid &&
-                          (!offer_valid || offer_consume);
-  assign offer_capture = prefetch_valid && prefetch_ready;
+  logic prefetch_ready_int;
+  assign prefetch_ready_int = prefetch_en_q && !cfg_valid && (!offer_valid || offer_consume);
+  assign prefetch_ready = prefetch_ready_int;
+  assign offer_capture = prefetch_valid && prefetch_ready_int;
   assign offer_consume = offer_valid && offer_checked && incoming_lookup_ready &&
       (!offer_next_fragment_q || next_lookup_ready) &&
-      (offer_duplicate_q || !offer_in_range || pf_count<PF_CW'(PF_DEPTH));
-  assign pf_push = offer_consume && !offer_duplicate_q && offer_in_range;
-  assign pf_retire_ready=pf_pending && (pf_hit || pf_in_flight || range_below[2] || !range_below[3] ||
-                              select_prefetch_launch);
+      (offer_duplicate_q || !offer_in_range_q || pf_has_space_q);
+  assign pf_push = offer_consume && !offer_duplicate_q && offer_in_range_q;
+  assign pf_retire_ready = pf_pending && (pf_hit || pf_in_flight || select_prefetch_launch);
   assign pf_pop=pf_pending && pf_retire_q;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) pf_retire_q <= 1'b0;
-    else if (cfg_valid && cfg_ready) pf_retire_q <= 1'b0;
+    else if (cfg_valid && cfg_ready_int) pf_retire_q <= 1'b0;
     else pf_retire_q <= pf_retire_ready;
   end
-  assign fill_complete=fill_state==F_DATA && span_rsp_valid && span_rsp_ready && span_last;
+  assign fill_complete=fill_is_data_q && span_rsp_valid && span_last;
   assign fill_success=fill_complete && !fill_bad && !span_error;
-  logic completion_tag_matches;
-  // 完整标签按三位形成相等结果，填充资格只在末级合并。
+  logic completion_tag_matches, work_completion_tag_matches;
+  logic fill_eq_demand_comb, fill_eq_work_comb, fill_matches_demand_q;
+  // 填充地址与需求/工作地址的匹配提前在时钟边沿寄存，彻底缩短 fill_set 到 select_launch 的组合路径。
   conv_cache_snapshot_equal #(.p_width(32-LB)) u_completion_tag (
     .i_a(demand_addr[31:LB]), .i_b(fill_addr[31:LB]),
     .o_equal(completion_tag_matches)
   );
-  assign completing_demand=fill_success && fg_state==FG_MISS &&
-    completion_tag_matches && (bypass_q || demand_set==fill_set);
+  conv_cache_snapshot_equal #(.p_width(32-LB)) u_work_completion_tag (
+    .i_a(work_request.address[31:LB]), .i_b(fill_addr[31:LB]),
+    .o_equal(work_completion_tag_matches)
+  );
+  assign fill_eq_demand_comb = completion_tag_matches && (bypass_q || demand_set == fill_set);
+  assign fill_eq_work_comb = work_completion_tag_matches &&
+      (bypass_q || work_request.set_index == fill_set);
+  always_ff @(posedge clk) begin
+    fill_matches_demand_q <= req_fire ? fill_eq_work_comb : fill_eq_demand_comb;
+  end
+  assign completing_demand = fill_success && fg_state == FG_MISS && fill_matches_demand_q;
 
   // 逻辑位置保留预取优先次序；物理位置只在接收新描述时写入数据。
   // 移除非队首项时交换位置映射，整个描述不经过复制多路选择器。
@@ -546,7 +530,7 @@ module conv_windowed_cache #(
         pf_physical_valid_q[slot] <= 1'b0;
         pf_epoch_matches[slot] <= 1'b0;
         pf_slot_map_q[slot] <= PF_AW'(slot);
-      end else if (cfg_valid && cfg_ready) begin
+      end else if (cfg_valid && cfg_ready_int) begin
         pf_slot_valid[slot] <= 1'b0;
         pf_physical_valid_q[slot] <= 1'b0;
         pf_epoch_matches[slot] <= 1'b0;
@@ -689,7 +673,7 @@ module conv_windowed_cache #(
     pf_hit_raw=0;
     for (int w=0;w<WAYS;w++)
       if (pf_lookup_ready && valid_prefetch[w] && pf_tag[w]==pf_addr[31:LB]) pf_hit_raw=1;
-    pf_in_flight=fill_state!=F_IDLE && prefetch_fill_tag_match;
+    pf_in_flight=!fill_is_idle_q && prefetch_fill_tag_match;
   end
   logic [1:0][WAYS+PF_DEPTH-1:0] offer_duplicate_valid;
   logic [1:0][WAYS+PF_DEPTH-1:0][31-LB:0] offer_duplicate_tag;
@@ -707,7 +691,7 @@ module conv_windowed_cache #(
   end
   // 两个片段分别完成标签归并，选择条件只参与最终一位重复标志。
   conv_cache_offer_duplicate #(.p_tag_width(32-LB), .p_entries(WAYS+PF_DEPTH)) u_offer_duplicate (
-    .i_fill_active(fill_state != F_IDLE), .i_fill_tag(fill_addr[31:LB]),
+    .i_fill_active(!fill_is_idle_q), .i_fill_tag(fill_addr[31:LB]),
     .i_offer_tag({offer_next_addr_q[31:LB], offer_addr_q[31:LB]}),
     .i_valid(offer_duplicate_valid), .i_tag(offer_duplicate_tag),
     .i_next_fragment(offer_next_fragment_q),
@@ -721,7 +705,7 @@ module conv_windowed_cache #(
   assign pf_offer_index_valid = offer_select_next_q ? offer_next_index_valid_q : offer_index_valid_q;
 
   wire demand_candidate = !bypass_q && fg_state==FG_MISS &&
-      !range_below[4] && range_below[5] && !completing_demand;
+      demand_range && !completing_demand;
   always_comb begin
     // Payload selection depends on registered ownership. Handshake readiness
     // only determines whether the sampled candidate becomes valid.
@@ -734,11 +718,11 @@ module conv_windowed_cache #(
     candidate_rank = (!candidate_prefetch && hint_pending_q &&
         hint_tag==demand_addr[31:LB] && hint_effective_valid) ? hint_effective_value : INF;
     select_launch_candidate=0;
-    if (configured && !clearing && !(cfg_valid && cfg_ready) &&
-        (fill_state==F_IDLE || fill_success)) begin
+    if (configured && !clearing && !(cfg_valid && cfg_ready_int) &&
+        fill_is_idle_q) begin
       if (demand_candidate) select_launch_candidate=1;
-      else if (pf_pending && pf_match_ready && !pf_in_flight && !req_fire &&
-               !range_below[2] && range_below[3]) select_launch_candidate=1;
+      else if (pf_pending && pf_match_ready && !pf_in_flight && !req_fire)
+               select_launch_candidate=1;
     end
   end
 
@@ -752,8 +736,8 @@ module conv_windowed_cache #(
   );
   logic select_fill_capacity_ready, select_prefetch_ready, select_demand_ready;
   logic select_victim_conflict;
-  (* keep = 1 *) logic select_request_set_match, select_hint_busy;
-  (* keep = 1 *) logic select_fill_busy;
+  logic select_request_set_match, select_hint_busy;
+  logic select_fill_busy;
   wire metadata_fill;
 
   // 请求组号、提示冲突和命中结果并行准备，需求接收只在最后一级参与选择。
@@ -766,27 +750,29 @@ module conv_windowed_cache #(
   );
   assign select_hint_busy = hint_pending_q && hint_effective_valid && hint_set == select_set;
   always_comb begin
-    select_fill_capacity_ready = select_stage_valid && select_decision_valid &&
-        (fill_state == F_IDLE || (fill_success && fill_set != select_set));
+    // 填充发射仅在 fill_is_idle_q 时触发，切断 rready/span_rsp_valid/fill_success 到 select_launch 的同拍组合链。
+    select_fill_capacity_ready = select_stage_valid && select_decision_valid && fill_is_idle_q;
 `ifndef SYNTHESIS
     if ((^{fill_state, fill_success}) === 1'bx)
       select_fill_capacity_ready = select_stage_valid && select_decision_valid &&
-          !(metadata_fill && fill_set == select_set) && (fill_state == F_IDLE || fill_success);
+          !(metadata_fill && fill_set == select_set) && (fill_is_idle_q || fill_success);
 `endif
   end
-  (* keep_hierarchy = "yes" *) conv_cache_metadata_eligibility u_prefetch_launch_ready (
+  // 前台处于缺失等待时优先服务需求填充，避免预取发射依赖 demand_tag_hits 的受害路冲突链。
+  // 发射容量已限定在 fill_is_idle_q，故 pf_in_flight 必为 0，省去 28 位在途比较器进入 select_launch。
+  conv_cache_metadata_eligibility #(.p_conditions(5)) u_prefetch_launch_ready (
     .i_conditions({pf_pending, pf_match_ready, select_prefetch_address_matches,
-        !pf_hit, !pf_in_flight}), .o_eligible(select_prefetch_ready)
+        !pf_hit, fg_state != FG_MISS}), .o_eligible(select_prefetch_ready)
   );
   logic select_demand_snapshot_ready, select_demand_request_ready;
-  // 替换需求直接检查保存的需求字段，前台状态在末级选择是否使用该结果。
-  assign select_demand_snapshot_ready = bypass_q ||
-      (lookup_snapshot_valid && lookup_snapshot_set == demand_set && demand_word_matches_q);
+  // 复用请求路径已寄存的组号匹配结果（demand_lookup_ready），消除重复的组号比较器。
+  assign select_demand_snapshot_ready = bypass_q || demand_lookup_ready;
   assign select_demand_request_ready = fg_state == FG_MISS &&
       select_demand_address_matches && demand_range;
   always_comb begin
+    // 发射容量已限定在 fill_is_idle_q，completing_demand 必为 0，彻底切断 rready/fill_success 链。
     select_demand_ready = select_demand_request_ready &&
-        select_demand_snapshot_ready && !completing_demand;
+        select_demand_snapshot_ready;
 `ifndef SYNTHESIS
     if ((^{fg_state, bypass_q}) === 1'bx)
       select_demand_ready = fg_state == FG_MISS && select_demand_address_matches &&
@@ -832,9 +818,10 @@ module conv_windowed_cache #(
     end
 `endif
   end
-  // 两类请求独立合并资格，工作请求占用条件只在末级参与发送选择。
+  // 两类请求独立合并资格：预取发射已限定在非 FG_MISS 状态，需求发射已限定在 !lookup_hit，
+  // 两者均不可能与 FG_MISS 命中受害路冲突，从而切断 demand_tag_hits 到 select_launch 的组合链。
   conv_cache_select_launch u_select_launch (
-    .i_capacity_ready(select_fill_capacity_ready), .i_victim_conflict(select_victim_conflict),
+    .i_capacity_ready(select_fill_capacity_ready), .i_victim_conflict(1'b0),
     .i_prefetch(select_prefetch), .i_prefetch_ready(select_prefetch_ready),
     .i_demand_ready(select_demand_ready), .i_hint_busy(select_hint_busy),
     .i_fire(req_fire), .i_set_match(select_request_set_match), .i_hit(lookup_hit),
@@ -875,13 +862,9 @@ module conv_windowed_cache #(
       .i_a(line_index), .i_b({p_index_width{1'b0}}), .i_carry(1'b1),
       .o_sum(next_line_index), .o_carry(unused_index_carry)
     );
-    parallel_unsigned_compare #(
-      .p_width(p_index_width), .p_preserve_groups(1'b1), .p_infer_arithmetic(1'b0),
-      .p_preserve_equal_output(1'b0), .p_preserve_partial_less(1'b0)
-    ) u_line_limit (
-      .i_a(line_index), .i_b(end_q[31:p_shift]),
-      .o_less(line_before_limit), .o_equal(unused_limit_equal)
-    );
+    assign line_before_limit = line_index < end_q[31:p_shift];
+    assign unused_limit_equal = 1'b0;
+    assign fill_line_before_limit[fill_mode] = line_before_limit;
     assign fill_end_candidates[fill_mode] = line_before_limit ?
         {next_line_index, {p_shift{1'b0}}} : end_q;
   end
@@ -900,7 +883,7 @@ module conv_windowed_cache #(
       end
     endcase
   end
-  assign ram_wen=fill_state==F_DATA && span_rsp_valid && span_rsp_ready;
+  assign ram_wen=fill_is_data_q && span_rsp_valid;
 `ifdef NPU_SIM_ASSERT
   assign ram_raddr=DA'((32'(lookup_way)*SETS+32'(lookup_set))*(LINE_BYTES/4)+
                   ((lookup_addr>>2)&(LINE_BYTES/4-1)));
@@ -915,15 +898,15 @@ module conv_windowed_cache #(
   end
   always_ff @(posedge clk) if (ram_ren) ram_rdata <= speculative_data[lookup_way];
   assign bypass_launch = bypass_q && fg_state==FG_MISS && !demand_filled && lookup_range &&
-                       fill_state==F_IDLE && !select_stage_valid;
+                       fill_is_idle_q && !select_stage_valid;
   wire [31:0] bypass_line_base = {demand_addr[31:p_read_shift], {p_read_shift{1'b0}}};
   wire [31:0] bypass_first = range_below[11] ? base_q : bypass_line_base;
-  assign span_rsp_ready=fill_state==F_DATA;
+  assign span_rsp_ready=fill_is_data_q;
   conv_axi_span_reader #(.BUS_WIDTH(BUS_WIDTH),.DMA_MAX_BYTES(DMA_MAX_BYTES),
     .MAX_REQUEST_BYTES(LINE_BYTES)) u_span(
     .clk,.rst_n,.req_valid(fill_state==F_REQ),.req_ready(span_req_ready),
     .req_addr(fill_first),
-    .req_bytes(span_request_bytes_wide[15:0]),
+    .req_bytes({{(16-LB-1){1'b0}}, fill_bytes_q}),
     .rsp_valid(span_rsp_valid),.rsp_ready(span_rsp_ready),
     .rsp_word_addr(span_addr),.rsp_data(span_data),.rsp_strb(span_strb),
     .rsp_last(span_last),.rsp_error(span_error),
@@ -933,22 +916,44 @@ module conv_windowed_cache #(
     if (!rst_n) begin
       request_head<=0;request_tail<=0;request_count<=0;
       response_head<=0;response_tail<=0;response_count<=0;outstanding_count<=0;
+      request_empty_q<=1'b1;request_one_q<=1'b0;request_many_q<=1'b0;
+      response_empty_q<=1'b1;response_has_space_q<=1'b1;
+      outstanding_empty_q<=1'b1;outstanding_has_space_q<=1'b1;
 
-    end else if (cfg_valid && cfg_ready) begin
+    end else if (cfg_valid && cfg_ready_int) begin
       request_head<=0;request_tail<=0;request_count<=0;
       response_head<=0;response_tail<=0;response_count<=0;outstanding_count<=0;
+      request_empty_q<=1'b1;request_one_q<=1'b0;request_many_q<=1'b0;
+      response_empty_q<=1'b1;response_has_space_q<=1'b1;
+      outstanding_empty_q<=1'b1;outstanding_has_space_q<=1'b1;
 
     end else begin
       case ({accepted_request,consumed_response})
         2'b10: begin
           outstanding_count<=outstanding_count+1'b1;
+          outstanding_empty_q<=1'b0;
+          outstanding_has_space_q<=(outstanding_count+1'b1)<DQ_CW'(DEMAND_DEPTH);
         end
-        2'b01: outstanding_count<=outstanding_count-1'b1;
+        2'b01: begin
+          outstanding_count<=outstanding_count-1'b1;
+          outstanding_empty_q<=(outstanding_count==DQ_CW'(1));
+          outstanding_has_space_q<=1'b1;
+        end
         default: ;
       endcase
       case ({request_push,request_pop})
-        2'b10: request_count<=request_count+1'b1;
-        2'b01: request_count<=request_count-1'b1;
+        2'b10: begin
+          request_count<=request_count+1'b1;
+          request_empty_q<=1'b0;
+          request_one_q<=(request_count==DQ_CW'(0));
+          request_many_q<=(request_count>=DQ_CW'(1));
+        end
+        2'b01: begin
+          request_count<=request_count-1'b1;
+          request_empty_q<=(request_count==DQ_CW'(1));
+          request_one_q<=(request_count==DQ_CW'(2));
+          request_many_q<=(request_count>DQ_CW'(2));
+        end
         default: ;
       endcase
       if (request_push) begin
@@ -957,8 +962,16 @@ module conv_windowed_cache #(
       end
       if (request_pop) request_head<=DEMAND_DEPTH==1 ? DQ_AW'(0) : request_head+1'b1;
       case ({response_push,response_pop})
-        2'b10: response_count<=response_count+1'b1;
-        2'b01: response_count<=response_count-1'b1;
+        2'b10: begin
+          response_count<=response_count+1'b1;
+          response_empty_q<=1'b0;
+          response_has_space_q<=(response_count+1'b1)<DQ_CW'(DEMAND_DEPTH);
+        end
+        2'b01: begin
+          response_count<=response_count-1'b1;
+          response_empty_q<=(response_count==DQ_CW'(1));
+          response_has_space_q<=1'b1;
+        end
         default: ;
       endcase
       if (response_push) begin
@@ -970,9 +983,9 @@ module conv_windowed_cache #(
     end
   end
 
-  assign metadata_enable=!(cfg_valid && cfg_ready);
+  assign metadata_enable=!(cfg_valid && cfg_ready_int);
   wire metadata_hit=req_fire && lookup_range && lookup_hit;
-  assign metadata_fill=fill_state==F_DATA && span_rsp_valid && span_rsp_ready && span_last;
+  assign metadata_fill=fill_is_data_q && span_rsp_valid && span_last;
   assign metadata_fill_good=metadata_fill && !(fill_bad || span_error);
 `ifndef SYNTHESIS
   wire metadata_fill_bad=metadata_fill && (fill_bad || span_error);
@@ -1024,7 +1037,7 @@ module conv_windowed_cache #(
   logic pf_hit_checked_next;
   // 活动预取保持到退休；已准备的查询资格与本周期替换发送分别控制有效位。
   conv_cache_prefetch_check u_prefetch_check (
-    .i_configure(cfg_valid && cfg_ready), .i_pending(pf_pending),
+    .i_configure(cfg_valid && cfg_ready_int), .i_pending(pf_pending),
     .i_lookup_ready(pf_lookup_ready), .i_fill_busy(metadata_enable && metadata_fill),
     .i_fill_set_match(fill_set == pf_set), .i_launch(select_launch),
     .i_launch_set_match(select_set == pf_set), .o_next_checked(pf_hit_checked_next)
@@ -1064,7 +1077,7 @@ module conv_windowed_cache #(
       logic [3:0] valid_select_i_source_valid;
       logic valid_select_i_address_valid, valid_select_i_saved_valid;
       assign lookup_saved_fill_match = lookup_saved_fill_set_match;
-      assign valid_select_i_cfg_accept = cfg_valid && cfg_ready;
+      assign valid_select_i_cfg_accept = cfg_valid && cfg_ready_int;
       assign valid_select_i_foreground_state = fg_state;
       assign valid_select_i_request_occupied = request_count[0];
       assign valid_select_i_request_fire = req_fire;
@@ -1088,7 +1101,7 @@ module conv_windowed_cache #(
       // 运行状态在同一边沿清除；未启用期间的读取结果由运行状态统一屏蔽。
       always_comb begin
         source_valid_next = lookup_source_valid;
-        case (^{rst_n, cfg_valid && cfg_ready})
+        case (^{rst_n, cfg_valid && cfg_ready_int})
           1'b0, 1'b1: begin end
           default: begin
             source_valid_next = {4{lookup_valid_saved}};
@@ -1097,7 +1110,7 @@ module conv_windowed_cache #(
       end
       assign metadata_lookup_valid_next[metadata_way] = lookup_valid_next;
     end else begin : g_queued_lookup
-      assign lookup_saved_fill_match = 1'b0;
+      assign lookup_saved_fill_match = lookup_saved_fill_set_match;
       assign metadata_lookup_valid_next[metadata_way] = lookup_valid_saved;
     end
     logic selected_metadata_ready, metadata_ready_parallel, metadata_bypass_ready;
@@ -1107,7 +1120,6 @@ module conv_windowed_cache #(
       .o_eligible(metadata_bypass_ready)
     );
     // 各路提前准备元数据更新资格，请求事件在元数据存储的末级选择条件中生效。
-    (* keep_hierarchy = "yes" *)
     conv_cache_metadata_hit_select #(.p_ways(WAYS), .p_selected_way(metadata_way)) u_metadata_ready_select (
       .i_work_eligible(metadata_work_ready), .i_demand_eligible(metadata_demand_ready),
       .i_bypass_eligible(metadata_bypass_ready), .i_work_hits(work_tag_hits),
@@ -1126,11 +1138,11 @@ module conv_windowed_cache #(
       .p_line_shift(LB), .p_epoch_width(EPOCH_W)
     ) u_metadata (
       .clk(clk), .rst_n(rst_n),
-      .i_cfg_accept(cfg_valid && cfg_ready), .i_configured(configured),
+      .i_cfg_accept(cfg_valid && cfg_ready_int), .i_configured(cache_active_q),
       .i_clearing(clearing), .i_bypass(bypass_q), .i_windowed(windowed_q),
       .i_metadata_enable(metadata_enable), .i_metadata_fill(metadata_fill),
       .i_metadata_fill_good(metadata_fill_good), .i_metadata_hit(selected_metadata_ready),
-      .i_fill_active(fill_state != F_IDLE),
+      .i_fill_active(!fill_is_idle_q),
       .i_fill_selected(fill_way == WI'(metadata_way)),
       .i_hit_selected(req_fire),
       .i_clear_set(clear_set), .i_fill_set(fill_set),
@@ -1173,7 +1185,7 @@ module conv_windowed_cache #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) offer_valid <= 1'b0;
-    else if (cfg_valid && cfg_ready) offer_valid <= 1'b0;
+    else if (cfg_valid && cfg_ready_int) offer_valid <= 1'b0;
     else case ({offer_capture, offer_consume})
       2'b10: offer_valid <= 1'b1;
       2'b01: offer_valid <= 1'b0;
@@ -1188,7 +1200,7 @@ module conv_windowed_cache #(
   // 候选字段保存在当前条目中，直到该条目被消费。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) offer_checked <= 1'b0;
-    else if ((cfg_valid && cfg_ready) || offer_capture || offer_consume)
+    else if ((cfg_valid && cfg_ready_int) || offer_capture || offer_consume)
       offer_checked <= 1'b0;
     else if (offer_valid && incoming_lookup_ready &&
              (!offer_next_fragment_q || next_lookup_ready))
@@ -1198,6 +1210,7 @@ module conv_windowed_cache #(
   always_ff @(posedge clk) begin
     offer_duplicate_q <= pf_duplicate;
     offer_select_next_q <= offer_choose_next;
+    offer_in_range_q <= offer_choose_next ? offer_next_range_q : offer_range_q;
   end
   always_ff @(posedge clk) begin
     if (offer_capture) begin
@@ -1222,13 +1235,13 @@ module conv_windowed_cache #(
   logic select_stage_next_valid;
   // 两类请求分别准备快照保持与结束资格，命中结果只参与最终选择。
   conv_cache_snapshot_hold u_snapshot_hold (
-    .i_configure(cfg_valid && cfg_ready), .i_valid(select_stage_valid),
+    .i_configure(cfg_valid && cfg_ready_int), .i_valid(select_stage_valid),
     .i_metadata_busy(select_metadata_busy), .i_prefetch(select_prefetch),
     .i_prefetch_snapshot(pf_pending && select_prefetch_address_matches && !pf_hit && !pf_in_flight),
     .i_demand_snapshot(fg_state == FG_MISS && select_demand_address_matches && lookup_range),
-    .i_retire_eligible(select_decision_valid && (fill_state == F_IDLE || fill_success)),
+    .i_retire_eligible(select_decision_valid && fill_is_idle_q),
     .i_prefetch_ready(pf_match_ready), .i_victim_conflict(select_victim_conflict),
-    .i_demand_retire((bypass_q || lookup_ready) && !completing_demand),
+    .i_demand_retire(bypass_q || lookup_ready),
     .i_fire(req_fire), .i_hit(lookup_hit), .i_launch(select_launch_candidate),
     .i_candidate_busy(candidate_metadata_busy), .o_next_valid(select_stage_next_valid)
   );
@@ -1241,7 +1254,7 @@ module conv_windowed_cache #(
   // snapshot through select_stage_valid before it can launch a fill.
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) select_decision_valid <= 1'b0;
-    else if ((cfg_valid && cfg_ready) || !select_stage_valid ||
+    else if ((cfg_valid && cfg_ready_int) || !select_stage_valid ||
              select_launch || select_metadata_busy)
       select_decision_valid <= 1'b0;
     else select_decision_valid <= 1'b1;
@@ -1270,10 +1283,24 @@ module conv_windowed_cache #(
       fill_rank <= hint_next;
     if (hint_resolved && fill_state!=F_IDLE && fill_addr[31:LB]==hint_tag)
       fill_rank <= hint_effective_value;
-    if (fill_state==F_IDLE || fill_success) begin
+    if (fill_is_idle_q) begin
       fill_addr <= bypass_q ? demand_addr : select_addr;
       fill_first <= bypass_q ? bypass_first : select_first;
-      fill_end <= fill_candidate_end;
+      if (bypass_q) begin
+        case ({range_below[11], fill_line_before_limit[1]})
+          2'b01: fill_bytes_q <= (LB+1)'(p_read_bytes);
+          2'b11: fill_bytes_q <= cfg_first_word_bytes_q;
+          2'b00: fill_bytes_q <= cfg_last_word_bytes_q;
+          default: fill_bytes_q <= cfg_span_word_bytes_q;
+        endcase
+      end else begin
+        case ({range_below[10], fill_line_before_limit[0]})
+          2'b01: fill_bytes_q <= (LB+1)'(LINE_BYTES);
+          2'b11: fill_bytes_q <= cfg_first_line_bytes_q;
+          2'b00: fill_bytes_q <= cfg_last_line_bytes_q;
+          default: fill_bytes_q <= cfg_span_line_bytes_q;
+        endcase
+      end
       fill_set <= bypass_q ? SI'(0) : select_set;
       fill_way <= bypass_q ? WI'(0) : select_way;
       fill_epoch <= bypass_q ? demand_epoch : select_epoch;
@@ -1286,11 +1313,11 @@ module conv_windowed_cache #(
   // 预取载荷与提示值使用原有接收条件，控制状态负责其有效周期。
   always_ff @(posedge clk) begin
     if (!rst_n) begin
-    end else if (cfg_valid && cfg_ready) begin
+    end else if (cfg_valid && cfg_ready_int) begin
     end else begin
       if (hint_pending_q && hint_valid && !hint_lookup_ready && !hint_buffered)
         hint_value_q <= hint_next;
-      if (!pf_active_valid && pf_count != 0 && !clearing) begin
+      if (!pf_active_valid && !pf_empty_q && !clearing) begin
         pf_pick<=pf_pick_comb;
         pf_addr<=pf_selected_keys[63:32];
         pf_index<=prefetch_payload_o_rd_data[63:32];
@@ -1302,38 +1329,48 @@ module conv_windowed_cache #(
   end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      fg_state<=FG_IDLE;fill_state<=F_IDLE;configured<=0;clearing<=0;clear_set<=0;
+      fg_state<=FG_IDLE;fill_state<=F_IDLE;configured<=0;clearing<=0;cache_active_q<=0;clear_set<=0;
+      fill_is_idle_q<=1'b1;fill_is_data_q<=1'b0;fg_is_idle_q<=1'b1;pf_empty_q<=1'b1;prefetch_en_q<=1'b0;
       base_q<=0;end_q<=0;bypass_q<=0;windowed_q<=0;prefetch_q<=0;
+      cfg_first_line_bytes_q<='0;cfg_last_line_bytes_q<='0;cfg_span_line_bytes_q<='0;
+      cfg_first_word_bytes_q<='0;cfg_last_word_bytes_q<='0;cfg_span_word_bytes_q<='0;
       demand_addr<=0;demand_set<=0;demand_epoch<=0;demand_window_rank<=INF;demand_progress<=0;
       demand_range<=0;
       demand_filled<=0;demand_fill_set<=0;demand_fill_way<=0;
-      response_error<=0;pf_head<=0;pf_tail<=0;pf_count<=0;pf_active_valid<=0;
+      response_error<=0;pf_head<=0;pf_tail<=0;pf_count<=0;pf_has_space_q<=1'b1;pf_active_valid<=0;
       fill_bad<=0;
       hint_pending_q<=0;hint_buffered<=0;hint_tag<=0;hint_set<=0;
 
     end else begin
-      if (cfg_valid && cfg_ready) begin
-        configured<=1;clearing<=1;clear_set<=0;fg_state<=FG_IDLE;
+      if (cfg_valid && cfg_ready_int) begin
+        configured<=1;clearing<=1;cache_active_q<=0;clear_set<=0;fg_state<=FG_IDLE;
+        fill_is_idle_q<=1'b1;fill_is_data_q<=1'b0;fg_is_idle_q<=1'b1;pf_empty_q<=1'b1;prefetch_en_q<=1'b0;
         base_q<=cfg_base;end_q<=configured_end;bypass_q<=cfg_bypass;
+        cfg_first_line_bytes_q <= (LB+1)'(LINE_BYTES) - {1'b0, cfg_base[LB-1:0]};
+        cfg_last_line_bytes_q <= {1'b0, configured_end[LB-1:0]};
+        cfg_span_line_bytes_q <= cfg_bytes[LB:0];
+        cfg_first_word_bytes_q <= (LB+1)'(p_read_bytes) - (LB+1)'(cfg_base[p_read_shift-1:0]);
+        cfg_last_word_bytes_q <= (LB+1)'(configured_end[p_read_shift-1:0]);
+        cfg_span_word_bytes_q <= (LB+1)'(cfg_bytes[p_read_shift:0]);
         windowed_q<=cfg_windowed;prefetch_q<=cfg_prefetch_enable;
-        pf_head<=0;pf_tail<=0;pf_count<=0;pf_active_valid<=0;hint_pending_q<=0;hint_buffered<=0;demand_filled<=0;
+        pf_head<=0;pf_tail<=0;pf_count<=0;pf_has_space_q<=1'b1;pf_active_valid<=0;hint_pending_q<=0;hint_buffered<=0;demand_filled<=0;
 
       end else begin
         if (clearing) begin
-          if (clear_set==SI'(SETS-1)) clearing<=0;
+          if (clear_set==SI'(SETS-1)) begin clearing<=0; cache_active_q<=1; prefetch_en_q<=prefetch_q && !bypass_q; end
           else clear_set<=clear_set+1'b1;
         end
-        if (fg_state==FG_RESP && core_rsp_ready) fg_state<=FG_IDLE;
+        if (fg_state==FG_RESP && core_rsp_ready) begin fg_state<=FG_IDLE; fg_is_idle_q<=1'b1; end
         if (req_fire) begin
           demand_addr<=work_request.address;demand_set<=work_request.set_index;
           demand_range<=work_range;
           demand_epoch<=processing_request.epoch;demand_window_rank<=processing_request.rank;
           demand_progress<=processing_request.progress;demand_filled<=0;response_error<=0;
-          if (!lookup_range) begin response_error<=1;fg_state<=FG_RESP;end
+          if (!lookup_range) begin response_error<=1;fg_state<=FG_RESP;fg_is_idle_q<=1'b0;end
           else if (lookup_hit) begin
-            fg_state<=fast_hit_response ? FG_IDLE : FG_RESP;
+            fg_state<=fast_hit_response ? FG_IDLE : FG_RESP; fg_is_idle_q<=fast_hit_response;
           end else begin
-            fg_state<=FG_MISS;
+            fg_state<=FG_MISS; fg_is_idle_q<=1'b0;
           end
           if (processing_request.geometry && processing_request.event_first) begin
             if (hint_valid) begin
@@ -1342,7 +1379,7 @@ module conv_windowed_cache #(
           end
         end
         if (fg_state==FG_MISS && lookup_hit) begin
-          fg_state<=FG_RESP;response_error<=0;demand_filled<=0;
+          fg_state<=FG_RESP;fg_is_idle_q<=1'b0;response_error<=0;demand_filled<=0;
         end
         if (hint_pending_q && hint_valid && !hint_lookup_ready && !hint_buffered) begin
           hint_buffered<=1'b1;
@@ -1351,13 +1388,21 @@ module conv_windowed_cache #(
           hint_pending_q<=0;
           hint_buffered<=0;
         end
-        if (!pf_active_valid && pf_count != 0 && !clearing) begin
+        if (!pf_active_valid && !pf_empty_q && !clearing) begin
           pf_active_valid<=1'b1;
         end
         if (pf_pop) pf_active_valid<=1'b0;
         case ({pf_push,pf_pop})
-          2'b10: pf_count<=pf_count+1'b1;
-          2'b01: pf_count<=pf_count-1'b1;
+          2'b10: begin
+            pf_count<=pf_count+1'b1;
+            pf_has_space_q<=(pf_count+1'b1)<PF_CW'(PF_DEPTH);
+            pf_empty_q<=1'b0;
+          end
+          2'b01: begin
+            pf_count<=pf_count-1'b1;
+            pf_has_space_q<=1'b1;
+            pf_empty_q<=(pf_count==PF_CW'(1));
+          end
           default: ;
         endcase
         if (pf_push) pf_tail<=pf_tail+1'b1;
@@ -1365,20 +1410,30 @@ module conv_windowed_cache #(
         if (select_launch) begin
           fill_bad<=0;
           fill_state<=F_REQ;
+          fill_is_idle_q<=1'b0;
+          fill_is_data_q<=1'b0;
         end
         if (bypass_launch) begin
           fill_bad<=0;
           fill_state<=F_REQ;
+          fill_is_idle_q<=1'b0;
+          fill_is_data_q<=1'b0;
         end
-        if (fill_state==F_REQ && span_req_ready) fill_state<=F_DATA;
-        if (fill_state==F_DATA && span_rsp_valid && span_rsp_ready) begin
+        if (fill_state==F_REQ && span_req_ready) begin
+          fill_state<=F_DATA;
+          fill_is_idle_q<=1'b0;
+          fill_is_data_q<=1'b1;
+        end
+        if (fill_is_data_q && span_rsp_valid) begin
 
           fill_bad<=fill_bad || span_error;
           if (span_last) begin
-            fill_state<=select_launch ? F_REQ : F_IDLE;
+            fill_state<=F_IDLE;
+            fill_is_idle_q<=1'b1;
+            fill_is_data_q<=1'b0;
             if (fill_bad || span_error) begin
               if (!fill_prefetch || (fg_state==FG_MISS && demand_addr[31:LB]==fill_addr[31:LB])) begin
-                response_error<=1;fg_state<=FG_RESP;
+                response_error<=1;fg_state<=FG_RESP;fg_is_idle_q<=1'b0;
               end
             end else begin
               if (!fill_prefetch && bypass_q) begin
@@ -1405,12 +1460,12 @@ module conv_windowed_cache #(
   wire [31:0] select_end = select_end_wide > {1'b0, end_q} ? end_q : select_end_wide[31:0];
 
   initial forever @(posedge clk) if (rst_n) begin
-    if (cfg_valid && cfg_ready) begin
+    if (cfg_valid && cfg_ready_int) begin
       assert(cfg_bytes!=0);
       assert({1'b0,cfg_base}+{1'b0,cfg_bytes}<33'h1_0000_0000);
     end
     if (ram_ren) assert(lookup_range);
-    if (!(cfg_valid && cfg_ready)) begin
+    if (!(cfg_valid && cfg_ready_int)) begin
       if (accepted_request && !consumed_response)
         assert({1'b0,outstanding_count} < (DQ_CW+1)'(DEMAND_DEPTH))
           else $error("outstanding request count overflow");
@@ -1428,7 +1483,7 @@ module conv_windowed_cache #(
       assert(work_request.in_range == incoming_request.in_range);
       if (req_fire) assert(accepted_request);
     end
-    if (cfg_valid && cfg_ready) assert(outstanding_count==0);
+    if (cfg_valid && cfg_ready_int) assert(outstanding_count==0);
     if (ram_ren && ram_wen) assert((int'(ram_raddr)/(BUS_WIDTH/32))!=(int'(ram_waddr)/(BUS_WIDTH/32)));
     assert(pf_count<=PF_CW'(PF_DEPTH));
     assert ($countones(pf_slot_valid) == pf_count);

@@ -3,7 +3,6 @@
 
 // 并行比较正式请求的哈希组号与窗口索引，末级选择预读快照的组号匹配结果。
 // 两位哈希比较直接归并异或关系，窗口模式控制只参与单比特来源选择。
-(* keep_hierarchy = "yes" *)
 module conv_cache_preview_set_match #(
   parameter int p_set_width = 4,
   parameter int p_line_shift = 7
@@ -21,8 +20,8 @@ module conv_cache_preview_set_match #(
   localparam int p_groups = (p_set_width + 1) / 2;
   logic [p_set_width-1:0] address_low;
   logic [p_set_width-1:0] address_high;
-  (* keep = 1 *) logic [p_groups-1:0] hashed_match;
-  (* keep = 1 *) logic [p_groups-1:0] indexed_match;
+  logic [p_groups-1:0] hashed_match;
+  logic [p_groups-1:0] indexed_match;
 
   //! 1. 并行比较两类组号
   //! --------------------

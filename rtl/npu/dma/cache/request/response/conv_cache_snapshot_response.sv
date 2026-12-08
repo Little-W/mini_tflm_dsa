@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 响应状态、字地址和范围结果并行归并，保持同步查询后的直接返回。
-(* keep_hierarchy = "yes" *)
 module conv_cache_snapshot_response #(
   parameter int p_ways = 2
 ) (

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 分别寻找队首以后和整个队列的首个匹配项，再选择循环次序中的第一项。
-(* keep_hierarchy = "yes" *)
 module conv_cache_prefetch_priority #(
   parameter int p_depth = 8,
   parameter int p_address_width = p_depth <= 1 ? 1 : $clog2(p_depth)
@@ -16,7 +15,7 @@ module conv_cache_prefetch_priority #(
 
   logic [p_depth-1:0] after_head, head_select;
   // 两个独立优先编码结果形成明确边界，循环选择只接收已完成的独热结果。
-  (* keep = 1 *) logic [p_depth-1:0] first_any, first_after;
+  logic [p_depth-1:0] first_any, first_after;
   logic [p_depth-1:0] selected, reference_select;
   logic any_match, any_after;
 

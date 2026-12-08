@@ -3,7 +3,6 @@
 
 // 计算替换快照的下一周期有效位，分别准备命中与替换冲突的四种候选结果。
 // 两个查询结果共同参与末级选择，配置清除和快照更新保持原有时钟周期。
-(* keep_hierarchy = "yes" *)
 module conv_cache_snapshot_hold (
     input wire logic i_configure, // 当前周期接收缓存配置
     input wire logic i_valid, // 当前替换快照有效
@@ -21,7 +20,7 @@ module conv_cache_snapshot_hold (
     input wire logic i_candidate_busy, // 新候选的元数据正在更新
     output logic o_next_valid // 下一周期替换快照有效
 );
-    (* keep = 1 *) logic [3:0] hold_outcome;
+    logic [3:0] hold_outcome;
     logic selected_hold;
 
     // 保持和结束条件先按四种固定查询结果计算，共用原有请求资格。

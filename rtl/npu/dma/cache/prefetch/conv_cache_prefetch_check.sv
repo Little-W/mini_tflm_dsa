@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 预取查询的有效条件提前归并，替换发送只在末级使当前查询失效。
-(* keep_hierarchy = "yes" *)
 module conv_cache_prefetch_check (
   input wire logic i_configure, // 当前周期接收缓存配置
   input wire logic i_pending, // 已保存有效的活动预取项

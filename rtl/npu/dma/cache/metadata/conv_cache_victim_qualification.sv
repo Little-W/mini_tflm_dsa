@@ -3,7 +3,6 @@
 
 // 汇总被替换缓存路的命中结果，并结合查询就绪、需求及旁路资格形成冲突条件。
 // 地址匹配和运行条件在输入侧准备，模块末级归并各路命中与查询资格。
-(* keep_hierarchy = "yes" *)
 module conv_cache_victim_qualification #(
   parameter int p_ways = 2
 ) (

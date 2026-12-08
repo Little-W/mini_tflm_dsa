@@ -3,7 +3,6 @@
 
 // 并行比较旁路、缺失处理和当前工作请求的缓存组号，末级选择替换快照的冲突结果。
 // 已知状态只选择单比特比较结果，未知状态保留完整组号的逐位条件合并语义。
-(* keep_hierarchy = "yes" *)
 module conv_cache_lookup_set_match #(
   parameter int p_set_width = 4
 ) (

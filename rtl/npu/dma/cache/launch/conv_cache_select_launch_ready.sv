@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 两类替换请求并行合并早到条件，当前工作请求的接收信号保持在本模块之外。
-(* keep_hierarchy = "yes" *)
 module conv_cache_select_launch_ready (
   input wire logic i_capacity_ready, // 填充容量与替换快照已就绪
   input wire logic i_victim_conflict, // 当前需求占用待替换缓存路

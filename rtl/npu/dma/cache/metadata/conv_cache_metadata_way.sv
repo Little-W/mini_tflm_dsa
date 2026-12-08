@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 单路缓存元数据保存有效位、标签与替换信息，读取和同拍写入转发独立于调度状态。
+// 模块名称：conv_cache_metadata_way
+// 模块功能：单路缓存元数据子模块，维护有效位、标签、时间片（epoch）与替换优先级表，
+//   支持多端口并行查询、预取去重与同拍写入前递。
+// 时钟与复位：单时钟域 `clk` 上升沿触发，低有效异步复位 `rst_n`。
+// 关键时序优化：
+//   1. 复用父模块预寄存的组号匹配标志与 `cache_active_q`，移除冗余 `i_metadata_enable` 写使能门控；
+//   2. 扁平化细粒度组合包装层，缩短有效位前递与替换候选判定的组合逻辑级数。
 module conv_cache_metadata_way #(
   parameter int p_sets = 32,
   parameter int p_demand_depth = 4,
@@ -65,14 +71,14 @@ module conv_cache_metadata_way #(
 
     // 配置清除和填充结束共用一个写端口，填充期间屏蔽被替换行。
     // 前一行完成与下一行开始可以同周期发生，两行的有效状态独立处理。
-    assign valid_i_wr_en = rst_n && i_metadata_enable &&
-        (i_clearing || (i_metadata_fill && i_fill_selected));
+    // cfg_ready 有效时 i_clearing 与 i_metadata_fill 必为 0，故省去 i_metadata_enable 以断开 cfg_ready 关键路径。
+    assign valid_i_wr_en = rst_n && (i_clearing || (i_metadata_fill && i_fill_selected));
     assign valid_i_wr_addr = i_clearing ? i_clear_set : i_fill_set;
     assign valid_i_wr_data = !i_clearing && i_metadata_fill_good && !i_bypass;
     assign valid_i_wr_mask = 1'b1;
     assign valid_i_rd_en = '1;
-    assign valid_clear_write = rst_n && i_metadata_enable && i_clearing;
-    assign valid_fill_write = rst_n && i_metadata_enable && !i_clearing && i_metadata_fill && i_fill_selected;
+    assign valid_clear_write = rst_n && i_clearing;
+    assign valid_fill_write = rst_n && !i_clearing && i_metadata_fill && i_fill_selected;
     assign valid_fill_data = i_metadata_fill_good && !i_bypass;
     logic [5:0] valid_read_value;
     logic [5:0][SI-1:0] valid_match_address;
@@ -220,7 +226,7 @@ module conv_cache_metadata_way #(
     assign valid_i_rd_addr[5] = i_read_set[5];
     for (genvar read_port = 0; read_port < 6; read_port++) begin : g_valid_read
       logic fill_set_matches;
-      if (DEMAND_DEPTH == 1 && read_port == 0) begin : g_saved
+      if (read_port == 0) begin : g_saved
         assign fill_set_matches = i_lookup_saved_fill_match;
       end else begin : g_current
         localparam int p_set_groups = (SI + 2) / 3;
@@ -234,7 +240,7 @@ module conv_cache_metadata_way #(
         end
         assign fill_set_matches = &fill_set_group_matches;
       end
-      assign valid_active[read_port] = i_configured && !i_clearing && valid_read_value[read_port] &&
+      assign valid_active[read_port] = i_configured && valid_read_value[read_port] &&
           !(i_fill_active && i_fill_selected && fill_set_matches);
     end
     assign o_valid[0] = valid_active[0];

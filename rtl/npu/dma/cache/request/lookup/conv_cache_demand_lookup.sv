@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 在组号比较完成后，一次归并缺失请求的快照有效、地址匹配和旁路选择。
-(* keep_hierarchy = "yes" *)
 module conv_cache_demand_lookup (
   input wire logic i_valid, // 已保存的查询快照有效
   input wire logic i_word_match, // 快照地址与缺失请求地址相同

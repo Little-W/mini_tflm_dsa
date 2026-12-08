@@ -3,7 +3,6 @@
 
 // 为保持队首和消费队首分别准备读写冲突及快照资格，接收事件只选择最终结果。
 // 缺失请求优先使用已保存的需求地址；空队列直接使用当前输入地址。
-(* keep_hierarchy = "yes" *)
 module conv_cache_queued_read_select (
   input wire logic i_miss, // 前台正在处理缺失请求
   input wire logic i_empty, // 请求队列当前为空

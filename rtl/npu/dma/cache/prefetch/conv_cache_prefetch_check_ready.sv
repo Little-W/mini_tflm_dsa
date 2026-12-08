@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 活动预取与标签快照先合并，填充数据的同组更新使本次查询结果失效。
-(* keep_hierarchy = "yes" *)
 module conv_cache_prefetch_check_ready (
   input wire logic i_pending, // 当前存在有效的活动预取项
   input wire logic i_lookup_ready, // 预取标签与组号快照就绪

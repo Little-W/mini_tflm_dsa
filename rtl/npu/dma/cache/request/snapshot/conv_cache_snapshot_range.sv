@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 保存地址与范围端点并行比较，末级响应控制接收完整的大小关系。
-(* keep_hierarchy = "yes" *)
 module conv_cache_snapshot_range (
   input wire logic [31:0] i_address /* 输入字节地址 */, i_bound /* 比较范围端点 */ , // 输入字节地址；比较范围端点
   output logic o_below // 输入地址小于端点

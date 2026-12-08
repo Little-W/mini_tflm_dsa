@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 合并替换快照的保持、启动和配置清除条件，形成单比特寄存器输入。
-(* keep_hierarchy = "yes" *)
 module conv_cache_snapshot_valid (
     input wire logic i_configure, // 当前周期接收缓存配置
     input wire logic i_valid, // 当前快照有效

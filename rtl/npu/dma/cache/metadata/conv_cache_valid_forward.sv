@@ -3,7 +3,6 @@
 
 // 同拍清除和填充分别完成地址匹配后，在六输入边界内选择查询有效位。
 // 清除优先于填充，未发生匹配写入时保持存储器读出的有效位。
-(* keep_hierarchy = "yes" *)
 module conv_cache_valid_forward (
   input wire logic i_clear_write, // 本周期写入清除有效位
   input wire logic i_clear_match, // 当前读取组号与清除组号相同

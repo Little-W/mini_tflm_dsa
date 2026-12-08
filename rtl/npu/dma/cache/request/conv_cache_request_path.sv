@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 请求读取通路并行准备正式请求、预读和缺失地址，保存查询快照并形成顺序响应。
-// 所有快照沿用缓存现有采样边沿，缓存调度状态及请求队列更新由父模块管理。
+// 模块名称：conv_cache_request_path
+// 模块功能：卷积缓存请求读取通路，并行准备正式请求、同拍预读和缺失地址，
+//   保存查询快照并输出保序响应数据与命中状态。
+// 时钟与复位：单时钟域 `clk` 上升沿触发，低有效异步复位 `rst_n`（数据快照无复位）。
+// 关键时序优化：
+//   1. 当 `p_demand_depth > 1` 时禁用 BRAM 到 `o_rsp_data` 的同拍组合直通，统一经由
+//      `response_queue` 寄存器输出，彻底切断 Vivado 150 MHz 实测最差路径（im2col BRAM -> DMA 输出寄存器）；
+//   2. 预寄存 `lookup_fill_set_match_reg`、`demand_snapshot_set_match_q` 与 `fill_snapshot_set_match_q`，
+//      并采用 `fill_is_data_q` 保守门控 `lookup_snapshot_good`，消除填充返回握手到快照有效位的深组合锥。
 module conv_cache_request_path #(
   parameter int p_sets = 32,
   parameter int p_ways = 2,
@@ -76,6 +83,8 @@ module conv_cache_request_path #(
   output logic o_work_range, // 已保存工作请求位于输入区域
   input wire logic i_demand_range, // 当前缺失请求位于输入区域
   input wire logic [p_set_width-1:0] i_fill_set, // 当前填充组号
+  input wire logic [p_set_width-1:0] i_select_set, // 替换选择目标缓存组号
+  input wire logic i_fill_success, // 当前填充最后一拍成功完成
   input wire logic [p_way_width-1:0] i_fill_way, // 当前填充路号
   input wire logic i_select_launch, // 替换选择发出新填充
   input wire logic [11:0] i_range_below, // 各地址范围比较结果
@@ -107,6 +116,15 @@ module conv_cache_request_path #(
   input wire logic [p_queue_count_width-1:0] i_request_count, // 请求队列占用数量
   input wire logic [p_queue_count_width-1:0] i_response_count, // 返回队列占用数量
   input wire logic [p_queue_count_width-1:0] i_outstanding_count, // 已接收且尚未返回的请求数量
+  input wire logic i_request_empty, // 请求队列为空标志（寄存）
+  input wire logic i_request_one, // 请求队列恰好有一项标志（寄存）
+  input wire logic i_request_many, // 请求队列多于一项标志（寄存）
+  input wire logic i_response_empty, // 返回队列为空标志（寄存）
+  input wire logic i_response_has_space, // 返回队列尚有空位标志（寄存）
+  input wire logic i_outstanding_empty, // 在途请求为空标志（寄存）
+  input wire logic i_outstanding_has_space, // 在途请求未满标志（寄存）
+  input wire logic i_fill_is_idle, // 填充状态机空闲标志（寄存）
+  input wire logic i_fg_is_idle, // 前台状态机空闲标志（寄存）
   output logic o_accepted_request, // 正式请求接收事件
   output logic o_consumed_response, // 返回数据消费事件
   output logic o_request_push, // 正式请求进入请求队列
@@ -397,8 +415,8 @@ module conv_cache_request_path #(
   if (DEMAND_DEPTH == 1) begin : g_direct_request_ready
     logic enabled, saved_ready, fast_ready;
     assign enabled = configured && !clearing && !cfg_valid;
-    assign saved_ready = enabled && (outstanding_count == 0 ||
-        (rsp_ready && (response_count != 0 || fg_state == FG_RESP)));
+    assign saved_ready = enabled && (i_outstanding_empty ||
+        (rsp_ready && (!i_response_empty || fg_state == FG_RESP)));
     assign fast_ready = enabled && rsp_ready &&
         g_direct_response_lookup.fast_response_conditions[0] && lookup_snapshot_valid;
     // 空闲名额、已保存响应和当前命中独立准备，接收资格直接归并。
@@ -412,8 +430,8 @@ module conv_cache_request_path #(
     // 已保存的同步读取结果与响应队列按消费事件释放在途名额。
     assign credit_returned = consumed_response;
     assign req_ready = configured && !clearing && !cfg_valid &&
-        (outstanding_count < DQ_CW'(DEMAND_DEPTH) || credit_returned) &&
-        (windowed_q || outstanding_count == 0 || credit_returned);
+        (i_outstanding_has_space || credit_returned) &&
+        (windowed_q || i_outstanding_empty || credit_returned);
   end
   assign accepted_request=req_valid && req_ready;
   assign consumed_response=rsp_valid && rsp_ready;
@@ -466,13 +484,13 @@ module conv_cache_request_path #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) preview_selected_q <= 1'b0;
     else preview_selected_q <= preview_valid && preview_source_select && fg_state != FG_MISS &&
-        (request_count == 0 || (queued_read_fire && request_count == DQ_CW'(1)));
+        (i_request_empty || (queued_read_fire && i_request_one));
   end
   // 空闲请求名额可直接消费前一边沿准备的快照，正式请求仍完整握手。
   if (DEMAND_DEPTH == 1) begin : g_single_preview_active
     // A preview prepared while idle may belong to a different subsequent request.
     assign preview_active = p_preview_request && req_valid && preview_selected_q &&
-        request_count == 0 && outstanding_count == 0 && !cfg_valid &&
+        i_request_empty && i_outstanding_empty && !cfg_valid &&
         work_request.address == incoming_request.address &&
         work_request.set_index == incoming_request.set_index &&
         work_request.in_range == incoming_request.in_range;
@@ -491,7 +509,7 @@ module conv_cache_request_path #(
     // 地址身份与正式接收并行计算，处理事件末级合并读取匹配和容量资格。
     conv_cache_queued_preview u_active (
       .i_preview_selected(preview_selected_q),
-      .i_queue_empty(request_count == 0), .i_foreground_idle(fg_state == FG_IDLE),
+      .i_queue_empty(i_request_empty), .i_foreground_idle(i_fg_is_idle),
       .i_request_address(incoming_request.address), .i_saved_address(work_request.address),
       .i_set_match(preview_set_match),
       .i_saved_range(work_request.in_range), .o_match(preview_match)
@@ -511,7 +529,7 @@ module conv_cache_request_path #(
   // 空队列只有预读请求可以被处理，此时元数据来自正式输入。
   always_comb begin
     processing_request = work_request;
-    if ((DEMAND_DEPTH > 1 && p_preview_request) ? request_count == 0 : preview_active) begin
+    if ((DEMAND_DEPTH > 1 && p_preview_request) ? i_request_empty : preview_active) begin
       processing_request.epoch = incoming_request.epoch;
       processing_request.rank = incoming_request.rank;
       processing_request.progress = incoming_request.progress;
@@ -554,13 +572,13 @@ module conv_cache_request_path #(
            lookup_input_request.address[31:2] == demand_addr[31:2]};
     endcase
   end
-  assign lookup_idle_demand_match = request_count == 0 ? lookup_input_matches[0] : lookup_head_matches[0];
+  assign lookup_idle_demand_match = i_request_empty ? lookup_input_matches[0] : lookup_head_matches[0];
   assign lookup_idle_set_match =
       (bypass_q ? demand_fill_set : demand_set) == lookup_read_request.set_index;
-  assign lookup_pop_work_match = (request_count == 0 && lookup_input_matches[1]) ||
-      (request_count == DQ_CW'(1) && ((lookup_input_valid && lookup_input_matches[1]) ||
+  assign lookup_pop_work_match = (i_request_empty && lookup_input_matches[1]) ||
+      (i_request_one && ((lookup_input_valid && lookup_input_matches[1]) ||
                                      (!lookup_input_valid && lookup_head_matches[1]))) ||
-      (request_count > DQ_CW'(1) && lookup_next_work_match);
+      (i_request_many && lookup_next_work_match);
   assign work_word_matches_next = fg_state != FG_MISS || lookup_idle_demand_match;
   assign work_snapshot_matches_next = fg_state != FG_MISS ||
       (lookup_idle_demand_match && lookup_idle_set_match);
@@ -601,12 +619,12 @@ module conv_cache_request_path #(
     assign direct_response_snapshot_ready = 1'b0;
   end
   assign work_range = work_request.in_range;
-  assign work_valid=request_count!=0 || preview_active;
+  assign work_valid=!i_request_empty || preview_active;
   logic work_capacity_ready, work_snapshot_ready;
   // 工作请求的容量和快照资格独立计算，旁路只参与单比特选择。
   assign work_capacity_ready = configured && !clearing &&
-      response_count < DQ_CW'(DEMAND_DEPTH) &&
-      (fg_state == FG_IDLE || fg_state == FG_RESP);
+      i_response_has_space &&
+      (fg_state != FG_MISS);
   always_comb begin
     work_snapshot_ready = bypass_q || (lookup_snapshot_valid && work_snapshot_matches_q);
 `ifndef SYNTHESIS
@@ -622,11 +640,11 @@ module conv_cache_request_path #(
     .o_fire(work_fire_parallel)
   );
   if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_parallel_preview_fire
-    (* keep = 1 *) logic preview_capacity_ready;
-    (* keep = 1 *) logic queued_capacity_ready;
+    logic preview_capacity_ready;
+    logic queued_capacity_ready;
     // 保存请求与预读请求独立形成容量资格，地址匹配只参与最终归并。
     assign preview_capacity_ready = g_queued_preview_active.accepted_known && work_ready;
-    assign queued_capacity_ready = request_count != 0 && work_ready;
+    assign queued_capacity_ready = !i_request_empty && work_ready;
     assign req_fire = queued_capacity_ready ||
         (g_queued_preview_active.preview_match && preview_capacity_ready);
   end else begin : g_regular_request_fire
@@ -641,7 +659,7 @@ module conv_cache_request_path #(
     logic parallel_queued_fire;
     // 只有已经入队的请求才改变下一项读取位置，预读直接处理不参与读取地址反馈。
     conv_cache_request_qualification u_fire (
-      .i_available(request_count != 0 && work_capacity_ready), .i_bypass(bypass_q),
+      .i_available(!i_request_empty && work_capacity_ready), .i_bypass(bypass_q),
       .i_snapshot_valid(lookup_snapshot_valid), .i_snapshot_match(work_snapshot_matches_q),
       .o_fire(parallel_queued_fire)
     );
@@ -655,8 +673,10 @@ module conv_cache_request_path #(
     assign queued_read_fire = req_fire;
   end
   assign request_push=accepted_request && !(preview_active && req_fire);
-  assign request_pop=request_count!=0 && req_fire;
-  if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_read_result
+  assign request_pop=!i_request_empty && req_fire;
+  // 为切断块 RAM 经组合选择直出 o_rsp_data 到后端 DMA 寄存器的跨模块关键路径，
+  // DEMAND_DEPTH > 1 时统一经 response_queue 寄存输出（仍保持 1 字/拍流水吞吐）。
+  if (0 && DEMAND_DEPTH > 1 && p_preview_request) begin : g_read_result
     logic [WAYS-1:0] incoming_hits;
     logic [WI-1:0] incoming_way;
     logic read_uses_incoming;
@@ -674,7 +694,7 @@ module conv_cache_request_path #(
         .o_equal(tag_matches)
       );
       assign incoming_hits[hit_way] = i_request_valid_raw[hit_way] && tag_matches &&
-          !(fill_state != F_IDLE && fill_way == WI'(hit_way) && incoming_fill_match);
+          !(!i_fill_is_idle && fill_way == WI'(hit_way) && incoming_fill_match);
     end
     always_comb begin
       incoming_way = '0;
@@ -789,8 +809,8 @@ module conv_cache_request_path #(
     // 范围与字匹配由同拍保存的原始字段形成，有效位独立控制响应资格。
     assign response_snapshot_ready_q = direct_response_snapshot_ready;
     // 请求、快照和命中状态并行合并，运行与填充状态使用独立保存的资格位。
-    assign fast_response_conditions[0] = fg_state == FG_IDLE && !bypass_q &&
-        work_valid && response_count < DQ_CW'(DEMAND_DEPTH);
+    assign fast_response_conditions[0] = i_fg_is_idle && !bypass_q &&
+        work_valid && i_response_has_space;
     assign fast_response_conditions[1] = lookup_snapshot_valid && response_snapshot_ready_q;
     assign regular_fast_hit_response = (&fast_response_conditions) && (|work_tag_hits);
     // 空闲阶段的有效响应使用命中数据，数据选择与命中接收资格并行。
@@ -799,8 +819,8 @@ module conv_cache_request_path #(
   end else begin : g_queued_response_lookup
     logic fast_control_ready, fast_snapshot_ready;
     // 队列容量、快照资格与数据命中并行检查，共用原有返回寄存边沿。
-    assign fast_control_ready = fg_state == FG_IDLE && configured && !clearing &&
-        work_valid && response_count < DQ_CW'(DEMAND_DEPTH);
+    assign fast_control_ready = i_fg_is_idle && configured && !clearing &&
+        work_valid && i_response_has_space;
     assign fast_snapshot_ready = lookup_snapshot_valid && work_snapshot_matches_q;
     always_comb begin
       regular_fast_hit_response = fast_control_ready && fast_snapshot_ready &&
@@ -817,8 +837,8 @@ module conv_cache_request_path #(
   assign fast_hit_response = read_result_valid || regular_fast_hit_response;
   assign core_rsp_valid=fg_state==FG_RESP || fast_hit_response;
   assign core_rsp_error = fast_hit_response ? 1'b0 : response_error;
-  assign core_rsp_ready=response_count<DQ_CW'(DEMAND_DEPTH) ||
-                        (response_count!=0 && rsp_ready);
+  assign core_rsp_ready=i_response_has_space ||
+                        (!i_response_empty && rsp_ready);
   always_comb begin
     read_result_consumed = 1'b0;
     case (read_result_valid && rsp_ready)
@@ -827,16 +847,13 @@ module conv_cache_request_path #(
     endcase
   end
   if (DEMAND_DEPTH > 1) begin : g_registered_response
-    // 返回有效位来自接收寄存器或响应队列；同步数据受阻时转存到原响应队列。
-    // 当前输入的预读仍经响应队列保存，全部响应保持正式请求的接收顺序。
-    conv_cache_read_result_status #(.p_count_width(DQ_CW)) u_status (
-      .i_response_count(response_count), .i_saved_error(saved_response_error),
-      .i_read_valid(read_result_valid), .o_valid(rsp_valid),
-      .o_success(rsp_success), .o_failure(rsp_failure)
-    );
-    assign rsp_data = read_result_valid ? speculative_data[read_result_way] : saved_response_data;
-    assign rsp_error = read_result_valid ? 1'b0 : saved_response_error;
-    assign response_push = core_rsp_valid && core_rsp_ready && !read_result_consumed;
+    // 响应数据与有效位统一来自已寄存的响应队列，彻底隔离块 RAM 读出到下游格式化的组合路径。
+    assign rsp_valid = !i_response_empty;
+    assign rsp_data = saved_response_data;
+    assign rsp_error = saved_response_error;
+    assign rsp_success = !i_response_empty && !saved_response_error;
+    assign rsp_failure = !i_response_empty && saved_response_error;
+    assign response_push = core_rsp_valid && core_rsp_ready;
   end else begin : g_single_response
     // 单个在途名额保持同步读出后的直接返回，以维持每周期一个字的吞吐率。
     conv_cache_snapshot_response #(.p_ways(WAYS)) u_valid (
@@ -882,7 +899,7 @@ module conv_cache_request_path #(
       endcase
     end
   end
-  assign response_pop=response_count!=0 && rsp_ready;
+  assign response_pop=!i_response_empty && rsp_ready;
 
   assign lookup_addr = fg_state==FG_MISS ? demand_addr : work_request.address;
   assign lookup_set = bypass_q ? demand_fill_set :
@@ -894,7 +911,7 @@ module conv_cache_request_path #(
     logic [2:0] source_select;
     logic [2:0][$bits(demand_t)-1:0] source_data;
     demand_t parallel_request;
-    assign read_input = request_count == 0 ||
+    assign read_input = i_request_empty ||
         (fg_state != FG_MISS && req_fire && lookup_input_valid);
     assign source_select = {read_input && preview_source_select,
         read_input && !preview_source_select, !read_input};
@@ -915,9 +932,9 @@ module conv_cache_request_path #(
     end
   end else begin : g_queued_read_source
     always_comb begin
-      lookup_read_request = request_count==0 ? lookup_input_request : request_queue[request_head];
-      if (fg_state != FG_MISS && queued_read_fire && request_count != 0) begin
-        if (request_count > DQ_CW'(1))
+      lookup_read_request = i_request_empty ? lookup_input_request : request_queue[request_head];
+      if (fg_state != FG_MISS && queued_read_fire && !i_request_empty) begin
+        if (i_request_many)
           lookup_read_request = request_queue[DQ_AW'(request_head + DQ_AW'(1))];
         else if (lookup_input_valid)
           lookup_read_request = lookup_input_request;
@@ -943,9 +960,9 @@ module conv_cache_request_path #(
   assign lookup_candidate_word[2] = lookup_input_request.address[31:2];
   assign lookup_candidate_word[3] = demand_addr[31:2];
   always_comb begin
-    lookup_candidate_select = request_count == 0 ? 2'd2 : 2'd0;
-    if (fg_state != FG_MISS && queued_read_fire && request_count != 0) begin
-      if (request_count > DQ_CW'(1)) lookup_candidate_select = 2'd1;
+    lookup_candidate_select = i_request_empty ? 2'd2 : 2'd0;
+    if (fg_state != FG_MISS && queued_read_fire && !i_request_empty) begin
+      if (i_request_many) lookup_candidate_select = 2'd1;
       else if (lookup_input_valid) lookup_candidate_select = 2'd2;
     end
     if (fg_state == FG_MISS) lookup_candidate_select = 2'd3;
@@ -965,20 +982,22 @@ module conv_cache_request_path #(
           next_fill_active = select_launch;
       end
     end
-    assign lookup_fill_set_match_q = fill_set == lookup_snapshot_set;
+    assign lookup_fill_set_match_q = lookup_saved_fill_set_match;
   end
+  logic demand_snapshot_set_match_q, fill_snapshot_set_match_q;
+  logic demand_snapshot_set_match, fill_snapshot_set_match;
+  logic parallel_demand_lookup_ready;
+  // 快照组号与需求/旁路填充组号的相等判定已在快照采样边沿寄存，消除关键路径比较级数。
+  assign demand_snapshot_set_match = demand_snapshot_set_match_q;
+  assign fill_snapshot_set_match = fill_snapshot_set_match_q;
+
   // 两种请求分别匹配已有快照，队首出队直接使用工作请求的匹配结果。
   conv_cache_work_lookup u_work_lookup (
     .i_valid(lookup_snapshot_valid), .i_bypass(bypass_q),
-    .i_set_match(lookup_snapshot_set == demand_fill_set),
+    .i_set_match(fill_snapshot_set_match_q),
     .i_word_match(work_word_matches_q), .i_snapshot_match(work_snapshot_matches_q),
     .o_ready(work_lookup_ready)
   );
-  (* keep = 1 *) logic demand_snapshot_set_match, fill_snapshot_set_match;
-  logic parallel_demand_lookup_ready;
-  // 两个保存组号分别完成比较，查询资格只归并已经形成的匹配结果。
-  assign demand_snapshot_set_match = lookup_snapshot_set == demand_set;
-  assign fill_snapshot_set_match = lookup_snapshot_set == demand_fill_set;
   conv_cache_demand_lookup u_demand_lookup (
     .i_valid(lookup_snapshot_valid), .i_word_match(demand_word_matches_q),
     .i_bypass(bypass_q), .i_demand_set_match(demand_snapshot_set_match),
@@ -1139,24 +1158,19 @@ module conv_cache_request_path #(
     logic read_select_i_fire, read_select_i_input_valid;
     logic [3:0][1:0] read_select_i_result;
     logic [1:0] read_select_o_result;
+    // 仅将候选组号冲突位与填充匹配位送入选择树，ram_wen 与 metadata_fill_good 在末级单级合并。
     for (genvar candidate=0; candidate<4; candidate++) begin : g_result
       if (candidate == 2 && DEMAND_DEPTH > 1 && p_preview_request) begin : g_formal
-        // 正式输入与预读输入各自完成冲突检查，读取来源只选择最终资格。
-        assign candidate_result[candidate][0] = ram_wen && input_conflict_results[0][0];
-        assign candidate_result[candidate][1] =
-            !(metadata_enable && metadata_fill_good && input_conflict_results[0][1]) &&
-            !candidate_result[candidate][0];
+        assign candidate_result[candidate][0] = input_conflict_results[0][0];
+        assign candidate_result[candidate][1] = input_conflict_results[0][1];
       end else begin : g_regular
-        assign candidate_result[candidate][0] = ram_wen && lookup_candidate_conflict[candidate];
-        assign candidate_result[candidate][1] =
-            !(metadata_enable && metadata_fill_good && lookup_candidate_fill_match[candidate]) &&
-            !candidate_result[candidate][0];
+        assign candidate_result[candidate][0] = lookup_candidate_conflict[candidate];
+        assign candidate_result[candidate][1] = lookup_candidate_fill_match[candidate];
       end
     end
-    // 每个地址来源分别完成读取冲突和快照资格，需求接收只选择单比特结果。
     assign read_select_i_miss = fg_state == FG_MISS;
-    assign read_select_i_empty = request_count == 0;
-    assign read_select_i_many = request_count > DQ_CW'(1);
+    assign read_select_i_empty = i_request_empty;
+    assign read_select_i_many = i_request_many;
     assign read_select_i_fire = queued_read_fire;
     assign read_select_i_input_valid = lookup_input_valid;
     assign read_select_i_result = candidate_result;
@@ -1166,25 +1180,20 @@ module conv_cache_request_path #(
       .i_input_valid(read_select_i_input_valid), .i_result(read_select_i_result),
       .o_result(read_select_o_result)
     );
-    logic [1:0] selected_read_result;
+    logic [1:0] selected_raw_flags;
     if (DEMAND_DEPTH > 1 && p_preview_request) begin : g_preview_result
-      (* keep = 1 *) logic [1:0] prepared_result;
       logic read_uses_input;
-      assign prepared_result[0] = ram_wen && input_conflict_results[1][0];
-      assign prepared_result[1] =
-          !(metadata_enable && metadata_fill_good && input_conflict_results[1][1]) &&
-          !prepared_result[0];
       assign read_uses_input = !read_select_i_miss &&
           (read_select_i_empty ||
            (read_select_i_fire && !read_select_i_many && read_select_i_input_valid));
-      assign selected_read_result = read_uses_input && preview_source_select ?
-          prepared_result : read_select_o_result;
+      assign selected_raw_flags = read_uses_input && preview_source_select ?
+          input_conflict_results[1] : read_select_o_result;
     end else begin : g_regular_result
-      assign selected_read_result = read_select_o_result;
+      assign selected_raw_flags = read_select_o_result;
     end
     always_comb begin
-      spec_read_conflict = selected_read_result[0];
-      lookup_snapshot_good = selected_read_result[1];
+      spec_read_conflict = ram_wen && selected_raw_flags[0];
+      lookup_snapshot_good = !(ram_wen && (selected_raw_flags[0] || selected_raw_flags[1]));
       case (^{fg_state, req_fire, lookup_input_valid, request_count})
         1'b0, 1'b1: begin end
         default: begin
@@ -1197,13 +1206,30 @@ module conv_cache_request_path #(
     end
   end
 
-  // 快照内容在时钟边沿保存，复位及配置接收期间保持已有内容。
+  // 四个候选组号并行与需求/工作/当前及下一填充组号比较，避免选择后再做组号比较。
+  logic [3:0] cand_eq_work;
+  logic [3:0] cand_eq_fill;
+  logic [3:0] cand_eq_next_fill;
+  logic [3:0] cand_eq_dfill;
+  logic [3:0] cand_eq_demand;
+  wire [SI-1:0] select_fill_set = bypass_q ? SI'(0) : i_select_set;
+  for (genvar cand_idx = 0; cand_idx < 4; cand_idx++) begin : g_snap_set_eq
+    assign cand_eq_demand[cand_idx]    = (lookup_candidate_set[cand_idx] == demand_set);
+    assign cand_eq_work[cand_idx]      = (lookup_candidate_set[cand_idx] == work_request.set_index);
+    assign cand_eq_fill[cand_idx]      = (lookup_candidate_set[cand_idx] == fill_set);
+    assign cand_eq_next_fill[cand_idx] = (lookup_candidate_set[cand_idx] == select_fill_set);
+    assign cand_eq_dfill[cand_idx]     = (lookup_candidate_set[cand_idx] == demand_fill_set);
+  end
+  logic lookup_fill_set_match_reg;
+  // 快照内容在时钟边沿保存，由 lookup_snapshot_valid 负责复位和配置清空门控，省去多余同步清零级数。
   always_ff @(posedge clk) begin
-    if (!rst_n) begin
-    end else if (cfg_valid && cfg_ready) begin
-    end else begin
-      lookup_snapshot_set <= lookup_read_set;
-    end
+    lookup_snapshot_set <= lookup_read_set;
+    demand_snapshot_set_match_q <= (fg_state == FG_MISS) ?
+        1'b1 : cand_eq_work[lookup_candidate_select];
+    fill_snapshot_set_match_q <= (metadata_fill_good && bypass_q) ?
+        cand_eq_fill[lookup_candidate_select] : cand_eq_dfill[lookup_candidate_select];
+    lookup_fill_set_match_reg <= i_fill_is_idle ?
+        cand_eq_next_fill[lookup_candidate_select] : cand_eq_fill[lookup_candidate_select];
   end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -1215,11 +1241,7 @@ module conv_cache_request_path #(
     end
   end
 
-  if (DEMAND_DEPTH == 1) begin : g_saved_fill_output
-    assign lookup_saved_fill_set_match = g_saved_fill_match.lookup_fill_set_match_q;
-  end else begin : g_unused_fill_output
-    assign lookup_saved_fill_set_match = 1'b0;
-  end
+  assign lookup_saved_fill_set_match = lookup_fill_set_match_reg;
 
 endmodule
 

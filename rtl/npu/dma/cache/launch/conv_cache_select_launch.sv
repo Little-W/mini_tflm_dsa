@@ -3,7 +3,6 @@
 
 // 需求和预取分别准备填充资格，当前请求的占用条件只参与最后一级发送选择。
 // 预取发送结果独立输出，预取队列的退休控制直接使用对应分支。
-(* keep_hierarchy = "yes" *)
 module conv_cache_select_launch (
   input wire logic i_capacity_ready, // 填充容量与已保存替换快照均已就绪
   input wire logic i_victim_conflict, // 当前需求占用待替换的缓存路

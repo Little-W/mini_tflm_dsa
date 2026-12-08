@@ -3,7 +3,6 @@
 
 // 模块作用：并行归并响应队列与同步读取寄存结果的有效、成功和错误状态。
 // 同步读取结果对应已经接收的队首请求，其返回资格不依赖本周期读取地址。
-(* keep_hierarchy = "yes" *)
 module conv_cache_read_result_status #(
   parameter int p_count_width = 2
 ) (

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 预先归并缓存模式与各路标签命中，查询快照就绪信号只参与末级选择。
-(* keep_hierarchy = "yes" *)
 module conv_cache_lookup_qualifier #(
   parameter int p_ways = 2
 ) (
