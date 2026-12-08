@@ -12,7 +12,7 @@ module conv_geometry_movement_add (
   // 两个十六位段并行求和，高位各组独立结合低位进位完成结果修正。
   parallel_prefix_add #(
     .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)
+    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b0), .p_keep_carry(1'b0)
   ) u_sum (
     .i_a(i_base), .i_b(i_delta), .i_carry(1'b0), .o_sum(o_sum), .o_carry(unused_carry)
   );
