@@ -2,6 +2,7 @@
 """Generate editable hierarchy diagrams directly from SystemVerilog instances."""
 
 from pathlib import Path
+import argparse
 import re
 import xml.etree.ElementTree as ET
 
@@ -53,7 +54,7 @@ def instances(path: Path, names: set[str]) -> list[tuple[str, str, int]]:
     return found
 
 
-def diagram(path: Path, children: list[tuple[str, str, int]]) -> None:
+def diagram(path: Path, children: list[tuple[str, str, int]], with_line_numbers: bool = False) -> None:
     columns = min(2, len(children))
     rows = (len(children) + columns - 1) // columns
     width, height = max(700, 45 + 555 * columns), 110 + rows * 140
@@ -69,7 +70,7 @@ def diagram(path: Path, children: list[tuple[str, str, int]]) -> None:
     ET.SubElement(frame, "mxGeometry", x="10", y="10", width=str(width-20), height=str(height-20), **{"as": "geometry"})
     for index, (kind, instance, line) in enumerate(children):
         cell = ET.SubElement(graph, "mxCell", id=f"n{index}",
-                             value=f"{instance}  ·  L{line}\n{kind}",
+                             value=(f"{instance}  ·  L{line}\n{kind}" if with_line_numbers else f"{instance}\n{kind}"),
                              style="rounded=1;whiteSpace=wrap;html=0;fillColor=#e9f3e8;strokeColor=#628765;fontSize=24;fontStyle=1;",
                              vertex="1", parent="1")
         left_margin = (width - (columns * 555 - 35)) // 2
@@ -79,18 +80,22 @@ def diagram(path: Path, children: list[tuple[str, str, int]]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description='生成描述符与几何模块实例层次图')
+    parser.add_argument('--with-line-numbers', action='store_true', help='在实例框中附加 RTL 源码行号')
+    args = parser.parse_args()
     names = set()
     for path in RTL.rglob("*.sv"):
         source = without_comments(path.read_text(encoding="utf-8"))
         names.update(re.findall(r"\bmodule\s+([A-Za-z_]\w*)", source))
     OUT.mkdir(exist_ok=True)
     sources = sorted(path for group in ("descriptor", "geometry") for path in (TARGET / group).rglob("*.sv"))
-    index = ["# 描述符与几何模块实例层次", "", "图中方框列出模块中声明的实例，行号对应源文件；生成条件和循环以 RTL 为准。", ""]
+    note = "图中方框列出模块中声明的实例，行号对应源文件；生成条件和循环以 RTL 为准。" if args.with_line_numbers else "图中方框列出模块中声明的实例及对应子模块类型；生成条件和循环以 RTL 为准。"
+    index = ["# 描述符与几何模块实例层次", "", note, ""]
     count = 0
     for path in sources:
         children = instances(path, names)
         if children:
-            diagram(path, children)
+            diagram(path, children, with_line_numbers=args.with_line_numbers)
             index.extend((f"## `{path.stem}`", "", f"![{path.stem} 实例层次]({path.stem}.png)", "",
                           f"[可编辑图源]({path.stem}.drawio)", ""))
             print(path.stem, len(children))

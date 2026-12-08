@@ -1,6 +1,6 @@
 # `compute_core`
 
-该模块将偏置或重放的部分和作为阵列初值，执行权重驻留乘加，再通过 `ps_buffer` 管理中间部分和和最终结果。默认 `SIZE=16`、激活和权重宽度均为 16 位，阵列累加宽度固定为 32 位。存储池、帧数量、重用次数及外部存储接口宽度由模块参数确定。
+该模块将偏置或重放的部分和作为阵列初值，执行权重驻留乘加，再通过 `ps_buffer` 管理中间部分和与最终结果。默认 `SIZE=16`、激活和权重宽度均为 16 位，阵列累加宽度固定为 32 位。存储池、帧数量、重用次数及外部存储接口宽度由模块参数确定。
 
 ![计算核心结构](../figures/compute/compute-core.png)
 
@@ -73,3 +73,20 @@
 ![计算核心最终行时序](../figures/compute/timing/core-final-row.png)
 
 时序文件：[JSON5](../figures/compute/timing/core-final-row.json5) · [SVG](../figures/compute/timing/core-final-row.svg) · [PNG](../figures/compute/timing/core-final-row.png) · [HTML](../figures/compute/timing/core-final-row.html)。
+
+## 偏置选择子模块
+
+以下模块由 `compute_core` 直接例化，用于在首轮累加与后续累加之间切换偏置输入。
+
+### `bias_mux`
+
+参数默认值：`SIZE=4`、`DATA_WIDTH=32`。
+
+| 端口 | 方向 | 位宽及数组 | 功能 |
+|---|---|---|---|
+| `bias_sleep` | 输入 | 1 | 选择部分和。 |
+| `bias_in` | 输入 | signed `DATA_WIDTH` × `SIZE` | 逐通道偏置。 |
+| `ps_in` | 输入 | signed `DATA_WIDTH` × `SIZE` | 已存部分和。 |
+| `sum_in` | 输出 | signed `DATA_WIDTH` × `SIZE` | 所选初值。 |
+
+该组合模块对每个通道选择初值：`bias_sleep=0` 时 `sum_in[i]=bias_in[i]`，为 1 时选择 `ps_in[i]`。`SIZE` 为通道数，`DATA_WIDTH` 为每个有符号元素的宽度。模块没有时钟、寄存器或握手。

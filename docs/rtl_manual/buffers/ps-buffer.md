@@ -58,3 +58,53 @@
 | `stream_calc_over` | 输出 | 1 | 最终输出流计算完成。 |
 | `capacity_fault` | 输出 | 1 | 容量配置或存储访问超限。 |
 | `replay_ready` | 输出 | 1 | 已保存帧可开始回放。 |
+
+## 部分和缓冲子模块
+
+以下两个子模块分别承担帧长度顺序回放和单写单读存储包装，供 `ps_buffer` 内部调用。
+
+### `ps_buffer_wide_fifo`
+
+`partial_sum/ps_buffer_wide_fifo.sv` 按帧保存完整部分和行及实际帧长，并按帧顺序从 `ps_buffer_exact_ram` 回放。
+
+`input_valid_i` 写入一行；`ia_l1_switch_i` 上升沿提交非空帧。`send_ia_trigger_i` 上升沿在 `replay_enable_i` 有效、存在已保存帧或同周期提交非空帧且没有正在回放的帧时启动回放。`replay_ready` 表示已保存帧存在且当前没有正在回放的帧；同周期提交并回放时可以一直保持低电平。同步读与已寄存的写地址相同时，返回已寄存的写数据。写地址及数据先寄存，再送至 RAM。`capacity_fault` 恒为零，帧数量计数达到 `FRAME_COUNT` 后不再递增，使用者应按容量安排输入。
+
+![提交帧并立即回放](../figures/buffers/wide-fifo-immediate-replay.png)
+
+示例从空队列开始，在上升沿 2 和 3 接收两行相同的 `A`，并在上升沿 3 同时提交帧和启动回放。图源：[JSON5](../figures/buffers/wide-fifo-immediate-replay.json5)，[SVG](../figures/buffers/wide-fifo-immediate-replay.svg)，[离线 HTML](../figures/buffers/wide-fifo-immediate-replay.html)。
+
+参数默认值：`DEPTH=16`、`DATA_WIDTH=512`、`FRAME_COUNT=1`、`MAX_FRAME_LEN=DEPTH`。
+
+| 端口 | 方向 | 声明宽度 | 含义 |
+|---|---|---|---|
+| `clk` | 输入 | 1 | 工作时钟。 |
+| `rst_n` | 输入 | 1 | 低有效复位。 |
+| `data_in` | 输入 | `[DATA_WIDTH-1:0]` | 待写入的部分和行。 |
+| `input_valid_i` | 输入 | 1 | 输入行有效。 |
+| `ia_l1_switch_i` | 输入 | 1 | 分组结束并提交帧。 |
+| `send_ia_trigger_i` | 输入 | 1 | 启动下一帧回放。 |
+| `replay_enable_i` | 输入 | 1 | 允许回放。 |
+| `data_out` | 输出 | `[DATA_WIDTH-1:0]` | 同步读出的部分和行。 |
+| `capacity_fault` | 输出 | 1 | 容量故障输出；当前实现恒为零。 |
+| `replay_ready` | 输出 | 1 | 已保存帧可回放。 |
+
+### `ps_buffer_exact_ram`
+
+`partial_sum/ps_buffer_exact_ram.sv` 是精确深度的同步单写单读存储包装：`ena && wea` 写 `addra`，`enb` 读 `addrb`，结果从 `dob` 返回。定义 `ASIC_SRAM` 时例化 `smic40_sram_1r1w u_sram`，否则例化 `regfile u_storage`；写入覆盖整个数据字。地址回绕由外层负责。
+
+![精确深度存储写入及读取时序](../figures/buffers/exact-ram-read.png)
+
+示例先写入地址 `A`，随后读取该地址；读写不在同一时钟沿发生。图源：[JSON5](../figures/buffers/exact-ram-read.json5)，[SVG](../figures/buffers/exact-ram-read.svg)，[离线 HTML](../figures/buffers/exact-ram-read.html)。
+
+参数默认值：`DEPTH=16`、`DATA_WIDTH=512`、`ADDR_WIDTH=$clog2(DEPTH)`。
+
+| 端口 | 方向 | 声明宽度 | 含义 |
+|---|---|---|---|
+| `clk` | 输入 | 1 | 工作时钟。 |
+| `ena` | 输入 | 1 | 写端口总使能。 |
+| `enb` | 输入 | 1 | 同步读端口使能。 |
+| `wea` | 输入 | 1 | 写数据更新使能。 |
+| `addra` | 输入 | `[ADDR_WIDTH-1:0]` | 写地址。 |
+| `addrb` | 输入 | `[ADDR_WIDTH-1:0]` | 读地址。 |
+| `dia` | 输入 | `[DATA_WIDTH-1:0]` | 写数据。 |
+| `dob` | 输出 | `[DATA_WIDTH-1:0]` | 同步读数据。 |

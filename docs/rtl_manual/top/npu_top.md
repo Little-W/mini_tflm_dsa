@@ -67,7 +67,7 @@
 | input | `wire logic cfg_vector_enable = 1'b0` | 启用向量计算任务。 |
 | input | `wire vector_engine_pkg::vector_engine_cfg_t cfg_vector = '0` | 向量运算及其地址配置。 |
 | input | `wire logic calc_start` | 提交任务请求，与 `sa_ready` 同时有效的上升沿接收任务。 |
-| input | `wire logic cfg_16bits_ia` | 使用16位IA数据 |
+| input | `wire logic cfg_16bits_ia` | 使用 16 位 IA 数据 |
 | input | `wire logic cfg_16x8` | TFLM 16 位激活、8 位权重、32 位偏置和 16 位输出。 |
 | input | `wire logic cfg_dataflow_mode` | 0: WS, 1: IS 请求的数据流模式，置位选择输入驻留。 |
 | input | `wire logic [REG_WIDTH-1:0] cfg_ia_reuse_num` | IA L1 组复用深度，ABI 2: 外部写入最终生效值，0 非法 |
@@ -92,9 +92,9 @@
 | input | `wire logic signed [REG_WIDTH-1:0] q_mult_pt` | 逐张量量化乘数；逐通道模式下为乘数数组的字节地址。 |
 | input | `wire logic signed [REG_WIDTH-1:0] q_shift_pt` | 逐张量量化移位量，正值表示右移；逐通道模式下为移位数组的字节地址。 |
 | input | `wire logic                        use_per_channel` | 1：逐通道量化；0：逐张量量化。 |
-| input | `wire logic [REG_WIDTH-1:0] k` | IA矩阵行数 |
-| input | `wire logic [REG_WIDTH-1:0] n` | IA矩阵列数 = W矩阵行数 |
-| input | `wire logic [REG_WIDTH-1:0] m` | W矩阵列数 |
+| input | `wire logic [REG_WIDTH-1:0] k` | IA 矩阵行数 |
+| input | `wire logic [REG_WIDTH-1:0] n` | IA 矩阵列数 = W 矩阵行数 |
+| input | `wire logic [REG_WIDTH-1:0] m` | W 矩阵列数 |
 | input | `wire logic [REG_WIDTH-1:0] lhs_row_stride_b` | A 行步长（MULT_LHS_COLS_OFFSET） |
 | input | `wire logic [REG_WIDTH-1:0] dst_row_stride_b` | C 行步长（MULT_ROW_ADDR_OFFSET） |
 | input | `wire logic [REG_WIDTH-1:0] rhs_col_stride_b` | 转置后 B 的列步长（MULT_RHS_ROW_STRIDE） |
@@ -125,3 +125,7 @@
 | input | `wire logic                   m_axi_bvalid` | AXI 主接口：写事务的完成响应有效。 |
 | output | `logic                   m_axi_bready` | AXI 主接口：能够接收写完成响应。 |
 | input | `wire logic [            1:0] m_axi_bresp` | AXI 主接口：写事务完成状态编码。 |
+
+### 共享重量化通道数配置
+
+在 7 银行共享存储（`SHARED_RAM_ENABLED && SHARED_PHYSICAL_BANKS < 8`）模式下，`REQUANT_COMPUTE_LANES` 根据向量 PE 规模自动匹配：16 PE 配置下默认启用 8 路并行重量化，8 PE 配置下默认启用 4 路并行重量化，以在 65k LUT 面积预算内提升深度卷积输出吞吐。

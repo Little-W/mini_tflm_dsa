@@ -18,7 +18,7 @@
 
 ## `conv_request_address_select`
 
-源文件：[`conv_request_address_select.sv`](../../../rtl/npu/conv/im2col/request/context/conv_request_address_select.sv)。组合地对五个候选进行逐位掩码与或，多位选择可同时贡献结果。
+源文件：[`conv_request_address_select.sv`](../../../rtl/npu/conv/im2col/request/context/conv_request_address_select.sv)。通过组合逻辑对五个候选进行逐位掩码与或；当多位选择同时有效时，各路结果会一起参与归并。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|
@@ -189,6 +189,7 @@
 | `o_cache_valid` | 输出 | 1 位，缓存端口正式请求有效。 |
 | `o_pending` | 输出 | 1 位，请求寄存器保存有效项目。 |
 | `o_preview_valid` | 输出 | 1 位，保存地址与索引可用于同步预读。 |
+| `o_capture_tag` | 输出 | `[31:p_word_shift]`，本周期选中的请求地址标签。 |
 | `o_address` | 输出 | 32 位，保存请求地址。 |
 | `o_index` | 输出 | 32 位，保存请求窗口索引。 |
 | `o_index_valid` | 输出 | 1 位，保存请求窗口索引有效。 |
@@ -200,7 +201,7 @@
 
 槽可保存条件为 `!o_pending || i_cache_ready || i_cancel`。寄存模式下，`o_cache_valid = o_pending && !i_cancel`，槽可保存时在上升沿以 `o_request_valid` 更新 `o_pending`；非寄存模式下 `o_cache_valid` 组合跟随请求有效。连续行预读和下一字提前请求仅在启用寄存且响应深度大于一时由各自参数启用。已提前发出的请求可以使运行请求就绪，避免重复发出；连续请求期间事件信息的写入许可单独控制，以保持同一事件信息。`o_pending` 和 `o_preview_valid` 异步复位，其余数据寄存器在各自写入条件成立时更新。
 
-`u_future` 的 `future_issue` 和 `future_preissued` 参与请求有效与就绪计算；`future_preissued` 还参与清除 `u_lookahead`。反向方向上，连续行请求的活动、发出及已发出状态构成 `u_future` 的行预留条件。
+`u_future` 的 `future_issue` 和 `future_preissued` 参与请求有效与就绪计算；`future_preissued` 还参与清除 `u_lookahead`。反方向上，连续行请求的活动状态、发出标志及已发出标志共同构成 `u_future` 的行预留条件。
 
 | 条件或信号 | 请求流水行为 |
 |---|---|
@@ -369,7 +370,7 @@
 | 非描述符，非上述解码状态，非行末，且 `i_tap_wrap` | 0。 |
 | 非描述符，非上述解码状态，非行末，且 `!i_tap_wrap` | `i_kernel_column + 1` 的低 16 位。 |
 
-两个组地址独立于核列候选进行选择。下表中的组地址按 `{o_group[1], o_group[0]}` 顺序排列：
+两个组地址独立于核列候选完成选择。下表中的组地址按 `{o_group[1], o_group[0]}` 顺序排列：
 
 | 条件，按优先级排列 | 两个组地址 |
 |---|---|

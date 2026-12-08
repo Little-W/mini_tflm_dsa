@@ -38,7 +38,7 @@ if __name__=='__main__':
         ('组通道、起始通道、列数\n和高段关系','g_incoming_group_range.u_fits\nconv_descriptor_group_fits','o_group_fits'))
     two_paths('descriptor-read-state',
         ('prepared_offset_q\nprepared_bytes_q','u_word_span\nconv_descriptor_word_span','prepared_word_fits'),
-        ('i_request_tag\nprevious_tag_q','u_request_match\nconv_descriptor_match','tag_equal'))
+        ('i_capture_tag\no_prepared_tag','g_tag_match\ncompare_tag_equal_group_q','tag_match'))
     two_paths('im2col-geometry',
         ('bound_a / bound_b','g_coordinate_bound[].g_evaluate\n.u_step: conv_coordinate_step','o_bound_sum'),
         ('i_group_base_addr\nchannel_byte_offset','u_channel_address\nconv_full_address_add','o_channel_addr'))

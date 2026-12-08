@@ -6,7 +6,7 @@
 
 源码：[conv_read_cache.sv](../../../rtl/npu/dma/cache/conv_read_cache.sv)。该模块固定实例化 `conv_windowed_cache`，接口信号直接连接至窗口缓存。响应与预取信号由窗口缓存产生。
 
-窗口模式下，`epoch` 是通道分段编号，用于区分输入通道所在的分段；`progress` 是所处理请求服务的输出行号，输出行按结果图从上到下自 0 编号。解码后的 `retire` 是建议保留至的输出行号，作为缓存替换的参考。输入行、输出行、集合、路和索引的含义及字段计算方式见[窗口缓存复用原理](../design/window-cache-reuse.md)。
+窗口模式下，`epoch` 是通道分段编号，用于区分输入通道所在的分段；`progress` 是所处理请求服务的输出行号，输出行按结果图从上到下自 0 编号。解码后的 `retire` 是建议保留截止的输出行号，作为缓存替换的参考。输入行、输出行、集合、路和索引的含义及字段计算方式见[窗口缓存复用原理](../design/window-cache-reuse.md)。
 
 启用行号计算时，短像素模式会在 `retire` 计算中额外保留一个输出行，并将结果限制到 `output_h-1`。例如 5×5 输入、3×3 卷积核、步长 1、无补零、每个像素 8 字节且缓存行 16 字节时，输入行 1 实际用于输出行 0 和 1，建议保留至输出行 2；输入行 2 的保留参考也为 2。
 
@@ -65,7 +65,7 @@
 | `req_window_index_valid` | 输入 | 1 | 表示正式请求的窗口索引有效。 |
 | `req_window_index` | 输入 | 32 | 正式请求的窗口索引。 |
 | `req_window_epoch` | 输入 | 32 | 正式请求对应的通道分段编号。 |
-| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留至的输出行号，或等待解码的字段。 |
+| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留截止的输出行号，或等待解码的字段。 |
 | `req_window_progress` | 输入 | 32 | 所处理请求服务的输出行号，结果图从上到下自 0 编号。 |
 | `prefetch_valid` | 输入 | 1 | 表示预取请求有效。 |
 | `prefetch_ready` | 输出 | 1 | 表示能够接收预取请求。 |
@@ -73,7 +73,7 @@
 | `prefetch_window_index_valid` | 输入 | 1 | 表示预取窗口索引有效。 |
 | `prefetch_window_index` | 输入 | 32 | 预取目标窗口索引。 |
 | `prefetch_window_epoch` | 输入 | 32 | 预取目标的通道分段编号。 |
-| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留至的输出行号，或等待解码的字段。 |
+| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留截止的输出行号，或等待解码的字段。 |
 | `prefetch_next_fragment` | 输入 | 1 | 表示预取候选为后续片段。 |
 | `prefetch_ref_valid` | 输入 | 1 | 表示预取参考位置有效。 |
 | `prefetch_ref_addr` | 输入 | 32 | 预取参考位置的字节地址。 |
@@ -87,7 +87,7 @@
 
 ### `conv_windowed_cache`
 
-源码：[conv_windowed_cache.sv](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)。接口与 `conv_read_cache` 封装一致。独立实例默认 `SETS=32`、`WAYS=2`、`LINE_BYTES=16`、`DEMAND_DEPTH=4`。模块保存正式请求和对应响应，按接收顺序返回；预取队列深度为 8。地址集合在启用窗口索引且索引有效时取索引低 `SI` 位，否则由地址的两段集合位异或得到。
+源码：[conv_windowed_cache.sv](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)。接口与 `conv_read_cache` 封装一致。独立实例默认 `SETS=32`、`WAYS=2`、`LINE_BYTES=16`、`DEMAND_DEPTH=4`。模块保存正式请求和对应响应，按接收顺序返回；预取队列深度为 8。内部地址范围比较中，正式请求地址（`req_addr`）采用 8 位分组比较，其余范围比较则启用分段减法（`p_split_compare=1`）。地址集合在启用窗口索引且索引有效时取索引低 `SI` 位，否则由地址的两段集合位异或得到。
 
 该模块与封装的其余参数默认值相同：`BUS_WIDTH=32`、`READ_WIDTH=32`、`DMA_MAX_BYTES=256*(BUS_WIDTH/8)`、`SI=$clog2(SETS)`、`LB=$clog2(LINE_BYTES)`、`WB=$clog2(LINE_BYTES/4)`、`WI=(WAYS==1 ? 1 : $clog2(WAYS))`、`DEPTH=WAYS*SETS*(LINE_BYTES/4)`、`DA=$clog2(DEPTH)`、`TAGW=32-LB-SI`、`p_defer_retire_shift=1'b0`、`p_preview_request=1'b0`。
 
@@ -135,7 +135,7 @@
 | `req_window_index_valid` | 输入 | 1 | 表示正式请求的窗口索引有效。 |
 | `req_window_index` | 输入 | 32 | 正式请求的窗口索引。 |
 | `req_window_epoch` | 输入 | 32 | 正式请求对应的通道分段编号。 |
-| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留至的输出行号，或等待解码的字段。 |
+| `req_window_retire` | 输入 | 32 | 请求对应数据建议保留截止的输出行号，或等待解码的字段。 |
 | `req_window_progress` | 输入 | 32 | 所处理请求服务的输出行号，结果图从上到下自 0 编号。 |
 | `prefetch_valid` | 输入 | 1 | 表示预取请求有效。 |
 | `prefetch_ready` | 输出 | 1 | 表示能够接收预取请求。 |
@@ -143,7 +143,7 @@
 | `prefetch_window_index_valid` | 输入 | 1 | 表示预取窗口索引有效。 |
 | `prefetch_window_index` | 输入 | 32 | 预取目标窗口索引。 |
 | `prefetch_window_epoch` | 输入 | 32 | 预取目标的通道分段编号。 |
-| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留至的输出行号，或等待解码的字段。 |
+| `prefetch_window_retire` | 输入 | 32 | 预取数据建议保留截止的输出行号，或等待解码的字段。 |
 | `prefetch_next_fragment` | 输入 | 1 | 表示预取候选为后续片段。 |
 | `prefetch_ref_valid` | 输入 | 1 | 表示预取参考位置有效。 |
 | `prefetch_ref_addr` | 输入 | 32 | 预取参考位置的字节地址。 |
@@ -163,7 +163,7 @@
 
 ### `conv_sdp_ram`
 
-源码：[conv_sdp_ram.sv](../../../rtl/npu/dma/cache/conv_sdp_ram.sv)。参数 `DEPTH=1024` 以 32 位字计，`AW=$clog2(DEPTH)`，`WRITE_WIDTH=32`，`READ_WIDTH=32`。`rd_addr`、`wr_addr` 均为 `AW` 位，按 32 位字寻址；`wr_strb` 为 `WRITE_WIDTH/8` 位，每位控制一个字节。
+源码：[conv_sdp_ram.sv](../../../rtl/npu/dma/cache/conv_sdp_ram.sv)。参数 `DEPTH=1024` 以 32 位字计，`AW=$clog2(DEPTH)`，`WRITE_WIDTH=32`，`READ_WIDTH=32`；在非仿真综合分支中，内部 `regfile` 通过 `p_ram_style("block")` 显式指定块 RAM 实现。`rd_addr`、`wr_addr` 均为 `AW` 位，按 32 位字寻址；`wr_strb` 为 `WRITE_WIDTH/8` 位，每位控制一个字节。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|

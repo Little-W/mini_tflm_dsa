@@ -27,7 +27,7 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 | 模块及源码 | 接口、功能与周期 |
 |---|---|
 | [`requant_pkg`](../../../rtl/npu/writeback/requant_pkg.sv) | 定义 `REQUANT_LATENCY = 7`。`requant_prepare_multiplier(value, use_s16)` 对 S16 乘数进行最近偶数舍入并处理正向饱和；`requant_prepare_amount(value, use_s16)` 计算带范围处理的移位量。 |
-| [`requant_compute_lane`](../../../rtl/npu/writeback/requant/requant_compute_lane.sv) | `i_valid`、`i_lane_enable`、`i_value`、`i_multiplier`、`i_amount` 输入有效性和算术操作数；`i_s16`、`i_dst_offset`、`i_activation_min/max` 控制输出。`i_en` 推进流水，`i_clear` 清除有效状态；七个使能边沿后 `o_valid` 随 `o_s8/o_s16` 输出。S16 偏移取零；结果按配置边界和对应整数范围裁剪。`p_delayed_parameters` 适配延迟一个边沿提供的参数。 |
+| [`requant_compute_lane`](../../../rtl/npu/writeback/requant/requant_compute_lane.sv) | `i_valid`、`i_lane_enable`、`i_value`、`i_multiplier`、`i_amount` 输入有效性和算术操作数；`i_s16`、`i_dst_offset`、`i_activation_min/max` 控制输出。`i_en` 推进流水，`i_clear` 清除有效状态；七个使能边沿后 `o_valid` 随 `o_s8/o_s16` 输出。S16 偏移取零；结果按配置边界和对应整数范围裁剪（其中确定值采用符号位与高位检查判断 S16/S8 饱和，含未知位时保留完整比较）。`p_delayed_parameters` 适配延迟一个边沿提供的参数。 |
 | [`requant_shift_pipeline`](../../../rtl/npu/writeback/requant/requant_shift_pipeline.sv) | `i_product` 为 64 位有符号乘积，`i_amount` 为移位量。`i_en` 使能两级粗、细算术右移；输出 34 位 `o_quotient` 和最近偶数舍入增量 `o_increment`。 |
 | [`requant_round_add`](../../../rtl/npu/writeback/requant/requant_round_add.sv) | 组合计算 `i_a + i_b + i_increment`，输出定宽 `o_sum`；综合路径用于量化商、偏移和舍入位相加。 |
 | [`requant_group_buffer`](../../../rtl/npu/writeback/requant/requant_group_buffer.sv) | `i_group_start` 装入预留行数；`o_group_ready` 在待完成行数为零时有效。`i_row_valid` 写入行和结束标志，同步读取后用 `o_row_valid && i_row_ready` 消费；`i_output_valid` 释放一行预留。`i_clear` 清除状态，组启动优先于释放。输入侧没有逐行背压，调用方负责先预留且不超过容量。 |
@@ -52,16 +52,16 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 | `i_clear` | 输入 | `1 位` | 清除当前量化流水的有效状态 |
 | `i_valid` | 输入 | `1 位` | 当前待量化累加结果有效 |
 | `i_lane_enable` | 输入 | `1 位` | 当前通道参与本次量化运算 |
-| `i_value` | 输入 | `signed [31:0]` | 待重新量化的有符号32 位累加值 |
+| `i_value` | 输入 | `signed [31:0]` | 待重新量化的有符号 32 位累加值 |
 | `i_multiplier` | 输入 | `signed [31:0]` | 本次量化使用的有符号乘数 |
 | `i_amount` | 输入 | `[6:0]` | 乘积的总算术右移位数 |
-| `i_s16` | 输入 | `1 位` | 当前结果选择16 位输出格式 |
+| `i_s16` | 输入 | `1 位` | 当前结果选择 16 位输出格式 |
 | `i_dst_offset` | 输入 | `signed [31:0]` | 舍入后加入的输出零点偏移 |
 | `i_activation_min` | 输入 | `signed [31:0]` | 当前输出激活的最小允许值 |
 | `i_activation_max` | 输入 | `signed [31:0]` | 当前输出激活的最大允许值 |
 | `o_valid` | 输出 | `1 位` | 当前量化流水输出有效 |
-| `o_s8` | 输出 | `signed [7:0]` | 裁剪后的8 位有符号量化结果 |
-| `o_s16` | 输出 | `signed [15:0]` | 裁剪后的16 位有符号量化结果 |
+| `o_s8` | 输出 | `signed [7:0]` | 裁剪后的 8 位有符号量化结果 |
+| `o_s16` | 输出 | `signed [15:0]` | 裁剪后的 16 位有符号量化结果 |
 
 ### `requant_group_buffer` 端口
 
@@ -75,7 +75,7 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 | `o_group_ready` | 输出 | `1 位` | 缓存可为下一完整输出分组预留空间 |
 | `i_row_valid` | 输入 | `1 位` | 阵列提供的当前结果行有效 |
 | `i_row_tile_done` | 输入 | `1 位` | 当前输入结果行为矩阵块结束行 |
-| `i_row_data` | 输入 | `signed [31:0] [p_lanes]（非打包数组）` | 阵列提供的完整32 位累加结果行 |
+| `i_row_data` | 输入 | `signed [31:0] [p_lanes]（非打包数组）` | 阵列提供的完整 32 位累加结果行 |
 | `o_row_valid` | 输出 | `1 位` | 缓存向量化通路提供有效结果行 |
 | `o_row_tile_done` | 输出 | `1 位` | 当前输出结果行为矩阵块结束行 |
 | `o_row_data` | 输出 | `signed [31:0] [p_lanes]（非打包数组）` | 缓存送入量化通路的完整结果行 |
@@ -87,7 +87,7 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 | 端口 | 方向 | 位宽或范围 | 含义 |
 |---|---|---|---|
 | `i_rows` | 输入 | `[31:0]` | 需要处理的完整行数 |
-| `i_inverse_start` | 输入 | `[31:0]` | 当前组起始行的按位取反值 |
+| `i_inverse_start` | 输入 | `[31:0]` | 当前组起始行按位取反后的值 |
 | `o_difference` | 输出 | `[31:0]` | 完整行数减去当前组起始行的差值 |
 | `o_carry` | 输出 | `1 位` | 最高位输出进位 |
 
@@ -132,9 +132,9 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 |---|---|---|---|
 | `clk` | 输入 | `1 位` | 工作时钟 |
 | `i_en` | 输入 | `1 位` | 推进两级乘积右移流水 |
-| `i_product` | 输入 | `signed [63:0]` | 待舍入的64 位有符号乘积 |
+| `i_product` | 输入 | `signed [63:0]` | 待舍入的 64 位有符号乘积 |
 | `i_amount` | 输入 | `[6:0]` | 乘积的总算术右移位数 |
-| `o_quotient` | 输出 | `signed [33:0]` | 右移后保留的34 位有符号商 |
+| `o_quotient` | 输出 | `signed [33:0]` | 右移后保留的 34 位有符号商 |
 | `o_increment` | 输出 | `1 位` | 按最近偶数舍入规则需要加一 |
 
 ### `vec_requant` 端口

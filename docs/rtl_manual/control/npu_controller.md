@@ -82,3 +82,26 @@
 [可编辑时序源](../figures/control/timing/controller-start.json5) · [SVG](../figures/control/timing/controller-start.svg) · [离线交互页面](../figures/control/timing/controller-start.html)
 
 示例中复位已释放，配置有效，并且权重条件尚未使状态离开 `WEIGHT_START`。`calc_start` 在时钟上升沿 2 被采样，状态进入 `INIT`；上升沿 3 更新初始化输出并进入 `WEIGHT_START`，上升沿 4 清除初始化输出。图中输入变化表示在采样边沿之前已经稳定，间隔为示例而非固定任务延迟。
+
+## 控制组合辅助模块
+
+以下组合辅助模块用于配合 `npu_controller` 判断输入激活组的发射条件。
+
+### `npu_ia_issue_select`
+
+`o_prepared` 是部分和、数据、辅助条件及状态的与；`o_eligible` 再排除输出满；`o_trigger` 还要求偏置有效、可选或复用之一，并排除输出完成。
+
+| 信号 | 方向 | 位宽 | 含义 |
+|---|---|---|---|
+| `i_ps_ready` | 输入 | 1 | 部分和存储准备接收当前帧。 |
+| `i_data_ready` | 输入 | 1 | 输入数据有效且当前发送尚未结束。 |
+| `i_aux_ready` | 输入 | 1 | 计算尾部与量化参数已经准备完成。 |
+| `i_state_ready` | 输入 | 1 | 控制状态允许发送输入。 |
+| `i_output_complete` | 输入 | 1 | 任务已经完成时阻止触发新计算组。 |
+| `i_output_full` | 输入 | 1 | 输出容量不足时阻止触发。 |
+| `i_bias_valid` | 输入 | 1 | 当前组所需偏置有效。 |
+| `i_bias_optional` | 输入 | 1 | 当前组无需等待偏置。 |
+| `i_bias_reused` | 输入 | 1 | 当前组通过部分和回放，无需读取偏置。 |
+| `o_trigger` | 输出 | 1 | 所有发送条件满足时的组合触发。 |
+| `o_eligible` | 输出 | 1 | 数据、部分和、辅助条件、状态及输出空间已就绪。 |
+| `o_prepared` | 输出 | 1 | 数据、部分和、辅助条件及状态已就绪。 |

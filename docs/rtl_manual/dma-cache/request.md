@@ -4,7 +4,7 @@
 
 源码：[conv_cache_request_path.sv](../../../rtl/npu/dma/cache/request/conv_cache_request_path.sv)。默认 `p_sets=32`、`p_ways=2`、`p_line_bytes=16`、`p_bus_width=32`、`p_read_width=32`、`p_demand_depth=4`。请求描述宽度为 `131+p_set_width`，包括四个 32 位字段 `address`、`epoch`、`retire`、`progress`，集合号，以及 `geometry`、`event_first`、`in_range` 三个单比特。请求与响应队列由父模块保存，本模块形成队列进出事件、查询快照和响应选择。
 
-在窗口模式下，`epoch` 是通道分段编号，解码后的 `retire` 是请求对应数据建议保留至的输出行号，供缓存替换选择参考。`progress` 是所处理请求服务的输出行号，结果图的输出行从上到下自 0 编号。启用行号计算时，短像素模式额外保留一个输出行，并将结果限制到 `output_h-1`。通道分段编号描述输入通道的位置；输入行、输出行与缓存集合等位置概念见[窗口缓存复用原理](../design/window-cache-reuse.md)。
+在窗口模式下，`epoch` 是通道分段编号，解码后的 `retire` 是请求对应数据建议保留截止的输出行号，供缓存替换选择参考。`progress` 是所处理请求服务的输出行号，结果图的输出行从上到下自 0 编号。启用行号计算时，短像素模式额外保留一个输出行，并将结果限制到 `output_h-1`。通道分段编号描述输入通道的位置；输入行、输出行与缓存集合等位置概念见[窗口缓存复用原理](../design/window-cache-reuse.md)。
 
 `conv_cache_snapshot_fields` 用于单项需求队列分支。请求接收、查询及响应流程见[窗口缓存数据流](windowed-dataflow.md)。
 
@@ -34,7 +34,7 @@
 | `i_req_window_index_valid` | 输入 | 1 | 在窗口模式下指示正式请求窗口索引可用于计算组号。 |
 | `i_req_window_index` | 输入 | 32 | 提供正式请求窗口索引，其低位可作为请求组号。 |
 | `i_req_window_epoch` | 输入 | 32 | 随正式请求保存通道分段编号。 |
-| `i_req_window_retire` | 输入 | 32 | 保存请求对应数据建议保留至的输出行号或其待解码字段。 |
+| `i_req_window_retire` | 输入 | 32 | 保存请求对应数据建议保留截止的输出行号或其待解码字段。 |
 | `i_req_window_progress` | 输入 | 32 | 所处理请求服务的输出行号，结果图从上到下自 0 编号。 |
 | `i_fg_state` | 输入 | 2 | 提供前台状态，控制工作请求、缺失查询及普通响应的选择。 |
 | `i_fill_state` | 输入 | 2 | 提供填充状态，用于屏蔽正在填充的缓存路及跟踪填充活动。 |
@@ -86,7 +86,7 @@
 | `o_lookup_input_valid` | 输出 | 1 | 表示正式输入有效或预读功能已启用，可选择输入作为查询候选。 |
 | `o_preview_active` | 输出 | 1 | 指示正式请求可使用先前准备且匹配的预读结果。 |
 | `o_preview_source_select` | 输出 | 1 | 指示当前输入查询选择预读地址而非正式输入地址。 |
-| `o_retire_decode_output` | 输出 | `2 × 32` | 索引 0 输出工作请求的解码值，索引 1 输出预取的解码值；窗口模式下分别表示对应数据建议保留至的输出行号。 |
+| `o_retire_decode_output` | 输出 | `2 × 32` | 索引 0 输出工作请求的解码值，索引 1 输出预取的解码值；窗口模式下分别表示对应数据建议保留截止的输出行号。 |
 | `o_lookup_read_set` | 输出 | `p_set_width` | 输出当前同步存储读取选用的组号。 |
 | `o_lookup_snapshot_set` | 输出 | `p_set_width` | 输出在查询边沿保存的读取组号。 |
 | `o_lookup_read_word` | 输出 | 30 | 输出当前存储读取字地址，即所选字节地址的位 `[31:2]`。 |
@@ -143,16 +143,13 @@
 | [`conv_cache_demand_hit`](../../../rtl/npu/dma/cache/request/lookup/conv_cache_demand_hit.sv) | 缺失且查询就绪时，由旁路填充完成或普通路径任一路命中形成需求命中。 |
 | [`conv_cache_lookup_qualification`](../../../rtl/npu/dma/cache/request/lookup/conv_cache_lookup_qualification.sv) | 检查已保存读取请求的冲突和有效状态、预读同组同字的数据写入冲突，以及同组缓存标签和状态记录写入，判断查询结果是否可用。 |
 
-## 队列和行号解码辅助模块
+## 队列辅助模块
 
 | 模块 | 功能与行为 |
 |---|---|
 | [`conv_cache_queued_read_select`](../../../rtl/npu/dma/cache/request/queue/conv_cache_queued_read_select.sv) | 在缺失、队首、下一项和输入候选之间选择 2 位结果，选择条件包括队列是否为空、是否消费、是否存在多项以及输入是否有效。 |
-| [`conv_cache_queued_preview`](../../../rtl/npu/dma/cache/request/queue/conv_cache_queued_preview.sv) | 比较前拍预读选择、队列空闲、前台状态、32 位地址与集合号；保存的范围位需为确定值。 |
+| [`conv_cache_queued_preview`](../../../rtl/npu/dma/cache/request/queue/conv_cache_queued_preview.sv) | 比较前拍预读选择、队列空闲、前台状态、32 位地址（按低 2 位加 10 组 3 位并行分组）与集合号；保存的范围位需为确定值。 |
 | [`conv_cache_request_qualification`](../../../rtl/npu/dma/cache/request/queue/conv_cache_request_qualification.sv) | 存在待处理项，且旁路有效或查询快照有效并匹配时，输出处理事件。 |
-| [`conv_cache_retire_decode`](../../../rtl/npu/dma/cache/request/queue/conv_cache_retire_decode.sv) | 根据 32 位描述字段中的 `[17:0]` 和 `[21:18]` 计算右移结果；位 22 为 1 时输出 `32'hffff_ffff`，分别计算输入与保存值后选择来源。 |
-| [`conv_cache_retire_shift`](../../../rtl/npu/dma/cache/request/queue/conv_cache_retire_shift.sv) | 对 18 位输入按 2 位选择值右移 0、`p_step`、`2*p_step` 或 `3*p_step`，默认 `p_step=1`。 |
-| [`conv_cache_retire_select`](../../../rtl/npu/dma/cache/request/queue/conv_cache_retire_select.sv) | 按请求来源选择相应行号的单个位，来源的禁止释放标志为 1 时该位输出为 1。 |
 
 ## 响应和快照辅助模块
 
@@ -328,36 +325,6 @@
 | `i_snapshot_valid` | 输入 | 1 | 查询快照有效。 |
 | `i_snapshot_match` | 输入 | 1 | 查询快照与请求匹配。 |
 | `o_fire` | 输出 | 1 | 容量可用且旁路启用，或容量可用且快照有效并匹配时置位。 |
-
-#### conv_cache_retire_decode
-
-| 信号 | 方向 | 位宽 | 作用 |
-|---|---|---|---|
-| `i_use_incoming` | 输入 | 1 | 选择正式输入请求的释放描述。 |
-| `i_incoming` | 输入 | 32 | 正式输入的行号描述：`[17:0]` 为待右移的数、`[21:18]` 为右移量、`[22]` 为禁止释放标志。 |
-| `i_saved` | 输入 | 32 | 已保存请求的释放描述，字段格式与 `i_incoming` 相同。 |
-| `o_retire` | 输出 | 32 | 窗口模式下表示对应数据建议保留至的输出行号；禁止释放时为 `32'hffff_ffff`。 |
-
-#### conv_cache_retire_select
-
-| 信号 | 方向 | 位宽 | 作用 |
-|---|---|---|---|
-| `i_use_incoming` | 输入 | 1 | 选择正式输入请求；过程条件未成立时选择已保存请求。 |
-| `i_incoming_disabled` | 输入 | 1 | 正式输入请求禁止释放缓存行。 |
-| `i_saved_disabled` | 输入 | 1 | 已保存请求禁止释放缓存行。 |
-| `i_incoming_bit` | 输入 | 1 | 正式输入请求移位后的候选位。 |
-| `i_saved_bit` | 输入 | 1 | 已保存请求移位后的候选位。 |
-| `o_bit` | 输出 | 1 | 所选来源禁止释放时为 1，否则为该来源的候选位。 |
-
-#### conv_cache_retire_shift
-
-参数默认值：`p_step=1`。
-
-| 信号 | 方向 | 位宽 | 作用 |
-|---|---|---|---|
-| `i_row` | 输入 | 18 | 本级待移位的行号。 |
-| `i_shift` | 输入 | 2 | 选择右移 `0`、`p_step`、`2*p_step` 或 `3*p_step` 位。 |
-| `o_row` | 输出 | 18 | 本级右移后的行号；选择值含未知位时为未知值。 |
 
 #### conv_cache_response_data_select
 

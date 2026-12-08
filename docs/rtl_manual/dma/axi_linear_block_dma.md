@@ -45,7 +45,7 @@
 | `rd_valid_cols` | input | `[REG_WIDTH-1:0]` | 块读取：每行实际有效的元素数 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_burst_len_m1` | input | `[7:0]` | 块读取：每行突发传输拍数减一 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_slot_id` | input | `[((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0]` | 块读取：读取结果写入的缓存槽号 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
-| `rd_use_16bits` | input | `1 位` | 块读取：输入元素采用16 位格式 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
+| `rd_use_16bits` | input | `1 位` | 块读取：输入元素采用 16 位格式 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 块读取：输入元素的有符号零点 | rd_start && rd_start_ready && !abort 时于上升沿接收读命令 |
 | `rd_busy` | output | `1 位` | 块读取：块传输正在执行 | 组合状态输出 |
 | `rd_done` | output | `1 位` | 块读取：本次块传输完成 | 最后一行的最后一次数据传输被接收后，在后续寄存周期有效 |
@@ -91,7 +91,7 @@
 | `wr_col_base` | output | `[$clog2(SIZE)-1:0]` | 解包结果首通道在矩阵块内的列号 | wr_valid 对应元素通道有效时使用；输出没有 ready |
 | `wr_data` | output | `signed [DATA_WIDTH-1:0]；数组 [BUS_WIDTH/8]` | 解包后写入缓存的有符号元素数组 | wr_valid 对应元素通道有效时使用；输出没有 ready |
 | `wr_valid` | output | `1 位；数组 [BUS_WIDTH/8]` | 解包结果各通道的写入有效标记 | wr_valid 对应元素通道有效时使用；输出没有 ready |
-| `wr_use_16bits` | output | `1 位` | 当前解包结果采用16 位格式 | wr_valid 对应元素通道有效时使用；输出没有 ready |
+| `wr_use_16bits` | output | `1 位` | 当前解包结果采用 16 位格式 | wr_valid 对应元素通道有效时使用；输出没有 ready |
 | `rd_raw_data` | output | `[BUS_WIDTH-1:0]` | 块读取：未经元素解包的总线读取数据 | rd_raw_valid 为 1 时原始读取数据和位置有效 |
 | `rd_raw_valid` | output | `1 位` | 块读取：原始总线读取数据有效 | rd_raw_valid 为 1 时原始读取数据和位置有效 |
 | `rd_raw_row` | output | `[$clog2(SIZE)-1:0]` | 块读取：原始读取数据在块内的行号 | rd_raw_valid 为 1 时原始读取数据和位置有效 |

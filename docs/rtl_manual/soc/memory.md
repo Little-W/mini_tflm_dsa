@@ -36,7 +36,7 @@
 
 ![FPGA 存储体访问](../figures/soc/fpga-ram-bank-path.png)
 
-[可编辑的 FPGA 存储体访问图](../figures/soc/fpga-ram-bank-path.drawio)。图示 A 端口，B 端口采用对应的独立地址译码和返回选择。地址 `[16:3]` 选择体内 64 位字，地址第 2 位选择 32 位半字。
+[可编辑的 FPGA 存储体访问图](../figures/soc/fpga-ram-bank-path.drawio)。图示 A 端口，B 端口则采用对应的独立地址译码与返回选择。地址 `[16:3]` 选择体内 64 位字，地址第 2 位选择 32 位半字。
 
 | `axi_inferred_shared_ram` 端口 | 方向 | 位宽 | 含义 |
 |---|---|---|---|

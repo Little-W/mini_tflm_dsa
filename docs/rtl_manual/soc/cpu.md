@@ -156,7 +156,7 @@ NPU 完成时，`done_sticky` 与 `irq_enable` 同时为 1 将产生 `npu_irq`�
 | `pico_operand_comparison` | `o_signed_less` | 输出 | 1 | 第一操作数按有符号数比较小于第二操作数。 |
 | `pico_sequential_address` | `i_address` | 输入 | 32 | 当前指令地址。 |
 | `pico_sequential_address` | `i_compressed` | 输入 | 1 | 当前指令采用 16 位压缩编码。 |
-| `pico_sequential_address` | `o_address` | 输出 | 32 | 根据指令长度推进后的顺序地址。 |
+| `pico_sequential_address` | `o_address` | 输出 | 32 | 根据指令长度递进后的顺序地址。 |
 | `pico_result_negation` | `i_value` | 输入 | 32 | 待取二进制补码的值。 |
 | `pico_result_negation` | `o_value` | 输出 | 32 | 输入值的二进制补码。 |
 

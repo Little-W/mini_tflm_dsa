@@ -4,7 +4,7 @@
 
 ## 层次关系
 
-`conv_read_cache` 固定实例化 `conv_windowed_cache`。窗口实现包含 `conv_cache_request_path`、每路一个 `conv_cache_metadata_way` 和 `conv_sdp_ram`，以及目录外的 `conv_axi_span_reader`、预取检查和填充选择等辅助模块。请求路径包含查询、队列、响应与快照辅助模块；各路使用 `conv_cache_rank_table` 记录替换顺序的来源。`conv_next_use_predictor` 为独立的几何预测模块。
+`conv_read_cache` 固定实例化 `conv_windowed_cache`。窗口实现包含 `conv_cache_request_path`、每路一个 `conv_cache_metadata_way` 和 `conv_sdp_ram`，以及目录外的 `conv_axi_span_reader`、预取检查和填充选择等辅助模块。其中，请求路径包含查询、队列、响应与快照辅助模块，各路通过 `conv_cache_rank_table` 记录替换优先级依据；`conv_next_use_predictor` 则作为独立的几何预测模块存在。
 
 ## 分册索引
 

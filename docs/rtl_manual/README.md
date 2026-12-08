@@ -56,7 +56,7 @@
 
 [时序用例索引](timing/README.md)集中说明顶层寄存器控制、前端请求接替、窗口队列以及范围读取。各例列出初始条件、关键上升沿、时序图及对应的仿真入口。
 
-[完整长周期场景](timing/long-scenarios.md)进一步展示冷缓存填充、多通道连续返回、错误排空与恢复，以及1326周期的NPU真实计算、量化、写回和完成过程。
+[完整长周期场景](timing/long-scenarios.md)进一步展示冷缓存填充、多通道连续返回、错误排空与恢复，以及 1326 周期的 NPU 真实计算、量化、写回和完成过程。
 
 ### 顶层接口
 
@@ -198,3 +198,10 @@ AXI-Lite 写地址和写数据分别通过各自的 `VALID && READY` 接收并�
 - [`soc_axil_ctrl.sv`](../../rtl/soc/peripherals/soc_axil_ctrl.sv)、[`soc_axil_simpleuart.sv`](../../rtl/soc/peripherals/soc_axil_simpleuart.sv)：系统控制和 UART 接口。
 - [`dsa_accel.h`](../../drivers/dsa_accel.h)：软件基地址、部分寄存器定义及矩阵接口。
 - [`npu.mk`](../../config/npu.mk)：当前通用构建配置。
+
+## 近期 RTL 时序、面积与 16 PE 利用率优化摘要
+
+- **共享重量化并行度扩展**：`npu_top` 在 7 银行共享存储模式下将 `REQUANT_COMPUTE_LANES` 由固定 2 路调整为随向量配置自适应（8 PE 下默认 4 路、16 PE 下默认 8 路），显著缩短深度卷积重量化串行批次数。
+- **向量引擎与写回优化**：`vector_engine_operand_store` 新增 16 PE 对齐直读通路并将全局池化单次突发容量 `pool_capacity` 由 `2*p_tile` 提升至 `4*p_tile`；`vector_pe` 移除 `low_difference` 的额外 DSP 绑定；`vector_writeback` 采用扁平打包向量与基 4 桶形移位器。
+- **DMA 与窗口缓存关键路径压缩**：`conv_cache_request_path` 在 `p_demand_depth > 1` 时统一经响应队列寄存输出以切断缓存 BRAM 至 `axi_dual_block_dma` 输出寄存器的跨模块长组合路径；`axi_linear_block_dma` 将连续行合并乘加拆分为单拍快路径与两拍部分积流水。
+- **im2col 前端、共享存储与调度优化**：`conv_descriptor_read_state` 采用 3 位分组单级标签比较，`conv_im2col_runtime_registers` 消除 `o_tile_done` 冗余优先级链；`ia_ps_shared_ram` 按存储体角色解耦仲裁并改用两级 4:1 读选择树；`requant_compute_lane` 与 `ps_window_scheduler` 通过分段进位选择与关键中间量寄存将最长组合深度压至 8~9 级。

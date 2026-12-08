@@ -35,7 +35,7 @@
 | `kernel_column_position` | `i_group`, `i_offset`, `i_base` → `o_position` | 组合计算分组列位置，处理指定的截断与进位。本目录当前没有实例引用。 |
 | `kernel_column_select4` | `i_select`, `i_data0` 至 `i_data3` → `o_data` | 二位索引选择四路列数据，供权重输出旋转使用。 |
 | `kernel_completion_check` | `i_pending_loads`, `i_pending_sends`, `i_issued_zero`, `i_issued_one`, `i_all_loads_done`, `i_all_loads_issued`, `i_load_done` → `o_complete` | 检查当前发送完成后是否覆盖全部加载，包含定宽计数回绕。 |
-| `kernel_group_step` | `i_step`, `i_reuse` → `o_product` | 按支持的复用系数形成定宽组步长，未列出的系数取 1。 |
+| `kernel_group_step` | `i_step`, `i_reuse` → `o_product` | 按支持的复用系数形成定宽组步长（已知步长下 2 的幂次及 25 采用移位或移位相加，含未知位时保留乘法四态传播），未列出的系数取 1。 |
 | `kernel_request_idle` | `i_request`, `i_granted`, `i_quiescent` → `o_start`, `o_idle` | `o_start` 为请求和授予的组合；空闲同时排除当周期新接收。 |
 | `kernel_traversal_count` | `i_column`, `i_group`, `i_group_limit`, `i_repeat`, `i_repeat_limit` → `o_column_next`, `o_group_last`, `o_repeat_last` | 并行形成列递增和两个遍历边界。 |
 | `kernel_count_increment` | `i_value` → `o_next` | 组合定宽加一，溢出回绕。 |

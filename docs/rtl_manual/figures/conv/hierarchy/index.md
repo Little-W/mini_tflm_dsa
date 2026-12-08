@@ -146,12 +146,6 @@
 
 [可编辑图源](conv_word_address_match.drawio)
 
-## `conv_coordinate_range`
-
-![conv_coordinate_range 实例层次](conv_coordinate_range.png)
-
-[可编辑图源](conv_coordinate_range.drawio)
-
 ## `conv_stream_epoch_sum`
 
 ![conv_stream_epoch_sum 实例层次](conv_stream_epoch_sum.png)

@@ -62,7 +62,7 @@
 | `ia_rows_to_read` | input | `[REG_WIDTH-1:0]` | 输入激活读取：本次块传输的行数 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_burst_len_m1` | input | `[7:0]` | 输入激活读取：每行突发传输拍数减一 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_slot_id` | input | `[((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0]` | 输入激活读取：读取结果写入的缓存槽号 | ia_start && ia_granted 时于上升沿接收字段 |
-| `ia_use_16bits` | input | `1 位` | 输入激活读取：输入元素采用16 位格式 | ia_start && ia_granted 时于上升沿接收字段 |
+| `ia_use_16bits` | input | `1 位` | 输入激活读取：输入元素采用 16 位格式 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 输入激活读取：输入元素的有符号零点 | ia_start && ia_granted 时于上升沿接收字段 |
 | `ia_busy` | output | `1 位` | 输入激活读取：块传输正在执行 | 组合输出，表示该客户端仍有在途命令 |
 | `ia_done` | output | `1 位` | 输入激活读取：本次块传输完成 | 对应 DMA 命令完成周期有效；归属由返回标签或写归属确定 |
@@ -72,7 +72,7 @@
 | `ia_wr_data` | output | `signed [DATA_WIDTH-1:0]；数组 [DATA_LANES]` | 输入激活读取：写入缓存的解包元素数组 | ia_wr_valid 对应通道有效时使用；组合路由结果 |
 | `ia_wr_valid` | output | `1 位；数组 [DATA_LANES]` | 输入激活读取：解包元素各通道的写入有效标记 | ia_wr_valid 对应通道有效时使用；组合路由结果 |
 | `ia_wide_im2col` | input | `1 位` | 输入激活读取：选择宽数据通道的图像展开读取 | IA 图像命令送入 DMA 时参与宽数据通道选择 |
-| `ia_wr_use_16bits` | output | `1 位` | 输入激活读取：返回元素采用16 位格式 | ia_wr_valid 对应通道有效时使用；组合路由结果 |
+| `ia_wr_use_16bits` | output | `1 位` | 输入激活读取：返回元素采用 16 位格式 | ia_wr_valid 对应通道有效时使用；组合路由结果 |
 | `kernel_req` | input | `1 位` | 驻留操作数读取：请求共享 DMA 使用权 | 保持请求直至 kernel_granted；未启动前可撤销 |
 | `kernel_granted` | output | `1 位` | 驻留操作数读取：共享 DMA 已授予当前请求 | kernel_start && kernel_granted 时于上升沿接收命令 |
 | `kernel_start` | input | `1 位` | 驻留操作数读取：启动本次块传输 | kernel_start && kernel_granted 时于上升沿接收命令 |
@@ -86,7 +86,7 @@
 | `kernel_rows_to_read` | input | `[REG_WIDTH-1:0]` | 驻留操作数读取：本次块传输的行数 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_burst_len_m1` | input | `[7:0]` | 驻留操作数读取：每行突发传输拍数减一 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_slot_id` | input | `1 位` | 驻留操作数读取：读取结果写入的缓存槽号 | kernel_start && kernel_granted 时于上升沿接收字段 |
-| `kernel_use_16bits` | input | `1 位` | 驻留操作数读取：输入元素采用16 位格式 | kernel_start && kernel_granted 时于上升沿接收字段 |
+| `kernel_use_16bits` | input | `1 位` | 驻留操作数读取：输入元素采用 16 位格式 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 驻留操作数读取：输入元素的有符号零点 | kernel_start && kernel_granted 时于上升沿接收字段 |
 | `kernel_busy` | output | `1 位` | 驻留操作数读取：块传输正在执行 | 组合输出，表示该客户端仍有在途命令 |
 | `kernel_done` | output | `1 位` | 驻留操作数读取：本次块传输完成 | 对应 DMA 命令完成周期有效；归属由返回标签或写归属确定 |
@@ -104,7 +104,7 @@
 | `bias_rows_to_read` | input | `[REG_WIDTH-1:0]` | 偏置读取：本次块传输的行数 | bias_start && bias_granted 时于上升沿接收字段 |
 | `bias_burst_len_m1` | input | `[7:0]` | 偏置读取：每行突发传输拍数减一 | bias_start && bias_granted 时于上升沿接收字段 |
 | `bias_slot_id` | input | `1 位` | 偏置读取：读取结果写入的缓存槽号 | bias_start && bias_granted 时于上升沿接收字段 |
-| `bias_use_16bits` | input | `1 位` | 偏置读取：输入元素采用16 位格式 | bias_start && bias_granted 时于上升沿接收字段 |
+| `bias_use_16bits` | input | `1 位` | 偏置读取：输入元素采用 16 位格式 | bias_start && bias_granted 时于上升沿接收字段 |
 | `bias_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 偏置读取：输入元素的有符号零点 | bias_start && bias_granted 时于上升沿接收字段 |
 | `bias_busy` | output | `1 位` | 偏置读取：块传输正在执行 | 组合输出，表示该客户端仍有在途命令 |
 | `bias_done` | output | `1 位` | 偏置读取：本次块传输完成 | 对应 DMA 命令完成周期有效；归属由返回标签或写归属确定 |
@@ -113,7 +113,7 @@
 | `bias_wr_col_base` | output | `[$clog2(DMA_SIZE)-1:0]` | 偏置读取：返回数据首通道在矩阵块内的列号 | bias_wr_valid 对应通道有效时使用；组合路由结果 |
 | `bias_wr_data` | output | `signed [7:0]；数组 [BUS_WIDTH/8]` | 偏置读取：写入缓存的解包元素数组 | bias_wr_valid 对应通道有效时使用；组合路由结果 |
 | `bias_wr_valid` | output | `1 位；数组 [BUS_WIDTH/8]` | 偏置读取：解包元素各通道的写入有效标记 | bias_wr_valid 对应通道有效时使用；组合路由结果 |
-| `bias_wr_use_16bits` | output | `1 位` | 偏置读取：返回元素采用16 位格式 | bias_wr_valid 对应通道有效时使用；组合路由结果 |
+| `bias_wr_use_16bits` | output | `1 位` | 偏置读取：返回元素采用 16 位格式 | bias_wr_valid 对应通道有效时使用；组合路由结果 |
 | `quant_req` | input | `1 位` | 量化参数读取：请求共享 DMA 使用权 | 保持请求直至 quant_granted；未启动前可撤销 |
 | `quant_granted` | output | `1 位` | 量化参数读取：共享 DMA 已授予当前请求 | quant_start && quant_granted 时于上升沿接收命令 |
 | `quant_start` | input | `1 位` | 量化参数读取：启动本次块传输 | quant_start && quant_granted 时于上升沿接收命令 |
@@ -123,7 +123,7 @@
 | `quant_rows_to_read` | input | `[REG_WIDTH-1:0]` | 量化参数读取：本次块传输的行数 | quant_start && quant_granted 时于上升沿接收字段 |
 | `quant_burst_len_m1` | input | `[7:0]` | 量化参数读取：每行突发传输拍数减一 | quant_start && quant_granted 时于上升沿接收字段 |
 | `quant_slot_id` | input | `1 位` | 量化参数读取：读取结果写入的缓存槽号 | quant_start && quant_granted 时于上升沿接收字段 |
-| `quant_use_16bits` | input | `1 位` | 量化参数读取：输入元素采用16 位格式 | quant_start && quant_granted 时于上升沿接收字段 |
+| `quant_use_16bits` | input | `1 位` | 量化参数读取：输入元素采用 16 位格式 | quant_start && quant_granted 时于上升沿接收字段 |
 | `quant_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 量化参数读取：输入元素的有符号零点 | quant_start && quant_granted 时于上升沿接收字段 |
 | `quant_busy` | output | `1 位` | 量化参数读取：块传输正在执行 | 组合输出，表示该客户端仍有在途命令 |
 | `quant_done` | output | `1 位` | 量化参数读取：本次块传输完成 | 对应 DMA 命令完成周期有效；归属由返回标签或写归属确定 |
@@ -142,7 +142,7 @@
 | `dw_rows_to_read` | input | `[REG_WIDTH-1:0]` | 向量与窗口读取：本次块传输的行数 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_valid_cols` | input | `[REG_WIDTH-1:0]` | 向量与窗口读取：每行实际有效的元素数 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_burst_len_m1` | input | `[7:0]` | 向量与窗口读取：每行突发传输拍数减一 | dw_start && dw_granted 时于上升沿接收字段 |
-| `dw_use_16bits` | input | `1 位` | 向量与窗口读取：输入元素采用16 位格式 | dw_start && dw_granted 时于上升沿接收字段 |
+| `dw_use_16bits` | input | `1 位` | 向量与窗口读取：输入元素采用 16 位格式 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_lhs_zp` | input | `signed [REG_WIDTH-1:0]` | 向量与窗口读取：输入元素的有符号零点 | dw_start && dw_granted 时于上升沿接收字段 |
 | `dw_busy` | output | `1 位` | 向量与窗口读取：块传输正在执行 | 组合输出，表示该客户端仍有在途命令 |
 | `dw_done` | output | `1 位` | 向量与窗口读取：本次块传输完成 | 对应 DMA 命令完成周期有效；归属由返回标签或写归属确定 |

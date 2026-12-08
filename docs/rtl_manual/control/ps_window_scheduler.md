@@ -62,3 +62,39 @@
 [可编辑时序源](../figures/control/timing/scheduler-command.json5) · [SVG](../figures/control/timing/scheduler-command.svg) · [离线交互页面](../figures/control/timing/scheduler-command.html)
 
 示例中 `command_pressure` 保持低电平；接收方先暂停两个周期，然后在上升沿 4 接收命令。活动标志在该边沿后置位；上升沿 7 采样到 `command_complete` 后清除。图中斜线区域表示该示例不限定命令字段值；等待及执行周期数由实际接收方和执行过程决定。
+
+## 调度组合辅助模块
+
+以下三个组合辅助模块用于配合 `ps_window_scheduler` 完成物理存储容量检查、候选归并及优先级仲裁。
+
+### `ps_capacity_limits`
+
+根据静态参数构建容量表。每行按四个 128 位字计算，表项为 `min(p_max_rows, floor(banks × floor((p_bank_bytes/16)/frames)/4))`。支持的存储体数量为 `p_total_banks-1`、`p_total_banks-2` 和 `p_total_banks-4`。`i_frames` 为零时 `o_frames_fit` 为高；`i_bank_count` 为零时两个输出均为高。
+
+| 信号 | 方向 | 位宽 | 含义 |
+|---|---|---|---|
+| `i_frame_rows` | 输入 | `p_rows_width` | 一个待保留部分和帧的有效行数。 |
+| `i_frames` | 输入 | `p_frames_width` | 同时保留的部分和帧数，用于索引容量表。 |
+| `i_bank_count` | 输入 | 32 | 分配给部分和的物理存储块数。 |
+| `i_frame_slice_tiles` | 输入 | 32 | 单条帧命令沿流式行方向处理的矩阵块数。 |
+| `i_use_frame_commands` | 输入 | 1 | 置位时允许切片块数参与单命令容量检查。 |
+| `o_frames_fit` | 输出 | 1 | 全部活动帧的行数满足所选存储体的容量，或满足上述空集合条件。 |
+| `o_admission_fit` | 输出 | 1 | 单命令行数或允许的切片块数满足容量，或存储体数量为零。 |
+
+### `ps_scheduler_any`
+
+该模块按六输入归并树计算候选标记的逻辑或。
+
+| 信号 | 方向 | 位宽 | 含义 |
+|---|---|---|---|
+| `i_value` | 输入 | `p_width` | 需要归并的候选标记向量。 |
+| `o_any` | 输出 | 1 | 至少一个输入标记有效时为高。 |
+
+### `ps_scheduler_priority`
+
+该模块选择最低编号的有效候选；无候选时输出零，使用方须独立检查是否存在候选。
+
+| 信号 | 方向 | 位宽 | 含义 |
+|---|---|---|---|
+| `i_eligible` | 输入 | `p_frames` | 各候选帧的可调度标记。 |
+| `o_id` | 输出 | `p_id_width` | 最低编号的有效候选帧编号。 |

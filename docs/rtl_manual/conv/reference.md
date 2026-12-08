@@ -22,7 +22,7 @@ NHWC 表示按批次、高度、宽度、通道排列张量数据；INT8 表示 
 
 该模块将虚拟的有符号 16 位展开矩阵地址转换为输出位置 `p0` 和累加位置 `q0`，经 `u_front` 读取实际 NHWC 输入张量，再由 `u_write` 转换为输入加载器写入格式。虚拟矩阵不需要分配实际存储。
 
-[逐信号接口表](conv_ia_tile_path.md#逐信号接口)。
+[逐信号接口表](tile_path.md#逐信号接口)。
 
 `init_cfg && cfg_ready` 时保存虚拟基地址和步长；步长为零或奇数时设置错误。`tl_start && !tl_busy` 时接收分块，检查地址和行数后进入 `DIV_START`、`DIV_WAIT`，逐周期累加步长求得行号；剩余字节偏移右移一位得到 `q0`。`ISSUE` 状态等待前端的 `tile_ready`，`WAIT_TILE` 等待 `fe_done`。错误进入 `FAULT`，可通过新的有效配置重新初始化。
 
@@ -97,7 +97,7 @@ NHWC 表示按批次、高度、宽度、通道排列张量数据；INT8 表示 
 | `conv_descriptor_output_accept` | `o_accept = i_enabled && (i_idle || (i_write_ready && i_chunk_end && i_output))`。 | 组合。 |
 | `conv_im2col_descriptor_state` | 根据 `i_invalid`、`i_fast`、`i_padding`、`i_word_hit`、`i_cache_req_ready` 选择枚举 `o_state`；快速路径可选择检查、零填充、数据流、等待字或发起读取状态。 | 组合；`p_register_descriptor` 影响状态选择。 |
 
-`conv_im2col_admission` 的[逐信号接口表](conv_im2col_admission.md#逐信号接口)列出了所有输入和输出。
+`conv_im2col_admission` 的[逐信号接口表](descriptor_admission.md#逐信号接口)列出了所有输入和输出。
 
 #### 描述符地址与提交模块
 
@@ -166,7 +166,7 @@ NHWC 表示按批次、高度、宽度、通道排列张量数据；INT8 表示 
 
 ### `conv_axi_read_guard`
 
-模块在 `cfg_valid` 时保存四组 `cfg_base` 与 `cfg_end`，其中结束地址为不包含在范围内的右端点。启用时限制外部读取范围，对边界处无效字节补零；满足条件的请求可保持突发形式，边界请求使用较小传输。上游和外部 AXI 信号逐项列于[接口表](conv_axi_read_guard.md#逐信号接口)；`o_arb_arvalid` 指示提交给仲裁器的地址请求有效，`idle` 表示保护逻辑及已接收事务均空闲。`SPLIT_GEMM_4K` 控制非卷积模式下的页边界处理。
+模块在 `cfg_valid` 时保存四组 `cfg_base` 与 `cfg_end`，其中结束地址为不包含在范围内的右端点。启用时限制外部读取范围，对边界处无效字节补零；满足条件的请求可保持突发形式，边界请求使用较小传输。上游和外部 AXI 信号逐项列于[接口表](axi_read.md#逐信号接口)；`o_arb_arvalid` 指示提交给仲裁器的地址请求有效，`idle` 表示保护逻辑及已接收事务均空闲。`SPLIT_GEMM_4K` 控制非卷积模式下的页边界处理。
 
 ## 向量处理
 
@@ -174,7 +174,7 @@ NHWC 表示按批次、高度、宽度、通道排列张量数据；INT8 表示 
 
 向量引擎连接任务控制、地址计算、操作数存储、运算和结果写回，支持向量求和与极值计算、逐元素运算、量化加法、深度卷积、池化和 Softmax。主要实例包括 `u_control`、`u_address`、`u_operand_store`、`u_config_check`、`u_writeback`、生成数组中的 `u_pe`、`u_reduce_alu`、`u_scalar_multiplier`、`u_softmax`、`u_rounding` 和 `u_activation`。
 
-[逐信号接口表](vector_engine.md#逐信号接口)。
+[逐信号接口表](vector_submodules.md#逐信号接口)。
 
 任务完成信息使用 `done_valid && done_ready` 握手；结果数据使用 `src_wvalid && src_wready` 握手。窗口请求和响应分别使用各自的 `valid/ready` 对。任务完成前接收已经发出的存储响应。
 
