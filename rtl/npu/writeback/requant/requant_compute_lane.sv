@@ -40,7 +40,11 @@ module requant_compute_lane #(
     logic [p_stages-1:0] s16_mode_q;
     logic signed [31:0] offset_q [p_stages-2];
     logic signed [31:0] minimum_q [p_stages-1], maximum_q [p_stages-1];
-    logic wide_input_error;
+    logic [3:0] range_equal, range_greater;
+    logic [3:0] range_equal_saved, range_greater_saved;
+    logic range_inputs_known, range_known_saved;
+    logic wide_valid_saved, wide_other_error_saved;
+    logic range_invalid_saved;
     logic [6:0] amount_q [p_amount_stages];
     logic product_i_en;
     logic signed [31:0] product_i_a, product_i_b;
@@ -61,9 +65,27 @@ module requant_compute_lane #(
     assign arithmetic_en = rst_n && i_en && !i_clear;
     assign o_valid = valid_q[p_stages-1];
     assign o_wide_error = wide_error_q[p_stages-1];
-    assign wide_input_error = i_wide_mode && ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
-        (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7) ||
-        ($signed(i_activation_min) > $signed(i_activation_max)));
+    // Each comparison group is captured at the existing input pipeline boundary.
+    for (genvar group = 0; group < 4; group++) begin : g_input_range
+        assign range_equal[group] = i_activation_min[8*group +: 8] == i_activation_max[8*group +: 8];
+        if (group == 3) begin : g_signed
+            assign range_greater[group] = $signed(i_activation_min[31:24]) > $signed(i_activation_max[31:24]);
+        end else begin : g_unsigned
+            assign range_greater[group] = i_activation_min[8*group +: 8] > i_activation_max[8*group +: 8];
+        end
+    end
+    always_comb begin
+        range_inputs_known = 1'b0;
+        case (^{i_activation_min, i_activation_max})
+            1'b0, 1'b1: range_inputs_known = 1'b1;
+            default: begin end
+        endcase
+    end
+    // A relational comparison with any unknown input yields an unknown result.
+    assign range_invalid_saved = range_known_saved ?
+        (range_greater_saved[3] || (range_equal_saved[3] && range_greater_saved[2]) ||
+         (range_equal_saved[3] && range_equal_saved[2] && range_greater_saved[1]) ||
+         (range_equal_saved[3] && range_equal_saved[2] && range_equal_saved[1] && range_greater_saved[0])) : 1'bx;
     assign product_i_en = arithmetic_en;
     assign product_i_a = i_value;
     assign product_i_b = i_multiplier;
@@ -172,6 +194,11 @@ module requant_compute_lane #(
             valid_q <= '0;
             lane_enable_q <= '0;
             wide_error_q <= '0;
+            range_equal_saved <= '0;
+            range_greater_saved <= '0;
+            range_known_saved <= 1'b1;
+            wide_valid_saved <= 1'b0;
+            wide_other_error_saved <= 1'b0;
             s16_mode_q <= '0;
             o_s8 <= '0;
             o_s16 <= '0;
@@ -179,13 +206,25 @@ module requant_compute_lane #(
             valid_q <= '0;
             lane_enable_q <= '0;
             wide_error_q <= '0;
+            range_equal_saved <= '0;
+            range_greater_saved <= '0;
+            range_known_saved <= 1'b1;
+            wide_valid_saved <= 1'b0;
+            wide_other_error_saved <= 1'b0;
             s16_mode_q <= '0;
             o_s8 <= '0;
             o_s16 <= '0;
         end else if (i_en) begin
             valid_q <= {valid_q[p_stages-2:0], i_valid};
             lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
-            wide_error_q <= {wide_error_q[p_stages-2:0], i_valid && wide_input_error};
+            range_equal_saved <= range_equal;
+            range_greater_saved <= range_greater;
+            range_known_saved <= range_inputs_known;
+            wide_valid_saved <= i_valid && i_wide_mode;
+            wide_other_error_saved <= (i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
+                (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7);
+            wide_error_q <= {wide_error_q[p_stages-2:1],
+                wide_valid_saved && (wide_other_error_saved || range_invalid_saved), 1'b0};
             s16_mode_q <= {s16_mode_q[p_stages-2:0], i_s16};
             offset_q[0] <= i_dst_offset;
             minimum_q[0] <= i_activation_min;
