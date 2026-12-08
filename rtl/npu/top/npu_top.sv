@@ -192,8 +192,12 @@ module npu_top #(
     localparam bit SHARED_RAM_ENABLED = 1'b0;
 `endif
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
+    // 共享重量化并行通道数：结合 16 PE / 8 PE 向量吞吐与 65k LUT 面积预算动态匹配
+    // 16 PE 下配置 8 路并行（8 通道单拍完成、16 通道仅需 2 批），8 PE 下配置 4 路并行
     localparam int unsigned REQUANT_COMPUTE_LANES =
-    SHARED_RAM_ENABLED && SHARED_PHYSICAL_BANKS < 8 && SIZE > 2 && (SIZE % 2) == 0 ? 2 : SIZE;
+    SHARED_RAM_ENABLED && SHARED_PHYSICAL_BANKS < 8 && SIZE > 2 && (SIZE % 2) == 0 ?
+        ((VECTOR_PE_COUNT >= 16 && SIZE >= 8 && (SIZE % 8) == 0) ? 8 :
+         (SIZE >= 4 && (SIZE % 4) == 0) ? 4 : 2) : SIZE;
     localparam int unsigned SHARED_PHYSICAL_BANKS_WIDTH =
     ($clog2(SHARED_PHYSICAL_BANKS+1) > 0) ? $clog2(SHARED_PHYSICAL_BANKS+1) : 1;
     localparam int unsigned SHARED_MAX_IA_BANKS =
