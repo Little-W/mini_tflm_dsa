@@ -228,10 +228,16 @@ module bias_loader_buffer #(
   end
   if (p_register_current_range) begin : g_registered_current
     logic [1:0] resident_bank;
+    logic [RANGE_WIDTH-1:0] shared_request_end;
+    assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
+        {1'b0, i_group_blocks_needed_nxt};
     for (genvar b = 0; b < 2; b++) begin : g_bank
       logic [COUNT_WIDTH-1:0] range_end_i_base, range_end_i_count;
       logic [RANGE_WIDTH-1:0] range_end_i_end;
-      logic range_end_o_outside;
+      logic range_end_o_outside, range_end_reference;
+      logic [RANGE_WIDTH-1:0] reference_base, reference_count, reference_sum_bits;
+      logic [RANGE_WIDTH-1:0] reference_carry_bits, reference_shifted_carry, reference_unused_sum;
+      logic reference_unused_carry;
       logic range_overflow;
       logic bank_loaded_nxt;
       logic resident_qualify_i_clear, resident_qualify_i_loaded;
@@ -245,10 +251,25 @@ module bias_loader_buffer #(
       assign range_end_i_count = i_group_blocks_needed_nxt;
       assign range_end_i_end = bank_end_q[b];
       assign range_overflow = range_end_o_outside;
-      bias_request_end_compare #(.p_count_width(COUNT_WIDTH)) u_range_end (
-          .i_base(range_end_i_base), .i_count(range_end_i_count), .i_end(range_end_i_end),
-          .o_outside(range_end_o_outside)
+      assign reference_base = {1'b0, range_end_i_base};
+      assign reference_count = {1'b0, range_end_i_count};
+      assign reference_sum_bits = reference_base ^ reference_count ^ ~range_end_i_end;
+      assign reference_carry_bits = (reference_base & reference_count) |
+          ((reference_base | reference_count) & ~range_end_i_end);
+      assign {reference_unused_carry, reference_shifted_carry} = {reference_carry_bits, 1'b0};
+      parallel_prefix_add #(
+          .p_width(RANGE_WIDTH), .p_group_width(8)
+      ) u_reference_range (
+          .i_a(reference_sum_bits), .i_b(reference_shifted_carry), .i_carry(1'b0),
+          .o_sum(reference_unused_sum), .o_carry(range_end_reference)
       );
+      // 两个存储体共同使用同一请求末端，并保留未知输入的原始比较行为。
+      always_comb begin
+        case (^{i_current_block_idx_nxt, i_group_blocks_needed_nxt, bank_end_q[b]})
+          1'b0, 1'b1: range_end_o_outside = shared_request_end > bank_end_q[b];
+          default: range_end_o_outside = range_end_reference;
+        endcase
+      end
       // 新装载先撤销对应存储体的有效状态；完成通知仅在没有新装载时生效。
       assign bank_loaded_nxt = load_start ?
           (bank_loaded[b] && load_bank != 1'(b)) :
