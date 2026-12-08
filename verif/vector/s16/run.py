@@ -95,14 +95,14 @@ def check_real_top_records(text):
     if found!=[expected]:raise ValueError('Incomplete or duplicate completion records for real_top')
 
 
-def review_path(name):
-    return {'engine':HERE/'reviewed_lint.json',
+def review_path(name,production_dma=False):
+    return {'engine':HERE/('reviewed_lint_production.json' if production_dma else 'reviewed_lint.json'),
             'real_top':HERE/'reviewed_real_top.json'}.get(name)
 
 
 def reviewed_lint(root,inputs,flags,args,stage,options,name='engine'):
     """Admit individually reviewed diagnostics for the exact tool invocation."""
-    audit=review_path(name)
+    audit=review_path(name,getattr(args,'production_dma',False))
     if audit is None or not audit.is_file():return None
     record=json.loads(audit.read_text())
     identity=hashlib.sha256(json.dumps(hashes(inputs),sort_keys=True,separators=(',',':')).encode()).hexdigest()
@@ -139,6 +139,8 @@ def run_unit(name,root,catalog,folder,args,*,bus=64,vectors=()):
     if engine:
         flags+=['-GTILE=16','-GPE_COUNT=8','-GBUS_WIDTH=64','-GWINDOW_LANES=8','-GSHARED_STORAGE_ENABLE=1',
                  '-GSHARED_BANK_BYTES=8192','-GSHARED_BANK_COUNT=7','-GSHARED_IA_BANKS=1','-GREGISTER_DMA_BUS_ERROR=1']
+        if args.production_dma:
+            flags+=['-GS16_WINDOW_COALESCE=1','-GCACHE_SETS=16','-GCACHE_LINE_BYTES=128']
     stage='lint' if args.lint_only else 'generation'
     options=['--lint-only','--timing','-sv'] if args.lint_only else (
         ['--cc','--exe','--build','-j',str(args.jobs),'--output-split','10000',
@@ -146,7 +148,7 @@ def run_unit(name,root,catalog,folder,args,*,bus=64,vectors=()):
         ['--binary','--timing','-sv','--build','-j',str(args.jobs),'--output-split','10000',
          '--output-split-cfuncs','1000','-std=c++20 -O0'])
     reviewed=reviewed_lint(root,inputs,flags,args,stage,options,name)
-    audit_path=review_path(name)
+    audit_path=review_path(name,args.production_dma)
     audit_before=digest(audit_path) if audit_path is not None and audit_path.is_file() else None
     report={'case':name,'mode':args.mode,'source_root':str(root),'passed':False,'run_performed':False}
     try:
@@ -203,8 +205,10 @@ def main(argv=None):
     parser.add_argument('--verilator',default='verilator');parser.add_argument('--cc',default='gcc');parser.add_argument('--ar',default='ar')
     parser.add_argument('--jobs',type=int,default=1);parser.add_argument('--timeout',type=int,default=300)
     parser.add_argument('--lint-only',action='store_true')
+    parser.add_argument('--production-dma',action='store_true')
     args=parser.parse_args(argv)
     if len(args.case)!=len(set(args.case)) or args.jobs<1 or args.timeout<1:parser.error('Duplicate cases or invalid process limits')
+    if args.production_dma and args.case!=['engine']:parser.error('Production DMA parameters require only the engine case')
     if args.mode=='candidate' and args.source_root is None:parser.error('Candidate mode requires --source-root')
     root=(args.source_root or ROOT).resolve()
     if args.mode=='formal' and root!=ROOT:

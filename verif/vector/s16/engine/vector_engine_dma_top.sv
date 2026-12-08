@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 8), CACHE_SETS=128, CACHE_LINE_BYTES=16, BUS_WIDTH=32,
-  WINDOW_LANES=BUS_WIDTH/8,
+  WINDOW_LANES=BUS_WIDTH/8, parameter bit S16_WINDOW_COALESCE=1'b0,
   parameter bit SHARED_STORAGE_ENABLE=1'b0, parameter bit REGISTER_DMA_BUS_ERROR=1'b1, parameter int SHARED_STORAGE_ADDR_WIDTH=12,
   SHARED_BANK_BYTES=4096, SHARED_BANK_COUNT=8, SHARED_IA_BANKS=1)(
   input logic clk,rst_n,start,done_ready,sim_abort,
@@ -353,7 +353,8 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
   end
   axi_block_dma_arbiter #(.SIZE(TILE),.DMA_SIZE(DMA_SIZE),.DATA_WIDTH(16),.BUS_WIDTH(BUS_WIDTH),
     .WINDOW_LANES(WINDOW_LANES),
-    .CONV_CACHE_SETS(CACHE_SETS),.CONV_LINE_BYTES(CACHE_LINE_BYTES),.p_register_bus_error(REGISTER_DMA_BUS_ERROR)) dma(
+    .CONV_CACHE_SETS(CACHE_SETS),.CONV_LINE_BYTES(CACHE_LINE_BYTES),
+    .p_s16_window_coalesce(S16_WINDOW_COALESCE),.p_register_bus_error(REGISTER_DMA_BUS_ERROR)) dma(
     .idle(dma_idle),.bus_error(dma_bus_error),.abort(sim_abort || sim_abort_pending),
     .clk,.rst_n,.conv_cfg_valid(dma_cfg_valid),.conv_cfg_ready(dma_cfg_ready),
     .conv_enable(dma_conv_enable),.dma_range_enable,.conv_cfg(dma_conv_cfg),

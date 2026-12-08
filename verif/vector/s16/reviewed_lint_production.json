@@ -1,0 +1,22 @@
+{
+  "configuration": {
+    "source_root": "/media/proj_tmp/tflm_ai_dsa",
+    "input_set_sha256": "8bc9af1adb35722c07df484ef64506bbd386d7471bb0a3dd3ad90ce0db68a4f4",
+    "flags": ["--assert", "--timescale", "1ns/1ps", "--top-module", "vector_engine_dma_top", "-I/media/proj_tmp/tflm_ai_dsa/include", "-I/media/proj_tmp/tflm_ai_dsa/verif/vector/s16", "-I/media/proj_tmp/tflm_ai_dsa/rtl/npu/ps_compact", "-DGEMPACT_PS_COMPRESS=1", "-DGEMMORA_PS_POOL_BYTES=49152", "-DGEMMORA_PS_FORCE_RAW=1", "-GTILE=16", "-GPE_COUNT=8", "-GBUS_WIDTH=64", "-GWINDOW_LANES=8", "-GSHARED_STORAGE_ENABLE=1", "-GSHARED_BANK_BYTES=8192", "-GSHARED_BANK_COUNT=7", "-GSHARED_IA_BANKS=1", "-GREGISTER_DMA_BUS_ERROR=1", "-GS16_WINDOW_COALESCE=1", "-GCACHE_SETS=16", "-GCACHE_LINE_BYTES=128"],
+    "frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+    "backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"
+  },
+  "stages": {
+    "lint": ["--lint-only", "--timing", "-sv"],
+    "generation": ["--cc", "--exe", "--build", "-j", "1", "--output-split", "10000", "--output-split-cfuncs", "1000", "-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64"]
+  },
+  "diagnostics": [
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.dma.u_dma.g_im2col.u_frontend.u_cache.g_window.u_window.u_prefetch_priority'", "review":"conv-area and vivado-warnings: PF_DEPTH=8, PF_AW=3, slot=7; match qualification remains."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:711:52: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vector-timing and vivado-warnings: bank=7 cannot be below the three-bit first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:768:41: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vector-timing and vivado-warnings: bank=7 cannot be below the three-bit pool first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:148:69: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vector-timing and vivado-warnings: bank=7 cannot be below the three-bit destination offset."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:152:36: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vector-timing and vivado-warnings: bank=7 cannot be below the three-bit first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:266:47: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vector-timing and vivado-warnings: lane=7 is at or above the three-bit offset; pending-byte qualification remains."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:268:65: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vector-timing and vivado-warnings: lane=7 is not below the three-bit count; the zero-count branch remains."}
+  ]
+}

@@ -30,6 +30,8 @@ module s16_output_dma_bridge #(
   logic [31:0] base_saved;
   logic [7:0] total_beats, sent_beats;
   logic error_saved,cancel_saved,cancel_pending,packer_flush_pending;
+  logic write_response_seen;
+  logic fast_known_q,fast_cycle_known;
   logic packer_ready,packer_valid,packer_last,unused_packer_done,unused_packer_busy,packer_fault;
   logic [31:0] packer_addr;
   logic [p_bus_width-1:0] packer_data;
@@ -59,17 +61,100 @@ module s16_output_dma_bridge #(
     .o_write_valid(packer_valid),.i_write_ready(i_dw_src_wready && !cancel_data),
     .o_write_addr(packer_addr),.o_write_data(packer_data),.o_write_mask(packer_mask),
     .o_write_last(packer_last),.o_done(unused_packer_done),.o_busy(unused_packer_busy),.o_fault(packer_fault));
+  // 快速完成仅用于本事务的有效控制及传输字段均确定的情况。
+  always_comb begin
+    fast_cycle_known=1'b1;
+    case (^{rst_n,state,i_flush,i_dma_abort})
+      1'b0,1'b1: ;
+      default: fast_cycle_known=1'b0;
+    endcase
+    case (state)
+      IDLE: if (i_start && o_start_ready) begin
+        case (^{i_base,i_count})
+          1'b0,1'b1: ;
+          default: fast_cycle_known=1'b0;
+        endcase
+      end
+      REQUEST: begin
+        case (^{i_dw_wr_granted,base_saved,total_beats,o_dw_wr_req,o_dw_wr_start,
+                o_dw_wr_base,o_dw_wr_rows,o_dw_wr_burst_len_m1})
+          1'b0,1'b1: ;
+          default: fast_cycle_known=1'b0;
+        endcase
+      end
+      TRANSFER: begin
+        case (^{i_dw_wr_done,i_data_valid,packer_fault,packer_valid,cancel_saved,cancel_pending,
+                error_saved,base_saved,total_beats,sent_beats})
+          1'b0,1'b1: ;
+          default: fast_cycle_known=1'b0;
+        endcase
+        case (i_data_valid)
+          1'b0: ;
+          1'b1: case (o_data_ready)
+            1'b0: ;
+            1'b1: case (^{i_channel,i_data})
+              1'b0,1'b1: ;
+              default: fast_cycle_known=1'b0;
+            endcase
+            default: fast_cycle_known=1'b0;
+          endcase
+          default: fast_cycle_known=1'b0;
+        endcase
+        case (o_dw_src_wvalid)
+          1'b0: ;
+          1'b1: begin
+            case (^{i_dw_src_wready,packer_addr,packer_last,o_dw_src_wmask})
+              1'b0,1'b1: ;
+              default: fast_cycle_known=1'b0;
+            endcase
+            for (int byte_index=0;byte_index<p_bytes;byte_index++) begin
+              case (o_dw_src_wmask[byte_index])
+                1'b0: ;
+                1'b1: case (^o_dw_src_wdata[8*byte_index+:8])
+                  1'b0,1'b1: ;
+                  default: fast_cycle_known=1'b0;
+                endcase
+                default: fast_cycle_known=1'b0;
+              endcase
+            end
+          end
+          default: fast_cycle_known=1'b0;
+        endcase
+        case (i_dw_wr_done)
+          1'b0: ;
+          1'b1: case (i_dw_wr_error)
+            1'b0,1'b1: ;
+            default: fast_cycle_known=1'b0;
+          endcase
+          default: fast_cycle_known=1'b0;
+        endcase
+      end
+      DRAIN: begin
+        case (^{i_dw_wr_busy,i_dma_idle,error_saved,cancel_saved,cancel_pending,write_response_seen})
+          1'b0,1'b1: ;
+          default: fast_cycle_known=1'b0;
+        endcase
+      end
+      default: fast_cycle_known=1'b0;
+    endcase
+  end
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) fast_known_q<=1'b0;
+    else if (state==IDLE) begin
+      if (i_start && o_start_ready) fast_known_q<=fast_cycle_known;
+    end else if (!fast_cycle_known) fast_known_q<=1'b0;
+  end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state<=IDLE;base_saved<=0;total_beats<=0;sent_beats<=0;
-      error_saved<=0;cancel_saved<=0;cancel_pending<=0;packer_flush_pending<=0;o_done<=0;o_error<=0;o_cancelled<=0;
+      error_saved<=0;cancel_saved<=0;cancel_pending<=0;packer_flush_pending<=0;write_response_seen<=0;o_done<=0;o_error<=0;o_cancelled<=0;
     end else begin
       o_done<=0;packer_flush_pending<=0;
       case (state)
         IDLE: if (i_start && o_start_ready) begin
           base_saved<={i_base[31:p_offset_width],{p_offset_width{1'b0}}};
           total_beats<=8'((32'(span_bytes)+p_bytes-1)/p_bytes);sent_beats<=0;
-          error_saved<=0;cancel_saved<=0;cancel_pending<=0;o_error<=0;o_cancelled<=0;
+          error_saved<=0;cancel_saved<=0;cancel_pending<=0;write_response_seen<=0;o_error<=0;o_cancelled<=0;
           if (i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) ||
               (input_end[32] && (|input_end[31:0]))) begin error_saved<=1;state<=DRAIN; end
           else state<=REQUEST;
@@ -94,12 +179,21 @@ module s16_output_dma_bridge #(
           end
           if (i_dma_abort) state<=DRAIN;
           else if (i_dw_wr_done) begin
+            case ({i_dw_wr_error, sent_beats==total_beats, i_flush, i_dma_abort,
+                   packer_fault, cancel_saved, cancel_pending})
+              7'b0100000: write_response_seen<=1;
+              default: write_response_seen<=0;
+            endcase
             if (i_dw_wr_error || sent_beats!=total_beats) error_saved<=1;
             state<=DRAIN;
           end
         end
-        DRAIN: if (!i_dw_wr_busy && i_dma_idle) begin
-          o_done<=1;o_error<=error_saved;o_cancelled<=cancel_saved;state<=IDLE;
+        DRAIN: begin
+          if (i_flush || i_dma_abort) cancel_saved<=1;
+          if (!i_dw_wr_busy && (i_dma_idle ||
+              (write_response_seen && fast_known_q && fast_cycle_known && !error_saved && !cancel_saved && !cancel_pending && !i_flush && !i_dma_abort))) begin
+            o_done<=1;o_error<=error_saved;o_cancelled<=cancel_saved || i_flush || i_dma_abort;state<=IDLE;
+          end
         end
         default: state<=IDLE;
       endcase

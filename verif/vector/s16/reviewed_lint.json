@@ -1,7 +1,7 @@
 {
   "configuration": {
     "source_root": "/media/proj_tmp/tflm_ai_dsa",
-    "input_set_sha256": "4f289538142c90528e5ab59adb8217b52a859c6d651da1406dbd5b16f4e7ae97",
+    "input_set_sha256": "8bc9af1adb35722c07df484ef64506bbd386d7471bb0a3dd3ad90ce0db68a4f4",
     "flags": ["--assert", "--timescale", "1ns/1ps", "--top-module", "vector_engine_dma_top", "-I/media/proj_tmp/tflm_ai_dsa/include", "-I/media/proj_tmp/tflm_ai_dsa/verif/vector/s16", "-I/media/proj_tmp/tflm_ai_dsa/rtl/npu/ps_compact", "-DGEMPACT_PS_COMPRESS=1", "-DGEMMORA_PS_POOL_BYTES=49152", "-DGEMMORA_PS_FORCE_RAW=1", "-GTILE=16", "-GPE_COUNT=8", "-GBUS_WIDTH=64", "-GWINDOW_LANES=8", "-GSHARED_STORAGE_ENABLE=1", "-GSHARED_BANK_BYTES=8192", "-GSHARED_BANK_COUNT=7", "-GSHARED_IA_BANKS=1", "-GREGISTER_DMA_BUS_ERROR=1"],
     "frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
     "backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"

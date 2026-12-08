@@ -1,0 +1,20 @@
+{
+  "configuration": {
+    "input_set_sha256": "3f1e0e728d24a83a2531f0bf485a7af8ff2f10d538f59112f9f8eac4342964d4",
+    "flags": ["--binary", "--timing", "--assert", "--timescale", "1ns/1ps", "--top-module", "bridge_arbiter_busy_tb", "-I/media/proj_tmp/tflm_ai_dsa/include", "-I/media/proj_tmp/tflm_ai_dsa/verif/vector/s16"],
+    "frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
+    "backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"
+  },
+  "diagnostics": [
+    {
+      "message": "%Warning-WIDTHEXPAND: /media/proj_tmp/tflm_ai_dsa/rtl/common/memory/regfile.v:13:26: Operator VAR 'p_ram_style' expects 128 bits on the Initial value, but Initial value's CONST '88'h6175746f' generates 88 bits.",
+      "instance": "13 |     parameter [8*16-1:0] p_ram_style = \"auto\",",
+      "review": "dma-area and vivado-warnings: zero extension of the synthesis-style string parameter; this parameter does not participate in memory data behavior."
+    },
+    {
+      "message": "%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range",
+      "instance": ": ... note: In instance 'bridge_arbiter_busy_tb.dma.u_dma.g_im2col.u_frontend.u_cache.g_window.u_window.u_prefetch_priority'",
+      "review": "conv-area and vivado-warnings: PF_DEPTH=8, PF_AW=3; slot 7 comparison is true for known 3-bit head values while match qualification remains."
+    }
+  ]
+}

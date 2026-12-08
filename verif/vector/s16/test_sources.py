@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from verif.vector.s16 import generate_vectors as vectors,run as runner,support
+from verif.vector.s16.run_dw_window_boundary import build_diagnostics
 sys.path.insert(0,str(vectors.HERE))
 import run_real_top_vcs as vcs_runner
 
@@ -57,6 +58,12 @@ class S16SourceTests(unittest.TestCase):
     def test_formal_cases_include_engine_and_real_top(self):
         self.assertIn('engine',runner.CASES)
         self.assertIn('real_top',runner.CASES)
+
+    def test_boundary_diagnostic_inventory_keeps_individual_records(self):
+        text='%Warning-WIDTH: a.sv:1:2: width\n  : ... note: In instance x\n-Info: detail\ncc: warning: caution\n'
+        self.assertEqual(build_diagnostics(text),[
+            ('%Warning-WIDTH: a.sv:1:2: width',': ... note: In instance x'),
+            ('-Info: detail',''),('cc: warning: caution','')])
 
     def test_reviewed_diagnostic_requires_exact_location_and_instance(self):
         warning='%Warning-CMPCONST: /tmp/unit.sv:7:2: Comparison is constant due to limited range'
@@ -102,7 +109,7 @@ class S16SourceTests(unittest.TestCase):
                 'diagnostics':[{'message':'warning','instance':'instance'}]}
         audit=self.directory/'review.json';audit.write_text(json.dumps(record))
         args=SimpleNamespace(verilator=str(tool))
-        with patch.object(runner,'review_path',side_effect=lambda name:audit if name=='real_top' else None):
+        with patch.object(runner,'review_path',side_effect=lambda name,production=False:audit if name=='real_top' else None):
             check=lambda name,stage,options:runner.reviewed_lint(self.directory,[source],['--assert'],args,stage,options,name)
             self.assertEqual(check('real_top','lint',['--lint-only']),{('warning','instance')})
             self.assertEqual(check('real_top','generation',['--binary']),{('warning','instance')})

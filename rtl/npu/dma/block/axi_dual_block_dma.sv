@@ -277,7 +277,7 @@
             else if (cfg_fire) job_input_s16 <= conv_cfg.input_s16;
         end
         s16_window_coalesce #(.LANES(WINDOW_LANES),.COL_W(CONV_CW)) u_window_merge (
-            .clk,.rst_n,.clear(cfg_fire || abort),.input_s16(job_input_s16),
+            .clk,.rst_n,.clear(cfg_fire),.input_s16(job_input_s16),
             .in_valid(fe_output_valid && fe_output_window),.in_ready(window_merge_input_ready),
             .in_col(fe_output_col),.in_data(fe_output_data),.in_mask(fe_output_mask),
             .in_last(fe_output_last),.in_error(fe_window_error),

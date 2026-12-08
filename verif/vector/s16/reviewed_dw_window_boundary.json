@@ -1,0 +1,13 @@
+{
+  "input_set_sha256": "6beb6f5718b757aef30848ed531c4bccef518b82b63c4555ef3209c6a28421df",
+  "build_command_sha256": "6dcf7599a7101d3cf2e559cbe21bbcdcf36dc781a73e2fd0abe625d47db859e1",
+  "diagnostics": [
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.dma.u_dma.g_im2col.u_frontend.u_cache.g_window.u_window.u_prefetch_priority'", "review":"conv-area and vivado-warnings: PF_DEPTH=8, PF_AW=3, slot=7; match qualification remains."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:711:52: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vivado-warnings: bank=7 cannot be below the three-bit first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:768:41: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vivado-warnings: bank=7 cannot be below the three-bit pool first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:148:69: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank=7 cannot be below the three-bit destination offset."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:152:36: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank=7 cannot be below the three-bit first bank."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:266:47: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane=7 is at or above the three-bit offset; pending-byte qualification remains."},
+    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:268:65: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane=7 is not below the three-bit count; the zero-count branch remains."}
+  ]
+}
