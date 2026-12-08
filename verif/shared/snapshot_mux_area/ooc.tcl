@@ -1,0 +1,12 @@
+set variant [lindex $argv 0]
+if {$variant ni {reference candidate}} {error "invalid variant"}
+set_param general.maxThreads 2
+read_verilog -sv snapshot_mux.sv
+synth_design -mode out_of_context -top snapshot_mux_${variant} -part xc7a200tfbg484-3
+create_clock -name virtual_clock -period 6.667
+set_input_delay 0 -clock virtual_clock [all_inputs]
+set_output_delay 0 -clock virtual_clock [all_outputs]
+set_max_delay 6.667 -from [all_inputs] -to [all_outputs]
+report_utilization -file ${variant}_utilization.rpt
+report_timing_summary -delay_type max -file ${variant}_timing.rpt
+exit
