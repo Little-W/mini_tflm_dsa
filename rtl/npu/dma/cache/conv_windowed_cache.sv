@@ -372,14 +372,14 @@ module conv_windowed_cache #(
     endcase
   end
 
-  // 地址范围比较共享操作数列表，完整扩展减法由综合工具推断。
+  // 地址范围比较共享操作数列表；正式请求地址使用八位分组比较，其余范围使用分段减法。
   // 每对端口依次比较下界和上界，最后两项分别检查普通填充和旁路填充的起点。
   assign range_i_a = {{demand_addr[31:p_read_shift], {p_read_shift{1'b0}}}, select_line_base,
       reference_next_address, reference_next_address, prefetch_addr, prefetch_addr,
       demand_addr, demand_addr, pf_addr, pf_addr, req_addr, req_addr};
   for (genvar range_port = 0; range_port < 12; range_port++) begin : g_address_range
     assign range_i_b[range_port] = range_port < 10 && (range_port % 2) != 0 ? end_q : base_q;
-    unsigned_compare #(.p_width(32)) u_compare (
+    unsigned_compare #(.p_width(32), .p_split_compare(range_port >= 2)) u_compare (
       .i_a(range_i_a[range_port]), .i_b(range_i_b[range_port]),
       .o_less(range_below[range_port]), .o_equal(unused_range_equal[range_port])
     );

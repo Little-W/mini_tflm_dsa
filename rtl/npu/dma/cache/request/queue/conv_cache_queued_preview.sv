@@ -3,7 +3,6 @@
 
 // 比较正式请求与同步读取的预读内容，形成多项队列的地址匹配资格。
 // 地址比较和控制条件并行归并，组号匹配只参与末级资格，接收及容量由请求通路处理。
-(* keep_hierarchy = "yes" *)
 module conv_cache_queued_preview (
   input wire logic i_preview_selected, // 前一拍同步读取了有效预读地址
   input wire logic i_queue_empty, // 正式请求队列当前为空
@@ -17,14 +16,14 @@ module conv_cache_queued_preview (
   localparam int unsigned p_address_groups = 11;
   localparam int unsigned p_conditions = p_address_groups+3;
   localparam int unsigned p_partitions = (p_conditions+5)/6;
-  (* keep = 1 *) logic [p_address_groups-1:0] group_equal;
+  logic [p_address_groups-1:0] group_equal;
   logic [p_conditions-1:0] conditions;
-  (* keep = 1 *) logic [p_partitions-1:0] partition_match;
+  logic [p_partitions-1:0] partition_match;
   logic combined_match;
 
   for (genvar group_index = 0; group_index < p_address_groups; group_index++) begin : g_address
-    localparam int unsigned p_first = 3*group_index;
-    localparam int unsigned p_bits = 32-p_first < 3 ? 32-p_first : 3;
+    localparam int unsigned p_first = group_index == 0 ? 0 : 2+3*(group_index-1);
+    localparam int unsigned p_bits = group_index == 0 ? 2 : 3;
     assign group_equal[group_index] =
         i_request_address[p_first+:p_bits] == i_saved_address[p_first+:p_bits];
   end
