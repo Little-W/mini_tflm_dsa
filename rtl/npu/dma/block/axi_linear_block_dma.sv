@@ -287,7 +287,8 @@ module axi_linear_block_dma #(
         assign rd_rsp_plain_equal_group[group] = rd_rsp_beat_cnt[p_first +: p_bits] ==
             rd_rsp_plain_last[p_first +: p_bits];
     end
-    (* keep = "true" *) logic rd_rsp_count_zero, rd_rsp_plain_equal;
+    (* keep = "true" *) logic rd_rsp_count_zero;
+    logic rd_rsp_plain_equal;
     logic rd_rsp_count_one;
     (* keep = "true" *) logic rd_rsp_high_zero;
     // 零拍与一拍共用高六位检查，低三位直接参加各自的判断。
