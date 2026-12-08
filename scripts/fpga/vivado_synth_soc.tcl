@@ -27,7 +27,11 @@ file mkdir $out_dir
 set part_name xc7a200tfbg484-3
 set top_name  soc_top
 set clock_period_ns [expr {1000.0 / 150.0}]
-set_param general.maxThreads 2
+set vivado_jobs_value 2
+if {[info exists ::env(VIVADO_JOBS)] && $::env(VIVADO_JOBS) ne ""} {
+    set vivado_jobs_value $::env(VIVADO_JOBS)
+}
+set_param general.maxThreads $vivado_jobs_value
 set synth_generics {
     SIZE=16 BUS_WIDTH=64 IA_CACHE_BLOCKS=4 IM2COL_CACHE_BYTES=4096
     SHARED_BANK_BYTES=8192 SHARED_BANK_COUNT=7 PS_FRAME_COUNT=16

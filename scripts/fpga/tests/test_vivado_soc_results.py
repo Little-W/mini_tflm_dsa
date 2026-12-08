@@ -236,6 +236,17 @@ set argv [lrange $argv 4 end]
 source $mock
 dict set ::vivado_timing_mock::paths setup_default LOGIC_LEVELS 9
 dict set ::vivado_timing_mock::paths hold_default LOGIC_LEVELS 2
+for {set index 0} {$index < 500} {incr index} {
+    set suffix [format %03d $index]
+    set setup_path synthetic_setup_$suffix
+    set setup_endpoint synthetic_setup_endpoint_$suffix/D
+    vivado_timing_mock::add_path $setup_path max $setup_endpoint [expr {1.0 + $index / 10000.0}] soc_clk soc_clk 6.667
+    dict set ::vivado_timing_mock::paths $setup_path LOGIC_LEVELS 3
+    set hold_path synthetic_hold_$suffix
+    set hold_endpoint synthetic_hold_endpoint_$suffix/D
+    vivado_timing_mock::add_path $hold_path min $hold_endpoint [expr {0.2 + $index / 10000.0}] soc_clk soc_clk 0.0
+    dict set ::vivado_timing_mock::paths $hold_path LOGIC_LEVELS 2
+}
 if {$routed_failure} { vivado_timing_mock::set_option fully_routed 0 }
 proc version {args} { return command_model }
 proc current_fileset {} { return sources_1 }
@@ -293,6 +304,7 @@ proc get_cells {args} {
     return $result
 }
 proc get_pins {args} {
+    if {$args eq {-of_objects processor -filter {DIRECTION == IN}}} { return processor/clk }
     if {$args eq {-of_objects processor -filter {REF_PIN_NAME == clk}}} { return processor/clk }
     if {$args eq {-of_objects clocking/generator -filter {DIRECTION == OUT && REF_PIN_NAME =~ CLKOUT*}}} {
         return clocking/generator/CLKOUT2
