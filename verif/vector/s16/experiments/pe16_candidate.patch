@@ -1,0 +1,1528 @@
+--- a/rtl/npu/conv/vector/vector_engine.sv
++++ b/rtl/npu/conv/vector/vector_engine.sv
+@@ -468,7 +468,7 @@
+   logic [1:0][31:0] activation_cfg_bounds;
+   logic [3:0][31:0] activation_o_result;
+ 
+-  assign s16_dw_active = depthwise && c.vector_s16 && TILE==16 && PE_COUNT==8;
++  assign s16_dw_active = depthwise && c.vector_s16 && TILE==16 && (PE_COUNT==8 || PE_COUNT==16);
+   assign s16_initialize=s16_dw_active && (state_output_init || s16_init_pending) && i_s16_bias_ready;
+   always_ff @(posedge clk or negedge rst_n) begin
+     if (!rst_n) begin s16_init_pending<=0;s16_initialized<=0;end
+@@ -1141,6 +1141,43 @@
+     assign o_s16_param_shift=7'sd31-$signed({1'b0,params_o_right_shift});
+     assign o_s16_activation_min=c.activation_min[15:0];
+     assign o_s16_activation_max=c.activation_max[15:0];
++  end else if (TILE==16 && PE_COUNT==16) begin : g_s16_depthwise_16
++    logic [255:0] activation_data;
++    logic [127:0] weight_data;
++    logic [15:0] lane_mask;
++    logic [1:0] snapshot_overflow,snapshot_valid_internal,issue_ready;
++    logic [1023:0] snapshot_data[2];
++    logic [1:0] snapshot_pending;
++    always_ff @(posedge clk) s16_write_address <= write_origin_next;
++    for (genvar lane=0;lane<16;lane++) begin : g_lane
++      assign activation_data[16*lane+:16]=pe_a[lane];
++      assign weight_data[8*lane+:8]=pe_b[lane][7:0];
++      assign lane_mask[lane]=(32'(compute_index)+lane)<32'(active);
++    end
++    for (genvar group=0;group<2;group++) begin : g_group
++      s16_dw_vector_accum_grouped u_accumulator (
++        .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
++        .i_initialize(s16_initialize),.i_bias(i_s16_bias),
++        .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(issue_ready[group]),
++        .i_issue_base(5'(8*group)),.i_issue_mask(lane_mask[8*group+:8]),
++        .i_activation(activation_data[128*group+:128]),.i_weight(weight_data[64*group+:64]),
++        .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld),
++        .o_snapshot_valid(snapshot_valid_internal[group]),
++        .i_snapshot_ready(i_s16_snapshot_ready && !(|snapshot_overflow)),
++        .o_snapshot_data(snapshot_data[group]),.o_pending(snapshot_pending[group]),
++        .o_snapshot_overflow(snapshot_overflow[group]));
++    end
++    assign s16_issue_ready=&issue_ready;
++    assign o_s16_snapshot_data={snapshot_data[1][1023:512],snapshot_data[0][511:0]};
++    assign o_s16_accum_error=s16_dw_active && (|snapshot_overflow);
++    assign o_s16_snapshot_valid=(&snapshot_valid_internal) && !(|snapshot_overflow) && !state_failed;
++    assign o_s16_snapshot_count=5'(active);
++    assign o_s16_snapshot_address=s16_write_address;
++    assign o_s16_snapshot_last=position_is_last;
++    assign o_s16_param_multiplier=params_o_multiplier;
++    assign o_s16_param_shift=7'sd31-$signed({1'b0,params_o_right_shift});
++    assign o_s16_activation_min=c.activation_min[15:0];
++    assign o_s16_activation_max=c.activation_max[15:0];
+   end else begin : g_s16_unsupported
+     assign s16_write_address='0;
+     assign s16_issue_ready=1'b0;
+@@ -1155,7 +1192,7 @@
+     assign o_s16_activation_min='0;
+     assign o_s16_activation_max='0;
+   end
+-  if (TILE==16 && PE_COUNT==8) begin : g_s16_spatial_pool
++  if (TILE==16 && (PE_COUNT==8 || PE_COUNT==16)) begin : g_s16_spatial_pool
+     logic finish_ready, finish_busy, finish_started, result_valid, result_error;
+     logic control_fault, fallback;
+     logic [3:0] read_index;
+--- a/rtl/npu/conv/vector/vector_config_check.sv
++++ b/rtl/npu/conv/vector/vector_config_check.sv
+@@ -150,7 +150,7 @@
+           (input_offset_valid({{16{cfg.image.input_offset[15]}},cfg.image.input_offset}) &&
+            output_offset_valid(cfg.output_offset))) &&
+           cfg.multiplier_base[1:0]==0 && cfg.shift_base[1:0]==0;
+-        if (cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8;
++        if (cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && (PE_COUNT==8 || PE_COUNT==16);
+         if (cfg.bias_base!=0) static_fields_ok=static_fields_ok &&
+             (cfg.vector_s16 ? cfg.bias_base[2:0]==0 : cfg.bias_base[1:0]==0);
+       end else begin
+@@ -158,7 +158,7 @@
+           cfg.image.dilation_h==1 && cfg.image.dilation_w==1 &&
+           cfg.image.pad_top<cfg.image.kernel_h && cfg.image.pad_left<cfg.image.kernel_w;
+         // 全局池化由软件处理，普通空间池化支持十六位输入和输出。
+-        if(cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8 &&
++        if(cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && (PE_COUNT==8 || PE_COUNT==16) &&
+             !(cfg.image.output_h==1 && cfg.image.output_w==1 &&
+               cfg.image.kernel_h==cfg.image.input_h && cfg.image.kernel_w==cfg.image.input_w &&
+               cfg.image.pad_top==0 && cfg.image.pad_left==0);
+--- a/rtl/npu/conv/vector/s16_spatial_qualification.sv
++++ b/rtl/npu/conv/vector/s16_spatial_qualification.sv
+@@ -14,7 +14,8 @@
+ ) (
+   output logic o_allowed // 当前完整参数组合允许十六位空间运算。
+ );
+-  assign o_allowed=p_enabled && p_vector_capable && p_shared_capable && p_tile==16 && p_pe_count==8 &&
+-      p_bus_width==64 && p_window_lanes==8 && p_shared_banks==7;
++  assign o_allowed=p_enabled && p_vector_capable && p_shared_capable && p_tile==16 &&
++      ((p_pe_count==8 && p_window_lanes==8) || (p_pe_count==16 && p_window_lanes==16)) &&
++      p_bus_width==64 && p_shared_banks==7;
+ endmodule
+ `default_nettype wire
+--- a/rtl/npu/top/npu_top.sv
++++ b/rtl/npu/top/npu_top.sv
+@@ -1055,8 +1055,9 @@
+             .CONV_CACHE_WAYS(CONV_CACHE_WAYS),
+             .CONV_LINE_BYTES(CONV_LINE_BYTES),
+             .p_s16_window_coalesce(S16_WINDOW_COALESCE && ENABLE_VECTOR_S16_SPATIAL &&
+-                VECTOR_ENGINE_CAPABLE && SHARED_RAM_ENABLED && SIZE == 16 && VECTOR_PE_COUNT == 8 &&
+-                BUS_WIDTH == 64 && WINDOW_LANES == 8 && SHARED_PHYSICAL_BANKS == 7),
++                VECTOR_ENGINE_CAPABLE && SHARED_RAM_ENABLED && SIZE == 16 &&
++                ((VECTOR_PE_COUNT == 8 && WINDOW_LANES == 8) || (VECTOR_PE_COUNT == 16 && WINDOW_LANES == 16)) &&
++                BUS_WIDTH == 64 && SHARED_PHYSICAL_BANKS == 7),
+             .p_register_bus_error(1'b1)
+         ) u_block_dma_arbiter (
+             .clk                     (clk),
+--- a/rtl/axi_top/npu_axil_top.sv
++++ b/rtl/axi_top/npu_axil_top.sv
+@@ -387,7 +387,8 @@
+             ((((IA_CACHE_BLOCKS < 2 ? 1 : IA_CACHE_BLOCKS/2) + 1) * SIZE - 1) * (PS_FRAME_COUNT + 1))),
+         .MATRIX_S8_BANKS(MATRIX_S8_BANKS), .MATRIX_S16_BANKS(MATRIX_S16_BANKS),
+         .VECTOR_S16_SPATIAL_CAPABLE(ENABLE_VECTOR_S16_CAPABILITY && ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
+-            SIZE == 16 && VECTOR_PE_COUNT == 8 && BUS_WIDTH == 64 && SHARED_TOTAL_BYTES / SHARED_BANK_BYTES == 7),
++            SIZE == 16 && (VECTOR_PE_COUNT == 8 || VECTOR_PE_COUNT == 16) && BUS_WIDTH == 64 &&
++            SHARED_TOTAL_BYTES / SHARED_BANK_BYTES == 7),
+         .PS_CAPS(PS_CAPS), .PS_POOL_BYTES(PS_POOL_BYTES),
+         .IA_CACHE_BYTES(IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8),
+         .CONV_CACHE_BYTES(CONV_CACHE_SETS * CONV_CACHE_WAYS * CONV_LINE_BYTES),
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/dw_window_boundary_main.cpp
+@@ -0,0 +1,94 @@
++// SPDX-License-Identifier: Apache-2.0
++#define main existing_engine_main
++#include "/media/proj_tmp/tflm_ai_dsa/verif/vector/s16/engine/main.cpp"
++#undef main
++
++static void depthwise_case(Sim& s,int h,int w,int channels,int kh,int kw,int stride,
++                           int top_pad,int left_pad,int oh,int ow,bool cancel) {
++  std::printf("DW_WINDOW_START shape=%dx%dx%d restart=%d\n",h,w,channels,int(cancel));
++  std::vector<int16_t> input(h*w*channels),expected_values;
++  std::vector<int8_t> weights(kh*kw*channels);
++  std::vector<int64_t> bias(channels);
++  std::vector<int32_t> multiplier(channels,0x40000000),shift(channels,1);
++  for(size_t i=0;i<input.size();i++)input[i]=int16_t(int((i*719+37)%2001)-1000);
++  for(size_t i=0;i<weights.size();i++)weights[i]=int8_t(int((i*5+3)%7)-3);
++  for(int ch=0;ch<channels;ch++)bias[ch]=(ch-8)*101;
++  for(int y=0;y<oh;y++)for(int x=0;x<ow;x++)for(int ch=0;ch<channels;ch++) {
++    int64_t sum=bias[ch];
++    for(int ky=0;ky<kh;ky++)for(int kx=0;kx<kw;kx++) {
++      int iy=y*stride+ky-top_pad,ix=x*stride+kx-left_pad;
++      if(iy>=0 && iy<h && ix>=0 && ix<w)
++        sum+=int32_t(input[(iy*w+ix)*channels+ch])*int32_t(weights[(ky*kw+kx)*channels+ch]);
++    }
++    expected_values.push_back(int16_t(std::clamp<int64_t>(sum,-17000,17000)));
++  }
++  Config c=config(0);c[0]|=256;c[2]=0xffe;c[3]=0x20003;c[4]=0x60ffe;
++  c[5]=0x30000;c[6]=0x40000;c[7]=0x50000;c[8]=0;c[9]=uint32_t(-17000);c[10]=17000;
++  c[11]=h;c[12]=w;c[13]=channels;c[14]=kh;c[15]=kw;c[16]=oh;c[17]=ow;
++  c[18]=c[19]=stride;c[20]=c[21]=1;c[22]=top_pad;c[23]=left_pad;c[24]=0;
++  s.put(c[2],input);s.put(c[3],weights);s.put(c[5],bias);s.put(c[6],multiplier);s.put(c[7],shift);
++  s.ranges={{c[2],uint32_t(input.size()*sizeof(input[0]))},
++            {c[3],uint32_t(weights.size()*sizeof(weights[0]))},
++            {c[5],uint32_t(bias.size()*sizeof(bias[0]))},
++            {c[6],uint32_t(multiplier.size()*sizeof(multiplier[0]))},
++            {c[7],uint32_t(shift.size()*sizeof(shift[0]))}};
++  s.output_base=c[4];s.output_size=expected_values.size()*2;
++  if(cancel) {
++    s.abort_on_write_address=true;s.abort_sent=false;
++    try { s.execute(c,2,true,30000); }
++    catch(...) {
++      std::fprintf(stderr,"DW_ABORT_STATE sent=%d sim_abort=%d cycles=%llu done=%d error=%d reads=%zu writes=%zu responses=%zu\n",
++          int(s.abort_sent),int(s.top.sim_abort),(unsigned long long)s.top.stat_cycles,int(s.top.done_valid),
++          int(s.top.error),s.reads.size(),s.writes.size(),s.responses.size());
++      throw;
++    }
++    require(s.abort_sent,"write abort was not observed");
++    s.abort_on_write_address=false;s.top.sim_abort=0;s.tick();
++  }
++  std::fill(s.mem.begin()+c[4]-16,s.mem.begin()+c[4]+s.output_size+16,0xa5);
++  auto expected=s.mem;std::memcpy(expected.data()+c[4],expected_values.data(),s.output_size);
++  Result result{};
++  try { result=s.execute(c,0,true,30000); }
++  catch(...) {
++    std::fprintf(stderr,"DW_STATE cycles=%llu compute=%llu wait=%llu window=%llu/%llu requests=%llu completed=%llu reads=%zu writes=%zu responses=%zu\n",
++        (unsigned long long)s.top.stat_cycles,(unsigned long long)s.top.stat_compute,(unsigned long long)s.top.stat_dma_wait,
++        (unsigned long long)s.top.observed_window_elements,(unsigned long long)s.top.expected_window_elements,
++        (unsigned long long)s.top.window_requests,(unsigned long long)s.top.window_completions,
++        s.reads.size(),s.writes.size(),s.responses.size());
++    throw;
++  }
++  require(s.mem==expected,"depthwise output or guard mismatch");
++  require(result.writes==s.output_size,"depthwise output byte count mismatch");
++  std::printf("DW_WINDOW shape=%dx%dx%d kernel=%dx%d stride=%d pad_top=%d pad_left=%d outputs=%zu cycles=%llu restart=%d\n",
++      h,w,channels,kh,kw,stride,top_pad,left_pad,expected_values.size(),(unsigned long long)result.cycles,int(cancel));
++}
++
++int main(int argc,char** argv) {
++  std::setvbuf(stdout,nullptr,_IONBF,0);
++  Verilated::commandArgs(argc,argv);
++  try {
++    Sim s;
++    if(argc>=2 && argv[1][0]!='+') {
++      int selection=std::stoi(argv[1]);
++      if(selection==0)depthwise_case(s,2,3,3,1,1,1,0,0,2,3,false);
++      else if(selection==1)depthwise_case(s,2,3,9,1,1,1,0,0,2,3,false);
++      else if(selection==2)depthwise_case(s,2,3,31,1,1,1,0,0,2,3,false);
++      else if(selection==3)depthwise_case(s,3,5,17,3,2,1,1,0,2,5,false);
++      else if(selection==4)depthwise_case(s,4,7,9,2,3,2,0,1,2,3,true);
++      else if(selection==5)depthwise_case(s,3,5,3,3,2,1,1,0,2,5,true);
++      else if(selection==6)depthwise_case(s,2,3,8,1,1,1,0,0,2,3,false);
++      else if(selection==7)depthwise_case(s,1,1,9,1,1,1,0,0,1,1,false);
++      else if(selection==8)depthwise_case(s,2,3,3,1,1,1,0,0,2,3,true);
++      else if(selection==9)depthwise_case(s,1,1,3,1,1,1,0,0,1,1,true);
++      else if(selection==10)depthwise_case(s,3,5,15,3,2,1,1,0,2,5,false);
++      else if(selection==11)depthwise_case(s,3,5,16,3,2,1,1,0,2,5,false);
++      else if(selection==12)depthwise_case(s,3,5,31,3,2,1,1,0,2,5,false);
++      else throw std::runtime_error("invalid case selection");
++      s.top.final();std::printf("DW_WINDOW_SINGLE_PASS case=%d\n",selection);return 0;
++    }
++    depthwise_case(s,2,3,31,1,1,1,0,0,2,3,false);
++    depthwise_case(s,3,5,17,3,2,1,1,0,2,5,false);
++    depthwise_case(s,4,7,9,2,3,2,0,1,2,3,true);
++    s.top.final();std::printf("DW_WINDOW_BOUNDARY_PASS cases=3\n");return 0;
++  } catch(const std::exception& e) { std::fprintf(stderr,"FAIL: %s\n",e.what());return 1; }
++}
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/dw_window_boundary_stalls.sv
+@@ -0,0 +1,39 @@
++`timescale 1ns/1ps
++module dw_window_boundary_stalls(
++  input logic clk,rst_n,
++  input logic m_axi_arvalid,m_axi_arready,m_axi_awvalid,m_axi_awready,m_axi_wvalid,m_axi_wready,
++  input logic [31:0] m_axi_araddr,
++  input logic win_req_valid,win_req_ready,win_rsp_valid,win_rsp_ready,win_rsp_last,win_rsp_error,
++  input logic [31:0] win_req_p0,win_req_q0,win_req_cols,win_rsp_col,
++  input logic [1:0] win_req_tag,win_rsp_tag,
++  input logic [15:0] win_rsp_mask
++);
++  int unsigned read_stalls=0,write_address_stalls=0,write_data_stalls=0;
++  int unsigned trace_count=0;
++  bit input_before_page=0,input_after_page=0;
++  always @(posedge clk) if(rst_n) begin
++    if(m_axi_arvalid && !m_axi_arready) read_stalls++;
++    if(m_axi_awvalid && !m_axi_awready) write_address_stalls++;
++    if(m_axi_wvalid && !m_axi_wready) write_data_stalls++;
++    if(win_req_valid && win_req_ready && trace_count<80) begin
++      $display("DW_REQUEST p=%0d q=%0d cols=%0d tag=%0d",win_req_p0,win_req_q0,win_req_cols,win_req_tag);
++      trace_count++;
++    end
++    if(win_rsp_valid && win_rsp_ready && trace_count<80) begin
++      $display("DW_RESPONSE tag=%0d col=%0d mask=%h last=%0d error=%0d",win_rsp_tag,win_rsp_col,win_rsp_mask,win_rsp_last,win_rsp_error);
++      trace_count++;
++    end
++    if(m_axi_arvalid && m_axi_arready && m_axi_araddr>=32'hffe && m_axi_araddr<32'h1400) begin
++      if(m_axi_araddr<32'h1000)input_before_page=1;
++      else input_after_page=1;
++    end
++  end
++  final begin
++    $display("DW_WINDOW_COVERAGE ar_stalls=%0d aw_stalls=%0d w_stalls=%0d page_before=%0d page_after=%0d",
++      read_stalls,write_address_stalls,write_data_stalls,input_before_page,input_after_page);
++    if($test$plusargs("REQUIRE_STALLS") &&
++       (read_stalls==0 || write_address_stalls==0 || write_data_stalls==0 || !input_before_page || !input_after_page))
++      $fatal(1,"required coverage was not observed");
++  end
++endmodule
++bind vector_engine_dma_top dw_window_boundary_stalls u_dw_window_boundary_stalls(.*);
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/pe16_fault_driver.cpp
+@@ -0,0 +1,28 @@
++#define main saved_engine_main
++#include "/media/proj_tmp/tflm_ai_dsa/verif/vector/s16/engine/main.cpp"
++#undef main
++
++int main(int argc,char**argv){
++  Verilated::commandArgs(argc,argv);
++  try {
++    Sim s;Config c=config(0);c[0]|=256;c[2]=0x1000;c[3]=0x2000;c[4]=0x6000;c[5]=0x3000;c[6]=0x4000;c[7]=0x5000;
++    c[9]=uint32_t(-32768);c[10]=32767;c[11]=1;c[12]=1;c[13]=16;c[14]=1;c[15]=1;c[16]=1;c[17]=1;
++    std::vector<int16_t> input(16,0);std::vector<int8_t> weight(16,0);
++    std::vector<int64_t> bias(16,0);std::vector<int32_t> multiplier(16,0x40000000),shift(16,1);
++    s.ranges={{0,uint32_t(s.mem.size())}};s.output_base=c[4];s.output_size=32;
++    s.put(c[6],multiplier);s.put(c[7],shift);
++    for(int lane:{7,8,15}) {
++      std::fill(input.begin(),input.end(),0);std::fill(weight.begin(),weight.end(),0);std::fill(bias.begin(),bias.end(),0);
++      input[lane]=1;weight[lane]=1;bias[lane]=INT64_MAX;
++      s.put(c[2],input);s.put(c[3],weight);s.put(c[5],bias);
++      auto result=s.execute(c,2,true,50000);
++      require(result.writes==0,"overflow wrote output");
++      std::printf("PE16_OVERFLOW lane=%d error=2 writes=0\n",lane);
++    }
++    std::fill(bias.begin(),bias.end(),0);s.put(c[5],bias);
++    auto result=s.execute(c,0,true,50000);(void)result;
++    int16_t output[16];std::memcpy(output,s.mem.data()+c[4],sizeof(output));
++    for(int lane=0;lane<16;lane++)require(output[lane]==(lane==15 ? 1 : 0),"recovery output mismatch");
++    s.top.final();std::printf("PE16_HIGH_HALF_FAULT_PASS lanes=7,8,15 recovery=1\n");return 0;
++  } catch(const std::exception& e) {std::fprintf(stderr,"FAIL: %s\n",e.what());return 1;}
++}
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/pe16_issue_observer.sv
+@@ -0,0 +1,23 @@
++`timescale 1ns/1ps
++module pe16_issue_observer (
++  input logic clk,rst_n,active,executing,fire,
++  input logic [15:0] lane_mask,
++  input logic [1:0] group_ready
++);
++  longint unsigned execute_cycles=0,issue_cycles=0,idle_cycles=0,low_group_cycles=0,high_group_cycles=0,active_lane_operations=0;
++  always @(posedge clk) if(rst_n && active && executing) begin
++    execute_cycles++;
++    if(fire)begin
++      if(group_ready!==2'b11)$fatal(1,"PE16 grouped issue was not accepted by both groups");
++      issue_cycles++;
++      if(|lane_mask[7:0])low_group_cycles++;
++      if(|lane_mask[15:8])high_group_cycles++;
++      active_lane_operations+=64'($countones(lane_mask));
++    end else idle_cycles++;
++  end
++  final $display("PE16_ISSUE_PROFILE execute=%0d issue=%0d idle=%0d low_group=%0d high_group=%0d active_lane_operations=%0d",
++                 execute_cycles,issue_cycles,idle_cycles,low_group_cycles,high_group_cycles,active_lane_operations);
++endmodule
++bind vector_engine pe16_issue_observer u_pe16_issue_observer (
++  .clk(clk),.rst_n(rst_n),.active(s16_dw_active),.executing(state_dw_execute),.fire(dw_issue_fire),
++  .lane_mask(g_s16_depthwise_16.lane_mask),.group_ready(g_s16_depthwise_16.issue_ready));
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/reviewed_boundary.json
+@@ -0,0 +1,12 @@
++{
++  "input_set_sha256": "71638aa9c033693b07cfe584641031d1e4e852df233a8cbcf22dc612b65736d6",
++  "build_command_sha256": "d1c3439f341dd168c34e8eabc029d3a88f54ed770cc46f9f78d7e5d61031f047",
++  "diagnostics": [
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.dma.u_dma.g_im2col.u_frontend.u_cache.g_window.u_window.u_prefetch_priority'", "review":"vivado-warnings: three-bit head <= 7 for the highest slot; match still applies."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:768:41: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vivado-warnings: bank 7 cannot be below the three-bit pool first bank."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:148:69: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank 7 cannot be below the three-bit destination offset."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:152:36: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank 7 cannot be below the three-bit first bank."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:266:47: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane 7 is at or above the three-bit offset; pending-byte qualification remains."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:268:65: Comparison is constant due to limited range", "detail":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane 7 is not below the three-bit count; zero-count branch remains."}
++  ]
++}
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/reviewed_lint_pe16.json
+@@ -0,0 +1,21 @@
++{
++  "configuration": {
++    "source_root": "/media/proj_tmp/tflm_ai_dsa",
++    "input_set_sha256": "ea4fd76014aec36d9702bae2d8d0e5e447b4cb64f9abdc43b6b31c7162a7d8c4",
++    "flags": ["--assert", "--timescale", "1ns/1ps", "--top-module", "vector_engine_dma_top", "-I/media/proj_tmp/tflm_ai_dsa/include", "-I/media/proj_tmp/tflm_ai_dsa/verif/vector/s16", "-I/media/proj_tmp/tflm_ai_dsa/rtl/npu/ps_compact", "-DGEMPACT_PS_COMPRESS=1", "-DGEMMORA_PS_POOL_BYTES=49152", "-DGEMMORA_PS_FORCE_RAW=1", "-GTILE=16", "-GPE_COUNT=16", "-GBUS_WIDTH=64", "-GWINDOW_LANES=16", "-GSHARED_STORAGE_ENABLE=1", "-GSHARED_BANK_BYTES=8192", "-GSHARED_BANK_COUNT=7", "-GSHARED_IA_BANKS=1", "-GREGISTER_DMA_BUS_ERROR=1", "-GS16_WINDOW_COALESCE=1", "-GCACHE_SETS=16", "-GCACHE_LINE_BYTES=128"],
++    "frontend_sha256": "76cd80b4dfe0ca93820871b6a4c69edb13a3b8c7cb151d9ab4bcb2b1e2493092",
++    "backend_sha256": "942aa46b5fbe00e508791ac95b2e84a6776b67a75dd02522add12d853711e81a"
++  },
++  "stages": {
++    "lint": ["--lint-only", "--timing", "-sv"],
++    "generation": ["--cc", "--exe", "--build", "-j", "1", "--output-split", "10000", "--output-split-cfuncs", "1000", "-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64"]
++  },
++  "diagnostics": [
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv:30:55: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.dma.u_dma.g_im2col.u_frontend.u_cache.g_window.u_window.u_prefetch_priority'", "review":"vivado-warnings: PF_DEPTH=8, PF_AW=3, slot=7; match qualification remains."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/operand/vector_engine_operand_store.sv:768:41: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_operand_store'", "review":"vivado-warnings: bank=7 cannot be below the three-bit pool first bank."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:148:69: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank=7 cannot be below the three-bit destination offset."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:152:36: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: bank=7 cannot be below the three-bit first bank."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:266:47: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane=7 is at or above the three-bit offset; pending-byte qualification remains."},
++    {"message":"%Warning-CMPCONST: /media/proj_tmp/tflm_ai_dsa/rtl/npu/conv/vector/writeback/vector_banked_writeback.sv:268:65: Comparison is constant due to limited range", "instance":": ... note: In instance 'vector_engine_dma_top.engine.u_writeback'", "review":"vivado-warnings: lane=7 is not below the three-bit count; zero-count branch remains."}
++  ]
++}
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/run_candidate_boundary.py
+@@ -0,0 +1,168 @@
++#!/usr/bin/env python3
++"""验证 INT16 深度卷积窗口、边界与取消后的恢复。"""
++import argparse
++from collections import Counter
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import signal
++import subprocess
++import sys
++import tempfile
++
++sys.dont_write_bytecode=True
++ROOT=Path(__file__).resolve().parents[3]
++HERE=ROOT/'verif/vector/s16'
++CANDIDATE=Path(__file__).resolve().parent
++sys.path[:0]=[str(HERE),str(ROOT/'scripts/rtl'),str(ROOT/'veri/sim')]
++from run import module_catalog,observers
++from source_files import input_files,with_dependencies
++from build_paths import resolve_build_directory,tool_environment
++
++
++def build_diagnostics(text):
++    lines=text.splitlines();result=[]
++    for index,line in enumerate(lines):
++        if line.startswith(('%Warning','%Error')):
++            result.append((line,lines[index+1].strip() if index+1<len(lines) else ''))
++        elif line.startswith(('-Info:','%Info')) or re.search(r'\b(?:warning|error|fatal):',line,re.I):
++            result.append((line,''))
++    return result
++
++
++def main():
++    parser=argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--out',default='build/verification/s16_dw_window_boundary')
++    parser.add_argument('--verilator',default='verilator')
++    parser.add_argument('--jobs',type=int,default=1)
++    choice=parser.add_mutually_exclusive_group()
++    choice.add_argument('--case',type=int,choices=range(13))
++    choice.add_argument('--all-cases',action='store_true')
++    parser.add_argument('--coalesce',type=int,choices=(0,1),default=1)
++    parser.add_argument('--require-stalls',action='store_true')
++    parser.add_argument('--candidate-bridge',type=Path)
++    parser.add_argument('--candidate-dma',type=Path)
++    parser.add_argument('--diagnostic-review',type=Path)
++    args=parser.parse_args();out=resolve_build_directory(args.out)
++    if out==(ROOT/'build').resolve():parser.error('输出目录不得为build根目录')
++    tool=shutil.which(args.verilator)
++    if not tool or args.jobs<1:parser.error('需要Verilator和正整数并发数')
++    if bool(args.candidate_bridge)!=bool(args.candidate_dma):parser.error('必须同时提供两个候选源码文件')
++    out.mkdir(parents=True,exist_ok=True);folder=Path(tempfile.mkdtemp(prefix='run-',dir=out))
++    env=tool_environment(folder);env['CCACHE_DISABLE']='1';commands=[]
++    print('Output:',folder,flush=True)
++    def run_checked(cmd,path,timeout):
++        if shutil.disk_usage(ROOT).free < 2*1024**3:raise RuntimeError('可用空间不足2 GiB')
++        with path.open('x') as log:
++            process=subprocess.Popen(cmd,cwd=folder,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
++            elapsed=0
++            while True:
++                try:return process.wait(timeout=10)
++                except subprocess.TimeoutExpired:
++                    elapsed+=10
++                    if shutil.disk_usage(ROOT).free < 2*1024**3 or elapsed>=timeout:
++                        os.killpg(process.pid,signal.SIGTERM);process.wait()
++                        raise RuntimeError('可用空间不足或运行超时，已停止当前进程')
++    def execute(cmd,name):
++        cmd=list(map(str,cmd));commands.append(cmd)
++        path=folder/(name+'.log')
++        status=run_checked(cmd,path,1800)
++        if status:raise RuntimeError(f'{name} exited {status}; see {folder / (name+".log")}')
++        return path.read_text()
++    try:
++        catalog=module_catalog(ROOT)
++        sources=[catalog[x] for x in ('vector_engine','s16_dw_backend','s16_spatial_qualification')]
++        sources += [HERE/'engine/vector_engine_dma_top.sv',CANDIDATE/'dw_window_boundary_stalls.sv',CANDIDATE/'pe16_issue_observer.sv',
++                    HERE/'engine/shared_quant_model.sv',ROOT/'verif/reference_inputs/s16_address_prefetch_observer.sv']
++        sources=observers(with_dependencies(sources,ROOT),ROOT)
++        replacements={ROOT/'rtl/npu/conv/vector/vector_engine.sv':CANDIDATE/'vector_engine.sv',
++                      ROOT/'rtl/npu/conv/vector/vector_config_check.sv':CANDIDATE/'vector_config_check.sv'}
++        for source,candidate in replacements.items():
++            if sources.count(source)!=1 or not candidate.is_file():raise RuntimeError(f'候选源码无效: {candidate}')
++        sources=[replacements.get(source,source) for source in sources]
++        if args.candidate_bridge:
++            mapping={ROOT/'rtl/npu/conv/vector/s16_output_dma_bridge.sv':args.candidate_bridge.resolve(),
++                     ROOT/'rtl/npu/dma/block/axi_dual_block_dma.sv':args.candidate_dma.resolve()}
++            for source,candidate in mapping.items():
++                if sources.count(source)!=1 or not candidate.is_file():raise RuntimeError(f'候选源码无效: {candidate}')
++            sources=[mapping.get(source,source) for source in sources]
++        tracked=input_files(sources,ROOT,[ROOT/'include',HERE,ROOT/'rtl/npu/ps_compact'])
++        tracked += [CANDIDATE/'dw_window_boundary_main.cpp',HERE/'engine/main.cpp',HERE/'engine/reference.c',
++                    HERE/'engine/reference_add.c',*HERE.joinpath('engine').glob('*.h'),ROOT/'verif/conv/npu/simulator.vlt',
++                    Path(__file__).resolve(),Path(tool).resolve()]
++        backend=Path(tool).resolve().parent/'verilator_bin'
++        if backend.is_file():tracked.append(backend)
++        for executable in ('gcc','g++','ar','make'):
++            path=shutil.which(executable)
++            if not path:raise RuntimeError(f'缺少工具: {executable}')
++            tracked.append(Path(path).resolve())
++        tracked=list(dict.fromkeys(p.resolve() for p in tracked))
++        digest=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
++        before={str(p):digest(p) for p in tracked}
++        (folder/'inputs_before.json').write_text(json.dumps(before,indent=2)+'\n')
++        objects=[]
++        for i,name in enumerate(('reference.c','reference_add.c')):
++            obj=folder/f'reference_{i}.o';execute(['gcc','-std=c11','-O2','-c',HERE/'engine'/name,'-o',obj],f'compile_{i}');objects.append(obj)
++        lib=folder/'libreference.a';execute(['ar','rcs',lib,*objects],'archive')
++        build_cmd=[tool,'--cc','--exe',CANDIDATE/'dw_window_boundary_main.cpp','-LDFLAGS',lib,
++                 '-CFLAGS','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64',
++                 '--build','-j',args.jobs,'--Mdir',folder/'obj','--output-split','10000',
++                 '--output-split-cfuncs','1000','-Wno-fatal','--assert','--timescale','1ns/1ps',
++                 '--top-module','vector_engine_dma_top',f'-I{ROOT}/include',f'-I{HERE}',
++                 f'-I{ROOT}/rtl/npu/ps_compact','-DGEMPACT_PS_COMPRESS=1','-DGEMMORA_PS_POOL_BYTES=49152',
++                 '-DGEMMORA_PS_FORCE_RAW=1','-GTILE=16','-GPE_COUNT=16','-GBUS_WIDTH=64','-GWINDOW_LANES=16',
++                 '-GCACHE_SETS=16','-GCACHE_LINE_BYTES=128',f'-GS16_WINDOW_COALESCE={args.coalesce}',
++                  '-GSHARED_STORAGE_ENABLE=1','-GSHARED_BANK_BYTES=8192','-GSHARED_BANK_COUNT=7',
++                  '-GSHARED_IA_BANKS=1','-GREGISTER_DMA_BUS_ERROR=1',ROOT/'verif/conv/npu/simulator.vlt',*sources]
++        normalized=[str(value).replace(str(folder),'${OUT}') for value in build_cmd]
++        (folder/'build_command.json').write_text(json.dumps(normalized,indent=2)+'\n')
++        build_text=execute(build_cmd,'build')
++        diagnostics=build_diagnostics(build_text)
++        review_path=args.diagnostic_review.resolve() if args.diagnostic_review else None
++        review_hash=digest(review_path) if review_path else None
++        if diagnostics:
++            if review_path is None:raise RuntimeError('存在未经审核的构建诊断')
++            review=json.loads(review_path.read_text())
++            input_identity=hashlib.sha256(json.dumps(before,sort_keys=True,separators=(',',':')).encode()).hexdigest()
++            command_identity=hashlib.sha256(json.dumps(normalized,separators=(',',':')).encode()).hexdigest()
++            if review.get('input_set_sha256')!=input_identity or review.get('build_command_sha256')!=command_identity:
++                raise RuntimeError('诊断审核的输入摘要或构建参数不匹配')
++            if Counter(diagnostics)!=Counter((item['message'],item['detail']) for item in review['diagnostics']):
++                raise RuntimeError('构建诊断与审核记录不完全一致')
++        cases=list(range(13)) if args.all_cases else [args.case]
++        results=[]
++        for case in cases:
++            command=[str(folder/'obj/Vvector_engine_dma_top')]
++            if case is not None:command.append(str(case))
++            if args.require_stalls:command.append('+REQUIRE_STALLS')
++            commands.append(command)
++            name='run' if case is None else f'case_{case}'
++            status=run_checked(command,folder/(name+'.log'),300)
++            output=(folder/(name+'.log')).read_text()
++            marker=('DW_WINDOW_BOUNDARY_PASS cases=3' if case is None else f'DW_WINDOW_SINGLE_PASS case={case}')
++            coverage=re.findall(r'^DW_WINDOW_COVERAGE ar_stalls=(\d+) aw_stalls=(\d+) w_stalls=(\d+) page_before=(\d+) page_after=(\d+)$',output,re.MULTILINE)
++            profiles=re.findall(r'^PE16_ISSUE_PROFILE execute=(\d+) issue=(\d+) idle=(\d+) low_group=(\d+) high_group=(\d+) active_lane_operations=(\d+)$',output,re.MULTILINE)
++            passed=(status==0 and output.splitlines().count(marker)==1 and len(coverage)==1 and
++                    len(profiles)==1 and int(profiles[0][0])==int(profiles[0][1])+int(profiles[0][2]) and
++                    (not args.require_stalls or min(map(int,coverage[0]))>0))
++            results.append({'case':case,'returncode':status,'passed':passed,'coverage':coverage[0] if coverage else None,
++                            'issue_profile':profiles[0] if profiles else None})
++            print(f'CASE {case} returncode={status} passed={passed}',flush=True)
++        unchanged=all(p.is_file() and digest(p)==before[str(p)] for p in tracked)
++        unchanged=unchanged and (review_path is None or review_path.is_file() and digest(review_path)==review_hash)
++        report={'passed':all(r['passed'] for r in results) and unchanged,'cases':results,
++                'configuration':{'coalesce':args.coalesce,'cache_sets':16,'cache_line_bytes':128,
++                                  'bank_bytes':8192,'bank_count':7,'pe_count':16,'bus_width':64},
++                 'inputs_unchanged':unchanged,'input_sha256':before,'diagnostic_review_sha256':review_hash}
++        (folder/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
++        return 0 if report['passed'] else 1
++    except (OSError,RuntimeError) as exc:
++        print(f'FAIL: {exc}',file=sys.stderr);return 1
++    finally:
++        (folder/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
++
++
++if __name__=='__main__':raise SystemExit(main())
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/run_candidate_engine.py
+@@ -0,0 +1,278 @@
++#!/usr/bin/env python3
++"""Run source-local INT16 tests with explicit formal or candidate RTL inputs."""
++import argparse
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import re
++import shutil
++import sys
++sys.dont_write_bytecode=True
++sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'verif/vector/s16'))
++try:
++    from .support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++except ImportError:
++    from support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++sys.path.insert(0,str(ROOT/'scripts/rtl'))
++from source_files import input_files,with_dependencies
++
++CASES={
++ 'parameter_guard':('s16_parameter_guard_tb',('vector_config_check',),('S16_PARAMETER_GUARD_PASS cases=27',)),
++ 'config':('s16_config_tb',('vector_config_check',),('PASS S16 and S8 configuration, range and rejection checks',)),
++ 'capability_guard':('s16_capability_guard_tb',('s16_spatial_qualification',),('S16_CAPABILITY_GUARD_PASS combinations=58',)),
++ 'dw_backend':('s16_dw_backend_tb',('s16_dw_backend','vector_shared_store'),('PASS S16 backend BW=32 128 snapshots','PASS S16 backend BW=64 128 snapshots')),
++ 'dw_issue_control':('s16_dw_issue_control_tb',('s16_dw_issue_control','s16_dw_vector_accum_grouped'),('PASS actual DW handshake logic, S8 path, S16 groups and backend stalls',)),
++ 'ps_ownership':('s16_ps_ownership_tb',('s16_snapshot_store','vector_shared_store'),('S16_PS_OWNERSHIP_PASS channels=9',)),
++ 'shared_dispatch':('s16_shared_dispatch_tb',('s16_shared_nmsis_param_path',),('S16_SHARED_DISPATCH_PASS channels=9',)),
++ 'status_timing':('s16_status_timing_tb',('s16_status_qualification','s16_status_capture'),('S16_STATUS_TIMING_PASS range_bus_abort=1 drain=1 same_cycle_ack=1',)),
++ 'axil_register':('s16_axil_register_tb',('npu_axil_reg_if',),('S16_AXIL_REGISTER_PASS caps=0 status=0x1b read_write_backpressure=1',)),
++ 'write_abort_grant':('s16_write_abort_grant_tb',('s16_output_dma_bridge',),('S16_ABORT_GRANT_PASS BUS=',)),
++ 'real_top':('s16_real_top_tb',('npu_axil_top','s16_status_capture'),('S16_REAL_TOP_PASS tasks=2 outputs=16384,-180 bias_page_cross=1 output_page_cross=1 irq_ack=1',)),
++ 'requant_wait':('requant_group_wait_tracker_tb',('requant_group_wait_tracker',),('REQUANT_GROUP_WAIT_PASS withdrawn=1 hold=1 accept=1 rearm=1 cancel=1',)),
++ 'engine':('vector_engine_dma_top',('vector_engine','s16_dw_backend','s16_spatial_qualification'),
++           ('S16_DW_FIRST_PASS','S16_DW_FAULT_PASS cases=8','S16_DW_NMSIS_PASS cases=270',
++            'S16_DW_NMSIS_PASS cases=32 outputs=784','S16_POOL_NMSIS_PASS cases=12'))}
++def module_catalog(root):
++    result={}
++    for path in sorted((root/'rtl').rglob('*')):
++        if path.suffix not in ('.sv','.v') or 'GV' in path.parts:continue
++        text=re.sub(r'//[^\n]*|/\*.*?\*/',' ',path.read_text(),flags=re.S)
++        for name in re.findall(r'\b(?:module|package)\s+(\w+)',text):
++            if name in result and result[name]!=path:raise ValueError('Duplicate RTL declaration: '+name)
++            result[name]=path
++    return result
++
++
++def observers(sources,root):
++    spec=importlib.util.spec_from_file_location('s16_test_observers',ROOT/'verif/monitors/support/sources.py')
++    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
++    directory=root/'verif/monitors/support'
++    if not directory.is_dir():directory=root/'test/monitors'
++    if not directory.is_dir():directory=ROOT/'verif/monitors/support'
++    return module.with_observers(sources,source_root=root,observer_root=directory)
++
++
++def vector_bundle(directory):
++    directory=directory.resolve();record=json.loads((directory/'vectors.json').read_text())
++    if record.get('passed') is not True or record.get('nmsis_executed') is not False:
++        raise ValueError('A complete saved-NMSIS vector bundle is required')
++    if record['variable']['pixels']!=270 or record['variable']['channels']!=2271 or record['wide']!={'pixels':32,'channels':784,'source_sha256':digest(directory/'s16_nmsis_var_cases.txt')}:
++        raise ValueError('Incomplete variable or wide vector coverage')
++    if record['pooling']['cases']!=12:raise ValueError('Incomplete pooling coverage')
++    if any(digest(path)!=sha for path,sha in record['outputs'].items()):
++        raise ValueError('Generated reference files changed')
++    paths=[directory/name for name in ('s16_nmsis_var_cases.txt','s16_nmsis_wide_cases.txt','nmsis_engine_vectors.txt')]
++    if any(str(path) not in record['outputs'] for path in paths):raise ValueError('Vector bundle file locations differ')
++    return paths+[directory/'vectors.json']
++
++
++def check_engine_records(text, vectors):
++    record=json.loads(vectors[3].read_text())
++    expected={
++        'S16_DW_FIRST_PASS':[r'S16_DW_FIRST_PASS cycles=\d+ values=200,-150'],
++        'S16_DW_FAULT_PASS':[r'S16_DW_FAULT_PASS cases=8 recovery_cycles=\d+'],
++        'S16_DW_NMSIS_PASS':[f"S16_DW_NMSIS_PASS cases=270 outputs={record['variable']['channels']}",
++                             f"S16_DW_NMSIS_PASS cases=32 outputs={record['wide']['channels']}"],
++        'S16_POOL_NMSIS_PASS':['S16_POOL_NMSIS_PASS cases=12'],
++        'S16_POOL_ONE_BY_ONE_PASS':['S16_POOL_ONE_BY_ONE_PASS cases=2 outputs=136 channels=17 positions=4'],
++    }
++    lines=text.splitlines()
++    for prefix,patterns in expected.items():
++        found=[line for line in lines if line.startswith(prefix)]
++        if len(found)!=len(patterns) or any(sum(re.fullmatch(pattern,line) is not None for line in found)!=1 for pattern in patterns):
++            raise ValueError('Incomplete or duplicate completion records for '+prefix)
++    checks=[line for line in lines if line.startswith('S16_ADDRESS_PREFETCH_CHECK')]
++    if len(checks)!=1:
++        raise ValueError('Missing or duplicate S16 address checks')
++    match=re.fullmatch(r'S16_ADDRESS_PREFETCH_CHECK snapshot_cycles=(\d+) pool_starts=(\d+)',checks[0])
++    if match is None or min(map(int,match.groups()))==0:
++        raise ValueError('S16 address checks require snapshot and pooling activity')
++
++
++def check_real_top_records(text):
++    expected=CASES['real_top'][2][0]
++    found=[line for line in text.splitlines() if line.startswith('S16_REAL_TOP_PASS')]
++    if found!=[expected]:raise ValueError('Incomplete or duplicate completion records for real_top')
++
++
++def review_path(name,production_dma=False):
++    return {'engine':Path(__file__).resolve().parent/'reviewed_lint_pe16.json',
++            'real_top':HERE/'reviewed_real_top.json'}.get(name)
++
++
++def reviewed_lint(root,inputs,flags,args,stage,options,name='engine'):
++    """Admit individually reviewed diagnostics for the exact tool invocation."""
++    audit=review_path(name,getattr(args,'production_dma',False))
++    if audit is None or not audit.is_file():return None
++    record=json.loads(audit.read_text())
++    identity=hashlib.sha256(json.dumps(hashes(inputs),sort_keys=True,separators=(',',':')).encode()).hexdigest()
++    backend=Path(args.verilator).parent/'verilator_bin'
++    expected={'source_root':str(root),'input_set_sha256':identity,'flags':flags,
++              'frontend_sha256':digest(args.verilator),
++              'backend_sha256':digest(backend) if backend.is_file() else None}
++    if record.get('configuration')!=expected or record.get('stages',{}).get(stage)!=options:return None
++    return {(item['message'],item['instance']) for item in record['diagnostics']}
++
++
++def run_unit(name,root,catalog,folder,args,*,bus=64,vectors=()):
++    top,required,markers=CASES[name]
++    if name in ('config','parameter_guard'):
++        required=(*required,'s16_spatial_qualification')
++    missing=[module for module in required if module not in catalog]
++    if missing:raise ValueError('Selected RTL lacks required modules: '+', '.join(missing))
++    engine=name=='engine'
++    sources=[catalog[module] for module in required]
++    if engine:sources.extend((HERE/'engine/vector_engine_dma_top.sv',HERE/'engine/shared_quant_model.sv',
++                              ROOT/'verif/reference_inputs/s16_address_prefetch_observer.sv'))
++    else:sources.append(HERE/(top+'.sv'))
++    if name=='real_top':sources.append(ROOT/'verif/conv/npu/axi_memory.sv')
++    sources=observers(with_dependencies(sources,root),root)
++    replacements={root/'rtl/npu/conv/vector/vector_engine.sv':Path(__file__).resolve().parent/'vector_engine.sv',
++                  root/'rtl/npu/conv/vector/vector_config_check.sv':Path(__file__).resolve().parent/'vector_config_check.sv'}
++    if engine:
++        for old,new in replacements.items():
++            if sources.count(old)!=1 or not new.is_file():raise ValueError('Candidate substitution failed: '+str(old))
++        sources=[replacements.get(source,source) for source in sources]
++    includes=[root/'include',HERE,root/'rtl/npu/ps_compact']
++    config=ROOT/'verif/conv/npu/simulator.vlt'
++    extra=[Path(__file__),HERE/'support.py',ROOT/'scripts/rtl/source_files.py',ROOT/'verif/monitors/support/sources.py',config,*vectors]
++    if engine:extra.extend(path for path in (HERE/'engine').iterdir() if path.is_file())
++    inputs=input_files([*sources,*extra],root,includes)
++    before=hashes(inputs);write_json(folder/'inputs_before.json',before)
++    flags=['--assert','--timescale','1ns/1ps','--top-module',top,*[f'-I{path}' for path in includes]]
++    flags+=['-DGEMPACT_PS_COMPRESS=1','-DGEMMORA_PS_POOL_BYTES=49152','-DGEMMORA_PS_FORCE_RAW=1']
++    if name=='write_abort_grant':flags.append(f'-GBUS_WIDTH={bus}')
++    if engine:
++        flags+=['-GTILE=16','-GPE_COUNT=16','-GBUS_WIDTH=64','-GWINDOW_LANES=16','-GSHARED_STORAGE_ENABLE=1',
++                 '-GSHARED_BANK_BYTES=8192','-GSHARED_BANK_COUNT=7','-GSHARED_IA_BANKS=1','-GREGISTER_DMA_BUS_ERROR=1']
++        if args.production_dma:
++            flags+=['-GS16_WINDOW_COALESCE=1','-GCACHE_SETS=16','-GCACHE_LINE_BYTES=128']
++    stage='lint' if args.lint_only else 'generation'
++    options=['--lint-only','--timing','-sv'] if args.lint_only else (
++        ['--cc','--exe','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64'] if engine else
++        ['--binary','--timing','-sv','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0'])
++    reviewed=reviewed_lint(root,inputs,flags,args,stage,options,name)
++    audit_path=review_path(name,args.production_dma)
++    audit_before=digest(audit_path) if audit_path is not None and audit_path.is_file() else None
++    report={'case':name,'mode':args.mode,'source_root':str(root),'passed':False,'run_performed':False}
++    try:
++        if args.lint_only:
++            command([args.verilator,'--lint-only','--timing','-sv',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'lint.log',reviewed=reviewed)
++            report['lint_passed']=True
++        else:
++            link=[]
++            if engine:
++                objects=[]
++                for index,source in enumerate((HERE/'engine/reference.c',HERE/'engine/reference_add.c')):
++                    obj=folder/f'reference_{index}.o'
++                    command([args.cc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-c',source,'-o',obj],folder/f'c_{index}.log')
++                    objects.append(obj)
++                library=folder/'libreference.a'
++                command([args.ar,'rcs',library,*objects],folder/'archive.log')
++                link=['--cc','--exe',HERE/'engine/main.cpp','-LDFLAGS',library,
++                      '-CFLAGS','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64']
++            else:link=['--binary','--timing','-sv','-CFLAGS','-std=c++20 -O0']
++            command([args.verilator,*link,'--build','-j',args.jobs,'--Mdir',folder/'obj',
++                     '--output-split','10000','--output-split-cfuncs','1000',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'build.log',reviewed=reviewed)
++            binary=folder/f'obj/V{top}'
++            if engine and args.short_first:
++                command([binary,'--s16-only'],folder/'short.log',timeout=args.timeout)
++                short_text=(folder/'short.log').read_text()
++                for prefix in ('S16_DW_FIRST_PASS','S16_DW_FAULT_PASS cases=8',
++                               'S16_POOL_ONE_BY_ONE_PASS cases=2 outputs=136 channels=17 positions=4'):
++                    if sum(line.startswith(prefix) for line in short_text.splitlines())!=1:
++                        raise ValueError('Missing short test completion: '+prefix)
++            run=[binary]
++            if engine:
++                run+=['--s16-only','--s16-vectors',vectors[0],'--s16-wide-vectors',vectors[1],'--s16-pool-vectors',vectors[2]]
++            if name=='real_top':run+=['+NO_RANDOM_WAIT']
++            report['run_performed']=True
++            command(run,folder/'run.log',timeout=args.timeout)
++            text='\n'.join((folder/'run.log').read_text().splitlines()[1:])
++            if engine:check_engine_records(text,vectors)
++            elif name=='real_top':check_real_top_records(text)
++            elif not all(marker in text for marker in markers):raise ValueError('Incomplete completion records for '+name)
++            if name=='write_abort_grant' and f'S16_ABORT_GRANT_PASS BUS={bus}' not in text:
++                raise ValueError('Missing bus-width-specific completion record')
++            report.update(passed=True,run_performed=True,executable_sha256=digest(binary))
++    finally:
++        after=hashes(inputs);write_json(folder/'inputs_after.json',after)
++        report['inputs_unchanged']=before==after
++        report['audit_sha256']=audit_before
++        report['audit_unchanged']=audit_before==(digest(audit_path) if audit_path is not None and audit_path.is_file() else None)
++        report['passed']=report['passed'] and before==after and report['audit_unchanged']
++        write_json(folder/'summary.json',report)
++    if before!=after or not report['audit_unchanged']:raise ValueError('Verification inputs changed')
++    return report
++
++
++@record_failures('failure.json','summary.json')
++def main(argv=None):
++    parser=argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--mode',choices=('formal','candidate'),default='formal')
++    parser.add_argument('--source-root',type=Path)
++    parser.add_argument('--case',nargs='+',choices=(*CASES,'linear'),default=['parameter_guard'])
++    parser.add_argument('--out',type=Path);parser.add_argument('--vectors',type=Path)
++    parser.add_argument('--verilator',default='verilator');parser.add_argument('--cc',default='gcc');parser.add_argument('--ar',default='ar')
++    parser.add_argument('--jobs',type=int,default=1);parser.add_argument('--timeout',type=int,default=300)
++    parser.add_argument('--lint-only',action='store_true')
++    parser.add_argument('--production-dma',action='store_true')
++    parser.add_argument('--short-first',action='store_true')
++    args=parser.parse_args(argv)
++    if len(args.case)!=len(set(args.case)) or args.jobs<1 or args.timeout<1:parser.error('Duplicate cases or invalid process limits')
++    if args.production_dma and args.case!=['engine']:parser.error('Production DMA parameters require only the engine case')
++    if args.mode=='candidate' and args.source_root is None:parser.error('Candidate mode requires --source-root')
++    root=(args.source_root or ROOT).resolve()
++    if args.mode=='formal' and root!=ROOT:
++        parser.error('Formal mode requires the current repository source root')
++    if args.mode=='candidate' and 'linear' in args.case:parser.error('linear uses the formal engine interface')
++    if 'linear' in args.case:parser.error('The linear entry requires a separately audited diagnostic policy')
++    executable=shutil.which(args.verilator)
++    if executable is None:parser.error('Verilator is unavailable')
++    args.verilator=str(Path(executable).resolve())
++    tools={}
++    import subprocess
++    for name,value in (('verilator',args.verilator),('cc',args.cc),('ar',args.ar),('cxx','g++'),('make','make')):
++        executable=shutil.which(value)
++        if executable is None:parser.error(name+' is unavailable')
++        path=Path(executable).resolve()
++        version=subprocess.run([str(path),'--version'],capture_output=True,text=True,check=True)
++        if version.stderr:parser.error(name+' version command emitted diagnostics')
++        tools[name]={'path':str(path),'sha256':digest(path),'version':version.stdout.strip()}
++    args.cc=tools['cc']['path'];args.ar=tools['ar']['path']
++    vectors=vector_bundle(args.vectors) if args.vectors is not None else []
++    if 'engine' in args.case and not vectors:parser.error('Engine coverage requires --vectors from generate_vectors.py')
++    readonly=[*([root] if root!=ROOT else []),*([args.vectors] if args.vectors else [])]
++    out=output_directory(args.out,readonly=readonly)
++    write_json(out/'tools.json',tools)
++    catalog=module_catalog(root);rows=[]
++    for name in args.case:
++        if name=='linear':
++            script=ROOT/'verif/vector/engine/run.py'
++            inputs=[path for directory in (ROOT/'rtl',ROOT/'include',ROOT/'verif/vector/engine',ROOT/'verif/monitors/support')
++                    for path in directory.rglob('*') if path.is_file() and path.suffix in ('.sv','.v','.vh','.svh','.h','.c','.cpp','.py')]
++            before=hashes(inputs);write_json(out/'linear_inputs_before.json',before)
++            command([sys.executable,'-B',script,'--source-root',ROOT,'--out',out/'linear',
++                '--verilator',args.verilator,'--jobs',args.jobs,'--tile','16','--pes','8','--bus-width','64',
++                '--window-lanes','8','--stable-stimulus'],out/'linear.log',timeout=1800)
++            text='\n'.join((out/'linear.log').read_text().splitlines()[1:])
++            names=[f'CASE v{op}_s16_{length} ' for op in range(4,9) for length in (1,3,16,17,65)]
++            names+=['CASE dot_s16_wrap ','CASE max_negative_s16 ','VECTOR_ENGINE_DMA_PASS']
++            after=hashes(inputs);write_json(out/'linear_inputs_after.json',after)
++            if not all(marker in text for marker in names) or after!=before:
++                raise ValueError('Formal INT16 linear coverage or source checks are incomplete')
++            rows.append({'case':'linear','passed':True,'run_performed':True,'int16_cases':27,'full_functional_suite':True})
++            continue
++        for bus in ((32,64) if name=='write_abort_grant' else (64,)):
++            folder=out/(name+(f'_bus{bus}' if name=='write_abort_grant' else ''));folder.mkdir()
++            rows.append(run_unit(name,root,catalog,folder,args,bus=bus,vectors=vectors if name=='engine' else ()))
++    value={'passed':not args.lint_only and all(row['passed'] for row in rows),'lint_only':args.lint_only,
++           'mode':args.mode,'source_root':str(root),'tests':rows,'verilator':args.verilator,'verilator_sha256':digest(args.verilator)}
++    write_json(out/'summary.json',value);print(out)
++    return 0
++
++
++if __name__=='__main__':raise SystemExit(main())
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/run_candidate_fault.py
+@@ -0,0 +1,273 @@
++#!/usr/bin/env python3
++"""Run source-local INT16 tests with explicit formal or candidate RTL inputs."""
++import argparse
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import re
++import shutil
++import sys
++sys.dont_write_bytecode=True
++sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'verif/vector/s16'))
++try:
++    from .support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++except ImportError:
++    from support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++sys.path.insert(0,str(ROOT/'scripts/rtl'))
++from source_files import input_files,with_dependencies
++
++CASES={
++ 'parameter_guard':('s16_parameter_guard_tb',('vector_config_check',),('S16_PARAMETER_GUARD_PASS cases=27',)),
++ 'config':('s16_config_tb',('vector_config_check',),('PASS S16 and S8 configuration, range and rejection checks',)),
++ 'capability_guard':('s16_capability_guard_tb',('s16_spatial_qualification',),('S16_CAPABILITY_GUARD_PASS combinations=58',)),
++ 'dw_backend':('s16_dw_backend_tb',('s16_dw_backend','vector_shared_store'),('PASS S16 backend BW=32 128 snapshots','PASS S16 backend BW=64 128 snapshots')),
++ 'dw_issue_control':('s16_dw_issue_control_tb',('s16_dw_issue_control','s16_dw_vector_accum_grouped'),('PASS actual DW handshake logic, S8 path, S16 groups and backend stalls',)),
++ 'ps_ownership':('s16_ps_ownership_tb',('s16_snapshot_store','vector_shared_store'),('S16_PS_OWNERSHIP_PASS channels=9',)),
++ 'shared_dispatch':('s16_shared_dispatch_tb',('s16_shared_nmsis_param_path',),('S16_SHARED_DISPATCH_PASS channels=9',)),
++ 'status_timing':('s16_status_timing_tb',('s16_status_qualification','s16_status_capture'),('S16_STATUS_TIMING_PASS range_bus_abort=1 drain=1 same_cycle_ack=1',)),
++ 'axil_register':('s16_axil_register_tb',('npu_axil_reg_if',),('S16_AXIL_REGISTER_PASS caps=0 status=0x1b read_write_backpressure=1',)),
++ 'write_abort_grant':('s16_write_abort_grant_tb',('s16_output_dma_bridge',),('S16_ABORT_GRANT_PASS BUS=',)),
++ 'real_top':('s16_real_top_tb',('npu_axil_top','s16_status_capture'),('S16_REAL_TOP_PASS tasks=2 outputs=16384,-180 bias_page_cross=1 output_page_cross=1 irq_ack=1',)),
++ 'requant_wait':('requant_group_wait_tracker_tb',('requant_group_wait_tracker',),('REQUANT_GROUP_WAIT_PASS withdrawn=1 hold=1 accept=1 rearm=1 cancel=1',)),
++ 'engine':('vector_engine_dma_top',('vector_engine','s16_dw_backend','s16_spatial_qualification'),
++           ('S16_DW_FIRST_PASS','S16_DW_FAULT_PASS cases=8','S16_DW_NMSIS_PASS cases=270',
++            'S16_DW_NMSIS_PASS cases=32 outputs=784','S16_POOL_NMSIS_PASS cases=12'))}
++def module_catalog(root):
++    result={}
++    for path in sorted((root/'rtl').rglob('*')):
++        if path.suffix not in ('.sv','.v') or 'GV' in path.parts:continue
++        text=re.sub(r'//[^\n]*|/\*.*?\*/',' ',path.read_text(),flags=re.S)
++        for name in re.findall(r'\b(?:module|package)\s+(\w+)',text):
++            if name in result and result[name]!=path:raise ValueError('Duplicate RTL declaration: '+name)
++            result[name]=path
++    return result
++
++
++def observers(sources,root):
++    spec=importlib.util.spec_from_file_location('s16_test_observers',ROOT/'verif/monitors/support/sources.py')
++    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
++    directory=root/'verif/monitors/support'
++    if not directory.is_dir():directory=root/'test/monitors'
++    if not directory.is_dir():directory=ROOT/'verif/monitors/support'
++    return module.with_observers(sources,source_root=root,observer_root=directory)
++
++
++def vector_bundle(directory):
++    directory=directory.resolve();record=json.loads((directory/'vectors.json').read_text())
++    if record.get('passed') is not True or record.get('nmsis_executed') is not False:
++        raise ValueError('A complete saved-NMSIS vector bundle is required')
++    if record['variable']['pixels']!=270 or record['variable']['channels']!=2271 or record['wide']!={'pixels':32,'channels':784,'source_sha256':digest(directory/'s16_nmsis_var_cases.txt')}:
++        raise ValueError('Incomplete variable or wide vector coverage')
++    if record['pooling']['cases']!=12:raise ValueError('Incomplete pooling coverage')
++    if any(digest(path)!=sha for path,sha in record['outputs'].items()):
++        raise ValueError('Generated reference files changed')
++    paths=[directory/name for name in ('s16_nmsis_var_cases.txt','s16_nmsis_wide_cases.txt','nmsis_engine_vectors.txt')]
++    if any(str(path) not in record['outputs'] for path in paths):raise ValueError('Vector bundle file locations differ')
++    return paths+[directory/'vectors.json']
++
++
++def check_engine_records(text, vectors):
++    record=json.loads(vectors[3].read_text())
++    expected={
++        'S16_DW_FIRST_PASS':[r'S16_DW_FIRST_PASS cycles=\d+ values=200,-150'],
++        'S16_DW_FAULT_PASS':[r'S16_DW_FAULT_PASS cases=8 recovery_cycles=\d+'],
++        'S16_DW_NMSIS_PASS':[f"S16_DW_NMSIS_PASS cases=270 outputs={record['variable']['channels']}",
++                             f"S16_DW_NMSIS_PASS cases=32 outputs={record['wide']['channels']}"],
++        'S16_POOL_NMSIS_PASS':['S16_POOL_NMSIS_PASS cases=12'],
++        'S16_POOL_ONE_BY_ONE_PASS':['S16_POOL_ONE_BY_ONE_PASS cases=2 outputs=136 channels=17 positions=4'],
++    }
++    lines=text.splitlines()
++    for prefix,patterns in expected.items():
++        found=[line for line in lines if line.startswith(prefix)]
++        if len(found)!=len(patterns) or any(sum(re.fullmatch(pattern,line) is not None for line in found)!=1 for pattern in patterns):
++            raise ValueError('Incomplete or duplicate completion records for '+prefix)
++    checks=[line for line in lines if line.startswith('S16_ADDRESS_PREFETCH_CHECK')]
++    if len(checks)!=1:
++        raise ValueError('Missing or duplicate S16 address checks')
++    match=re.fullmatch(r'S16_ADDRESS_PREFETCH_CHECK snapshot_cycles=(\d+) pool_starts=(\d+)',checks[0])
++    if match is None or min(map(int,match.groups()))==0:
++        raise ValueError('S16 address checks require snapshot and pooling activity')
++
++
++def check_real_top_records(text):
++    expected=CASES['real_top'][2][0]
++    found=[line for line in text.splitlines() if line.startswith('S16_REAL_TOP_PASS')]
++    if found!=[expected]:raise ValueError('Incomplete or duplicate completion records for real_top')
++
++
++def review_path(name,production_dma=False):
++    return {'engine':Path(__file__).resolve().parent/'reviewed_lint_pe16.json',
++            'real_top':HERE/'reviewed_real_top.json'}.get(name)
++
++
++def reviewed_lint(root,inputs,flags,args,stage,options,name='engine'):
++    """Admit individually reviewed diagnostics for the exact tool invocation."""
++    audit=review_path(name,getattr(args,'production_dma',False))
++    if audit is None or not audit.is_file():return None
++    record=json.loads(audit.read_text())
++    identity=hashlib.sha256(json.dumps(hashes(inputs),sort_keys=True,separators=(',',':')).encode()).hexdigest()
++    backend=Path(args.verilator).parent/'verilator_bin'
++    expected={'source_root':str(root),'input_set_sha256':identity,'flags':flags,
++              'frontend_sha256':digest(args.verilator),
++              'backend_sha256':digest(backend) if backend.is_file() else None}
++    if record.get('configuration')!=expected or record.get('stages',{}).get(stage)!=options:return None
++    return {(item['message'],item['instance']) for item in record['diagnostics']}
++
++
++def run_unit(name,root,catalog,folder,args,*,bus=64,vectors=()):
++    top,required,markers=CASES[name]
++    if name in ('config','parameter_guard'):
++        required=(*required,'s16_spatial_qualification')
++    missing=[module for module in required if module not in catalog]
++    if missing:raise ValueError('Selected RTL lacks required modules: '+', '.join(missing))
++    engine=name=='engine'
++    sources=[catalog[module] for module in required]
++    if engine:sources.extend((HERE/'engine/vector_engine_dma_top.sv',HERE/'engine/shared_quant_model.sv',
++                              ROOT/'verif/reference_inputs/s16_address_prefetch_observer.sv'))
++    else:sources.append(HERE/(top+'.sv'))
++    if name=='real_top':sources.append(ROOT/'verif/conv/npu/axi_memory.sv')
++    sources=observers(with_dependencies(sources,root),root)
++    replacements={root/'rtl/npu/conv/vector/vector_engine.sv':Path(__file__).resolve().parent/'vector_engine.sv',
++                  root/'rtl/npu/conv/vector/vector_config_check.sv':Path(__file__).resolve().parent/'vector_config_check.sv'}
++    if engine:
++        for old,new in replacements.items():
++            if sources.count(old)!=1 or not new.is_file():raise ValueError('Candidate substitution failed: '+str(old))
++        sources=[replacements.get(source,source) for source in sources]
++    includes=[root/'include',HERE,root/'rtl/npu/ps_compact']
++    config=ROOT/'verif/conv/npu/simulator.vlt'
++    extra=[Path(__file__),HERE/'support.py',ROOT/'scripts/rtl/source_files.py',ROOT/'verif/monitors/support/sources.py',config,*vectors]
++    if engine:
++        extra.extend(path for path in (HERE/'engine').iterdir() if path.is_file())
++        extra.append(Path(__file__).resolve().parent/'pe16_fault_driver.cpp')
++    inputs=input_files([*sources,*extra],root,includes)
++    before=hashes(inputs);write_json(folder/'inputs_before.json',before)
++    flags=['--assert','--timescale','1ns/1ps','--top-module',top,*[f'-I{path}' for path in includes]]
++    flags+=['-DGEMPACT_PS_COMPRESS=1','-DGEMMORA_PS_POOL_BYTES=49152','-DGEMMORA_PS_FORCE_RAW=1']
++    if name=='write_abort_grant':flags.append(f'-GBUS_WIDTH={bus}')
++    if engine:
++        flags+=['-GTILE=16','-GPE_COUNT=16','-GBUS_WIDTH=64','-GWINDOW_LANES=16','-GSHARED_STORAGE_ENABLE=1',
++                 '-GSHARED_BANK_BYTES=8192','-GSHARED_BANK_COUNT=7','-GSHARED_IA_BANKS=1','-GREGISTER_DMA_BUS_ERROR=1']
++        if args.production_dma:
++            flags+=['-GS16_WINDOW_COALESCE=1','-GCACHE_SETS=16','-GCACHE_LINE_BYTES=128']
++    stage='lint' if args.lint_only else 'generation'
++    options=['--lint-only','--timing','-sv'] if args.lint_only else (
++        ['--cc','--exe','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64'] if engine else
++        ['--binary','--timing','-sv','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0'])
++    reviewed=reviewed_lint(root,inputs,flags,args,stage,options,name)
++    audit_path=review_path(name,args.production_dma)
++    audit_before=digest(audit_path) if audit_path is not None and audit_path.is_file() else None
++    report={'case':name,'mode':args.mode,'source_root':str(root),'passed':False,'run_performed':False}
++    try:
++        if args.lint_only:
++            command([args.verilator,'--lint-only','--timing','-sv',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'lint.log',reviewed=reviewed)
++            report['lint_passed']=True
++        else:
++            link=[]
++            if engine:
++                objects=[]
++                for index,source in enumerate((HERE/'engine/reference.c',HERE/'engine/reference_add.c')):
++                    obj=folder/f'reference_{index}.o'
++                    command([args.cc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-c',source,'-o',obj],folder/f'c_{index}.log')
++                    objects.append(obj)
++                library=folder/'libreference.a'
++                command([args.ar,'rcs',library,*objects],folder/'archive.log')
++                link=['--cc','--exe',Path(__file__).resolve().parent/'pe16_fault_driver.cpp','-LDFLAGS',library,
++                      '-CFLAGS','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64']
++            else:link=['--binary','--timing','-sv','-CFLAGS','-std=c++20 -O0']
++            command([args.verilator,*link,'--build','-j',args.jobs,'--Mdir',folder/'obj',
++                     '--output-split','10000','--output-split-cfuncs','1000',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'build.log',reviewed=reviewed)
++            binary=folder/f'obj/V{top}'
++            run=[binary]
++            if name=='real_top':run+=['+NO_RANDOM_WAIT']
++            report['run_performed']=True
++            command(run,folder/'run.log',timeout=args.timeout)
++            text='\n'.join((folder/'run.log').read_text().splitlines()[1:])
++            if engine:
++                if text.splitlines().count('PE16_HIGH_HALF_FAULT_PASS lanes=7,8,15 recovery=1')!=1:
++                    raise ValueError('Missing high-half fault and recovery record')
++            elif name=='real_top':check_real_top_records(text)
++            elif not all(marker in text for marker in markers):raise ValueError('Incomplete completion records for '+name)
++            if name=='write_abort_grant' and f'S16_ABORT_GRANT_PASS BUS={bus}' not in text:
++                raise ValueError('Missing bus-width-specific completion record')
++            report.update(passed=True,run_performed=True,executable_sha256=digest(binary))
++    finally:
++        after=hashes(inputs);write_json(folder/'inputs_after.json',after)
++        report['inputs_unchanged']=before==after
++        report['audit_sha256']=audit_before
++        report['audit_unchanged']=audit_before==(digest(audit_path) if audit_path is not None and audit_path.is_file() else None)
++        report['passed']=report['passed'] and before==after and report['audit_unchanged']
++        write_json(folder/'summary.json',report)
++    if before!=after or not report['audit_unchanged']:raise ValueError('Verification inputs changed')
++    return report
++
++
++@record_failures('failure.json','summary.json')
++def main(argv=None):
++    parser=argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--mode',choices=('formal','candidate'),default='formal')
++    parser.add_argument('--source-root',type=Path)
++    parser.add_argument('--case',nargs='+',choices=(*CASES,'linear'),default=['parameter_guard'])
++    parser.add_argument('--out',type=Path);parser.add_argument('--vectors',type=Path)
++    parser.add_argument('--verilator',default='verilator');parser.add_argument('--cc',default='gcc');parser.add_argument('--ar',default='ar')
++    parser.add_argument('--jobs',type=int,default=1);parser.add_argument('--timeout',type=int,default=300)
++    parser.add_argument('--lint-only',action='store_true')
++    parser.add_argument('--production-dma',action='store_true')
++    parser.add_argument('--short-first',action='store_true')
++    args=parser.parse_args(argv)
++    if len(args.case)!=len(set(args.case)) or args.jobs<1 or args.timeout<1:parser.error('Duplicate cases or invalid process limits')
++    if args.production_dma and args.case!=['engine']:parser.error('Production DMA parameters require only the engine case')
++    if args.mode=='candidate' and args.source_root is None:parser.error('Candidate mode requires --source-root')
++    root=(args.source_root or ROOT).resolve()
++    if args.mode=='formal' and root!=ROOT:
++        parser.error('Formal mode requires the current repository source root')
++    if args.mode=='candidate' and 'linear' in args.case:parser.error('linear uses the formal engine interface')
++    if 'linear' in args.case:parser.error('The linear entry requires a separately audited diagnostic policy')
++    executable=shutil.which(args.verilator)
++    if executable is None:parser.error('Verilator is unavailable')
++    args.verilator=str(Path(executable).resolve())
++    tools={}
++    import subprocess
++    for name,value in (('verilator',args.verilator),('cc',args.cc),('ar',args.ar),('cxx','g++'),('make','make')):
++        executable=shutil.which(value)
++        if executable is None:parser.error(name+' is unavailable')
++        path=Path(executable).resolve()
++        version=subprocess.run([str(path),'--version'],capture_output=True,text=True,check=True)
++        if version.stderr:parser.error(name+' version command emitted diagnostics')
++        tools[name]={'path':str(path),'sha256':digest(path),'version':version.stdout.strip()}
++    args.cc=tools['cc']['path'];args.ar=tools['ar']['path']
++    vectors=vector_bundle(args.vectors) if args.vectors is not None else []
++    if 'engine' in args.case and not vectors:parser.error('Engine coverage requires --vectors from generate_vectors.py')
++    readonly=[*([root] if root!=ROOT else []),*([args.vectors] if args.vectors else [])]
++    out=output_directory(args.out,readonly=readonly)
++    write_json(out/'tools.json',tools)
++    catalog=module_catalog(root);rows=[]
++    for name in args.case:
++        if name=='linear':
++            script=ROOT/'verif/vector/engine/run.py'
++            inputs=[path for directory in (ROOT/'rtl',ROOT/'include',ROOT/'verif/vector/engine',ROOT/'verif/monitors/support')
++                    for path in directory.rglob('*') if path.is_file() and path.suffix in ('.sv','.v','.vh','.svh','.h','.c','.cpp','.py')]
++            before=hashes(inputs);write_json(out/'linear_inputs_before.json',before)
++            command([sys.executable,'-B',script,'--source-root',ROOT,'--out',out/'linear',
++                '--verilator',args.verilator,'--jobs',args.jobs,'--tile','16','--pes','8','--bus-width','64',
++                '--window-lanes','8','--stable-stimulus'],out/'linear.log',timeout=1800)
++            text='\n'.join((out/'linear.log').read_text().splitlines()[1:])
++            names=[f'CASE v{op}_s16_{length} ' for op in range(4,9) for length in (1,3,16,17,65)]
++            names+=['CASE dot_s16_wrap ','CASE max_negative_s16 ','VECTOR_ENGINE_DMA_PASS']
++            after=hashes(inputs);write_json(out/'linear_inputs_after.json',after)
++            if not all(marker in text for marker in names) or after!=before:
++                raise ValueError('Formal INT16 linear coverage or source checks are incomplete')
++            rows.append({'case':'linear','passed':True,'run_performed':True,'int16_cases':27,'full_functional_suite':True})
++            continue
++        for bus in ((32,64) if name=='write_abort_grant' else (64,)):
++            folder=out/(name+(f'_bus{bus}' if name=='write_abort_grant' else ''));folder.mkdir()
++            rows.append(run_unit(name,root,catalog,folder,args,bus=bus,vectors=vectors if name=='engine' else ()))
++    value={'passed':not args.lint_only and all(row['passed'] for row in rows),'lint_only':args.lint_only,
++           'mode':args.mode,'source_root':str(root),'tests':rows,'verilator':args.verilator,'verilator_sha256':digest(args.verilator)}
++    write_json(out/'summary.json',value);print(out)
++    return 0
++
++
++if __name__=='__main__':raise SystemExit(main())
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/run_candidate_top.py
+@@ -0,0 +1,283 @@
++#!/usr/bin/env python3
++"""Run source-local INT16 tests with explicit formal or candidate RTL inputs."""
++import argparse
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import re
++import shutil
++import sys
++sys.dont_write_bytecode=True
++sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'verif/vector/s16'))
++try:
++    from .support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++except ImportError:
++    from support import ROOT,HERE,command,digest,hashes,output_directory,record_failures,write_json
++sys.path.insert(0,str(ROOT/'scripts/rtl'))
++from source_files import input_files,with_dependencies
++
++CASES={
++ 'parameter_guard':('s16_parameter_guard_tb',('vector_config_check',),('S16_PARAMETER_GUARD_PASS cases=27',)),
++ 'config':('s16_config_tb',('vector_config_check',),('PASS S16 and S8 configuration, range and rejection checks',)),
++ 'capability_guard':('s16_capability_guard_tb',('s16_spatial_qualification',),('S16_CAPABILITY_GUARD_PASS combinations=58',)),
++ 'dw_backend':('s16_dw_backend_tb',('s16_dw_backend','vector_shared_store'),('PASS S16 backend BW=32 128 snapshots','PASS S16 backend BW=64 128 snapshots')),
++ 'dw_issue_control':('s16_dw_issue_control_tb',('s16_dw_issue_control','s16_dw_vector_accum_grouped'),('PASS actual DW handshake logic, S8 path, S16 groups and backend stalls',)),
++ 'ps_ownership':('s16_ps_ownership_tb',('s16_snapshot_store','vector_shared_store'),('S16_PS_OWNERSHIP_PASS channels=9',)),
++ 'shared_dispatch':('s16_shared_dispatch_tb',('s16_shared_nmsis_param_path',),('S16_SHARED_DISPATCH_PASS channels=9',)),
++ 'status_timing':('s16_status_timing_tb',('s16_status_qualification','s16_status_capture'),('S16_STATUS_TIMING_PASS range_bus_abort=1 drain=1 same_cycle_ack=1',)),
++ 'axil_register':('s16_axil_register_tb',('npu_axil_reg_if',),('S16_AXIL_REGISTER_PASS caps=0 status=0x1b read_write_backpressure=1',)),
++ 'write_abort_grant':('s16_write_abort_grant_tb',('s16_output_dma_bridge',),('S16_ABORT_GRANT_PASS BUS=',)),
++ 'real_top':('s16_real_top_tb',('npu_axil_top','s16_status_capture'),('S16_REAL_TOP_PASS tasks=2 outputs=16384,-180 bias_page_cross=1 output_page_cross=1 irq_ack=1',)),
++ 'requant_wait':('requant_group_wait_tracker_tb',('requant_group_wait_tracker',),('REQUANT_GROUP_WAIT_PASS withdrawn=1 hold=1 accept=1 rearm=1 cancel=1',)),
++ 'engine':('vector_engine_dma_top',('vector_engine','s16_dw_backend','s16_spatial_qualification'),
++           ('S16_DW_FIRST_PASS','S16_DW_FAULT_PASS cases=8','S16_DW_NMSIS_PASS cases=270',
++            'S16_DW_NMSIS_PASS cases=32 outputs=784','S16_POOL_NMSIS_PASS cases=12'))}
++def module_catalog(root):
++    result={}
++    for path in sorted((root/'rtl').rglob('*')):
++        if path.suffix not in ('.sv','.v') or 'GV' in path.parts:continue
++        text=re.sub(r'//[^\n]*|/\*.*?\*/',' ',path.read_text(),flags=re.S)
++        for name in re.findall(r'\b(?:module|package)\s+(\w+)',text):
++            if name in result and result[name]!=path:raise ValueError('Duplicate RTL declaration: '+name)
++            result[name]=path
++    return result
++
++
++def observers(sources,root):
++    spec=importlib.util.spec_from_file_location('s16_test_observers',ROOT/'verif/monitors/support/sources.py')
++    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
++    directory=root/'verif/monitors/support'
++    if not directory.is_dir():directory=root/'test/monitors'
++    if not directory.is_dir():directory=ROOT/'verif/monitors/support'
++    return module.with_observers(sources,source_root=root,observer_root=directory)
++
++
++def vector_bundle(directory):
++    directory=directory.resolve();record=json.loads((directory/'vectors.json').read_text())
++    if record.get('passed') is not True or record.get('nmsis_executed') is not False:
++        raise ValueError('A complete saved-NMSIS vector bundle is required')
++    if record['variable']['pixels']!=270 or record['variable']['channels']!=2271 or record['wide']!={'pixels':32,'channels':784,'source_sha256':digest(directory/'s16_nmsis_var_cases.txt')}:
++        raise ValueError('Incomplete variable or wide vector coverage')
++    if record['pooling']['cases']!=12:raise ValueError('Incomplete pooling coverage')
++    if any(digest(path)!=sha for path,sha in record['outputs'].items()):
++        raise ValueError('Generated reference files changed')
++    paths=[directory/name for name in ('s16_nmsis_var_cases.txt','s16_nmsis_wide_cases.txt','nmsis_engine_vectors.txt')]
++    if any(str(path) not in record['outputs'] for path in paths):raise ValueError('Vector bundle file locations differ')
++    return paths+[directory/'vectors.json']
++
++
++def check_engine_records(text, vectors):
++    record=json.loads(vectors[3].read_text())
++    expected={
++        'S16_DW_FIRST_PASS':[r'S16_DW_FIRST_PASS cycles=\d+ values=200,-150'],
++        'S16_DW_FAULT_PASS':[r'S16_DW_FAULT_PASS cases=8 recovery_cycles=\d+'],
++        'S16_DW_NMSIS_PASS':[f"S16_DW_NMSIS_PASS cases=270 outputs={record['variable']['channels']}",
++                             f"S16_DW_NMSIS_PASS cases=32 outputs={record['wide']['channels']}"],
++        'S16_POOL_NMSIS_PASS':['S16_POOL_NMSIS_PASS cases=12'],
++        'S16_POOL_ONE_BY_ONE_PASS':['S16_POOL_ONE_BY_ONE_PASS cases=2 outputs=136 channels=17 positions=4'],
++    }
++    lines=text.splitlines()
++    for prefix,patterns in expected.items():
++        found=[line for line in lines if line.startswith(prefix)]
++        if len(found)!=len(patterns) or any(sum(re.fullmatch(pattern,line) is not None for line in found)!=1 for pattern in patterns):
++            raise ValueError('Incomplete or duplicate completion records for '+prefix)
++    checks=[line for line in lines if line.startswith('S16_ADDRESS_PREFETCH_CHECK')]
++    if len(checks)!=1:
++        raise ValueError('Missing or duplicate S16 address checks')
++    match=re.fullmatch(r'S16_ADDRESS_PREFETCH_CHECK snapshot_cycles=(\d+) pool_starts=(\d+)',checks[0])
++    if match is None or min(map(int,match.groups()))==0:
++        raise ValueError('S16 address checks require snapshot and pooling activity')
++
++
++def check_real_top_records(text,cap):
++    expected=f'S16_PE16_REAL_TOP_PASS cap={cap} dw=2 avg=1 max=2 fault=1 channels=17 page_cross=1 guards=1 recovery=1'
++    found=[line for line in text.splitlines() if line.startswith('S16_PE16_REAL_TOP_PASS')]
++    if found!=[expected]:raise ValueError('Incomplete or duplicate completion records for real_top')
++
++
++def review_path(name,production_dma=False,cap=1):
++    return {'engine':Path(__file__).resolve().parent/'reviewed_lint_pe16.json',
++            'real_top':Path(__file__).resolve().parent/f'reviewed_lint_top_cap{cap}.json'}.get(name)
++
++
++def reviewed_lint(root,inputs,flags,args,stage,options,name='engine'):
++    """Admit individually reviewed diagnostics for the exact tool invocation."""
++    audit=review_path(name,getattr(args,'production_dma',False),args.cap)
++    if audit is None or not audit.is_file():return None
++    record=json.loads(audit.read_text())
++    identity=hashlib.sha256(json.dumps(hashes(inputs),sort_keys=True,separators=(',',':')).encode()).hexdigest()
++    backend=Path(args.verilator).parent/'verilator_bin'
++    expected={'source_root':str(root),'input_set_sha256':identity,'flags':flags,
++              'frontend_sha256':digest(args.verilator),
++              'backend_sha256':digest(backend) if backend.is_file() else None}
++    if record.get('configuration')!=expected or record.get('stages',{}).get(stage)!=options:return None
++    return {(item['message'],item['instance']) for item in record['diagnostics']}
++
++
++def run_unit(name,root,catalog,folder,args,*,bus=64,vectors=()):
++    top,required,markers=CASES[name]
++    if name in ('config','parameter_guard'):
++        required=(*required,'s16_spatial_qualification')
++    missing=[module for module in required if module not in catalog]
++    if missing:raise ValueError('Selected RTL lacks required modules: '+', '.join(missing))
++    engine=name=='engine'
++    sources=[catalog[module] for module in required]
++    if engine:sources.extend((HERE/'engine/vector_engine_dma_top.sv',HERE/'engine/shared_quant_model.sv',
++                              ROOT/'verif/reference_inputs/s16_address_prefetch_observer.sv'))
++    else:sources.append((Path(__file__).resolve().parent if name=='real_top' else HERE)/(top+'.sv'))
++    if name=='real_top':sources.append(ROOT/'verif/conv/npu/axi_memory.sv')
++    sources=observers(with_dependencies(sources,root),root)
++    replacements={root/'rtl/npu/conv/vector/vector_engine.sv':Path(__file__).resolve().parent/'vector_engine.sv',
++                  root/'rtl/npu/conv/vector/vector_config_check.sv':Path(__file__).resolve().parent/'vector_config_check.sv',
++                  root/'rtl/npu/conv/vector/s16_spatial_qualification.sv':Path(__file__).resolve().parent/'s16_spatial_qualification.sv',
++                  root/'rtl/npu/top/npu_top.sv':Path(__file__).resolve().parent/'npu_top.sv',
++                  root/'rtl/axi_top/npu_axil_top.sv':Path(__file__).resolve().parent/'npu_axil_top.sv'}
++    if name=='real_top':
++        for old,new in replacements.items():
++            if sources.count(old)!=1 or not new.is_file():raise ValueError('Candidate substitution failed: '+str(old))
++        sources=[replacements.get(source,source) for source in sources]
++    includes=[root/'include',HERE,root/'rtl/npu/ps_compact']
++    config=ROOT/'verif/conv/npu/simulator.vlt'
++    extra=[Path(__file__),HERE/'support.py',ROOT/'scripts/rtl/source_files.py',ROOT/'verif/monitors/support/sources.py',config,*vectors]
++    if engine:extra.extend(path for path in (HERE/'engine').iterdir() if path.is_file())
++    inputs=input_files([*sources,*extra],root,includes)
++    before=hashes(inputs);write_json(folder/'inputs_before.json',before)
++    flags=['--assert','--timescale','1ns/1ps','--top-module',top,*[f'-I{path}' for path in includes]]
++    flags+=['-DGEMPACT_PS_COMPRESS=1','-DGEMMORA_PS_POOL_BYTES=49152','-DGEMMORA_PS_FORCE_RAW=1']
++    if name=='write_abort_grant':flags.append(f'-GBUS_WIDTH={bus}')
++    if name=='real_top':flags.append(f'-GCAP_ENABLE={args.cap}')
++    if engine:
++        flags+=['-GTILE=16','-GPE_COUNT=16','-GBUS_WIDTH=64','-GWINDOW_LANES=16','-GSHARED_STORAGE_ENABLE=1',
++                 '-GSHARED_BANK_BYTES=8192','-GSHARED_BANK_COUNT=7','-GSHARED_IA_BANKS=1','-GREGISTER_DMA_BUS_ERROR=1']
++        if args.production_dma:
++            flags+=['-GS16_WINDOW_COALESCE=1','-GCACHE_SETS=16','-GCACHE_LINE_BYTES=128']
++    stage='lint' if args.lint_only else 'generation'
++    options=['--lint-only','--timing','-sv'] if args.lint_only else (
++        ['--cc','--exe','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64'] if engine else
++        ['--binary','--timing','-sv','--build','-j',str(args.jobs),'--output-split','10000',
++         '--output-split-cfuncs','1000','-std=c++20 -O0'])
++    reviewed=reviewed_lint(root,inputs,flags,args,stage,options,name)
++    audit_path=review_path(name,args.production_dma,args.cap)
++    audit_before=digest(audit_path) if audit_path is not None and audit_path.is_file() else None
++    report={'case':name,'mode':args.mode,'source_root':str(root),'passed':False,'run_performed':False}
++    try:
++        if args.lint_only:
++            command([args.verilator,'--lint-only','--timing','-sv',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'lint.log',reviewed=reviewed)
++            report['lint_passed']=True
++        else:
++            link=[]
++            if engine:
++                objects=[]
++                for index,source in enumerate((HERE/'engine/reference.c',HERE/'engine/reference_add.c')):
++                    obj=folder/f'reference_{index}.o'
++                    command([args.cc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-c',source,'-o',obj],folder/f'c_{index}.log')
++                    objects.append(obj)
++                library=folder/'libreference.a'
++                command([args.ar,'rcs',library,*objects],folder/'archive.log')
++                link=['--cc','--exe',HERE/'engine/main.cpp','-LDFLAGS',library,
++                      '-CFLAGS','-std=c++20 -O0 -DTEST_TILE_SIZE=16 -DTEST_BUS_WIDTH=64']
++            else:link=['--binary','--timing','-sv','-CFLAGS','-std=c++20 -O0']
++            command([args.verilator,*link,'--build','-j',args.jobs,'--Mdir',folder/'obj',
++                     '--output-split','10000','--output-split-cfuncs','1000',*(['-Wno-fatal'] if reviewed is not None else []),*flags,config,*sources],folder/'build.log',reviewed=reviewed)
++            binary=folder/f'obj/V{top}'
++            if engine and args.short_first:
++                command([binary,'--s16-only'],folder/'short.log',timeout=args.timeout)
++                short_text=(folder/'short.log').read_text()
++                for prefix in ('S16_DW_FIRST_PASS','S16_DW_FAULT_PASS cases=8',
++                               'S16_POOL_ONE_BY_ONE_PASS cases=2 outputs=136 channels=17 positions=4'):
++                    if sum(line.startswith(prefix) for line in short_text.splitlines())!=1:
++                        raise ValueError('Missing short test completion: '+prefix)
++            run=[binary]
++            if engine:
++                run+=['--s16-only','--s16-vectors',vectors[0],'--s16-wide-vectors',vectors[1],'--s16-pool-vectors',vectors[2]]
++            if name=='real_top':run+=['+NO_RANDOM_WAIT']
++            report['run_performed']=True
++            command(run,folder/'run.log',timeout=args.timeout)
++            text='\n'.join((folder/'run.log').read_text().splitlines()[1:])
++            if engine:check_engine_records(text,vectors)
++            elif name=='real_top':check_real_top_records(text,args.cap)
++            elif not all(marker in text for marker in markers):raise ValueError('Incomplete completion records for '+name)
++            if name=='write_abort_grant' and f'S16_ABORT_GRANT_PASS BUS={bus}' not in text:
++                raise ValueError('Missing bus-width-specific completion record')
++            report.update(passed=True,run_performed=True,executable_sha256=digest(binary))
++    finally:
++        after=hashes(inputs);write_json(folder/'inputs_after.json',after)
++        report['inputs_unchanged']=before==after
++        report['audit_sha256']=audit_before
++        report['audit_unchanged']=audit_before==(digest(audit_path) if audit_path is not None and audit_path.is_file() else None)
++        report['passed']=report['passed'] and before==after and report['audit_unchanged']
++        write_json(folder/'summary.json',report)
++    if before!=after or not report['audit_unchanged']:raise ValueError('Verification inputs changed')
++    return report
++
++
++@record_failures('failure.json','summary.json')
++def main(argv=None):
++    parser=argparse.ArgumentParser(description=__doc__)
++    parser.add_argument('--mode',choices=('formal','candidate'),default='formal')
++    parser.add_argument('--source-root',type=Path)
++    parser.add_argument('--case',nargs='+',choices=(*CASES,'linear'),default=['parameter_guard'])
++    parser.add_argument('--out',type=Path);parser.add_argument('--vectors',type=Path)
++    parser.add_argument('--verilator',default='verilator');parser.add_argument('--cc',default='gcc');parser.add_argument('--ar',default='ar')
++    parser.add_argument('--jobs',type=int,default=1);parser.add_argument('--timeout',type=int,default=300)
++    parser.add_argument('--lint-only',action='store_true')
++    parser.add_argument('--production-dma',action='store_true')
++    parser.add_argument('--short-first',action='store_true')
++    parser.add_argument('--cap',type=int,choices=(0,1),default=1)
++    args=parser.parse_args(argv)
++    if len(args.case)!=len(set(args.case)) or args.jobs<1 or args.timeout<1:parser.error('Duplicate cases or invalid process limits')
++    if args.production_dma and args.case!=['engine']:parser.error('Production DMA parameters require only the engine case')
++    if args.mode=='candidate' and args.source_root is None:parser.error('Candidate mode requires --source-root')
++    root=(args.source_root or ROOT).resolve()
++    if args.mode=='formal' and root!=ROOT:
++        parser.error('Formal mode requires the current repository source root')
++    if args.mode=='candidate' and 'linear' in args.case:parser.error('linear uses the formal engine interface')
++    if 'linear' in args.case:parser.error('The linear entry requires a separately audited diagnostic policy')
++    executable=shutil.which(args.verilator)
++    if executable is None:parser.error('Verilator is unavailable')
++    args.verilator=str(Path(executable).resolve())
++    tools={}
++    import subprocess
++    for name,value in (('verilator',args.verilator),('cc',args.cc),('ar',args.ar),('cxx','g++'),('make','make')):
++        executable=shutil.which(value)
++        if executable is None:parser.error(name+' is unavailable')
++        path=Path(executable).resolve()
++        version=subprocess.run([str(path),'--version'],capture_output=True,text=True,check=True)
++        if version.stderr:parser.error(name+' version command emitted diagnostics')
++        tools[name]={'path':str(path),'sha256':digest(path),'version':version.stdout.strip()}
++    args.cc=tools['cc']['path'];args.ar=tools['ar']['path']
++    vectors=vector_bundle(args.vectors) if args.vectors is not None else []
++    if 'engine' in args.case and not vectors:parser.error('Engine coverage requires --vectors from generate_vectors.py')
++    readonly=[*([root] if root!=ROOT else []),*([args.vectors] if args.vectors else [])]
++    out=output_directory(args.out,readonly=readonly)
++    write_json(out/'tools.json',tools)
++    catalog=module_catalog(root);rows=[]
++    for name in args.case:
++        if name=='linear':
++            script=ROOT/'verif/vector/engine/run.py'
++            inputs=[path for directory in (ROOT/'rtl',ROOT/'include',ROOT/'verif/vector/engine',ROOT/'verif/monitors/support')
++                    for path in directory.rglob('*') if path.is_file() and path.suffix in ('.sv','.v','.vh','.svh','.h','.c','.cpp','.py')]
++            before=hashes(inputs);write_json(out/'linear_inputs_before.json',before)
++            command([sys.executable,'-B',script,'--source-root',ROOT,'--out',out/'linear',
++                '--verilator',args.verilator,'--jobs',args.jobs,'--tile','16','--pes','8','--bus-width','64',
++                '--window-lanes','8','--stable-stimulus'],out/'linear.log',timeout=1800)
++            text='\n'.join((out/'linear.log').read_text().splitlines()[1:])
++            names=[f'CASE v{op}_s16_{length} ' for op in range(4,9) for length in (1,3,16,17,65)]
++            names+=['CASE dot_s16_wrap ','CASE max_negative_s16 ','VECTOR_ENGINE_DMA_PASS']
++            after=hashes(inputs);write_json(out/'linear_inputs_after.json',after)
++            if not all(marker in text for marker in names) or after!=before:
++                raise ValueError('Formal INT16 linear coverage or source checks are incomplete')
++            rows.append({'case':'linear','passed':True,'run_performed':True,'int16_cases':27,'full_functional_suite':True})
++            continue
++        for bus in ((32,64) if name=='write_abort_grant' else (64,)):
++            folder=out/(name+(f'_bus{bus}' if name=='write_abort_grant' else ''));folder.mkdir()
++            rows.append(run_unit(name,root,catalog,folder,args,bus=bus,vectors=vectors if name=='engine' else ()))
++    value={'passed':not args.lint_only and all(row['passed'] for row in rows),'lint_only':args.lint_only,
++           'mode':args.mode,'source_root':str(root),'tests':rows,'verilator':args.verilator,'verilator_sha256':digest(args.verilator)}
++    write_json(out/'summary.json',value);print(out)
++    return 0
++
++
++if __name__=='__main__':raise SystemExit(main())
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/run_linked_fault.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/env python3
++"""Run PE16 high-half arithmetic faults against the previously built model."""
++import hashlib,json,shutil,subprocess,sys
++from pathlib import Path
++sys.dont_write_bytecode=True
++root=Path(__file__).resolve().parents[3]
++sys.path.insert(0,str(root/'verif/vector/s16'))
++from support import command,hashes,output_directory,write_json
++
++base=Path(__file__).resolve().parent
++model=base/'number-01/engine'
++out=output_directory(base/'fault-linked-01')
++record=json.loads((model/'inputs_before.json').read_text())
++current={path:hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in record}
++write_json(out/'model_input_check.json',{'matches':current==record,'recorded':record,'current':current})
++if current!=record:raise ValueError('Inputs differ from the compiled model')
++cxx=Path(shutil.which('g++')).resolve()
++version=subprocess.run([str(cxx),'--version'],capture_output=True,text=True,check=True)
++if version.stderr:raise ValueError('Compiler version emitted diagnostics')
++tools={'cxx':str(cxx),'cxx_sha256':hashlib.sha256(cxx.read_bytes()).hexdigest(),'version':version.stdout.strip()}
++write_json(out/'tools.json',tools)
++obj=model/'obj';vroot=root/'perf_lab/performance_environment_20261125/tools/verilator/include'
++inputs=[Path(__file__),base/'pe16_fault_driver.cpp',root/'verif/vector/s16/engine/main.cpp',
++        model/'inputs_before.json',model/'summary.json',model/'libreference.a',obj/'Vvector_engine_dma_top__ALL.a',
++        obj/'verilated.o',obj/'verilated_threads.o',cxx]
++before=hashes(inputs);write_json(out/'inputs_before.json',before)
++result={'passed':False,'model_input_matches':True,'run_performed':False}
++try:
++    command([cxx,'-std=c++20','-O0','-DTEST_TILE_SIZE=16','-DTEST_BUS_WIDTH=64',
++             '-I'+str(obj),'-I'+str(root/'verif/vector/s16'),'-I'+str(root/'verif/vector/s16/engine'),
++             '-I'+str(vroot),'-I'+str(vroot/'vltstd'),'-c',base/'pe16_fault_driver.cpp','-o',out/'driver.o'],out/'compile.log')
++    command([cxx,out/'driver.o',obj/'verilated.o',obj/'verilated_threads.o',obj/'Vvector_engine_dma_top__ALL.a',
++             model/'libreference.a','-pthread','-lpthread','-latomic','-o',out/'fault_sim'],out/'link.log')
++    result['run_performed']=True;command([out/'fault_sim'],out/'run.log',timeout=120)
++    text=(out/'run.log').read_text().splitlines()
++    for line in ('PE16_OVERFLOW lane=7 error=2 writes=0','PE16_OVERFLOW lane=8 error=2 writes=0',
++                 'PE16_OVERFLOW lane=15 error=2 writes=0','PE16_HIGH_HALF_FAULT_PASS lanes=7,8,15 recovery=1'):
++        if text.count(line)!=1:raise ValueError('Missing or duplicate result: '+line)
++    result['passed']=True
++finally:
++    after=hashes(inputs);write_json(out/'inputs_after.json',after)
++    result['inputs_unchanged']=before==after
++    result['model_inputs_unchanged']=all(Path(k).is_file() and hashlib.sha256(Path(k).read_bytes()).hexdigest()==v for k,v in record.items())
++    result['passed'] &= result['inputs_unchanged'] and result['model_inputs_unchanged']
++    write_json(out/'summary.json',result)
++if not result['passed']:raise SystemExit(1)
++print(out)
+--- /dev/null
++++ b/verif/vector/s16/experiments/pe16/s16_real_top_tb.sv
+@@ -0,0 +1,103 @@
++`timescale 1ns/1ps
++module s16_real_top_tb #(parameter bit CAP_ENABLE=1'b1);
++  logic clk=0,rst_n=0;
++  always #5 clk=~clk;
++  logic [15:0] awaddr=0,araddr=0;
++  logic [31:0] wdata=0,rdata;logic [3:0] wstrb=0;
++  logic awvalid=0,wvalid=0,bready=0,arvalid=0,rready=0;
++  wire awready,wready,bvalid,arready,rvalid;wire [1:0] bresp,rresp;
++  wire irq,npu_busy,ma,mar,mr,mrr,mrl,mwa,mwar,mw,mwr,mwl,mb,mbr;
++  wire [31:0] maa,mwaa;wire [63:0] mrd,mwd;
++  wire [7:0] mal,mwal,mws;wire [2:0] mas,mwas;wire [1:0] mab,mwab,mre,mbe;
++  logic [31:0] unused_ranges[4]='{default:'0};
++  wire error_injected;logic inject_error=0;longint unsigned read_bytes,input_read_bytes,read_requests,write_bytes;
++  npu_axil_top #(.SIZE(16),.BUS_WIDTH(64),.VECTOR_PE_COUNT(16),.PS_FRAME_COUNT(16),
++    .SHARED_BANK_BYTES(8192),.SHARED_BANK_COUNT(7),.ENABLE_CLOCK_GATING(1),
++    .ENABLE_VECTOR_S16_SPATIAL(1),.ENABLE_VECTOR_S16_CAPABILITY(CAP_ENABLE)) dut (
++    .clk(clk),.rst_n(rst_n),
++    .s_axil_awaddr(awaddr),.s_axil_awprot(3'd0),.s_axil_awvalid(awvalid),.s_axil_awready(awready),
++    .s_axil_wdata(wdata),.s_axil_wstrb(wstrb),.s_axil_wvalid(wvalid),.s_axil_wready(wready),
++    .s_axil_bresp(bresp),.s_axil_bvalid(bvalid),.s_axil_bready(bready),
++    .s_axil_araddr(araddr),.s_axil_arprot(3'd0),.s_axil_arvalid(arvalid),.s_axil_arready(arready),
++    .s_axil_rdata(rdata),.s_axil_rresp(rresp),.s_axil_rvalid(rvalid),.s_axil_rready(rready),
++    .m_axi_arvalid(ma),.m_axi_arready(mar),.m_axi_araddr(maa),.m_axi_arcache(),.m_axi_arprot(),.m_axi_arlock(),
++    .m_axi_arburst(mab),.m_axi_arlen(mal),.m_axi_arsize(mas),
++    .m_axi_rvalid(mr),.m_axi_rready(mrr),.m_axi_rdata(mrd),.m_axi_rresp(mre),.m_axi_rlast(mrl),
++    .m_axi_awvalid(mwa),.m_axi_awready(mwar),.m_axi_awaddr(mwaa),.m_axi_awcache(),.m_axi_awprot(),.m_axi_awlock(),
++    .m_axi_awburst(mwab),.m_axi_awlen(mwal),.m_axi_awsize(mwas),
++    .m_axi_wvalid(mw),.m_axi_wready(mwr),.m_axi_wdata(mwd),.m_axi_wstrb(mws),.m_axi_wlast(mwl),
++    .m_axi_bvalid(mb),.m_axi_bready(mbr),.m_axi_bresp(mbe),.irq(irq),.npu_busy(npu_busy));
++  conv_test_axi_memory #(.WORDS(16384),.BUS_WIDTH(64)) memory (
++    .clk(clk),.rst_n(rst_n),.new_job(1'b0),.protect_input(1'b0),.inject_error(inject_error),.inject_write_error(1'b0),
++    .input_lo(32'd0),.input_hi(32'd0),.other_lo(unused_ranges),.other_hi(unused_ranges),
++    .error_injected(error_injected),.read_bytes(read_bytes),.input_read_bytes(input_read_bytes),
++    .read_requests(read_requests),.write_bytes(write_bytes),
++    .arvalid(ma),.arready(mar),.araddr(maa),.arlen(mal),.arsize(mas),.arburst(mab),
++    .rvalid(mr),.rready(mrr),.rdata(mrd),.rresp(mre),.rlast(mrl),
++    .awvalid(mwa),.awready(mwar),.awaddr(mwaa),.awlen(mwal),.awsize(mwas),.awburst(mwab),
++    .wvalid(mw),.wready(mwr),.wdata(mwd),.wstrb(mws),.wlast(mwl),.bvalid(mb),.bready(mbr),.bresp(mbe));
++`include "s16_csr_tasks.svh"
++  function automatic logic [15:0] get16(input int address);
++    return 16'(memory.mem[address>>2] >> (8*(address&3)));
++  endfunction
++  task automatic set16(input int address,input logic [15:0] v);
++    if(address[1])memory.mem[address>>2][31:16]=v;
++    else memory.mem[address>>2][15:0]=v;
++  endtask
++  int done_count=0;logic [31:0] value;
++  always @(posedge clk) if(rst_n && dut.npu_done_fire) done_count++;
++  task automatic run_and_check(input int expected_done);
++    csr_write('h000,'h111);
++    for(int t=0;t<200000 && !irq;t++)@(posedge clk);
++    if(!irq)$fatal(1,"S16 task did not complete");
++    csr_read('h004,value);if(!value[2] || value[4:3]!=0)$fatal(1,"Task status %h",value);
++    csr_read('h114,value);if(value!==32'ha)$fatal(1,"S16 task detail %h",value);
++    if(get16('h6ffe)!==16'h4000 || get16('h7000)!==16'hff4c)$fatal(1,"NMSIS output mismatch");
++    if(memory.mem['h6ffc>>2][15:0]!==16'ha5a5 || memory.mem['h7000>>2][31:16]!==16'ha5a5)
++      $fatal(1,"Output mask damaged adjacent bytes");
++    if(done_count!=expected_done)$fatal(1,"Completion count %0d",done_count);
++    csr_write('h004,4);if(irq)$fatal(1,"IRQ acknowledgement failed");
++    csr_read('h114,value);if(value!==32'ha)$fatal(1,"Acknowledgement changed S16 status");
++  endtask
++  task automatic setup_pool(input int op);
++    for(int i=0;i<34;i++)set16('h1000+2*i,16'(i+1));
++    for(int i='h6ffc>>2;i<=('h7044>>2);i++)memory.mem[i]=32'ha5a5a5a5;
++    csr_write('h074,'h1000);csr_write('h078,'h00020001);csr_write('h07c,'h00110011);
++    csr_write('h080,0);csr_write('h084,'h00010001);csr_write('h088,'h00020001);
++    csr_write('h08c,'h00010001);csr_write('h090,'h00010001);csr_write('h094,0);csr_write('h098,0);
++    csr_write('h0b0,32'h100 | 32'(op));
++  endtask
++  task automatic pool_run(input int expected_done);
++    csr_write('h000,'h111);
++    for(int t=0;t<200000 && !irq;t++)@(posedge clk);
++    if(!irq)$fatal(1,"pool task did not complete");
++    csr_read('h004,value);if(!value[2] || value[4:3]!=0)$fatal(1,"pool status %h",value);
++    for(int i=0;i<34;i++)if(get16('h6ffe+2*i)!==16'(i+1))
++      $fatal(1,"pool result %0d was %h",i,get16('h6ffe+2*i));
++    if(get16('h6ffc)!==16'ha5a5 || get16('h7042)!==16'ha5a5)$fatal(1,"pool damaged adjacent bytes");
++    if(done_count!=expected_done)$fatal(1,"pool completion count %0d",done_count);
++    csr_write('h004,4);if(irq)$fatal(1,"pool IRQ acknowledgement failed");
++  endtask
++  task automatic pool_fault_and_recover;
++    setup_pool(2);inject_error=1;csr_write('h000,'h111);
++    for(int t=0;t<200000 && !irq;t++)@(posedge clk);
++    if(!irq || !error_injected)$fatal(1,"read error was not reported");
++    csr_read('h004,value);if(!value[2] || value[4:3]!=2)$fatal(1,"fault status %h",value);
++    inject_error=0;csr_write('h004,4);if(irq)$fatal(1,"fault IRQ acknowledgement failed");
++    setup_pool(2);pool_run(6);
++  endtask
++  initial begin
++    for(int i=0;i<16384;i++)memory.mem[i]=32'ha5a5a5a5;
++    memory.mem['h1000>>2]=32'hffce0064;memory.mem['h2000>>2]=32'h00000302;
++    memory.mem['h2ff8>>2]=32'h0001ff38;memory.mem['h2ffc>>2]=32'h00000001;
++    memory.mem['h3000>>2]=32'hffffffe2;memory.mem['h3004>>2]=32'hffffffff;
++    memory.mem['h4000>>2]=32'h40008000;memory.mem['h4004>>2]=32'h40000000;
++    memory.mem['h5000>>2]=32'hffffffef;memory.mem['h5004>>2]=32'h00000001;
++    repeat(8)@(posedge clk);@(negedge clk);rst_n=1;repeat(8)@(posedge clk);
++    csr_read('h0f8,value);if(value!==(CAP_ENABLE ? 32'd3 : 32'd0))$fatal(1,"S16 capability mismatch: %h",value);
++    configure_s16_depthwise();run_and_check(1);run_and_check(2);
++    setup_pool(1);pool_run(3);setup_pool(2);pool_run(4);pool_fault_and_recover();
++    $display("S16_PE16_REAL_TOP_PASS cap=%0d dw=2 avg=1 max=2 fault=1 channels=17 page_cross=1 guards=1 recovery=1",CAP_ENABLE);$finish;
++  end
++  initial begin #4000000;$fatal(1,"Real top test timeout");end
++endmodule
