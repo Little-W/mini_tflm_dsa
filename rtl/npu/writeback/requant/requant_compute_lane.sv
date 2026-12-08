@@ -53,6 +53,7 @@ module requant_compute_lane #(
     logic unused_round_carry;
     logic signed [34:0] rounded_q, round_value, offset_value;
     logic [1:0] bound_less;
+    logic s16_below, s16_above, s8_below, s8_above;
 
     //! 1. 接收数据与参数
     //! ------------------
@@ -148,6 +149,23 @@ module requant_compute_lane #(
         end
     end
 
+    // Known values use sign and high-bit checks; unknown values retain full comparisons.
+    always_comb begin
+        s16_below = rounded_q < -35'sd32768;
+        s16_above = rounded_q > 35'sd32767;
+        s8_below = rounded_q < -35'sd128;
+        s8_above = rounded_q > 35'sd127;
+        case (^rounded_q)
+            1'b0, 1'b1: begin
+                s16_below = rounded_q[34] && !(&rounded_q[33:15]);
+                s16_above = !rounded_q[34] && (|rounded_q[33:15]);
+                s8_below = rounded_q[34] && !(&rounded_q[33:7]);
+                s8_above = !rounded_q[34] && (|rounded_q[33:7]);
+            end
+            default: begin end
+        endcase
+    end
+
     // 有效位与尾列掩码随算术共同暂停，初始化清空整条流水。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -183,13 +201,13 @@ module requant_compute_lane #(
             end else begin
                 if (bound_less[0]) o_s16 <= minimum_q[p_stages-2][15:0];
                 else if (bound_less[1]) o_s16 <= maximum_q[p_stages-2][15:0];
-                else if (rounded_q < -35'sd32768) o_s16 <= -16'sd32768;
-                else if (rounded_q > 35'sd32767) o_s16 <= 16'sd32767;
+                else if (s16_below) o_s16 <= -16'sd32768;
+                else if (s16_above) o_s16 <= 16'sd32767;
                 else o_s16 <= rounded_q[15:0];
                 if (bound_less[0]) o_s8 <= minimum_q[p_stages-2][7:0];
                 else if (bound_less[1]) o_s8 <= maximum_q[p_stages-2][7:0];
-                else if (rounded_q > 35'sd127) o_s8 <= 8'sd127;
-                else if (rounded_q < -35'sd128) o_s8 <= -8'sd128;
+                else if (s8_above) o_s8 <= 8'sd127;
+                else if (s8_below) o_s8 <= -8'sd128;
                 else o_s8 <= rounded_q[7:0];
             end
         end
