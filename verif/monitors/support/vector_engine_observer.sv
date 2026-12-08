@@ -241,6 +241,69 @@ endmodule
 bind vector_engine vector_dw_progress_observer #(
   .p_idle(32'(IDLE)),.p_done(32'(DONE)),.p_execute(32'(DW_EXECUTE)),.p_finish(32'(DW_FINISH))
 ) tb_dw_progress_observer();
+
+module vector_dw_response_profile_observer #(parameter int p_idle=0,p_done=0,p_pe_count=8);
+  longint unsigned blocked_cycles,same_tag_release,same_tag_blocked,same_tag_accept;
+  longint unsigned release_followed_accept,accepted_beats,accepted_last,multibeat_last;
+  longint unsigned blocked_last,issue_cycles,issue_active_lanes;
+  int unsigned beats_per_tag[4];
+  logic previous_done,release_blocked_q;
+  logic [1:0] release_tag_q;
+  int unsigned current_issue_lanes;
+  always_comb begin
+    current_issue_lanes=0;
+    for(int lane=0;lane<p_pe_count;lane++)
+      if(32'(vector_engine.compute_index)+32'(lane)<32'(vector_engine.active))current_issue_lanes++;
+  end
+  always @(posedge vector_engine.clk) begin
+    if(!vector_engine.rst_n || (32'(vector_engine.state)==p_idle && vector_engine.start))begin
+      blocked_cycles<=0;same_tag_release<=0;same_tag_blocked<=0;same_tag_accept<=0;
+      release_followed_accept<=0;accepted_beats<=0;accepted_last<=0;multibeat_last<=0;
+      blocked_last<=0;issue_cycles<=0;issue_active_lanes<=0;
+      previous_done<=0;release_blocked_q<=0;release_tag_q<=0;
+      for(int slot=0;slot<4;slot++)beats_per_tag[slot]<=0;
+    end else begin
+      previous_done<=32'(vector_engine.state)==p_done;
+      release_blocked_q<=vector_engine.depthwise && vector_engine.win_rsp_valid && !vector_engine.win_rsp_ready &&
+          vector_engine.dw_issue_fire && vector_engine.dw_group_last && vector_engine.win_rsp_tag==vector_engine.read_bank;
+      if(vector_engine.depthwise && vector_engine.win_rsp_valid && !vector_engine.win_rsp_ready &&
+         vector_engine.dw_issue_fire && vector_engine.dw_group_last && vector_engine.win_rsp_tag==vector_engine.read_bank)
+        release_tag_q<=vector_engine.win_rsp_tag;
+      if(vector_engine.depthwise)begin
+        if(vector_engine.win_rsp_valid && !vector_engine.win_rsp_ready)begin
+          blocked_cycles<=blocked_cycles+1;
+          if(vector_engine.win_rsp_last)blocked_last<=blocked_last+1;
+        end
+        if(vector_engine.win_rsp_valid && vector_engine.dw_issue_fire && vector_engine.dw_group_last &&
+           vector_engine.win_rsp_tag==vector_engine.read_bank)begin
+          same_tag_release<=same_tag_release+1;
+          if(vector_engine.win_rsp_ready)same_tag_accept<=same_tag_accept+1;
+          else same_tag_blocked<=same_tag_blocked+1;
+        end
+        if(release_blocked_q && vector_engine.win_rsp_valid && vector_engine.win_rsp_ready &&
+           vector_engine.win_rsp_tag==release_tag_q)release_followed_accept<=release_followed_accept+1;
+        if(vector_engine.win_rsp_valid && vector_engine.win_rsp_ready)begin
+          accepted_beats<=accepted_beats+1;
+          if(vector_engine.win_rsp_last)begin
+            accepted_last<=accepted_last+1;
+            if(beats_per_tag[vector_engine.win_rsp_tag]!=0)multibeat_last<=multibeat_last+1;
+            beats_per_tag[vector_engine.win_rsp_tag]<=0;
+          end else beats_per_tag[vector_engine.win_rsp_tag]<=beats_per_tag[vector_engine.win_rsp_tag]+1;
+        end
+        if(vector_engine.dw_issue_fire)begin
+          issue_cycles<=issue_cycles+1;issue_active_lanes<=issue_active_lanes+64'(current_issue_lanes);
+        end
+        if(32'(vector_engine.state)==p_done && !previous_done)
+          $display("VECTOR_DW_RESPONSE_PROFILE blocked=%0d blocked_last=%0d same_tag_release=%0d same_tag_blocked=%0d same_tag_accept=%0d next_cycle_accept=%0d accepted_beats=%0d accepted_last=%0d multibeat_last=%0d issue_cycles=%0d issue_active_lanes=%0d",
+                   blocked_cycles,blocked_last,same_tag_release,same_tag_blocked,same_tag_accept,release_followed_accept,
+                   accepted_beats,accepted_last,multibeat_last,issue_cycles,issue_active_lanes);
+      end
+    end
+  end
+endmodule
+bind vector_engine vector_dw_response_profile_observer #(
+  .p_idle(32'(IDLE)),.p_done(32'(DONE)),.p_pe_count(PE_COUNT)
+) tb_dw_response_profile_observer();
 /* verilator lint_on DECLFILENAME */
 
 module vector_parameter_rows_observer #(
