@@ -21,7 +21,7 @@ module conv_im2col_wrap_update_select (
       i_descriptor_check: {o_write, o_value} = '0;
       i_stream_error: {o_write, o_value} = '0;
       i_stream_accept: {o_write, o_value} = i_candidate[2];
-      (!i_commit && i_stream_error !== 1'b1 && i_stream_accept !== 1'b1 && i_running): {o_write, o_value} = '0;
+      (!i_commit && i_running): {o_write, o_value} = '0;
       default: {o_write, o_value} = i_candidate[3];
     endcase
   end

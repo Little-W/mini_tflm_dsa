@@ -160,6 +160,7 @@ module conv_im2col_runtime_registers #(
   assign prepared_tile = i_committing_tile;
 
   logic [2:0] decode_equal;
+  logic decode_clear, decode_advance, decode_wrap;
   // 解码索引和三个完整目标共享分组比较结构，各运行过程直接使用完成资格。
   for (genvar target_index = 0; target_index < 3; target_index++) begin : g_decode_match
     conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b1)) u_match (
@@ -668,63 +669,63 @@ module conv_im2col_runtime_registers #(
       endcase
     end
   end
+  // 三种解码保留原有状态优先级，共用计数和余数更新数据通路。
+  always_comb begin
+    decode_clear = 1'b0;
+    decode_advance = 1'b0;
+    decode_wrap = 1'b0;
+    case (1'b1)
+      (i_cfg_valid && i_cfg_ready): ;
+      i_tile_commit: ;
+      (!i_tile_commit && (i_state[$clog2(WAIT_WORD)] || i_state[$clog2(STREAM)] ||
+                         i_state[$clog2(ZERO_STREAM)])): ;
+      i_state[$clog2(P_DECODE)]: ;
+      i_state[$clog2(P_START)]: decode_clear = 1'b1;
+      i_state[$clog2(P_WAIT)]: if (decode_equal[0]) begin end else begin
+        decode_advance = 1'b1; decode_wrap = i_decode_end_o_equal[0];
+      end
+      i_state[$clog2(Q_DECODE)]: ;
+      i_state[$clog2(Q_START)]: decode_clear = 1'b1;
+      i_state[$clog2(Q_WAIT)]: if (decode_equal[1]) begin end else begin
+        decode_advance = 1'b1; decode_wrap = i_decode_end_o_equal[1];
+      end
+      i_state[$clog2(K_DECODE)]: ;
+      i_state[$clog2(K_START)]: decode_clear = 1'b1;
+      i_state[$clog2(K_WAIT)]: if (decode_equal[2]) begin end else begin
+        decode_advance = 1'b1; decode_wrap = i_decode_end_o_equal[2];
+      end
+      default: ;
+    endcase
+  end
   // 解码计数与坐标运算由运行状态保护，复位期间保持数据寄存器。
   always_ff @(posedge clk) begin
     if (!rst_n) begin
     end else begin
+      if (decode_clear) begin
+        o_decode[0] <= 0;
+        o_decode[1] <= 0;
+        o_decode[2] <= 0;
+      end else if (decode_advance) begin
+        o_decode[0] <= i_decode_advance[0];
+        if (decode_wrap) begin
+          o_decode[2] <= 0;
+          o_decode[1] <= o_decode[1] + 1;
+        end else o_decode[2] <= i_decode_advance[1];
+      end
       unique case (1'b1)
         (i_cfg_valid && i_cfg_ready): ;
         i_tile_commit: ;
         (!i_tile_commit && (i_state[$clog2(WAIT_WORD)] || i_state[$clog2(STREAM)] ||
                           i_state[$clog2(ZERO_STREAM)])): ;
         i_state[$clog2(P_DECODE)]: ;
-        i_state[$clog2(P_START)]: begin
-          o_decode[0] <= 0;
-          o_decode[1] <= 0;
-          o_decode[2] <= 0;
-        end
-        i_state[$clog2(P_WAIT)]: begin
-          if (decode_equal[0]) begin
-          end else begin
-            o_decode[0] <= i_decode_advance[0];
-            if (i_decode_end_o_equal[0]) begin
-              o_decode[2] <= 0;
-              o_decode[1] <= o_decode[1] + 1;
-            end else o_decode[2] <= i_decode_advance[1];
-          end
-        end
+        i_state[$clog2(P_START)]: ;
+        i_state[$clog2(P_WAIT)]: ;
         i_state[$clog2(Q_DECODE)]: ;
-        i_state[$clog2(Q_START)]: begin
-          o_decode[0] <= 0;
-          o_decode[1] <= 0;
-          o_decode[2] <= 0;
-        end
-        i_state[$clog2(Q_WAIT)]: begin
-          if (decode_equal[1]) begin
-          end else begin
-            o_decode[0] <= i_decode_advance[0];
-            if (i_decode_end_o_equal[1]) begin
-              o_decode[2] <= 0;
-              o_decode[1] <= o_decode[1] + 1;
-            end else o_decode[2] <= i_decode_advance[1];
-          end
-        end
+        i_state[$clog2(Q_START)]: ;
+        i_state[$clog2(Q_WAIT)]: ;
         i_state[$clog2(K_DECODE)]: ;
-        i_state[$clog2(K_START)]: begin
-          o_decode[0] <= 0;
-          o_decode[1] <= 0;
-          o_decode[2] <= 0;
-        end
-        i_state[$clog2(K_WAIT)]: begin
-          if (decode_equal[2]) begin
-          end else begin
-            o_decode[0] <= i_decode_advance[0];
-            if (i_decode_end_o_equal[2]) begin
-              o_decode[2] <= 0;
-              o_decode[1] <= o_decode[1] + 1;
-            end else o_decode[2] <= i_decode_advance[1];
-          end
-        end
+        i_state[$clog2(K_START)]: ;
+        i_state[$clog2(K_WAIT)]: ;
         i_state[$clog2(COORD)]: begin
           o_coordinate_product <= i_shared_coordinate_product;
         end
