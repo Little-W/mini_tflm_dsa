@@ -1,5 +1,7 @@
 `timescale 1ns/1ps
+`ifndef PRODUCTION_POOL_COVERAGE
 `include "verif/vector/pool_timing/s16_window_coverage.sv"
+`endif
 
 module compare_tb;
   logic clk=0, rst_n=0, flush=0, req=0, rsp=0, last=0, err=0;

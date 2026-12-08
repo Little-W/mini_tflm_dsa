@@ -24,7 +24,8 @@ module s16_window_coverage #(
   logic same_slot, response_had_open, response_owned;
   logic [p_channels-1:0] response_expected, speculative_expected, response_seen;
   logic [p_channels-1:0] beat_mask, speculative_mask, merged_mask;
-  logic invalid_element, speculative_invalid, duplicate_element, response_fault;
+  logic invalid_element, speculative_invalid, duplicate_element, response_fault, speculative_fault;
+  logic completion_error, speculative_completion_error;
   logic [p_lanes-1:0] lane_invalid;
   logic [p_channels-1:0] lane_mask [p_lanes];
 
@@ -92,9 +93,23 @@ module s16_window_coverage #(
     end
     merged_mask = response_seen | beat_mask;
     duplicate_element = |(response_seen & beat_mask);
-    response_fault = invalid_element || duplicate_element || i_response_error ||
-        (!response_had_open && !same_slot) ||
-        (response_had_open && error_slot[i_response_slot]);
+    speculative_fault = speculative_invalid || (|(response_seen & speculative_mask)) ||
+        i_response_error || (response_had_open && error_slot[i_response_slot]);
+    // Select the already-evaluated response only after ownership is known.
+    case ({response_had_open, same_slot})
+      2'b00: response_fault = 1'b1;
+      2'b01, 2'b10, 2'b11: response_fault = speculative_fault;
+      default: response_fault = invalid_element || duplicate_element || i_response_error ||
+          (!response_had_open && !same_slot) ||
+          (response_had_open && error_slot[i_response_slot]);
+    endcase
+    speculative_completion_error = speculative_fault ||
+        ((response_seen | speculative_mask) != speculative_expected) || !(|speculative_expected);
+    case ({response_had_open, same_slot})
+      2'b00: completion_error = 1'b1;
+      2'b01, 2'b10, 2'b11: completion_error = speculative_completion_error;
+      default: completion_error = response_fault || (merged_mask != response_expected) || !(|response_expected);
+    endcase
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -132,7 +147,7 @@ module s16_window_coverage #(
         if (i_last) begin
           o_done_valid <= 1'b1;
           o_done_slot <= i_response_slot;
-          o_done_error <= response_fault || (merged_mask != response_expected) || !(|response_expected);
+          o_done_error <= completion_error;
           if (!(same_slot && response_had_open)) open_slot[i_response_slot] <= 1'b0;
         end else if (!(same_slot && response_had_open)) begin
           seen[i_response_slot] <= merged_mask;
