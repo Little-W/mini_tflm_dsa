@@ -209,6 +209,7 @@ module conv_im2col_frontend #(
   logic [31:p_word_shift] prepared_word_tag;
   logic [31:0] incoming_columns;
   logic request_cancel, request_capture_ready;
+  logic [31:p_word_shift] request_capture_tag;
   logic prepared_read_pending;
   logic active_read_pending;
   st_t operation_state;
@@ -584,7 +585,7 @@ module conv_im2col_frontend #(
     .i_read_candidate(descriptor_read_candidate),
     .i_response_consumed(cache_rsp_valid && cache_rsp_ready), .i_prepared_valid(tile_prepared_valid),
     .i_request_write(request_capture_ready), .i_request_pending(request_pending),
-    .i_request_tag(request_addr_q[31:p_word_shift]), .i_incoming_address(incoming_addr),
+    .i_capture_tag(request_capture_tag), .i_incoming_address(incoming_addr),
     .i_columns(incoming_columns), .i_one_row(tile_rows == RW'(1)), .i_narrow(tile_narrow),
     .i_input_s16(c.input_s16), .i_fast(incoming_fast), .i_padding(incoming_padding),
     .i_group_fits(incoming_next_position_fast ? incoming_tile_group_fits[0] : incoming_tile_group_fits[1]),
@@ -1358,7 +1359,8 @@ module conv_im2col_frontend #(
     .i_seed_address(row_request_address), .i_seed_pixel(row_request_pixel),
     .o_request_valid(cache_req_valid), .o_request_ready(cache_req_ready), .o_capture_ready(request_capture_ready),
     .o_cache_valid(cache_port_valid), .o_pending(request_pending), .o_preview_valid(unused_preview_valid),
-    .o_address(request_addr_q), .o_index(request_index_q), .o_index_valid(request_index_valid_q),
+    .o_capture_tag(request_capture_tag), .o_address(request_addr_q),
+    .o_index(request_index_q), .o_index_valid(request_index_valid_q),
     .o_geometry(request_geometry_q), .o_event_first(request_event_first_q),
     .o_epoch(request_epoch_q), .o_y(request_y_q), .o_progress(request_progress_q)
   );

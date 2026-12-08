@@ -59,6 +59,7 @@ module conv_im2col_request_pipeline #(
   output logic o_cache_valid, // 缓存端口的正式请求有效
   output logic o_pending, // 请求寄存器中保存了有效项目
   output logic o_preview_valid, // 已保存地址与索引可以用于同步预读
+  output logic [31:p_word_shift] o_capture_tag, // 本周期选中的请求地址标签
   output logic [31:0] o_address, // 已保存请求的完整字节地址
   output logic [31:0] o_index, // 已保存请求的完整窗口索引
   output logic o_index_valid, // 已保存请求的窗口索引有效
@@ -130,6 +131,7 @@ module conv_im2col_request_pipeline #(
     .i_saved_address(o_address), .i_saved_pixel(saved_pixel),
     .o_address(selected_address), .o_pixel(selected_pixel)
   );
+  assign o_capture_tag = selected_address[31:p_word_shift];
   assign selected_reference = lookahead_issue ?
       (i_short_pixel ? selected_pixel >> i_index_shift : selected_pixel) : i_index_reference;
   always_comb begin

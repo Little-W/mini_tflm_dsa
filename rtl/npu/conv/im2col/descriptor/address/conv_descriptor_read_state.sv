@@ -2,7 +2,7 @@
 `default_nettype none
 
 // 保存准备描述符的首字读取归属、数据字标签和单拍范围。
-// 提前请求同时保存前一准备项的标签，下一周期只比较寄存标签并取消重复读取。
+// 请求写入边沿保存标签分组比较结果，随后合并各组结果以取消重复读取。
 module conv_descriptor_read_state #(
   parameter int p_word_shift = 3,
   parameter int p_lanes = 8,
@@ -21,7 +21,7 @@ module conv_descriptor_read_state #(
   input wire logic i_prepared_valid, // 当前存在尚未提交的准备描述符
   input wire logic i_request_write, // 请求寄存器本周期保存新候选
   input wire logic i_request_pending, // 请求寄存器内存在有效候选
-  input wire logic [31:p_word_shift] i_request_tag, // 已寄存请求地址的数据字标签
+  input wire logic [31:p_word_shift] i_capture_tag, // 本周期选中的请求地址标签
   input wire logic [31:0] i_incoming_address, // 待接收描述符的完整首地址
   input wire logic [31:0] i_columns, // 待接收描述符的有效列数
   input wire logic i_one_row, // 待接收描述符只有一行
@@ -42,8 +42,11 @@ module conv_descriptor_read_state #(
   logic [p_word_shift-1:0] prepared_offset_q;
   logic [31:0] prepared_bytes_q;
   logic prepared_word_fits;
-  logic compare_valid_q, compare_candidate_q, compare_fast_q, compare_hit_q, tag_equal;
-  logic [31:p_word_shift] previous_tag_q;
+  logic compare_valid_q, compare_candidate_q, compare_fast_q, compare_hit_q, tag_match;
+  localparam int TAG_WIDTH = 32 - p_word_shift;
+  localparam int TAG_GROUP_WIDTH = 4;
+  localparam int TAG_GROUP_COUNT = (TAG_WIDTH + TAG_GROUP_WIDTH - 1) / TAG_GROUP_WIDTH;
+  logic [TAG_GROUP_COUNT-1:0] compare_tag_equal_group_q;
   (* keep = "true" *) logic incoming_shape_ready;
   // 列范围与数据格式独立于填充比较准备，填充结果只参与保存前的最后选择。
   assign incoming_shape_ready = i_fast && i_one_row && i_columns <= 32'(p_lanes) &&
@@ -62,12 +65,22 @@ module conv_descriptor_read_state #(
       prepared_shape_q <= incoming_shape_ready && !i_padding;
       o_prepared_word_ready <= i_word_hit;
     end else if (o_request_cancel) o_prepared_word_ready <= 1'b1;
-    if (i_request_write) previous_tag_q <= o_prepared_tag;
   end
-  conv_descriptor_match #(.p_width(32-p_word_shift), .p_preserve_groups(1'b1), .p_reduce_group_width(6), .p_preserve_result(1'b0)) u_request_match (
-    .i_a(i_request_tag), .i_b(previous_tag_q), .o_equal(tag_equal)
-  );
-  assign o_request_cancel = p_enabled && compare_valid_q && i_request_pending && tag_equal;
+  // 按四位保存相等标志，捕获后只需合并分组结果。
+  for (genvar tag_group = 0; tag_group < TAG_GROUP_COUNT; tag_group++) begin : g_tag_match
+    localparam int GROUP_LSB = p_word_shift + tag_group * TAG_GROUP_WIDTH;
+    localparam int GROUP_REMAINING = 32 - GROUP_LSB;
+    localparam int GROUP_WIDTH = GROUP_REMAINING < TAG_GROUP_WIDTH ? GROUP_REMAINING : TAG_GROUP_WIDTH;
+    logic group_equal;
+
+    assign group_equal = i_capture_tag[GROUP_LSB +: GROUP_WIDTH] ==
+        o_prepared_tag[GROUP_LSB +: GROUP_WIDTH];
+    always_ff @(posedge i_clk) begin
+      if (i_request_write) compare_tag_equal_group_q[tag_group] <= group_equal;
+    end
+  end
+  assign tag_match = &compare_tag_equal_group_q;
+  assign o_request_cancel = p_enabled && compare_valid_q && i_request_pending && tag_match;
   // 分别保存独立资格和命中结果，在需要取消重复请求时合并。
   assign compare_valid_q = compare_candidate_q && compare_fast_q && !compare_hit_q;
 
