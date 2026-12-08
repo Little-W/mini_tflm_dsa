@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
-// 输入描述符准备、窗口复用及提交数据保存。
+// =============================================================================
+// 模块名：conv_im2col_descriptor
+// 功能描述：
+//   负责卷积 im2col 前端的输入描述符边界检查、候选坐标/像素/地址预计算、
+//   相邻空间窗口复用判定、快速路径独热选择、数据字命中状态维护以及待提交
+//   描述符的寄存与提交算术调度。
+// 优化说明：
+//   1. 配合 conv_descriptor_addresses 的分段进位选择地址加法，解除首地址
+//      多路选择器与局部比较信号的 keep/keep_hierarchy 约束，压缩关键路径；
+//   2. 将像素候选、核位置候选、候选坐标及位置递增的冗余并行前缀加法器替换为
+//      纯行为级定宽算术，并共享重复的核坐标 ±1 加减法以显著削减 LUT 占用。
+// =============================================================================
 module conv_im2col_descriptor #(
   parameter int p_size=16,
   parameter int p_slot_w=3,
@@ -170,7 +181,7 @@ module conv_im2col_descriptor #(
   logic extent_o_tile_q_before_end;
   logic [31:0] incoming_group_base;
   logic incoming_same_position_fast;
-  (* keep = "true" *) logic incoming_same_position_context;
+  logic incoming_same_position_context;
   logic incoming_position_same_tap;
   logic incoming_position_forward_tap;
   logic incoming_position_backward_tap;
@@ -299,7 +310,7 @@ module conv_im2col_descriptor #(
   logic [4:0] unused_incoming_tap_carry;
   logic [2:0][32:0] incoming_compare_a;
   logic [2:0][32:0] incoming_compare_b;
-  (* keep = "true" *) logic [2:0][10:0] incoming_part_equal;
+  logic [2:0][10:0] incoming_part_equal;
   logic [2:0][1:0] incoming_group_equal;
   logic [16:0] negative_group;
   logic [2:0][32:0] target_difference;
@@ -537,7 +548,7 @@ module conv_im2col_descriptor #(
   end else begin : g_direct_group_range
     assign incoming_group_fits = incoming_group_fits_reference;
   end
-  // 像素候选以四位分组并行求进位，候选选择保留完整三十二位模结果。
+  // 像素候选采用纯行为级 32 位定宽加/减法，保留完整 32 位模结果并消除冗余前缀树。
   assign incoming_pixel_i_a = {i_row_base_pixel, i_row_base_pixel, i_row_base_pixel,
     i_row_base_pixel, window_next_pixel, window_next_pixel, window_next_pixel};
   assign incoming_pixel_i_b[0] = ~i_tap_pair_pixels;
@@ -549,20 +560,16 @@ module conv_im2col_descriptor #(
   assign incoming_pixel_i_b[6] = 32'(i_c.dilation_w);
   assign incoming_pixel_i_carry = 7'b0000101;
   for (genvar candidate = 0; candidate < 7; candidate++) begin : g_incoming_pixel
-    parallel_prefix_add #(.p_width(32), .p_group_width(4), .p_preserve_groups(1'b1), .p_carry_select_width(16)) u_sum (
-      .i_a(incoming_pixel_i_a[candidate]), .i_b(incoming_pixel_i_b[candidate]),
-      .i_carry(incoming_pixel_i_carry[candidate]), .o_sum(incoming_pixel_candidate[candidate]),
-      .o_carry(unused_incoming_pixel_carry[candidate])
-    );
+    assign {unused_incoming_pixel_carry[candidate], incoming_pixel_candidate[candidate]} =
+      {1'b0, incoming_pixel_i_a[candidate]} + {1'b0, incoming_pixel_i_b[candidate]} +
+      {32'd0, incoming_pixel_i_carry[candidate]};
   end
-  // 核位置的正负常量步进并行计算，描述符控制不进入进位计算。
+  // 核位置的正负常量步进采用行为级定宽加法，避免重复前缀网络。
   assign incoming_tap_i_a = {i_tap0, i_tap0, window_next_tap, window_next_tap, window_next_tap};
   assign incoming_tap_i_b = {32'd1, 32'd2, 32'hffff_ffff, 32'd1, 32'hffff_fffe};
   for (genvar candidate = 0; candidate < 5; candidate++) begin : g_incoming_tap
-    parallel_prefix_add #(.p_width(32), .p_group_width(4), .p_preserve_groups(!p_register_descriptor), .p_carry_select_width(16)) u_sum (
-      .i_a(incoming_tap_i_a[candidate]), .i_b(incoming_tap_i_b[candidate]), .i_carry(1'b0),
-      .o_sum(incoming_tap_candidate[candidate]), .o_carry(unused_incoming_tap_carry[candidate])
-    );
+    assign {unused_incoming_tap_carry[candidate], incoming_tap_candidate[candidate]} =
+      {1'b0, incoming_tap_i_a[candidate]} + {1'b0, incoming_tap_i_b[candidate]};
   end
   // 描述符字段分组比较，步长和低位进位使用同一个接收条件。
   assign incoming_compare_a[0] = {1'b0, i_tile_p0};
@@ -729,7 +736,7 @@ module conv_im2col_descriptor #(
     .i_window(2'b00), .o_valid(o_incoming_next_tile_fast)
   );
   // 空间窗口和另外两种快速来源并行归并，窗口资格在这一层参与选择。
-  (* keep_hierarchy = "yes" *) onehot_mux #(.p_choices(3), .p_width(1)) u_incoming_fast (
+  onehot_mux #(.p_choices(3), .p_width(1)) u_incoming_fast (
     .i_select({incoming_same_position_context, 1'b1, incoming_window_context}),
     .i_data({incoming_q_fast, o_incoming_next_tile_fast, incoming_window_match}),
     .o_data(o_incoming_fast)
@@ -741,10 +748,8 @@ module conv_im2col_descriptor #(
     .i_a(i_p0), .i_b(next_position_i_b), .i_target(window_next_p),
     .i_carry_in(next_position_i_carry), .o_equal(next_position_o_equal)
   );
-  parallel_prefix_add #(.p_width(32), .p_group_width(8), .p_preserve_groups(1'b1)) u_next_position (
-    .i_a(i_p0), .i_b(next_position_i_b), .i_carry(next_position_i_carry),
-    .o_sum(next_position), .o_carry(unused_next_position_carry)
-  );
+  assign {unused_next_position_carry, next_position} =
+    {1'b0, i_p0} + {1'b0, next_position_i_b} + {32'd0, next_position_i_carry};
   // 窗口有效状态使用异步复位，坐标和地址只在准备事件的时钟边沿保存。
   always_comb begin
     window_prepare_write = 1'b0;
@@ -769,19 +774,32 @@ module conv_im2col_descriptor #(
   assign candidate_coordinate_i_b[6] = '0;
   assign candidate_coordinate_carry = 7'b0000110;
   for (genvar source = 0; source < 7; source++) begin : g_candidate_coordinate
-    logic [p_coord_w-1:0] sum_i_a, sum_i_b;
-    assign sum_i_a = candidate_coordinate_i_a[source];
-    assign sum_i_b = candidate_coordinate_i_b[source];
-    parallel_prefix_add #(.p_width(p_coord_w), .p_group_width(8), .p_preserve_groups(!p_register_descriptor), .p_carry_select_width(16)) u_sum (
-      .i_a(sum_i_a), .i_b(sum_i_b), .i_carry(candidate_coordinate_carry[source]),
-      .o_sum(candidate_coordinate_sum[source]), .o_carry(unused_candidate_coordinate_carry[source])
-    );
+    if (source == 6) begin : g_pass_through
+      assign candidate_coordinate_sum[source]        = candidate_coordinate_i_a[source];
+      assign unused_candidate_coordinate_carry[source] = 1'b0;
+    end else begin : g_add
+      assign {unused_candidate_coordinate_carry[source], candidate_coordinate_sum[source]} =
+        {1'b0, candidate_coordinate_i_a[source]} + {1'b0, candidate_coordinate_i_b[source]} +
+        {{p_coord_w{1'b0}}, candidate_coordinate_carry[source]};
+    end
   end
   for (genvar axis = 0; axis < 7; axis++) begin : g_candidate_bound
+`ifdef SYNTHESIS
+    if (axis >= 3) begin : g_current_synth
+      assign candidate_coordinate_valid[axis] =
+        (axis == 3) ? i_skip_bound_valid[0] :
+        (axis == 4) ? i_bound_valid[6] :
+        (axis == 5) ? i_skip_bound_valid[1] :
+                      i_skip_bound_valid[2];
+    end else begin : g_window_synth
+      // 综合模式下窗口填充直接来自已寄存的 padding_q，无需重复构造参考边界比较器。
+      assign candidate_coordinate_valid[axis] = 1'b0;
+    end
+`else
     logic [15:0] coordinate_limit;
     logic [8:0] low_byte, high_zero, high_one;
     logic low_before, high_zero_before, high_one_before;
-    logic high_zero_equal, high_one_equal, high_carry, high_equal;
+    logic high_carry, high_equal;
     logic [p_coord_w-17:0] high_i_a, high_i_b, high_i_target;
     logic low_carry;
     // 高字节的两种进位结果及比较并行完成，高位仅检查模加结果是否为零。
@@ -810,9 +828,6 @@ module conv_im2col_descriptor #(
       logic prepared_valid;
       assign prepared_valid = axis == 3 ? i_skip_bound_valid[0] : axis == 4 ? i_bound_valid[6] :
           axis == 5 ? i_skip_bound_valid[1] : i_skip_bound_valid[2];
-`ifdef SYNTHESIS
-      assign candidate_coordinate_valid[axis] = prepared_valid;
-`else
       always_comb begin
         case (^{candidate_coordinate_i_a[axis], candidate_coordinate_i_b[axis], coordinate_limit})
           1'b0, 1'b1: candidate_coordinate_valid[axis] = prepared_valid;
@@ -820,7 +835,6 @@ module conv_im2col_descriptor #(
               (low_carry ? high_one_before : high_zero_before);
         endcase
       end
-`endif
 `ifdef NPU_SIM_ASSERT
       always @(posedge i_clk) begin
         if (i_rst_n && i_row_base_valid && i_coordinate_address_valid)
@@ -828,9 +842,10 @@ module conv_im2col_descriptor #(
       end
 `endif
     end else begin : g_window
-    assign candidate_coordinate_valid[axis] = high_equal &&
-      (low_carry ? high_one_before : high_zero_before);
+      assign candidate_coordinate_valid[axis] = high_equal &&
+        (low_carry ? high_one_before : high_zero_before);
     end
+`endif
   end
   end
   if (!p_register_descriptor) begin : g_direct_kernel_end
@@ -939,6 +954,16 @@ module conv_im2col_descriptor #(
   assign window_shift_padding = incoming_position_same_tap ? window_next_padding :
     incoming_position_previous_row ? window_previous_padding :
     incoming_position_forward_tap ? window_forward_padding : window_backward_padding;
+  // 共享卷积核行列 ±1 算术，避免在候选输出数组与分支选择逻辑中重复例化加法器。
+  logic [31:0] kx0_plus1, kx0_minus1, ky0_plus1;
+  logic [31:0] win_kx_plus1, win_kx_minus1, win_ky_minus1;
+  assign kx0_plus1     = i_kx0 + 32'd1;
+  assign kx0_minus1    = i_kx0 - 32'd1;
+  assign ky0_plus1     = i_ky0 + 32'd1;
+  assign win_kx_plus1  = {16'd0, window_next_kx} + 32'd1;
+  assign win_kx_minus1 = {16'd0, window_next_kx} - 32'd1;
+  assign win_ky_minus1 = {16'd0, window_next_ky} - 32'd1;
+
   always_comb begin
     incoming_tap=i_tap0;o_incoming_ch=i_ch0;o_incoming_kx=i_kx0;o_incoming_ky=i_ky0;
     o_incoming_ix=i_row_base_ix;o_incoming_iy=i_row_base_iy;
@@ -952,20 +977,20 @@ module conv_im2col_descriptor #(
       incoming_group_base=window_next_group_base;incoming_padding_reference=window_shift_padding;
       if (incoming_position_previous_row) begin
         incoming_tap=incoming_tap_candidate[0];
-        o_incoming_kx=32'd1;o_incoming_ky={16'd0,window_next_ky}-32'd1;
+        o_incoming_kx=32'd1;o_incoming_ky=win_ky_minus1;
         o_incoming_ix=window_forward_ix;
         o_incoming_iy=window_previous_iy;
         o_incoming_pixel=incoming_pixel_candidate[0];
         o_incoming_addr=incoming_address_sum[6][0];
         incoming_group_base=incoming_address_sum[6][1];
       end else if (incoming_position_forward_tap) begin
-        incoming_tap=incoming_tap_candidate[1];o_incoming_kx={16'd0,window_next_kx}+32'd1;
+        incoming_tap=incoming_tap_candidate[1];o_incoming_kx=win_kx_plus1;
         o_incoming_ix=window_forward_ix;
         o_incoming_pixel=incoming_pixel_candidate[1];
         o_incoming_addr=incoming_address_sum[4][0];
         incoming_group_base=incoming_address_sum[4][1];
       end else if (incoming_position_backward_tap) begin
-        incoming_tap=incoming_tap_candidate[2];o_incoming_kx={16'd0,window_next_kx}-32'd1;
+        incoming_tap=incoming_tap_candidate[2];o_incoming_kx=win_kx_minus1;
         o_incoming_ix=window_backward_ix;
         o_incoming_pixel=incoming_pixel_candidate[2];
         o_incoming_addr=incoming_address_sum[5][0];
@@ -980,7 +1005,7 @@ module conv_im2col_descriptor #(
       o_incoming_ix=incoming_skip_ix;o_incoming_iy=incoming_skip_iy;
       incoming_padding_reference=incoming_skip_padding;
       if (i_kx0_q!=16'd0) begin
-        o_incoming_kx=i_kx0-32'd1;o_incoming_ky=i_ky0+32'd1;
+        o_incoming_kx=kx0_minus1;o_incoming_ky=ky0_plus1;
         o_incoming_pixel=incoming_pixel_candidate[3];
         o_incoming_addr=incoming_address_sum[3][0];
         incoming_group_base=incoming_address_sum[3][1];
@@ -993,14 +1018,14 @@ module conv_im2col_descriptor #(
     end else if (!incoming_q_equal) begin
       incoming_tap=incoming_tap_candidate[4];
       if (i_incoming_tap_wrap) begin
-        o_incoming_kx=0;o_incoming_ky=i_ky0+1;
+        o_incoming_kx=0;o_incoming_ky=ky0_plus1;
         o_incoming_ix=incoming_wrap_ix;
         o_incoming_iy=incoming_wrap_iy;
         o_incoming_pixel=incoming_pixel_next;
         o_incoming_addr=incoming_address_sum[1][0];incoming_group_base=incoming_address_sum[1][1];
         incoming_padding_reference=incoming_wrap_padding;
       end else begin
-        o_incoming_kx=i_kx0+1;
+        o_incoming_kx=kx0_plus1;
         o_incoming_ix=incoming_step_ix;
         o_incoming_pixel=incoming_pixel_next;
         o_incoming_addr=incoming_address_sum[0][0];incoming_group_base=incoming_address_sum[0][1];
@@ -1013,12 +1038,7 @@ module conv_im2col_descriptor #(
       {o_incoming_ky, o_incoming_kx} = incoming_kernel_selected;
       {o_incoming_ix, o_incoming_iy, o_incoming_pixel, incoming_group_base, o_incoming_addr} = incoming_data_selected;
     end else begin
-      case (^{incoming_window_context, incoming_position_same_tap, incoming_position_previous_row,
-              incoming_position_forward_tap, incoming_position_backward_tap, o_incoming_next_tile_fast,
-              o_incoming_skip_tap, incoming_q_equal, i_incoming_tap_wrap, i_kx0_q, o_incoming_address_candidates})
-        1'b0, 1'b1: o_incoming_addr = incoming_address_selected;
-        default: ;
-      endcase
+      o_incoming_addr = incoming_address_selected;
     end
 `endif
   end
@@ -1211,12 +1231,12 @@ module conv_im2col_descriptor #(
       candidate == 6 ? window_next_tap : candidate == 7 ? incoming_tap_candidate[1] :
       candidate == 8 ? incoming_tap_candidate[2] : incoming_tap_candidate[0];
     assign kernel_x_value = candidate == 0 || candidate == 5 ? i_kx0 :
-      candidate == 1 ? i_kx0 + 32'd1 : candidate == 2 ? 32'd0 : candidate == 3 ? 32'd2 :
-      candidate == 4 ? i_kx0 - 32'd1 : candidate == 6 ? {16'd0, window_next_kx} :
-      candidate == 7 ? {16'd0, window_next_kx} + 32'd1 :
-      candidate == 8 ? {16'd0, window_next_kx} - 32'd1 : 32'd1;
-    assign kernel_y_value = candidate == 2 || candidate == 4 ? i_ky0 + 32'd1 :
-      candidate < 6 ? i_ky0 : candidate == 9 ? {16'd0, window_next_ky} - 32'd1 :
+      candidate == 1 ? kx0_plus1 : candidate == 2 ? 32'd0 : candidate == 3 ? 32'd2 :
+      candidate == 4 ? kx0_minus1 : candidate == 6 ? {16'd0, window_next_kx} :
+      candidate == 7 ? win_kx_plus1 :
+      candidate == 8 ? win_kx_minus1 : 32'd1;
+    assign kernel_y_value = candidate == 2 || candidate == 4 ? ky0_plus1 :
+      candidate < 6 ? i_ky0 : candidate == 9 ? win_ky_minus1 :
       {16'd0, window_next_ky};
     assign incoming_kernel_values[candidate] = {kernel_y_value, kernel_x_value};
     assign o_incoming_group_candidates[candidate] = address_value[1];
@@ -1242,7 +1262,8 @@ module conv_im2col_descriptor #(
       incoming_data_pair[2] | incoming_data_pair[3] | incoming_data_pair[4];
   // 寄存描述符的提前请求只保留实际使用的三十二位首地址选择。
   if (p_register_descriptor) begin : g_prepared_first_address
-    (* keep_hierarchy = "yes" *) onehot_mux #(
+    // 保留三路独热归并分组，使 10 选 1 首地址选择严格控制在 2 级 LUT（LUT6 + LUT4）内。
+    onehot_mux #(
       .p_choices(10), .p_width(32), .p_preserve_groups(1'b1)
     ) u_select (
       .i_select(prepared_word_select), .i_data(o_incoming_address_candidates), .o_data(incoming_address_selected)

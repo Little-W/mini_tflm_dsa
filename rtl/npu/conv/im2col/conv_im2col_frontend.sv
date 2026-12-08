@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
-// 隐式 im2col 前端接收 IA 分块描述符，按原矩阵顺序生成校正后的十六位数据。
-// 配置、坐标、窗口描述符、预取和流式范围分别由独立模块处理。
+// ============================================================================
+// 模块名称: conv_im2col_frontend
+// 功能概述: 卷积隐式 im2col 前端顶层模块。接收输入激活（IA）分块描述符与卷积
+//           几何配置，通过内部几何计算（conv_im2col_geometry）、描述符快速推进
+//           （conv_im2col_descriptor）、流式输出控制（conv_im2col_stream）、
+//           预取引擎与本地行缓存，经 AXI 读通道取回输入数据并按矩阵顺序输出
+//           校正后的 16 位有符号样本。
+// 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
+// 综合说明: 纯可综合行为级 SystemVerilog，不例化任何 FPGA 底层原语。
+// ============================================================================
+
 module conv_im2col_frontend #(
   parameter int SIZE=16,
   parameter int SLOT_W=3,

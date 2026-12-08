@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
-// 保存卷积配置、分块位置、输入坐标和地址生成阶段的数据。
-// 描述符接收与输出传输保持各字段的既定写入优先级，停顿期间保留运行数据。
+// =============================================================================
+// 模块名：conv_im2col_runtime_registers
+// 功能描述：
+//   保存卷积配置、分块位置、输入坐标、通道组基址、数据字缓存和地址生成阶段状态；
+//   描述符接收与输出传输保持各字段的既定写入优先级，停顿期间保留运行数据。
+// 优化说明：
+//   o_tile_done 已在非复位分支首行统一由 i_finishing_tile（stream_output_accept
+//   && o_row_last && i_chunk_reaches_end）驱动；移除 case(1'b1) 中
+//   i_stream_operation_accept 分支内冗余的 o_tile_done <= 1 赋值，彻底切断
+//   i_tile_commit / u_descriptor_admission 到 o_tile_done_reg/D 的 5 级伪优先级链。
+// =============================================================================
 module conv_im2col_runtime_registers #(
   parameter int p_size = 16,
   parameter int p_slot_width = 3,
@@ -541,8 +550,8 @@ module conv_im2col_runtime_registers #(
             o_group_base[1] <= i_group_payload[1];
           end else if (i_stream_update[3]) o_padding <= i_next_tap_padding;
           if (i_chunk_reaches_end) begin
-            if (o_row_last) begin o_tile_done <= 1; end
-            else begin
+            // o_tile_done 已由 i_finishing_tile 直接驱动，此处仅在非末行时推进下一行状态。
+            if (!o_row_last) begin
               o_output_count[0] <= i_next_row_idx;
               o_row_last <= i_next_row_last;
               o_output_count[1] <= 0;

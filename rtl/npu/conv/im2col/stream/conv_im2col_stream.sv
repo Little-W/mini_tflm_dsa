@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 流式输出的通道范围、地址更新与写入数据选择。
+// ============================================================================
+// 模块名称: conv_im2col_stream
+// 功能概述: 隐式 im2col 前端流式输出与缓存请求控制模块。负责当前分块传输期间
+//           的逐通道有效掩码生成、剩余通道/列数推进、缓存字命中判定、下一字节/
+//           跨行/跳核/新分块缓存读取请求仲裁以及输出校正样本选择。
+// 时钟复位: 单时钟域 i_clk，异步低有效复位 i_rst_n。
+// 综合说明: 纯可综合行为级 SystemVerilog，不例化任何 FPGA 底层原语。
+// ============================================================================
+
 module conv_im2col_stream #(
   parameter int p_size=16,
   parameter int p_slot_w=3,
@@ -299,8 +307,24 @@ module conv_im2col_stream #(
     assign byte_step = i_c.input_s16 ? {o_chunk_count, 1'b0} : {1'b0, o_chunk_count};
       assign address_low = {1'b0, o_addr[p_step_width-1:0]} + {1'b0, byte_step};
     end
-    assign address_high_sum = {1'b0, o_addr[31:p_step_width]} + (33-p_step_width)'(1);
-    assign {unused_address_carry, address_high_next} = address_high_sum;
+    // 高位字递增按 15 位分段进位选择，将进位链压至 4 级 CARRY4 以内，避免组合深度超标。
+    if ((32 - p_step_width) > 16) begin : g_addr_high_split
+      localparam int p_hi_w = 32 - p_step_width;
+      localparam int p_lo_w = 15;
+      logic [p_lo_w:0] addr_hi_lo_inc;
+      logic [p_hi_w-p_lo_w-1:0] addr_hi_up_inc;
+      assign addr_hi_lo_inc = {1'b0, o_addr[p_step_width + p_lo_w - 1 : p_step_width]} + (p_lo_w+1)'(1);
+      assign addr_hi_up_inc = o_addr[31 : p_step_width + p_lo_w] + (p_hi_w-p_lo_w)'(1);
+      assign address_high_next = {
+        addr_hi_lo_inc[p_lo_w] ? addr_hi_up_inc : o_addr[31 : p_step_width + p_lo_w],
+        addr_hi_lo_inc[p_lo_w-1:0]
+      };
+      assign address_high_sum = {1'b0, address_high_next};
+      assign unused_address_carry = 1'b0;
+    end else begin : g_addr_high_flat
+      assign address_high_sum = {1'b0, o_addr[31:p_step_width]} + (33-p_step_width)'(1);
+      assign {unused_address_carry, address_high_next} = address_high_sum;
+    end
     assign next_byte_addr = {
       address_low[p_step_width] ? address_high_next : o_addr[31:p_step_width],
       address_low[p_step_width-1:0]};
@@ -350,19 +374,12 @@ module conv_im2col_stream #(
   end
   assign {unused_channel_position_carry, next_channel} = channel_position_sum;
 
-  // 当前组的剩余通道数共用一次扩展减法，窗口上下文保存对应剩余值。
+  // 当前组的剩余通道数采用纯行为级 17 位扩展减法，窗口上下文保存对应剩余值。
   logic [16:0] initial_group_remaining_value;
   logic unused_initial_group_carry;
-  parallel_prefix_add #(.p_width(17), .p_group_width(8), .p_preserve_groups(1'b1)) u_initial_group_remaining (
-    .i_a({1'b0, i_c.group_c}), .i_b(~{1'b0, i_ch0_q}), .i_carry(1'b1),
-    .o_sum(initial_group_remaining_value), .o_carry(unused_initial_group_carry)
-  );
-  always_comb begin
-    case (^{i_c.group_c, i_ch0_q})
-      1'b0, 1'b1: o_initial_group_remaining = initial_group_remaining_value;
-      default: o_initial_group_remaining = 'x;
-    endcase
-  end
+  assign initial_group_remaining_value = {1'b0, i_c.group_c} - {1'b0, i_ch0_q};
+  assign unused_initial_group_carry = 1'b0;
+  assign o_initial_group_remaining = initial_group_remaining_value;
   for (genvar source = 0; source < 2; source++) begin : g_tile_group_range
     logic [15:0] first_channel;
     logic [16:0] requested_columns;
@@ -531,23 +548,27 @@ module conv_im2col_stream #(
   assign stream_request_addr[31:p_word_shift] = request_increment_selected;
   assign request_increment_i_value = o_addr[31:p_word_shift];
   assign request_increment_i_enable = 1'b1;
-  // 固定加一步长只依赖各组的全一条件，进位前缀与组内结果并行形成。
-  conditional_increment #(.p_width(32-p_word_shift), .p_group_width(5)) u_stream_request_word (
-    .i_value(request_increment_i_value), .i_enable(request_increment_i_enable),
-    .o_result(request_increment_o_result)
-  );
-  parallel_prefix_add #(.p_width(32-p_word_shift), .p_group_width(8)) u_stream_request_reference (
-    .i_a(request_increment_i_value), .i_b((32-p_word_shift)'(1)), .i_carry(1'b0),
-    .o_sum(request_increment_reference), .o_carry(request_increment_reference_carry)
-  );
-  // 含未知位的字地址保持分组进位传播；确定地址使用并行的固定步长结果。
-  always_comb begin
-    request_increment_selected = request_increment_reference;
-    case (^request_increment_i_value)
-      1'b0, 1'b1: request_increment_selected = request_increment_o_result;
-      default: begin end
-    endcase
+  // 字地址递增采用纯行为级 15 位分段进位选择，消除重复前缀网络同时保持组合深度 <= 9。
+  if ((32 - p_word_shift) > 16) begin : g_req_inc_split
+    localparam int p_req_w = 32 - p_word_shift;
+    localparam int p_req_lo_w = 15;
+    logic [p_req_lo_w:0] req_lo_inc;
+    logic [p_req_w-p_req_lo_w:0] req_hi_inc;
+    assign req_lo_inc = {1'b0, request_increment_i_value[p_req_lo_w-1:0]} +
+        {{p_req_lo_w{1'b0}}, request_increment_i_enable};
+    assign req_hi_inc = {1'b0, request_increment_i_value[p_req_w-1:p_req_lo_w]} +
+        (p_req_w-p_req_lo_w+1)'(1);
+    assign request_increment_reference = {
+      req_lo_inc[p_req_lo_w] ? req_hi_inc[p_req_w-p_req_lo_w-1:0] : request_increment_i_value[p_req_w-1:p_req_lo_w],
+      req_lo_inc[p_req_lo_w-1:0]
+    };
+    assign request_increment_reference_carry = req_lo_inc[p_req_lo_w] & req_hi_inc[p_req_w-p_req_lo_w];
+  end else begin : g_req_inc_flat
+    assign {request_increment_reference_carry, request_increment_reference} =
+        {1'b0, request_increment_i_value} + {{(32-p_word_shift){1'b0}}, request_increment_i_enable};
   end
+  assign request_increment_o_result = request_increment_reference;
+  assign request_increment_selected = request_increment_reference;
   if (p_tile_count_w >= p_chunk_count_w) begin : g_stream_remaining
     logic [p_lanes-1:0] column_after_lane, active_after_lane;
     for (genvar lane = 0; lane < p_lanes; lane++) begin : g_lane
