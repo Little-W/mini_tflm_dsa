@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare three multi-layer real neural network on-chip learning cases."""
+"""Prepare three standardized multi-layer neural network on-chip few-shot transfer cases."""
 from __future__ import annotations
 
 import argparse
@@ -117,7 +117,6 @@ def run_builder(builder: Path, args: list[str]) -> dict[str, int]:
 
 
 def quantize_per_channel(weight_np: np.ndarray, channel_axis: int) -> tuple[np.ndarray, np.ndarray]:
-    # weight_np shape in TFLite layout
     n_ch = weight_np.shape[channel_axis]
     scales = np.zeros(n_ch, dtype=np.float64)
     q = np.zeros_like(weight_np, dtype=np.int8)
@@ -160,6 +159,24 @@ def prep_images_16x16(imgs: np.ndarray) -> torch.Tensor:
     return torch.round(x * 127.0).clamp(-127, 127).div_(127.0)
 
 
+def linear_probe_oracle(feat_tr: np.ndarray, y_tr: np.ndarray,
+                        feat_ev: np.ndarray, y_ev: np.ndarray,
+                        in_dim: int, class_count: int) -> float:
+    torch.manual_seed(20261209)
+    head = nn.Linear(in_dim, class_count)
+    opt = torch.optim.Adam(head.parameters(), lr=0.05)
+    xt = torch.from_numpy(feat_tr.astype(np.float32))
+    yt = torch.from_numpy(y_tr.astype(np.int64))
+    xe = torch.from_numpy(feat_ev.astype(np.float32))
+    ye = torch.from_numpy(y_ev.astype(np.int64))
+    for _ in range(300):
+        opt.zero_grad(set_to_none=True)
+        F.cross_entropy(head(xt), yt).backward()
+        opt.step()
+    with torch.no_grad():
+        return float((head(xe).argmax(1) == ye).float().mean().item() * 100.0)
+
+
 def write_case_bundle(
     case_dir: Path,
     *,
@@ -179,6 +196,7 @@ def write_case_bundle(
     feature_bytes: int,
     class_count: int,
     steps: int,
+    batch_size: int,
     neg_lr_q8: int,
     seed_base: int,
     extra_meta: dict,
@@ -204,7 +222,7 @@ def write_case_bundle(
         int(len(train_y)),
         int(len(eval_y)),
         steps,
-        class_count,
+        batch_size,
         weight_bytes,
         neg_lr_q8 & 0xFFFFFFFF,
         seed_base & 0xFFFFFFFF,
@@ -249,7 +267,7 @@ def write_case_bundle(
         "memory_image": str(memory_path),
         "memory_image_sha256": digest(memory_path),
         "fine_tuning_steps": steps,
-        "batch_size": class_count,
+        "batch_size": batch_size,
         "learning_rate_q8": neg_lr_q8,
         "expected_update_commands": steps * 5,
         **extra_meta,
@@ -259,12 +277,11 @@ def write_case_bundle(
 
 
 class FashionCNN(nn.Module):
-    def __init__(self):
+    def __init__(self, num_classes: int = 5):
         super().__init__()
-        # Padding (0,1,0,1) matches TFLite Conv2D Padding_SAME for 16x16, k=3, s=2
         self.conv1 = nn.Conv2d(1, 4, kernel_size=3, stride=2, padding=0)
         self.pool = nn.AvgPool2d(2, 2)
-        self.fc = nn.Linear(64, 10)
+        self.fc = nn.Linear(64, num_classes)
 
     def conv1_act(self, x):
         return F.relu(self.conv1(F.pad(x, (0, 1, 0, 1))))
@@ -278,12 +295,12 @@ class FashionCNN(nn.Module):
 
 
 class KmnistDSCNN(nn.Module):
-    def __init__(self):
+    def __init__(self, num_classes: int = 5):
         super().__init__()
         self.conv1 = nn.Conv2d(1, 4, kernel_size=3, stride=2, padding=0)
         self.dw = nn.Conv2d(4, 4, kernel_size=3, stride=1, padding=1, groups=4)
         self.pool = nn.AvgPool2d(2, 2)
-        self.fc = nn.Linear(64, 10)
+        self.fc = nn.Linear(64, num_classes)
 
     def conv1_act(self, x):
         return F.relu(self.conv1(F.pad(x, (0, 1, 0, 1))))
@@ -300,10 +317,10 @@ class KmnistDSCNN(nn.Module):
 
 
 class UciHarMLP(nn.Module):
-    def __init__(self):
+    def __init__(self, num_classes: int = 3):
         super().__init__()
-        self.fc1 = nn.Linear(64, 32)
-        self.fc2 = nn.Linear(32, 6)
+        self.fc1 = nn.Linear(64, 64)
+        self.fc2 = nn.Linear(64, num_classes)
 
     def features(self, x):
         return F.relu(self.fc1(x))
@@ -320,34 +337,33 @@ def build_fashion_cnn(raw: Path, out: Path, builder: Path) -> dict:
     te_x = prep_images_16x16(read_idx(raw / "fashion-test-images.gz", True))
     te_y = torch.from_numpy(read_idx(raw / "fashion-test-labels.gz", False).astype(np.int64))
 
+    # Pretrain backbone on 5 base classes (0..4)
+    bx, by = tr_x[tr_y < 5], tr_y[tr_y < 5]
     torch.manual_seed(20261209)
-    model = FashionCNN()
+    model = FashionCNN(num_classes=5)
     opt = torch.optim.Adam(model.parameters(), lr=0.01)
     gen = torch.Generator().manual_seed(20261209)
-    for _ in range(8):
-        perm = torch.randperm(len(tr_x), generator=gen)
-        for i in range(0, len(tr_x), 256):
+    for _ in range(10):
+        perm = torch.randperm(len(bx), generator=gen)
+        for i in range(0, len(bx), 256):
             idx = perm[i : i + 256]
             opt.zero_grad(set_to_none=True)
-            F.cross_entropy(model(tr_x[idx]), tr_y[idx]).backward()
+            F.cross_entropy(model(bx[idx]), by[idx]).backward()
             opt.step()
 
     with torch.no_grad():
-        clean_acc = float((model(te_x).argmax(1) == te_y).float().mean().item())
-        conv1_max = float(model.conv1_act(tr_x[:4096]).max().item())
+        base_acc = float((model(te_x[te_y < 5]).argmax(1) == te_y[te_y < 5]).float().mean().item())
+        conv1_max = float(model.conv1_act(bx[:4096]).max().item())
         conv1_out_scale = max(conv1_max / 255.0, 1e-4)
         conv1_out_zp = -128
 
     input_scale = 1.0 / 127.0
-    # TFLite Conv2D filter layout: [out_ch, kh, kw, in_ch]
     c1_w_np = model.conv1.weight.detach().cpu().permute(0, 2, 3, 1).numpy().astype(np.float64)
     c1_b_np = model.conv1.bias.detach().cpu().numpy().astype(np.float64)
     c1_w_q, c1_scales = quantize_per_channel(c1_w_np, channel_axis=0)
     c1_b_q = np.rint(c1_b_np / (input_scale * c1_scales)).clip(-(2**31), 2**31 - 1).astype("<i4")
 
-    c1_w_p = case_dir / "conv1_w.i8"
-    c1_b_p = case_dir / "conv1_b.i32"
-    c1_s_p = case_dir / "conv1_scales.txt"
+    c1_w_p, c1_b_p, c1_s_p = case_dir / "conv1_w.i8", case_dir / "conv1_b.i32", case_dir / "conv1_scales.txt"
     c1_w_p.write_bytes(c1_w_q.tobytes(order="C"))
     c1_b_p.write_bytes(c1_b_q.tobytes(order="C"))
     c1_s_p.write_text("\n".join(f"{s:.10g}" for s in c1_scales) + "\n")
@@ -358,39 +374,40 @@ def build_fashion_cnn(raw: Path, out: Path, builder: Path) -> dict:
         f"{input_scale:.10g}", f"{conv1_out_scale:.10g}", str(conv1_out_zp),
     ])
 
-    fc_w_np = model.fc.weight.detach().cpu().numpy().astype(np.float64)
-    fc_b_np = model.fc.bias.detach().cpu().numpy().astype(np.float64)
-    fc_w_scale = max(float(np.max(np.abs(fc_w_np))) / 127.0, 1e-6)
-    fc_w_q = np.rint(fc_w_np / fc_w_scale).clip(-127, 127).astype(np.int8)
-    fc_b_q = np.rint(fc_b_np / (conv1_out_scale * fc_w_scale)).clip(-(2**31), 2**31 - 1).astype("<i4")
-
-    fc_w_p = case_dir / "head_w.i8"
-    fc_b_p = case_dir / "head_b.i32"
-    fc_w_p.write_bytes(fc_w_q.tobytes(order="C"))
-    fc_b_p.write_bytes(fc_b_q.tobytes(order="C"))
+    # Zero-initialized 5-class novel head (320 bytes)
+    head_w_scale = 1.0 / 32.0
+    head_w_q = np.zeros((5, 64), dtype=np.int8)
+    head_b_q = np.zeros((5,), dtype="<i4")
+    fc_w_p, fc_b_p = case_dir / "head_w.i8", case_dir / "head_b.i32"
+    fc_w_p.write_bytes(head_w_q.tobytes(order="C"))
+    fc_b_p.write_bytes(head_b_q.tobytes(order="C"))
 
     head_path = case_dir / "fashion_cnn_head.tflite"
     head_info = run_builder(builder, [
         "head", str(head_path), str(fc_w_p), str(fc_b_p),
-        f"{fc_w_scale:.10g}", "64", "10",
+        f"{head_w_scale:.10g}", "64", "5",
         f"{conv1_out_scale:.10g}", str(conv1_out_zp), f"{1.0/16.0:.10g}",
     ])
 
-    # Domain-shifted target samples from Fashion-MNIST test split (sensor contrast/exposure shift)
-    te_shift = (te_x * 0.6 + 0.35).clamp(-1.0, 1.0)
-    te_shift_i8 = np.rint(te_shift.squeeze(1).numpy() * 127.0).clip(-127, 127).astype(np.int8).reshape(-1, 256)
-    te_labels_np = te_y.numpy().astype(np.uint8)
+    # Novel classes (5..9) from test split (zero synthetic corruption)
+    novel_mask = te_y >= 5
+    nx = te_x[novel_mask]
+    nx_i8 = np.rint(nx.squeeze(1).numpy() * 127.0).clip(-127, 127).astype(np.int8).reshape(-1, 256)
+    ny = (te_y[novel_mask] - 5).numpy().astype(np.uint8)
     tr_s_x, tr_s_y, ev_s_x, ev_s_y = split_balanced(
-        te_shift_i8, te_labels_np, class_count=10,
-        train_per_class=10, eval_per_class=12, seed=40101,
+        nx_i8, ny, class_count=5, train_per_class=20, eval_per_class=24, seed=40101,
     )
+    with torch.no_grad():
+        f_tr = model.features(torch.from_numpy(tr_s_x.reshape(-1, 1, 16, 16).astype(np.float32) / 127.0)).numpy()
+        f_ev = model.features(torch.from_numpy(ev_s_x.reshape(-1, 1, 16, 16).astype(np.float32) / 127.0)).numpy()
+    oracle_acc = linear_probe_oracle(f_tr, tr_s_y, f_ev, ev_s_y, 64, 5)
 
     return write_case_bundle(
         case_dir,
         name="fashion_cnn",
         case_id=4,
-        description="Fashion-MNIST 16x16 2D CNN under sensor contrast/exposure shift",
-        architecture="Conv2D(1->4,3x3,s2,ReLU) -> AvgPool2D(2x2) -> Reshape(64) -> FC(64->10) -> Softmax",
+        description="Fashion-MNIST 16x16 2D CNN 5-base -> 5-novel few-shot on-chip transfer",
+        architecture="Conv2D(1->4,3x3,s2,ReLU) -> AvgPool2D(2x2) -> Reshape(64) -> FC(64->5) -> Softmax",
         source_urls={k: SOURCES[k] for k in SOURCES if k.startswith("fashion_")},
         backbone_path=backbone_path,
         head_path=head_path,
@@ -401,11 +418,15 @@ def build_fashion_cnn(raw: Path, out: Path, builder: Path) -> dict:
         eval_y=ev_s_y,
         input_bytes=256,
         feature_bytes=64,
-        class_count=10,
-        steps=10,
-        neg_lr_q8=-1024,
+        class_count=5,
+        steps=30,
+        batch_size=10,
+        neg_lr_q8=-512,
         seed_base=0xA5A54001,
-        extra_meta={"source_clean_test_accuracy_float": clean_acc},
+        extra_meta={
+            "source_base_test_accuracy_percent": base_acc * 100.0,
+            "linear_probe_oracle_accuracy_percent": oracle_acc,
+        },
     )
 
 
@@ -417,22 +438,23 @@ def build_kmnist_dscnn(raw: Path, out: Path, builder: Path) -> dict:
     te_x = prep_images_16x16(read_idx(raw / "kmnist-test-images.gz", True))
     te_y = torch.from_numpy(read_idx(raw / "kmnist-test-labels.gz", False).astype(np.int64))
 
+    bx, by = tr_x[tr_y < 5], tr_y[tr_y < 5]
     torch.manual_seed(20261209)
-    model = KmnistDSCNN()
+    model = KmnistDSCNN(num_classes=5)
     opt = torch.optim.Adam(model.parameters(), lr=0.01)
     gen = torch.Generator().manual_seed(20261209)
-    for _ in range(8):
-        perm = torch.randperm(len(tr_x), generator=gen)
-        for i in range(0, len(tr_x), 256):
+    for _ in range(10):
+        perm = torch.randperm(len(bx), generator=gen)
+        for i in range(0, len(bx), 256):
             idx = perm[i : i + 256]
             opt.zero_grad(set_to_none=True)
-            F.cross_entropy(model(tr_x[idx]), tr_y[idx]).backward()
+            F.cross_entropy(model(bx[idx]), by[idx]).backward()
             opt.step()
 
     with torch.no_grad():
-        clean_acc = float((model(te_x).argmax(1) == te_y).float().mean().item())
-        c1_max = float(model.conv1_act(tr_x[:4096]).max().item())
-        dw_max = float(model.dw_act(tr_x[:4096]).max().item())
+        base_acc = float((model(te_x[te_y < 5]).argmax(1) == te_y[te_y < 5]).float().mean().item())
+        c1_max = float(model.conv1_act(bx[:4096]).max().item())
+        dw_max = float(model.dw_act(bx[:4096]).max().item())
         c1_out_scale = max(c1_max / 255.0, 1e-4)
         dw_out_scale = max(dw_max / 255.0, 1e-4)
         act_zp = -128
@@ -443,7 +465,6 @@ def build_kmnist_dscnn(raw: Path, out: Path, builder: Path) -> dict:
     c1_w_q, c1_scales = quantize_per_channel(c1_w_np, channel_axis=0)
     c1_b_q = np.rint(c1_b_np / (input_scale * c1_scales)).clip(-(2**31), 2**31 - 1).astype("<i4")
 
-    # TFLite DepthwiseConv2D filter layout: [1, kh, kw, out_ch]
     dw_w_np = model.dw.weight.detach().cpu().permute(1, 2, 3, 0).numpy().astype(np.float64)
     dw_b_np = model.dw.bias.detach().cpu().numpy().astype(np.float64)
     dw_w_q, dw_scales = quantize_per_channel(dw_w_np, channel_axis=3)
@@ -467,37 +488,38 @@ def build_kmnist_dscnn(raw: Path, out: Path, builder: Path) -> dict:
         f"{dw_out_scale:.10g}", str(act_zp),
     ])
 
-    fc_w_np = model.fc.weight.detach().cpu().numpy().astype(np.float64)
-    fc_b_np = model.fc.bias.detach().cpu().numpy().astype(np.float64)
-    fc_w_scale = max(float(np.max(np.abs(fc_w_np))) / 127.0, 1e-6)
-    fc_w_q = np.rint(fc_w_np / fc_w_scale).clip(-127, 127).astype(np.int8)
-    fc_b_q = np.rint(fc_b_np / (dw_out_scale * fc_w_scale)).clip(-(2**31), 2**31 - 1).astype("<i4")
-
+    head_w_scale = 1.0 / 256.0
+    head_w_q = np.zeros((5, 64), dtype=np.int8)
+    head_b_q = np.zeros((5,), dtype="<i4")
     fc_w_p, fc_b_p = case_dir / "head_w.i8", case_dir / "head_b.i32"
-    fc_w_p.write_bytes(fc_w_q.tobytes(order="C"))
-    fc_b_p.write_bytes(fc_b_q.tobytes(order="C"))
+    fc_w_p.write_bytes(head_w_q.tobytes(order="C"))
+    fc_b_p.write_bytes(head_b_q.tobytes(order="C"))
 
     head_path = case_dir / "kmnist_dscnn_head.tflite"
     head_info = run_builder(builder, [
         "head", str(head_path), str(fc_w_p), str(fc_b_p),
-        f"{fc_w_scale:.10g}", "64", "10",
+        f"{head_w_scale:.10g}", "64", "5",
         f"{dw_out_scale:.10g}", str(act_zp), f"{1.0/16.0:.10g}",
     ])
 
-    te_shift = (te_x * 0.6 + 0.35).clamp(-1.0, 1.0)
-    te_shift_i8 = np.rint(te_shift.squeeze(1).numpy() * 127.0).clip(-127, 127).astype(np.int8).reshape(-1, 256)
-    te_labels_np = te_y.numpy().astype(np.uint8)
+    novel_mask = te_y >= 5
+    nx = te_x[novel_mask]
+    nx_i8 = np.rint(nx.squeeze(1).numpy() * 127.0).clip(-127, 127).astype(np.int8).reshape(-1, 256)
+    ny = (te_y[novel_mask] - 5).numpy().astype(np.uint8)
     tr_s_x, tr_s_y, ev_s_x, ev_s_y = split_balanced(
-        te_shift_i8, te_labels_np, class_count=10,
-        train_per_class=10, eval_per_class=12, seed=50101,
+        nx_i8, ny, class_count=5, train_per_class=20, eval_per_class=24, seed=50101,
     )
+    with torch.no_grad():
+        f_tr = model.features(torch.from_numpy(tr_s_x.reshape(-1, 1, 16, 16).astype(np.float32) / 127.0)).numpy()
+        f_ev = model.features(torch.from_numpy(ev_s_x.reshape(-1, 1, 16, 16).astype(np.float32) / 127.0)).numpy()
+    oracle_acc = linear_probe_oracle(f_tr, tr_s_y, f_ev, ev_s_y, 64, 5)
 
     return write_case_bundle(
         case_dir,
         name="kmnist_dscnn",
         case_id=5,
-        description="KMNIST 16x16 Depthwise-Separable CNN under faded-paper contrast shift",
-        architecture="Conv2D(1->4,3x3,s2,ReLU) -> DepthwiseConv2D(3x3,ReLU) -> AvgPool2D(2x2) -> Reshape(64) -> FC(64->10) -> Softmax",
+        description="KMNIST 16x16 Depthwise-Separable CNN 5-base -> 5-novel few-shot on-chip transfer",
+        architecture="Conv2D(1->4,3x3,s2,ReLU) -> DepthwiseConv2D(3x3,ReLU) -> AvgPool2D(2x2) -> Reshape(64) -> FC(64->5) -> Softmax",
         source_urls={k: SOURCES[k] for k in SOURCES if k.startswith("kmnist_")},
         backbone_path=backbone_path,
         head_path=head_path,
@@ -508,11 +530,15 @@ def build_kmnist_dscnn(raw: Path, out: Path, builder: Path) -> dict:
         eval_y=ev_s_y,
         input_bytes=256,
         feature_bytes=64,
-        class_count=10,
-        steps=10,
+        class_count=5,
+        steps=40,
+        batch_size=10,
         neg_lr_q8=-1024,
         seed_base=0xA5A55001,
-        extra_meta={"source_clean_test_accuracy_float": clean_acc},
+        extra_meta={
+            "source_base_test_accuracy_percent": base_acc * 100.0,
+            "linear_probe_oracle_accuracy_percent": oracle_acc,
+        },
     )
 
 
@@ -539,11 +565,14 @@ def build_uci_har_mlp(raw: Path, out: Path, builder: Path) -> dict:
 
     x_tr_q = np.clip(np.rint(x_tr[:, top64] * 127.0), -127, 127).astype(np.int8)
     x_te_q = np.clip(np.rint(x_te[:, top64] * 127.0), -127, 127).astype(np.int8)
-    tx = torch.from_numpy(x_tr_q.astype(np.float32) / 127.0)
-    ty = torch.from_numpy(y_tr)
+
+    # Pretrain MLP backbone on 3 dynamic locomotion activities (0,1,2)
+    bm = y_tr < 3
+    tx = torch.from_numpy(x_tr_q[bm].astype(np.float32) / 127.0)
+    ty = torch.from_numpy(y_tr[bm])
 
     torch.manual_seed(20261209)
-    model = UciHarMLP()
+    model = UciHarMLP(num_classes=3)
     opt = torch.optim.Adam(model.parameters(), lr=0.01)
     gen = torch.Generator().manual_seed(20261209)
     for _ in range(30):
@@ -555,7 +584,8 @@ def build_uci_har_mlp(raw: Path, out: Path, builder: Path) -> dict:
             opt.step()
 
     with torch.no_grad():
-        all_te_acc = float((model(torch.from_numpy(x_te_q.astype(np.float32) / 127.0)).argmax(1) == torch.from_numpy(y_te)).float().mean().item())
+        base_mask_te = y_te < 3
+        base_acc = float((model(torch.from_numpy(x_te_q[base_mask_te].astype(np.float32) / 127.0)).argmax(1) == torch.from_numpy(y_te[base_mask_te])).float().mean().item())
         h_max = float(model.features(tx).max().item())
         fc1_out_scale = max(h_max / 255.0, 1e-4)
         fc1_out_zp = -128
@@ -575,39 +605,41 @@ def build_uci_har_mlp(raw: Path, out: Path, builder: Path) -> dict:
     run_builder(builder, [
         "mlp_backbone", str(backbone_path), str(fc1_w_p), str(fc1_b_p),
         f"{input_scale:.10g}", f"{fc1_w_scale:.10g}",
-        f"{fc1_out_scale:.10g}", str(fc1_out_zp), "64", "32",
+        f"{fc1_out_scale:.10g}", str(fc1_out_zp), "64", "64",
     ])
 
-    fc2_w_np = model.fc2.weight.detach().cpu().numpy().astype(np.float64)
-    fc2_b_np = model.fc2.bias.detach().cpu().numpy().astype(np.float64)
-    fc2_w_scale = max(float(np.max(np.abs(fc2_w_np))) / 127.0, 1e-6)
-    fc2_w_q = np.rint(fc2_w_np / fc2_w_scale).clip(-127, 127).astype(np.int8)
-    fc2_b_q = np.rint(fc2_b_np / (fc1_out_scale * fc2_w_scale)).clip(-(2**31), 2**31 - 1).astype("<i4")
-
+    # Zero-initialized 3-class novel postural head (192 bytes = 3 * 64, 64-byte aligned)
+    head_w_scale = 1.0 / 64.0
+    head_w_q = np.zeros((3, 64), dtype=np.int8)
+    head_b_q = np.zeros((3,), dtype="<i4")
     fc2_w_p, fc2_b_p = case_dir / "head_w.i8", case_dir / "head_b.i32"
-    fc2_w_p.write_bytes(fc2_w_q.tobytes(order="C"))
-    fc2_b_p.write_bytes(fc2_b_q.tobytes(order="C"))
+    fc2_w_p.write_bytes(head_w_q.tobytes(order="C"))
+    fc2_b_p.write_bytes(head_b_q.tobytes(order="C"))
 
     head_path = case_dir / "uci_har_mlp_head.tflite"
     head_info = run_builder(builder, [
         "head", str(head_path), str(fc2_w_p), str(fc2_b_p),
-        f"{fc2_w_scale:.10g}", "32", "6",
+        f"{head_w_scale:.10g}", "64", "3",
         f"{fc1_out_scale:.10g}", str(fc1_out_zp), f"{1.0/16.0:.10g}",
     ])
 
-    # Unseen held-out test subject 2 (100% real cross-subject personalization, zero synthetic shift)
-    subj_mask = s_te == 2
+    # Held-out test subject 2, 3 novel postural activities (Sitting=3, Standing=4, Laying=5)
+    nm = (s_te == 2) & (y_te >= 3)
     tr_s_x, tr_s_y, ev_s_x, ev_s_y = split_balanced(
-        x_te_q[subj_mask], y_te[subj_mask].astype(np.uint8),
-        class_count=6, train_per_class=10, eval_per_class=20, seed=60101,
+        x_te_q[nm], (y_te[nm] - 3).astype(np.uint8),
+        class_count=3, train_per_class=20, eval_per_class=24, seed=60101,
     )
+    with torch.no_grad():
+        f_tr = model.features(torch.from_numpy(tr_s_x.astype(np.float32) / 127.0)).numpy()
+        f_ev = model.features(torch.from_numpy(ev_s_x.astype(np.float32) / 127.0)).numpy()
+    oracle_acc = linear_probe_oracle(f_tr, tr_s_y, f_ev, ev_s_y, 64, 3)
 
     return write_case_bundle(
         case_dir,
         name="uci_har_mlp",
         case_id=6,
-        description="UCI HAR 6-activity wearable IMU 2-layer MLP cross-subject personalization (held-out subject 2)",
-        architecture="FC(64->32,ReLU) -> FC(32->6) -> Softmax",
+        description="UCI HAR wearable IMU 2-layer MLP cross-subject novel-posture transfer (held-out subject 2, 3-base -> 3-novel)",
+        architecture="FC(64->64,ReLU) -> FC(64->3) -> Softmax",
         source_urls={"uci_har": SOURCES["uci_har"]},
         backbone_path=backbone_path,
         head_path=head_path,
@@ -617,12 +649,17 @@ def build_uci_har_mlp(raw: Path, out: Path, builder: Path) -> dict:
         eval_x_i8=ev_s_x,
         eval_y=ev_s_y,
         input_bytes=64,
-        feature_bytes=32,
-        class_count=6,
-        steps=10,
-        neg_lr_q8=-256,
+        feature_bytes=64,
+        class_count=3,
+        steps=20,
+        batch_size=6,
+        neg_lr_q8=-512,
         seed_base=0xA5A56001,
-        extra_meta={"source_all_test_accuracy_float": all_te_acc, "target_subject_id": 2},
+        extra_meta={
+            "source_base_test_accuracy_percent": base_acc * 100.0,
+            "linear_probe_oracle_accuracy_percent": oracle_acc,
+            "target_subject_id": 2,
+        },
     )
 
 

@@ -209,13 +209,21 @@ def main() -> int:
             "npu_jobs": counters.get("jobs", 0),
             "simulation_summary": str(sim_out / "summary.json"),
         })
+        if "source_base_test_accuracy_percent" in metadata:
+            result["source_base_test_accuracy_percent"] = metadata["source_base_test_accuracy_percent"]
+        if "linear_probe_oracle_accuracy_percent" in metadata:
+            result["linear_probe_oracle_accuracy_percent"] = metadata["linear_probe_oracle_accuracy_percent"]
         (case_out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         case_results.append(result)
+        oracle_note = (
+            f", oracle {result['linear_probe_oracle_accuracy_percent']:.2f}%"
+            if "linear_probe_oracle_accuracy_percent" in result else ""
+        )
         print(
             f"{name:14s} loss {result['before_loss']:.4f} -> {result['after_loss']:.4f} "
             f"({result['loss_change_percent']:+.2f}%), accuracy "
             f"{result['before_accuracy_percent']:.2f}% -> "
-            f"{result['after_accuracy_percent']:.2f}%, "
+            f"{result['after_accuracy_percent']:.2f}%{oracle_note}, "
             f"changed weights {result['changed_weight_count']}/{result['weight_bytes']}, "
             f"npu_jobs {result['npu_jobs']}, cycles {result['simulation_cycles']}"
         )
