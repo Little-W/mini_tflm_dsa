@@ -132,7 +132,7 @@ module vector_input_write_observer #(
     localparam int p_s16_lane=entry%(p_bus_bytes/2);
     localparam int p_window_bank=entry%p_window_lanes;
     localparam int p_bank=entry%p_input_banks;
-    wire load_match=vector_engine.c.vector_s16 ?
+    wire load_match=vector_engine.u_operand_store.ld_a_is_16bits ?
         vector_engine.u_operand_store.dma_input_write_valid[p_s16_lane] &&
         vector_engine.u_operand_store.dma_input_write_index[p_s16_lane]==p_input_index_width'(entry) :
         vector_engine.u_operand_store.dma_input_write_valid[p_s8_lane] &&
@@ -154,7 +154,7 @@ module vector_input_write_observer #(
       assign pool_value=vector_engine.u_operand_store.g_pool_bank[p_s8_lane].g_rotated_register.data;
     end
     wire write_enable=window_match || load_match || pool_match;
-    wire signed [15:0] load_value=vector_engine.c.vector_s16 ?
+    wire signed [15:0] load_value=vector_engine.u_operand_store.ld_a_is_16bits ?
       vector_engine.rd_data[p_s16_lane] : vector_engine.rd_data[p_s8_lane];
     wire signed [15:0] reference_value=pool_match ? pool_value :
       load_match ? load_value : vector_engine.u_operand_store.window_bank_data[p_window_bank];

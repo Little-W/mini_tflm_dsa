@@ -12,12 +12,11 @@
 #define OCL_VERSION 1u
 #define OCL_DATA_ADDRESS 0x00180000u
 #define OCL_CONFIG_ADDRESS 0x001e0000u
-#define OCL_INPUT_BYTES 64u
-#define OCL_CLASS_COUNT 10u
-#define OCL_WEIGHT_BYTES (OCL_INPUT_BYTES * OCL_CLASS_COUNT)
-#define OCL_STEPS 10u
-#define OCL_BATCH_SIZE 10u
-#define OCL_NEG_LR_Q8 (-1024)
+#define OCL_MAX_INPUT_BYTES 256u
+#define OCL_MAX_FEATURE_BYTES 64u
+#define OCL_MAX_CLASSES 10u
+#define OCL_MAX_WEIGHT_BYTES (OCL_MAX_FEATURE_BYTES * OCL_MAX_CLASSES)
+#define OCL_MAX_STEPS 20u
 #define OCL_NETWORK_BEGIN 0xc0f10001u
 #define OCL_NETWORK_END 0xc0f10002u
 
@@ -54,14 +53,11 @@ typedef struct {
   uint32_t update_commands;
 } ocl_result_t;
 
-typedef struct {
-  int8_t features[OCL_INPUT_BYTES];
-  uint8_t label;
-} ocl_sample_t;
-
 volatile ocl_result_t ocl_result;
-static int16_t moment[OCL_WEIGHT_BYTES] __attribute__((aligned(64)));
-static int8_t initial_weights[OCL_WEIGHT_BYTES];
+static int16_t moment[OCL_MAX_WEIGHT_BYTES] __attribute__((aligned(64)));
+static int8_t initial_weights[OCL_MAX_WEIGHT_BYTES];
+static int8_t batch_features[OCL_MAX_CLASSES][OCL_MAX_FEATURE_BYTES];
+static uint8_t batch_labels[OCL_MAX_CLASSES];
 static int network_started;
 
 extern uint32_t soc_get_cycle(void);
@@ -70,12 +66,9 @@ static volatile const ocl_config_t* Config(void) {
   return (volatile const ocl_config_t*)OCL_CONFIG_ADDRESS;
 }
 
-static const ocl_sample_t* TrainSamples(void) {
-  return (const ocl_sample_t*)OCL_DATA_ADDRESS;
-}
-
-static const ocl_sample_t* EvalSamples(const ocl_config_t* config) {
-  return TrainSamples() + config->train_count;
+static const uint8_t* SampleRecord(uint32_t index, uint32_t record_bytes) {
+  return (const uint8_t*)(uintptr_t)OCL_DATA_ADDRESS +
+         (size_t)index * (size_t)record_bytes;
 }
 
 static void Marker(uint32_t value) {
@@ -116,33 +109,42 @@ static int RunVector(void) {
   return WaitNpu();
 }
 
-static uint32_t SampleLoss(const int8_t probabilities[OCL_CLASS_COUNT],
-                           uint8_t label) {
+static uint32_t SampleLoss(const int8_t* probabilities, uint8_t label) {
   const int32_t probability = (int32_t)probabilities[label] + 128;
   return 255u - (uint32_t)probability;
 }
 
-static int Predict(const int8_t* features, uint8_t* prediction,
-                   int8_t* probabilities) {
+static int PredictFromFeatures(const int8_t* features, uint32_t class_count,
+                               uint8_t* prediction, int8_t* probabilities) {
   if (tflm_learning_invoke(features, probabilities)) return -1;
   uint32_t best = 0;
-  for (uint32_t i = 1; i < OCL_CLASS_COUNT; ++i) {
+  for (uint32_t i = 1; i < class_count; ++i) {
     if (probabilities[i] > probabilities[best]) best = i;
   }
   *prediction = (uint8_t)best;
   return 0;
 }
 
-static int Evaluate(const ocl_sample_t* samples, uint32_t count,
-                    uint32_t* loss_q8, uint32_t* accuracy_q8) {
+static int Evaluate(uint32_t start_index, uint32_t count, uint32_t input_bytes,
+                    uint32_t class_count, uint32_t* loss_q8,
+                    uint32_t* accuracy_q8) {
   uint64_t total_loss = 0;
   uint32_t correct = 0;
-  int8_t probabilities[OCL_CLASS_COUNT];
+  int8_t features[OCL_MAX_FEATURE_BYTES];
+  int8_t probabilities[OCL_MAX_CLASSES];
+  const uint32_t record_bytes = input_bytes + 1u;
+  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
   for (uint32_t i = 0; i < count; ++i) {
+    const uint8_t* rec = SampleRecord(start_index + i, record_bytes);
+    const int8_t* raw_input = (const int8_t*)rec;
+    const uint8_t label = rec[input_bytes];
     uint8_t prediction;
-    if (Predict(samples[i].features, &prediction, probabilities)) return -1;
-    total_loss += SampleLoss(probabilities, samples[i].label);
-    correct += prediction == samples[i].label;
+    if (tflm_learning_extract_features(raw_input, features)) return -1;
+    if (PredictFromFeatures(features, class_count, &prediction, probabilities)) {
+      return -1;
+    }
+    total_loss += SampleLoss(probabilities, label);
+    correct += prediction == label;
   }
   *loss_q8 = (uint32_t)(total_loss / count);
   *accuracy_q8 = (uint32_t)(((uint64_t)correct * 256u) / count);
@@ -155,24 +157,40 @@ static uint32_t DirectionSeed(const ocl_config_t* config, uint32_t step,
          (direction * 0x13572469u);
 }
 
-static int EvaluateDirection(const ocl_config_t* config, uint32_t step,
-                             uint32_t direction, uint32_t* loss_sum) {
-  const ocl_sample_t* samples = TrainSamples();
-  int8_t probabilities[OCL_CLASS_COUNT];
-  uint64_t total_loss = 0;
-  const uint32_t samples_per_class = config->train_count / OCL_CLASS_COUNT;
-  for (uint32_t class_id = 0; class_id < OCL_CLASS_COUNT; ++class_id) {
+static int PrepareStepBatch(const ocl_config_t* config, uint32_t step,
+                            uint32_t input_bytes, uint32_t class_count) {
+  const uint32_t record_bytes = input_bytes + 1u;
+  const uint32_t samples_per_class = config->train_count / class_count;
+  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+  for (uint32_t class_id = 0; class_id < class_count; ++class_id) {
     const uint32_t sample_index =
         class_id * samples_per_class + (step % samples_per_class);
+    const uint8_t* rec = SampleRecord(sample_index, record_bytes);
+    if (tflm_learning_extract_features((const int8_t*)rec,
+                                       batch_features[class_id])) {
+      return -1;
+    }
+    batch_labels[class_id] = rec[input_bytes];
+  }
+  return 0;
+}
+
+static int EvaluateDirection(const ocl_config_t* config, uint32_t step,
+                             uint32_t direction, uint32_t class_count,
+                             uint32_t* loss_sum) {
+  int8_t probabilities[OCL_MAX_CLASSES];
+  uint64_t total_loss = 0;
+  for (uint32_t class_id = 0; class_id < class_count; ++class_id) {
     const uint32_t seed = DirectionSeed(config, step, direction);
     SetSeed(seed);
     dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_PERTURB_ENABLE);
     uint8_t prediction;
-    if (Predict(samples[sample_index].features, &prediction, probabilities)) {
+    if (PredictFromFeatures(batch_features[class_id], class_count, &prediction,
+                            probabilities)) {
       dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
       return -1;
     }
-    total_loss += SampleLoss(probabilities, samples[sample_index].label);
+    total_loss += SampleLoss(probabilities, batch_labels[class_id]);
   }
   dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
   *loss_sum = (uint32_t)total_loss;
@@ -181,25 +199,26 @@ static int EvaluateDirection(const ocl_config_t* config, uint32_t step,
 
 static int UpdateMoment(const ocl_config_t* config, uint32_t step,
                         uint32_t direction, int8_t difference,
-                        uint32_t* clz_k) {
+                        uint32_t weight_bytes, uint32_t* clz_k) {
   SetSeed(DirectionSeed(config, step, direction));
   dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint8_t)difference);
   dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
   dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)moment);
   dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
-  dsa_reg_write(NPU_REG_VECTOR_LENGTH, OCL_WEIGHT_BYTES);
+  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
   dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_EMA);
   if (RunVector()) return -1;
   *clz_k = dsa_reg_read(NPU_REG_ZO_CLZ_STAT) & 0x1fu;
   return 0;
 }
 
-static int UpdateWeights(int8_t* weights, int16_t neg_lr_q8) {
+static int UpdateWeights(int8_t* weights, uint32_t weight_bytes,
+                         int16_t neg_lr_q8) {
   dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
   dsa_reg_write(NPU_REG_RHS_BASE, (uint32_t)(uintptr_t)weights);
   dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)weights);
   dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
-  dsa_reg_write(NPU_REG_VECTOR_LENGTH, OCL_WEIGHT_BYTES);
+  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
   dsa_reg_write(NPU_REG_ACT_MIN, (uint32_t)-127);
   dsa_reg_write(NPU_REG_ACT_MAX, 127u);
   dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint16_t)neg_lr_q8 << 8);
@@ -211,6 +230,12 @@ int main(void) {
   const volatile ocl_config_t* cfg = Config();
   const ocl_config_t config = *(const volatile ocl_config_t*)cfg;
   const uint32_t model_address = config.reserved[0];
+  const uint32_t backbone_address = config.reserved[1];
+  const uint32_t input_bytes = config.reserved[2] ? config.reserved[2] : 64u;
+  const uint32_t feature_bytes =
+      config.reserved[3] ? config.reserved[3] : input_bytes;
+  const uint32_t class_count = config.reserved[4] ? config.reserved[4] : 10u;
+  const uint32_t record_bytes = input_bytes + 1u;
   uint32_t weight_bytes = 0;
   int8_t* weights = 0;
   uint32_t before_loss = 0, before_accuracy = 0;
@@ -226,19 +251,27 @@ int main(void) {
   ocl_result.steps = config.steps;
   ocl_result.weight_bytes = config.weight_bytes;
   if (config.magic != OCL_MAGIC || config.version != OCL_VERSION ||
-      config.case_id < 1 || config.case_id > 3 ||
-      config.train_count < OCL_CLASS_COUNT ||
-      config.train_count % OCL_CLASS_COUNT || config.eval_count == 0 ||
-      config.steps == 0 || config.steps > OCL_STEPS ||
-      config.batch_size != OCL_BATCH_SIZE ||
-      config.weight_bytes != OCL_WEIGHT_BYTES) {
+      config.case_id < 1u || config.case_id > 6u ||
+      input_bytes == 0u || input_bytes > OCL_MAX_INPUT_BYTES ||
+      feature_bytes == 0u || feature_bytes > OCL_MAX_FEATURE_BYTES ||
+      class_count < 2u || class_count > OCL_MAX_CLASSES ||
+      config.train_count < class_count ||
+      config.train_count % class_count || config.eval_count == 0u ||
+      config.steps == 0u || config.steps > OCL_MAX_STEPS ||
+      config.batch_size != class_count ||
+      config.weight_bytes != feature_bytes * class_count ||
+      config.weight_bytes > OCL_MAX_WEIGHT_BYTES ||
+      (config.weight_bytes & 63u)) {
     return Fail(1);
   }
   for (uint32_t i = 0; i < config.train_count; ++i) {
-    if (TrainSamples()[i].label >= OCL_CLASS_COUNT) return Fail(2);
+    if (SampleRecord(i, record_bytes)[input_bytes] >= class_count) return Fail(2);
   }
   for (uint32_t i = 0; i < config.eval_count; ++i) {
-    if (EvalSamples(&config)[i].label >= OCL_CLASS_COUNT) return Fail(3);
+    if (SampleRecord(config.train_count + i, record_bytes)[input_bytes] >=
+        class_count) {
+      return Fail(3);
+    }
   }
 
   Marker(OCL_NETWORK_BEGIN);
@@ -246,25 +279,37 @@ int main(void) {
   dsa_nn_set_accelerators(DSA_NN_ACCEL_ALL);
   if (model_address < 0x00100000u || model_address >= OCL_DATA_ADDRESS ||
       (model_address & 3u)) return Fail(4);
-  if (tflm_learning_reset(model_address)) return Fail(5);
+  if (backbone_address != 0u &&
+      (backbone_address < 0x00100000u || backbone_address >= OCL_DATA_ADDRESS ||
+       (backbone_address & 3u))) {
+    return Fail(4);
+  }
+  if (tflm_learning_reset_ex(backbone_address, model_address, input_bytes,
+                             feature_bytes, class_count)) {
+    return Fail(5);
+  }
   weights = tflm_learning_weights(&weight_bytes);
-  if (!weights || weight_bytes != OCL_WEIGHT_BYTES) return Fail(6);
-  memcpy(initial_weights, weights, OCL_WEIGHT_BYTES);
+  if (!weights || weight_bytes != config.weight_bytes) return Fail(6);
+  memcpy(initial_weights, weights, weight_bytes);
   memset(moment, 0, sizeof(moment));
   dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
-  if (Evaluate(EvalSamples(&config), config.eval_count,
-               &before_loss, &before_accuracy)) return Fail(7);
+  if (Evaluate(config.train_count, config.eval_count, input_bytes, class_count,
+               &before_loss, &before_accuracy)) {
+    return Fail(7);
+  }
 
-  printf("OCL_CASE id=%u train=%u eval=%u steps=%u\n", config.case_id,
-         config.train_count, config.eval_count, config.steps);
+  printf("OCL_CASE id=%u train=%u eval=%u steps=%u in=%u feat=%u cls=%u bb=0x%08x\n",
+         config.case_id, config.train_count, config.eval_count, config.steps,
+         input_bytes, feature_bytes, class_count, backbone_address);
   for (uint32_t step = 0; step < config.steps; ++step) {
     uint32_t direction_loss[4] = {0, 0, 0, 0};
     int8_t differences[4];
     uint64_t loss_sum = 0;
     uint32_t max_abs = 1;
     uint32_t clz_k = 0;
+    if (PrepareStepBatch(&config, step, input_bytes, class_count)) return Fail(8);
     for (uint32_t direction = 0; direction < 4; ++direction) {
-      if (EvaluateDirection(&config, step, direction,
+      if (EvaluateDirection(&config, step, direction, class_count,
                             &direction_loss[direction])) return Fail(8);
       loss_sum += direction_loss[direction];
     }
@@ -285,28 +330,32 @@ int main(void) {
     }
     for (uint32_t direction = 0; direction < 4; ++direction) {
       if (UpdateMoment(&config, step, direction, differences[direction],
-                       &clz_k)) return Fail(9);
+                       weight_bytes, &clz_k)) return Fail(9);
       ++ocl_result.update_commands;
     }
-    if (UpdateWeights(weights, (int16_t)config.neg_lr_q8)) return Fail(10);
+    if (UpdateWeights(weights, weight_bytes, (int16_t)config.neg_lr_q8)) {
+      return Fail(10);
+    }
     ++ocl_result.update_commands;
-    if (tflm_learning_reset(model_address)) return Fail(11);
+    if (tflm_learning_reset_head(model_address)) return Fail(11);
     weights = tflm_learning_weights(&weight_bytes);
-    if (!weights || weight_bytes != OCL_WEIGHT_BYTES) return Fail(12);
+    if (!weights || weight_bytes != config.weight_bytes) return Fail(12);
     printf("OCL_STEP step=%u loss=%u,%u,%u,%u diff=%d,%d,%d,%d k=%u\n",
            step, direction_loss[0], direction_loss[1], direction_loss[2],
            direction_loss[3], differences[0], differences[1],
            differences[2], differences[3], clz_k);
   }
 
-  if (Evaluate(EvalSamples(&config), config.eval_count,
-               &after_loss, &after_accuracy)) return Fail(13);
+  if (Evaluate(config.train_count, config.eval_count, input_bytes, class_count,
+               &after_loss, &after_accuracy)) {
+    return Fail(13);
+  }
   ocl_result.before_loss_q8 = before_loss;
   ocl_result.after_loss_q8 = after_loss;
   ocl_result.before_accuracy_q8 = before_accuracy;
   ocl_result.after_accuracy_q8 = after_accuracy;
   ocl_result.cycles = soc_get_cycle() - start_cycle;
-  for (uint32_t i = 0; i < OCL_WEIGHT_BYTES; ++i)
+  for (uint32_t i = 0; i < weight_bytes; ++i)
     ocl_result.changed_weight_count += weights[i] != initial_weights[i];
   ocl_result.complete = 1;
   printf("OCL_RESULT id=%u loss_q8=%u->%u accuracy_q8=%u->%u changed=%u updates=%u cycles=%u\n",

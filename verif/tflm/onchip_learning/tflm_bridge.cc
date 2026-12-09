@@ -15,20 +15,43 @@ alignas(16) uint8_t full_network_arena[96u * 1024u];
 }
 
 namespace {
-constexpr size_t kArenaBytes = 96u * 1024u;
-constexpr int kInputCount = 64;
-constexpr int kClassCount = 10;
-constexpr uint32_t kWeightBytes = kInputCount * kClassCount;
+constexpr size_t kHeadArenaBytes = 48u * 1024u;
+constexpr size_t kBackboneArenaBytes = 48u * 1024u;
 
-alignas(tflite::MicroInterpreter) uint8_t interpreter_storage[
+alignas(tflite::MicroInterpreter) uint8_t head_interpreter_storage[
     sizeof(tflite::MicroInterpreter)];
-tflite::MicroMutableOpResolver<2> resolver;
-tflite::MicroInterpreter* interpreter;
-const tflite::Model* model;
+alignas(tflite::MicroInterpreter) uint8_t backbone_interpreter_storage[
+    sizeof(tflite::MicroInterpreter)];
+
+tflite::MicroMutableOpResolver<6> resolver;
+tflite::MicroInterpreter* head_interpreter;
+tflite::MicroInterpreter* backbone_interpreter;
+const tflite::Model* head_model;
+const tflite::Model* backbone_model;
 bool resolver_ready;
 int resolver_status;
 
-bool IsClassifierModel(const tflite::Model* candidate) {
+uint32_t active_input_bytes = 64u;
+uint32_t active_feature_bytes = 64u;
+uint32_t active_class_count = 10u;
+
+int EnsureResolver() {
+  if (!resolver_ready) {
+    resolver_status = (resolver.AddFullyConnected() == kTfLiteOk &&
+                       resolver.AddSoftmax() == kTfLiteOk &&
+                       resolver.AddConv2D() == kTfLiteOk &&
+                       resolver.AddDepthwiseConv2D() == kTfLiteOk &&
+                       resolver.AddAveragePool2D() == kTfLiteOk &&
+                       resolver.AddReshape() == kTfLiteOk)
+                          ? 0
+                          : -1;
+    resolver_ready = true;
+  }
+  return resolver_status;
+}
+
+bool IsClassifierHeadModel(const tflite::Model* candidate,
+                           uint32_t feature_bytes, uint32_t class_count) {
   if (!candidate || candidate->version() != TFLITE_SCHEMA_VERSION ||
       !candidate->subgraphs() || candidate->subgraphs()->size() != 1) {
     return false;
@@ -48,68 +71,144 @@ bool IsClassifierModel(const tflite::Model* candidate) {
   const auto* filter = graph->tensors()->Get(filter_index);
   if (!filter || filter->type() != tflite::TensorType_INT8 ||
       !filter->shape() || filter->shape()->size() != 2 ||
-      filter->shape()->Get(0) != kClassCount ||
-      filter->shape()->Get(1) != kInputCount ||
+      static_cast<uint32_t>(filter->shape()->Get(0)) != class_count ||
+      static_cast<uint32_t>(filter->shape()->Get(1)) != feature_bytes ||
       filter->buffer() >= candidate->buffers()->size()) {
     return false;
   }
   const auto* buffer = candidate->buffers()->Get(filter->buffer());
-  return buffer && buffer->data() && buffer->data()->size() == kWeightBytes;
+  return buffer && buffer->data() &&
+         buffer->data()->size() == feature_bytes * class_count;
 }
 }  // namespace
 
-extern "C" int tflm_learning_reset(uint32_t model_address) {
-  if (!resolver_ready) {
-    resolver_status = (resolver.AddFullyConnected() == kTfLiteOk &&
-                       resolver.AddSoftmax() == kTfLiteOk)
-                          ? 0
-                          : -1;
-    resolver_ready = true;
+extern "C" int tflm_learning_reset_head(uint32_t head_address) {
+  if (EnsureResolver()) return resolver_status;
+  head_model = tflite::GetModel(reinterpret_cast<const void*>(head_address));
+  if (!IsClassifierHeadModel(head_model, active_feature_bytes,
+                             active_class_count)) {
+    return -2;
   }
-  if (resolver_status) return resolver_status;
-
-  tflite::InitializeTarget();
-  model = tflite::GetModel(reinterpret_cast<const void*>(model_address));
-  if (!IsClassifierModel(model)) return -2;
-  if (interpreter) interpreter->~MicroInterpreter();
-  std::memset(full_network_arena, 0, sizeof(full_network_arena));
-  interpreter = new (interpreter_storage) tflite::MicroInterpreter(
-      model, resolver, full_network_arena, sizeof(full_network_arena));
-  if (interpreter->AllocateTensors() != kTfLiteOk) {
-    interpreter = nullptr;
+  if (head_interpreter) {
+    head_interpreter->~MicroInterpreter();
+    head_interpreter = nullptr;
+  }
+  uint8_t* head_arena = full_network_arena;
+  std::memset(head_arena, 0, kHeadArenaBytes);
+  head_interpreter = new (head_interpreter_storage) tflite::MicroInterpreter(
+      head_model, resolver, head_arena, kHeadArenaBytes);
+  if (head_interpreter->AllocateTensors() != kTfLiteOk) {
+    head_interpreter->~MicroInterpreter();
+    head_interpreter = nullptr;
     return -3;
   }
-  TfLiteTensor* input = interpreter->input(0);
-  TfLiteTensor* output = interpreter->output(0);
+  TfLiteTensor* input = head_interpreter->input(0);
+  TfLiteTensor* output = head_interpreter->output(0);
   if (!input || !output || input->type != kTfLiteInt8 ||
-      output->type != kTfLiteInt8 || input->bytes != kInputCount ||
-      output->bytes != kClassCount) {
-    interpreter->~MicroInterpreter();
-    interpreter = nullptr;
+      output->type != kTfLiteInt8 || input->bytes != active_feature_bytes ||
+      output->bytes != active_class_count) {
+    head_interpreter->~MicroInterpreter();
+    head_interpreter = nullptr;
     return -4;
   }
   return 0;
 }
 
+extern "C" int tflm_learning_reset_ex(uint32_t backbone_address,
+                                      uint32_t head_address,
+                                      uint32_t input_bytes,
+                                      uint32_t feature_bytes,
+                                      uint32_t class_count) {
+  if (EnsureResolver()) return resolver_status;
+  tflite::InitializeTarget();
+
+  active_input_bytes = input_bytes;
+  active_feature_bytes = feature_bytes;
+  active_class_count = class_count;
+
+  if (backbone_interpreter) {
+    backbone_interpreter->~MicroInterpreter();
+    backbone_interpreter = nullptr;
+  }
+  backbone_model = nullptr;
+
+  if (backbone_address != 0u) {
+    backbone_model =
+        tflite::GetModel(reinterpret_cast<const void*>(backbone_address));
+    if (!backbone_model || backbone_model->version() != TFLITE_SCHEMA_VERSION ||
+        !backbone_model->subgraphs() ||
+        backbone_model->subgraphs()->size() != 1) {
+      return -5;
+    }
+    uint8_t* backbone_arena = full_network_arena + kHeadArenaBytes;
+    std::memset(backbone_arena, 0, kBackboneArenaBytes);
+    backbone_interpreter =
+        new (backbone_interpreter_storage) tflite::MicroInterpreter(
+            backbone_model, resolver, backbone_arena, kBackboneArenaBytes);
+    if (backbone_interpreter->AllocateTensors() != kTfLiteOk) {
+      backbone_interpreter->~MicroInterpreter();
+      backbone_interpreter = nullptr;
+      return -6;
+    }
+    TfLiteTensor* b_in = backbone_interpreter->input(0);
+    TfLiteTensor* b_out = backbone_interpreter->output(0);
+    if (!b_in || !b_out || b_in->type != kTfLiteInt8 ||
+        b_out->type != kTfLiteInt8 || b_in->bytes != active_input_bytes ||
+        b_out->bytes != active_feature_bytes) {
+      backbone_interpreter->~MicroInterpreter();
+      backbone_interpreter = nullptr;
+      return -7;
+    }
+  } else if (active_input_bytes != active_feature_bytes) {
+    return -8;
+  }
+
+  return tflm_learning_reset_head(head_address);
+}
+
+extern "C" int tflm_learning_reset(uint32_t model_address) {
+  return tflm_learning_reset_ex(0u, model_address, 64u, 64u, 10u);
+}
+
+extern "C" int tflm_learning_extract_features(const int8_t* raw_input,
+                                              int8_t* features) {
+  if (!raw_input || !features) return -1;
+  if (!backbone_interpreter) {
+    std::memcpy(features, raw_input, active_feature_bytes);
+    return 0;
+  }
+  TfLiteTensor* b_in = backbone_interpreter->input(0);
+  TfLiteTensor* b_out = backbone_interpreter->output(0);
+  std::memcpy(b_in->data.int8, raw_input, active_input_bytes);
+  if (backbone_interpreter->Invoke() != kTfLiteOk) return -2;
+  std::memcpy(features, b_out->data.int8, active_feature_bytes);
+  return 0;
+}
+
 extern "C" int tflm_learning_invoke(const int8_t* features,
                                      int8_t* probabilities) {
-  if (!features || !probabilities || !interpreter) return -1;
-  TfLiteTensor* input = interpreter->input(0);
-  TfLiteTensor* output = interpreter->output(0);
-  std::memcpy(input->data.int8, features, kInputCount);
-  if (interpreter->Invoke() != kTfLiteOk) return -2;
-  std::memcpy(probabilities, output->data.int8, kClassCount);
+  if (!features || !probabilities || !head_interpreter) return -1;
+  TfLiteTensor* input = head_interpreter->input(0);
+  TfLiteTensor* output = head_interpreter->output(0);
+  std::memcpy(input->data.int8, features, active_feature_bytes);
+  if (head_interpreter->Invoke() != kTfLiteOk) return -2;
+  std::memcpy(probabilities, output->data.int8, active_class_count);
   return 0;
 }
 
 extern "C" int8_t* tflm_learning_weights(uint32_t* weight_bytes) {
-  if (!weight_bytes || !model || !IsClassifierModel(model)) return nullptr;
-  const auto* graph = model->subgraphs()->Get(0);
+  if (!weight_bytes || !head_model ||
+      !IsClassifierHeadModel(head_model, active_feature_bytes,
+                             active_class_count)) {
+    return nullptr;
+  }
+  const auto* graph = head_model->subgraphs()->Get(0);
   const int filter_index = graph->operators()->Get(0)->inputs()->Get(1);
   const auto* filter = graph->tensors()->Get(filter_index);
-  const auto* data = model->buffers()->Get(filter->buffer())->data();
+  const auto* data = head_model->buffers()->Get(filter->buffer())->data();
   *weight_bytes = data->size();
-  int8_t* weights = reinterpret_cast<int8_t*>(const_cast<uint8_t*>(data->Data()));
+  int8_t* weights =
+      reinterpret_cast<int8_t*>(const_cast<uint8_t*>(data->Data()));
   if (reinterpret_cast<uintptr_t>(weights) & 63u) return nullptr;
   return weights;
 }
