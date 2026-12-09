@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 8), CACHE_SETS=128, CACHE_LINE_BYTES=16, BUS_WIDTH=32,
-  WINDOW_LANES=BUS_WIDTH/8, SHARED_QUANT_ENABLE=0, QUANT_LANES=(SHARED_QUANT_ENABLE ? TILE : 1),
+  WINDOW_LANES=BUS_WIDTH/8, SHARED_QUANT_ENABLE=1, QUANT_LANES=TILE,
   parameter bit SHARED_STORAGE_ENABLE=1'b0, parameter int SHARED_STORAGE_ADDR_WIDTH=12,
   SHARED_BANK_BYTES=4096, SHARED_BANK_COUNT=8, SHARED_IA_BANKS=1)(
   input logic clk,rst_n,start,done_ready,
@@ -77,6 +77,8 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
   logic [BUS_WIDTH-1:0] src_wdata;
   logic [7:0] wr_burst_len_m1;logic [BUS_BYTES-1:0] src_wmask;
   logic quant_req_valid,quant_req_ready,quant_req_tag,quant_rsp_valid,quant_rsp_tag;
+  logic quant_rsp_cancelled;
+  logic [1:0] quant_rsp_cancelled_mask;
   logic signed [31:0] quant_req_accumulator[TILE],quant_req_multiplier[TILE];
   logic [5:0] quant_req_right[TILE];
   logic [TILE-1:0] quant_req_mask;
@@ -90,8 +92,19 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
   logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_ps_read_addr,o_ps_write_addr;
   logic [511:0] o_ps_write_data,i_ps_read_data;
   vector_engine #(.TILE(TILE),.DMA_SIZE(DMA_SIZE),.PE_COUNT(PE_COUNT),.BUS_WIDTH(BUS_WIDTH),
-    .WINDOW_LANES(WINDOW_LANES),.QUANT_LANES(QUANT_LANES),.SHARED_QUANT_ENABLE(SHARED_QUANT_ENABLE),
-    .SHARED_STORAGE_ENABLE(SHARED_STORAGE_ENABLE),.SHARED_STORAGE_ADDR_WIDTH(SHARED_STORAGE_ADDR_WIDTH)) engine(.*);
+    .WINDOW_LANES(WINDOW_LANES),
+    .SHARED_STORAGE_ENABLE(SHARED_STORAGE_ENABLE),.SHARED_STORAGE_ADDR_WIDTH(SHARED_STORAGE_ADDR_WIDTH)) engine(
+    .i_s16_bias('0),.i_s16_bias_ready(1'b0),.i_s16_snapshot_ready(1'b0),
+    .i_s16_snapshot_retired(1'b0),.i_s16_backend_busy(1'b0),.i_s16_param_index('0),
+    .o_s16_snapshot_valid(),.o_s16_snapshot_data(),.o_s16_snapshot_count(),.o_s16_snapshot_address(),
+    .o_s16_snapshot_last(),.o_s16_accum_error(),.o_s16_range_event(),.o_s16_failed(),.o_s16_pool_fault(),
+    .o_s16_param_multiplier(),.o_s16_param_shift(),.o_s16_activation_min(),.o_s16_activation_max(),
+    .o_s16_bias_load_start(),.o_s16_bias_load_valid(),.o_s16_bias_load_done(),.o_s16_bias_load_error(),
+    .i_s16_pool_start_ready(1'b0),.i_s16_pool_data_ready(1'b0),.i_s16_pool_write_done(1'b0),
+    .i_s16_pool_write_error(1'b0),.i_s16_pool_write_busy(1'b0),.o_s16_pool_start(),
+    .o_s16_pool_address(),.o_s16_pool_count(),.o_s16_pool_valid(),.o_s16_pool_channel(),
+    .o_s16_pool_data(),.o_s16_pool_last(),.o_s16_pool_cancel(),
+    .*);
   if (SHARED_STORAGE_ENABLE) begin : g_shared_storage
     logic storage_active,storage_cfg_valid,storage_idle,adapter_error,ram_error;
     logic [1:0] ia_read_en,ia_write_en;
@@ -101,7 +114,8 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
     logic [3:0] ps_read_en,ps_write_en;
     logic [SHARED_STORAGE_ADDR_WIDTH-1:0] ps_read_addr[4],ps_write_addr[4];
     logic [127:0] ps_read_data[4],ps_write_data[4];
-    logic [511:0] expected_snapshot;
+    logic [511:0] expected_snapshot[2];
+    logic expected_ps_read_address;
     logic previous_weight_read,previous_ps_read;
     longint unsigned weight_write_bytes,weight_reads,snapshot_writes,snapshot_reads;
 
@@ -115,7 +129,7 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
     vector_shared_store #(.p_bank_bytes(SHARED_BANK_BYTES),.p_total_bytes(SHARED_BANK_BYTES*SHARED_BANK_COUNT),
       .p_addr_width(SHARED_STORAGE_ADDR_WIDTH),.p_bank_count_width(4),.p_fixed_ps_channels(1'b1)) u_store (
       .clk,.rst_n,.i_cfg_valid(storage_cfg_valid),.i_cfg_ia_banks(4'(SHARED_IA_BANKS)),
-      .i_enable(storage_active),.i_flush(1'b0),.o_idle(storage_idle),.o_error(adapter_error),
+      .i_enable(storage_active),.i_flush(1'b0),.o_idle(storage_idle),.o_ps_idle(),.o_error(adapter_error),
       .i_weight_read_en(o_weight_read_en),.i_weight_read_addr(o_weight_read_addr),
       .o_weight_read_valid(i_weight_read_valid),.o_weight_read_data(i_weight_read_data),
       .i_weight_write_en(o_weight_write_en),.i_weight_write_addr(o_weight_write_addr),
@@ -161,11 +175,12 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
         if (o_weight_read_en) weight_reads<=weight_reads+1;
         if (o_ps_write_en) begin
           assert(!o_ps_read_en);
-          expected_snapshot<=o_ps_write_data;
+          expected_snapshot[o_ps_write_addr[0]]<=o_ps_write_data;
           snapshot_writes<=snapshot_writes+1;
         end
+        if (o_ps_read_en) expected_ps_read_address<=o_ps_read_addr[0];
         if (i_ps_read_valid) begin
-          assert(i_ps_read_data==expected_snapshot);
+          assert(i_ps_read_data==expected_snapshot[expected_ps_read_address]);
           snapshot_reads<=snapshot_reads+1;
         end
         if (done_valid) assert(storage_idle);
@@ -180,15 +195,7 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
     assign i_ps_read_data='0;
     assign i_storage_error=1'b0;
   end
-  if (SHARED_QUANT_ENABLE) begin : g_shared_quant
-    vector_shared_quant_test #(.TILE(TILE),.BUS_WIDTH(BUS_WIDTH)) u_quant (
-      .quant_rsp_cancelled(),.quant_rsp_cancelled_mask(),.*);
-  end else begin : g_scalar_quant
-    assign quant_req_ready=1'b0;
-    assign quant_rsp_valid=1'b0;
-    assign quant_rsp_tag=1'b0;
-    for (genvar lane=0;lane<TILE;lane++) assign quant_rsp_data[lane]='0;
-  end
+  vector_shared_quant_test #(.TILE(TILE),.BUS_WIDTH(BUS_WIDTH)) u_quant (.*);
     assign stat_cycles=engine.tb_observer.stat_cycles;
     assign stat_compute=engine.tb_observer.stat_compute;
     assign stat_dma_wait=engine.tb_observer.stat_dma_wait;
@@ -200,12 +207,12 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
   assign window_consecutive_responses=dma.u_dma.tb_observer.win_stat_consecutive_responses;
   assign window_request_response_overlap=dma.u_dma.tb_observer.win_stat_request_response_overlap;
   logic mac_active,quant_issue,quant_active,write_active;
-  logic previous_quant_issue,previous_quant_more,write16;
-  logic [31:0] previous_quant_index,write16_beats;
+  logic previous_quant_issue,write16;
+  logic [31:0] write16_beats;
   assign mac_active=engine.depthwise && engine.tb_observer.is_EXECUTE;
-  assign quant_active=engine.depthwise && (SHARED_QUANT_ENABLE ? engine.dw_shared_inflight!=0 : engine.u_control.q_active) &&
+  assign quant_active=engine.depthwise && engine.dw_shared_inflight!=0 &&
     !engine.tb_observer.is_FAILED;
-  assign quant_issue=(SHARED_QUANT_ENABLE ? engine.dw_shared_fire : engine.dw_quant_input_active) &&
+  assign quant_issue=engine.dw_shared_fire &&
     !engine.tb_observer.is_FAILED;
   assign write_active=engine.depthwise && !engine.tb_observer.is_WB_IDLE;
   assign cache_prefetch_lines=dma.u_dma.tb_observer.conv_stat_prefetch_lines;
@@ -218,17 +225,11 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
     if (!rst_n || (start && ready)) begin
       quant_inputs<=0;quant_consecutive<=0;mac_quant_overlap<=0;mac_write_overlap<=0;all_overlap<=0;
       write_bursts16<=0;write_beats16<=0;write16<=0;write16_beats<=0;
-      previous_quant_issue<=0;previous_quant_more<=0;previous_quant_index<=0;
+      previous_quant_issue<=0;
     end else begin
       previous_quant_issue<=quant_issue;
-      previous_quant_more<=!SHARED_QUANT_ENABLE && quant_issue && engine.q_issue+1<engine.q_count;
-      previous_quant_index<=engine.q_issue;
-      if (quant_issue) quant_inputs<=quant_inputs+(SHARED_QUANT_ENABLE ? 32'(engine.active) : 32'd1);
+      if (quant_issue) quant_inputs<=quant_inputs+32'(engine.active);
       if (quant_issue && previous_quant_issue) quant_consecutive<=quant_consecutive+1;
-      if (previous_quant_more && !engine.tb_observer.is_FAILED) begin
-        assert(quant_issue);
-        assert(engine.q_issue==previous_quant_index+1);
-      end
       if (mac_active && quant_active) mac_quant_overlap<=mac_quant_overlap+1;
       if (mac_active && write_active) mac_write_overlap<=mac_write_overlap+1;
       if (mac_active && quant_active && write_active) all_overlap<=all_overlap+1;
@@ -238,7 +239,7 @@ module vector_engine_dma_top #(parameter int TILE=16, PE_COUNT=(TILE<8 ? TILE : 
         write16_beats<=0;
         if (engine.depthwise && engine.u_writeback.total_bytes==16 &&
             engine.u_writeback.lane_offset==0) begin
-          assert(wr_burst_len_m1==16/BUS_BYTES-1);
+          assert(wr_burst_len_m1==8'(16/BUS_BYTES-1));
           write_bursts16<=write_bursts16+1;
         end
       end
