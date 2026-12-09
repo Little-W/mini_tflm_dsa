@@ -1,13 +1,12 @@
 `timescale 1ns / 1ps
 
-module tb_compute_core;
+module tb_compute_core #(
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288
+);
     import test_params_pkg::*;
     localparam int unsigned NUM_SEG = (NUM_K + SIZE - 1) / SIZE;
-`ifdef GEMPACT_PS_COMPRESS
-    localparam bit COMPRESSED_STORE = SIZE == 16;
-`else
-    localparam bit COMPRESSED_STORE = 1'b0;
-`endif
+    localparam bit COMPRESSED_STORE = PS_COMPRESS_ENABLE && (SIZE == 16);
     logic clk = 1'b0;
     logic rst_n = 1'b0;
     always #5 clk = ~clk;
@@ -27,7 +26,7 @@ module tb_compute_core;
     integer force_raw_arg;
     integer ia_start_delay;
 
-    compute_core_test #(.SIZE(SIZE)) dut (
+    compute_core_test #(.SIZE(SIZE), .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE), .PS_POOL_BYTES(PS_POOL_BYTES)) dut (
         .clk, .rst_n,
         .weight_commit(tb_if.weight_commit), .store_weight_req(tb_if.store_weight_req),
         .weight_in(tb_if.weight_in), .ia_vec_in(tb_if.ia_vec_in),

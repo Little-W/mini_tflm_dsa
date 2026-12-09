@@ -1,6 +1,3 @@
-`ifndef GEMMORA_PS_POOL_BYTES
-`define GEMMORA_PS_POOL_BYTES 12288
-`endif
 /* 连接 AXI-Lite 配置接口与 NPU 计算顶层，输出数据搬运请求和任务状态。 */ module npu_axil_top #(
     parameter AXIL_DATA_WIDTH = 32,
     parameter AXIL_ADDR_WIDTH = 16,
@@ -14,10 +11,13 @@
     parameter IA_CACHE_BLOCKS = 4,
     parameter IA_COMPACT_ENABLE = 0,
     parameter SHARED_IA_PS_ENABLE = 1,
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288,
+    parameter bit INT8_PROFILE = 1'b0,
     parameter SHARED_BANK_BYTES = 2048,
     parameter SHARED_BANK_COUNT = 0,
     parameter SHARED_TOTAL_BYTES = SHARED_BANK_COUNT != 0 ? SHARED_BANK_COUNT * SHARED_BANK_BYTES :
-        IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + `GEMMORA_PS_POOL_BYTES,
+        IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + PS_POOL_BYTES,
     parameter IM2COL_CACHE_BYTES = 4096,
     parameter CONV_CACHE_WAYS = 2,
     parameter CONV_LINE_BYTES = 128,
@@ -155,17 +155,14 @@
         cfg_vector_reg.add.output_shift = q_shift_pt_reg;
     end
 
-`ifdef GEMMORA_INT8_PROFILE
-    localparam bit CONV_CAPABLE = 1'b0;
-    localparam bit VECTOR_ENGINE_CAPABLE = 1'b0;
-`else
-    localparam bit VECTOR_ENGINE_CAPABLE = ENABLE_VECTOR_ENGINE != 0 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 &&
+    localparam bit VECTOR_ENGINE_CAPABLE = INT8_PROFILE ? 1'b0 :
+        (ENABLE_VECTOR_ENGINE != 0 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 &&
         SIZE >= 2 && SIZE <= 64 && ((SIZE & (SIZE-1)) == 0) &&
         DW_MAX_TAPS >= 1 && DW_MAX_TAPS <= 255 &&
         POOL_MAX_TAPS >= 1 && POOL_MAX_TAPS <= 65535 && VECTOR_PE_COUNT >= 1 &&
-        VECTOR_PE_COUNT <= SIZE && ((VECTOR_PE_COUNT & (VECTOR_PE_COUNT-1)) == 0);
-    localparam bit CONV_CAPABLE = DATA_WIDTH >= 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 && ENABLE_PER_CHANNEL != 0;
-`endif
+        VECTOR_PE_COUNT <= SIZE && ((VECTOR_PE_COUNT & (VECTOR_PE_COUNT-1)) == 0));
+    localparam bit CONV_CAPABLE = INT8_PROFILE ? 1'b0 :
+        (DATA_WIDTH >= 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 && ENABLE_PER_CHANNEL != 0);
     // The normal core promotes KERNEL_DATA_WIDTH to at least 16 even when the
     // external weight parameter is 8. Profiles without that promotion already
     // have CONV_CAPABLE=0 above; advertise the capability of the actual datapath.
@@ -186,22 +183,16 @@
     wire [31:0] cfg_ps_control_reg;
     wire [31:0] cfg_shared_ia_banks_reg;
 
-`ifdef GEMPACT_PS_COMPRESS
-    localparam bit SHARED_CAPABLE = SHARED_IA_PS_ENABLE != 0 && SIZE == 16 && DATA_WIDTH == 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) &&
+    localparam bit SHARED_CAPABLE = PS_COMPRESS_ENABLE && SHARED_IA_PS_ENABLE != 0 && SIZE == 16 && DATA_WIDTH == 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) &&
         (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
         SHARED_TOTAL_BYTES >= 6 * SHARED_BANK_BYTES &&
         SHARED_TOTAL_BYTES <= 9 * SHARED_BANK_BYTES &&
         SHARED_TOTAL_BYTES % SHARED_BANK_BYTES == 0;
     localparam bit PS_RAW_ONLY = 1'b1;
-    localparam logic [31:0] PS_CAPS = SIZE == 16 ?
+    localparam logic [31:0] PS_CAPS = (PS_COMPRESS_ENABLE && SIZE == 16) ?
         {8'd1, 8'(PS_FRAME_COUNT), 10'd0, 1'b0, SHARED_CAPABLE, PS_RAW_ONLY,
          1'(IA_COMPACT_ENABLE != 0 && DATA_WIDTH == 16), 2'b11} : 32'd0;
-    localparam int unsigned PS_POOL_BYTES = SIZE == 16 ? `GEMMORA_PS_POOL_BYTES : 0;
-`else
-    localparam bit SHARED_CAPABLE = 1'b0;
-    localparam logic [31:0] PS_CAPS = 32'd0;
-    localparam int unsigned PS_POOL_BYTES = 0;
-`endif
+    localparam int unsigned PS_POOL_BYTES_CAP = (PS_COMPRESS_ENABLE && SIZE == 16) ? PS_POOL_BYTES : 0;
     localparam int SHARED_MAX_IA_BANKS =
         SHARED_TOTAL_BYTES / SHARED_BANK_BYTES >= 8 ? 4 : 2;
     localparam int MATRIX_SHARED_R_MAX = SHARED_CAPABLE ?
@@ -346,11 +337,7 @@
 
     // 唤醒完成后保持启动请求，计算单元接收时清除待处理状态。
     assign npu_core_calc_start = (ENABLE_CLOCK_GATING != 0)
-                               ? (npu_start_pending_q && !npu_start_warmup_q
-`ifdef GEMMORA_INT8_PROFILE
-                                  && npu_sa_ready
-`endif
-                                 )
+                               ? (npu_start_pending_q && !npu_start_warmup_q && (!INT8_PROFILE || npu_sa_ready))
                                : calc_start_pulse;
 
     generate
@@ -388,7 +375,7 @@
         .MATRIX_S8_BANKS(MATRIX_S8_BANKS), .MATRIX_S16_BANKS(MATRIX_S16_BANKS),
         .VECTOR_S16_SPATIAL_CAPABLE(ENABLE_VECTOR_S16_CAPABILITY && ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
             SIZE == 16 && VECTOR_PE_COUNT == 8 && BUS_WIDTH == 64 && SHARED_TOTAL_BYTES / SHARED_BANK_BYTES == 7),
-        .PS_CAPS(PS_CAPS), .PS_POOL_BYTES(PS_POOL_BYTES),
+        .PS_CAPS(PS_CAPS), .PS_POOL_BYTES(PS_POOL_BYTES_CAP),
         .IA_CACHE_BYTES(IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8),
         .CONV_CACHE_BYTES(CONV_CACHE_SETS * CONV_CACHE_WAYS * CONV_LINE_BYTES),
         .SHARED_TOTAL_BYTES(SHARED_CAPABLE ? SHARED_TOTAL_BYTES : 0),
@@ -487,6 +474,9 @@
         .S16_WINDOW_COALESCE(S16_WINDOW_COALESCE),
         .ENABLE_VECTOR_S16_SPATIAL(ENABLE_VECTOR_S16_SPATIAL),
         .ENABLE_VECTOR_ENGINE(ENABLE_VECTOR_ENGINE), .VECTOR_PE_COUNT(VECTOR_PE_COUNT), .DW_MAX_TAPS(DW_MAX_TAPS), .POOL_MAX_TAPS(POOL_MAX_TAPS),
+        .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE),
+        .PS_POOL_BYTES(PS_POOL_BYTES),
+        .INT8_PROFILE(INT8_PROFILE),
         .PS_FRAME_COUNT(PS_FRAME_COUNT),
         .PS_STORAGE_ROWS(PS_STORAGE_ROWS),
         .OA_S16_FIFO_BANKS_MAX(OA_S16_FIFO_BANKS_MAX),

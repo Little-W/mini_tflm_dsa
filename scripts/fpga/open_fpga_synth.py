@@ -19,9 +19,7 @@ from netlist_metrics import analyze, register_origins
 from lut_dependencies import lut_output_dependencies
 
 ROOT = Path(__file__).resolve().parents[2]
-PRODUCTION_DEFINES = ['SYNTHESIS=1', 'XILINX_FPGA=1', 'XILINX_CLK_WIZ_IP=1',
-                      'GEMPACT_PS_COMPRESS=1', 'GEMMORA_PS_POOL_BYTES=49152',
-                      'GEMMORA_PS_FORCE_RAW=1']
+PRODUCTION_DEFINES = ['SYNTHESIS=1', 'XILINX_FPGA=1', 'XILINX_CLK_WIZ_IP=1']
 PRODUCTION_CONFIG = {
     'PCR_ENGINE': '1', 'SIZE': '16', 'NPU_AXI_DATA_WIDTH': '64',
     'IM2COL_CACHE_BYTES': '4096', 'SHARED_BANK_BYTES': '8192', 'SHARED_BANK_COUNT': '7',
@@ -132,6 +130,7 @@ CASES['npu_top'] = {
     'top': 'npu_top',
     'options': _production_options + ['-GSIZE=16', '-GBUS_WIDTH=64', '-GSHARED_BANK_BYTES=8192',
                                     '-GSHARED_BANK_COUNT=7', '-GIA_CACHE_BLOCKS=4', '-GPS_FRAME_COUNT=16',
+                                    '-GPS_COMPRESS_ENABLE=1', '-GPS_POOL_BYTES=49152',
                                     '-GIM2COL_CACHE_BYTES=4096', '-GVECTOR_PE_COUNT=8',
                                     '-GAXI_READ_OUTSTANDING=4', '-GAXI_WRITE_OUTSTANDING=4'],
     'sources': _npu_sources,
@@ -141,6 +140,7 @@ CASES['npu_top'] = {
 _soc_parameters = {
     'SIZE': 16, 'BUS_WIDTH': 64, 'IA_CACHE_BLOCKS': 4, 'IM2COL_CACHE_BYTES': 4096,
     'SHARED_BANK_BYTES': 8192, 'SHARED_BANK_COUNT': 7, 'PS_FRAME_COUNT': 16,
+    'PS_COMPRESS_ENABLE': 1, 'PS_POOL_BYTES': 49152,
     'AXI_READ_OUTSTANDING': 4, 'AXI_WRITE_OUTSTANDING': 4,
     'ENABLE_VECTOR_ENGINE': 1, 'VECTOR_PE_COUNT': 8,
     'CPU_MEM_DP': 65536, 'CPU_MEM_WORD_WIDTH': 64, 'CPU_MEM_INIT_EN': 0,

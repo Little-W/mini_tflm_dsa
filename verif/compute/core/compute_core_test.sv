@@ -4,7 +4,9 @@ module compute_core_test #(
     parameter int unsigned DATA_WIDTH = 16,
     parameter int unsigned WEIGHT_WIDTH = 16,
     parameter int unsigned PS_FRAME_COUNT = SIZE,
-    parameter int unsigned MAX_IA_REUSE = 2
+    parameter int unsigned MAX_IA_REUSE = 2,
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288
 ) (
     input logic clk, rst_n,
     input logic weight_commit, store_weight_req,
@@ -22,7 +24,8 @@ module compute_core_test #(
 );
     compute_core #(
         .SIZE(SIZE), .DATA_WIDTH(DATA_WIDTH), .WEIGHT_WIDTH(WEIGHT_WIDTH),
-        .PS_FRAME_COUNT(PS_FRAME_COUNT), .MAX_IA_REUSE(MAX_IA_REUSE)
+        .PS_FRAME_COUNT(PS_FRAME_COUNT), .MAX_IA_REUSE(MAX_IA_REUSE),
+        .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE), .PS_POOL_BYTES(PS_POOL_BYTES)
     ) u_core (
         .clk, .rst_n, .weight_commit, .store_weight_req, .weight_in,
         .ia_vec_in, .ia_row_valid, .ia_tile_start, .ia_calc_done,

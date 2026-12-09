@@ -378,7 +378,7 @@ if {[info exists ::env(GEMPACT_PS_COMPRESS)] && $::env(GEMPACT_PS_COMPRESS) ne "
 if {$ps_compress ni {0 1}} { error "GEMPACT_PS_COMPRESS must be 0 or 1" }
 if {$ps_compress eq "1"} {
     if {$size_value != 16} { error "Shared PS compression requires SIZE=16" }
-    lappend rtl_defines GEMPACT_PS_COMPRESS
+    lappend top_generics PS_COMPRESS_ENABLE=1
     set pool_bytes [dict get $npu_hardware_config PS_POOL_BYTES]
     if {[info exists ::env(GEMPACT_PS_POOL_BYTES)] && $::env(GEMPACT_PS_POOL_BYTES) ne ""} {
         set pool_bytes $::env(GEMPACT_PS_POOL_BYTES)
@@ -386,13 +386,13 @@ if {$ps_compress eq "1"} {
     if {![string is integer -strict $pool_bytes] || $pool_bytes < 64 || $pool_bytes % 64 != 0} {
         error "GEMPACT_PS_POOL_BYTES must be a positive multiple of 64"
     }
-    lappend rtl_defines GEMMORA_PS_POOL_BYTES=$pool_bytes
+    lappend top_generics PS_POOL_BYTES=$pool_bytes
     set ps_force_raw [dict get $npu_hardware_config PS_FORCE_RAW]
     if {[info exists ::env(GEMPACT_PS_FORCE_RAW)] && $::env(GEMPACT_PS_FORCE_RAW) ne ""} {
         set ps_force_raw $::env(GEMPACT_PS_FORCE_RAW)
     }
     if {$ps_force_raw ni {0 1}} { error "GEMPACT_PS_FORCE_RAW must be 0 or 1" }
-    if {$ps_force_raw eq "1"} { lappend rtl_defines GEMMORA_PS_FORCE_RAW }
+    # PS_FORCE_RAW is fixed in RTL raw32 storage; no macro define required.
 }
 set exported_hardware_config [dict replace $npu_hardware_config PCR_ENGINE $ps_compress]
 if {$ps_compress eq "1"} {

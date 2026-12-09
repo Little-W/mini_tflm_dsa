@@ -1,6 +1,3 @@
-`ifndef GEMMORA_PS_POOL_BYTES
-`define GEMMORA_PS_POOL_BYTES 12288
-`endif
 // 协调脉动阵列、偏置及部分和缓存，按分块和帧输出矩阵累加结果。
 module compute_core #(
     parameter int unsigned SIZE       = 16,
@@ -11,7 +8,8 @@ module compute_core #(
     parameter int unsigned PS_STORAGE_ROWS = 0,
     parameter int unsigned PS_EXTERNAL_RAM = 0,
     parameter bit p_fixed_ps_channels = 1'b0,
-    parameter int unsigned PS_POOL_BYTES = `GEMMORA_PS_POOL_BYTES,
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288,
     parameter int unsigned PS_BANK_BYTES = 2048,
     parameter int unsigned PS_DIRECTORY_ROWS = PS_FRAME_COUNT * MAX_IA_REUSE * SIZE,
     parameter int unsigned PS_RAM_ADDR_BITS = PS_EXTERNAL_RAM!=0 ? $clog2(PS_POOL_BYTES/16) :
@@ -133,6 +131,7 @@ module compute_core #(
         .STORAGE_ROWS(PS_STORAGE_ROWS),
         .PS_EXTERNAL_RAM(PS_EXTERNAL_RAM),
         .p_fixed_ps_channels(p_fixed_ps_channels),
+        .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE),
         .PS_POOL_BYTES(PS_POOL_BYTES),
         .PS_BANK_BYTES(PS_BANK_BYTES),
         .PS_DIRECTORY_ROWS(PS_DIRECTORY_ROWS),

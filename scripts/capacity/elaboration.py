@@ -533,9 +533,7 @@ def measure(values, *, verilator="verilator", output_dir=None, cache_dir=CACHE, 
                f'-GAXI_READ_OUTSTANDING={values["AXI_READ_OUTSTANDING"]}',
                "-I" + str(ROOT / "rtl/npu/ps_compact"), "-I" + str(ROOT / "include")]
     if values["PCR_ENGINE"]:
-        command += ["-DGEMPACT_PS_COMPRESS=1", f'-DGEMMORA_PS_POOL_BYTES={values["PS_POOL_BYTES"]}']
-        if values["PS_FORCE_RAW"]:
-            command.append("-DGEMMORA_PS_FORCE_RAW=1")
+        command += ["-GPS_COMPRESS_ENABLE=1", f'-GPS_POOL_BYTES={values["PS_POOL_BYTES"]}']
     command += list(map(str, source_files()))
     start = time.monotonic()
     with (out / "elaboration.log").open("w") as log:

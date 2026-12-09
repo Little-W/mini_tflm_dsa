@@ -1,6 +1,9 @@
 `timescale 1ns / 1ps
 
-module tb_npu_top;
+module tb_npu_top #(
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288
+);
     // 时钟复位
     logic clk = 0;
     always #5 clk = ~clk;  // 100MHz
@@ -181,6 +184,8 @@ module tb_npu_top;
         .WEIGHT_WIDTH(WEIGHT_WIDTH),
         .DATA_WIDTH(DATA_WIDTH),
         .BUS_WIDTH(BUS_WIDTH),
+        .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE),
+        .PS_POOL_BYTES(PS_POOL_BYTES),
         .SHARED_BANK_BYTES(`TB_SHARED_BANK_BYTES),
         .SHARED_BANK_COUNT(`TB_SHARED_BANK_COUNT),
         .IM2COL_CACHE_BYTES(`TB_IM2COL_CACHE_BYTES),

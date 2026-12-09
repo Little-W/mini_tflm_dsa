@@ -35,6 +35,7 @@ set_param general.maxThreads $vivado_jobs_value
 set synth_generics {
     SIZE=16 BUS_WIDTH=64 IA_CACHE_BLOCKS=4 IM2COL_CACHE_BYTES=4096
     SHARED_BANK_BYTES=8192 SHARED_BANK_COUNT=7 PS_FRAME_COUNT=16
+    PS_COMPRESS_ENABLE=1 PS_POOL_BYTES=49152
     AXI_READ_OUTSTANDING=4 AXI_WRITE_OUTSTANDING=4
     ENABLE_VECTOR_ENGINE=1 VECTOR_PE_COUNT=8
     CPU_MEM_DP=65536 CPU_MEM_WORD_WIDTH=64 CPU_MEM_INIT_EN=0
@@ -75,7 +76,6 @@ create_project -in_memory -part $part_name
 set_property include_dirs $incdirs [current_fileset]
 set synth_defines {
     SYNTHESIS=1 XILINX_FPGA=1 XILINX_CLK_WIZ_IP=1
-    GEMPACT_PS_COMPRESS=1 GEMMORA_PS_POOL_BYTES=49152 GEMMORA_PS_FORCE_RAW=1
 }
 set_property verilog_define $synth_defines [current_fileset]
 

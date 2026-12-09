@@ -2,7 +2,9 @@
 `default_nettype none
 
 // 对每行十六个小端有符号 INT32 元素执行自适应编码，启动事件独立接收。
-module ps_adaptive_encoder (
+module ps_adaptive_encoder #(
+    parameter bit PS_FORCE_RAW = 1'b0
+) (
     input  wire         clk /* 工作时钟 */,
     input  wire         rst_n /* 低有效复位 */,
     input  wire         start /* 接收当前部分和行并启动编码 */,
@@ -170,24 +172,12 @@ module ps_adaptive_encoder (
             choose_mask = 0;
             choose_prefix = sparse_prefix;
         end
-`ifdef PS_FORCE_RAW
-        choose_opcode = 3;
-        choose_words = 4;
-        choose_mask = 0;
-        choose_prefix = s1_row;
-`elsif GEMMORA_PS_FORCE_RAW
-        choose_opcode = 3;
-        choose_words = 4;
-        choose_mask = 0;
-        choose_prefix = s1_row;
-`else
-        if (s1_force_raw) begin
+        if (PS_FORCE_RAW || s1_force_raw) begin
             choose_opcode = 3;
             choose_words = 4;
             choose_mask = 0;
             choose_prefix = s1_row;
         end
-`endif
         position = choose_span ? 14 : 22;
         for (lane = 0; lane < 16; lane = lane + 1) begin
             choose_positions[lane*10 +: 10] = 10'(position);

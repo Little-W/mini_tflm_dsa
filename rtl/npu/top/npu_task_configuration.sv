@@ -20,6 +20,9 @@ module npu_task_configuration #(
     parameter int unsigned p_ps_frame_count_width = 32'd5,
     parameter int unsigned p_ps_required_width = 32'd15,
     parameter int unsigned p_ps_row_count_width = 32'd10,
+    parameter bit p_ps_compress_enable = 1'b0,
+    parameter int unsigned p_ps_pool_bytes = 32'd12288,
+    parameter bit p_int8_profile = 1'b0,
     parameter int unsigned p_ps_storage_rows = 32'd799,
     parameter int unsigned p_reg_width = 32'd32,
     parameter int unsigned p_shared_bank_bytes = 32'd8192,
@@ -128,12 +131,8 @@ module npu_task_configuration #(
     localparam int CAP_ROWS_W = $clog2(p_ia_reuse_num_max * p_size + 1);
     localparam int CAP_FRAMES_W = $clog2(p_w_reuse_num_max + 1);
     localparam int CAP_WORDS_W = $clog2(4 * p_ia_reuse_num_max * p_size + 1);
-`ifdef GEMMORA_INT8_PROFILE
-    localparam bit CONV_CORE_SUPPORTED = 1'b0;
-`endif
-`ifndef GEMMORA_INT8_PROFILE
-    localparam bit CONV_CORE_SUPPORTED = p_data_width >= 16 && (p_bus_width == 32 || p_bus_width == 64) && p_reg_width == 32 && p_enable_per_channel != 0;
-`endif
+    localparam bit CONV_CORE_SUPPORTED = p_int8_profile ? 1'b0 :
+        (p_data_width >= 16 && (p_bus_width == 32 || p_bus_width == 64) && p_reg_width == 32 && p_enable_per_channel != 0);
     localparam int unsigned IA_SHAPE_REQUIRED_WIDTH = p_ia_reuse_w > 5 ? p_ia_reuse_w : 5;
     localparam int unsigned IA_SHAPE_WIDTH =
     IA_SHAPE_REQUIRED_WIDTH < p_reg_width ? IA_SHAPE_REQUIRED_WIDTH : p_reg_width;
@@ -398,7 +397,7 @@ assign requested_allocation_invalid = p_shared_ram_enabled &&
 assign o_active_ia_cache_blocks = p_shared_ram_enabled ?
         o_shared_ia_banks_q * (p_shared_bank_bytes / 512) : 32'(p_ia_cache_blocks);
 assign active_ps_pool_bytes = p_shared_ram_enabled ?
-        32'(p_shared_total_bytes) - o_shared_ia_banks_q * 32'(p_shared_bank_bytes) : 32'(`GEMMORA_PS_POOL_BYTES);
+        32'(p_shared_total_bytes) - o_shared_ia_banks_q * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
 assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_q) : 32'd4;
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
         32'(p_shared_bank_bytes / 16) : active_ps_pool_bytes >> 6;
@@ -579,7 +578,7 @@ assign ext_r_legal = (o_cfg_ia_reuse_q[2] >> p_ia_reuse_w)==0 && ext_r_small!=0 
 assign ext_w_legal = (o_cfg_w_reuse_q[2] >> p_w_reuse_w)==0 && ext_w_small!=0 &&
             ext_w_small<=p_w_reuse_w'(p_w_reuse_num_max) &&
             (p_frame_exec_enabled || w_reuse_shape_o_valid || ext_w_small==25);
-`ifdef GEMPACT_PS_COMPRESS
+    generate if (p_ps_compress_enable) begin : g_ps_compress
 
 assign ps_group_rows_bounded = ext_r_legal ?
             CAP_ROWS_W'(ext_r_small) << p_size_shift : '0;
@@ -667,7 +666,7 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
 assign ps_admission_words = ps_config_word_cap == 3'd2 ?
             (o_ps_admission_rows << 1) : ps_config_word_cap == 3'd3 ?
             (o_ps_admission_rows << 1) + o_ps_admission_rows : (o_ps_admission_rows << 2);
-        generate if (p_shared_ram_enabled) begin : g_ps_bank_reservation
+        if (p_shared_ram_enabled) begin : g_ps_bank_reservation
             wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] admission_bank_words [0:p_shared_physical_banks-1];
@@ -707,10 +706,10 @@ assign ps_admission_words = ps_config_word_cap == 3'd2 ?
             assign ps_raw_frame_bank_words = ps_max_frame_rows;
             assign ps_long_frame_bank_words = (ps_long_frame_words + 64'd3) >> 2;
             assign ps_admission_bank_words = (ps_admission_words + 64'd3) >> 2;
-        end endgenerate
+        end
         // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。
         // 总字节数与目录行数检查独立保留，存储块容量只比较对应的行数上限。
-        generate if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_capacity_limits
+        if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_capacity_limits
             logic [CAP_ROWS_W-1:0] capacity_i_frame_rows;
             logic [CAP_FRAMES_W-1:0] capacity_i_frames;
             logic [31:0] capacity_i_bank_count;
@@ -751,7 +750,7 @@ assign ps_admission_words = ps_config_word_cap == 3'd2 ?
                  64'(ps_long_bank_total) <= 64'(o_active_ps_bank_depth));
             assign ps_admission_bank_capacity_fits =
                 ps_admission_bank_words <= 64'(o_active_ps_bank_depth);
-        end endgenerate
+        end
 assign ps_capacity_config_invalid_calc = (p_size == 16) &&
             (o_shared_allocation_invalid || active_ps_pool_bytes < 64 ||
              ((active_ps_pool_bytes % 64) != 0) ||
@@ -759,15 +758,14 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
              (ps_cross_k_required && (!ps_admission_bank_capacity_fits ||
                                       32'(ps_config_word_cap) > o_active_ps_bank_count)) ||
              (!o_use_frame_commands_s2 && !ps_long_capacity_fits));
-`else
-
+    end else begin : g_ps_raw
         assign ps_raw_capacity_fits = 1'b1;
         assign ps_long_capacity_fits = 1'b1;
         assign ps_capacity_config_invalid_calc = ps_configuration_invalid;
         assign ps_config_force_raw = 1'b1;
         assign ps_config_word_cap = 3'd4;
         assign o_ps_admission_rows = 64'd0;
-`endif
+    end endgenerate
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q[2] && cfg_capacity_phase==4)
                 ps_capacity_config_invalid <= ps_capacity_config_invalid_calc;

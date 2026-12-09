@@ -16,7 +16,8 @@ module npu_output_pipeline #(
     parameter int unsigned p_size = 32'd16,
     parameter int unsigned p_requant_compute_lanes = 32'd2,
     parameter int unsigned p_s16_reserve_width = 32'd3,
-    parameter int unsigned p_s8_reserve_width = 32'd6
+    parameter int unsigned p_s8_reserve_width = 32'd6,
+    parameter bit p_int8_profile = 1'b0
 ) (
     input wire logic signed [31:0] i_acc_data_out [p_size], // 计算阵列返回的有符号累加结果向量。
     input wire logic i_acc_data_valid, // 计算阵列累加结果有效。
@@ -560,41 +561,43 @@ module npu_output_pipeline #(
         .output_data      (fifo_s8_output_data),
         .fifo_full_flag   (fifo_s8_full_flag)
     );
-`ifdef GEMMORA_INT8_PROFILE
-    assign fifo_s16_output_req=1'b0;
-    assign fifo_s16_output_valid=1'b0;
-    assign fifo_s16_output_switch_row=1'b0;
-    assign fifo_s16_output_mask='0;
-    assign fifo_s16_output_data='0;
-    assign fifo_s16_full_flag=1'b0;
-    assign fifo_s16_issue_full = 1'b0;
-`else
-    vec_s16_to_fifo #(.BUS_WIDTH(p_bus_width),
-        .VLEN (p_size),
-        .BANKS(p_oa_s16_fifo_banks),
-        .p_precomputed_watermark(1'b1)
-    ) u_vec_s16_to_fifo (
-        .clk              (clk),
-        .rst_n            (rst_n),
-        .in_valid         (requant_out_valid && i_run_16x8),
-        .in_tile_done     (requant_out_tile_done && i_run_16x8),
-        .in_vec_s16       (in_vec_s16),
-        .oa_fifo_req      (fifo_s16_output_req),
-        .reserve_banks    (32'(i_output_s16_reserve_banks)),
-        .i_ready_bank_threshold(32'(i_output_s16_ready_threshold)),
-        .vec_valid_num_col(fifo_vec_valid_num_col),
-        .output_valid     (fifo_s16_output_valid),
-        .output_ready     (fifo_output_ready && i_run_16x8),
-        .output_row_switch(fifo_s16_output_switch_row),
-        .output_mask      (fifo_s16_output_mask),
-        .output_data      (fifo_s16_output_data),
-        .fifo_full_flag   (fifo_s16_full_flag),
-        .i_full_select    (i_run_16x8),
-        .i_output_pending(i_output_pending),
-        .i_other_full     (1'b0),
-        .o_issue_full     (fifo_s16_issue_full)
-    );
-`endif
+    generate
+        if (p_int8_profile) begin : g_no_s16_fifo
+            assign fifo_s16_output_req = 1'b0;
+            assign fifo_s16_output_valid = 1'b0;
+            assign fifo_s16_output_switch_row = 1'b0;
+            assign fifo_s16_output_mask = '0;
+            assign fifo_s16_output_data = '0;
+            assign fifo_s16_full_flag = 1'b0;
+            assign fifo_s16_issue_full = 1'b0;
+        end else begin : g_s16_fifo
+            vec_s16_to_fifo #(.BUS_WIDTH(p_bus_width),
+                .VLEN (p_size),
+                .BANKS(p_oa_s16_fifo_banks),
+                .p_precomputed_watermark(1'b1)
+            ) u_vec_s16_to_fifo (
+                .clk              (clk),
+                .rst_n            (rst_n),
+                .in_valid         (requant_out_valid && i_run_16x8),
+                .in_tile_done     (requant_out_tile_done && i_run_16x8),
+                .in_vec_s16       (in_vec_s16),
+                .oa_fifo_req      (fifo_s16_output_req),
+                .reserve_banks    (32'(i_output_s16_reserve_banks)),
+                .i_ready_bank_threshold(32'(i_output_s16_ready_threshold)),
+                .vec_valid_num_col(fifo_vec_valid_num_col),
+                .output_valid     (fifo_s16_output_valid),
+                .output_ready     (fifo_output_ready && i_run_16x8),
+                .output_row_switch(fifo_s16_output_switch_row),
+                .output_mask      (fifo_s16_output_mask),
+                .output_data      (fifo_s16_output_data),
+                .fifo_full_flag   (fifo_s16_full_flag),
+                .i_full_select    (i_run_16x8),
+                .i_output_pending(i_output_pending),
+                .i_other_full     (1'b0),
+                .o_issue_full     (fifo_s16_issue_full)
+            );
+        end
+    endgenerate
     // 输出写回
         oa_writer #(
             .VLEN      (p_size),

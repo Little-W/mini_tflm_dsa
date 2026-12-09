@@ -1,6 +1,3 @@
-`ifndef GEMMORA_PS_POOL_BYTES
-`define GEMMORA_PS_POOL_BYTES 12288
-`endif
 `default_nettype none
 
 /* 保存及回放中间部分和，并将最终累加结果送入输出流水。 */ module ps_buffer #(
@@ -11,7 +8,8 @@
     parameter int unsigned STORAGE_ROWS = 0,
     parameter int unsigned PS_EXTERNAL_RAM = 0,
     parameter bit p_fixed_ps_channels = 1'b0,
-    parameter int unsigned PS_POOL_BYTES = `GEMMORA_PS_POOL_BYTES,
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288,
     parameter int unsigned PS_BANK_BYTES = 2048,
     parameter int unsigned PS_DIRECTORY_ROWS = FRAME_COUNT * MAX_IA_REUSE * SIZE,
     parameter int unsigned PS_RAM_ADDR_BITS = PS_EXTERNAL_RAM!=0 ? $clog2(PS_POOL_BYTES/16) :
@@ -90,11 +88,7 @@
         end
     end
 
-`ifdef GEMPACT_PS_COMPRESS
-    localparam bit COMPRESS_ENABLED = (SIZE == 16) && (DATA_WIDTH == 32);
-`else
-    localparam bit COMPRESS_ENABLED = 1'b0;
-`endif
+    localparam bit COMPRESS_ENABLED = PS_COMPRESS_ENABLE && (SIZE == 16) && (DATA_WIDTH == 32);
 
     generate if (COMPRESS_ENABLED) begin : g_compressed
         wire store_ready, store_complete;

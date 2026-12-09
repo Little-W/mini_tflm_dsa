@@ -19,7 +19,8 @@ PCR_ENGINE ?= 0
 ASIC_SRAM ?= 0
 SRAM_ROOT ?= /media/6/IC/lib/SRAM_Lib_2025
 PS_POOL_BYTES ?= 12288
-PCR_DEFINES = $(if $(filter 1,$(PCR_ENGINE)),+define+GEMPACT_PS_COMPRESS+GEMMORA_PS_POOL_BYTES=$(PS_POOL_BYTES)$(if $(filter 1,$(PS_FORCE_RAW)),+GEMMORA_PS_FORCE_RAW,),) $(if $(filter 1,$(ASIC_SRAM)),+define+ASIC_SRAM,)
+PCR_DEFINES = $(if $(filter 1,$(ASIC_SRAM)),+define+ASIC_SRAM,)
+PCR_PARAMS = $(if $(filter 1,$(PCR_ENGINE)),-pvalue+tb_$(UNIT).PS_COMPRESS_ENABLE=1 -pvalue+tb_$(UNIT).PS_POOL_BYTES=$(PS_POOL_BYTES),)
 LOG_NAME ?= sim
 COUNT ?= 20
 RANDOM_GEN_ARGS ?= --random --random_quant --lhs_dtype 0 --min_dim 1 --max_dim 32
@@ -179,7 +180,7 @@ vcs-unit-build: capacity-check $(NPU_CONFIG)
 	  cd '$(COMPUTE_DATA_DIR)' && $(PYTHON) '$(ROOT)/verif/compute/core/gen_mats.py' --seed $(SEED); \
 	fi
 	cd '$(UNIT_DIR)' && TMPDIR='$(UNIT_DIR)/tmp' $(VCS) -full64 -sverilog -timescale=1ns/1ps $(if $(filter 1,$(DEBUG)),-debug_access+all,) -top tb_$(UNIT) \
-	  $(UNIT_DEFINES) $(PCR_DEFINES) +incdir+$(ROOT)/include +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/verif/compute/core \
+	  $(UNIT_DEFINES) $(PCR_DEFINES) $(PCR_PARAMS) +incdir+$(ROOT)/include +incdir+$(ROOT)/rtl/npu/ps_compact +incdir+$(ROOT)/verif/compute/core \
 	  -Mdir='$(UNIT_DIR)/csrc' -o '$(UNIT_DIR)/simv' \
 	  -l '$(UNIT_DIR)/compile.log' $(foreach src,$(SRCS_$(UNIT)),$(if $(filter /%,$(src)),$(src),$(ROOT)/$(src)))
 

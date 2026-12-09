@@ -151,7 +151,7 @@ def main():
                        '--output-split', '10000', '-j', str(args.jobs),
                        '-CFLAGS', '-O0', '-I' + str(ROOT / 'rtl/npu/ps_compact')]
             if compressed:
-                command.append('-DGEMPACT_PS_COMPRESS')
+                command.append('-GPS_COMPRESS_ENABLE=1')
             command += [str(data / 'test_params_pkg.sv'), *map(str, sources)]
             scope = dict(top='tb_compute_core', size=size, k=k, seed=args.seed,
                          ia_start_delay=args.ia_start_delay, compressed_store=compressed,
@@ -159,7 +159,7 @@ def main():
                          tool_sha256=tools, compiler_environment=compiler_env,
                          compile_flags=['--binary','--timing','--assert','-Wno-fatal',
                                         '--output-split','10000','-CFLAGS','-O0',
-                                        '-DGEMPACT_PS_COMPRESS' if compressed else ''])
+                                        '-GPS_COMPRESS_ENABLE=1' if compressed else ''])
             with (directory / 'compile.log').open('w') as log:
                 build = subprocess.run(command, cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT)
             if build.returncode:

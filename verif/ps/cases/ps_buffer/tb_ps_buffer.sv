@@ -1,6 +1,9 @@
 `timescale 1ns/1ps
 
-module tb_ps_buffer;
+module tb_ps_buffer #(
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288
+);
     localparam int unsigned SIZE        = 4;
     localparam int unsigned DATA_WIDTH  = 32;
     localparam int unsigned STAIR_STEPS = (2 * SIZE) - 1;
@@ -27,8 +30,10 @@ module tb_ps_buffer;
     integer errors = 0;
 
     ps_buffer #(
-        .SIZE      (SIZE),
-        .DATA_WIDTH(DATA_WIDTH)
+        .SIZE              (SIZE),
+        .DATA_WIDTH        (DATA_WIDTH),
+        .PS_COMPRESS_ENABLE(PS_COMPRESS_ENABLE),
+        .PS_POOL_BYTES     (PS_POOL_BYTES)
     ) u_dut (
         .clk            (clk),
         .rst_n          (rst_n),

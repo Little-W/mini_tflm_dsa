@@ -1,8 +1,5 @@
 `default_nettype none
 
-`ifndef GEMMORA_PS_POOL_BYTES
-`define GEMMORA_PS_POOL_BYTES 12288
-`endif
 // NPU 顶层模块：矩阵/卷积算子的分块计算、量化和写回数据通路
 module npu_top #(
     parameter int unsigned WEIGHT_WIDTH = 16,  // 权重数据宽度；WS 下 s8 符号扩展，IS+s16 下使用 16bit LHS
@@ -22,11 +19,14 @@ module npu_top #(
 `else
         1'b1,
 `endif
+    parameter bit PS_COMPRESS_ENABLE = 1'b0,
+    parameter int unsigned PS_POOL_BYTES = 12288,
+    parameter bit INT8_PROFILE = 1'b0,
     parameter int unsigned SHARED_BANK_BYTES = 2048,
     parameter int unsigned SHARED_BANK_COUNT = 0,
     parameter int unsigned SHARED_TOTAL_BYTES = SHARED_BANK_COUNT != 0 ?
         SHARED_BANK_COUNT * SHARED_BANK_BYTES :
-        IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + `GEMMORA_PS_POOL_BYTES,
+        IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + PS_POOL_BYTES,
     parameter bit FRAME_PREFETCH_ENABLE = 1'b1,
     parameter int unsigned IM2COL_CACHE_BYTES = 4096,
     parameter int unsigned CONV_CACHE_WAYS = 2,
@@ -150,47 +150,28 @@ module npu_top #(
     input wire logic [            1:0] m_axi_bresp // AXI 主接口：写事务完成状态编码。
 );
 
-`ifdef GEMMORA_INT8_PROFILE
-    localparam int unsigned IA_DATA_WIDTH = DATA_WIDTH;
-`endif
-`ifndef GEMMORA_INT8_PROFILE
-    localparam int unsigned IA_DATA_WIDTH =
-    (DATA_WIDTH < 16) ? 16 : DATA_WIDTH;
-`endif
-`ifdef GEMMORA_INT8_PROFILE
-    localparam int unsigned KERNEL_DATA_WIDTH = WEIGHT_WIDTH;
-`endif
-`ifndef GEMMORA_INT8_PROFILE
-    localparam int unsigned KERNEL_DATA_WIDTH =
-    (WEIGHT_WIDTH < 16) ? 16 : WEIGHT_WIDTH;
-`endif
-`ifdef GEMMORA_INT8_PROFILE
-    localparam bit VECTOR_ENGINE_CAPABLE = 1'b0;
-`endif
-`ifndef GEMMORA_INT8_PROFILE
-    localparam bit VECTOR_ENGINE_CAPABLE = ENABLE_VECTOR_ENGINE != 0 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 &&
+    localparam int unsigned IA_DATA_WIDTH = INT8_PROFILE ? DATA_WIDTH :
+    ((DATA_WIDTH < 16) ? 16 : DATA_WIDTH);
+    localparam int unsigned KERNEL_DATA_WIDTH = INT8_PROFILE ? WEIGHT_WIDTH :
+    ((WEIGHT_WIDTH < 16) ? 16 : WEIGHT_WIDTH);
+    localparam bit VECTOR_ENGINE_CAPABLE = INT8_PROFILE ? 1'b0 :
+    (ENABLE_VECTOR_ENGINE != 0 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) && REG_WIDTH == 32 &&
     SIZE >= 2 && SIZE <= 64 && ((SIZE & (SIZE-1)) == 0) &&
     DW_MAX_TAPS >= 1 && DW_MAX_TAPS <= 255 &&
     POOL_MAX_TAPS >= 1 && POOL_MAX_TAPS <= 65535 && VECTOR_PE_COUNT >= 1 &&
-    VECTOR_PE_COUNT <= SIZE && ((VECTOR_PE_COUNT & (VECTOR_PE_COUNT-1)) == 0);
-`endif
+    VECTOR_PE_COUNT <= SIZE && ((VECTOR_PE_COUNT & (VECTOR_PE_COUNT-1)) == 0));
     localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
     localparam int unsigned BIAS_DMA_SIZE = SIZE * 4;
     localparam int unsigned SHARED_DMA_SIZE =
     (BIAS_DMA_SIZE > SIZE) ? BIAS_DMA_SIZE : SIZE;
     localparam int unsigned MATRIX_INPUT_LANES =
     WINDOW_LANES > BUS_WIDTH/8 ? WINDOW_LANES : BUS_WIDTH/8;
-`ifdef GEMPACT_PS_COMPRESS
-    localparam bit SHARED_RAM_ENABLED = SHARED_IA_PS_ENABLE != 0 &&
+    localparam bit SHARED_RAM_ENABLED = PS_COMPRESS_ENABLE && SHARED_IA_PS_ENABLE != 0 &&
     SIZE == 16 && DATA_WIDTH == 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) &&
     (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
     SHARED_TOTAL_BYTES >= 6 * SHARED_BANK_BYTES &&
     SHARED_TOTAL_BYTES <= 9 * SHARED_BANK_BYTES &&
     SHARED_TOTAL_BYTES % SHARED_BANK_BYTES == 0;
-`endif
-`ifndef GEMPACT_PS_COMPRESS
-    localparam bit SHARED_RAM_ENABLED = 1'b0;
-`endif
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
     // 共享重量化并行通道数：结合 16 PE / 8 PE 向量吞吐与 65k LUT 面积预算动态匹配
     // 16 PE 下配置 8 路并行（8 通道单拍完成、16 通道仅需 2 批），8 PE 下配置 4 路并行
@@ -208,17 +189,12 @@ module npu_top #(
     ($clog2(SHARED_TOTAL_BYTES / 16) > 0) ? $clog2(SHARED_TOTAL_BYTES / 16) : 1;
     localparam int unsigned SHARED_PS_ADDR_WIDTH =
     SHARED_RAM_ENABLED ? SHARED_IA_ADDR_WIDTH :
-    (($clog2(`GEMMORA_PS_POOL_BYTES / 64) > 0) ? $clog2(`GEMMORA_PS_POOL_BYTES / 64) : 1);
+    (($clog2(PS_POOL_BYTES / 64) > 0) ? $clog2(PS_POOL_BYTES / 64) : 1);
     localparam int unsigned SHARED_PS_DIRECTORY_ROWS = 1024;
     localparam int unsigned VECTOR_SHARED_IA_BANKS =
     DW_MAX_TAPS * SIZE <= SHARED_BANK_BYTES ? 1 :
     DW_MAX_TAPS * SIZE <= 2 * SHARED_BANK_BYTES ? 2 : 4;
-`ifdef GEMPACT_PS_COMPRESS
-    localparam bit FRAME_EXEC_ENABLED = SIZE == 16;
-`endif
-`ifndef GEMPACT_PS_COMPRESS
-    localparam bit FRAME_EXEC_ENABLED = 1'b0;
-`endif
+    localparam bit FRAME_EXEC_ENABLED = PS_COMPRESS_ENABLE && (SIZE == 16);
     localparam int unsigned PS_FRAME_ID_W = (PS_FRAME_COUNT > 1) ? $clog2(PS_FRAME_COUNT) : 1;
     localparam int unsigned IA_SLOT_BLOCKS =
     ((IA_COMPACT_ENABLE != 0) && (IA_DATA_WIDTH == 16))
@@ -985,23 +961,20 @@ module npu_top #(
         else if (abort_state==AB_IDLE && done_valid && done_ready)
             operand_completion_seen<=1'b1;
     end
-`ifdef GEMMORA_INT8_PROFILE
-    wire profile_input_invalid=cfg_16bits_ia || cfg_16x8 || lhs_zp!=0 || rhs_zp!=0;
-    logic profile_error;
-    always_ff @(posedge clk or negedge core_rst_n) begin
-        if(!core_rst_n)profile_error<=1'b0;
-        else if(calc_start && !cfg_vector_enable && profile_input_invalid)profile_error<=1'b1;
-    end
-`else
     logic profile_input_invalid;
-
-    assign profile_input_invalid = 1'b0;
-
     logic profile_error;
-
-    assign profile_error = 1'b0;
-
-`endif
+    generate
+        if (INT8_PROFILE) begin : g_int8_profile_check
+            assign profile_input_invalid = cfg_16bits_ia || cfg_16x8 || lhs_zp != 0 || rhs_zp != 0;
+            always_ff @(posedge clk or negedge core_rst_n) begin
+                if (!core_rst_n) profile_error <= 1'b0;
+                else if (calc_start && !cfg_vector_enable && profile_input_invalid) profile_error <= 1'b1;
+            end
+        end else begin : g_no_int8_profile_check
+            assign profile_input_invalid = 1'b0;
+            assign profile_error = 1'b0;
+        end
+    endgenerate
     assign normal_done_valid = operand_cache_idle && frame_prefetch_idle && conv_task_idle &&
         ((controller_done_valid && !operand_completion_seen) || profile_error);
     assign normal_err_code = profile_error ? 2'b01 : controller_err_code;
@@ -1449,7 +1422,10 @@ module npu_top #(
         .p_size(SIZE),
         .p_size_shift(SIZE_SHIFT),
         .p_vector_shared_ia_banks(VECTOR_SHARED_IA_BANKS),
-        .p_fixed_ps_channels(p_fixed_ps_channels)
+        .p_fixed_ps_channels(p_fixed_ps_channels),
+        .p_ps_compress_enable(PS_COMPRESS_ENABLE),
+        .p_ps_pool_bytes(PS_POOL_BYTES),
+        .p_int8_profile(INT8_PROFILE)
     ) u_matrix_engine (
         .o_coord_hint_valid(coord_hint_valid), .o_coord_hint_p0(coord_hint_p0),
         .i_coord_hint_ready(coord_hint_ready && run_conv && !run_vector),

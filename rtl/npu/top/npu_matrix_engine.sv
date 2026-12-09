@@ -36,7 +36,10 @@ module npu_matrix_engine #(
     parameter int unsigned p_size = 32'd16,
     parameter int unsigned p_size_shift = 32'd4,
     parameter int unsigned p_vector_shared_ia_banks = 32'd1,
-    parameter bit p_fixed_ps_channels = 1'h1
+    parameter bit p_fixed_ps_channels = 1'h1,
+    parameter bit p_ps_compress_enable = 1'b0,
+    parameter int unsigned p_ps_pool_bytes = 32'd12288,
+    parameter bit p_int8_profile = 1'b0
 ) (
     input wire logic i_abort_pending, // 当前任务正在等待终止和资源释放。
     input wire logic signed [p_reg_width-1:0] i_act_max, // 输出激活值的上限。
@@ -1235,7 +1238,8 @@ typedef struct packed {
         .PS_STORAGE_ROWS(p_ps_storage_rows),
         .PS_EXTERNAL_RAM(int'(p_shared_ram_enabled)),
         .p_fixed_ps_channels(p_shared_ram_enabled && p_fixed_ps_channels),
-        .PS_POOL_BYTES(p_shared_ram_enabled ? p_shared_total_bytes - p_shared_bank_bytes : `GEMMORA_PS_POOL_BYTES),
+        .PS_COMPRESS_ENABLE(p_ps_compress_enable),
+        .PS_POOL_BYTES(p_shared_ram_enabled ? p_shared_total_bytes - p_shared_bank_bytes : p_ps_pool_bytes),
         .PS_BANK_BYTES(p_shared_bank_bytes),
         .PS_DIRECTORY_ROWS(p_shared_ram_enabled ? p_shared_ps_directory_rows : p_ps_frame_count * IA_REUSE_NUM_MAX * p_size),
         .PS_RAM_ADDR_BITS(p_shared_ps_addr_width)
@@ -1301,6 +1305,9 @@ typedef struct packed {
         .p_ps_frame_count_width(PS_FRAME_COUNT_WIDTH),
         .p_ps_required_width(PS_REQUIRED_WIDTH),
         .p_ps_row_count_width(PS_ROW_COUNT_WIDTH),
+        .p_ps_compress_enable(p_ps_compress_enable),
+        .p_ps_pool_bytes(p_ps_pool_bytes),
+        .p_int8_profile(p_int8_profile),
         .p_ps_storage_rows(p_ps_storage_rows),
         .p_reg_width(p_reg_width),
         .p_shared_bank_bytes(p_shared_bank_bytes),
@@ -1418,7 +1425,8 @@ typedef struct packed {
         .p_size(p_size),
         .p_requant_compute_lanes(p_requant_compute_lanes),
         .p_s16_reserve_width(p_s16_reserve_width),
-        .p_s8_reserve_width(p_s8_reserve_width)
+        .p_s8_reserve_width(p_s8_reserve_width),
+        .p_int8_profile(p_int8_profile)
     ) u_output_pipeline (
         .i_acc_data_out(acc_data_out),
         .i_acc_data_valid(acc_data_valid),
