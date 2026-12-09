@@ -730,8 +730,9 @@ typedef struct packed {
     assign frame_complete_i_eligible = frame_execution_started &&
         (frame_compute_seen || partial_sum_calc_over) &&
         (!frame_exec_final || frame_output_seen || (frame_output_armed && oa_calc_over));
+    // 仅使用已寄存的 frame_store_seen，切断 ps_frame_store/frame_init_q -> u_bias_zero/o_issue 的 15 级跨模块组合链。
     assign frame_complete_i_store_seen = frame_store_seen;
-    assign frame_complete_i_store_complete = ps_frame_complete;
+    assign frame_complete_i_store_complete = 1'b0;
     assign frame_complete_i_output_complete = oa_calc_over;
     assign frame_issue_incomplete = !(frame_complete_i_active && frame_complete_i_eligible &&
         (frame_complete_i_store_seen || frame_complete_i_store_complete));

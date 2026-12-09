@@ -1144,6 +1144,18 @@ module vector_engine_address #(
     end
   endfunction
 
+  // 预寄存静态移位选择，避免 LCV-QZO 模式叠加到 load_read_select -> DMA 基址关键路径。
+  logic ld_a_shift1_q, ld_b_shift1_q;
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      ld_a_shift1_q <= 1'b0;
+      ld_b_shift1_q <= 1'b0;
+    end else begin
+      ld_a_shift1_q <= c.vector_s16 || i_zo_ema || i_zo_upd;
+      ld_b_shift1_q <= c.vector_s16 && !i_zo_upd;
+    end
+  end
+
   // 普通读取先准备完整地址分量，专用模式在独立末级选择。
   always_comb begin
     read_select_i_load_base = 32'd0;
@@ -1159,8 +1171,8 @@ module vector_engine_address #(
           ({32{i_load_read_select[0]}} & {16'd0, channel_base}) |
           ({32{i_load_read_select[1]}} & ((depthwise && c.vector_s16) ? {13'd0, channel_base, 3'b000} : {14'd0, channel_base, 2'b00})) |
           ({32{|i_load_read_select[3:2]}} & {14'd0, channel_base, 2'b00}) |
-          ({32{i_load_read_select[4]}} & (vector_offset << (c.vector_s16 || i_zo_ema || i_zo_upd))) |
-          ({32{i_load_read_select[5]}} & (vector_offset << (c.vector_s16 && !i_zo_upd)));
+          ({32{i_load_read_select[4]}} & (ld_a_shift1_q ? {vector_offset[30:0], 1'b0} : vector_offset)) |
+          ({32{i_load_read_select[5]}} & (ld_b_shift1_q ? {vector_offset[30:0], 1'b0} : vector_offset));
     end else begin
       case (load_kind)
         vector_engine_control_pkg::LD_WEIGHT: begin
