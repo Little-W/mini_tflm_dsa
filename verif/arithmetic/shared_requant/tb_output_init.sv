@@ -7,7 +7,7 @@ module tb_output_init #(parameter int LANES = 2);
   logic dw_valid = 0, dw_ready, dw_rsp_valid, dw_rsp_tag, dw_cancelled;
   logic [1:0] dw_cancelled_mask;
   logic group_start = 0, group_ready, acc_valid = 0;
-  logic signed [31:0] acc [N], bias [N], dw_acc [N], dw_multiplier [N];
+  logic signed [31:0] acc [N], dw_acc [N], dw_multiplier [N];
   logic [5:0] dw_right [N];
   logic signed [7:0] result [N];
   logic signed [31:0] matrix_multiplier = 32'sh40000000, matrix_shift = 0;
@@ -17,9 +17,9 @@ module tb_output_init #(parameter int LANES = 2);
       .p_requant_max_ia_reuse(1), .p_ia_reuse_num_max(1),
       .p_enable_per_channel(0), .p_enable_is_mode(0)) dut (
     .clk(clk), .rst_n(rst_n), .i_run_vector(run_vector), .i_exec_init_requant(init),
-    .i_acc_data_out(acc), .i_acc_data_valid(acc_valid), .i_compute_bias_latched(bias),
-    .i_act_max(32'sd127), .i_act_min(-32'sd128), .i_bias_base('0),
-    .i_bias_group_scalar('0), .i_bias_sleep(1'b0), .i_bias_switch(1'b0),
+    .i_acc_data_out(acc), .i_acc_data_valid(acc_valid),
+    .i_act_max(32'sd127), .i_act_min(-32'sd128),
+    .i_bias_sleep(1'b0), .i_bias_switch(1'b0),
     .i_cfg_dataflow_mode_eff(1'b0), .i_direct_output_cfg(1'b0),
     .i_dst_row_stride_b('0), .i_dst_zp('0),
     .i_dw_quant_accumulator(dw_acc), .i_dw_quant_mask('1),
@@ -48,7 +48,7 @@ module tb_output_init #(parameter int LANES = 2);
     .i_quant_dma_raw_valid(1'b0), .i_requant_group_rows(32'd1),
     .i_requant_group_start(group_start), .i_run_16x8(1'b0), .i_send_ia_trigger(1'b0),
     .i_tile_calc_over(1'b1), .i_use_per_channel_eff(1'b0), .i_write_oa_granted(1'b0),
-    .i_ws_final_bias(1'b0), .o_direct_final_stream(), .o_fifo_full_flag(),
+    .o_direct_final_stream(), .o_fifo_full_flag(),
     .o_fifo_issue_full_flag(), .o_fifo_issue_blocked(), .o_is_bias_read_idx(),
     .o_load_quant_req(), .o_oa_calc_over(), .o_oa_dma_base_addr(), .o_oa_dma_burst_len_m1(),
     .o_oa_dma_row_stride(), .o_oa_dma_rows_to_read(), .o_oa_dma_src_wdata(),
@@ -61,7 +61,7 @@ module tb_output_init #(parameter int LANES = 2);
 
   initial begin
     for (int i = 0; i < N; i++) begin
-      acc[i] = 0; bias[i] = 0; dw_acc[i] = i + 7;
+      acc[i] = 0; dw_acc[i] = i + 7;
       dw_multiplier[i] = 32'sh40000000; dw_right[i] = 30;
     end
     repeat (3) @(negedge clk);

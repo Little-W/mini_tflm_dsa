@@ -225,12 +225,6 @@ module npu_top #(
     ? 2 * IA_MAX_CACHE_BLOCKS : IA_MAX_CACHE_BLOCKS;
     localparam int unsigned IA_CACHE_SLOT_W = (IA_SLOT_BLOCKS <= 1) ? 1 : $clog2(IA_SLOT_BLOCKS);
 
-`ifdef GEMMORA_INT8_PROFILE
-    // 该配置使用零偏移的 INT8 操作数，任务开始时检查输入。
-
-`else
-
-`endif
     typedef enum logic [1:0] {AB_IDLE, AB_DRAIN, AB_RESET, AB_DONE} abort_t;
     abort_t abort_state;
 

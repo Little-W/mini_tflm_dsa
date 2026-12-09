@@ -43,7 +43,6 @@ module ia_compact_loader_tb #(
 
     ia_loader #(.CACHE_BLOCKS(CACHE_BLOCKS), .RAM_WORD_ADDR_WIDTH(RAM_WORD_BITS), .COMPACT_S8(1), .PS_FRAME_COUNT(16)) u_loader (
         .*, .ext_dma_is_write(), .ext_dma_linear_read_mode(),
-        .bias_at_end(1'b0), .bias_load_sleep(),
         .ram_port_wr_en, .ram_port_wr_addr, .ram_port_wr_data, .ram_port_wr_mask,
         .ram_shared_wr_data(),
         .ram_port_rd_en, .ram_port_rd_addr, .ram_port_rd_data,

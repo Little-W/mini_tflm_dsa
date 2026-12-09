@@ -44,7 +44,7 @@ module ia_prefetch_tb #(parameter bit ORDERED_JOB = 0) (
     ia_loader #(.CACHE_BLOCKS(4),.COMPACT_S8(1),.PS_FRAME_COUNT(16),
         .ORDERED_JOB(ORDERED_JOB),.p_register_dma_request(1'b1)) u_loader (
         .*, .ext_dma_is_write(),.ext_dma_linear_read_mode(),
-        .cfg_cache_blocks(32'd0),.bias_at_end(1'b0),.bias_load_sleep(),
+        .cfg_cache_blocks(32'd0),
         .ram_shared_wr_data(),.ia_is_init_data(),.ia_calc_done(),.ia_tile_start(),
         .ia_output_pending(),.bias_sleep(),.bias_switch(),.bias_last_loop(),.ia_l1_switch(),
         .o_coord_hint_valid(),.i_coord_hint_ready(1'b0),.i_coord_hint_ready_early(1'b0),

@@ -22,13 +22,10 @@ module npu_output_pipeline #(
     input wire logic i_acc_data_valid, // 计算阵列累加结果有效。
     input wire logic signed [p_reg_width-1:0] i_act_max, // 量化输出的有符号激活上限。
     input wire logic signed [p_reg_width-1:0] i_act_min, // 量化输出的有符号激活下限。
-    input wire logic [p_reg_width-1:0] i_bias_base, // 偏置存储首地址，零值表示未配置偏置。
-    input wire logic signed [31:0] i_bias_group_scalar, // 当前输入驻留分组同步读出的标量偏置。
-    input wire logic i_bias_sleep, // 抑制输入驻留模式的偏置分组启动。
+    input wire logic i_bias_sleep, // 抑制输入驻留模式的偏置分组启动与行索引推进。
     input wire logic i_bias_switch, // 推进输入驻留模式的偏置分组。
     input wire logic i_cfg_dataflow_mode_eff, // 量化使用的数据流方式，一表示输入驻留。
     input wire logic clk, // 输出处理流水线的工作时钟。
-    input wire logic signed [31:0] i_compute_bias_latched [p_size], // 计算阶段保存的逐通道偏置向量。
     input wire logic rst_n, // 低有效复位，清除输出处理的有效状态。
     input wire logic i_direct_output_cfg, // 允许最终结果直接进入输出写回。
     input wire logic [p_reg_width-1:0] i_dst_row_stride_b, // 外部输出矩阵相邻行的字节跨度。
@@ -59,7 +56,7 @@ module npu_output_pipeline #(
     input wire logic [5:0] i_dw_quant_right [p_size], // 深度卷积各通道乘积的右移位数。
     input wire logic [31:0] i_exec_dst_base, // 当前执行任务的输出起始字节地址。
     input wire logic i_exec_init_oa, // 初始化当前执行任务的输出写回控制。
-    input wire logic i_exec_init_requant, // 初始化量化配置并清除偏置加法有效状态。
+    input wire logic i_exec_init_requant, // 初始化量化配置并屏蔽当拍累加输入。
     input wire logic [31:0] i_exec_k, // 输出写回的行维度长度。
     input wire logic [31:0] i_exec_m, // 输出写回的列维度长度及输入驻留偏置范围。
     input wire logic signed [31:0] i_exec_q_mult, // 整张量量化乘数或逐通道乘数表首地址。
@@ -68,6 +65,7 @@ module npu_output_pipeline #(
     input wire logic [31:0] i_exec_stream_m, // 量化输入流的列维度长度。
     input wire logic i_frame_mode_q, // 已保存的整帧输出处理模式。
     input wire logic [p_reg_width-1:0] i_ia_reuse_num_eff, // 当前输入复用组包含的输出行分块数。
+    input wire logic i_ia_row_valid = 1'b0, // 送入计算阵列的输入行有效，用于推进输入驻留标量偏置索引。
     input wire logic i_init_cfg_ia, // 初始化输入驻留偏置读取与分组位置。
     input wire logic i_init_cfg_oa, // 保存输出缓冲的行合并配置。
     input wire logic [p_is_bias_valid_w-1:0] i_is_bias_group_rows_target, // 输入驻留模式每个偏置分组的目标行数。
@@ -84,7 +82,7 @@ module npu_output_pipeline #(
     input wire logic [p_s16_reserve_width-1:0] i_output_s16_reserve_banks, // 十六位输出缓冲需要预留的存储体数。
     input wire logic [p_s8_reserve_width-1:0] i_output_s8_ready_threshold, // 八位输出缓冲允许接收的占用阈值。
     input wire logic i_output_pending = 1'b1, // 当前输入分组需要生成最终输出。
-    input wire logic i_ps_capacity_fault, // 部分和容量异常，清除待处理的偏置结果。
+    input wire logic i_ps_capacity_fault, // 部分和容量异常，屏蔽待进入量化的累加结果。
     input wire logic [p_bus_width-1:0] i_quant_dma_raw_data, // DMA 返回的原始量化参数数据拍。
     input wire logic i_quant_dma_raw_valid, // DMA 返回的量化参数数据拍有效。
     input wire logic [31:0] i_requant_group_rows, // 即将送入量化器的分组行数。
@@ -95,7 +93,6 @@ module npu_output_pipeline #(
     input wire logic i_tile_calc_over, // 当前累加结果为分块最后一行。
     input wire logic i_use_per_channel_eff, // 当前任务启用逐通道量化参数。
     input wire logic i_write_oa_granted, // 输出写回请求取得 DMA 资源授予。
-    input wire logic i_ws_final_bias, // 当前权重驻留输出需要加入已保存偏置。
     output logic o_direct_final_stream, // 当前最终结果采用直接写回方式。
     output logic o_dw_quant_req_ready, // 共享量化器可接收深度卷积请求。
     output logic o_dw_quant_cancelled,
@@ -192,7 +189,6 @@ module npu_output_pipeline #(
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_pending;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_step;
-    logic signed [31:0] is_bias_scalar;
     logic [p_is_bias_valid_w-1:0] is_bias_tail_rows_calc;
     logic [p_reg_width-1:0] is_bias_tail_rows_raw;
     logic [p_reg_width-1:0] is_bias_target_mask_ext;
@@ -204,7 +200,6 @@ module npu_output_pipeline #(
     logic oa_row_coalesce;
     logic oa_row_coalesce_pre;
     logic quant_params_valid_s8;
-    logic signed [31:0] requant_in_vec [p_size];
     logic signed [15:0] requant_out_s16 [p_size];
     logic requant_out_tile_done;
     logic requant_out_valid;
@@ -358,10 +353,9 @@ module npu_output_pipeline #(
     assign is_bias_group_base_step = is_bias_group_wrap_step ? p_reg_width'(0) : is_bias_group_base_plus;
     assign is_bias_group_step_is_last = is_bias_group_wrap_step ? (is_bias_last_group_base == p_reg_width'(0)) : !is_bias_next_less;
     assign is_bias_rows_valid_step = is_bias_group_step_is_last ? is_bias_last_rows : i_is_bias_group_rows_target;
-    assign is_bias_scalar = (i_is_mode && (i_bias_base != '0)) ? i_bias_group_scalar : 32'sd0;
         always_comb begin
             o_is_bias_read_idx = is_bias_row_idx;
-            if (i_is_mode && i_acc_data_valid) begin
+            if (i_is_mode && i_ia_row_valid && !i_bias_sleep) begin
                 if (is_bias_row_wrap)
                     o_is_bias_read_idx = '0;
                 else
@@ -378,7 +372,7 @@ module npu_output_pipeline #(
         assign is_bias_row_wrap = (is_bias_rows_valid <= p_is_bias_valid_w'(1)) ||
             is_bias_row_distance[p_is_bias_valid_w] || (is_bias_row_distance == '0);
         // 先计算保持、递增和回绕结果，组首触发只参与最后一级清零选择。
-        assign is_bias_row_step = (i_is_mode && i_acc_data_valid) ?
+        assign is_bias_row_step = (i_is_mode && i_ia_row_valid && !i_bias_sleep) ?
             (is_bias_row_wrap ? p_is_bias_row_w'(0) : is_bias_row_increment) : is_bias_row_idx;
         assign is_bias_row_clear = i_init_cfg_ia || (i_is_mode && i_send_ia_trigger && !i_bias_sleep);
         npu_output_bias_row_select #(.p_width(p_is_bias_row_w)) u_bias_row_select (
@@ -414,10 +408,9 @@ module npu_output_pipeline #(
                 end
             end
         end
-    logic signed [31:0] bias_rhs [p_size];
-    logic bias_clear, bias_valid, bias_tile_done;
+    logic requant_in_clear;
     logic requant_init_cfg;
-    assign bias_clear = i_exec_init_requant || i_ps_capacity_fault;
+    assign requant_in_clear = i_exec_init_requant || i_ps_capacity_fault;
     // 矩阵配置只在矩阵任务期间初始化共享流水。
     assign requant_init_cfg = i_exec_init_requant && !i_run_vector;
 
@@ -428,16 +421,6 @@ module npu_output_pipeline #(
     assert property (@(posedge clk) disable iff (!rst_n)
         (!i_run_vector && i_exec_init_requant) |-> requant_init_cfg);
 `endif
-    for (genvar lane = 0; lane < p_size; lane++) begin : g_bias_input
-        assign bias_rhs[lane] = i_is_mode ? is_bias_scalar :
-            (i_ws_final_bias ? i_compute_bias_latched[lane] : 32'sd0);
-    end
-    registered_vector_add #(.p_lanes(p_size)) u_bias_add (
-        .clk(clk), .rst_n(rst_n), .i_clear(bias_clear),
-        .i_valid(i_acc_data_valid), .i_tile_done(i_tile_calc_over),
-        .i_lhs(i_acc_data_out), .i_rhs(bias_rhs),
-        .o_valid(bias_valid), .o_tile_done(bias_tile_done), .o_sum(requant_in_vec)
-    );
     assign o_load_quant_req = load_quant_req_s8;
     assign o_quant_params_valid = quant_params_valid_s8;
         vec_requant #(.BUS_WIDTH(p_bus_width),
@@ -500,9 +483,9 @@ module npu_output_pipeline #(
             .dma_lhs_zp        (o_quant_dma_lhs_zp),
             .dma_raw_data      (i_quant_dma_raw_data),
             .dma_raw_valid     (i_quant_dma_raw_valid),
-            .in_valid          (bias_valid),
-            .in_tile_done      (bias_tile_done),
-            .in_vec_s32        (requant_in_vec),
+            .in_valid          (i_acc_data_valid && !requant_in_clear),
+            .in_tile_done      (i_tile_calc_over && i_acc_data_valid && !requant_in_clear),
+            .in_vec_s32        (i_acc_data_out),
         .out_valid         (requant_out_valid),
         .out_tile_done     (requant_out_tile_done),
             .out_vec_s8        (o_requant_out),

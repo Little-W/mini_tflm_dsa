@@ -162,7 +162,7 @@ module compute_core #(
         .stream_calc_over(ps_stream_calc_over)
     );
 
-    // 最终结果先寄存再进入偏置加法，乘加与偏置加法分别位于两个时钟周期。
+    // 最终结果先寄存再进入重量化流水，隔离累加输出与重量化组合路径。
     // 数据寄存器不需要复位；有效标志清零后，复位期间的数值不会被接收。
     always_ff @(posedge clk) begin
         for (int lane = 0; lane < SIZE; lane++) begin

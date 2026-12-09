@@ -81,7 +81,6 @@
     input wire logic signed [REG_WIDTH-1:0] lhs_zp /* 左操作数的有符号量化零点 */,
     input wire logic                        use_16bits /* 左操作数采用16 位有符号格式 */,
     input wire logic                        bias_by_row_mode /* 偏置按当前流式矩阵的行号选择 */,
-    input wire logic                        bias_at_end = 1'b0 /* 在最后一次归约累加后加入偏置 */,
 
     // ---- 复用控制（init_cfg 高时须稳定）----
     input wire logic [REG_WIDTH-1:0] ia_reuse_num /* 一个流式操作数复用组包含的分块数。 */,  // R
@@ -138,7 +137,6 @@
     output logic                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
     output logic                         ia_output_pending /* 输入行发送或其读出流水仍有待完成数据 */,
     output logic                         bias_sleep /* 当前输入组无需读取初始化偏置 */,
-    output logic                         bias_load_sleep /* 当前任务阶段暂停偏置装载 */,
     output logic                         bias_switch /* 切换当前偏置分组 */,
     output logic                         bias_last_loop /* 当前偏置分组进入最后一次复用 */,
     output logic                         ia_l1_switch /* 当前输入复用分组边界切换 */
@@ -256,7 +254,6 @@
     wire [CACHE_SLOT_W-1:0] incoming_slot_mask =
         CACHE_SLOT_W'((compact_config_valid ? incoming_cache_blocks << 1 : incoming_cache_blocks) - 1);
     logic                 cfg_bias_by_row_mode;
-    logic                 cfg_bias_at_end;
     logic [REG_WIDTH-1:0] cfg_ia_reuse_num;
     logic [REG_WIDTH-1:0] cfg_w_reuse_num;
 
@@ -476,7 +473,6 @@
             cfg_use_16bits           <= '0;
             tile_packed_q            <= 1'b0;
             cfg_bias_by_row_mode     <= 1'b0;
-            cfg_bias_at_end          <= 1'b0;
             cfg_ia_reuse_num         <= '0;
             cfg_w_reuse_num          <= '0;
 
@@ -505,7 +501,6 @@
             cfg_use_16bits <= use_16bits;
             tile_packed_q <= cfg_tile_packed;
             cfg_bias_by_row_mode <= bias_by_row_mode;
-            cfg_bias_at_end <= bias_at_end;
             cfg_ia_reuse_num <= ia_reuse_num_safe;
             cfg_w_reuse_num <= w_reuse_num_safe;
 
@@ -1219,7 +1214,6 @@
         .cfg_packed_reduction(global_reduction_q),
         .cfg_packed_k_tiles  (ctrl_i_packed_k_tiles),
         .cfg_bias_by_row_mode(cfg_bias_by_row_mode),
-        .cfg_bias_at_end    (cfg_bias_at_end),
         .cfg_lhs_base        (cfg_lhs_base),
         .cfg_lhs_row_stride_b(cfg_lhs_row_stride_b),
         .cfg_lhs_zp          (cfg_lhs_zp),
@@ -1251,7 +1245,6 @@
         .ia_sending_done(ia_sending_done),
         .ia_l1_switch   (ia_l1_switch),
         .bias_sleep     (bias_sleep),
-        .bias_load_sleep(bias_load_sleep),
         .bias_switch    (bias_switch),
         .bias_last_loop (bias_last_loop),
         .all_done       (ctrl_all_done),

@@ -37,7 +37,6 @@ module ia_loader_ctrl #(
     input  logic [REG_WIDTH-1:0]        cfg_packed_reduction = '0 /* 连续分块布局使用的完整归约长度 */,
     input  logic [REG_WIDTH-1:0]        cfg_packed_k_tiles = '0 /* 连续分块布局在归约方向上的矩阵块数 */,
     input  logic                        cfg_bias_by_row_mode /* 偏置按流式矩阵行号选择 */,
-    input  logic                        cfg_bias_at_end = 1'b0 /* 最后一次归约阶段才加入偏置 */,
     input  logic [REG_WIDTH-1:0]        cfg_lhs_base /* 流式输入矩阵的首字节地址 */,
     input  logic [REG_WIDTH-1:0]        cfg_lhs_row_stride_b /* 流式输入相邻行的字节步长 */,
     input  logic signed [REG_WIDTH-1:0] cfg_lhs_zp /* 流式输入元素的有符号零点 */,
@@ -73,7 +72,6 @@ module ia_loader_ctrl #(
     output logic                        ia_sending_done /* 当前输入分组的全部行发送完成 */,
     output logic                        ia_l1_switch /* 当前输入复用分组边界切换 */,
     output logic                        bias_sleep /* 当前输入组无需读取初始化偏置 */,
-    output logic                        bias_load_sleep /* 当前任务阶段暂停偏置装载 */,
     output logic                        bias_switch /* 切换当前偏置分组 */,
     output logic                        bias_last_loop /* 当前偏置分组进入最后一次复用 */,
     output logic                        all_done,       // 全部完成，回 IDLE
@@ -1029,8 +1027,7 @@ module ia_loader_ctrl #(
   logic bias_last_loop_comb;
   logic bias_switch_within_w_group;
   logic bias_switch_next_w_group;
-  assign bias_switch_within_w_group =
-      (cfg_bias_at_end ? is_last_l1_group : (l1_idx == '0)) && !w_iter_last;
+  assign bias_switch_within_w_group = (l1_idx == '0) && !w_iter_last;
   assign bias_switch_next_w_group   = cache_l1_calc_done && w_iter_last;
   assign bias_switch_by_col = cache_l1_done &&
                               ia_iter_last &&
@@ -1044,8 +1041,6 @@ module ia_loader_ctrl #(
                               !is_last_l2_group;
 
   assign bias_sleep  = (state == S_IDLE) ? 1'b1 : ~cache_l1_is_init;
-  assign bias_load_sleep = cfg_bias_at_end ?
-      ((state == S_IDLE) || !cache_l1_calc_done) : bias_sleep;
   assign bias_switch_comb = cfg_bias_by_row_mode ? bias_switch_by_row : bias_switch_by_col;
   assign bias_last_loop_comb = (state != S_IDLE) && is_last_l2_group;
 

@@ -323,7 +323,6 @@ typedef struct packed {
     logic signed [31:0] bias_group_scalar;
     logic bias_group_valid;
     logic bias_last_loop;
-    logic bias_load_sleep;
     logic bias_sleep;
     logic bias_switch;
     logic bias_valid;
@@ -542,7 +541,6 @@ typedef struct packed {
     logic [p_reg_width-1:0] weight_stride_eff;
     logic weight_use_16bits_eff;
     logic signed [p_reg_width-1:0] weight_zp_eff;
-    logic ws_final_bias;
 
         // 六、七个共享银行配置以两个量化通道处理整行，输入组缓存保留最大复用容量。
         // 更大银行配置保留全并行量化，使可寻址缓冲容量继续满足原有预算。
@@ -595,7 +593,6 @@ typedef struct packed {
     assign weight_stride_eff = o_is_mode ? i_lhs_row_stride_b : i_rhs_col_stride_b;
     assign weight_zp_eff = o_is_mode ? i_lhs_zp : i_rhs_zp;
     assign weight_use_16bits_eff = ((p_kernel_data_width > 8) && o_is_mode) ? run_use_16bits : 1'b0;
-    assign ws_final_bias = p_frame_exec_enabled && !o_is_mode;
     assign compute_bias_sleep = o_frame_mode_q ? !frame_exec_init : bias_sleep;
     assign exec_stream_k = o_frame_mode_q ? frame_exec_rows : stream_k;
     assign exec_stream_m = o_frame_mode_q ? frame_exec_cols : stream_m;
@@ -689,7 +686,7 @@ typedef struct packed {
         .o_address(bias_execution_address_o_address)
     );
     assign exec_bias_base = o_frame_mode_q ?
-            ((bias_base_nonzero && ((o_is_mode || ws_final_bias) ? frame_exec_final : frame_exec_init)) ?
+            ((bias_base_nonzero && frame_exec_init) ?
                 exec_bias_address : 32'd0) : i_bias_base;
     // 两种数据流的地址条件并行计算，模式选择在完整零值检查之后完成。
     npu_bias_address_zero #(.p_width(p_controller_bias_w),
@@ -701,14 +698,13 @@ typedef struct packed {
         .i_output_blocked(fifo_issue_blocked),
         .i_base_nonzero(bias_base_nonzero), .i_frame_phase(exec_frame_bias_phase),
         .i_visible_base_nonzero(controller_bias_base_nonzero),
-        .i_bias_available(bias_group_valid || bias_load_sleep),
+        .i_bias_available(bias_group_valid || bias_sleep),
         .i_frame_incomplete(frame_issue_incomplete), .i_output_complete(oa_calc_over),
         .o_issue(controller_issue_qualified)
     );
     npu_bias_presence u_bias_presence (
         .i_frame_mode(o_frame_mode_q), .i_base_nonzero(bias_base_nonzero),
-        .i_is_mode(o_is_mode), .i_ws_final_bias(ws_final_bias),
-        .i_frame_final(frame_exec_final), .i_frame_init(frame_exec_init),
+        .i_frame_init(frame_exec_init),
         .i_address_zero(bias_zero_o_equal),
         .i_visible_base_nonzero(controller_bias_base_nonzero), .o_present(exec_bias_present),
         .o_frame_phase(exec_frame_bias_phase)
@@ -875,7 +871,7 @@ typedef struct packed {
         .weight_resident      (o_frame_mode_q && frame_stationary_hit),
             // 偏置加载器接口
             .bias_valid           (bias_group_valid),
-            .bias_sleep           (bias_load_sleep),
+            .bias_sleep           (bias_sleep),
             // 量化参数接口
             .quant_params_valid   ((quant_params_valid || (o_frame_mode_q && !frame_exec_final)) &&
                                    (!requant_output_group || requant_group_ready)),
@@ -947,7 +943,6 @@ typedef struct packed {
         .lhs_base        (exec_ia_base),
         .use_16bits      (ia_use_16bits_eff),
         .bias_by_row_mode(o_is_mode),
-        .bias_at_end(ws_final_bias),
         .ia_reuse_num    (o_ia_reuse_num_eff),
             .w_reuse_num     (exec_w),
         .row_groups (exec_row_groups),
@@ -994,7 +989,6 @@ typedef struct packed {
             .ps_frame_final (ps_frame_final),
             .ia_output_pending(ia_output_pending),
             .bias_sleep     (bias_sleep),
-            .bias_load_sleep(bias_load_sleep),
         .bias_switch    (bias_switch),
         .bias_last_loop (bias_last_loop),
         .ia_l1_switch   (ia_l1_switch)
@@ -1174,14 +1168,14 @@ typedef struct packed {
             .m                (exec_m),
             .bias_step_blocks (o_is_mode ? o_ia_reuse_num_eff : p_reg_width'(1)),
         .bias_switch      (bias_switch),
-        .bias_sleep       (bias_load_sleep),
+        .bias_sleep       (bias_sleep),
         .bias_last_loop   (bias_last_loop),
             .bias_valid       (bias_valid),
             .bias_group_valid (bias_group_valid),
             .load_bias_done   (load_bias_done),
             .is_mode          (o_is_mode),
             .group_read_idx   (is_bias_read_idx),
-            .group_read_start (o_is_mode && send_ia_trigger && !bias_sleep),
+            .group_read_start (o_is_mode && send_ia_trigger && !compute_bias_sleep),
             .data_out         (bias_data_out),
             .group_data_scalar(bias_group_scalar),
                 .ext_dma_start    (o_bias_dma_start),
@@ -1205,7 +1199,7 @@ typedef struct packed {
         );
   // 脉动阵列计算核心
     assign capture_compute_bias = !o_is_mode && bias_base_nonzero &&
-                              ia_tile_start && !(ws_final_bias ? bias_load_sleep : compute_bias_sleep);
+                              ia_tile_start && !compute_bias_sleep;
     // 偏置来源和同步清零共用数据选择，两组寄存器分别保存自己的写入使能。
     for (genvar bias_lane = 0; bias_lane < p_size; bias_lane++) begin : g_bias_capture
         always_comb begin
@@ -1228,8 +1222,8 @@ typedef struct packed {
   genvar cb_i;
   generate
     for (cb_i = 0; cb_i < p_size; cb_i = cb_i + 1) begin : gen_compute_bias_in
-      assign compute_bias_in[cb_i] =
-        (o_is_mode || ws_final_bias || !bias_base_nonzero) ? 32'sd0 : compute_bias_latched[cb_i];
+      assign compute_bias_in[cb_i] = !bias_base_nonzero ? 32'sd0 :
+        (o_is_mode ? bias_group_scalar : compute_bias_latched[cb_i]);
     end
   endgenerate
     compute_core #(
@@ -1430,13 +1424,10 @@ typedef struct packed {
         .i_acc_data_valid(acc_data_valid),
         .i_act_max(i_act_max),
         .i_act_min(i_act_min),
-        .i_bias_base(i_bias_base),
-        .i_bias_group_scalar(bias_group_scalar),
-        .i_bias_sleep(bias_sleep),
+        .i_bias_sleep(compute_bias_sleep),
         .i_bias_switch(bias_switch),
         .i_cfg_dataflow_mode_eff(i_cfg_dataflow_mode_eff),
         .clk(clk),
-        .i_compute_bias_latched(compute_bias_latched),
         .rst_n(rst_n),
         .i_direct_output_cfg(direct_output_cfg),
         .i_dst_row_stride_b(i_dst_row_stride_b),
@@ -1468,6 +1459,7 @@ typedef struct packed {
         .i_exec_stream_m(exec_stream_m),
         .i_frame_mode_q(o_frame_mode_q),
         .i_ia_reuse_num_eff(o_ia_reuse_num_eff),
+        .i_ia_row_valid(ia_row_valid),
         .i_init_cfg_ia(init_cfg_ia),
         .i_init_cfg_oa(init_cfg_oa),
         .i_is_bias_group_rows_target(is_bias_group_rows_target),
@@ -1496,7 +1488,6 @@ typedef struct packed {
         .i_tile_calc_over(tile_calc_over),
         .i_use_per_channel_eff(use_per_channel_eff),
         .i_write_oa_granted(i_write_oa_granted),
-        .i_ws_final_bias(ws_final_bias),
         .o_direct_final_stream(direct_final_stream),
         .o_dw_quant_req_ready(o_dw_quant_req_ready),
         .o_dw_quant_rsp_tag(o_dw_quant_rsp_tag),

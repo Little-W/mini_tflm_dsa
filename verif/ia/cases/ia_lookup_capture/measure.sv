@@ -53,7 +53,6 @@ module ia_lookup_capture_measure #(
     input logic signed [REG_WIDTH-1:0] lhs_zp,
     input logic                        use_16bits,
     input logic                        bias_by_row_mode,
-    input logic                        bias_at_end = 1'b0,
 
 
     input logic [REG_WIDTH-1:0] ia_reuse_num,
@@ -110,7 +109,6 @@ module ia_lookup_capture_measure #(
     output logic                        ps_frame_final,
     output logic                         ia_output_pending,
     output logic                         bias_sleep,
-    output logic                         bias_load_sleep,
     output logic                         bias_switch,
     output logic                         bias_last_loop,
     output logic                         ia_l1_switch
@@ -161,7 +159,6 @@ module ia_lookup_capture_measure #(
         .lhs_zp(lhs_zp),
         .use_16bits(use_16bits),
         .bias_by_row_mode(bias_by_row_mode),
-        .bias_at_end(bias_at_end),
         .ia_reuse_num(ia_reuse_num),
         .w_reuse_num(w_reuse_num),
         .row_groups(row_groups),
@@ -211,7 +208,6 @@ module ia_lookup_capture_measure #(
         .ps_frame_final(ps_frame_final),
         .ia_output_pending(ia_output_pending),
         .bias_sleep(bias_sleep),
-        .bias_load_sleep(bias_load_sleep),
         .bias_switch(bias_switch),
         .bias_last_loop(bias_last_loop),
         .ia_l1_switch(ia_l1_switch)
