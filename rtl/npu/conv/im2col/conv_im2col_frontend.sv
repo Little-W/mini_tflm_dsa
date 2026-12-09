@@ -1375,7 +1375,7 @@ module conv_im2col_frontend #(
   );
   // 将请求地址、顺序和配置上下文一起保存，防止停顿期间产生跨项混合。
   conv_im2col_rank_stage #(.p_width($bits(rank_request_t))) u_rank_stage (
-    .i_clk(clk), .i_rst_n(rst_n), .i_bypass(c.windowed), .i_valid(cache_port_valid), .o_ready(rank_stage_ready),
+    .i_clk(clk), .i_rst_n(rst_n), .i_bypass(1'b0), .i_valid(cache_port_valid), .o_ready(rank_stage_ready),
     .i_data({REGISTER_CACHE_REQUEST ? request_addr_q : cache_req_addr,
              REGISTER_CACHE_REQUEST ? request_index_q : req_index,
              REGISTER_CACHE_REQUEST ? request_epoch_q : req_epoch,

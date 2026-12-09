@@ -661,7 +661,8 @@ module vector_engine_operand_store #(
       end
     end
     assign shared_weight_write_pending = write_valid_q;
-    assign o_weight_write_en = write_valid_q && !i_storage_error && !state_failed;
+    // write_valid_q 已在捕获边沿检查 !i_storage_error && !state_failed，输出端仅用本地寄存器屏蔽以断开 s16_accum_error -> 共享存储写使能组合环路。
+    assign o_weight_write_en = write_valid_q && !state_failed;
     assign o_weight_write_addr = write_tap_q;
     assign o_weight_write_data = write_data_q;
     assign o_weight_write_mask = write_mask_q;

@@ -1256,11 +1256,17 @@ module vec_requant #(
 
   // 同步参数表在数据接收后的下一个边沿提供乘数，通道只保存一次数据输入。
   if (p_compute_lanes >= VLEN) begin : g_parallel_arithmetic
+    // S16 宽模式仅在通道 0 消费，数据路径选择不依赖 i_group_start / s16_accept。
+    logic s16_data_select;
+    assign s16_data_select = i_s16_req_valid && !in_valid && !(i_dw_enable && i_dw_valid);
     for (genvar lane = 0; lane < VLEN; lane++) begin : g_lane
       logic signed [31:0] ws_multiplier_q, lane_multiplier;
       logic [6:0] ws_amount_q, lane_amount;
       logic lane_i_valid, lane_i_lane_enable, lane_i_en, lane_i_clear, lane_i_s16;
-      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
+      logic lane_i_wide_mode;
+      logic signed [63:0] lane_i_wide_value;
+      logic signed [6:0] lane_i_wide_shift;
+      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_factor_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
       logic lane_o_valid, lane_o_wide_error;
@@ -1269,8 +1275,6 @@ module vec_requant #(
       assign lane_multiplier = ws_parameters_select_s0 ?
           ws_multiplier_q : $signed(common_product_parameters_s0[38:7]);
       assign lane_amount = ws_parameters_select_s0 ? ws_amount_q : common_product_parameters_s0[6:0];
-      assign lane_i_lane_enable = s16_accept ? (lane == 0) : dw_accept ? i_dw_mask[lane] :
-          (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
       assign quant_multiplier_lane[lane] = p_parameter_output ?
           (ws_parameters_select ? ch_multiplier_lane_r[lane] : $signed(common_parameters[63:32])) : '0;
       assign quant_shift_lane[lane] = p_parameter_output ?
@@ -1285,27 +1289,45 @@ module vec_requant #(
       assign lane_i_clear = init_cfg || (i_s16_flush && s16_busy_q);
       assign lane_i_valid = accept_valid || ((lane == 0) && s16_accept);
       assign lane_i_value = dw_accept ? i_dw_accumulator[lane] : in_vec_s32[lane];
-      assign lane_i_multiplier = (s16_busy_q || s16_accept) ? s16_multiplier_q : lane_multiplier;
-      assign lane_i_amount = s16_busy_q ? 7'(15 - $signed(s16_shift_q)) : lane_amount;
-      assign lane_i_s16 = s16_accept ? 1'b1 : (dw_accept ? 1'b0 : s16_mode);
       assign lane_i_dst_offset = dw_accept ? i_dw_offset : dst_offset_r;
-      assign lane_i_activation_min = s16_accept ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} :
-          (dw_accept ? i_dw_minimum : activation_min_r);
-      assign lane_i_activation_max = s16_accept ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} :
-          (dw_accept ? i_dw_maximum : activation_max_r);
-      assign parallel_lane_valid[lane] = lane_o_valid;
-      assign out_vec_s8[lane] = lane_o_s8;
-      assign out_vec_s16[lane] = lane_o_s16;
-      if (lane == 0) begin : g_s16_result
+      if (lane == 0) begin : g_s16_lane
+        assign lane_i_lane_enable = s16_data_select ? 1'b1 : dw_accept ? i_dw_mask[lane] :
+            (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
+        assign lane_i_multiplier = (s16_busy_q || s16_data_select) ? s16_multiplier_q : lane_multiplier;
+        assign lane_i_factor_multiplier = lane_i_multiplier;
+        assign lane_i_amount = s16_busy_q ? 7'(15 - $signed(s16_shift_q)) : lane_amount;
+        assign lane_i_s16 = s16_data_select ? 1'b1 : (dw_accept ? 1'b0 : s16_mode);
+        assign lane_i_activation_min = s16_data_select ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} :
+            (dw_accept ? i_dw_minimum : activation_min_r);
+        assign lane_i_activation_max = s16_data_select ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} :
+            (dw_accept ? i_dw_maximum : activation_max_r);
+        assign lane_i_wide_mode = s16_data_select;
+        assign lane_i_wide_value = i_s16_req_value;
+        assign lane_i_wide_shift = i_s16_req_shift;
         assign s16_lane_valid = lane_o_valid;
         assign s16_lane_error = lane_o_wide_error;
         assign s16_lane_result = lane_o_s16;
+      end else begin : g_std_lane
+        assign lane_i_lane_enable = dw_accept ? i_dw_mask[lane] :
+            (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
+        assign lane_i_multiplier = lane_multiplier;
+        assign lane_i_factor_multiplier = 32'sd0;
+        assign lane_i_amount = lane_amount;
+        assign lane_i_s16 = dw_accept ? 1'b0 : s16_mode;
+        assign lane_i_activation_min = dw_accept ? i_dw_minimum : activation_min_r;
+        assign lane_i_activation_max = dw_accept ? i_dw_maximum : activation_max_r;
+        assign lane_i_wide_mode = 1'b0;
+        assign lane_i_wide_value = 64'sd0;
+        assign lane_i_wide_shift = 7'sd0;
       end
+      assign parallel_lane_valid[lane] = lane_o_valid;
+      assign out_vec_s8[lane] = lane_o_s8;
+      assign out_vec_s16[lane] = lane_o_s16;
       requant_compute_lane #(.p_delayed_parameters(1'b1)) u_lane (
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
-          .i_value(lane_i_value), .i_wide_mode(s16_accept), .i_wide_value(i_s16_req_value), .i_wide_shift(i_s16_req_shift),
-          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
+          .i_value(lane_i_value), .i_wide_mode(lane_i_wide_mode), .i_wide_value(lane_i_wide_value), .i_wide_shift(lane_i_wide_shift),
+          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_factor_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
           .o_valid(lane_o_valid), .o_wide_error(lane_o_wide_error), .o_s8(lane_o_s8), .o_s16(lane_o_s16)
@@ -1449,12 +1471,18 @@ module vec_requant #(
           (ws_parameters_select ? ch_shift_lane_r[lane] : $signed(common_parameters[31:0])) : '0;
     end
 
+    // S16 宽模式仅由通道 0 执行；数据/参数选择与 i_group_start 脱钩，消除 ps_storage -> requant 假耦合路径。
+    logic s16_data_select;
+    assign s16_data_select = i_s16_req_valid && (s16_busy_q || (!dw_busy_q && !row_o_valid));
     for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_compute_lane
       logic lane_i_en, lane_i_clear, lane_i_valid, lane_i_lane_enable, lane_i_s16;
+      logic lane_i_wide_mode;
+      logic signed [63:0] lane_i_wide_value;
+      logic signed [6:0] lane_i_wide_shift;
       logic [VLEN_IDX_W-1:0] element_index;
       logic [31:0] element_index_full;
       logic element_present;
-      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
+      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_factor_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
 
@@ -1465,23 +1493,43 @@ module vec_requant #(
       assign lane_i_en = s16_busy_q ? s16_step : 1'b1;
       assign lane_i_clear = init_cfg || (i_s16_flush && s16_busy_q);
       assign lane_i_valid = conv_issue || dw_issue || ((lane == 0) && s16_accept);
-      assign lane_i_lane_enable = s16_accept ? (lane == 0) : element_present && (dw_busy_q ? dw_mask_q[element_index] :
-          (element_index_full < (cfg_per_channel_eff ? lane_need_q : lane_need_cur)));
-      assign lane_i_s16 = s16_accept ? 1'b1 : (dw_busy_q ? 1'b0 : s16_mode);
       assign lane_i_value = element_present ? (dw_busy_q ? dw_value_q[element_index] : row_o_data[element_index]) : '0;
-      assign lane_i_multiplier = s16_accept ? i_s16_req_multiplier : (dw_busy_q ? dw_multiplier_q[element_index] :
-          (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier));
-      assign lane_i_amount = s16_accept ? 7'(15 - $signed(i_s16_req_shift)) : (dw_busy_q ? {1'b0, dw_right_q[element_index]} :
-          (ws_parameters_select ? serial_product_amount[lane] : common_amount));
       assign lane_i_dst_offset = dw_busy_q ? dw_offset_q : dst_offset_r;
-      assign lane_i_activation_min = s16_accept ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : (dw_busy_q ? dw_minimum_q : activation_min_r);
-      assign lane_i_activation_max = s16_accept ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : (dw_busy_q ? dw_maximum_q : activation_max_r);
+      if (lane == 0) begin : g_s16_lane
+        assign lane_i_lane_enable = s16_data_select ? 1'b1 : element_present && (dw_busy_q ? dw_mask_q[element_index] :
+            (element_index_full < (cfg_per_channel_eff ? lane_need_q : lane_need_cur)));
+        assign lane_i_s16 = s16_data_select ? 1'b1 : (dw_busy_q ? 1'b0 : s16_mode);
+        assign lane_i_multiplier = s16_data_select ? i_s16_req_multiplier : (dw_busy_q ? dw_multiplier_q[element_index] :
+            (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier));
+        assign lane_i_factor_multiplier = i_s16_req_multiplier;
+        assign lane_i_amount = s16_data_select ? 7'(15 - $signed(i_s16_req_shift)) : (dw_busy_q ? {1'b0, dw_right_q[element_index]} :
+            (ws_parameters_select ? serial_product_amount[lane] : common_amount));
+        assign lane_i_activation_min = s16_data_select ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : (dw_busy_q ? dw_minimum_q : activation_min_r);
+        assign lane_i_activation_max = s16_data_select ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : (dw_busy_q ? dw_maximum_q : activation_max_r);
+        assign lane_i_wide_mode = s16_data_select;
+        assign lane_i_wide_value = i_s16_req_value;
+        assign lane_i_wide_shift = i_s16_req_shift;
+      end else begin : g_std_lane
+        assign lane_i_lane_enable = element_present && (dw_busy_q ? dw_mask_q[element_index] :
+            (element_index_full < (cfg_per_channel_eff ? lane_need_q : lane_need_cur)));
+        assign lane_i_s16 = dw_busy_q ? 1'b0 : s16_mode;
+        assign lane_i_multiplier = dw_busy_q ? dw_multiplier_q[element_index] :
+            (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier);
+        assign lane_i_factor_multiplier = 32'sd0;
+        assign lane_i_amount = dw_busy_q ? {1'b0, dw_right_q[element_index]} :
+            (ws_parameters_select ? serial_product_amount[lane] : common_amount);
+        assign lane_i_activation_min = dw_busy_q ? dw_minimum_q : activation_min_r;
+        assign lane_i_activation_max = dw_busy_q ? dw_maximum_q : activation_max_r;
+        assign lane_i_wide_mode = 1'b0;
+        assign lane_i_wide_value = 64'sd0;
+        assign lane_i_wide_shift = 7'sd0;
+      end
 
       requant_compute_lane u_lane (
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
-          .i_value(lane_i_value), .i_wide_mode(s16_accept), .i_wide_value(i_s16_req_value), .i_wide_shift(i_s16_req_shift),
-          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(i_s16_req_multiplier), .i_amount(lane_i_amount),
+          .i_value(lane_i_value), .i_wide_mode(lane_i_wide_mode), .i_wide_value(lane_i_wide_value), .i_wide_shift(lane_i_wide_shift),
+          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_factor_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
           .o_valid(lane_o_valid[lane]), .o_wide_error(lane_o_wide_error[lane]), .o_s8(lane_o_s8[lane]), .o_s16(lane_o_s16[lane])

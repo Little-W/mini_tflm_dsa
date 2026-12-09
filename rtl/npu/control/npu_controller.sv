@@ -66,11 +66,11 @@ module npu_controller #(
     input logic [REG_WIDTH-1:0] rhs_col_stride_b /* 右操作数相邻存储行的字节步长 */,  // B row stride       (MULT_RHS_ROW_STRIDE)
 
     //==== Control Signals ====
-    output reg                 init_cfg_ia,       // IA Loader 配置初始化（单拍）
-    output reg                 init_cfg_weight,   // Kernel Loader 配置初始化（单拍）
-    output reg                 init_cfg_bias,     // Bias Loader 配置初始化（单拍）
-    output reg                 init_cfg_requant,  // Vec Requant 配置初始化（单拍）
-    output reg                 init_cfg_oa,       // OA Writer 配置初始化（单拍）
+    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_ia,       // IA Loader 配置初始化（单拍）
+    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_weight,   // Kernel Loader 配置初始化（单拍）
+    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_bias,     // Bias Loader 配置初始化（单拍）
+    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_requant,  // Vec Requant 配置初始化（单拍）
+    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_oa,       // OA Writer 配置初始化（单拍）
     output reg                 use_16bits,        // 16位数据指示信号
 
     //==== Compute Core Interface ====
