@@ -58,9 +58,10 @@ module tb_requant_rne (
         requant_compute_lane u_lane (
             .clk(clk),.rst_n(rst_n),.i_clear(init_cfg),.i_en(1'b1),
             .i_valid(in_valid),.i_lane_enable(1'b1),.i_value(input_lane_s32[lane]),
-            .i_multiplier(prepared_multiplier),.i_amount(prepared_amount),.i_s16(1'b1),
+            .i_wide_mode(1'b0),.i_wide_value(64'sd0),.i_wide_shift(7'sd0),
+            .i_multiplier(prepared_multiplier),.i_factor_multiplier(32'sd0),.i_amount(prepared_amount),.i_s16(1'b1),
             .i_dst_offset(32'sd0),.i_activation_min(-32'sd32768),.i_activation_max(32'sd32767),
-            .o_valid(lane_valid[lane]),.o_s8(),.o_s16(output_s16[lane])
+            .o_valid(lane_valid[lane]),.o_wide_error(),.o_s8(),.o_s16(output_s16[lane])
         );
     end
     assign valid_s16=lane_valid[0];

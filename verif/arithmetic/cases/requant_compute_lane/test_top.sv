@@ -35,9 +35,10 @@ module requant_compute_lane_test #(
 `endif
         .clk(clk), .rst_n(rst_n), .i_en(i_en), .i_clear(i_clear),
         .i_valid(i_valid), .i_lane_enable(i_lane_enable), .i_value(i_value),
-        .i_multiplier(multiplier), .i_amount(amount), .i_s16(i_s16),
+        .i_wide_mode(1'b0), .i_wide_value(64'sd0), .i_wide_shift(7'sd0),
+        .i_multiplier(multiplier), .i_factor_multiplier(32'sd0), .i_amount(amount), .i_s16(i_s16),
         .i_dst_offset(i_dst_offset), .i_activation_min(i_activation_min),
-        .i_activation_max(i_activation_max), .o_valid(o_valid), .o_s8(o_s8), .o_s16(o_s16)
+        .i_activation_max(i_activation_max), .o_valid(o_valid), .o_wide_error(), .o_s8(o_s8), .o_s16(o_s16)
     );
 endmodule
 

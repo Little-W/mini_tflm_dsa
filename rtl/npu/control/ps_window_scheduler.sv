@@ -29,7 +29,7 @@ module ps_window_scheduler #(
     input  wire logic [31:0] reduction,                                           // 矩阵任务的完整归约长度
     input  wire logic [31:0] reuse_rows,                                          // 每个帧沿流式方向保留的矩阵块数
     input  wire logic [31:0] window_frames,                                       // 窗口内允许同时保留的部分和帧数
-    input  wire logic [31:0] slice_tiles,                                         // 单条帧命令沿流式行方向处理的矩阵块数
+    input  wire logic [31:0] slice_tiles = 32'd0,                                 // 单条帧命令沿流式行方向处理的矩阵块数
     input  wire logic [1:0]  config_error,                                        // 上层任务配置检查产生的错误码
     output logic             ready,                                               // 调度器空闲并可接收新任务
     output logic             done_valid,                                          // 任务完成状态有效

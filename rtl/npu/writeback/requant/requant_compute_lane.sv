@@ -24,11 +24,11 @@ module requant_compute_lane #(
     input  wire logic               i_valid,             // 当前输入待量化累加结果有效标志
     input  wire logic               i_lane_enable,       // 当前通道参与本次量化运算的掩码使能
     input  wire logic signed [31:0] i_value,             // 待重新量化的 32 位有符号累加值
-    input  wire logic               i_wide_mode,         // 宽输入模式选择（1: NMSIS 64位累加值与Q15系数）
-    input  wire logic signed [63:0] i_wide_value,        // NMSIS 宽模式 64 位有符号累加值
-    input  wire logic signed [6:0]  i_wide_shift,        // NMSIS 量化位移（用于范围合法性检查）
-    input  wire logic signed [31:0] i_multiplier,        // 本次量化使用的 32 位有符号乘数
-    input  wire logic signed [31:0] i_factor_multiplier, // 宽输入模式对应的 32 位有符号乘数
+    input  wire logic               i_wide_mode         = 1'b0,   // 宽输入模式选择（1: NMSIS 64位累加值与Q15系数）
+    input  wire logic signed [63:0] i_wide_value        = 64'sd0, // NMSIS 宽模式 64 位有符号累加值
+    input  wire logic signed [6:0]  i_wide_shift        = 7'sd0,  // NMSIS 量化位移（用于范围合法性检查）
+    input  wire logic signed [31:0] i_multiplier,                 // 本次量化使用的 32 位有符号乘数
+    input  wire logic signed [31:0] i_factor_multiplier = 32'sd0, // 宽输入模式对应的 32 位有符号乘数
     input  wire logic [6:0]         i_amount,            // 乘积的总算术右移位数
     input  wire logic               i_s16,               // 当前结果选择 16 位输出格式标志
     input  wire logic signed [31:0] i_dst_offset,        // 舍入后加入的输出零点偏移
