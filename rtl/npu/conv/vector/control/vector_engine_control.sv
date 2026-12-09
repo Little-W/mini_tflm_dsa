@@ -206,7 +206,10 @@ module vector_engine_control #(
   input wire logic [31:0] i_position_next, // 当前线性输出位置加一后的结果。
   input wire logic [31:0] i_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire logic signed [31:0] i_serial_acc_read_data, // 当前串行归约或量化读取的累加结果。
-  input wire logic signed [63:0] i_rounding_result // 右移舍入模块返回的完整计算结果。
+  input wire logic signed [63:0] i_rounding_result, // 右移舍入模块返回的完整计算结果。
+  input wire logic [1:0] i_zo_vpu_mode = 2'b00,
+  output logic o_zo_ema,
+  output logic o_zo_upd
 );
 
   logic start;
@@ -259,6 +262,8 @@ module vector_engine_control #(
   logic vector_max;
   logic vector_min;
   logic vector_hadamard;
+  logic zo_ema;
+  logic zo_upd;
   logic [31:0] channels;
   logic [31:0] position;
   logic position_has_more;
@@ -445,6 +450,8 @@ module vector_engine_control #(
   assign o_vector_max = vector_max;
   assign o_vector_min = vector_min;
   assign o_vector_hadamard = vector_hadamard;
+  assign o_zo_ema = zo_ema;
+  assign o_zo_upd = zo_upd;
   assign channels = i_channels;
   assign o_position = position;
   assign o_channel_base = channel_base;
@@ -653,20 +660,24 @@ module vector_engine_control #(
       vector_max <= 1'b0;
       vector_min <= 1'b0;
       vector_hadamard <= 1'b0;
+      zo_ema <= 1'b0;
+      zo_upd <= 1'b0;
       pe_op <= vector_engine_pkg::PE_MADD;
     end else if (state == vector_engine_control_pkg::IDLE && start) begin
-      spatial <= cfg.op <= vector_engine_pkg::MINPOOL_S8;
-      depthwise <= cfg.op == vector_engine_pkg::DW_S8;
-      add_s8 <= cfg.op == vector_engine_pkg::ADD_S8;
-      softmax_s8 <= cfg.op == vector_engine_pkg::SOFTMAX_S8;
-      byte_output <= cfg.op <= vector_engine_pkg::MINPOOL_S8 || cfg.op == vector_engine_pkg::ADD_S8 || cfg.op == vector_engine_pkg::SOFTMAX_S8;
-      binary_vector <= cfg.op == vector_engine_pkg::VEC_DOT || cfg.op == vector_engine_pkg::VEC_HADAMARD || cfg.op == vector_engine_pkg::ADD_S8;
-      avg_pool <= cfg.op == vector_engine_pkg::AVGPOOL_S8;
-      max_pool <= cfg.op == vector_engine_pkg::MAXPOOL_S8;
-      min_pool <= cfg.op == vector_engine_pkg::MINPOOL_S8;
-      vector_max <= cfg.op == vector_engine_pkg::VEC_MAX;
-      vector_min <= cfg.op == vector_engine_pkg::VEC_MIN;
-      vector_hadamard <= cfg.op == vector_engine_pkg::VEC_HADAMARD;
+      zo_ema <= (i_zo_vpu_mode == 2'b01);
+      zo_upd <= (i_zo_vpu_mode == 2'b10);
+      spatial <= (i_zo_vpu_mode == 2'b00) && (cfg.op <= vector_engine_pkg::MINPOOL_S8);
+      depthwise <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::DW_S8);
+      add_s8 <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::ADD_S8);
+      softmax_s8 <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::SOFTMAX_S8);
+      byte_output <= (i_zo_vpu_mode == 2'b10) || ((i_zo_vpu_mode == 2'b00) && (cfg.op <= vector_engine_pkg::MINPOOL_S8 || cfg.op == vector_engine_pkg::ADD_S8 || cfg.op == vector_engine_pkg::SOFTMAX_S8));
+      binary_vector <= (i_zo_vpu_mode == 2'b10) || ((i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::VEC_DOT || cfg.op == vector_engine_pkg::VEC_HADAMARD || cfg.op == vector_engine_pkg::ADD_S8));
+      avg_pool <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::AVGPOOL_S8);
+      max_pool <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::MAXPOOL_S8);
+      min_pool <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::MINPOOL_S8);
+      vector_max <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::VEC_MAX);
+      vector_min <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::VEC_MIN);
+      vector_hadamard <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::VEC_HADAMARD);
       case (cfg.op)
         vector_engine_pkg::AVGPOOL_S8, vector_engine_pkg::VEC_SUM: pe_op <= vector_engine_pkg::PE_SUM;
         vector_engine_pkg::MAXPOOL_S8, vector_engine_pkg::VEC_MAX: pe_op <= vector_engine_pkg::PE_MAX;
@@ -918,8 +929,8 @@ module vector_engine_control #(
             vector_engine_control_pkg::LD_A: if (binary_vector) begin {load_read_select,load_kind}<=vector_engine_control_pkg::load_control_value(vector_engine_control_pkg::LD_B);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::LOAD_REQ);end
               else begin {compute_pool_group,compute_index}<=compute_index_value(0);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(softmax_s8 ? vector_engine_control_pkg::SOFT_START : vector_engine_control_pkg::EXECUTE);end
             vector_engine_control_pkg::LD_B: begin
-              {compute_pool_group,compute_index}<=compute_index_value(0);add_stage<=0;
-              {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(add_s8 ? vector_engine_control_pkg::ADD_MULT : vector_engine_control_pkg::EXECUTE);
+              {compute_pool_group,compute_index}<=compute_index_value(0);add_stage<=zo_upd ? 2'd2 : 2'd0;
+              {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value((add_s8 || zo_upd) ? vector_engine_control_pkg::ADD_MULT : vector_engine_control_pkg::EXECUTE);
             end
             default: begin {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::FAILED);end
           endcase
@@ -989,10 +1000,16 @@ module vector_engine_control #(
           end
           else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::TAP_NEXT);
         vector_engine_control_pkg::WINDOW_WAIT: if (input_ready[read_bank]) begin {compute_pool_group,compute_index}<=compute_index_value(0);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE);end
-        vector_engine_control_pkg::EXECUTE: if ((!vector_hadamard || !writeback_busy) && (!i_s16_pool_active || i_s16_pool_allow)) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE_COMMIT);
+        vector_engine_control_pkg::EXECUTE: if (((!vector_hadamard && !zo_ema) || !writeback_busy) && (!i_s16_pool_active || i_s16_pool_allow)) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE_COMMIT);
         vector_engine_control_pkg::EXECUTE_COMMIT: begin
           {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::EXECUTE);
-          if (!compute_group_last_q) {compute_pool_group,compute_index}<=compute_index_value(p_tile_index_w'(32'(compute_index)+32'(p_pe_count)));
+          if (zo_ema) begin
+            if (compute_index + 1 < active) {compute_pool_group,compute_index}<=compute_index_value(compute_index+1'b1);
+            else begin
+              write_origin<=write_origin_next;write_total<=32'(active)<<1;
+              {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
+            end
+          end else if (!compute_group_last_q) {compute_pool_group,compute_index}<=compute_index_value(p_tile_index_w'(32'(compute_index)+32'(p_pe_count)));
           else if (global_pool) begin
             pool_byte_offset<=pool_byte_offset_next;
             if (pool_pixel_has_more_q) begin
@@ -1046,7 +1063,7 @@ module vector_engine_control #(
         vector_engine_control_pkg::ADD_CLAMP: {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::ADD_STORE);
         vector_engine_control_pkg::ADD_STORE: if (!writeback_busy) begin
           if (compute_index+1<active) begin
-            {compute_pool_group,compute_index}<=compute_index_value(compute_index+1'b1);add_stage<=0;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::ADD_MULT);
+            {compute_pool_group,compute_index}<=compute_index_value(compute_index+1'b1);add_stage<=zo_upd ? 2'd2 : 2'd0;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::ADD_MULT);
           end else begin
             write_origin<=write_origin_next;write_total<=32'(active);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::WRITE_PREP);
           end
@@ -1094,7 +1111,7 @@ module vector_engine_control #(
         end
         vector_engine_control_pkg::WRITE_PREP: if (writeback_ready) begin
           if (spatial) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::OUTPUT_NEXT);
-          else if (vector_hadamard || add_s8) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::VECTOR_NEXT);
+          else if (vector_hadamard || add_s8 || zo_ema || zo_upd) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::VECTOR_NEXT);
           else {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DRAIN);
         end
         vector_engine_control_pkg::OUTPUT_NEXT: begin
@@ -1135,7 +1152,7 @@ module vector_engine_control #(
           vector_offset<=vector_offset_next;
           {active_lane_mask,active}<=active_count_value(vector_next_active);
           {load_read_select,load_kind}<=vector_engine_control_pkg::load_control_value(vector_engine_control_pkg::LD_A);{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::LOAD_REQ);
-        end else if (vector_hadamard || add_s8) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DRAIN);
+        end else if (vector_hadamard || add_s8 || zo_ema || zo_upd) {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::DRAIN);
         else begin
           reduce_acc<=vector_max ? 32'sh8000_0000 : vector_min ? 32'sh7fff_ffff : 32'sd0;
           reduce_index<=0;{state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(vector_engine_control_pkg::VECTOR_REDUCE);

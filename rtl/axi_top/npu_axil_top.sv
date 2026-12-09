@@ -99,7 +99,9 @@
     input  wire [1:0]                   m_axi_bresp /* AXI 主接口的写响应状态。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
-    output wire                         npu_busy /* NPU 正在执行任务。 */
+    output wire                         npu_busy /* NPU 正在执行任务。 */,
+    input  wire                         i_lbist_en = 1'b0 /* DfT/LBIST 共享 LFSR 测试模式使能。 */,
+    output wire [31:0]                  o_zo_lfsr_state /* 共享 32 位 LFSR 状态输出（供 DfT/验证观测）。 */
 );
 
     wire [REG_WIDTH-1:0] lhs_base_reg;
@@ -182,6 +184,14 @@
     wire [REG_WIDTH-1:0] cfg_col_tail_tiles_reg;
     wire [31:0] cfg_ps_control_reg;
     wire [31:0] cfg_shared_ia_banks_reg;
+    wire        cfg_zo_perturb_en_reg;
+    wire [1:0]  cfg_zo_vpu_mode_reg;
+    wire        zo_seed_load_pulse_reg;
+    wire [31:0] cfg_zo_seed_reg;
+    wire signed [7:0]  cfg_zo_diff_i8_reg;
+    wire signed [15:0] cfg_zo_neg_lr_q8_reg;
+    wire [4:0]  zo_clz_k_out_w;
+    wire [31:0] zo_l1_abs_acc_w;
 
     localparam bit SHARED_CAPABLE = PS_COMPRESS_ENABLE && SHARED_IA_PS_ENABLE != 0 && SIZE == 16 && DATA_WIDTH == 16 && (BUS_WIDTH == 32 || BUS_WIDTH == 64) &&
         (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
@@ -263,7 +273,9 @@
                                      calc_start_pulse ||
                                      npu_start_pending_q ||
                                      npu_busy ||
-                                     !npu_axi_idle;
+                                     !npu_axi_idle ||
+                                     zo_seed_load_pulse_reg ||
+                                     i_lbist_en;
 `ifdef XILINX_FPGA
             BUFGCE #(
                 .SIM_DEVICE("7SERIES")
@@ -448,6 +460,14 @@
         .npu_done_ready(npu_done_ready),
         .npu_err_code(npu_err_code),
         .s16_task_status(s16_status),
+        .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
+        .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
+        .zo_seed_load_pulse(zo_seed_load_pulse_reg),
+        .cfg_zo_seed(cfg_zo_seed_reg),
+        .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
+        .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),
+        .zo_clz_k_out(zo_clz_k_out_w),
+        .zo_l1_abs_acc(zo_l1_abs_acc_w),
         .irq(irq),
         .npu_busy(npu_busy),
         .status_bits(status_bits)
@@ -503,6 +523,16 @@
         .cfg_col_tail_tiles(cfg_col_tail_tiles_reg),
         .cfg_ps_control(cfg_ps_control_reg),
         .cfg_shared_ia_banks(cfg_shared_ia_banks_reg),
+        .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
+        .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
+        .zo_seed_load_pulse(zo_seed_load_pulse_reg),
+        .cfg_zo_seed(cfg_zo_seed_reg),
+        .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
+        .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),
+        .i_lbist_en(i_lbist_en),
+        .zo_clz_k_out(zo_clz_k_out_w),
+        .zo_l1_abs_acc(zo_l1_abs_acc_w),
+        .o_zo_lfsr_state(o_zo_lfsr_state),
         .sa_ready(npu_sa_ready),
         .done_valid(npu_done_valid),
         .done_ready(npu_done_ready),

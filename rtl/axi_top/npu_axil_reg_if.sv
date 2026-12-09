@@ -102,6 +102,14 @@
     output wire                         npu_done_ready /* 可接收任务完成状态。 */,
     input  wire [1:0]                   npu_err_code /* 本次任务错误码。 */,
     input  wire [4:0]                   s16_task_status = 5'b0 /* 最近一次十六位空间任务状态。 */,
+    output logic                        cfg_zo_perturb_en /* LCV-QZO Phase 0 权重 ±1 扰动使能。 */,
+    output logic [1:0]                  cfg_zo_vpu_mode /* LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。 */,
+    output logic                        zo_seed_load_pulse /* LCV-QZO LFSR 种子装载与 L1 清零单拍脉冲。 */,
+    output logic [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
+    output logic signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
+    output logic signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
+    input  wire [4:0]                   zo_clz_k_out = 5'd23 /* LCV-QZO CLZ24 动态移位量。 */,
+    input  wire [31:0]                  zo_l1_abs_acc = 32'd0 /* LCV-QZO 32 位 L1 累加值。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */,
@@ -172,6 +180,10 @@
     localparam logic [11:0] REG_SHARED_IA_BANK_MASK = 12'h043;
     localparam logic [11:0] REG_PS_DIRECTORY_ROWS = 12'h044;
     localparam logic [11:0] REG_VECTOR_S16_STATUS = 12'h045; // 0x114, read-only
+    localparam logic [11:0] REG_ZO_CTRL           = 12'h050; // 0x140, R/W + W1P[3]
+    localparam logic [11:0] REG_ZO_SEED           = 12'h051; // 0x144, R/W
+    localparam logic [11:0] REG_ZO_SCALAR         = 12'h052; // 0x148, R/W
+    localparam logic [11:0] REG_ZO_CLZ_STAT       = 12'h053; // 0x14c, read-only
     localparam logic [REG_WIDTH-1:0] NPU_ID  = 32'h4e50_5531;
     localparam bit SHARED_CAPABLE = PS_CAPS[4] &&
         (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
@@ -215,7 +227,7 @@
     wire [11:0] rd_word_addr = s_axil_araddr[13:2];
     wire ctrl_start_commit = write_commit && !npu_busy_q && npu_sa_ready && (wr_word_addr == REG_CTRL) && wr_strb[0] && wr_data[0];
 
-    localparam int p_read_addr_width = $clog2(REG_IM2COL_CACHE_BYTES + 1);
+    localparam int p_read_addr_width = $clog2(REG_ZO_CLZ_STAT + 1);
     localparam int p_read_group_bits = 4;
     localparam int p_read_group_count = 1 << (p_read_addr_width - p_read_group_bits);
     logic [AXIL_DATA_WIDTH-1:0] read_data_next;
@@ -350,6 +362,10 @@
         read_words[p_read_addr_width'(12'h02a)] = 32'd0;
         read_words[p_read_addr_width'(12'h02b)] = 32'd0;
         read_words[p_read_addr_width'(REG_ID)] = NPU_ID;
+        read_words[p_read_addr_width'(REG_ZO_CTRL)] = {29'd0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
+        read_words[p_read_addr_width'(REG_ZO_SEED)] = cfg_zo_seed;
+        read_words[p_read_addr_width'(REG_ZO_SCALAR)] = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
+        read_words[p_read_addr_width'(REG_ZO_CLZ_STAT)] = {zo_l1_abs_acc[31:5], zo_clz_k_out};
     end
 
     // 每组包含十六个读回字，组内由低位地址选择。
@@ -436,11 +452,18 @@
             cfg_ps_control <= '0;
             cfg_shared_ia_banks <= SHARED_CAPABLE ? 32'd1 : 32'd0;
             calc_start          <= 1'b0;
+            cfg_zo_perturb_en   <= 1'b0;
+            cfg_zo_vpu_mode     <= 2'b00;
+            zo_seed_load_pulse  <= 1'b0;
+            cfg_zo_seed         <= 32'h2468_ACE1;
+            cfg_zo_diff_i8      <= 8'sd0;
+            cfg_zo_neg_lr_q8    <= 16'sd0;
             npu_busy_q          <= 1'b0;
             done_sticky         <= 1'b0;
             last_done_data      <= '0;
         end else begin
             calc_start <= 1'b0;
+            zo_seed_load_pulse <= 1'b0;
 
             if (s_axil_bready && bvalid_q) begin
                 bvalid_q <= 1'b0;
@@ -553,6 +576,19 @@
                         if (wr_strb[0]) begin
                             cfg_dataflow_mode <= wr_data[0];
                         end
+                    end
+                    REG_ZO_CTRL: begin
+                        if (wr_strb[0]) begin
+                            cfg_zo_perturb_en <= wr_data[0];
+                            cfg_zo_vpu_mode   <= wr_data[2:1];
+                            if (wr_data[3]) zo_seed_load_pulse <= 1'b1;
+                        end
+                    end
+                    REG_ZO_SEED: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);
+                    REG_ZO_SCALAR: begin
+                        if (wr_strb[0]) cfg_zo_diff_i8 <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_zo_neg_lr_q8[7:0] <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_zo_neg_lr_q8[15:8] <= wr_data[23:16];
                     end
                     default: begin
                     end

@@ -152,7 +152,16 @@ module vector_engine #(
   output logic [4:0] o_s16_pool_channel, // S16 池化当前输出通道编号
   output logic signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
   output logic o_s16_pool_last, // S16 池化当前输出为本像素末通道标志
-  output logic o_s16_pool_cancel // S16 池化写回后端取消脉冲
+  output logic o_s16_pool_cancel, // S16 池化写回后端取消脉冲
+  // LCV-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update) 复用接口
+  input wire logic [1:0] i_zo_vpu_mode = 2'b00,
+  input wire logic i_zo_seed_load = 1'b0,
+  input wire logic signed [7:0] i_zo_diff_i8 = 8'sd0,
+  input wire logic signed [15:0] i_zo_neg_lr_q8 = 16'sd0,
+  input wire logic [TILE-1:0] i_zo_lfsr_z = '0,
+  output logic o_zo_lfsr_step,
+  output logic [4:0] o_zo_clz_k,
+  output logic [31:0] o_zo_l1_abs_acc
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -205,6 +214,16 @@ module vector_engine #(
   logic vector_max;
   logic vector_min;
   logic vector_hadamard;
+  logic zo_ema, zo_upd;
+  logic signed [15:0] add_input_saved16;
+  logic [TILE-1:0] zo_z_tile_q;
+  logic [31:0] zo_l1_abs_acc_q;
+  logic signed [15:0] zo_m_cur, zo_m_new;
+  logic signed [16:0] zo_m_decay, zo_m_delta, zo_m_sum;
+  logic [15:0] zo_m_abs;
+  logic zo_ema_write_en;
+  logic [TILE_INDEX_W-1:0] zo_ema_write_index;
+  logic signed [15:0] zo_ema_write_data;
   logic [31:0] channels;
   logic [31:0] position;
   logic position_is_last;
@@ -516,6 +535,9 @@ module vector_engine #(
     .rst_n(rst_n),
     .i_start(start),
     .i_cfg(cfg),
+    .i_zo_vpu_mode(i_zo_vpu_mode),
+    .o_zo_ema(zo_ema),
+    .o_zo_upd(zo_upd),
     .i_s16_pool_active(s16_pool_active),.i_s16_pool_allow(s16_pool_allow),
     .i_s16_pool_fault(s16_pool_fault),.i_s16_pool_done(s16_pool_done),.i_s16_pool_backend_busy(s16_pool_backend_busy),
     .o_ready(ready),
@@ -717,6 +739,8 @@ module vector_engine #(
     .rst_n(rst_n),
     .i_start(start),
     .i_cfg(cfg),
+    .i_zo_ema(zo_ema),
+    .i_zo_upd(zo_upd),
     .i_dma_cfg_ready(dma_cfg_ready),
     .o_dma_conv_enable(dma_conv_enable),
     .o_dma_range_enable(dma_range_enable),
@@ -891,6 +915,12 @@ module vector_engine #(
     .i_win_rsp_col(win_rsp_col),
     .i_win_rsp_data(win_rsp_data),
     .i_win_rsp_mask(win_rsp_mask),
+    .i_zo_ema(zo_ema),
+    .i_zo_upd(zo_upd),
+    .i_zo_ema_write_en(zo_ema_write_en),
+    .i_zo_ema_write_index(zo_ema_write_index),
+    .i_zo_ema_write_data(zo_ema_write_data),
+    .o_add_input_saved16(add_input_saved16),
     .o_quant_req_multiplier(quant_req_multiplier),
     .o_quant_req_right(quant_req_right),
     .o_weight_read_en(o_weight_read_en),
@@ -990,6 +1020,7 @@ module vector_engine #(
   vector_config_check #(.TILE(TILE),.PE_COUNT(PE_COUNT),.MAX_TAPS(MAX_TAPS),.POOL_MAX_TAPS(POOL_MAX_TAPS)) u_config_check (
     .clk,.rst_n,.start(state==CHECK),.cfg(c),.ready(config_check_ready),
     .i_input_range(global_pool),
+    .i_zo_vpu_mode(zo_ema ? 2'b01 : zo_upd ? 2'b10 : 2'b00),
     .done(config_check_done),.error(config_check_error),
     .kernel_count(checked_kernel_count),.position_count(checked_position_count),
     .input_bytes(),.output_bytes(),.weight_bytes(),
@@ -998,8 +1029,10 @@ module vector_engine #(
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
     wire [31:0] word_value = word_index==0 && !byte_output && !vector_hadamard ?
         reduce_acc : acc_buf[word_index];
-    // 标量字节结果保存在已消费的累加项中，DW 使用独立的双组结果存储。
-    assign writeback_words[32*word_index+:32] = {word_value[31:8],
+    wire [31:0] zo_ema_word = (word_index < TILE/2) ?
+        {acc_buf[2*word_index+1][15:0], acc_buf[2*word_index][15:0]} : 32'd0;
+    // 标量字节结果保存在已消费的累加项中，DW 使用独立的双组结果存储，ZO_EMA 打包 16 位动量。
+    assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : {word_value[31:8],
         depthwise ? dw_result_bytes[dw_result_read_slot][word_index] : word_value[7:0]};
   end
   assign writeback_request_valid = depthwise ?
@@ -1245,13 +1278,47 @@ module vector_engine #(
   assign add_rhs_offset = $signed({add_rhs[7],add_rhs})+$signed(c.add.input2_offset[8:0]);
   // 加载、舍入和求和周期分别准备下一次乘法操作数。
   // 输出缩放阶段所需的和也保存在同一个寄存器中。
+  // LCV-QZO Phase 1 (ZO_EMA) 单通道组合计算与 L1 绝对值累加 + CLZ24
+  assign o_zo_lfsr_step = zo_ema && (state == LOAD_VERIFY) && (load_kind == LD_A);
+  always_comb begin
+    zo_m_cur   = input_buf[compute_index[$clog2(TILE)-1:0]];
+    zo_m_decay = $signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]});
+    zo_m_delta = zo_z_tile_q[compute_index[$clog2(TILE)-1:0]] ?
+                 $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8}) :
+                 -$signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
+    zo_m_sum   = zo_m_decay + zo_m_delta;
+    if (zo_m_sum > 17'sd32767)       zo_m_new = 16'sd32767;
+    else if (zo_m_sum < -17'sd32767) zo_m_new = -16'sd32767;
+    else                             zo_m_new = zo_m_sum[15:0];
+    zo_m_abs   = zo_m_new[15] ? $unsigned(-zo_m_new) : $unsigned(zo_m_new);
+    zo_ema_write_en    = zo_ema && (state == EXECUTE_COMMIT);
+    zo_ema_write_index = compute_index;
+    zo_ema_write_data  = zo_m_new;
+  end
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      zo_z_tile_q     <= '0;
+      zo_l1_abs_acc_q <= 32'd0;
+    end else begin
+      if (o_zo_lfsr_step) zo_z_tile_q <= i_zo_lfsr_z;
+      if (i_zo_seed_load) zo_l1_abs_acc_q <= 32'd0;
+      else if (zo_ema_write_en) zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
+    end
+  end
+  zo_clz24 u_zo_clz24 (.i_val(zo_l1_abs_acc_q[29:6]), .o_clz(o_zo_clz_k));
+  assign o_zo_l1_abs_acc = zo_l1_abs_acc_q;
+
   always_ff @(posedge clk) begin
     if(state==LOAD_WAIT && load_kind==LD_B && read_done_q && add_s8)
       add_operand<=32'(add_first_lhs_offset);
+    else if(state==LOAD_WAIT && load_kind==LD_B && read_done_q && zo_upd)
+      add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[0]));
     else if(state==ADD_ROUND_WAIT && add_stage==0)
       add_operand<=32'(add_rhs_offset);
     else if(state==ADD_SUM)
       add_operand<=add_input_sum;
+    else if(state==ADD_STORE && !writeback_busy && compute_index+1<active && zo_upd)
+      add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[compute_index+1'b1]));
     else if(state==ADD_STORE && !writeback_busy && compute_index+1<active)
       add_operand<=32'(add_next_lhs_offset);
   end
@@ -1331,9 +1398,10 @@ module vector_engine #(
 
   assign multiplier_a=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_input_magnitude)) : $signed({24'd0,avg_estimate_q})) :
-      add_s8 ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
+      (add_s8 || zo_upd) ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
   assign multiplier_b=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
+      zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
       add_s8 ? add_multiplier : softmax_s8 ? soft_mul_b : 32'sd0;
   vector_scalar_multiplier u_scalar_multiplier (
     .clk(clk),.a(multiplier_a),.b(multiplier_b),.product(multiplier_product));
@@ -1377,7 +1445,7 @@ module vector_engine #(
 
   // 乘法器已完成的输出直接进入舍入输入寄存器，乘积与移位量同拍保存。
   assign rounding_input = avg_pool ? $signed(64'(serial_acc_read_data)) : multiplier_product;
-  assign rounding_amount = add_s8 ? add_right : avg_shift;
+  assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : add_s8 ? add_right : avg_shift;
   vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
     .clk(clk),.value(rounding_input),.amount(rounding_amount),.result(rounding_result),.floor_value(rounding_floor));
   // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
@@ -1385,9 +1453,11 @@ module vector_engine #(
   assign activation_i_average_floor = rounding_floor[7:0];
   assign activation_i_average_rounded = rounding_result[7:0];
   assign activation_i_average_divided = avg_signed_q;
-  assign activation_cfg_output_offset = c.output_offset;
-  assign activation_cfg_bounds[0] = c.activation_min;
-  assign activation_cfg_bounds[1] = c.activation_max;
+  assign activation_cfg_output_offset = zo_upd ?
+      $signed({{24{rhs_buf[compute_index[$clog2(TILE)-1:0]][7]}}, rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0]}) :
+      c.output_offset;
+  assign activation_cfg_bounds[0] = zo_upd ? -32'sd127 : c.activation_min;
+  assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
   assign add_clamped = activation_o_result[1];
   assign avg_power_result = activation_o_result[2];
   assign avg_div_result = activation_o_result[3];

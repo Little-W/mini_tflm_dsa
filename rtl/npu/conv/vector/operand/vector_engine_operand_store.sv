@@ -118,7 +118,13 @@ module vector_engine_operand_store #(
   output logic signed [7:0] o_weight_lane [p_pe_count], // 送入本组计算单元的八位有符号权重。
   output logic signed [31:0] o_accum_lane [p_pe_count], // 送入本组计算单元的三十二位累加初值。
   output logic signed [31:0] o_params_o_multiplier, // 当前串行量化通道的有符号乘数。
-  output logic [5:0] o_params_o_right_shift // 当前串行量化通道的右移位数。
+  output logic [5:0] o_params_o_right_shift, // 当前串行量化通道的右移位数。
+  input wire logic i_zo_ema = 1'b0,
+  input wire logic i_zo_upd = 1'b0,
+  input wire logic i_zo_ema_write_en = 1'b0,
+  input wire logic [p_tile_index_w-1:0] i_zo_ema_write_index = '0,
+  input wire logic signed [15:0] i_zo_ema_write_data = 16'sd0,
+  output logic signed [15:0] o_add_input_saved16
 );
   logic [31:0] win_rsp_col;
   logic signed [15:0] win_rsp_data [p_window_lanes];
@@ -160,6 +166,9 @@ module vector_engine_operand_store #(
   logic signed [15:0] rhs_buf [p_tile];
   logic [7:0] input_softmax_data;
   logic [7:0] add_input_saved;
+  logic signed [15:0] add_input_saved16;
+  wire ld_a_is_16bits = c.vector_s16 || i_zo_ema || i_zo_upd;
+  wire ld_b_is_16bits = c.vector_s16 && !i_zo_upd;
   logic weight_row_last_fire;
   logic weight_data_ready;
   logic shared_weight_write_pending;
@@ -241,6 +250,7 @@ module vector_engine_operand_store #(
   assign o_rhs_buf = rhs_buf;
   assign o_input_softmax_data = input_softmax_data;
   assign o_add_input_saved = add_input_saved;
+  assign o_add_input_saved16 = add_input_saved16;
   assign o_weight_row_last_fire = weight_row_last_fire;
   assign o_weight_data_ready = weight_data_ready;
   assign o_shared_weight_write_pending = shared_weight_write_pending;
@@ -394,17 +404,20 @@ module vector_engine_operand_store #(
     else if (spatial && !global_pool)
       input_vector_base = (p_input_index_w+1)'(input_read_base) + (p_input_index_w+1)'(compute_index);
   end
-  assign input_scalar_index = add_s8 ?
+  assign input_scalar_index = (add_s8 || i_zo_upd) ?
       (state==vector_engine_control_pkg::ADD_CLAMP || state==vector_engine_control_pkg::ADD_STORE ? p_input_index_w'(compute_index+1'b1) : '0) :
       p_input_index_w'(soft_input_index);
-  assign input_bank_read_row = add_s8 || softmax_s8 ?
+  assign input_bank_read_row = add_s8 || i_zo_upd || softmax_s8 ?
       p_input_row_width'(input_scalar_index>>$clog2(p_input_banks)) :
       p_input_row_width'(input_vector_base>>$clog2(p_input_banks));
-  // Add 在结果限幅周期准备下一项，Softmax 在读取状态等待寄存数据。
+  // Add/ZO_UPD 在结果限幅周期准备下一项，Softmax 在读取状态等待寄存数据。
   if (p_input_bank_storage) begin : g_add_input_prepare
     always_ff @(posedge clk) begin
       if (add_s8 || softmax_s8) add_input_saved <= input_scalar_data[7:0];
+      if (i_zo_upd) add_input_saved16 <= input_scalar_data;
     end
+  end else begin : g_add_input_prepare_general
+    assign add_input_saved16 = 16'sd0;
   end
   generate if (p_input_bank_storage) begin : g_input_memory_read
     logic read_valid, half_group;
@@ -414,7 +427,7 @@ module vector_engine_operand_store #(
       if ((input_vector_base>>$clog2(p_input_banks)) < (p_input_index_w+1)'(p_input_bank_rows))
         read_valid = 1'b1;
     end
-    assign input_scalar_data = {8'd0, input_bank_read_data[input_scalar_index[$clog2(p_input_banks)-1:0]][7:0]};
+    assign input_scalar_data = input_bank_read_data[input_scalar_index[$clog2(p_input_banks)-1:0]];
     assign input_softmax_data = add_input_saved;
     for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
       assign input_lane[lane] = read_valid ?
@@ -870,7 +883,7 @@ module vector_engine_operand_store #(
     localparam int p_window_bank = bank % p_window_lanes;
     logic signed [15:0] dma_bank_data;
 
-    assign dma_bank_data = c.vector_s16 ? rd_data[p_s16_lane] : rd_data[p_s8_lane];
+    assign dma_bank_data = ld_a_is_16bits ? rd_data[p_s16_lane] : rd_data[p_s8_lane];
     if (p_input_bank_storage) begin : g_shared_rotation
       assign input_bank_data[bank] = spatial ? window_bank_data[p_window_bank] : dma_bank_data;
     end else begin : g_separate_rotation
@@ -887,9 +900,9 @@ module vector_engine_operand_store #(
       logic [p_input_index_w-1:0] load_index;
       logic load_valid, write_valid;
 
-      assign load_index = c.vector_s16 ? dma_input_write_index[bank%(p_bus_bytes/2)] :
+      assign load_index = ld_a_is_16bits ? dma_input_write_index[bank%(p_bus_bytes/2)] :
           dma_input_write_index[bank%p_bus_bytes];
-      assign load_valid = (c.vector_s16 ? dma_input_write_valid[bank%(p_bus_bytes/2)] :
+      assign load_valid = (ld_a_is_16bits ? dma_input_write_valid[bank%(p_bus_bytes/2)] :
           dma_input_write_valid[bank%p_bus_bytes]) &&
           load_index[$clog2(p_input_banks)-1:0] == $clog2(p_input_banks)'(bank);
       assign write_valid = pool_bank_valid[bank] || window_bank_valid[bank] || load_valid;
@@ -917,7 +930,7 @@ module vector_engine_operand_store #(
       localparam int p_s8_lane=entry%p_bus_bytes;
       localparam int p_s16_lane=entry%(p_bus_bytes/2);
       logic load_match;
-      assign load_match =c.vector_s16 ?
+      assign load_match =ld_a_is_16bits ?
           dma_input_write_valid[p_s16_lane] && dma_input_write_index[p_s16_lane]==p_input_index_w'(entry) :
           dma_input_write_valid[p_s8_lane] && dma_input_write_index[p_s8_lane]==p_input_index_w'(entry);
       logic write_enable;
@@ -1035,7 +1048,7 @@ module vector_engine_operand_store #(
       rhs_write_data[bank] = rd_data[bank];
       rhs_write_valid[bank] = rd_valid[bank];
       rhs_write_index[bank] = 32'(rd_col_base) + 32'(bank);
-      if (c.vector_s16) begin
+      if (ld_b_is_16bits) begin
         rhs_write_data[bank] = rd_data[p_s16_lane];
         rhs_write_valid[bank] = rd_valid[p_s16_lane];
         rhs_write_index[bank] = 32'(rd_col_base) + 32'(p_s16_lane);
@@ -1075,10 +1088,15 @@ module vector_engine_operand_store #(
         ({32{bias_write}} & bias_buf[entry]) |
         ({32{constant_write}} & accumulator_init_data);
     // 字节输出在当前累加项已完成全部读取后更新低字节。
+    wire zo_ema_entry_we = i_zo_ema_write_en && (i_zo_ema_write_index == p_tile_index_w'(entry));
     always_ff @(posedge clk) begin
-      if (rst_n && write_enable) acc_buf[entry][31:8] <= write_value[31:8];
       if (rst_n) begin
-        if (result_write_enable[entry]) acc_buf[entry][7:0] <= result_write_data[entry];
+        if (zo_ema_entry_we) acc_buf[entry][31:8] <= {16'd0, i_zo_ema_write_data[15:8]};
+        else if (write_enable) acc_buf[entry][31:8] <= write_value[31:8];
+      end
+      if (rst_n) begin
+        if (zo_ema_entry_we) acc_buf[entry][7:0] <= i_zo_ema_write_data[7:0];
+        else if (result_write_enable[entry]) acc_buf[entry][7:0] <= result_write_data[entry];
         else if (write_enable) acc_buf[entry][7:0] <= write_value[7:0];
       end
     end

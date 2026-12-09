@@ -405,3 +405,5 @@
 ../../rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_lookahead_issue.sv
 ../../rtl/npu/loaders/ia/coordinate/ia_ordered_coordinate.sv
 ../../rtl/npu/loaders/kernel/count/kernel_traversal_count.sv
+../../rtl/npu/zo/zo_lfsr.sv
+../../rtl/npu/zo/zo_clz24.sv

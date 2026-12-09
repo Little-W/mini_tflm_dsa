@@ -74,6 +74,16 @@ module npu_top #(
     input wire logic [REG_WIDTH-1:0] cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
     input wire logic [31:0] cfg_ps_control = 32'd0, // 部分和容量及存储格式控制字段。
     input wire logic [31:0] cfg_shared_ia_banks = 32'd0, // 为输入激活分配的共享存储分组数。
+    input wire logic        cfg_zo_perturb_en = 1'b0,
+    input wire logic [1:0]  cfg_zo_vpu_mode = 2'b00,
+    input wire logic        zo_seed_load_pulse = 1'b0,
+    input wire logic [31:0] cfg_zo_seed = 32'h2468_ACE1,
+    input wire logic signed [7:0]  cfg_zo_diff_i8 = 8'sd0,
+    input wire logic signed [15:0] cfg_zo_neg_lr_q8 = 16'sd0,
+    input wire logic        i_lbist_en = 1'b0,
+    output logic [4:0]      zo_clz_k_out,
+    output logic [31:0]     zo_l1_abs_acc,
+    output logic [31:0]     o_zo_lfsr_state,
     output logic sa_ready,  // 系统就绪信号
 
     //==== 完成握手接口 ====
@@ -246,9 +256,21 @@ module npu_top #(
     logic vector_dma_cfg_valid;
     logic vector_dma_conv_enable;
     logic vector_dma_range_enable;
-    assign s16_spatial_request = cfg_vector.vector_s16 &&
+    assign s16_spatial_request = (cfg_zo_vpu_mode == 2'b00) && cfg_vector.vector_s16 &&
         (cfg_vector.op == vector_engine_pkg::DW_S8 || cfg_vector.op == vector_engine_pkg::AVGPOOL_S8 ||
          cfg_vector.op == vector_engine_pkg::MAXPOOL_S8);
+    logic [31:0] zo_lfsr_state;
+    logic zo_lfsr_step_kernel, zo_lfsr_step_vpu;
+    zo_lfsr u_zo_lfsr (
+        .clk          (clk),
+        .rst_n        (rst_n),
+        .i_lbist_en   (i_lbist_en),
+        .i_zo_lfsr_en (zo_lfsr_step_kernel | zo_lfsr_step_vpu),
+        .i_seed_load  (zo_seed_load_pulse),
+        .i_seed_in    (cfg_zo_seed),
+        .o_lfsr       (zo_lfsr_state)
+    );
+    assign o_zo_lfsr_state = zo_lfsr_state;
     s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
         .p_shared_capable(SHARED_RAM_ENABLED), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT),
         .p_bus_width(BUS_WIDTH), .p_window_lanes(WINDOW_LANES), .p_shared_banks(SHARED_PHYSICAL_BANKS))
@@ -887,9 +909,20 @@ module npu_top #(
             .wr_rows_to_write(s16_engine_wr_rows), .wr_burst_len_m1(s16_engine_wr_len),
             .src_wdata(s16_engine_wdata), .src_wmask(s16_engine_wmask), .src_wvalid(s16_engine_wvalid),
             .src_wready(dw_src_wready), .wr_busy(dw_wr_busy), .wr_done(dw_wr_done),
-            .wr_error(dw_wr_error)
+            .wr_error(dw_wr_error),
+            .i_zo_vpu_mode(cfg_zo_vpu_mode),
+            .i_zo_seed_load(zo_seed_load_pulse),
+            .i_zo_diff_i8(cfg_zo_diff_i8),
+            .i_zo_neg_lr_q8(cfg_zo_neg_lr_q8),
+            .i_zo_lfsr_z(zo_lfsr_state[SIZE-1:0]),
+            .o_zo_lfsr_step(zo_lfsr_step_vpu),
+            .o_zo_clz_k(zo_clz_k_out),
+            .o_zo_l1_abs_acc(zo_l1_abs_acc)
         );
     end else begin : g_no_vector_engine
+        assign zo_lfsr_step_vpu = 1'b0;
+        assign zo_clz_k_out = 5'd23;
+        assign zo_l1_abs_acc = 32'd0;
         assign engine_o_weight_read_en = 1'b0;
         assign engine_o_weight_read_addr = '0;
         assign engine_o_weight_write_en = 1'b0;
@@ -1633,7 +1666,10 @@ module npu_top #(
         .o_run_compact(run_compact),
         .o_shared_allocation_invalid(shared_allocation_invalid),
         .o_shared_ia_banks_q(shared_ia_banks_q),
-        .o_write_oa_req(write_oa_req)
+        .o_write_oa_req(write_oa_req),
+        .i_zo_perturb_en(cfg_zo_perturb_en),
+        .i_zo_lfsr_z(zo_lfsr_state[SIZE-1:0]),
+        .o_zo_lfsr_step(zo_lfsr_step_kernel)
     );
 
     npu_operand_cache_bridge #(

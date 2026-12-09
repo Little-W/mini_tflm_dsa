@@ -60,6 +60,7 @@ CASES = {
                     'rtl/npu/conv/vector/vector_round_shift.sv', 'rtl/npu/conv/vector/vector_scalar_multiplier.sv',
                     'rtl/npu/conv/vector/vector_pe.sv', 'rtl/npu/conv/vector/softmax/vector_softmax.sv',
                     'rtl/npu/conv/vector/operand/vector_quant_params.sv',
+                    'rtl/npu/zo/zo_clz24.sv',
                     'rtl/npu/conv/vector/vector_engine.sv'],
         'configuration': '16 result lanes, 8 vector processing elements, 64-bit bus',
     },

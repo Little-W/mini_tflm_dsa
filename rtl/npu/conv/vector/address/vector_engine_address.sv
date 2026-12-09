@@ -184,7 +184,9 @@ module vector_engine_address #(
   output logic [p_bus_shift:0] o_pool_beat_count, // 当前池化返回拍包含的有效元素数。
   output logic o_pool_read_complete_saved, // DMA 完成时保存的池化输入数量完整条件。
   output logic [31:0] o_position_next, // 当前线性输出位置加一后的结果。
-  output logic [31:0] o_write_origin_next // 下一写回阶段需要采用的输出字节地址。
+  output logic [31:0] o_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
+  input wire logic i_zo_ema = 1'b0,
+  input wire logic i_zo_upd = 1'b0
 );
   logic start;
   vector_engine_pkg::vector_engine_cfg_t cfg;
@@ -1157,7 +1159,8 @@ module vector_engine_address #(
           ({32{i_load_read_select[0]}} & {16'd0, channel_base}) |
           ({32{i_load_read_select[1]}} & ((depthwise && c.vector_s16) ? {13'd0, channel_base, 3'b000} : {14'd0, channel_base, 2'b00})) |
           ({32{|i_load_read_select[3:2]}} & {14'd0, channel_base, 2'b00}) |
-          ({32{|i_load_read_select[5:4]}} & (vector_offset << c.vector_s16));
+          ({32{i_load_read_select[4]}} & (vector_offset << (c.vector_s16 || i_zo_ema || i_zo_upd))) |
+          ({32{i_load_read_select[5]}} & (vector_offset << (c.vector_s16 && !i_zo_upd)));
     end else begin
       case (load_kind)
         vector_engine_control_pkg::LD_WEIGHT: begin
@@ -1175,11 +1178,11 @@ module vector_engine_address #(
         end
         vector_engine_control_pkg::LD_A: begin
           read_select_i_load_base = c.input_base;
-          read_select_i_load_offset = vector_offset << c.vector_s16;
+          read_select_i_load_offset = vector_offset << (c.vector_s16 || i_zo_ema || i_zo_upd);
         end
         vector_engine_control_pkg::LD_B: begin
           read_select_i_load_base = c.rhs_base;
-          read_select_i_load_offset = vector_offset << c.vector_s16;
+          read_select_i_load_offset = vector_offset << (c.vector_s16 && !i_zo_upd);
         end
         default: begin end
       endcase
@@ -1210,7 +1213,7 @@ module vector_engine_address #(
     rd_row_stride = 0;
     rd_rows_to_read = 1;
     rd_valid_cols = 32'(active);
-    rd_use_16bits = !spatial && c.vector_s16;
+    rd_use_16bits = !spatial && ((load_kind == vector_engine_control_pkg::LD_A) ? (c.vector_s16 || i_zo_ema || i_zo_upd) : (c.vector_s16 && !i_zo_upd));
     load_bytes = 32'(active) << rd_use_16bits;
     case (load_kind)
       vector_engine_control_pkg::LD_WEIGHT: begin
@@ -1283,10 +1286,13 @@ module vector_engine_address #(
         write_main_offset = position_offset;
         write_channel_offset = channel_base;
       end
+    end else if (i_zo_ema) begin
+      write_address_offset = vector_offset << 1;
+      write_main_offset = vector_offset << 1;
     end else if (i_vector_hadamard) begin
       write_address_offset = vector_offset << 2;
       write_main_offset = vector_offset << 2;
-    end else if (i_add_s8) begin
+    end else if (i_add_s8 || i_zo_upd) begin
       write_address_offset = vector_offset;
       write_main_offset = vector_offset;
     end

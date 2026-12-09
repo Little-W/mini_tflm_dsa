@@ -8,6 +8,7 @@ module vector_config_check #(
 ) (
   input wire logic clk /* 模块工作时钟。 */,rst_n /* 低有效复位输入。 */,start /* 启动一次向量任务配置检查。 */,
   input wire logic i_input_range, // 为输入张量读取方式选择受检地址区间。
+  input wire logic [1:0] i_zo_vpu_mode = 2'b00, // LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。
   input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
   output logic ready /* 能够接收新的配置检查请求。 */,done /* 本次配置检查完成。 */,error /* 配置字段、尺寸或地址范围检查失败。 */,
   output logic [31:0] kernel_count /* 卷积核或池化窗口包含的位置总数。 */,position_count /* 输出图像的空间位置总数。 */,
@@ -101,11 +102,14 @@ module vector_config_check #(
       ($signed(cfg.activation_min[7:0]) <= $signed(cfg.activation_max[7:0]));
   assign ready=state==IDLE;
   assign done=state==COMPLETE;
-  assign spatial=cfg.op<=MINPOOL_S8;
-  assign depthwise=cfg.op==DW_S8;
-  assign add_s8=cfg.op==ADD_S8;
-  assign softmax_s8=cfg.op==SOFTMAX_S8;
-  assign binary_vector=cfg.op==VEC_DOT || cfg.op==VEC_HADAMARD || add_s8;
+  wire zo_ema = (i_zo_vpu_mode == 2'b01);
+  wire zo_upd = (i_zo_vpu_mode == 2'b10);
+  wire zo_any = zo_ema || zo_upd;
+  assign spatial=!zo_any && (cfg.op<=MINPOOL_S8);
+  assign depthwise=!zo_any && (cfg.op==DW_S8);
+  assign add_s8=!zo_any && (cfg.op==ADD_S8);
+  assign softmax_s8=!zo_any && (cfg.op==SOFTMAX_S8);
+  assign binary_vector=zo_upd || (!zo_any && (cfg.op==VEC_DOT || cfg.op==VEC_HADAMARD || add_s8));
   wire [15:0] last_output_y=cfg.image.output_h-16'd1;
   wire [15:0] last_output_x=cfg.image.output_w-16'd1;
   always_comb begin
@@ -138,7 +142,10 @@ module vector_config_check #(
 
   always_comb begin
     static_fields_ok=cfg.op<=SOFTMAX_S8;
-    if (spatial) begin
+    if (zo_any) begin
+      static_fields_ok = (cfg.length != 0) && (cfg.input_base[0] == 1'b0) &&
+                         (zo_upd || cfg.output_base[0] == 1'b0);
+    end else if (spatial) begin
       static_fields_ok=static_fields_ok && cfg.image.input_h!=0 && cfg.image.input_w!=0 && cfg.image.input_c!=0 &&
         cfg.image.output_h!=0 && cfg.image.output_w!=0 && cfg.image.kernel_h!=0 && cfg.image.kernel_w!=0 &&
         cfg.image.stride_h!=0 && cfg.image.stride_w!=0 && cfg.image.dilation_h!=0 && cfg.image.dilation_w!=0 &&
@@ -194,7 +201,7 @@ module vector_config_check #(
       1: begin selected_base=cfg.input_base;selected_bytes=input_bytes;selected_enable=1;end
       2: begin
         selected_base=cfg.rhs_base;
-        selected_bytes=depthwise ? weight_bytes : softmax_s8 ? 64'd1024 : input_bytes;
+        selected_bytes=depthwise ? weight_bytes : softmax_s8 ? 64'd1024 : zo_upd ? {32'd0,cfg.length} : input_bytes;
         selected_enable=depthwise || binary_vector || softmax_s8;
       end
       3: begin
@@ -226,8 +233,9 @@ module vector_config_check #(
         if (spatial) state<=CALCULATE;
         else begin
           kernel_count<=0;position_count<=0;weight_bytes<=0;
-          input_bytes<={32'd0,cfg.length}<<cfg.vector_s16;
-          output_bytes<=(add_s8 || softmax_s8) ? {32'd0,cfg.length} :
+          input_bytes<=zo_any ? ({32'd0,cfg.length}<<1) : ({32'd0,cfg.length}<<cfg.vector_s16);
+          output_bytes<=zo_ema ? ({32'd0,cfg.length}<<1) :
+              (zo_upd || add_s8 || softmax_s8) ? {32'd0,cfg.length} :
               cfg.op==VEC_HADAMARD ? {30'd0,cfg.length,2'b00} : 64'd4;
           state<=FIELDS;
         end
@@ -263,7 +271,8 @@ module vector_config_check #(
       end
       RANGE_COMPARE: begin
         if (range_enable_q && (!range_size_ok || range_end_q[32] ||
-            (range_index!=0 && !(range_before_output || output_before_range)))) begin
+            (range_index!=0 && !(range_before_output || output_before_range) &&
+             !(((zo_ema && range_index==3'd1) || (zo_upd && range_index==3'd2)) && (range_base_q == cfg.output_base))))) begin
           error<=1;state<=COMPLETE;
         end else begin
           if (range_index==0) output_end_q<=range_end_q;

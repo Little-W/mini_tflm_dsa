@@ -72,7 +72,11 @@ module kernel_loader #(
     // 后台状态独立于当前授予，供顶层在末级合并同周期中止。
     output logic                        o_prefetch_quiescent, // 后台预取、传输及返回槽位均已空闲。
     // 供任务接收在后台空闲条件下判断当前需求请求。
-    output logic                        o_admission_request // 用于任务接收判断的当前需求装载请求。
+    output logic                        o_admission_request, // 用于任务接收判断的当前需求装载请求。
+    // LCV-QZO Phase 0 权重在线 ±1 扰动接口（线性行序对齐）。
+    input  wire logic                   i_zo_perturb_en = 1'b0,
+    input  wire logic [SIZE-1:0]        i_zo_lfsr_z = '0,
+    output logic                        o_zo_lfsr_step
 );
 
   typedef enum logic [1:0] {TOP_IDLE, TOP_INIT, TOP_RUN} top_state_t;
@@ -773,8 +777,21 @@ module kernel_loader #(
       assign dma_row_valid = last_ext_beat;
       assign dma_row_idx = ext_dma_wr_row;
       assign raw_dma_done = ext_dma_done;
+      assign o_zo_lfsr_step = i_zo_perturb_en && dma_row_valid;
       always_comb begin
-        for (int c = 0; c < SIZE; c++) dma_row_data[c] = row_emit_n[c];
+        for (int c = 0; c < SIZE; c++) begin
+          if (i_zo_perturb_en && (REG_WIDTH'(c) < ext_dma_logical_cols_r[ext_dma_wr_slot])) begin
+            if (i_zo_lfsr_z[c]) begin
+              dma_row_data[c] = (row_emit_n[c] >= $signed(DATA_WIDTH'(127))) ?
+                                $signed(DATA_WIDTH'(127)) : (row_emit_n[c] + $signed(DATA_WIDTH'(1)));
+            end else begin
+              dma_row_data[c] = (row_emit_n[c] <= -$signed(DATA_WIDTH'(127))) ?
+                                -$signed(DATA_WIDTH'(127)) : (row_emit_n[c] - $signed(DATA_WIDTH'(1)));
+            end
+          end else begin
+            dma_row_data[c] = row_emit_n[c];
+          end
+        end
       end
 
   // 有效传输的最后一个元素决定整行完成，支持不连续的有效通道。
