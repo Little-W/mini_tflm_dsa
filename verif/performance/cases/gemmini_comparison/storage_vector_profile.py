@@ -10,6 +10,35 @@ def expression(text, name, *, local=False):
     return re.sub(r"\s+", "", match[1]) if match else None
 
 
+def _requant_compute_lanes(source, *, size, pe_count, bank_count, shared_enabled):
+    simple = re.fullmatch(
+        r"SHARED_RAM_ENABLED&&SHARED_PHYSICAL_BANKS<(\d+)&&SIZE>(\d+)&&"
+        r"\(SIZE%(\d+)\)==0\?(\d+):SIZE", source or "")
+    if simple:
+        active = (shared_enabled and bank_count < int(simple[1]) and
+                  size > int(simple[2]) and size % int(simple[3]) == 0)
+        return int(simple[4]) if active else size
+
+    nested = re.fullmatch(
+        r"SHARED_RAM_ENABLED&&SHARED_PHYSICAL_BANKS<(\d+)&&SIZE>(\d+)&&"
+        r"\(SIZE%(\d+)\)==0\?\(\(VECTOR_PE_COUNT>=(\d+)&&SIZE>=(\d+)&&"
+        r"\(SIZE%(\d+)\)==0\)\?(\d+):\(SIZE>=(\d+)&&"
+        r"\(SIZE%(\d+)\)==0\)\?(\d+):(\d+)\):SIZE", source or "")
+    if nested:
+        active = (shared_enabled and bank_count < int(nested[1]) and
+                  size > int(nested[2]) and size % int(nested[3]) == 0)
+        if not active:
+            return size
+        if (pe_count >= int(nested[4]) and size >= int(nested[5]) and
+                size % int(nested[6]) == 0):
+            return int(nested[7])
+        if size >= int(nested[8]) and size % int(nested[9]) == 0:
+            return int(nested[10])
+        return int(nested[11])
+
+    raise ValueError("无法解释共享矩阵量化并行参数：" + str(source))
+
+
 def resolve_vector_configuration(repo, *, pe_count, bank_count, bus_width=64, shared_enabled=True):
     """仅接受可明确解释的生产参数表达式；未知表达式要求更新解析规则。"""
     repo = Path(repo)
@@ -40,12 +69,9 @@ def resolve_vector_configuration(repo, *, pe_count, bank_count, bus_width=64, sh
         lanes = expression(top, "REQUANT_COMPUTE_LANES", local=True)
         if condition != "REQUANT_COMPUTE_LANES==SIZE":
             raise ValueError("无法解释共享量化选择条件：" + str(condition))
-        match = re.fullmatch(r"SHARED_RAM_ENABLED&&SHARED_PHYSICAL_BANKS<(\d+)&&"
-                             r"SIZE>(\d+)&&\(SIZE%(\d+)\)==0\?(\d+):SIZE", lanes or "")
-        if not match:
-            raise ValueError("无法解释矩阵量化并行参数：" + str(lanes))
-        reduced = shared_enabled and bank_count < int(match[1]) and 16 > int(match[2]) and 16 % int(match[3]) == 0
-        matrix_lanes = int(match[4]) if reduced else 16
+        matrix_lanes = _requant_compute_lanes(
+            lanes, size=16, pe_count=pe_count, bank_count=bank_count,
+            shared_enabled=shared_enabled)
         shared_quant_enable = int(matrix_lanes == 16)
         if quant != "SHARED_QUANT_ENABLE?TILE:1":
             raise ValueError("无法解释共享 DW 量化并行参数：" + str(quant))
@@ -71,13 +97,9 @@ def resolve_vector_configuration(repo, *, pe_count, bank_count, bus_width=64, sh
             ))
         if shared_request_path:
             lanes = expression(top, "REQUANT_COMPUTE_LANES", local=True)
-            match = re.fullmatch(r"SHARED_RAM_ENABLED&&SHARED_PHYSICAL_BANKS<(\d+)&&"
-                                 r"SIZE>(\d+)&&\(SIZE%(\d+)\)==0\?(\d+):SIZE", lanes or "")
-            if not match:
-                raise ValueError("无法解释共享 DW 量化并行参数：" + str(lanes))
-            reduced = (shared_enabled and bank_count < int(match[1]) and
-                       16 > int(match[2]) and 16 % int(match[3]) == 0)
-            quantization_lanes = int(match[4]) if reduced else 16
+            quantization_lanes = _requant_compute_lanes(
+                lanes, size=16, pe_count=pe_count, bank_count=bank_count,
+                shared_enabled=shared_enabled)
             shared_quant_enable = 1
         else:
             quantization_lanes = 1

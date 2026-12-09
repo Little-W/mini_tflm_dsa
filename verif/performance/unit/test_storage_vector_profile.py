@@ -8,7 +8,12 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'verif/performance/support/gemmini_comparison'))
 from unit_paths import temporary_directory
-from storage_vector_profile import resolve_vector_configuration, resolve_cache_configuration
+from storage_vector_profile import (
+    _requant_compute_lanes,
+    expression,
+    resolve_cache_configuration,
+    resolve_vector_configuration,
+)
 
 
 class StorageVectorProfileChecks(unittest.TestCase):
@@ -56,14 +61,24 @@ class StorageVectorProfileChecks(unittest.TestCase):
                     self.assertEqual(row["shared_quant_enable"], 1)
                     self.assertEqual(row["window_lanes"], pe)
 
-    def test_current_design_shared_depthwise_requantizer(self):
+    def test_current_design_depthwise_requantizer_selection(self):
         full_width = resolve_vector_configuration(ROOT, pe_count=16, bank_count=9)
         self.assertEqual(full_width["quantization_lanes"], 16)
         self.assertEqual(full_width["shared_quant_enable"], 1)
 
         reduced_width = resolve_vector_configuration(ROOT, pe_count=16, bank_count=7)
-        self.assertEqual(reduced_width["quantization_lanes"], 2)
+        self.assertEqual(reduced_width["quantization_lanes"], 8)
         self.assertEqual(reduced_width["shared_quant_enable"], 1)
+
+    def test_nested_matrix_lane_expression(self):
+        source = expression((ROOT / "rtl/npu/top/npu_top.sv").read_text(),
+                            "REQUANT_COMPUTE_LANES", local=True)
+        self.assertEqual(_requant_compute_lanes(
+            source, size=16, pe_count=16, bank_count=7, shared_enabled=True), 8)
+        self.assertEqual(_requant_compute_lanes(
+            source, size=16, pe_count=8, bank_count=7, shared_enabled=True), 4)
+        self.assertEqual(_requant_compute_lanes(
+            source, size=16, pe_count=16, bank_count=9, shared_enabled=True), 16)
 
     def test_scalar_fallback(self):
         for banks in (6, 7):
