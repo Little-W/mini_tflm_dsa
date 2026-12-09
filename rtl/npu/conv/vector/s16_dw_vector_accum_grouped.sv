@@ -58,7 +58,7 @@ module s16_dw_vector_accum_grouped (
   assign issue_fire = i_issue_valid && issue_ready;
 
   assign snapshot_valid = rst_n && !i_flush && !i_initialize &&
-                          i_snapshot_request;
+                          i_snapshot_request && !pending;
   assign snapshot_fire = snapshot_valid && i_snapshot_ready;
 
   // 在发射边沿仅寄存激活与权重操作数（可被打包进 DSP48E1 AREG/BREG），
@@ -140,14 +140,13 @@ module s16_dw_vector_accum_grouped (
   assign o_issue_ready = issue_ready;
   assign o_snapshot_valid = snapshot_valid;
   assign o_pending = pending;
-  assign o_snapshot_overflow = overflow_sticky || (|lane_overflow);
+  // 快照仅在 pending 排空后有效，溢出与快照数据直接取已提交寄存器，
+  // 彻底断开 DSP48E1 -> lane_overflow -> 共享存储写使能/状态寄存器的跨模块组合关键路径。
+  assign o_snapshot_overflow = overflow_sticky;
 
   for (genvar lane = 0; lane < p_lane_count; lane++) begin : g_snapshot_output
-    assign snapshot_accum[lane] = (pending && pending_mask[lane] && !pending_group) ?
-        pending_mac_sum[lane][31:0] : accum[lane];
-    assign snapshot_accum[lane + p_lane_count] =
-        (pending && pending_mask[lane] && pending_group) ?
-        pending_mac_sum[lane][31:0] : accum[lane + p_lane_count];
+    assign snapshot_accum[lane] = accum[lane];
+    assign snapshot_accum[lane + p_lane_count] = accum[lane + p_lane_count];
 
     assign snapshot_sum[lane] = bias[lane] +
         {{32{snapshot_accum[lane][31]}}, snapshot_accum[lane]};

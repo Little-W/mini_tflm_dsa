@@ -615,8 +615,8 @@
     logic [CACHE_SLOT_W-1:0] request_slot;
     dma_descriptor_t demand_descriptor, request_descriptor, dma_descriptor;
     dma_descriptor_t prefetch_descriptor, prefetch_dma_descriptor;
-    // 两个同步读取端口使用块存储，写入完成周期由有效位屏蔽同址查询。
-    (* ram_style = "block" *) logic [CACHE_TAG_W-1:0] cache_tags [SLOT_BLOCKS];
+    // 缓存槽数较小（<=32），使用分布式 RAM 搭配本地输出寄存器，消除 RAMB36E1 读出与布线延迟。
+    (* ram_style = "distributed" *) logic [CACHE_TAG_W-1:0] cache_tags [SLOT_BLOCKS];
     logic [SLOT_BLOCKS-1:0] cache_tags_valid;
     logic [CACHE_TAG_W-1:0] fill_tag;
     logic [CACHE_SLOT_W-1:0] fill_slot;

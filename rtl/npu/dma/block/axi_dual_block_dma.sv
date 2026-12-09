@@ -217,6 +217,12 @@
     logic [CONV_CW-1:0] fe_output_row, fe_output_col;
     logic signed [15:0] fe_output_data [WINDOW_LANES];
     logic [WINDOW_LANES-1:0] fe_output_mask;
+    // 第二级 skid 缓冲使 fe_input_ready (wr_ready) 成为纯寄存器输出，断开 u_window_merge -> im2col 反压组合路径。
+    logic fe_skid_valid, fe_skid_window, fe_skid_last;
+    logic [SLOT_W-1:0] fe_skid_slot;
+    logic [CONV_CW-1:0] fe_skid_row, fe_skid_col;
+    logic signed [15:0] fe_skid_data [WINDOW_LANES];
+    logic [WINDOW_LANES-1:0] fe_skid_mask;
 
     logic [SLOT_W-1:0] fe_slot;
     logic [CONV_CW-1:0] fe_row, fe_col;
@@ -297,7 +303,7 @@
     logic accept_read, accept_linear, accept_image, image_start_ready, image_resource_ready;
     logic configuration_available_q;
     logic win_payload_select;
-    assign rd_busy = linear_busy || conv_active || fe_busy || fe_output_valid || win_busy || !guard_idle || !mux_idle;
+    assign rd_busy = linear_busy || conv_active || fe_busy || fe_output_valid || fe_skid_valid || win_busy || !guard_idle || !mux_idle;
     assign rd_done = linear_done || conv_done_r;
     // 线性命令保留最后返回拍的接收机会，图像命令在最后输出后完成。
     // 同一图像配置内可继续处理下一块，后台预取与下一块的读取重叠。
@@ -325,8 +331,8 @@
     // 前端暂停期间继续保存完整字段，后续接收读取保存项；窗口请求保持独立顺序。
     assign image_command_valid = CONV_SUPPORTED && job_conv && !fe_error &&
         rd_rows_to_read != 0 && rd_rows_to_read <= REG_WIDTH'(IM2COL_SIZE);
-    assign image_descriptor_valid = accept_image && image_command_valid;
-    assign image_payload_select = !win_payload_select && !conv_pending;
+    assign image_descriptor_valid = 1'b0;
+    assign image_payload_select = 1'b0;
     // 上游命令寄存器同时保存图像列数，描述符入口直接使用完整结果。
     if (p_prepared_image_columns) begin : g_prepared_image_columns
         assign image_columns = rd_image_columns;
@@ -334,20 +340,16 @@
         assign image_columns = (rd_valid_cols > 0 && rd_valid_cols <= REG_WIDTH'(IM2COL_SIZE)) ?
             CONV_RW'(rd_valid_cols) : CONV_RW'(IM2COL_SIZE);
     end
-    assign frontend_i_tile_valid = conv_pending || win_frontend_valid || image_descriptor_valid;
-    assign frontend_i_tile_p0 = win_payload_select ? win_frontend_p0 :
-        image_payload_select ? rd_p0 : p0_q;
-    assign frontend_i_tile_q0 = win_payload_select ? win_frontend_q0 :
-        image_payload_select ? rd_q0 : q0_q;
-    assign frontend_i_tile_rows = win_payload_select ? CONV_RW'(1) :
-        image_payload_select ? CONV_RW'(rd_rows_to_read) : rows_q;
+    // 图像描述符始终经 conv_pending 寄存一级后进入前端，断开 ia_loader -> ext_dma_start -> im2col 跨模块路径。
+    assign frontend_i_tile_valid = conv_pending || win_frontend_valid;
+    assign frontend_i_tile_p0 = win_payload_select ? win_frontend_p0 : p0_q;
+    assign frontend_i_tile_q0 = win_payload_select ? win_frontend_q0 : q0_q;
+    assign frontend_i_tile_rows = win_payload_select ? CONV_RW'(1) : rows_q;
     assign frontend_i_tile_cols = win_payload_select ?
-        (win_cols_valid ? CONV_RW'(win_frontend_cols) : CONV_RW'(IM2COL_SIZE+1)) :
-        image_payload_select ? image_columns : cols_q;
-    assign frontend_i_tile_slot = image_payload_select ? rd_slot_id : slot_q;
-    assign frontend_i_tile_group = image_payload_select ? rd_group : group_q;
-    assign frontend_i_tile_narrow = !win_payload_select &&
-        !(image_payload_select ? rd_wide_im2col && DATA_LANES >= WINDOW_LANES : conv_wide);
+        (win_cols_valid ? CONV_RW'(win_frontend_cols) : CONV_RW'(IM2COL_SIZE+1)) : cols_q;
+    assign frontend_i_tile_slot = slot_q;
+    assign frontend_i_tile_group = group_q;
+    assign frontend_i_tile_narrow = !win_payload_select && !conv_wide;
     assign rd_error = linear_done ? linear_error :
                       conv_done_r ? conv_done_error :
                       command_im2col ? (conv_command_error || fe_error) : linear_error;
@@ -365,7 +367,7 @@
         assert(!rd_busy && !rd_done && fe_cfg_ready);
 `endif
     assign conv_error = descriptor_error || (job_conv && fe_error);
-    assign conv_busy = conv_active || fe_busy || fe_output_valid || win_busy;
+    assign conv_busy = conv_active || fe_busy || fe_output_valid || fe_skid_valid || win_busy;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -400,7 +402,7 @@
                     conv_pending <= 1'b0; conv_finished <= 1'b1;
                     conv_command_error <= 1'b1; descriptor_error <= 1'b1;
                 end else begin
-                    conv_pending <= !fe_tile_ready; conv_finished <= 1'b0;
+                    conv_pending <= 1'b1; conv_finished <= 1'b0;
                     conv_command_error <= 1'b0;
                 end
             end
@@ -418,38 +420,69 @@
         end
     end
 
-    // 图像输出在同一边沿保存数据与位置，普通矩阵和独立窗口共用这一寄存边界。
-    // 独立窗口暂停接收时保持整项内容；接收当前项的同时可保存下一项。
+    // 图像输出采用两槽寄存就绪缓冲，普通矩阵和独立窗口共用该寄存边界。
+    // fe_input_ready 直接由 fe_skid_valid 取反得到，切断 window_merge -> im2col 反压组合路径。
     assign fe_output_ready = !fe_output_window || window_merge_input_ready;
-    assign fe_input_ready = !fe_output_valid || fe_output_ready;
-    assign fe_output_drained = !fe_output_valid || fe_output_ready;
+    assign fe_input_ready = !fe_skid_valid;
+    assign fe_output_drained = (!fe_output_valid || fe_output_ready) && !fe_skid_valid;
     // 已保存的数据先完成发送，随后窗口队列按描述符顺序返回终止错误。
-    assign fe_window_error = (fe_error || fe_tile_error) && !fe_output_valid;
+    assign fe_window_error = (fe_error || fe_tile_error) && !fe_output_valid && !fe_skid_valid;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             fe_output_valid <= 1'b0;
             fe_output_window <= 1'b0;
             fe_matrix_output_valid <= 1'b0;
-        end else if (fe_input_ready) begin
-            fe_output_valid <= fe_wr_valid;
-            // 响应种类与数据同时保存，矩阵返回可直接使用已寄存的路由资格。
-            if (fe_wr_valid) begin
-                fe_output_window <= win_frontend_active;
-                fe_matrix_output_valid <= !win_frontend_active;
+            fe_skid_valid <= 1'b0;
+            fe_skid_window <= 1'b0;
+        end else if (!fe_output_valid || fe_output_ready) begin
+            if (fe_skid_valid) begin
+                fe_output_valid <= 1'b1;
+                fe_output_window <= fe_skid_window;
+                fe_matrix_output_valid <= !fe_skid_window;
+                fe_skid_valid <= 1'b0;
             end else begin
-                fe_matrix_output_valid <= fe_wr_valid && !fe_output_window;
+                fe_output_valid <= fe_wr_valid;
+                if (fe_wr_valid) begin
+                    fe_output_window <= win_frontend_active;
+                    fe_matrix_output_valid <= !win_frontend_active;
+                end else begin
+                    fe_matrix_output_valid <= 1'b0;
+                end
             end
+        end else if (fe_wr_valid && !fe_skid_valid) begin
+            fe_skid_valid <= 1'b1;
+            fe_skid_window <= win_frontend_active;
         end
     end
     always_ff @(posedge clk) begin
-        if (fe_wr_valid && fe_input_ready) begin
-            fe_output_slot <= fe_slot;
-            fe_output_row <= fe_row;
-            fe_output_col <= fe_col;
-            fe_output_mask <= fe_mask;
-            fe_output_last <= fe_wr_last;
+        if (!fe_output_valid || fe_output_ready) begin
+            if (fe_skid_valid) begin
+                fe_output_slot <= fe_skid_slot;
+                fe_output_row <= fe_skid_row;
+                fe_output_col <= fe_skid_col;
+                fe_output_mask <= fe_skid_mask;
+                fe_output_last <= fe_skid_last;
+                for (int lane = 0; lane < WINDOW_LANES; lane++) begin
+                    fe_output_data[lane] <= fe_skid_data[lane];
+                end
+            end else if (fe_wr_valid) begin
+                fe_output_slot <= fe_slot;
+                fe_output_row <= fe_row;
+                fe_output_col <= fe_col;
+                fe_output_mask <= fe_mask;
+                fe_output_last <= fe_wr_last;
+                for (int lane = 0; lane < WINDOW_LANES; lane++) begin
+                    fe_output_data[lane] <= fe_data[lane];
+                end
+            end
+        end else if (fe_wr_valid && !fe_skid_valid) begin
+            fe_skid_slot <= fe_slot;
+            fe_skid_row <= fe_row;
+            fe_skid_col <= fe_col;
+            fe_skid_mask <= fe_mask;
+            fe_skid_last <= fe_wr_last;
             for (int lane = 0; lane < WINDOW_LANES; lane++) begin
-                fe_output_data[lane] <= fe_data[lane];
+                fe_skid_data[lane] <= fe_data[lane];
             end
         end
     end

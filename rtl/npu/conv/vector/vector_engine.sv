@@ -1150,7 +1150,7 @@ module vector_engine #(
       .i_initialize(s16_initialize),.i_bias(i_s16_bias),
       .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(s16_issue_ready),
       .i_issue_base(5'(compute_index)),.i_issue_mask(lane_mask),.i_activation(activation_data),.i_weight(weight_data),
-      .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld),.o_snapshot_valid(snapshot_valid_internal),
+      .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld && !snapshot_pending),.o_snapshot_valid(snapshot_valid_internal),
       .i_snapshot_ready(i_s16_snapshot_ready && !snapshot_overflow),.o_snapshot_data(o_s16_snapshot_data),
       .o_pending(snapshot_pending),.o_snapshot_overflow(snapshot_overflow));
     assign o_s16_accum_error=s16_dw_active && snapshot_overflow;

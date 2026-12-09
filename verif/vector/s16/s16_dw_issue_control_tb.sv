@@ -37,6 +37,8 @@ module s16_dw_issue_control_tb;
       @(negedge clk);
     end
     candidate=0;finish=1;backend_ready=0;#1;
+    if(snapshot_valid || snapshot_fire) $fatal(1,"Snapshot asserted while accumulator still pending");
+    @(negedge clk);#1;
     if(!snapshot_valid || snapshot_fire) $fatal(1,"Snapshot did not wait for backend");
     for(int c=0;c<16;c++) if(snapshot[64*c+:64]!==64'(c+2*(c%8+1))) $fatal(1,"Snapshot value mismatch");
     repeat(4) begin @(negedge clk);#1;if(!snapshot_valid || snapshot_fire) $fatal(1,"Snapshot not held");end

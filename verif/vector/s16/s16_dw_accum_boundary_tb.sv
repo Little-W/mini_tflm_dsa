@@ -27,6 +27,10 @@ module accum_tb;
     @(negedge clk);
   endtask
   task automatic check(input int lane,input logic [63:0] value,input bit overflow);
+    if (o_pending) begin
+      i_issue_valid = 1'b0;
+      @(negedge clk);
+    end
     #1;
     if(o_snapshot_data[lane*64+:64]!==value || o_snapshot_overflow!==overflow)
       $fatal(1,"lane=%0d actual=%h expected=%h overflow=%b expected=%b",lane,o_snapshot_data[lane*64+:64],value,o_snapshot_overflow,overflow);
