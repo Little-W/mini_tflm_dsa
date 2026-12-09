@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BUILD_ROOT = Path("/working_dir/c_fe995fc0097d5487/artifacts/zo_verif/sim_build")
+BUILD_ROOT = Path(os.environ.get("ZO_SIM_BUILD_ROOT", "/working_dir/c_fe995fc0097d5487/artifacts/zo_verif/sim_build"))
 STAGE_DIR = BUILD_ROOT / "src_stage"
 OBJ_DIR = BUILD_ROOT / "obj_dir"
 
@@ -73,7 +73,7 @@ def main():
     staged_sources, staged_includes, vlt_dst = stage_sources(sources, includes)
 
     cmd = [
-        "verilator", "--binary", "--timing", "-sv",
+        "verilator", "--binary", "--timing", "-sv", "-fno-dfg",
         "--top-module", "tb_npu_zo_system",
         "-Wno-fatal", "-Wno-PINMISSING", "-Wno-TIMESCALEMOD", "-Wno-UNOPTFLAT", "-Wno-BLKANDNBLK",
         "--output-split", "10000",
