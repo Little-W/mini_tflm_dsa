@@ -8,8 +8,8 @@
 //   以直接利用目标器件的快速进位链并减少 LUT 占用。
 // =============================================================================
 module conv_geometry_movement_add (
-  input  logic [31:0] i_base,  // 计算起始位置
-  input  logic [31:0] i_delta, // 本次有符号编码位移
+  input  wire logic [31:0] i_base,  // 计算起始位置
+  input  wire logic [31:0] i_delta, // 本次有符号编码位移
   output logic [31:0] o_sum    // 本级 32 位模加法结果
 );
 

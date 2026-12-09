@@ -17,15 +17,15 @@ module conv_stream_chunk_end #(
   parameter int p_lanes        = 8, // 每拍输出通道并行数
   parameter int p_narrow_lanes = 8  // 窄输出模式下的每拍通道数上限
 ) (
-  input  logic [p_lanes:0]   i_column_lane,   // 当前及下一通道位于分块列范围内
-  input  logic [p_lanes-1:0] i_group_lane,    // 各通道位于当前通道组范围内
-  input  logic [p_lanes-1:0] i_active_lane,   // 各通道位于有效归约范围内
-  input  logic [p_lanes-1:0] i_word_s8,       // 八位格式下缓存字能够覆盖的通道
-  input  logic [p_lanes-1:0] i_word_s16,      // 十六位格式下缓存字能够覆盖的通道
-  input  logic               i_narrow_output, // 当前输出受总线通道数限制
-  input  logic               i_past_active,   // 当前输出已经越过有效归约区域
-  input  logic               i_word_output,   // 当前输出使用缓存数据字
-  input  logic               i_input_s16,     // 输入样本使用十六位格式
+  input  wire logic [p_lanes:0]   i_column_lane,   // 当前及下一通道位于分块列范围内
+  input  wire logic [p_lanes-1:0] i_group_lane,    // 各通道位于当前通道组范围内
+  input  wire logic [p_lanes-1:0] i_active_lane,   // 各通道位于有效归约范围内
+  input  wire logic [p_lanes-1:0] i_word_s8,       // 八位格式下缓存字能够覆盖的通道
+  input  wire logic [p_lanes-1:0] i_word_s16,      // 十六位格式下缓存字能够覆盖的通道
+  input  wire logic               i_narrow_output, // 当前输出受总线通道数限制
+  input  wire logic               i_past_active,   // 当前输出已经越过有效归约区域
+  input  wire logic               i_word_output,   // 当前输出使用缓存数据字
+  input  wire logic               i_input_s16,     // 输入样本使用十六位格式
   output logic               o_end            // 本次输出到达分块行末
 );
 

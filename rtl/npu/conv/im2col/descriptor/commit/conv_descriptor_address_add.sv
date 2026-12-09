@@ -10,9 +10,9 @@
 module conv_descriptor_address_add #(
   parameter int p_width = 32 // 地址加法位宽
 ) (
-  input  logic [p_width-1:0] i_a,     // 已保存的地址基值
-  input  logic [p_width-1:0] i_b,     // 本次提交的地址增量
-  input  logic               i_carry, // 最低位输入进位
+  input  wire logic [p_width-1:0] i_a,     // 已保存的地址基值
+  input  wire logic [p_width-1:0] i_b,     // 本次提交的地址增量
+  input  wire logic               i_carry, // 最低位输入进位
   output logic [p_width-1:0] o_sum    // 提交阶段的完整定宽地址
 );
 

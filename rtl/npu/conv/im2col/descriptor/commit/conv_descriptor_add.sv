@@ -10,9 +10,9 @@
 module conv_descriptor_add #(
   parameter int p_width = 35 // 加法器位宽
 ) (
-  input  logic [p_width-1:0] i_a,     // 第一个定宽操作数
-  input  logic [p_width-1:0] i_b,     // 第二个定宽操作数
-  input  logic               i_carry, // 最低位输入进位
+  input  wire logic [p_width-1:0] i_a,     // 第一个定宽操作数
+  input  wire logic [p_width-1:0] i_b,     // 第二个定宽操作数
+  input  wire logic               i_carry, // 最低位输入进位
   output logic [p_width-1:0] o_sum    // 保留完整位宽的模加法结果
 );
 

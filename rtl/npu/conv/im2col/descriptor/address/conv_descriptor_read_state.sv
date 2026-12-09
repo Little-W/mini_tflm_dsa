@@ -17,28 +17,28 @@ module conv_descriptor_read_state #(
   parameter int p_narrow_lanes = 4,   // 窄输出模式下的每拍通道数上限
   parameter bit p_enabled      = 1'b1 // 是否启用同字重复请求取消功能
 ) (
-  input  logic                   i_clk,                // 状态寄存器时钟
-  input  logic                   i_rst_n,              // 低有效异步复位
-  input  logic                   i_configure,          // 接收新卷积配置并清除读取状态
-  input  logic                   i_error,              // 当前任务错误并清除读取状态
-  input  logic                   i_accept,             // 接收新的准备描述符
-  input  logic                   i_commit,             // 准备描述符转入运行项
-  input  logic                   i_read_fire,          // 新描述符的首字候选进入请求寄存器
-  input  logic                   i_read_candidate,     // 忽略快速路径和缓存字命中时的首字读取资格
-  input  logic                   i_response_consumed,  // 当前运行项已经消费缓存响应
-  input  logic                   i_prepared_valid,     // 当前存在尚未提交的准备描述符
-  input  logic                   i_request_write,      // 请求寄存器本周期保存新候选
-  input  logic                   i_request_pending,    // 请求寄存器内存在有效候选
-  input  logic [31:p_word_shift] i_capture_tag,        // 本周期选中的请求地址标签
-  input  logic [31:0]            i_incoming_address,   // 待接收描述符的完整首地址
-  input  logic [31:0]            i_columns,            // 待接收描述符的有效列数
-  input  logic                   i_one_row,            // 待接收描述符只有一行
-  input  logic                   i_narrow,             // 待接收描述符限制输出通道数量
-  input  logic                   i_input_s16,          // 输入样本占两个字节
-  input  logic                   i_fast,               // 待接收描述符的快速上下文有效
-  input  logic                   i_padding,            // 待接收描述符的首位置需要填充
-  input  logic                   i_group_fits,         // 待接收描述符的列数处于当前通道组内
-  input  logic                   i_word_hit,           // 待接收描述符命中运行数据字或当前响应
+  input  wire logic                   i_clk,                // 状态寄存器时钟
+  input  wire logic                   i_rst_n,              // 低有效异步复位
+  input  wire logic                   i_configure,          // 接收新卷积配置并清除读取状态
+  input  wire logic                   i_error,              // 当前任务错误并清除读取状态
+  input  wire logic                   i_accept,             // 接收新的准备描述符
+  input  wire logic                   i_commit,             // 准备描述符转入运行项
+  input  wire logic                   i_read_fire,          // 新描述符的首字候选进入请求寄存器
+  input  wire logic                   i_read_candidate,     // 忽略快速路径和缓存字命中时的首字读取资格
+  input  wire logic                   i_response_consumed,  // 当前运行项已经消费缓存响应
+  input  wire logic                   i_prepared_valid,     // 当前存在尚未提交的准备描述符
+  input  wire logic                   i_request_write,      // 请求寄存器本周期保存新候选
+  input  wire logic                   i_request_pending,    // 请求寄存器内存在有效候选
+  input  wire logic [31:p_word_shift] i_capture_tag,        // 本周期选中的请求地址标签
+  input  wire logic [31:0]            i_incoming_address,   // 待接收描述符的完整首地址
+  input  wire logic [31:0]            i_columns,            // 待接收描述符的有效列数
+  input  wire logic                   i_one_row,            // 待接收描述符只有一行
+  input  wire logic                   i_narrow,             // 待接收描述符限制输出通道数量
+  input  wire logic                   i_input_s16,          // 输入样本占两个字节
+  input  wire logic                   i_fast,               // 待接收描述符的快速上下文有效
+  input  wire logic                   i_padding,            // 待接收描述符的首位置需要填充
+  input  wire logic                   i_group_fits,         // 待接收描述符的列数处于当前通道组内
+  input  wire logic                   i_word_hit,           // 待接收描述符命中运行数据字或当前响应
   output logic                   o_prepared_pending,   // 准备项首字已经提交读取候选
   output logic                   o_active_pending,     // 运行项正在等待其首字响应
   output logic [31:p_word_shift] o_prepared_tag,       // 准备项实际首地址的数据字标签

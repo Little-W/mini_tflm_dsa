@@ -8,8 +8,8 @@
 //   在保持二态综合与四态仿真一致性的同时最小化 LUT 开销。
 // =============================================================================
 module conv_full_address_add (
-  input  logic [31:0] i_a,   // 起始地址或完整索引
-  input  logic [31:0] i_b,   // 本次增加的定宽偏移
+  input  wire logic [31:0] i_a,   // 起始地址或完整索引
+  input  wire logic [31:0] i_b,   // 本次增加的定宽偏移
   output logic [31:0] o_sum  // 三十二位模加法结果
 );
 
