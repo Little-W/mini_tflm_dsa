@@ -700,21 +700,20 @@
         endcase
     end
     // 非初始帧先发出首行读取，再允许命令接收与重放触发同拍发生。
+    // 取消完成拍直通就绪旁路，改由次拍 ready_existing 输出，切断 frame_init_q -> complete_control_eligible -> u_frame_ready -> u_bias_zero 的 15 级跨模块组合链。
     ps_frame_ready_select u_frame_ready (
         .i_request(frame_request), .i_fault(capacity_fault),
         .i_existing(ready_existing), .i_idle(ready_prepare_idle && request_q.init),
-        .i_completing(ready_prepare_complete && request_q.init), .i_data_idle(complete_data_idle),
+        .i_completing(1'b0), .i_data_idle(complete_data_idle),
         .o_ready(ready_selected)
     );
     always_comb begin
         ready_result = frame_request && !capacity_fault &&
             ((command_present && !command_accepted && (frame_init_q || read_index!=0)) ||
-             (prepare_start && request_q.init));
+             (ready_prepare_idle && request_q.init));
         case (^{frame_request, capacity_fault, command_present, command_accepted,
             frame_init_q, read_index, request_q.init, configuration_ready, request_pending_q,
-            request_q.legal, request_fits_q, input_ended, replay_armed, replay_active,
-            replay_launch_q, encoder_done, commit_next_complete_q, ram_read_valid, decoder_done,
-            decoded_count, decoder_inflight, frame_final_q, commit_complete_q, replay_complete_q,
+            request_q.legal, request_fits_q, encoder_done, commit_next_complete_q,
             request_q.id, frame_id_q, frame_single_row_q})
             1'b0, 1'b1: ready_result = ready_selected;
             default: ;

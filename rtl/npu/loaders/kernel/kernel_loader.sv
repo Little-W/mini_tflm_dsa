@@ -182,6 +182,13 @@ module kernel_loader #(
   logic cache_hit_fire, cache_hit_done, discard_fire;
   logic [1:0] response_slots_active;
   logic response_accept;
+  // DMA 返回数据与完成脉冲统一打一拍，切断上游 DMA 解包至本地行缓冲与扰动逻辑的跨模块长链。
+  logic                        dma_rsp_done_q;
+  logic                        dma_rsp_slot_q;
+  logic [$clog2(SIZE)-1:0]     dma_rsp_row_q;
+  logic [$clog2(SIZE)-1:0]     dma_rsp_col_base_q;
+  logic signed [DATA_WIDTH-1:0] dma_rsp_data_q [DMA_LANES];
+  logic                        dma_rsp_valid_q [DMA_LANES];
   logic load_idle_i_request, load_idle_i_granted, load_idle_i_quiescent;
   logic load_idle_o_start, load_idle_o_idle;
   logic admission_o_request;
@@ -480,7 +487,7 @@ module kernel_loader #(
 `endif
   end
   assign buf_load_start = dma_start;
-  assign response_accept = response_slots_active[ext_dma_wr_slot] && !cache_flush &&
+  assign response_accept = response_slots_active[dma_rsp_slot_q] && !cache_flush &&
       (!managed_mode || !transfer_discard);
   assign dma_done = cache_hit_done || (raw_dma_done && response_accept &&
       (!managed_mode || (transfer_active && !transfer_prefetch)));
@@ -500,7 +507,8 @@ module kernel_loader #(
   assign load_idle_i_request = load_weight_req;
   assign load_idle_i_granted = load_weight_granted;
   assign load_idle_i_quiescent = prefetch_state != PF_PENDING && !transfer_active &&
-      !prefetch_check_pending && !ext_dma_busy && response_slots_active == 0;
+      !prefetch_check_pending && !ext_dma_busy && !dma_rsp_done_q &&
+      response_slots_active == 0;
   assign prefetch_idle = load_idle_o_idle;
   assign o_prefetch_quiescent = load_idle_i_quiescent;
   // 后台空闲已排除待发预取和在途传输；仅空状态的控制请求可能占用当前授予。
@@ -772,15 +780,37 @@ module kernel_loader #(
   logic [REG_WIDTH-1:0] ext_dma_valid_cols_r[2];
   logic [REG_WIDTH-1:0] ext_dma_logical_cols_r[2];
 
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      dma_rsp_done_q <= 1'b0;
+      dma_rsp_slot_q <= 1'b0;
+      dma_rsp_row_q <= '0;
+      dma_rsp_col_base_q <= '0;
+      for (int lane = 0; lane < DMA_LANES; lane++) begin
+        dma_rsp_valid_q[lane] <= 1'b0;
+        dma_rsp_data_q[lane] <= '0;
+      end
+    end else begin
+      dma_rsp_done_q <= ext_dma_done;
+      dma_rsp_slot_q <= ext_dma_wr_slot;
+      dma_rsp_row_q <= ext_dma_wr_row;
+      dma_rsp_col_base_q <= ext_dma_wr_col_base;
+      for (int lane = 0; lane < DMA_LANES; lane++) begin
+        dma_rsp_valid_q[lane] <= cache_flush ? 1'b0 : ext_dma_wr_valid[lane];
+        dma_rsp_data_q[lane] <= ext_dma_wr_data[lane];
+      end
+    end
+  end
+
       // The buffer registers each assembled row before writing its RAM.
       // Completion uses the same register stage as the final row.
       assign dma_row_valid = last_ext_beat;
-      assign dma_row_idx = ext_dma_wr_row;
-      assign raw_dma_done = ext_dma_done;
+      assign dma_row_idx = dma_rsp_row_q;
+      assign raw_dma_done = dma_rsp_done_q;
       assign o_zo_lfsr_step = i_zo_perturb_en && dma_row_valid;
       always_comb begin
         for (int c = 0; c < SIZE; c++) begin
-          if (i_zo_perturb_en && (REG_WIDTH'(c) < ext_dma_logical_cols_r[ext_dma_wr_slot])) begin
+          if (i_zo_perturb_en && (REG_WIDTH'(c) < ext_dma_logical_cols_r[dma_rsp_slot_q])) begin
             if (i_zo_lfsr_z[c]) begin
               dma_row_data[c] = (row_emit_n[c] >= $signed(DATA_WIDTH'(127))) ?
                                 $signed(DATA_WIDTH'(127)) : (row_emit_n[c] + $signed(DATA_WIDTH'(1)));
@@ -799,10 +829,10 @@ module kernel_loader #(
     beat_valid = 1'b0;
     last_ext_beat = 1'b0;
     for (int lane = 0; lane < DMA_LANES; lane++) begin
-      beat_valid |= ext_dma_wr_valid[lane] && response_accept;
-      if (ext_dma_wr_valid[lane] && response_accept &&
-          (REG_WIDTH'(ext_dma_wr_col_base) + REG_WIDTH'(lane) + REG_WIDTH'(1) >=
-           ext_dma_valid_cols_r[ext_dma_wr_slot])) begin
+      beat_valid |= dma_rsp_valid_q[lane] && response_accept;
+      if (dma_rsp_valid_q[lane] && response_accept &&
+          (REG_WIDTH'(dma_rsp_col_base_q) + REG_WIDTH'(lane) + REG_WIDTH'(1) >=
+           ext_dma_valid_cols_r[dma_rsp_slot_q])) begin
         last_ext_beat = 1'b1;
       end
     end
@@ -817,30 +847,30 @@ module kernel_loader #(
     assign row_clear = cache_flush || (managed_mode && transfer_discard);
     for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_rotate
       logic [p_lane_bits-1:0] source_lane;
-      assign source_lane = p_lane_bits'(lane) - p_lane_bits'(ext_dma_wr_col_base);
-      assign rotated_data[lane] = ext_dma_wr_data[source_lane];
-      assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
+      assign source_lane = p_lane_bits'(lane) - p_lane_bits'(dma_rsp_col_base_q);
+      assign rotated_data[lane] = dma_rsp_data_q[source_lane];
+      assign rotated_valid[lane] = dma_rsp_valid_q[source_lane];
     end
     for (genvar column = 0; column < SIZE; column++) begin : g_column
       logic column_in_beat, column_update, column_logical;
       if (column < DMA_LANES) begin : g_first_group
-        assign column_in_beat = int'(ext_dma_wr_col_base) <= column;
+        assign column_in_beat = int'(dma_rsp_col_base_q) <= column;
       end else begin : g_later_group
-        assign column_in_beat = int'(ext_dma_wr_col_base) <= column &&
-          int'(ext_dma_wr_col_base) > column-DMA_LANES;
+        assign column_in_beat = int'(dma_rsp_col_base_q) <= column &&
+          int'(dma_rsp_col_base_q) > column-DMA_LANES;
       end
       // 每列只检查对应通道，返回资格与列范围并行形成。
       always_comb begin
-        case (^ext_dma_wr_col_base)
+        case (^dma_rsp_col_base_q)
           1'b0, 1'b1: column_update = response_accept && column_in_beat &&
               rotated_valid[column % DMA_LANES] &&
-              REG_WIDTH'(column) < ext_dma_valid_cols_r[ext_dma_wr_slot];
+              REG_WIDTH'(column) < ext_dma_valid_cols_r[dma_rsp_slot_q];
           default: column_update = beat_valid && column_in_beat &&
               rotated_valid[column % DMA_LANES] &&
-              REG_WIDTH'(column) < ext_dma_valid_cols_r[ext_dma_wr_slot];
+              REG_WIDTH'(column) < ext_dma_valid_cols_r[dma_rsp_slot_q];
         endcase
       end
-      assign column_logical = REG_WIDTH'(column) < ext_dma_logical_cols_r[ext_dma_wr_slot];
+      assign column_logical = REG_WIDTH'(column) < ext_dma_logical_cols_r[dma_rsp_slot_q];
       // 每列独立选择接收、填零或保留；最后一次传输清空累积状态。
       assign row_emit_n[column] = column_update ?
         (column_logical ? rotated_data[column % DMA_LANES] : '0) :
@@ -860,9 +890,9 @@ module kernel_loader #(
       if (beat_valid) begin
         for (int i = 0; i < DMA_LANES; i++) begin
           automatic int col;
-          col = int'(ext_dma_wr_col_base) + i;
-          if (ext_dma_wr_valid[i] && col < SIZE && REG_WIDTH'(col) < ext_dma_valid_cols_r[ext_dma_wr_slot]) begin
-            row_emit_n[col] = REG_WIDTH'(col) < ext_dma_logical_cols_r[ext_dma_wr_slot] ? ext_dma_wr_data[i] : '0;
+          col = int'(dma_rsp_col_base_q) + i;
+          if (dma_rsp_valid_q[i] && col < SIZE && REG_WIDTH'(col) < ext_dma_valid_cols_r[dma_rsp_slot_q]) begin
+            row_emit_n[col] = REG_WIDTH'(col) < ext_dma_logical_cols_r[dma_rsp_slot_q] ? dma_rsp_data_q[i] : '0;
           end
         end
       end
@@ -911,8 +941,8 @@ module kernel_loader #(
     .discard_head        (buf_discard_head),
     .load_start          (buf_load_start),
     .load_slot_id        (buf_load_slot),
-    .row_slot            (ext_dma_wr_slot),
-    .done_slot           (ext_dma_wr_slot),
+    .row_slot            (dma_rsp_slot_q),
+    .done_slot           (dma_rsp_slot_q),
     .row_valid           (dma_row_valid),
     .row_idx             (dma_row_idx),
     .row_data            (dma_row_data),

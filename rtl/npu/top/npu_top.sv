@@ -542,8 +542,17 @@ module npu_top #(
     assert property (@(posedge clk) disable iff (!rst_n)
         (s16_any && !s16_shared_idle) |-> run_vector);
 `endif
+    // 寄存 s16 后端粘滞错误反馈，切断 abort_pending -> s16_backend -> vec_requant -> engine_i_storage_error -> shared_storage 的 19 级组合链。
+    logic s16_backend_error_q;
+    always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+            s16_backend_error_q <= 1'b0;
+        end else begin
+            s16_backend_error_q <= s16_any && (s16_range_error || s16_bus_error);
+        end
+    end
     assign engine_i_storage_error = s16_raw_storage_error ||
-        (s16_any && (s16_range_error || s16_bus_error)) ||
+        (s16_any && s16_backend_error_q) ||
         (s16_dw_mode && (s16_accum_error || s16_bias_fault || s16_bias_length_fault));
     assign s16_drain_busy = s16_any && (s16_backend_busy || s16_pool_write_busy || s16_bias_active);
     assign o_s16_task_active = s16_any;

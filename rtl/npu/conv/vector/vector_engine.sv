@@ -1280,6 +1280,9 @@ module vector_engine #(
   // 输出缩放阶段所需的和也保存在同一个寄存器中。
   // LCV-QZO Phase 1 (ZO_EMA) 单通道组合计算与 L1 绝对值累加 + CLZ24
   assign o_zo_lfsr_step = zo_ema && (state == LOAD_VERIFY) && (load_kind == LD_A);
+  // 将 ZO_EMA 饱和更新与 L1 绝对值累加拆分为两拍，并用位级溢出判断替代 17 位进位比较器。
+  logic signed [15:0] zo_m_new_q;
+  logic               zo_abs_valid_q;
   always_comb begin
     zo_m_cur   = input_buf[compute_index[$clog2(TILE)-1:0]];
     zo_m_decay = $signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]});
@@ -1287,10 +1290,14 @@ module vector_engine #(
                  $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8}) :
                  -$signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
     zo_m_sum   = zo_m_decay + zo_m_delta;
-    if (zo_m_sum > 17'sd32767)       zo_m_new = 16'sd32767;
-    else if (zo_m_sum < -17'sd32767) zo_m_new = -16'sd32767;
-    else                             zo_m_new = zo_m_sum[15:0];
-    zo_m_abs   = zo_m_new[15] ? $unsigned(-zo_m_new) : $unsigned(zo_m_new);
+    if (!zo_m_sum[16] && zo_m_sum[15]) begin
+      zo_m_new = 16'sd32767;
+    end else if (zo_m_sum[16] && (!zo_m_sum[15] || (zo_m_sum[14:0] == 15'd0))) begin
+      zo_m_new = -16'sd32767;
+    end else begin
+      zo_m_new = zo_m_sum[15:0];
+    end
+    zo_m_abs   = zo_m_new_q[15] ? $unsigned(-zo_m_new_q) : $unsigned(zo_m_new_q);
     zo_ema_write_en    = zo_ema && (state == EXECUTE_COMMIT);
     zo_ema_write_index = compute_index;
     zo_ema_write_data  = zo_m_new;
@@ -1298,11 +1305,19 @@ module vector_engine #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       zo_z_tile_q     <= '0;
+      zo_m_new_q      <= 16'sd0;
+      zo_abs_valid_q  <= 1'b0;
       zo_l1_abs_acc_q <= 32'd0;
     end else begin
       if (o_zo_lfsr_step) zo_z_tile_q <= i_zo_lfsr_z;
-      if (i_zo_seed_load) zo_l1_abs_acc_q <= 32'd0;
-      else if (zo_ema_write_en) zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
+      if (i_zo_seed_load) begin
+        zo_abs_valid_q  <= 1'b0;
+        zo_l1_abs_acc_q <= 32'd0;
+      end else begin
+        zo_abs_valid_q <= zo_ema_write_en;
+        if (zo_ema_write_en) zo_m_new_q <= zo_m_new;
+        if (zo_abs_valid_q) zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
+      end
     end
   end
   zo_clz24 u_zo_clz24 (.i_val(zo_l1_abs_acc_q[29:6]), .o_clz(o_zo_clz_k));
