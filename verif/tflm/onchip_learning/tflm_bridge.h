@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef TFLM_ONCHIP_LEARNING_BRIDGE_H_
+#define TFLM_ONCHIP_LEARNING_BRIDGE_H_
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int tflm_learning_reset(uint32_t model_address);
+int tflm_learning_invoke(const int8_t* features, int8_t* probabilities);
+int8_t* tflm_learning_weights(uint32_t* weight_bytes);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

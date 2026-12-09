@@ -34,6 +34,10 @@ extern "C" {
 #define NPU_REG_Q_SHIFT      0x048u
 #define NPU_REG_ACT_MIN      0x04Cu
 #define NPU_REG_ACT_MAX      0x050u
+#define NPU_REG_ZO_CTRL      0x140u
+#define NPU_REG_ZO_SEED      0x144u
+#define NPU_REG_ZO_SCALAR    0x148u
+#define NPU_REG_ZO_CLZ_STAT  0x14Cu
 #define NPU_REG_IA_REUSE     0x054u
 #define NPU_REG_W_REUSE      0x058u
 #define NPU_REG_DATAFLOW     0x05Cu
@@ -67,6 +71,14 @@ extern "C" {
 #define NPU_STATUS_DONE      DSA_STATUS_DONE
 #define NPU_STATUS_ERR_SHIFT DSA_STATUS_ERR_SHIFT
 #define NPU_STATUS_ERR_MASK  DSA_STATUS_ERR_MASK
+
+#define NPU_ZO_PERTURB_ENABLE (1u << 0)
+#define NPU_ZO_MODE_SHIFT     1u
+#define NPU_ZO_MODE_MASK      (3u << NPU_ZO_MODE_SHIFT)
+#define NPU_ZO_MODE_NORMAL    (0u << NPU_ZO_MODE_SHIFT)
+#define NPU_ZO_MODE_EMA       (1u << NPU_ZO_MODE_SHIFT)
+#define NPU_ZO_MODE_UPDATE    (2u << NPU_ZO_MODE_SHIFT)
+#define NPU_ZO_SEED_LOAD      (1u << 3)
 
 #ifndef DSA_TILE_SIZE
 #define DSA_TILE_SIZE 16u

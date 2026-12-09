@@ -218,7 +218,8 @@ def _cache_record(meta, default_object, default_log, source, expected_command):
 def build_firmware(out, gcc, *, hardware=True, trace=False, runtime_root=None,
                    jobs=1, object_cache=None, arena_bytes=512*1024,
                    ps_pool_bytes=0, force_raw=False, adaptive_window=True, dataflow=2,
-                   application_source=None, link_options=(),
+                   application_source=None, extra_sources=(), extra_compile_flags=(),
+                   link_options=(),
                    ia_cache_blocks=None, ps_frame_count=None):
     selected = selected_config()
     if ia_cache_blocks is None:
@@ -255,6 +256,7 @@ def build_firmware(out, gcc, *, hardware=True, trace=False, runtime_root=None,
     common += ['-DNMSIS_NN', '-DDSA_NN_RUNTIME_CONTROL=1',
                f'-DDSA_NN_CONV_ENABLE={int(hardware)}', f'-DDSA_NN_VECTOR_ENABLE={int(hardware)}',
                f'-DDSA_NN_FC_ENABLE={int(hardware)}']
+    common += [str(flag) for flag in extra_compile_flags]
     downloads = TFLM/'tensorflow/lite/micro/tools/make/downloads'
     # The NMSIS and standalone drivers intentionally have different headers
     # with the same basename. Select the NMSIS header for NMSIS source builds.
@@ -298,7 +300,12 @@ def build_firmware(out, gcc, *, hardware=True, trace=False, runtime_root=None,
     application_source = Path(application_source or HERE/'firmware.cc').resolve()
     if not application_source.is_relative_to(ROOT):
         raise ValueError('application source must be inside the repository')
-    app_sources = [SOC/'start.S', HERE/'runtime.cc', application_source]
+    extra_sources = [Path(source).resolve() for source in extra_sources]
+    if any(not source.is_relative_to(ROOT) for source in extra_sources):
+        raise ValueError('additional application sources must be inside the repository')
+    if application_source in extra_sources or len(set(extra_sources)) != len(extra_sources):
+        raise ValueError('application sources must be unique')
+    app_sources = [SOC/'start.S', HERE/'runtime.cc', application_source, *extra_sources]
     all_sources = source_files + app_sources
     before = {str(p.relative_to(ROOT)): digest(p) for p in all_sources}
     before.update({str(p.relative_to(ROOT)): digest(p) for p in
@@ -464,6 +471,8 @@ def build_firmware(out, gcc, *, hardware=True, trace=False, runtime_root=None,
             'config_fields':abi_fields('CONFIG'), 'result_fields':abi_fields('RESULT'), 'trace_fields':abi_fields('TRACE'),
             'source_sha256':local_deps, 'external_dependency_sha256':external_deps,
             'application_source':str(application_source.relative_to(ROOT)),
+            'extra_sources':[str(source.relative_to(ROOT)) for source in extra_sources],
+            'extra_compile_flags':[str(flag) for flag in extra_compile_flags],
             'compiler':gcc, 'compiler_sha256':digest(gcc),
             'compiler_version':check_output([gcc,'--version'],cwd=out,env=environment,text=True,timeout=60).splitlines()[0],
             'runtime_libraries':{str(p):digest(p) for p in runtime_libs},

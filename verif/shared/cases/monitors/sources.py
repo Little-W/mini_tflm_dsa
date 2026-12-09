@@ -6,7 +6,7 @@ import runpy
 
 
 def with_observers(sources, *, source_root=None, observer_root=None):
-    tool_root = Path(__file__).resolve().parents[2]
+    tool_root = Path(__file__).resolve().parents[4]
     root = Path(source_root).resolve() if source_root is not None else tool_root
     dependency_reader = runpy.run_path(str(tool_root / 'scripts/rtl/source_files.py'))
     values = dependency_reader['with_dependencies'](sources, root)

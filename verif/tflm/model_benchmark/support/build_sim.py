@@ -232,7 +232,7 @@ def build_sim(out,verilator='verilator',jobs=1,*,skip=False,icache=1,ram_words=5
     executable=shutil.which(str(verilator))
     if executable is None:raise ValueError('Verilator executable not found: '+str(verilator))
     verilator=str(Path(executable).resolve())
-    args=[verilator,'--cc','--exe','--assert','-sv',ROOT/'verif/conv/npu/simulator.vlt',
+    args=[verilator,'--cc','--exe','--assert','-fno-dfg','-sv',ROOT/'verif/conv/npu/simulator.vlt',
           '--top-module','tb_model_benchmark','-Wno-fatal','--Mdir',out/'obj','-j',jobs,
           '--output-groups','0','--output-split','12000',
           '-CFLAGS','-std=c++17 --param=ggc-min-expand=5 --param=ggc-min-heapsize=4096',
