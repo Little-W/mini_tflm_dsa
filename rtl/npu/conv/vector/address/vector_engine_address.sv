@@ -1304,7 +1304,7 @@ module vector_engine_address #(
     end else if (i_vector_hadamard) begin
       write_address_offset = vector_offset << 2;
       write_main_offset = vector_offset << 2;
-    end else if (i_add_s8 || i_zo_upd) begin
+    end else if (i_add_s8 || i_zo_upd || softmax_s8) begin
       write_address_offset = vector_offset;
       write_main_offset = vector_offset;
     end

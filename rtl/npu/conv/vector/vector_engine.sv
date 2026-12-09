@@ -1424,7 +1424,7 @@ module vector_engine #(
   assign soft_lut_rsp_valid=state==SOFT_LUT_WAIT && read_done_q;
   vector_softmax #(.MAX_DEPTH(TILE),.MULTIPLIER_LATENCY(2),
       .INPUT_REGISTERED(p_input_bank_storage)) u_softmax (
-    .clk,.rst_n,.start(state==SOFT_START),.depth(c.length),.ready(soft_ready),.done(soft_done),.error(soft_error),
+    .clk,.rst_n,.start(state==SOFT_START && !writeback_busy),.depth({16'd0,c.length[15:0]}),.ready(soft_ready),.done(soft_done),.error(soft_error),
     .input_index(soft_input_index),.input_data(p_input_bank_storage ? input_softmax_data : 8'(input_buf[32'(soft_input_index)])),
     .lut_req_valid(soft_lut_req_valid),.lut_req_ready(soft_lut_req_ready),.lut_index(soft_lut_index),
     .lut_rsp_valid(soft_lut_rsp_valid),.lut_rsp_data(soft_lut_data),.lut_rsp_error(read_error_q),

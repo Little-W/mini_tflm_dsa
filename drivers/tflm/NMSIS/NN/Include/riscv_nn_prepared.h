@@ -76,10 +76,15 @@ static inline riscv_nmsis_nn_status riscv_nn_execute_prepared_softmax_s8(
         ((uint64_t)configuration->plan.exp_lut_base<(uint64_t)out+count &&
          (uint64_t)out<(uint64_t)configuration->plan.exp_lut_base+DSA_SOFTMAX_LUT_ENTRIES*4u))
         return RISCV_NMSIS_NN_ARG_ERROR;
-    for (uint32_t offset=0u;offset<count;offset+=depth) {
-        if (depth>count-offset) return RISCV_NMSIS_NN_ARG_ERROR;
-        if (dsa_softmax_execute(&configuration->plan,input+offset,output+offset)!=DSA_SUCCESS)
+    if (configuration->rows<=65535u) {
+        if (dsa_softmax_execute_batch(&configuration->plan,configuration->rows,input,output)!=DSA_SUCCESS)
             return RISCV_NMSIS_NN_FAILURE;
+    } else {
+        for (uint32_t offset=0u;offset<count;offset+=depth) {
+            if (depth>count-offset) return RISCV_NMSIS_NN_ARG_ERROR;
+            if (dsa_softmax_execute(&configuration->plan,input+offset,output+offset)!=DSA_SUCCESS)
+                return RISCV_NMSIS_NN_FAILURE;
+        }
     }
     return RISCV_NMSIS_NN_SUCCESS;
 }

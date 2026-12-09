@@ -109,6 +109,9 @@ module vector_config_check #(
   assign depthwise=!zo_any && (cfg.op==DW_S8);
   assign add_s8=!zo_any && (cfg.op==ADD_S8);
   assign softmax_s8=!zo_any && (cfg.op==SOFTMAX_S8);
+  wire [15:0] soft_depth = cfg.length[15:0];
+  wire [15:0] soft_rows = (cfg.length[31:16] == 16'd0) ? 16'd1 : cfg.length[31:16];
+  wire [23:0] soft_total_bytes = {16'd0, soft_depth[7:0]} * {8'd0, soft_rows};
   assign binary_vector=zo_upd || (!zo_any && (cfg.op==VEC_DOT || cfg.op==VEC_HADAMARD || add_s8));
   wire [15:0] last_output_y=cfg.image.output_h-16'd1;
   wire [15:0] last_output_x=cfg.image.output_w-16'd1;
@@ -174,7 +177,7 @@ module vector_config_check #(
       static_fields_ok=static_fields_ok && cfg.length!=0 && (add_s8 || softmax_s8 || cfg.output_base[1:0]==0);
       if (cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.input_base[0]==0;
       if (binary_vector && cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.rhs_base[0]==0;
-      if (softmax_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 && cfg.length<=32'(TILE) && cfg.rhs_base[1:0]==0;
+      if (softmax_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 && soft_depth!=16'd0 && soft_depth<=16'(TILE) && cfg.rhs_base[1:0]==0;
       if (add_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 &&
         input_offset_valid(cfg.add.input1_offset) &&
         input_offset_valid(cfg.add.input2_offset) &&
@@ -233,9 +236,11 @@ module vector_config_check #(
         if (spatial) state<=CALCULATE;
         else begin
           kernel_count<=0;position_count<=0;weight_bytes<=0;
-          input_bytes<=zo_any ? ({32'd0,cfg.length}<<1) : ({32'd0,cfg.length}<<cfg.vector_s16);
-          output_bytes<=zo_ema ? ({32'd0,cfg.length}<<1) :
-              (zo_upd || add_s8 || softmax_s8) ? {32'd0,cfg.length} :
+          input_bytes<=softmax_s8 ? {40'd0,soft_total_bytes} :
+              zo_any ? ({32'd0,cfg.length}<<1) : ({32'd0,cfg.length}<<cfg.vector_s16);
+          output_bytes<=softmax_s8 ? {40'd0,soft_total_bytes} :
+              zo_ema ? ({32'd0,cfg.length}<<1) :
+              (zo_upd || add_s8) ? {32'd0,cfg.length} :
               cfg.op==VEC_HADAMARD ? {30'd0,cfg.length,2'b00} : 64'd4;
           state<=FIELDS;
         end

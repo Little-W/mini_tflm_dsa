@@ -400,7 +400,7 @@ module tb_npu_zo_system;
     logic signed [15:0] M_cur   [256];
     logic signed [7:0]  Y_tgt   [16][16];
 
-    initial begin
+    task automatic run_all_tests();
         logic [31:0] rd_val, lfsr_ref, seed_dir[4];
         logic [1:0]  err;
         int mismatches;
@@ -443,7 +443,8 @@ module tb_npu_zo_system;
         // 计算目标输出 Y_tgt = requant(X * W_star)
         for (int r = 0; r < 16; r++) begin
             for (int c = 0; c < 16; c++) begin
-                longint signed acc = 0;
+                longint signed acc;
+                acc = 0;
                 for (int k = 0; k < 16; k++)
                     acc += longint'(X_mat[r][k]) * longint'(W_star[c][k]);
                 Y_tgt[r][c] = requant_gemm_ref(acc);
@@ -458,9 +459,10 @@ module tb_npu_zo_system;
         loss_init  = 0;
         for (int r = 0; r < 16; r++) begin
             for (int c = 0; c < 16; c++) begin
-                longint signed acc = 0;
+                longint signed acc;
                 logic signed [7:0] ref_y, hw_y;
                 int d;
+                acc = 0;
                 for (int k = 0; k < 16; k++)
                     acc += longint'(X_mat[r][k]) * longint'(W_cur[c][k]);
                 ref_y = requant_gemm_ref(acc);
@@ -506,12 +508,15 @@ module tb_npu_zo_system;
         wait_npu_done(err, "TEST1B_VPU_ADD_S8");
         mismatches = 0;
         for (int i = 0; i < 32; i++) begin
-            int a = int'($signed(8'((i * 3) - 40)));
-            int b = int'($signed(8'(20 - i)));
-            longint signed s1 = rne_rshift64(longint'(a << 1) * 64'h4000_0000, 31);
-            longint signed s2 = rne_rshift64(longint'(b << 1) * 64'h4000_0000, 31);
-            longint signed o  = rne_rshift64((s1 + s2) * 64'h4000_0000, 31);
-            logic signed [7:0] hw_o = mem_read_i8(MEM_VPU_O_BASE + i);
+            int a, b;
+            longint signed s1, s2, o;
+            logic signed [7:0] hw_o;
+            a = int'($signed(8'((i * 3) - 40)));
+            b = int'($signed(8'(20 - i)));
+            s1 = rne_rshift64(longint'(a << 1) * 64'h4000_0000, 31);
+            s2 = rne_rshift64(longint'(b << 1) * 64'h4000_0000, 31);
+            o  = rne_rshift64((s1 + s2) * 64'h4000_0000, 31);
+            hw_o = mem_read_i8(MEM_VPU_O_BASE + i);
             if (hw_o !== $signed(o[7:0])) begin
                 if (mismatches < 8)
                     $display("  [FAIL] ADD_S8 [%0d]: hw=%0d ref=%0d", i, hw_o, o);
@@ -520,6 +525,58 @@ module tb_npu_zo_system;
         end
         if (mismatches != 0) $fatal(1, "[TEST 1B FAIL] VPU ADD_S8 mismatches=%0d", mismatches);
         $display("[PASS] TEST 1B: Normal VPU ADD_S8 zero-regression (0/32 mismatches)");
+
+        // =====================================================================
+        // TEST 1C: 批量多行 Softmax (rows=4, depth=5) 与单行 Softmax 逐比特一致性
+        // =====================================================================
+        begin
+            localparam logic [31:0] MEM_SM_IN    = 32'h0000_9000;
+            localparam logic [31:0] MEM_SM_LUT   = 32'h0000_9400;
+            localparam logic [31:0] MEM_SM_REF   = 32'h0000_9C00;
+            localparam logic [31:0] MEM_SM_BATCH = 32'h0000_A000;
+            for (int d = 0; d < 256; d++) begin
+                // 单调递减 Q31 exp LUT 测试表
+                mem_write_i32(MEM_SM_LUT + d * 4, (d < 32) ? (32'h7fff_ffff >> (d / 4)) : 32'd0);
+            end
+            for (int r = 0; r < 4; r++) begin
+                for (int c = 0; c < 5; c++) begin
+                    mem_write_i8(MEM_SM_IN + r * 5 + c, $signed(8'((r * 7 + c * 5 - 12))));
+                end
+            end
+            // 逐行调用 (兼容旧编码 length[31:16]=0)
+            for (int r = 0; r < 4; r++) begin
+                axil_write(ADDR_LHS_BASE,   MEM_SM_IN + r * 5);
+                axil_write(ADDR_RHS_BASE,   MEM_SM_LUT);
+                axil_write(ADDR_DST_BASE,   MEM_SM_REF + r * 5);
+                axil_write(ADDR_VECTOR_OP,  32'd10); // SOFTMAX_S8
+                axil_write(ADDR_VECTOR_LEN, 32'd5);
+                axil_write(ADDR_ZO_CTRL,    32'h0000_0000);
+                axil_write(ADDR_CTRL,       32'h0000_0101);
+                wait_npu_done(err, "TEST1C_SOFTMAX_SINGLE");
+            end
+            // 单次批量调用 (rows=4 编码于 length[31:16], depth=5 编码于 length[15:0])
+            axil_write(ADDR_LHS_BASE,   MEM_SM_IN);
+            axil_write(ADDR_RHS_BASE,   MEM_SM_LUT);
+            axil_write(ADDR_DST_BASE,   MEM_SM_BATCH);
+            axil_write(ADDR_VECTOR_OP,  32'd10); // SOFTMAX_S8
+            axil_write(ADDR_VECTOR_LEN, (32'd4 << 16) | 32'd5);
+            axil_write(ADDR_ZO_CTRL,    32'h0000_0000);
+            axil_write(ADDR_CTRL,       32'h0000_0101);
+            wait_npu_done(err, "TEST1C_SOFTMAX_BATCH");
+            mismatches = 0;
+            for (int i = 0; i < 20; i++) begin
+                logic signed [7:0] ref_s, bat_s;
+                ref_s = mem_read_i8(MEM_SM_REF + i);
+                bat_s = mem_read_i8(MEM_SM_BATCH + i);
+                if (bat_s !== ref_s) begin
+                    if (mismatches < 8)
+                        $display("  [FAIL] BATCH_SOFTMAX [%0d]: batch=%0d ref=%0d", i, bat_s, ref_s);
+                    mismatches++;
+                end
+            end
+            if (mismatches != 0) $fatal(1, "[TEST 1C FAIL] Batched Softmax mismatches=%0d", mismatches);
+            $display("[PASS] TEST 1C: Batched Multi-Row Softmax (4x5) bit-exact vs single-row (0/20 mismatches)");
+        end
 
         // =====================================================================
         // TEST 2: DfT / LBIST 共享 LFSR 隔离与全零种子保护
@@ -590,10 +647,11 @@ module tb_npu_zo_system;
                     mismatches = 0;
                     for (int r = 0; r < 16; r++) begin
                         for (int c = 0; c < 16; c++) begin
-                            longint signed acc = 0;
+                            longint signed acc;
                             logic signed [7:0] ref_y, hw_y;
                             int d;
-                            for (int k = 0; k < 16; k++)
+                            acc = 0;
+                for (int k = 0; k < 16; k++)
                                 acc += longint'(X_mat[r][k]) * longint'(W_p[c][k]);
                             ref_y = requant_gemm_ref(acc);
                             hw_y  = mem_read_i8(MEM_Y_BASE + r * 16 + c);
@@ -716,5 +774,6 @@ module tb_npu_zo_system;
         $display(" ALL SYSTEM-LEVEL TESTS PASSED WITH 0-LSB MISMATCHES!                 ");
         $display("======================================================================");
         $finish;
-    end
+    endtask
+    initial run_all_tests();
 endmodule

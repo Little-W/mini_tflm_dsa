@@ -55,22 +55,27 @@ static inline uint32_t dsa_softmax_prepare(dsa_softmax_plan_t *plan,
     return DSA_SUCCESS;
 }
 
-static inline uint32_t dsa_softmax_execute(const dsa_softmax_plan_t *plan,
-                                          const int8_t *input, int8_t *output)
+static inline uint32_t dsa_softmax_execute_batch(const dsa_softmax_plan_t *plan,
+                                                uint32_t num_rows,
+                                                const int8_t *input,
+                                                int8_t *output)
 {
-    uint32_t status, polls;
+    uint32_t status, polls, total_bytes, encoded_length;
     uintptr_t in=(uintptr_t)input, out=(uintptr_t)output;
-    if (!plan || plan->valid!=0x534d5831u) return DSA_ERR_INVALID_DIM;
-    if (!dsa_softmax_span(input,plan->depth) || !dsa_softmax_span(output,plan->depth) ||
-        (in<out+plan->depth && out<in+plan->depth) ||
-        ((uint64_t)plan->exp_lut_base<(uint64_t)out+plan->depth &&
+    if (!plan || plan->valid!=0x534d5831u || !num_rows || num_rows>65535u)
+        return DSA_ERR_INVALID_DIM;
+    total_bytes=num_rows*plan->depth;
+    if (!dsa_softmax_span(input,total_bytes) || !dsa_softmax_span(output,total_bytes) ||
+        (in<out+total_bytes && out<in+total_bytes) ||
+        ((uint64_t)plan->exp_lut_base<(uint64_t)out+total_bytes &&
          (uint64_t)out<(uint64_t)plan->exp_lut_base+DSA_SOFTMAX_LUT_ENTRIES*4u))
         return DSA_ERR_INVALID_DIM;
     if (dsa_reg_read(NPU_REG_STATUS)&(1u<<1)) return DSA_ERR_BUSY;
+    encoded_length=((num_rows>1u ? num_rows : 0u)<<16)|plan->depth;
     dsa_reg_write(NPU_REG_LHS_BASE,(uint32_t)in);
     dsa_reg_write(NPU_REG_RHS_BASE,plan->exp_lut_base);
     dsa_reg_write(NPU_REG_DST_BASE,(uint32_t)out);
-    dsa_reg_write(NPU_REG_VECTOR_LENGTH,plan->depth);
+    dsa_reg_write(NPU_REG_VECTOR_LENGTH,encoded_length);
     dsa_reg_write(NPU_REG_VECTOR_OP,DSA_SOFTMAX_OPCODE);
     dsa_reg_write(NPU_REG_STATUS,NPU_STATUS_DONE);
     dsa_softmax_barrier();
@@ -86,6 +91,12 @@ static inline uint32_t dsa_softmax_execute(const dsa_softmax_plan_t *plan,
     dsa_reg_write(NPU_REG_STATUS,NPU_STATUS_DONE);
     dsa_softmax_barrier();
     return status;
+}
+
+static inline uint32_t dsa_softmax_execute(const dsa_softmax_plan_t *plan,
+                                          const int8_t *input, int8_t *output)
+{
+    return dsa_softmax_execute_batch(plan,1u,input,output);
 }
 
 #endif
