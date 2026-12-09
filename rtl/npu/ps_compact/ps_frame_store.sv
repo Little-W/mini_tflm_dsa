@@ -742,7 +742,7 @@
     assign decoded_i_rd_addr = decoded_read_pointer;
     regfile #(
         .p_data_width(512), .p_depth(DECODE_FIFO_ROWS), .p_addr_width(FIFO_PTR_BITS),
-        .p_write_unit(512), .p_sync_read(1'b1), .p_ram_style("block")
+        .p_write_unit(512), .p_sync_read(1'b1)
     ) u_decoded (
         .clk(clk), .i_wr_en(decoded_i_wr_en), .i_wr_addr(decoded_i_wr_addr),
         .i_wr_data(decoded_i_wr_data), .i_wr_mask(decoded_i_wr_mask),

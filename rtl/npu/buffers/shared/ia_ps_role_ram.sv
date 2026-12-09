@@ -23,7 +23,7 @@ module ia_ps_role_ram #(
     input wire logic [127:0] i_b_data, // 端口 B 的完整部分和写入数据
     output logic [127:0] o_b_data // 端口 B 同步返回的 IA 数据
 );
-    (* ram_style = "block" *) logic [127:0] memory [p_depth];
+    logic [127:0] memory [p_depth];
 
     always_ff @(posedge clk) begin
         for (int byte_index = 0; byte_index < 16; byte_index++) begin

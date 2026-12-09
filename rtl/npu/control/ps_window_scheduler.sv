@@ -960,8 +960,7 @@ module ps_window_scheduler #(
 
     regfile #(
         .p_data_width(p_metadata_width), .p_depth(FRAME_COUNT), .p_addr_width(ID_W),
-        .p_write_unit(p_metadata_width), .p_read_ports(2), .p_sync_read(1'b1),
-        .p_ram_style("block")
+        .p_write_unit(p_metadata_width), .p_read_ports(2), .p_sync_read(1'b1)
     ) u_frame_metadata (
         .clk(clk),
         .i_wr_en(frame_metadata_i_wr_en),

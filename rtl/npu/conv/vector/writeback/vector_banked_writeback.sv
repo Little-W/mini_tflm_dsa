@@ -142,7 +142,7 @@ module vector_banked_writeback #(
     logic [ROW_WIDTH:0] write_address, read_address;
     logic write_enable;
     logic [7:0] read_data;
-    (* ram_style = "block" *) logic [7:0] memory [0:BANK_DEPTH-1];
+    logic [7:0] memory [0:BANK_DEPTH-1];
 
     assign source_lane = BUS_SHIFT'(bank) - destination_offset;
     assign write_row = destination_row + ROW_WIDTH'(BUS_SHIFT'(bank)<destination_offset);

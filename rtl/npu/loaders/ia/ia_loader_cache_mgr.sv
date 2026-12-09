@@ -401,7 +401,7 @@ module ia_loader_cache_mgr #(
   //
   localparam int SLOT_W = (SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS);
   localparam int ROW_CNT_W = $clog2(SIZE + 1);
-  (* ram_style = "block" *) logic [ROW_CNT_W-1:0] slot_written_cols [SLOT_BLOCKS];
+  logic [ROW_CNT_W-1:0] slot_written_cols [SLOT_BLOCKS];
   logic [ROW_CNT_W-1:0] write_extent, write_extent_physical, read_extent_q, output_extent;
   logic any_lane_write, physical_lane_write;
   logic [SIZE-1:0] write_last_column;

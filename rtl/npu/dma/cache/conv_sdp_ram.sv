@@ -75,7 +75,7 @@ module conv_sdp_ram #(
 `else
     regfile #(
       .p_data_width(32), .p_depth(p_bank_depth), .p_addr_width(p_bank_addr_width),
-      .p_write_unit(8), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(8), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_storage (
       .clk(clk), .i_wr_en(storage_i_wr_en), .i_wr_addr(storage_i_wr_addr),
       .i_wr_data(storage_i_wr_data), .i_wr_mask(storage_i_byte_mask),

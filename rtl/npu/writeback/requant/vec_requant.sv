@@ -706,7 +706,7 @@ module vec_requant #(
     );
     regfile #(
         .p_data_width(p_amount_data_width), .p_depth(p_amount_depth), .p_addr_width(p_amount_addr_width),
-        .p_write_unit(p_amount_data_width), .p_sync_read(1'b1), .p_ram_style("block")
+        .p_write_unit(p_amount_data_width), .p_sync_read(1'b1)
     ) u_product_amount (
         .clk(clk), .i_wr_en(product_amount_i_wr_en), .i_wr_addr(product_amount_i_wr_addr),
         .i_wr_data(product_amount_i_wr_data), .i_wr_mask(product_amount_i_wr_mask),

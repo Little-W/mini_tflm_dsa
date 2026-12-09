@@ -78,7 +78,7 @@ module axi_inferred_shared_ram (
                     .dinb(dinb), .doutb(bank_doutb[bank])
                 );
             end else begin : gen_bram
-                axi_inferred_shared_ram_bank #(.RAM_STYLE("block")) ram (
+                axi_inferred_shared_ram_bank #(.RAM_STYLE("auto")) ram (
                     .clk(clka), .rsta(rsta), .ena(ena_bank), .wea(wea),
                     .addra(byte_addra[16:3]), .addra_hi(byte_addra[2]),
                     .dina(dina), .douta(bank_douta[bank]),

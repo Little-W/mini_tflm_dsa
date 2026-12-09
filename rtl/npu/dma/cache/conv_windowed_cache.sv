@@ -573,7 +573,7 @@ module conv_windowed_cache #(
   // 两份存储共用同一写入事件，同步接收寄存级并入行为级块存储器读取。
   regfile #(
     .p_data_width(64), .p_depth(PF_DEPTH), .p_addr_width(PF_AW),
-    .p_write_unit(64), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("block")
+    .p_write_unit(64), .p_read_ports(1), .p_sync_read(1'b0)
   ) u_prefetch_selected (
     .clk(clk), .i_wr_en(prefetch_keys_i_wr_en), .i_wr_addr(prefetch_keys_i_wr_addr),
     .i_wr_data(prefetch_keys_i_wr_data), .i_wr_mask(prefetch_keys_i_wr_mask),
@@ -604,7 +604,7 @@ module conv_windowed_cache #(
   assign prefetch_payload_o_rd_data[31:0] = prefetch_rank_o_rd_data[0];
   regfile #(
     .p_data_width(32), .p_depth(PF_DEPTH), .p_addr_width(PF_AW),
-    .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("block")
+    .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b0)
   ) u_prefetch_rank (
     .clk(clk), .i_wr_en(prefetch_rank_i_wr_en), .i_wr_addr(prefetch_rank_i_wr_addr),
     .i_wr_data(prefetch_rank_i_wr_data), .i_wr_mask(prefetch_rank_i_wr_mask),
@@ -620,7 +620,7 @@ module conv_windowed_cache #(
   assign prefetch_payload_o_rd_data[64:32] = prefetch_index_o_rd_data[0];
   regfile #(
     .p_data_width(33), .p_depth(PF_DEPTH), .p_addr_width(PF_AW),
-    .p_write_unit(33), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("block")
+    .p_write_unit(33), .p_read_ports(1), .p_sync_read(1'b0)
   ) u_prefetch_index (
     .clk(clk), .i_wr_en(prefetch_index_i_wr_en), .i_wr_addr(prefetch_index_i_wr_addr),
     .i_wr_data(prefetch_index_i_wr_data), .i_wr_mask(prefetch_index_i_wr_mask),

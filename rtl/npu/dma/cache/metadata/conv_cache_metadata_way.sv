@@ -358,8 +358,7 @@ module conv_cache_metadata_way #(
     assign o_lookup_tag_raw = tags_raw_data[0];
     regfile #(
       .p_data_width(p_tag_width), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(p_tag_width), .p_read_ports(5), .p_sync_read(1'b1),
-      .p_ram_style("block")
+      .p_write_unit(p_tag_width), .p_read_ports(5), .p_sync_read(1'b1)
     ) u_tags (
       .clk(clk), .i_wr_en(tags_i_wr_en), .i_wr_addr(tags_i_wr_addr),
       .i_wr_data(tags_i_wr_data), .i_wr_mask(tags_i_wr_mask),
@@ -385,7 +384,7 @@ module conv_cache_metadata_way #(
     assign fill_epoch_q = fill_epoch_o_rd_data;
     regfile #(
       .p_data_width(EPOCH_W), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(EPOCH_W), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(EPOCH_W), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_fill_epoch (
       .clk(clk), .i_wr_en(fill_epoch_i_wr_en), .i_wr_addr(fill_epoch_i_wr_addr),
       .i_wr_data(fill_epoch_i_wr_data), .i_wr_mask(fill_epoch_i_wr_mask),
@@ -400,7 +399,7 @@ module conv_cache_metadata_way #(
     assign hit_epoch_q = hit_epoch_o_rd_data;
     regfile #(
       .p_data_width(EPOCH_W), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(EPOCH_W), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(EPOCH_W), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_hit_epoch (
       .clk(clk), .i_wr_en(hit_epoch_i_wr_en), .i_wr_addr(hit_epoch_i_wr_addr),
       .i_wr_data(hit_epoch_i_wr_data), .i_wr_mask(hit_epoch_i_wr_mask),
@@ -415,7 +414,7 @@ module conv_cache_metadata_way #(
     assign fill_rank_q = fill_rank_o_rd_data;
     regfile #(
       .p_data_width(32), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_fill_rank (
       .clk(clk), .i_wr_en(fill_rank_i_wr_en), .i_wr_addr(fill_rank_i_wr_addr),
       .i_wr_data(fill_rank_i_wr_data), .i_wr_mask(fill_rank_i_wr_mask),
@@ -430,7 +429,7 @@ module conv_cache_metadata_way #(
     assign hit_rank_q = hit_rank_o_rd_data;
     regfile #(
       .p_data_width(32), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_hit_rank (
       .clk(clk), .i_wr_en(hit_rank_i_wr_en), .i_wr_addr(hit_rank_i_wr_addr),
       .i_wr_data(hit_rank_i_wr_data), .i_wr_mask(hit_rank_i_wr_mask),
@@ -445,7 +444,7 @@ module conv_cache_metadata_way #(
     assign hint_rank_q = hint_rank_o_rd_data;
     regfile #(
       .p_data_width(32), .p_depth(SETS), .p_addr_width(SI),
-      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1), .p_ram_style("block")
+      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b1)
     ) u_hint_rank (
       .clk(clk), .i_wr_en(hint_rank_i_wr_en), .i_wr_addr(hint_rank_i_wr_addr),
       .i_wr_data(hint_rank_i_wr_data), .i_wr_mask(hint_rank_i_wr_mask),

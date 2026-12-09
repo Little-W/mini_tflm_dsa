@@ -151,8 +151,7 @@ module vec_s16_to_fifo #(
     vec_s8_fifo_row_ram #(
         .DATA_WIDTH(VLEN * 16),
         .DEPTH(MEM_DEPTH),
-        .ADDR_WIDTH(MEM_ADDR_W),
-        .p_ram_style("block")
+        .ADDR_WIDTH(MEM_ADDR_W)
     ) u_ram (
         .clk(clk),
         .wr_en(in_valid && !write_bank_blocked),
