@@ -3,10 +3,12 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "tensorflow/lite/micro/micro_interpreter.h"
@@ -30,6 +32,24 @@ std::vector<float> ReadFloatList(const std::string& path) {
   while (input >> value) values.push_back(value);
   if (values.empty()) throw std::runtime_error("empty float list: " + path);
   return values;
+}
+
+struct QuantSpec {
+  float scale;
+  int64_t zp;
+};
+
+std::map<std::string, QuantSpec> ReadQuantMap(const std::string& path) {
+  std::ifstream input(path);
+  if (!input) throw std::runtime_error("cannot open " + path);
+  std::map<std::string, QuantSpec> table;
+  std::string name;
+  float scale = 0.0f;
+  int64_t zp = 0;
+  while (input >> name >> scale >> zp) {
+    table[name] = QuantSpec{scale, zp};
+  }
+  return table;
 }
 
 std::unique_ptr<tflite::TensorT> MakeTensor(
@@ -66,14 +86,18 @@ std::unique_ptr<tflite::OperatorCodeT> MakeOpCode(tflite::BuiltinOperator op,
   return code;
 }
 
-void AddBuffer(tflite::ModelT& model, const std::vector<uint8_t>& bytes) {
+uint32_t AddBuffer(tflite::ModelT& model, const std::vector<uint8_t>& bytes) {
   auto buffer = std::make_unique<tflite::BufferT>();
   buffer->data = bytes;
+  const uint32_t idx = static_cast<uint32_t>(model.buffers.size());
   model.buffers.push_back(std::move(buffer));
+  return idx;
 }
 
-void AddEmptyBuffer(tflite::ModelT& model) {
+uint32_t AddEmptyBuffer(tflite::ModelT& model) {
+  const uint32_t idx = static_cast<uint32_t>(model.buffers.size());
   model.buffers.push_back(std::make_unique<tflite::BufferT>());
+  return idx;
 }
 
 std::vector<uint8_t> PackInt32s(const std::vector<int32_t>& values) {
@@ -85,7 +109,7 @@ std::vector<uint8_t> PackInt32s(const std::vector<int32_t>& values) {
 void SaveAndReport(const tflite::ModelT& model, const std::string& out_path,
                    int weight_tensor_index) {
   flatbuffers::DefaultAllocator allocator;
-  flatbuffers::FlatBufferBuilder builder(4096, &allocator, false);
+  flatbuffers::FlatBufferBuilder builder(65536, &allocator, false);
   const auto root = tflite::Model::Pack(builder, &model);
   tflite::FinishModelBuffer(builder, root);
   flatbuffers::Verifier verifier(builder.GetBufferPointer(), builder.GetSize());
@@ -106,6 +130,116 @@ void SaveAndReport(const tflite::ModelT& model, const std::string& out_path,
     std::cout << "TFLITE_WEIGHT_OFFSET="
               << (generated_weights->Data() - builder.GetBufferPointer()) << '\n';
   }
+}
+
+int32_t AddConv2DLayer(tflite::ModelT& model, tflite::SubGraphT& graph,
+                       uint32_t opcode_conv, const std::string& dir,
+                       const std::string& name, int32_t input_tid,
+                       float in_scale, int oc, int kh, int kw, int ic,
+                       int sh, int sw, int out_h, int out_w,
+                       QuantSpec out_q, tflite::ActivationFunctionType act) {
+  const auto w = ReadBytes(dir + "/" + name + "_w.i8");
+  const auto b = ReadBytes(dir + "/" + name + "_b.i32");
+  const auto scales = ReadFloatList(dir + "/" + name + "_s.txt");
+  if (w.size() != static_cast<size_t>(oc * kh * kw * ic) ||
+      b.size() != static_cast<size_t>(oc) * sizeof(int32_t) ||
+      scales.size() != static_cast<size_t>(oc)) {
+    throw std::runtime_error("unexpected conv2d layer size: " + name);
+  }
+  std::vector<int64_t> zps(oc, 0);
+  std::vector<float> bscales(oc);
+  for (int i = 0; i < oc; ++i) bscales[i] = in_scale * scales[i];
+  const uint32_t w_buf = AddBuffer(model, w);
+  const uint32_t b_buf = AddBuffer(model, b);
+  const int32_t w_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeTensor(name + "_w", {oc, kh, kw, ic},
+                                     tflite::TensorType_INT8, w_buf, scales,
+                                     zps, 0));
+  const int32_t b_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeTensor(name + "_b", {oc},
+                                     tflite::TensorType_INT32, b_buf, bscales,
+                                     zps, 0));
+  const int32_t out_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeScalarQuantTensor(
+      name + "_out", {1, out_h, out_w, oc}, tflite::TensorType_INT8, 0,
+      out_q.scale, out_q.zp));
+  auto op = std::make_unique<tflite::OperatorT>();
+  op->opcode_index = opcode_conv;
+  op->inputs = {input_tid, w_tid, b_tid};
+  op->outputs = {out_tid};
+  tflite::Conv2DOptionsT opt;
+  opt.padding = tflite::Padding_SAME;
+  opt.stride_h = sh;
+  opt.stride_w = sw;
+  opt.fused_activation_function = act;
+  op->builtin_options.Set(std::move(opt));
+  graph.operators.push_back(std::move(op));
+  return out_tid;
+}
+
+int32_t AddDwConv2DLayer(tflite::ModelT& model, tflite::SubGraphT& graph,
+                         uint32_t opcode_dw, const std::string& dir,
+                         const std::string& name, int32_t input_tid,
+                         float in_scale, int ch, int kh, int kw, int sh, int sw,
+                         int out_h, int out_w, QuantSpec out_q,
+                         tflite::ActivationFunctionType act) {
+  const auto w = ReadBytes(dir + "/" + name + "_w.i8");
+  const auto b = ReadBytes(dir + "/" + name + "_b.i32");
+  const auto scales = ReadFloatList(dir + "/" + name + "_s.txt");
+  if (w.size() != static_cast<size_t>(kh * kw * ch) ||
+      b.size() != static_cast<size_t>(ch) * sizeof(int32_t) ||
+      scales.size() != static_cast<size_t>(ch)) {
+    throw std::runtime_error("unexpected dwconv2d layer size: " + name);
+  }
+  std::vector<int64_t> zps(ch, 0);
+  std::vector<float> bscales(ch);
+  for (int i = 0; i < ch; ++i) bscales[i] = in_scale * scales[i];
+  const uint32_t w_buf = AddBuffer(model, w);
+  const uint32_t b_buf = AddBuffer(model, b);
+  const int32_t w_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeTensor(name + "_w", {1, kh, kw, ch},
+                                     tflite::TensorType_INT8, w_buf, scales,
+                                     zps, 3));
+  const int32_t b_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeTensor(name + "_b", {ch},
+                                     tflite::TensorType_INT32, b_buf, bscales,
+                                     zps, 0));
+  const int32_t out_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeScalarQuantTensor(
+      name + "_out", {1, out_h, out_w, ch}, tflite::TensorType_INT8, 0,
+      out_q.scale, out_q.zp));
+  auto op = std::make_unique<tflite::OperatorT>();
+  op->opcode_index = opcode_dw;
+  op->inputs = {input_tid, w_tid, b_tid};
+  op->outputs = {out_tid};
+  tflite::DepthwiseConv2DOptionsT opt;
+  opt.padding = tflite::Padding_SAME;
+  opt.stride_h = sh;
+  opt.stride_w = sw;
+  opt.depth_multiplier = 1;
+  opt.fused_activation_function = act;
+  op->builtin_options.Set(std::move(opt));
+  graph.operators.push_back(std::move(op));
+  return out_tid;
+}
+
+int32_t AddAddLayer(tflite::SubGraphT& graph, uint32_t opcode_add,
+                    const std::string& name, int32_t lhs_tid, int32_t rhs_tid,
+                    int h, int w, int c, QuantSpec out_q,
+                    tflite::ActivationFunctionType act) {
+  const int32_t out_tid = static_cast<int32_t>(graph.tensors.size());
+  graph.tensors.push_back(MakeScalarQuantTensor(
+      name + "_out", {1, h, w, c}, tflite::TensorType_INT8, 0,
+      out_q.scale, out_q.zp));
+  auto op = std::make_unique<tflite::OperatorT>();
+  op->opcode_index = opcode_add;
+  op->inputs = {lhs_tid, rhs_tid};
+  op->outputs = {out_tid};
+  tflite::AddOptionsT opt;
+  opt.fused_activation_function = act;
+  op->builtin_options.Set(std::move(opt));
+  graph.operators.push_back(std::move(op));
+  return out_tid;
 }
 
 int BuildHead(const std::string& out_path, const std::string& weight_path,
@@ -175,145 +309,150 @@ int BuildHead(const std::string& out_path, const std::string& weight_path,
   return 0;
 }
 
-int BuildCnnBackbone(const std::string& out_path,
-                     const std::string& conv1_w_path,
-                     const std::string& conv1_b_path,
-                     const std::string& conv1_scales_path,
-                     float input_scale, float conv1_out_scale,
-                     int64_t conv1_out_zp) {
-  const auto conv1_w = ReadBytes(conv1_w_path);
-  const auto conv1_b = ReadBytes(conv1_b_path);
-  const auto conv1_scales = ReadFloatList(conv1_scales_path);
-  constexpr int kOutCh = 4;
-  if (conv1_w.size() != static_cast<size_t>(kOutCh * 3 * 3 * 1) ||
-      conv1_b.size() != static_cast<size_t>(kOutCh) * sizeof(int32_t) ||
-      conv1_scales.size() != static_cast<size_t>(kOutCh)) {
-    throw std::runtime_error("unexpected cnn_backbone parameter dimensions");
-  }
-  std::vector<int64_t> zero_zps(kOutCh, 0);
-  std::vector<float> bias_scales(kOutCh);
-  for (int i = 0; i < kOutCh; ++i) bias_scales[i] = input_scale * conv1_scales[i];
+int BuildResNet8Backbone(const std::string& out_path, const std::string& dir) {
+  auto q = ReadQuantMap(dir + "/scales.txt");
+  auto getq = [&](const std::string& key) -> QuantSpec {
+    auto it = q.find(key);
+    if (it == q.end()) throw std::runtime_error("missing quant key: " + key);
+    return it->second;
+  };
 
   tflite::ModelT model;
   model.version = TFLITE_SCHEMA_VERSION;
-  model.description = "INT8 2D CNN backbone (Conv2D+AvgPool2D+Reshape)";
+  model.description = "MLPerf Tiny ResNet-8 INT8 backbone (32x32x3 -> 64)";
+  const uint32_t op_conv = 0;
+  const uint32_t op_add = 1;
+  const uint32_t op_pool = 2;
+  const uint32_t op_reshape = 3;
   model.operator_codes.push_back(MakeOpCode(tflite::BuiltinOperator_CONV_2D, 3));
+  model.operator_codes.push_back(MakeOpCode(tflite::BuiltinOperator_ADD, 2));
   model.operator_codes.push_back(
       MakeOpCode(tflite::BuiltinOperator_AVERAGE_POOL_2D, 2));
   model.operator_codes.push_back(MakeOpCode(tflite::BuiltinOperator_RESHAPE, 1));
 
-  AddEmptyBuffer(model);                      // 0
-  AddBuffer(model, conv1_w);                  // 1
-  AddBuffer(model, conv1_b);                  // 2
-  AddBuffer(model, PackInt32s({1, 64}));      // 3
-
+  AddEmptyBuffer(model);  // 0
   auto graph = std::make_unique<tflite::SubGraphT>();
-  graph->name = "cnn_feature_backbone";
+  graph->name = "resnet8_backbone";
   graph->inputs = {0};
-  graph->outputs = {6};
-  // 0: input [1, 16, 16, 1]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "image_16x16", {1, 16, 16, 1}, tflite::TensorType_INT8, 0, input_scale, 0));
-  // 1: conv1 filter [4, 3, 3, 1] per-channel (quantized_dimension = 0)
-  graph->tensors.push_back(MakeTensor(
-      "conv1_weight", {kOutCh, 3, 3, 1}, tflite::TensorType_INT8, 1,
-      conv1_scales, zero_zps, 0));
-  // 2: conv1 bias [4]
-  graph->tensors.push_back(MakeTensor(
-      "conv1_bias", {kOutCh}, tflite::TensorType_INT32, 2,
-      bias_scales, zero_zps, 0));
-  // 3: conv1 out [1, 8, 8, 4]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "conv1_out", {1, 8, 8, kOutCh}, tflite::TensorType_INT8, 0,
-      conv1_out_scale, conv1_out_zp));
-  // 4: pool out [1, 4, 4, 4]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "pool_out", {1, 4, 4, kOutCh}, tflite::TensorType_INT8, 0,
-      conv1_out_scale, conv1_out_zp));
-  // 5: reshape shape [2]
-  graph->tensors.push_back(MakeTensor(
-      "reshape_shape", {2}, tflite::TensorType_INT32, 3, {}, {}, 0));
-  // 6: features [1, 64]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "features", {1, 64}, tflite::TensorType_INT8, 0,
-      conv1_out_scale, conv1_out_zp));
 
-  auto conv1 = std::make_unique<tflite::OperatorT>();
-  conv1->opcode_index = 0;
-  conv1->inputs = {0, 1, 2};
-  conv1->outputs = {3};
-  tflite::Conv2DOptionsT conv1_opt;
-  conv1_opt.padding = tflite::Padding_SAME;
-  conv1_opt.stride_w = 2;
-  conv1_opt.stride_h = 2;
-  conv1_opt.fused_activation_function = tflite::ActivationFunctionType_RELU;
-  conv1->builtin_options.Set(std::move(conv1_opt));
-  graph->operators.push_back(std::move(conv1));
+  const QuantSpec q_in = getq("input");
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "image_32x32x3", {1, 32, 32, 3}, tflite::TensorType_INT8, 0,
+      q_in.scale, q_in.zp));
 
+  // Stem: Conv0 (3->16, 3x3, s1, ReLU) -> [1,32,32,16]
+  const QuantSpec q_c0 = getq("conv0");
+  const int32_t t_c0 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "conv0", 0, q_in.scale,
+      16, 3, 3, 3, 1, 1, 32, 32, q_c0, tflite::ActivationFunctionType_RELU);
+
+  // Block 1: 16->16, s1
+  const QuantSpec q_b1c1 = getq("b1_c1");
+  const QuantSpec q_b1c2 = getq("b1_c2");
+  const QuantSpec q_b1out = getq("b1_out");
+  const int32_t t_b1c1 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b1_c1", t_c0, q_c0.scale,
+      16, 3, 3, 16, 1, 1, 32, 32, q_b1c1, tflite::ActivationFunctionType_RELU);
+  const int32_t t_b1c2 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b1_c2", t_b1c1, q_b1c1.scale,
+      16, 3, 3, 16, 1, 1, 32, 32, q_b1c2, tflite::ActivationFunctionType_NONE);
+  const int32_t t_b1out = AddAddLayer(
+      *graph, op_add, "b1_add", t_b1c2, t_c0, 32, 32, 16, q_b1out,
+      tflite::ActivationFunctionType_RELU);
+
+  // Block 2: 16->32, s2 + 1x1 shortcut
+  const QuantSpec q_b2c1 = getq("b2_c1");
+  const QuantSpec q_b2c2 = getq("b2_c2");
+  const QuantSpec q_b2sc = getq("b2_sc");
+  const QuantSpec q_b2out = getq("b2_out");
+  const int32_t t_b2c1 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b2_c1", t_b1out, q_b1out.scale,
+      32, 3, 3, 16, 2, 2, 16, 16, q_b2c1, tflite::ActivationFunctionType_RELU);
+  const int32_t t_b2c2 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b2_c2", t_b2c1, q_b2c1.scale,
+      32, 3, 3, 32, 1, 1, 16, 16, q_b2c2, tflite::ActivationFunctionType_NONE);
+  const int32_t t_b2sc = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b2_sc", t_b1out, q_b1out.scale,
+      32, 1, 1, 16, 2, 2, 16, 16, q_b2sc, tflite::ActivationFunctionType_NONE);
+  const int32_t t_b2out = AddAddLayer(
+      *graph, op_add, "b2_add", t_b2c2, t_b2sc, 16, 16, 32, q_b2out,
+      tflite::ActivationFunctionType_RELU);
+
+  // Block 3: 32->64, s2 + 1x1 shortcut
+  const QuantSpec q_b3c1 = getq("b3_c1");
+  const QuantSpec q_b3c2 = getq("b3_c2");
+  const QuantSpec q_b3sc = getq("b3_sc");
+  const QuantSpec q_b3out = getq("b3_out");
+  const int32_t t_b3c1 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b3_c1", t_b2out, q_b2out.scale,
+      64, 3, 3, 32, 2, 2, 8, 8, q_b3c1, tflite::ActivationFunctionType_RELU);
+  const int32_t t_b3c2 = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b3_c2", t_b3c1, q_b3c1.scale,
+      64, 3, 3, 64, 1, 1, 8, 8, q_b3c2, tflite::ActivationFunctionType_NONE);
+  const int32_t t_b3sc = AddConv2DLayer(
+      model, *graph, op_conv, dir, "b3_sc", t_b2out, q_b2out.scale,
+      64, 1, 1, 32, 2, 2, 8, 8, q_b3sc, tflite::ActivationFunctionType_NONE);
+  const int32_t t_b3out = AddAddLayer(
+      *graph, op_add, "b3_add", t_b3c2, t_b3sc, 8, 8, 64, q_b3out,
+      tflite::ActivationFunctionType_RELU);
+
+  // Global AvgPool2D(8x8, s8) -> [1,1,1,64] -> Reshape [1,64]
+  const int32_t t_pool = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "pool_out", {1, 1, 1, 64}, tflite::TensorType_INT8, 0,
+      q_b3out.scale, q_b3out.zp));
   auto pool = std::make_unique<tflite::OperatorT>();
-  pool->opcode_index = 1;
-  pool->inputs = {3};
-  pool->outputs = {4};
+  pool->opcode_index = op_pool;
+  pool->inputs = {t_b3out};
+  pool->outputs = {t_pool};
   tflite::Pool2DOptionsT pool_opt;
   pool_opt.padding = tflite::Padding_VALID;
-  pool_opt.stride_w = 2;
-  pool_opt.stride_h = 2;
-  pool_opt.filter_width = 2;
-  pool_opt.filter_height = 2;
+  pool_opt.filter_height = 8;
+  pool_opt.filter_width = 8;
+  pool_opt.stride_h = 8;
+  pool_opt.stride_w = 8;
   pool_opt.fused_activation_function = tflite::ActivationFunctionType_NONE;
   pool->builtin_options.Set(std::move(pool_opt));
   graph->operators.push_back(std::move(pool));
 
+  const uint32_t shape_buf = AddBuffer(model, PackInt32s({1, 64}));
+  const int32_t t_shape = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeTensor(
+      "reshape_shape", {2}, tflite::TensorType_INT32, shape_buf, {}, {}, 0));
+  const int32_t t_feat = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "features", {1, 64}, tflite::TensorType_INT8, 0,
+      q_b3out.scale, q_b3out.zp));
   auto reshape = std::make_unique<tflite::OperatorT>();
-  reshape->opcode_index = 2;
-  reshape->inputs = {4, 5};
-  reshape->outputs = {6};
+  reshape->opcode_index = op_reshape;
+  reshape->inputs = {t_pool, t_shape};
+  reshape->outputs = {t_feat};
   tflite::ReshapeOptionsT reshape_opt;
   reshape_opt.new_shape = {1, 64};
   reshape->builtin_options.Set(std::move(reshape_opt));
   graph->operators.push_back(std::move(reshape));
 
+  graph->outputs = {t_feat};
   model.subgraphs.push_back(std::move(graph));
   SaveAndReport(model, out_path, -1);
   return 0;
 }
 
-int BuildDscnnBackbone(const std::string& out_path,
-                       const std::string& conv1_w_path,
-                       const std::string& conv1_b_path,
-                       const std::string& conv1_scales_path,
-                       const std::string& dw_w_path,
-                       const std::string& dw_b_path,
-                       const std::string& dw_scales_path,
-                       float input_scale, float conv1_out_scale,
-                       int64_t conv1_out_zp, float dw_out_scale,
-                       int64_t dw_out_zp) {
-  const auto conv1_w = ReadBytes(conv1_w_path);
-  const auto conv1_b = ReadBytes(conv1_b_path);
-  const auto conv1_scales = ReadFloatList(conv1_scales_path);
-  const auto dw_w = ReadBytes(dw_w_path);
-  const auto dw_b = ReadBytes(dw_b_path);
-  const auto dw_scales = ReadFloatList(dw_scales_path);
-  constexpr int kOutCh = 4;
-  if (conv1_w.size() != static_cast<size_t>(kOutCh * 3 * 3 * 1) ||
-      conv1_b.size() != static_cast<size_t>(kOutCh) * sizeof(int32_t) ||
-      conv1_scales.size() != static_cast<size_t>(kOutCh) ||
-      dw_w.size() != static_cast<size_t>(1 * 3 * 3 * kOutCh) ||
-      dw_b.size() != static_cast<size_t>(kOutCh) * sizeof(int32_t) ||
-      dw_scales.size() != static_cast<size_t>(kOutCh)) {
-    throw std::runtime_error("unexpected dscnn_backbone parameter dimensions");
-  }
-  std::vector<int64_t> zero_zps(kOutCh, 0);
-  std::vector<float> conv1_b_scales(kOutCh);
-  std::vector<float> dw_b_scales(kOutCh);
-  for (int i = 0; i < kOutCh; ++i) {
-    conv1_b_scales[i] = input_scale * conv1_scales[i];
-    dw_b_scales[i] = conv1_out_scale * dw_scales[i];
-  }
+int BuildDscnnKwsBackbone(const std::string& out_path, const std::string& dir) {
+  auto q = ReadQuantMap(dir + "/scales.txt");
+  auto getq = [&](const std::string& key) -> QuantSpec {
+    auto it = q.find(key);
+    if (it == q.end()) throw std::runtime_error("missing quant key: " + key);
+    return it->second;
+  };
 
   tflite::ModelT model;
   model.version = TFLITE_SCHEMA_VERSION;
-  model.description = "INT8 DS-CNN backbone (Conv2D+DepthwiseConv2D+AvgPool2D+Reshape)";
+  model.description = "MLPerf Tiny DS-CNN KWS INT8 backbone (49x10x1 -> 64)";
+  const uint32_t op_conv = 0;
+  const uint32_t op_dw = 1;
+  const uint32_t op_pool = 2;
+  const uint32_t op_reshape = 3;
   model.operator_codes.push_back(MakeOpCode(tflite::BuiltinOperator_CONV_2D, 3));
   model.operator_codes.push_back(
       MakeOpCode(tflite::BuiltinOperator_DEPTHWISE_CONV_2D, 3));
@@ -321,158 +460,74 @@ int BuildDscnnBackbone(const std::string& out_path,
       MakeOpCode(tflite::BuiltinOperator_AVERAGE_POOL_2D, 2));
   model.operator_codes.push_back(MakeOpCode(tflite::BuiltinOperator_RESHAPE, 1));
 
-  AddEmptyBuffer(model);                      // 0
-  AddBuffer(model, conv1_w);                  // 1
-  AddBuffer(model, conv1_b);                  // 2
-  AddBuffer(model, dw_w);                     // 3
-  AddBuffer(model, dw_b);                     // 4
-  AddBuffer(model, PackInt32s({1, 64}));      // 5
-
+  AddEmptyBuffer(model);  // 0
   auto graph = std::make_unique<tflite::SubGraphT>();
-  graph->name = "dscnn_feature_backbone";
+  graph->name = "dscnn_kws_backbone";
   graph->inputs = {0};
-  graph->outputs = {9};
-  // 0: input [1, 16, 16, 1]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "image_16x16", {1, 16, 16, 1}, tflite::TensorType_INT8, 0, input_scale, 0));
-  // 1: conv1 filter [4, 3, 3, 1]
-  graph->tensors.push_back(MakeTensor(
-      "conv1_weight", {kOutCh, 3, 3, 1}, tflite::TensorType_INT8, 1,
-      conv1_scales, zero_zps, 0));
-  // 2: conv1 bias [4]
-  graph->tensors.push_back(MakeTensor(
-      "conv1_bias", {kOutCh}, tflite::TensorType_INT32, 2,
-      conv1_b_scales, zero_zps, 0));
-  // 3: conv1 out [1, 8, 8, 4]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "conv1_out", {1, 8, 8, kOutCh}, tflite::TensorType_INT8, 0,
-      conv1_out_scale, conv1_out_zp));
-  // 4: dw filter [1, 3, 3, 4] (quantized_dimension = 3 for DepthwiseConv2D)
-  graph->tensors.push_back(MakeTensor(
-      "dw_weight", {1, 3, 3, kOutCh}, tflite::TensorType_INT8, 3,
-      dw_scales, zero_zps, 3));
-  // 5: dw bias [4]
-  graph->tensors.push_back(MakeTensor(
-      "dw_bias", {kOutCh}, tflite::TensorType_INT32, 4,
-      dw_b_scales, zero_zps, 0));
-  // 6: dw out [1, 8, 8, 4]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "dw_out", {1, 8, 8, kOutCh}, tflite::TensorType_INT8, 0,
-      dw_out_scale, dw_out_zp));
-  // 7: pool out [1, 4, 4, 4]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "pool_out", {1, 4, 4, kOutCh}, tflite::TensorType_INT8, 0,
-      dw_out_scale, dw_out_zp));
-  // 8: reshape shape [2]
-  graph->tensors.push_back(MakeTensor(
-      "reshape_shape", {2}, tflite::TensorType_INT32, 5, {}, {}, 0));
-  // 9: features [1, 64]
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "features", {1, 64}, tflite::TensorType_INT8, 0,
-      dw_out_scale, dw_out_zp));
 
-  auto conv1 = std::make_unique<tflite::OperatorT>();
-  conv1->opcode_index = 0;
-  conv1->inputs = {0, 1, 2};
-  conv1->outputs = {3};
-  tflite::Conv2DOptionsT conv1_opt;
-  conv1_opt.padding = tflite::Padding_SAME;
-  conv1_opt.stride_w = 2;
-  conv1_opt.stride_h = 2;
-  conv1_opt.fused_activation_function = tflite::ActivationFunctionType_RELU;
-  conv1->builtin_options.Set(std::move(conv1_opt));
-  graph->operators.push_back(std::move(conv1));
+  const QuantSpec q_in = getq("input");
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "mfcc_49x10x1", {1, 49, 10, 1}, tflite::TensorType_INT8, 0,
+      q_in.scale, q_in.zp));
 
-  auto dw = std::make_unique<tflite::OperatorT>();
-  dw->opcode_index = 1;
-  dw->inputs = {3, 4, 5};
-  dw->outputs = {6};
-  tflite::DepthwiseConv2DOptionsT dw_opt;
-  dw_opt.padding = tflite::Padding_SAME;
-  dw_opt.stride_w = 1;
-  dw_opt.stride_h = 1;
-  dw_opt.depth_multiplier = 1;
-  dw_opt.fused_activation_function = tflite::ActivationFunctionType_RELU;
-  dw->builtin_options.Set(std::move(dw_opt));
-  graph->operators.push_back(std::move(dw));
+  // Stem Conv0: 1->64, 10x4, stride (2,2), SAME, ReLU -> [1, 25, 5, 64]
+  QuantSpec cur_q = getq("conv0");
+  int32_t cur_t = AddConv2DLayer(
+      model, *graph, op_conv, dir, "conv0", 0, q_in.scale,
+      64, 10, 4, 1, 2, 2, 25, 5, cur_q, tflite::ActivationFunctionType_RELU);
 
+  // 4x Depthwise-Separable Conv blocks (64ch, 3x3 DW + 1x1 PW)
+  for (int b = 1; b <= 4; ++b) {
+    const std::string dw_name = "ds" + std::to_string(b) + "_dw";
+    const std::string pw_name = "ds" + std::to_string(b) + "_pw";
+    const QuantSpec dw_q = getq(dw_name);
+    const QuantSpec pw_q = getq(pw_name);
+    cur_t = AddDwConv2DLayer(
+        model, *graph, op_dw, dir, dw_name, cur_t, cur_q.scale,
+        64, 3, 3, 1, 1, 25, 5, dw_q, tflite::ActivationFunctionType_RELU);
+    cur_t = AddConv2DLayer(
+        model, *graph, op_conv, dir, pw_name, cur_t, dw_q.scale,
+        64, 1, 1, 64, 1, 1, 25, 5, pw_q, tflite::ActivationFunctionType_RELU);
+    cur_q = pw_q;
+  }
+
+  // Global AvgPool2D(25x5, stride 25x5, VALID) -> [1, 1, 1, 64] -> Reshape [1, 64]
+  const int32_t t_pool = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "pool_out", {1, 1, 1, 64}, tflite::TensorType_INT8, 0,
+      cur_q.scale, cur_q.zp));
   auto pool = std::make_unique<tflite::OperatorT>();
-  pool->opcode_index = 2;
-  pool->inputs = {6};
-  pool->outputs = {7};
+  pool->opcode_index = op_pool;
+  pool->inputs = {cur_t};
+  pool->outputs = {t_pool};
   tflite::Pool2DOptionsT pool_opt;
   pool_opt.padding = tflite::Padding_VALID;
-  pool_opt.stride_w = 2;
-  pool_opt.stride_h = 2;
-  pool_opt.filter_width = 2;
-  pool_opt.filter_height = 2;
+  pool_opt.filter_height = 25;
+  pool_opt.filter_width = 5;
+  pool_opt.stride_h = 25;
+  pool_opt.stride_w = 5;
   pool_opt.fused_activation_function = tflite::ActivationFunctionType_NONE;
   pool->builtin_options.Set(std::move(pool_opt));
   graph->operators.push_back(std::move(pool));
 
+  const uint32_t shape_buf = AddBuffer(model, PackInt32s({1, 64}));
+  const int32_t t_shape = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeTensor(
+      "reshape_shape", {2}, tflite::TensorType_INT32, shape_buf, {}, {}, 0));
+  const int32_t t_feat = static_cast<int32_t>(graph->tensors.size());
+  graph->tensors.push_back(MakeScalarQuantTensor(
+      "features", {1, 64}, tflite::TensorType_INT8, 0,
+      cur_q.scale, cur_q.zp));
   auto reshape = std::make_unique<tflite::OperatorT>();
-  reshape->opcode_index = 3;
-  reshape->inputs = {7, 8};
-  reshape->outputs = {9};
+  reshape->opcode_index = op_reshape;
+  reshape->inputs = {t_pool, t_shape};
+  reshape->outputs = {t_feat};
   tflite::ReshapeOptionsT reshape_opt;
   reshape_opt.new_shape = {1, 64};
   reshape->builtin_options.Set(std::move(reshape_opt));
   graph->operators.push_back(std::move(reshape));
 
-  model.subgraphs.push_back(std::move(graph));
-  SaveAndReport(model, out_path, -1);
-  return 0;
-}
-
-int BuildMlpBackbone(const std::string& out_path,
-                     const std::string& fc1_w_path,
-                     const std::string& fc1_b_path,
-                     float input_scale, float fc1_w_scale,
-                     float fc1_out_scale, int64_t fc1_out_zp,
-                     int in_dim, int out_dim) {
-  const auto fc1_w = ReadBytes(fc1_w_path);
-  const auto fc1_b = ReadBytes(fc1_b_path);
-  if (fc1_w.size() != static_cast<size_t>(in_dim * out_dim) ||
-      fc1_b.size() != static_cast<size_t>(out_dim) * sizeof(int32_t)) {
-    throw std::runtime_error("unexpected mlp_backbone parameter dimensions");
-  }
-
-  tflite::ModelT model;
-  model.version = TFLITE_SCHEMA_VERSION;
-  model.description = "INT8 MLP hidden-layer backbone (FC+ReLU)";
-  model.operator_codes.push_back(
-      MakeOpCode(tflite::BuiltinOperator_FULLY_CONNECTED, 4));
-
-  AddEmptyBuffer(model);
-  AddBuffer(model, fc1_w);
-  AddBuffer(model, fc1_b);
-
-  auto graph = std::make_unique<tflite::SubGraphT>();
-  graph->name = "mlp_feature_backbone";
-  graph->inputs = {0};
-  graph->outputs = {3};
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "sensor_input", {1, in_dim}, tflite::TensorType_INT8, 0, input_scale, 0));
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "fc1_weight", {out_dim, in_dim}, tflite::TensorType_INT8, 1,
-      fc1_w_scale, 0));
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "fc1_bias", {out_dim}, tflite::TensorType_INT32, 2,
-      input_scale * fc1_w_scale, 0));
-  graph->tensors.push_back(MakeScalarQuantTensor(
-      "hidden_features", {1, out_dim}, tflite::TensorType_INT8, 0,
-      fc1_out_scale, fc1_out_zp));
-
-  auto fc1 = std::make_unique<tflite::OperatorT>();
-  fc1->opcode_index = 0;
-  fc1->inputs = {0, 1, 2};
-  fc1->outputs = {3};
-  tflite::FullyConnectedOptionsT fc1_opt;
-  fc1_opt.fused_activation_function = tflite::ActivationFunctionType_RELU;
-  fc1_opt.quantized_bias_type = tflite::TensorType_INT32;
-  fc1->builtin_options.Set(std::move(fc1_opt));
-  graph->operators.push_back(std::move(fc1));
-
+  graph->outputs = {t_feat};
   model.subgraphs.push_back(std::move(graph));
   SaveAndReport(model, out_path, -1);
   return 0;
@@ -487,7 +542,7 @@ int main(int argc, char** argv) {
                        1.0f / 16.0f);
     }
     if (argc < 2) {
-      std::cerr << "usage: model_builder <head|cnn_backbone|dscnn_backbone|mlp_backbone> ...\n";
+      std::cerr << "usage: model_builder <head|resnet8_backbone|dscnn_kws_backbone> ...\n";
       return 2;
     }
     const std::string mode = argv[1];
@@ -497,23 +552,11 @@ int main(int argc, char** argv) {
                        std::stoi(argv[6]), std::stoi(argv[7]),
                        std::stof(argv[8]), std::stoll(argv[9]), logit_scale);
     }
-    if (mode == "cnn_backbone" && argc == 9) {
-      return BuildCnnBackbone(argv[2], argv[3], argv[4], argv[5],
-                              std::stof(argv[6]), std::stof(argv[7]),
-                              std::stoll(argv[8]));
+    if (mode == "resnet8_backbone" && argc == 4) {
+      return BuildResNet8Backbone(argv[2], argv[3]);
     }
-    if (mode == "dscnn_backbone" && argc == 14) {
-      return BuildDscnnBackbone(argv[2], argv[3], argv[4], argv[5],
-                                argv[6], argv[7], argv[8],
-                                std::stof(argv[9]), std::stof(argv[10]),
-                                std::stoll(argv[11]), std::stof(argv[12]),
-                                std::stoll(argv[13]));
-    }
-    if (mode == "mlp_backbone" && argc == 11) {
-      return BuildMlpBackbone(argv[2], argv[3], argv[4],
-                              std::stof(argv[5]), std::stof(argv[6]),
-                              std::stof(argv[7]), std::stoll(argv[8]),
-                              std::stoi(argv[9]), std::stoi(argv[10]));
+    if (mode == "dscnn_kws_backbone" && argc == 4) {
+      return BuildDscnnKwsBackbone(argv[2], argv[3]);
     }
     std::cerr << "invalid arguments for mode: " << mode << " (argc=" << argc << ")\n";
     return 2;

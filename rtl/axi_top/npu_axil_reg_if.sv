@@ -105,6 +105,13 @@
     output logic                        cfg_zo_perturb_en /* LCV-QZO Phase 0 权重 ±1 扰动使能。 */,
     output logic [1:0]                  cfg_zo_vpu_mode /* LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。 */,
     output logic                        zo_seed_load_pulse /* LCV-QZO LFSR 种子装载与 L1 清零单拍脉冲。 */,
+    output logic                        cfg_zo_rwh_en /* ORCA-QZO 随机化 Walsh-Hadamard 正交扰动使能。 */,
+    output logic                        cfg_zo_sr_en /* ORCA-QZO 8 位 LFSR 硬件随机舍入使能。 */,
+    output logic                        cfg_zo_ema_nodecay /* ORCA-QZO 交错微批无衰减累积使能。 */,
+    output logic                        cfg_zo_cls_en /* ORCA-QZO 按类掩码更新使能。 */,
+    output logic [3:0]                  cfg_zo_target_cls /* ORCA-QZO 目标类别索引。 */,
+    output logic [3:0]                  cfg_zo_num_classes /* ORCA-QZO 类别总数（0 按 1 处理）。 */,
+    output logic [5:0]                  cfg_zo_h_idx /* ORCA-QZO 64 维 Walsh-Hadamard 行索引。 */,
     output logic [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
     output logic signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
     output logic signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
@@ -362,7 +369,10 @@
         read_words[p_read_addr_width'(12'h02a)] = 32'd0;
         read_words[p_read_addr_width'(12'h02b)] = 32'd0;
         read_words[p_read_addr_width'(REG_ID)] = NPU_ID;
-        read_words[p_read_addr_width'(REG_ZO_CTRL)] = {29'd0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
+        read_words[p_read_addr_width'(REG_ZO_CTRL)] = {
+            10'd0, cfg_zo_h_idx, cfg_zo_num_classes, cfg_zo_target_cls,
+            cfg_zo_cls_en, cfg_zo_ema_nodecay, cfg_zo_sr_en, cfg_zo_rwh_en,
+            1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
         read_words[p_read_addr_width'(REG_ZO_SEED)] = cfg_zo_seed;
         read_words[p_read_addr_width'(REG_ZO_SCALAR)] = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
         read_words[p_read_addr_width'(REG_ZO_CLZ_STAT)] = {zo_l1_abs_acc[31:5], zo_clz_k_out};
@@ -455,6 +465,13 @@
             cfg_zo_perturb_en   <= 1'b0;
             cfg_zo_vpu_mode     <= 2'b00;
             zo_seed_load_pulse  <= 1'b0;
+            cfg_zo_rwh_en       <= 1'b0;
+            cfg_zo_sr_en        <= 1'b0;
+            cfg_zo_ema_nodecay  <= 1'b0;
+            cfg_zo_cls_en       <= 1'b0;
+            cfg_zo_target_cls   <= 4'd0;
+            cfg_zo_num_classes  <= 4'd0;
+            cfg_zo_h_idx        <= 6'd0;
             cfg_zo_seed         <= 32'h2468_ACE1;
             cfg_zo_diff_i8      <= 8'sd0;
             cfg_zo_neg_lr_q8    <= 16'sd0;
@@ -579,9 +596,20 @@
                     end
                     REG_ZO_CTRL: begin
                         if (wr_strb[0]) begin
-                            cfg_zo_perturb_en <= wr_data[0];
-                            cfg_zo_vpu_mode   <= wr_data[2:1];
+                            cfg_zo_perturb_en  <= wr_data[0];
+                            cfg_zo_vpu_mode    <= wr_data[2:1];
                             if (wr_data[3]) zo_seed_load_pulse <= 1'b1;
+                            cfg_zo_rwh_en      <= wr_data[4];
+                            cfg_zo_sr_en       <= wr_data[5];
+                            cfg_zo_ema_nodecay <= wr_data[6];
+                            cfg_zo_cls_en      <= wr_data[7];
+                        end
+                        if (wr_strb[1]) begin
+                            cfg_zo_target_cls  <= wr_data[11:8];
+                            cfg_zo_num_classes <= wr_data[15:12];
+                        end
+                        if (wr_strb[2]) begin
+                            cfg_zo_h_idx       <= wr_data[21:16];
                         end
                     end
                     REG_ZO_SEED: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);

@@ -187,6 +187,13 @@
     wire        cfg_zo_perturb_en_reg;
     wire [1:0]  cfg_zo_vpu_mode_reg;
     wire        zo_seed_load_pulse_reg;
+    wire        cfg_zo_rwh_en_reg;
+    wire        cfg_zo_sr_en_reg;
+    wire        cfg_zo_ema_nodecay_reg;
+    wire        cfg_zo_cls_en_reg;
+    wire [3:0]  cfg_zo_target_cls_reg;
+    wire [3:0]  cfg_zo_num_classes_reg;
+    wire [5:0]  cfg_zo_h_idx_reg;
     wire [31:0] cfg_zo_seed_reg;
     wire signed [7:0]  cfg_zo_diff_i8_reg;
     wire signed [15:0] cfg_zo_neg_lr_q8_reg;
@@ -463,6 +470,13 @@
         .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
         .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
         .zo_seed_load_pulse(zo_seed_load_pulse_reg),
+        .cfg_zo_rwh_en(cfg_zo_rwh_en_reg),
+        .cfg_zo_sr_en(cfg_zo_sr_en_reg),
+        .cfg_zo_ema_nodecay(cfg_zo_ema_nodecay_reg),
+        .cfg_zo_cls_en(cfg_zo_cls_en_reg),
+        .cfg_zo_target_cls(cfg_zo_target_cls_reg),
+        .cfg_zo_num_classes(cfg_zo_num_classes_reg),
+        .cfg_zo_h_idx(cfg_zo_h_idx_reg),
         .cfg_zo_seed(cfg_zo_seed_reg),
         .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
         .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),
@@ -526,6 +540,13 @@
         .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
         .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
         .zo_seed_load_pulse(zo_seed_load_pulse_reg),
+        .cfg_zo_rwh_en(cfg_zo_rwh_en_reg),
+        .cfg_zo_sr_en(cfg_zo_sr_en_reg),
+        .cfg_zo_ema_nodecay(cfg_zo_ema_nodecay_reg),
+        .cfg_zo_cls_en(cfg_zo_cls_en_reg),
+        .cfg_zo_target_cls(cfg_zo_target_cls_reg),
+        .cfg_zo_num_classes(cfg_zo_num_classes_reg),
+        .cfg_zo_h_idx(cfg_zo_h_idx_reg),
         .cfg_zo_seed(cfg_zo_seed_reg),
         .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
         .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),

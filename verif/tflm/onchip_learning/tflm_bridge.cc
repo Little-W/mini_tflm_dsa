@@ -18,12 +18,15 @@
 #include "tensorflow/lite/schema/schema_generated.h"
 
 extern "C" {
-alignas(16) uint8_t full_network_arena[96u * 1024u];
+#ifndef FULL_NETWORK_ARENA_BYTES
+#define FULL_NETWORK_ARENA_BYTES (224u * 1024u)
+#endif
+alignas(16) uint8_t full_network_arena[FULL_NETWORK_ARENA_BYTES];
 }
 
 namespace {
-constexpr size_t kHeadArenaBytes = 48u * 1024u;
-constexpr size_t kBackboneArenaBytes = 48u * 1024u;
+constexpr size_t kHeadArenaBytes = 32u * 1024u;
+constexpr size_t kBackboneArenaBytes = FULL_NETWORK_ARENA_BYTES - kHeadArenaBytes;
 constexpr uint32_t kMaxClasses = 16u;
 constexpr uint32_t kMaxBatchTile = 16u;
 constexpr uint32_t kPlanCacheSlots = 4u;
@@ -31,7 +34,7 @@ constexpr uint32_t kPlanCacheSlots = 4u;
 alignas(tflite::MicroInterpreter) uint8_t backbone_interpreter_storage[
     sizeof(tflite::MicroInterpreter)];
 
-tflite::MicroMutableOpResolver<6> resolver;
+tflite::MicroMutableOpResolver<7> resolver;
 tflite::MicroInterpreter* backbone_interpreter;
 const tflite::Model* head_model;
 const tflite::Model* backbone_model;
@@ -75,7 +78,8 @@ int EnsureResolver() {
                        resolver.AddConv2D() == kTfLiteOk &&
                        resolver.AddDepthwiseConv2D() == kTfLiteOk &&
                        resolver.AddAveragePool2D() == kTfLiteOk &&
-                       resolver.AddReshape() == kTfLiteOk)
+                       resolver.AddReshape() == kTfLiteOk &&
+                       resolver.AddAdd() == kTfLiteOk)
                           ? 0
                           : -1;
     resolver_ready = true;
@@ -367,6 +371,29 @@ extern "C" int tflm_learning_invoke_batch(const int8_t* features,
                                   probabilities + offset * active_class_count) !=
         DSA_SUCCESS) {
       return -4;
+    }
+    offset += chunk;
+  }
+  return 0;
+}
+
+extern "C" int tflm_learning_invoke_batch_logits(const int8_t* features,
+                                                 uint32_t num_rows,
+                                                 int8_t* logits) {
+  if (!features || !logits || !direct_head.valid || num_rows == 0u) {
+    return -1;
+  }
+  uint32_t offset = 0u;
+  while (offset < num_rows) {
+    const uint32_t chunk = (num_rows - offset > kMaxBatchTile)
+                               ? kMaxBatchTile
+                               : (num_rows - offset);
+    const dsa_prepared_t* plan = GetHeadFcPlan(chunk);
+    if (!plan) return -2;
+    if (dsa_prepared_execute(plan, features + offset * active_feature_bytes,
+                             logits + offset * active_class_count) !=
+        DSA_SUCCESS) {
+      return -3;
     }
     offset += chunk;
   }

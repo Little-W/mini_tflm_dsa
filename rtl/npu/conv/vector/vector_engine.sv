@@ -153,12 +153,20 @@ module vector_engine #(
   output logic signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
   output logic o_s16_pool_last, // S16 池化当前输出为本像素末通道标志
   output logic o_s16_pool_cancel, // S16 池化写回后端取消脉冲
-  // LCV-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update) 复用接口
+  // LCV-QZO / ORCA-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update + SR) 复用接口
   input wire logic [1:0] i_zo_vpu_mode = 2'b00,
   input wire logic i_zo_seed_load = 1'b0,
+  input wire logic i_zo_rwh_en = 1'b0,
+  input wire logic i_zo_sr_en = 1'b0,
+  input wire logic i_zo_ema_nodecay = 1'b0,
+  input wire logic i_zo_cls_en = 1'b0,
+  input wire logic [3:0] i_zo_target_cls = 4'd0,
+  input wire logic [3:0] i_zo_num_classes = 4'd0,
+  input wire logic [5:0] i_zo_h_idx = 6'd0,
   input wire logic signed [7:0] i_zo_diff_i8 = 8'sd0,
   input wire logic signed [15:0] i_zo_neg_lr_q8 = 16'sd0,
   input wire logic [TILE-1:0] i_zo_lfsr_z = '0,
+  input wire logic [7:0] i_zo_sr_rand8 = 8'd0,
   output logic o_zo_lfsr_step,
   output logic [4:0] o_zo_clz_k,
   output logic [31:0] o_zo_l1_abs_acc
@@ -1278,19 +1286,48 @@ module vector_engine #(
   assign add_rhs_offset = $signed({add_rhs[7],add_rhs})+$signed(c.add.input2_offset[8:0]);
   // 加载、舍入和求和周期分别准备下一次乘法操作数。
   // 输出缩放阶段所需的和也保存在同一个寄存器中。
-  // LCV-QZO Phase 1 (ZO_EMA) 单通道组合计算与 L1 绝对值累加 + CLZ24
-  assign o_zo_lfsr_step = zo_ema && (state == LOAD_VERIFY) && (load_kind == LD_A);
+  // LCV-QZO / ORCA-QZO Phase 1 (ZO_EMA: RWH + 无衰减微批累积 + 按类掩码) 与 Phase 2 (SR) 控制
   // 将 ZO_EMA 饱和更新与 L1 绝对值累加拆分为两拍，并用位级溢出判断替代 17 位进位比较器。
   logic signed [15:0] zo_m_new_q;
   logic               zo_abs_valid_q;
+  logic [3:0] zo_cls_cnt_q;
+  logic [1:0] zo_tile_cnt_q;
+  logic [3:0] zo_eff_num_classes;
+  logic       zo_h_tile_flip;
+  logic       zo_tile_load_pulse;
+  logic       zo_chunk_active;
+  logic       zo_chunk_active_q;
+  logic       zo_sr_step_pulse;
+  logic [TILE-1:0] zo_rwh_z_tile;
+
+  assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
+  assign zo_h_tile_flip     = ^(i_zo_h_idx[5:4] & zo_tile_cnt_q);
+  assign zo_tile_load_pulse = (zo_ema || zo_upd) && (state == LOAD_VERIFY) && (load_kind == LD_A);
+  assign zo_chunk_active    = !i_zo_cls_en || (zo_cls_cnt_q == i_zo_target_cls);
+  assign zo_sr_step_pulse   = zo_upd && i_zo_sr_en && zo_chunk_active_q &&
+                              (state == ADD_STORE) && !writeback_busy;
+  assign o_zo_lfsr_step     = (zo_ema && (state == LOAD_VERIFY) && (load_kind == LD_A)) ||
+                              zo_sr_step_pulse;
+
+  always_comb begin
+    for (int lane = 0; lane < TILE; lane++) begin
+      zo_rwh_z_tile[lane] = i_zo_rwh_en ?
+                            (i_zo_lfsr_z[lane] ^ (^(i_zo_h_idx[3:0] & 4'(lane))) ^ zo_h_tile_flip) :
+                            i_zo_lfsr_z[lane];
+    end
+  end
   always_comb begin
     zo_m_cur   = input_buf[compute_index[$clog2(TILE)-1:0]];
-    zo_m_decay = $signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]});
+    zo_m_decay = i_zo_ema_nodecay ?
+                 $signed({zo_m_cur[15], zo_m_cur}) :
+                 ($signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]}));
     zo_m_delta = zo_z_tile_q[compute_index[$clog2(TILE)-1:0]] ?
                  $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8}) :
                  -$signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
     zo_m_sum   = zo_m_decay + zo_m_delta;
-    if (!zo_m_sum[16] && zo_m_sum[15]) begin
+    if (!zo_chunk_active_q) begin
+      zo_m_new = zo_m_cur;
+    end else if (!zo_m_sum[16] && zo_m_sum[15]) begin
       zo_m_new = 16'sd32767;
     end else if (zo_m_sum[16] && (!zo_m_sum[15] || (zo_m_sum[14:0] == 15'd0))) begin
       zo_m_new = -16'sd32767;
@@ -1304,18 +1341,35 @@ module vector_engine #(
   end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      zo_z_tile_q     <= '0;
-      zo_m_new_q      <= 16'sd0;
-      zo_abs_valid_q  <= 1'b0;
-      zo_l1_abs_acc_q <= 32'd0;
+      zo_z_tile_q       <= '0;
+      zo_m_new_q        <= 16'sd0;
+      zo_abs_valid_q    <= 1'b0;
+      zo_l1_abs_acc_q   <= 32'd0;
+      zo_cls_cnt_q      <= 4'd0;
+      zo_tile_cnt_q     <= 2'd0;
+      zo_chunk_active_q <= 1'b1;
     end else begin
-      if (o_zo_lfsr_step) zo_z_tile_q <= i_zo_lfsr_z;
+      if (i_zo_seed_load || (state == IDLE)) begin
+        zo_cls_cnt_q  <= 4'd0;
+        zo_tile_cnt_q <= 2'd0;
+      end else if (zo_tile_load_pulse) begin
+        if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
+          zo_cls_cnt_q  <= 4'd0;
+          zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
+        end else begin
+          zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
+        end
+      end
+      if (zo_tile_load_pulse) begin
+        zo_chunk_active_q <= zo_chunk_active;
+        if (zo_ema) zo_z_tile_q <= zo_rwh_z_tile;
+      end
       if (i_zo_seed_load) begin
         zo_abs_valid_q  <= 1'b0;
         zo_l1_abs_acc_q <= 32'd0;
       end else begin
-        zo_abs_valid_q <= zo_ema_write_en;
-        if (zo_ema_write_en) zo_m_new_q <= zo_m_new;
+        zo_abs_valid_q <= zo_ema_write_en && zo_chunk_active_q;
+        if (zo_ema_write_en && zo_chunk_active_q) zo_m_new_q <= zo_m_new;
         if (zo_abs_valid_q) zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
       end
     end
@@ -1413,7 +1467,8 @@ module vector_engine #(
 
   assign multiplier_a=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_input_magnitude)) : $signed({24'd0,avg_estimate_q})) :
-      (add_s8 || zo_upd) ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
+      zo_upd ? (zo_chunk_active_q ? add_operand : 32'sd0) :
+      add_s8 ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
   assign multiplier_b=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
       zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
@@ -1462,7 +1517,9 @@ module vector_engine #(
   assign rounding_input = avg_pool ? $signed(64'(serial_acc_read_data)) : multiplier_product;
   assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : add_s8 ? add_right : avg_shift;
   vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
-    .clk(clk),.value(rounding_input),.amount(rounding_amount),.result(rounding_result),.floor_value(rounding_floor));
+    .clk(clk),.value(rounding_input),.amount(rounding_amount),
+    .i_sr_en(zo_upd && i_zo_sr_en && zo_chunk_active_q),.i_sr_rand8(i_zo_sr_rand8),
+    .result(rounding_result),.floor_value(rounding_floor));
   // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
   assign activation_i_add_rounding_value = rounding_result;
   assign activation_i_average_floor = rounding_floor[7:0];

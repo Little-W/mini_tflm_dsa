@@ -10,16 +10,16 @@
 
 #define OCL_MAGIC 0x314c434fu
 #define OCL_VERSION 1u
-#define OCL_DATA_ADDRESS 0x00180000u
+#define OCL_DEFAULT_DATA_ADDRESS 0x00180000u
 #define OCL_CONFIG_ADDRESS 0x001e0000u
-#define OCL_MAX_INPUT_BYTES 256u
+#define OCL_MAX_INPUT_BYTES 3072u
 #define OCL_MAX_FEATURE_BYTES 64u
 #define OCL_MAX_CLASSES 10u
 #define OCL_MAX_WEIGHT_BYTES (OCL_MAX_FEATURE_BYTES * OCL_MAX_CLASSES)
 #define OCL_NPU_TILE 16u
-#define OCL_MAX_STEPS 40u
+#define OCL_MAX_STEPS 128u
 #define OCL_MAX_BATCH 24u
-#define OCL_MAX_CACHED_SAMPLES 256u
+#define OCL_MAX_CACHED_SAMPLES 360u
 #define OCL_NETWORK_BEGIN 0xc0f10001u
 #define OCL_NETWORK_END 0xc0f10002u
 
@@ -70,6 +70,7 @@ static int8_t batch_probabilities[OCL_MAX_BATCH * OCL_MAX_CLASSES]
 static uint8_t batch_labels[OCL_MAX_BATCH];
 static int features_cached;
 static int network_started;
+static uint32_t active_data_address = OCL_DEFAULT_DATA_ADDRESS;
 
 extern uint32_t soc_get_cycle(void);
 
@@ -78,7 +79,7 @@ static volatile const ocl_config_t* Config(void) {
 }
 
 static const uint8_t* SampleRecord(uint32_t index, uint32_t record_bytes) {
-  return (const uint8_t*)(uintptr_t)OCL_DATA_ADDRESS +
+  return (const uint8_t*)(uintptr_t)active_data_address +
          (size_t)index * (size_t)record_bytes;
 }
 
@@ -213,10 +214,108 @@ static int EvaluateCached(uint32_t start_index, uint32_t count,
   return 0;
 }
 
-static uint32_t DirectionSeed(const ocl_config_t* config, uint32_t step,
-                              uint32_t direction) {
-  return config->seed_base ^ (step * 0x01010013u) ^
-         (direction * 0x13572469u);
+static const uint16_t kSbl64Lut[256] = {
+    136u, 135u, 134u, 133u, 133u, 132u, 131u, 130u, 129u, 128u, 127u, 127u, 126u, 125u, 124u, 123u,
+    122u, 121u, 121u, 120u, 119u, 118u, 117u, 116u, 116u, 115u, 114u, 113u, 112u, 111u, 111u, 110u,
+    109u, 108u, 107u, 106u, 106u, 105u, 104u, 103u, 102u, 102u, 101u, 100u,  99u,  98u,  98u,  97u,
+     96u,  95u,  95u,  94u,  93u,  92u,  92u,  91u,  90u,  89u,  88u,  88u,  87u,  86u,  86u,  85u,
+     84u,  83u,  83u,  82u,  81u,  80u,  80u,  79u,  78u,  78u,  77u,  76u,  76u,  75u,  74u,  73u,
+     73u,  72u,  71u,  71u,  70u,  69u,  69u,  68u,  67u,  67u,  66u,  65u,  65u,  64u,  64u,  63u,
+     62u,  62u,  61u,  60u,  60u,  59u,  59u,  58u,  57u,  57u,  56u,  56u,  55u,  55u,  54u,  53u,
+     53u,  52u,  52u,  51u,  51u,  50u,  50u,  49u,  48u,  48u,  47u,  47u,  46u,  46u,  45u,  45u,
+     44u,  44u,  43u,  43u,  42u,  42u,  41u,  41u,  40u,  40u,  40u,  39u,  39u,  38u,  38u,  37u,
+     37u,  36u,  36u,  36u,  35u,  35u,  34u,  34u,  33u,  33u,  33u,  32u,  32u,  31u,  31u,  31u,
+     30u,  30u,  30u,  29u,  29u,  28u,  28u,  28u,  27u,  27u,  27u,  26u,  26u,  26u,  25u,  25u,
+     25u,  24u,  24u,  24u,  24u,  23u,  23u,  23u,  22u,  22u,  22u,  21u,  21u,  21u,  21u,  20u,
+     20u,  20u,  20u,  19u,  19u,  19u,  18u,  18u,  18u,  18u,  18u,  17u,  17u,  17u,  17u,  16u,
+     16u,  16u,  16u,  15u,  15u,  15u,  15u,  15u,  14u,  14u,  14u,  14u,  14u,  13u,  13u,  13u,
+     13u,  13u,  13u,  12u,  12u,  12u,  12u,  12u,  12u,  11u,  11u,  11u,  11u,  11u,  11u,  10u,
+     10u,  10u,  10u,  10u,  10u,  10u,   9u,   9u,   9u,   9u,   9u,   9u,   9u,   8u,   8u,   8u,
+};
+
+static uint32_t LfsrInitSw(uint32_t seed) {
+  return (seed == 0u) ? 0x2468ACE1u : seed;
+}
+
+static int EvaluateDirectionOrca(const ocl_config_t* config, uint32_t frame_seed,
+                                 uint32_t h_idx, uint32_t class_count,
+                                 uint32_t* class_loss_out) {
+  uint32_t offset = 0u;
+  for (uint32_t c = 0; c < class_count; ++c) class_loss_out[c] = 0u;
+  const uint32_t ctrl = NPU_ZO_PERTURB_ENABLE | NPU_ZO_RWH_ENABLE |
+                        NPU_ZO_NUM_CLASSES(class_count) | NPU_ZO_H_IDX(h_idx);
+  while (offset < config->batch_size) {
+    const uint32_t chunk = (config->batch_size - offset > OCL_NPU_TILE)
+                               ? OCL_NPU_TILE
+                               : (config->batch_size - offset);
+    SetSeed(frame_seed);
+    dsa_reg_write(NPU_REG_ZO_CTRL, ctrl);
+    if (tflm_learning_invoke_batch_logits(batch_features[offset], chunk,
+                                          batch_probabilities)) {
+      dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+      return -1;
+    }
+    for (uint32_t i = 0; i < chunk; ++i) {
+      const uint8_t y = batch_labels[offset + i];
+      const int8_t* logits = &batch_probabilities[i * class_count];
+      for (uint32_t c = 0; c < class_count; ++c) {
+        int32_t lv = (int32_t)logits[c];
+        if (c == y) {
+          int32_t idx = lv + 128;
+          if (idx < 0) idx = 0;
+          if (idx > 255) idx = 255;
+          class_loss_out[c] += (class_count - 1u) * (uint32_t)kSbl64Lut[idx];
+        } else {
+          int32_t idx = -lv + 128;
+          if (idx < 0) idx = 0;
+          if (idx > 255) idx = 255;
+          class_loss_out[c] += (uint32_t)kSbl64Lut[idx];
+        }
+      }
+    }
+    offset += chunk;
+  }
+  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+  return 0;
+}
+
+static int UpdateMomentOrca(uint32_t frame_seed, uint32_t h_idx,
+                            uint32_t target_cls, uint32_t class_count,
+                            int nodecay, int8_t difference,
+                            uint32_t weight_bytes, uint32_t* clz_k) {
+  SetSeed(frame_seed);
+  dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint8_t)difference);
+  dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
+  dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)moment);
+  dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
+  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
+  const uint32_t ctrl = NPU_ZO_MODE_EMA | NPU_ZO_RWH_ENABLE | NPU_ZO_CLS_ENABLE |
+                        NPU_ZO_TARGET_CLS(target_cls) |
+                        NPU_ZO_NUM_CLASSES(class_count) |
+                        NPU_ZO_H_IDX(h_idx) |
+                        (nodecay ? NPU_ZO_EMA_NODECAY : 0u);
+  dsa_reg_write(NPU_REG_ZO_CTRL, ctrl);
+  if (RunVector()) return -1;
+  *clz_k = dsa_reg_read(NPU_REG_ZO_CLZ_STAT) & 0x1fu;
+  return 0;
+}
+
+static int UpdateWeightsOrca(int8_t* dst_weights, uint32_t weight_bytes,
+                             uint32_t target_cls, uint32_t class_count,
+                             int16_t neg_lr_q8) {
+  dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
+  dsa_reg_write(NPU_REG_RHS_BASE, (uint32_t)(uintptr_t)dst_weights);
+  dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)dst_weights);
+  dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
+  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
+  dsa_reg_write(NPU_REG_ACT_MIN, (uint32_t)-127);
+  dsa_reg_write(NPU_REG_ACT_MAX, 127u);
+  dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint16_t)neg_lr_q8 << 8);
+  const uint32_t ctrl = NPU_ZO_MODE_UPDATE | NPU_ZO_SR_ENABLE | NPU_ZO_CLS_ENABLE |
+                        NPU_ZO_TARGET_CLS(target_cls) |
+                        NPU_ZO_NUM_CLASSES(class_count);
+  dsa_reg_write(NPU_REG_ZO_CTRL, ctrl);
+  return RunVector();
 }
 
 static int PrepareStepBatch(const ocl_config_t* config, uint32_t step,
@@ -247,65 +346,6 @@ static int PrepareStepBatch(const ocl_config_t* config, uint32_t step,
     }
   }
   return 0;
-}
-
-static int EvaluateDirection(const ocl_config_t* config, uint32_t step,
-                             uint32_t direction, uint32_t class_count,
-                             uint32_t* loss_sum) {
-  const uint32_t seed = DirectionSeed(config, step, direction);
-  uint64_t total_loss = 0;
-  uint32_t offset = 0u;
-  /* In WS mode with rows <= 16 and channels <= 16, weights are loaded once per
-   * GEMM so all samples in the chunk share the exact same perturbed weights. */
-  while (offset < config->batch_size) {
-    const uint32_t chunk = (config->batch_size - offset > OCL_NPU_TILE)
-                               ? OCL_NPU_TILE
-                               : (config->batch_size - offset);
-    SetSeed(seed);
-    dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_PERTURB_ENABLE);
-    if (tflm_learning_invoke_batch(batch_features[offset], chunk,
-                                   batch_probabilities)) {
-      dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
-      return -1;
-    }
-    for (uint32_t i = 0; i < chunk; ++i) {
-      total_loss += SampleLoss(&batch_probabilities[i * class_count],
-                               batch_labels[offset + i]);
-    }
-    offset += chunk;
-  }
-  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
-  *loss_sum = (uint32_t)total_loss;
-  return 0;
-}
-
-static int UpdateMoment(const ocl_config_t* config, uint32_t step,
-                        uint32_t direction, int8_t difference,
-                        uint32_t weight_bytes, uint32_t* clz_k) {
-  SetSeed(DirectionSeed(config, step, direction));
-  dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint8_t)difference);
-  dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
-  dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)moment);
-  dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
-  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
-  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_EMA);
-  if (RunVector()) return -1;
-  *clz_k = dsa_reg_read(NPU_REG_ZO_CLZ_STAT) & 0x1fu;
-  return 0;
-}
-
-static int UpdateWeights(int8_t* dst_weights, uint32_t weight_bytes,
-                         int16_t neg_lr_q8) {
-  dsa_reg_write(NPU_REG_LHS_BASE, (uint32_t)(uintptr_t)moment);
-  dsa_reg_write(NPU_REG_RHS_BASE, (uint32_t)(uintptr_t)dst_weights);
-  dsa_reg_write(NPU_REG_DST_BASE, (uint32_t)(uintptr_t)dst_weights);
-  dsa_reg_write(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8);
-  dsa_reg_write(NPU_REG_VECTOR_LENGTH, weight_bytes);
-  dsa_reg_write(NPU_REG_ACT_MIN, (uint32_t)-127);
-  dsa_reg_write(NPU_REG_ACT_MAX, 127u);
-  dsa_reg_write(NPU_REG_ZO_SCALAR, (uint32_t)(uint16_t)neg_lr_q8 << 8);
-  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_UPDATE);
-  return RunVector();
 }
 
 static void PackWeightsTiled(const int8_t* src, int8_t* dst,
@@ -341,6 +381,7 @@ int main(void) {
   const uint32_t feature_bytes =
       config.reserved[3] ? config.reserved[3] : input_bytes;
   const uint32_t class_count = config.reserved[4] ? config.reserved[4] : 10u;
+  active_data_address = config.reserved[5] ? config.reserved[5] : OCL_DEFAULT_DATA_ADDRESS;
   const uint32_t record_bytes = input_bytes + 1u;
   uint32_t weight_bytes = 0;
   int8_t* weights = 0;
@@ -385,12 +426,12 @@ int main(void) {
   Marker(OCL_NETWORK_BEGIN);
   network_started = 1;
   dsa_nn_set_accelerators(DSA_NN_ACCEL_ALL);
-  if (model_address < 0x00100000u || model_address >= OCL_DATA_ADDRESS ||
+  if (model_address < 0x00100000u || model_address >= active_data_address ||
       (model_address & 3u)) {
     return Fail(4);
   }
   if (backbone_address != 0u &&
-      (backbone_address < 0x00100000u || backbone_address >= OCL_DATA_ADDRESS ||
+      (backbone_address < 0x00100000u || backbone_address >= active_data_address ||
        (backbone_address & 3u))) {
     return Fail(4);
   }
@@ -420,59 +461,89 @@ int main(void) {
          config.case_id, config.train_count, config.eval_count, config.steps,
          input_bytes, feature_bytes, class_count, backbone_address);
 
-  for (uint32_t step = 0; step < config.steps; ++step) {
-    uint32_t direction_loss[4] = {0, 0, 0, 0};
-    int8_t differences[4];
-    uint64_t loss_sum = 0;
-    uint32_t max_abs = 1;
-    uint32_t clz_k = 0;
-    if (PrepareStepBatch(&config, step, input_bytes, feature_bytes,
-                         class_count)) {
-      return Fail(8);
-    }
+  /* ORCA-QZO: RWH-H64 + CD-SBL64 (zero Softmax) + IOMB (G=2 x K_sub=4) + Hardware SR */
+  {
+    const uint32_t total_queries = config.steps * 4u;
+    const uint32_t g_micro = 2u;
+    const uint32_t k_sub = 4u;
+    const uint32_t dirs_per_upd = g_micro * k_sub;
+    const uint32_t updates = (total_queries >= dirs_per_upd) ? (total_queries / dirs_per_upd) : 1u;
+    const int32_t lr_init = 512;
+    const int32_t lr_end = 64;
+    uint32_t frame_seed = config.seed_base;
+    uint32_t h_xor = (LfsrInitSw(frame_seed) >> 16) & 63u;
+    uint32_t k_ptr = 0u;
+    uint32_t b_ptr = 0u;
 
-    for (uint32_t direction = 0; direction < 4; ++direction) {
-      if (EvaluateDirection(&config, step, direction, class_count,
-                            &direction_loss[direction])) {
-        return Fail(8);
+    for (uint32_t u = 0; u < updates; ++u) {
+      uint32_t dir_frame_seed[8];
+      uint32_t dir_h_idx[8];
+      int8_t diffs_i8[8][OCL_MAX_CLASSES];
+      uint32_t clz_k = 0u;
+      uint32_t d_idx = 0u;
+
+      for (uint32_t g = 0; g < g_micro; ++g) {
+        uint32_t cls_losses[4][OCL_MAX_CLASSES];
+        if (PrepareStepBatch(&config, b_ptr++, input_bytes, feature_bytes,
+                             class_count)) {
+          return Fail(8);
+        }
+        for (uint32_t k = 0; k < k_sub; ++k) {
+          if (k_ptr == 64u) {
+            k_ptr = 0u;
+            frame_seed ^= 0x9E3779B9u;
+            h_xor = (LfsrInitSw(frame_seed) >> 16) & 63u;
+          }
+          const uint32_t h_idx = (k_ptr ^ h_xor) & 63u;
+          ++k_ptr;
+          dir_frame_seed[d_idx] = frame_seed;
+          dir_h_idx[d_idx] = h_idx;
+          if (EvaluateDirectionOrca(&config, frame_seed, h_idx, class_count,
+                                    cls_losses[k])) {
+            return Fail(8);
+          }
+          ++d_idx;
+        }
+        /* Fixed-shift (ds=3 -> >>3, preserving true magnitude across micro-batches) */
+        for (uint32_t c = 0; c < class_count; ++c) {
+          int32_t sum_l = 0;
+          for (uint32_t k = 0; k < k_sub; ++k) sum_l += (int32_t)cls_losses[k][c];
+          for (uint32_t k = 0; k < k_sub; ++k) {
+            int32_t num = (int32_t)(k_sub * cls_losses[k][c]) - sum_l;
+            /* Round(num / (k_sub * 8)) = Round(num / 32) */
+            int32_t val = (num >= 0) ? ((num + 16) >> 5) : -((-num + 16) >> 5);
+            if (val > 127) val = 127;
+            if (val < -127) val = -127;
+            diffs_i8[g * k_sub + k][c] = (int8_t)val;
+          }
+        }
       }
-      loss_sum += direction_loss[direction];
-    }
 
-    for (uint32_t direction = 0; direction < 4; ++direction) {
-      const int32_t advantage = (int32_t)(4u * direction_loss[direction]) -
-                                (int32_t)loss_sum;
-      const uint32_t magnitude = advantage < 0 ? (uint32_t)-advantage
-                                               : (uint32_t)advantage;
-      if (magnitude > max_abs) max_abs = magnitude;
-    }
-    for (uint32_t direction = 0; direction < 4; ++direction) {
-      const int32_t advantage = (int32_t)(4u * direction_loss[direction]) -
-                                (int32_t)loss_sum;
-      int32_t scaled = (advantage * 127) / (int32_t)max_abs;
-      if (scaled > 127) scaled = 127;
-      if (scaled < -127) scaled = -127;
-      differences[direction] = (int8_t)scaled;
-    }
+      const int32_t lr_q8 = (updates > 1u)
+                                ? (lr_init + ((lr_end - lr_init) * (int32_t)u) /
+                                                 (int32_t)(updates - 1u))
+                                : lr_init;
+      const int16_t neg_lr_q8 = (int16_t)(-lr_q8);
 
-    for (uint32_t direction = 0; direction < 4; ++direction) {
-      if (UpdateMoment(&config, step, direction, differences[direction],
-                       weight_bytes, &clz_k)) {
-        return Fail(9);
+      for (uint32_t c = 0; c < class_count; ++c) {
+        for (uint32_t d = 0; d < dirs_per_upd; ++d) {
+          if (UpdateMomentOrca(dir_frame_seed[d], dir_h_idx[d], c, class_count,
+                               (d > 0u), diffs_i8[d][c], weight_bytes, &clz_k)) {
+            return Fail(9);
+          }
+          ++ocl_result.update_commands;
+        }
+        if (UpdateWeightsOrca(weights_tiled, weight_bytes, c, class_count,
+                              neg_lr_q8)) {
+          return Fail(10);
+        }
+        ++ocl_result.update_commands;
       }
-      ++ocl_result.update_commands;
-    }
+      UnpackWeightsTiled(weights_tiled, weights, feature_bytes, class_count);
+      dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
 
-    if (UpdateWeights(weights_tiled, weight_bytes, (int16_t)config.neg_lr_q8)) {
-      return Fail(10);
+      printf("OCL_STEP step=%u lr=%d k=%u\n", u, lr_q8, clz_k);
     }
-    UnpackWeightsTiled(weights_tiled, weights, feature_bytes, class_count);
-    ++ocl_result.update_commands;
-
-    printf("OCL_STEP step=%u loss=%u,%u,%u,%u diff=%d,%d,%d,%d k=%u\n",
-           step, direction_loss[0], direction_loss[1], direction_loss[2],
-           direction_loss[3], differences[0], differences[1],
-           differences[2], differences[3], clz_k);
   }
 
   if (EvaluateCached(config.train_count, config.eval_count, input_bytes,

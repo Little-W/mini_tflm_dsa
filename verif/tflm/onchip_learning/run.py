@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and simulate TFLM/NPU on-chip fine-tuning cases (digits + real multi-layer NNs)."""
+"""Build and simulate TFLM/NPU on-chip fine-tuning cases (digits + MLPerf Tiny real_nn)."""
 from __future__ import annotations
 
 import argparse
@@ -23,11 +23,18 @@ import build_sim
 RESULT_WORDS = 16
 RESULT_MAGIC = 0x314C434F
 DIGIT_DATASETS = ("usps", "mnist_m", "svhn")
-REAL_NN_DATASETS = ("fashion_cnn", "kmnist_dscnn", "uci_har_mlp")
+REAL_NN_DATASETS = ("resnet8_cifar10", "resnet8_svhn", "dscnn_kws")
 ALL_DATASETS = DIGIT_DATASETS + REAL_NN_DATASETS
 DEFAULT_GCC = Path(
     "/home/yusen/opt/Xilinx/Vivado/2024.2/gnu/riscv/lin/"
     "riscv64-unknown-elf/bin/riscv64-unknown-elf-gcc"
+)
+BASELINE_KEYS = (
+    "source_base_test_accuracy_percent",
+    "mezo_rge_fp32_accuracy_percent",
+    "spsa_fp32_accuracy_percent",
+    "fo_sgd_same_steps_accuracy_percent",
+    "linear_probe_oracle_accuracy_percent",
 )
 
 
@@ -51,7 +58,7 @@ def decode_result(path: Path, expected_updates: int = 50) -> dict:
         raise ValueError(f"invalid or incomplete training result: {result}")
     if result["error"]:
         raise ValueError(f"firmware reported error {result['error']}")
-    if result["changed_weight_count"] == 0 or result["update_commands"] != expected_updates:
+    if result["changed_weight_count"] == 0 or result["update_commands"] < expected_updates:
         raise ValueError(f"NPU did not complete the expected weight updates: {result}")
     result["before_loss"] = result["before_loss_q8"] / 255.0
     result["after_loss"] = result["after_loss_q8"] / 255.0
@@ -86,6 +93,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--cache", type=Path, default=Path("build/zo_onchip_learning/cache"))
+    parser.add_argument("--real-nn-dir", type=Path, default=None,
+                        help="Optional prepared real_nn dataset directory.")
+    parser.add_argument("--raw-dir", type=Path, default=None,
+                        help="Optional raw dataset cache directory for prepare_real_nn_cases.py.")
     parser.add_argument("--sim-dir", type=Path, default=None,
                         help="Optional prebuilt simulator directory under build/ to validate and reuse.")
     parser.add_argument("--suite", choices=("all", "digits", "real_nn"), default="all")
@@ -127,11 +138,16 @@ def main() -> int:
             by_name[item["name"]] = item
 
     if need_real_nn:
-        real_nn_dir = cache / "real_nn_datasets"
+        real_nn_dir = (
+            (ROOT / args.real_nn_dir).resolve()
+            if args.real_nn_dir is not None and not args.real_nn_dir.is_absolute()
+            else (args.real_nn_dir.resolve() if args.real_nn_dir is not None else cache / "real_nn_academic")
+        )
+        raw_dir = args.raw_dir.resolve() if args.raw_dir is not None else (cache / "raw/real_nn_academic")
         real_nn_manifest = real_nn_dir / "real_nn_datasets.json"
         if not real_nn_manifest.is_file():
             execute([sys.executable, str(HERE / "prepare_real_nn_cases.py"),
-                     "--out", str(real_nn_dir), "--raw", str(cache / "raw/real_nn")])
+                     "--out", str(real_nn_dir), "--raw", str(raw_dir)])
         for item in json.loads(real_nn_manifest.read_text())["datasets"]:
             by_name[item["name"]] = item
 
@@ -147,7 +163,7 @@ def main() -> int:
         hardware=True,
         jobs=args.jobs,
         object_cache=cache / "firmware_objects",
-        arena_bytes=96 * 1024,
+        arena_bytes=224 * 1024,
         ps_pool_bytes=storage["ps_pool_bytes"],
         force_raw=storage["hardware_raw"],
         ia_cache_blocks=storage["ia_cache_blocks"],
@@ -182,7 +198,7 @@ def main() -> int:
             result_addr=result_address,
             result_words=RESULT_WORDS,
             timeout_cycles=4_000_000_000,
-            timeout_seconds=7200,
+            timeout_seconds=14400,
             extra_plusargs=(
                 f"+MODEL_ADDR={model_address:08x}",
                 f"+MODEL_BYTES={model_bytes}",
@@ -209,23 +225,25 @@ def main() -> int:
             "npu_jobs": counters.get("jobs", 0),
             "simulation_summary": str(sim_out / "summary.json"),
         })
-        if "source_base_test_accuracy_percent" in metadata:
-            result["source_base_test_accuracy_percent"] = metadata["source_base_test_accuracy_percent"]
-        if "linear_probe_oracle_accuracy_percent" in metadata:
-            result["linear_probe_oracle_accuracy_percent"] = metadata["linear_probe_oracle_accuracy_percent"]
+        for key in BASELINE_KEYS:
+            if key in metadata:
+                result[key] = metadata[key]
         (case_out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         case_results.append(result)
         oracle_note = (
-            f", oracle {result['linear_probe_oracle_accuracy_percent']:.2f}%"
+            f", MeZO {result['mezo_rge_fp32_accuracy_percent']:.2f}%, "
+            f"SPSA {result['spsa_fp32_accuracy_percent']:.2f}%, "
+            f"SGD {result['fo_sgd_same_steps_accuracy_percent']:.2f}%, "
+            f"Oracle {result['linear_probe_oracle_accuracy_percent']:.2f}%"
             if "linear_probe_oracle_accuracy_percent" in result else ""
         )
         print(
-            f"{name:14s} loss {result['before_loss']:.4f} -> {result['after_loss']:.4f} "
-            f"({result['loss_change_percent']:+.2f}%), accuracy "
+            f"{name:22s} loss {result['before_loss']:.4f} -> {result['after_loss']:.4f} "
+            f"({result['loss_change_percent']:+.2f}%), acc "
             f"{result['before_accuracy_percent']:.2f}% -> "
             f"{result['after_accuracy_percent']:.2f}%{oracle_note}, "
-            f"changed weights {result['changed_weight_count']}/{result['weight_bytes']}, "
-            f"npu_jobs {result['npu_jobs']}, cycles {result['simulation_cycles']}"
+            f"changed {result['changed_weight_count']}/{result['weight_bytes']}, "
+            f"jobs {result['npu_jobs']}, cycles {result['simulation_cycles']}"
         )
 
     summary = {

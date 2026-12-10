@@ -8,7 +8,9 @@ module vector_round_shift #(
   input wire logic clk, // 输入和中间数据寄存器使用的时钟。
   input wire logic signed [63:0] value, // 待舍入的完整有符号数值。
   input wire logic [5:0] amount, // 算术右移位数，范围为零至六十三。
-  output logic signed [63:0] result, // 最近偶数舍入后的完整有符号结果。
+  input wire logic i_sr_en = 1'b0, // ORCA-QZO 8 位随机舍入使能（0 为最近偶数舍入）。
+  input wire logic [7:0] i_sr_rand8 = 8'd0, // ORCA-QZO 8 位 LFSR 均匀随机阈值。
+  output logic signed [63:0] result, // 舍入后的完整有符号结果。
   output logic signed [63:0] floor_value // 算术右移后向下取整的完整有符号结果。
 );
   //! 0. 内部信号
@@ -26,6 +28,12 @@ module vector_round_shift #(
   logic [5:0] discarded_bytes;
   logic increment;
   logic [7:0] byte_carry;
+  logic [5:0] sr_shift_m8;
+  logic [31:0] sr_shifted_low;
+  logic [7:0] sr_frac8_comb;
+  logic [7:0] sr_frac8_q;
+  logic       sr_en_stage1_q;
+  logic       sr_en_stage2_q;
 
   //! 1. 低位移位
   //! ----------------
@@ -35,10 +43,12 @@ module vector_round_shift #(
     always_ff @(posedge clk) begin
       selected_value <= value;
       selected_amount <= amount;
+      sr_en_stage1_q <= i_sr_en;
     end
   end else begin : g_input_combinational
     assign selected_value = value;
     assign selected_amount = amount;
+    assign sr_en_stage1_q = i_sr_en;
   end
 
   // 两个低位分别保存保护位和所有更低位的非零状态。
@@ -88,14 +98,23 @@ module vector_round_shift #(
   //! 2. 中间数据寄存
   //! --------------------
 
+  // ORCA-QZO 二进制补码 8 位小数部分提取（对正负数均满足 floor(v/2^s) + (frac8 > rand8) 无偏）。
+  assign sr_shift_m8    = (selected_amount >= 6'd8) ? (selected_amount - 6'd8) : 6'd0;
+  assign sr_shifted_low = selected_value[31:0] >> sr_shift_m8;
+  assign sr_frac8_comb  = (selected_amount >= 6'd8) ? sr_shifted_low[7:0] : 8'd0;
+
   generate
     if (REGISTER_MIDDLE) begin : g_middle_register
       // 完整移位及保护位同时保存，舍入递增使用独立的寄存器间组合区间。
       always_ff @(posedge clk) begin
-        rounded_input <= input_shift32;
+        rounded_input  <= input_shift32;
+        sr_frac8_q     <= sr_frac8_comb;
+        sr_en_stage2_q <= sr_en_stage1_q;
       end
     end else begin : g_middle_combinational
-      assign rounded_input = input_shift32;
+      assign rounded_input  = input_shift32;
+      assign sr_frac8_q     = sr_frac8_comb;
+      assign sr_en_stage2_q = sr_en_stage1_q;
     end
   endgenerate
 
@@ -103,7 +122,9 @@ module vector_round_shift #(
   //! ----------------
 
   assign shift32 = rounded_input;
-  assign increment = shift32[1] && (shift32[0] || shift32[2]);
+  assign increment = sr_en_stage2_q ?
+                     (sr_frac8_q > i_sr_rand8) :
+                     (shift32[1] && (shift32[0] || shift32[2]));
   assign floor_value = $signed(shift32[65:2]);
 
   // 高字节产生进位时，全部较低商位均为一，最低商位已经满足舍入条件。
@@ -114,7 +135,7 @@ module vector_round_shift #(
   end
   assign byte_carry[0] = increment;
   for (genvar part = 1; part < 8; part++) begin : g_byte_prefix
-    assign byte_carry[part] = shift32[1] && (&byte_all_ones[part-1:0]);
+    assign byte_carry[part] = increment && (&byte_all_ones[part-1:0]);
   end
 
   // 每个字节直接合并商位与舍入进位，限制进位传播范围。

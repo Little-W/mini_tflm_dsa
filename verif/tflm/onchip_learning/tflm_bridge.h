@@ -17,6 +17,8 @@ int tflm_learning_extract_features(const int8_t* raw_input, int8_t* features);
 int tflm_learning_invoke(const int8_t* features, int8_t* probabilities);
 int tflm_learning_invoke_batch(const int8_t* features, uint32_t num_rows,
                                int8_t* probabilities);
+int tflm_learning_invoke_batch_logits(const int8_t* features, uint32_t num_rows,
+                                      int8_t* logits);
 int8_t* tflm_learning_weights(uint32_t* weight_bytes);
 
 #ifdef __cplusplus

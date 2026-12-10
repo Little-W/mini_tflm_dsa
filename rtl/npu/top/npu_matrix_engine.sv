@@ -264,6 +264,10 @@ module npu_matrix_engine #(
     output logic [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
     output logic o_write_oa_req, // 输出数据写入的 DMA 资源请求。
     input wire logic i_zo_perturb_en = 1'b0,
+    input wire logic i_zo_seed_load = 1'b0,
+    input wire logic i_zo_rwh_en = 1'b0,
+    input wire logic [3:0] i_zo_num_classes = 4'd0,
+    input wire logic [5:0] i_zo_h_idx = 6'd0,
     input wire logic [p_size-1:0] i_zo_lfsr_z = '0,
     output logic o_zo_lfsr_step
 );
@@ -1156,6 +1160,10 @@ typedef struct packed {
         .weight_out         (weight_out),
         .weight_data_valid  (weight_data_valid),
         .i_zo_perturb_en    (i_zo_perturb_en && !o_is_mode),
+        .i_zo_seed_load     (i_zo_seed_load),
+        .i_zo_rwh_en        (i_zo_rwh_en),
+        .i_zo_num_classes   (i_zo_num_classes),
+        .i_zo_h_idx         (i_zo_h_idx),
         .i_zo_lfsr_z        (i_zo_lfsr_z),
         .o_zo_lfsr_step     (o_zo_lfsr_step)
     );

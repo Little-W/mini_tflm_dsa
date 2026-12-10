@@ -64,6 +64,13 @@
 #define NPU_ZO_MODE_EMA       (1u << NPU_ZO_MODE_SHIFT)
 #define NPU_ZO_MODE_UPDATE    (2u << NPU_ZO_MODE_SHIFT)
 #define NPU_ZO_SEED_LOAD      (1u << 3)
+#define NPU_ZO_RWH_ENABLE     (1u << 4)
+#define NPU_ZO_SR_ENABLE      (1u << 5)
+#define NPU_ZO_EMA_NODECAY    (1u << 6)
+#define NPU_ZO_CLS_ENABLE     (1u << 7)
+#define NPU_ZO_TARGET_CLS(c)  (((uint32_t)(c) & 0xFu) << 8)
+#define NPU_ZO_NUM_CLASSES(n) (((uint32_t)(n) & 0xFu) << 12)
+#define NPU_ZO_H_IDX(h)       (((uint32_t)(h) & 0x3Fu) << 16)
 
 #ifndef DSA_TILE_SIZE
 #define DSA_TILE_SIZE 16u

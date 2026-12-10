@@ -73,8 +73,12 @@ module kernel_loader #(
     output logic                        o_prefetch_quiescent, // 后台预取、传输及返回槽位均已空闲。
     // 供任务接收在后台空闲条件下判断当前需求请求。
     output logic                        o_admission_request, // 用于任务接收判断的当前需求装载请求。
-    // LCV-QZO Phase 0 权重在线 ±1 扰动接口（线性行序对齐）。
+    // LCV-QZO / ORCA-QZO Phase 0 权重在线 ±1 扰动接口（支持 64 维 Walsh-Hadamard 正交基）。
     input  wire logic                   i_zo_perturb_en = 1'b0,
+    input  wire logic                   i_zo_seed_load = 1'b0,
+    input  wire logic                   i_zo_rwh_en = 1'b0,
+    input  wire logic [3:0]             i_zo_num_classes = 4'd0,
+    input  wire logic [5:0]             i_zo_h_idx = 6'd0,
     input  wire logic [SIZE-1:0]        i_zo_lfsr_z = '0,
     output logic                        o_zo_lfsr_step
 );
@@ -807,11 +811,39 @@ module kernel_loader #(
       assign dma_row_valid = last_ext_beat;
       assign dma_row_idx = dma_rsp_row_q;
       assign raw_dma_done = dma_rsp_done_q;
+      logic [3:0] zo_cls_cnt_q;
+      logic [1:0] zo_tile_cnt_q;
+      logic [3:0] zo_eff_num_classes;
+      logic       zo_h_tile_flip;
+      logic [SIZE-1:0] zo_z_eff;
       assign o_zo_lfsr_step = i_zo_perturb_en && dma_row_valid;
+      assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
+      assign zo_h_tile_flip = ^(i_zo_h_idx[5:4] & zo_tile_cnt_q);
+
+      always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          zo_cls_cnt_q  <= 4'd0;
+          zo_tile_cnt_q <= 2'd0;
+        end else if (i_zo_seed_load) begin
+          zo_cls_cnt_q  <= 4'd0;
+          zo_tile_cnt_q <= 2'd0;
+        end else if (o_zo_lfsr_step) begin
+          if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
+            zo_cls_cnt_q  <= 4'd0;
+            zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
+          end else begin
+            zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
+          end
+        end
+      end
+
       always_comb begin
         for (int c = 0; c < SIZE; c++) begin
+          zo_z_eff[c] = i_zo_rwh_en ?
+                        (i_zo_lfsr_z[c] ^ (^(i_zo_h_idx[3:0] & 4'(c))) ^ zo_h_tile_flip) :
+                        i_zo_lfsr_z[c];
           if (i_zo_perturb_en && (REG_WIDTH'(c) < ext_dma_logical_cols_r[dma_rsp_slot_q])) begin
-            if (i_zo_lfsr_z[c]) begin
+            if (zo_z_eff[c]) begin
               dma_row_data[c] = (row_emit_n[c] >= $signed(DATA_WIDTH'(127))) ?
                                 $signed(DATA_WIDTH'(127)) : (row_emit_n[c] + $signed(DATA_WIDTH'(1)));
             end else begin
