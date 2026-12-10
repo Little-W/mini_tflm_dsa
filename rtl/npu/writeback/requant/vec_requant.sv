@@ -1099,7 +1099,9 @@ module vec_requant #(
   assign s16_step = !s16_response_q || i_s16_rsp_ready;
   assign s16_response_fire = o_s16_rsp_valid && i_s16_rsp_ready;
   assign o_s16_idle = !s16_busy_q;
-  assign o_s16_rsp_valid = s16_response_q && !init_cfg && !i_s16_flush;
+  // 切断 i_s16_flush -> o_s16_rsp_valid -> s16_dw_backend 的跨模块组合回环；
+  // 刷新由下拍同步清零 s16_response_q，且下游 o_quant_rsp_ready / o_result_valid 已受 cancel 门控。
+  assign o_s16_rsp_valid = s16_response_q && !init_cfg;
   assign o_s16_rsp_tag = s16_tag_q;
   assign o_s16_rsp_data = s16_result_q;
   assign o_s16_rsp_error = s16_error_q;

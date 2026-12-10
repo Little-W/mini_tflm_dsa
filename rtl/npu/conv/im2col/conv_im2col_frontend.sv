@@ -328,7 +328,7 @@ module conv_im2col_frontend #(
   logic [15:0] active_output_x, active_kernel_y, active_kernel_x, active_channel;
   logic [191:0] coord_commit_fields;
   logic fast_group17_valid, prepared_q_valid;
-  logic [7:0] fast_group17_base;
+  logic [4:0] fast_group17_rem;
   logic [3:0] fast_group17_tap;
   logic [15:0] prepared_q_channel;
   logic [31:0] prepared_q_tap;
@@ -513,21 +513,170 @@ module conv_im2col_frontend #(
   assign descriptor_read_fire = descriptor_read_candidate && incoming_fast && !incoming_word_hit;
   // 九个卷积核位置内的17通道分组直接求取商和余数，其他位置沿用原解码。
   always_comb begin
-    fast_group17_tap = 0;
-    fast_group17_base = 0;
-    if (q0[7:0] >= 8'd136) begin fast_group17_tap=8; fast_group17_base=136; end
-    else if (q0[7:0] >= 8'd119) begin fast_group17_tap=7; fast_group17_base=119; end
-    else if (q0[7:0] >= 8'd102) begin fast_group17_tap=6; fast_group17_base=102; end
-    else if (q0[7:0] >= 8'd85) begin fast_group17_tap=5; fast_group17_base=85; end
-    else if (q0[7:0] >= 8'd68) begin fast_group17_tap=4; fast_group17_base=68; end
-    else if (q0[7:0] >= 8'd51) begin fast_group17_tap=3; fast_group17_base=51; end
-    else if (q0[7:0] >= 8'd34) begin fast_group17_tap=2; fast_group17_base=34; end
-    else if (q0[7:0] >= 8'd17) begin fast_group17_tap=1; fast_group17_base=17; end
+    // 扁平查表替代多级优先级比较与减法，将 group_c=17 商/余数路径压至两级 LUT6。
+    fast_group17_tap = 4'd0;
+    fast_group17_rem = 5'd0;
+    case (q0[7:0])
+      8'd0: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd0; end
+      8'd1: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd1; end
+      8'd2: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd2; end
+      8'd3: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd3; end
+      8'd4: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd4; end
+      8'd5: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd5; end
+      8'd6: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd6; end
+      8'd7: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd7; end
+      8'd8: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd8; end
+      8'd9: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd9; end
+      8'd10: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd10; end
+      8'd11: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd11; end
+      8'd12: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd12; end
+      8'd13: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd13; end
+      8'd14: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd14; end
+      8'd15: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd15; end
+      8'd16: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd16; end
+      8'd17: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd0; end
+      8'd18: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd1; end
+      8'd19: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd2; end
+      8'd20: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd3; end
+      8'd21: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd4; end
+      8'd22: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd5; end
+      8'd23: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd6; end
+      8'd24: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd7; end
+      8'd25: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd8; end
+      8'd26: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd9; end
+      8'd27: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd10; end
+      8'd28: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd11; end
+      8'd29: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd12; end
+      8'd30: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd13; end
+      8'd31: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd14; end
+      8'd32: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd15; end
+      8'd33: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd16; end
+      8'd34: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd0; end
+      8'd35: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd1; end
+      8'd36: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd2; end
+      8'd37: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd3; end
+      8'd38: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd4; end
+      8'd39: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd5; end
+      8'd40: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd6; end
+      8'd41: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd7; end
+      8'd42: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd8; end
+      8'd43: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd9; end
+      8'd44: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd10; end
+      8'd45: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd11; end
+      8'd46: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd12; end
+      8'd47: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd13; end
+      8'd48: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd14; end
+      8'd49: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd15; end
+      8'd50: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd16; end
+      8'd51: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd0; end
+      8'd52: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd1; end
+      8'd53: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd2; end
+      8'd54: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd3; end
+      8'd55: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd4; end
+      8'd56: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd5; end
+      8'd57: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd6; end
+      8'd58: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd7; end
+      8'd59: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd8; end
+      8'd60: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd9; end
+      8'd61: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd10; end
+      8'd62: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd11; end
+      8'd63: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd12; end
+      8'd64: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd13; end
+      8'd65: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd14; end
+      8'd66: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd15; end
+      8'd67: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd16; end
+      8'd68: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd0; end
+      8'd69: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd1; end
+      8'd70: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd2; end
+      8'd71: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd3; end
+      8'd72: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd4; end
+      8'd73: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd5; end
+      8'd74: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd6; end
+      8'd75: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd7; end
+      8'd76: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd8; end
+      8'd77: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd9; end
+      8'd78: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd10; end
+      8'd79: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd11; end
+      8'd80: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd12; end
+      8'd81: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd13; end
+      8'd82: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd14; end
+      8'd83: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd15; end
+      8'd84: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd16; end
+      8'd85: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd0; end
+      8'd86: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd1; end
+      8'd87: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd2; end
+      8'd88: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd3; end
+      8'd89: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd4; end
+      8'd90: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd5; end
+      8'd91: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd6; end
+      8'd92: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd7; end
+      8'd93: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd8; end
+      8'd94: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd9; end
+      8'd95: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd10; end
+      8'd96: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd11; end
+      8'd97: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd12; end
+      8'd98: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd13; end
+      8'd99: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd14; end
+      8'd100: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd15; end
+      8'd101: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd16; end
+      8'd102: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd0; end
+      8'd103: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd1; end
+      8'd104: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd2; end
+      8'd105: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd3; end
+      8'd106: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd4; end
+      8'd107: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd5; end
+      8'd108: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd6; end
+      8'd109: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd7; end
+      8'd110: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd8; end
+      8'd111: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd9; end
+      8'd112: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd10; end
+      8'd113: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd11; end
+      8'd114: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd12; end
+      8'd115: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd13; end
+      8'd116: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd14; end
+      8'd117: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd15; end
+      8'd118: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd16; end
+      8'd119: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd0; end
+      8'd120: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd1; end
+      8'd121: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd2; end
+      8'd122: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd3; end
+      8'd123: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd4; end
+      8'd124: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd5; end
+      8'd125: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd6; end
+      8'd126: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd7; end
+      8'd127: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd8; end
+      8'd128: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd9; end
+      8'd129: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd10; end
+      8'd130: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd11; end
+      8'd131: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd12; end
+      8'd132: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd13; end
+      8'd133: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd14; end
+      8'd134: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd15; end
+      8'd135: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd16; end
+      8'd136: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd0; end
+      8'd137: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd1; end
+      8'd138: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd2; end
+      8'd139: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd3; end
+      8'd140: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd4; end
+      8'd141: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd5; end
+      8'd142: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd6; end
+      8'd143: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd7; end
+      8'd144: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd8; end
+      8'd145: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd9; end
+      8'd146: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd10; end
+      8'd147: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd11; end
+      8'd148: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd12; end
+      8'd149: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd13; end
+      8'd150: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd14; end
+      8'd151: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd15; end
+      8'd152: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd16; end
+      default: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd0; end
+    endcase
   end
   assign fast_group17_valid = operation_state[$clog2(Q_DECODE)] && c.group_c==16'd17 && q0<32'd153;
   assign prepared_q_valid = active_reduction_valid || fast_group17_valid;
   assign prepared_q_tap = active_reduction_valid ? active_tap : 32'(fast_group17_tap);
-  assign prepared_q_channel = active_reduction_valid ? active_channel : 16'(q0[7:0] - fast_group17_base);
+  assign prepared_q_channel = active_reduction_valid ? active_channel : {11'd0, fast_group17_rem};
   // 提前候选只参与计算；实际提交时完整字段不一致则继续原有解码。
   assign coord_commit_fields = {committing_tile.position, committing_tile.reduction,
       32'(committing_tile.rows), 32'(committing_tile.columns), committing_tile.group_index,

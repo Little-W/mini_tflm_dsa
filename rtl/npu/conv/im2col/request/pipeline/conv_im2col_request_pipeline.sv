@@ -71,10 +71,11 @@ module conv_im2col_request_pipeline #(
 );
   logic capture_ready, lookahead_active, lookahead_issue, lookahead_preissued, lookahead_continuing;
   logic [31:0] saved_pixel, selected_address;
+  logic [31:0] lookahead_saved_address_q, lookahead_saved_pixel_q;
   logic [31:0] selected_pixel, selected_reference;
   logic [2:0] request_select;
   logic preview_next;
-  logic metadata_write;
+  logic capture_write, metadata_write;
   logic lookahead_preissued_candidate;
   logic unused_lookahead_preissued;
   logic future_issue, future_preissued, request_preissued;
@@ -109,10 +110,12 @@ module conv_im2col_request_pipeline #(
       (lookahead_issue || future_issue || (i_request_valid && !request_preissued));
   assign o_request_ready = p_registered ? capture_ready || request_preissued : i_cache_ready;
   // 地址与事件字段并行取得最终写入许可，连续读取期间保留同一事件的元数据。
+  // 预取续发使用的基准地址与像素由独立寄存器保存，o_capture_ready 仅依赖 capture_ready 以缩短使能关键路径。
+  assign o_capture_ready = capture_ready;
   conv_im2col_request_write_enable u_capture_enable (
     .i_capture_ready(capture_ready), .i_lookahead_active(lookahead_active), .i_error,
     .i_lookahead_issue(lookahead_issue), .i_request_valid,
-    .i_lookahead_preissued(lookahead_preissued), .o_write(o_capture_ready)
+    .i_lookahead_preissued(lookahead_preissued), .o_write(capture_write)
   );
   conv_im2col_request_write_enable #(.p_metadata(1'b1)) u_metadata_enable (
     .i_capture_ready(capture_ready), .i_lookahead_active(lookahead_active), .i_error,
@@ -128,15 +131,15 @@ module conv_im2col_request_pipeline #(
   conv_im2col_request_payload #(.p_word_shift(p_word_shift), .p_control_select(1'b1)) u_payload (
     .i_select(request_select), .i_issue(lookahead_issue), .i_continuing(lookahead_continuing),
     .i_address, .i_pixel, .i_seed_address, .i_seed_pixel,
-    .i_saved_address(o_address), .i_saved_pixel(saved_pixel),
+    .i_saved_address(lookahead_saved_address_q), .i_saved_pixel(lookahead_saved_pixel_q),
     .o_address(selected_address), .o_pixel(selected_pixel)
   );
   assign o_capture_tag = selected_address[31:p_word_shift];
   assign selected_reference = lookahead_issue ?
       (i_short_pixel ? selected_pixel >> i_index_shift : selected_pixel) : i_index_reference;
   always_comb begin
-    preview_next = p_registered && o_request_valid && o_capture_ready;
-    case (o_capture_ready)
+    preview_next = p_registered && o_request_valid && capture_write;
+    case (capture_write)
       1'b1: preview_next = p_registered;
       default: begin end
     endcase
@@ -155,6 +158,10 @@ module conv_im2col_request_pipeline #(
     if (o_capture_ready) begin
       o_address <= selected_address;
       o_index_valid <= i_index_valid;
+    end
+    if (capture_ready && lookahead_issue) begin
+      lookahead_saved_address_q <= selected_address;
+      lookahead_saved_pixel_q <= selected_pixel;
     end
   end
   always_ff @(posedge i_clk) begin

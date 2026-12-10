@@ -47,7 +47,7 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12) (
   logic signed [63:0] acc;
   logic snapshot_fault, quant_fault;
   assign o_fault = snapshot_fault || o_range_fault;
-  assign o_range_fault = quant_fault || (i_quant_rsp_valid && i_quant_rsp_error);
+  assign o_range_fault = !i_flush && (quant_fault || (i_quant_rsp_valid && i_quant_rsp_error));
   assign o_storage_fault = snapshot_fault || i_storage_error;
   assign cancel = i_flush || i_storage_error || snapshot_fault || quant_fault;
   assign snapshot_allowed = !slot_reserved[i_snapshot_slot] && !cancel;

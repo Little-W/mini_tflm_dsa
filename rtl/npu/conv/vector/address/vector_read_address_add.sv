@@ -15,21 +15,23 @@ module vector_read_address_add #(
 );
   logic [33:0] base_extended, offset_extended, channel_extended;
   logic [33:0] address_sum, address_carry, address_fast, address_result;
-  (* use_dsp = "simd" *) logic [18:0] partial_low;
-  (* use_dsp = "simd" *) logic [16:0] partial_high;
-
-  // 三项先压缩成两项，再独立计算十八位低段与十六位高段的和。
+  // 三项先通过 3:2 CSA 压缩为两项；综合下直接使用原生 34-bit CARRY4 链避免 DSP48E1 长路径延迟。
   assign base_extended = {2'b00, i_base};
   assign offset_extended = {2'b00, i_offset};
   assign channel_extended = {18'd0, i_channel};
   assign address_sum = base_extended ^ offset_extended ^ channel_extended;
   assign address_carry = ((base_extended & offset_extended) |
       (base_extended & channel_extended) | (offset_extended & channel_extended)) << 1;
+`ifdef SYNTHESIS
+  (* use_dsp = "no" *) logic [33:0] address_fast_carry4;
+  assign address_fast_carry4 = address_sum + address_carry;
+  assign address_fast = address_fast_carry4;
+`else
+  logic [18:0] partial_low;
+  logic [16:0] partial_high;
   assign partial_low = {1'b0, address_sum[17:0]} + {1'b0, address_carry[17:0]};
   assign partial_high = {1'b0, address_sum[33:18]} + {1'b0, address_carry[33:18]};
   assign address_fast[17:0] = partial_low[17:0];
-  // 四位组独立生成传播条件，每组直接接收低段进位和全部低位组条件。
-  // 普通逻辑运算保持逐位四态结果，组边界限制高段修正的组合深度。
   if (p_preserve_groups) begin : g_grouped_high
     logic [2:0] group_propagate;
     for (genvar group_index = 0; group_index < 3; group_index++) begin : g_propagate
@@ -55,6 +57,7 @@ module vector_read_address_add #(
       end
     end
   end
+`endif
 
 `ifndef SYNTHESIS
   logic [33:0] address_four_state;

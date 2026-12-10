@@ -62,8 +62,11 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12) (
   logic signed [15:0] quant_result;
   logic inflight,pool_inflight,bridge_owner_pool,range_saved,bus_saved,bridge_data_ready;
   logic pool_start_fire,dw_start_fire;
-  assign o_snapshot_ready=snapshot_ready_internal && bridge_ready && !inflight && !pool_inflight && !i_pool_mode &&
+  logic snapshot_ready_next, snapshot_ready_q;
+  assign snapshot_ready_next = snapshot_ready_internal && bridge_ready && !inflight && !pool_inflight && !i_pool_mode &&
       !i_flush && !i_dma_abort && !o_range_error && !o_bus_error;
+  // 寄存输出快照就绪信号，隔离 s16_dw_backend 到 vector_engine / shared_storage 的长组合链。
+  assign o_snapshot_ready = snapshot_ready_q && !i_flush && !i_dma_abort;
   assign o_pool_start_ready=i_pool_mode && bridge_ready && !inflight && !pool_inflight && !i_flush &&
       !i_dma_abort && !i_pool_cancel && !o_range_error && !o_bus_error;
   assign pool_start_fire=i_pool_start && o_pool_start_ready;
@@ -78,16 +81,18 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12) (
   assign o_range_error=range_saved || quant_range_fault;
   assign o_bus_error=bus_saved || quant_storage_fault || (bridge_done && bridge_error);
   always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin slot<=0;inflight<=0;pool_inflight<=0;bridge_owner_pool<=0;range_saved<=0;bus_saved<=0;end
-    else if (i_flush) begin
+    if (!rst_n) begin
+      slot<=0;inflight<=0;pool_inflight<=0;bridge_owner_pool<=0;range_saved<=0;bus_saved<=0;snapshot_ready_q<=0;
+    end else if (i_flush) begin
       if (bridge_done) begin inflight<=0;pool_inflight<=0;end
-      range_saved<=0;bus_saved<=0;
+      range_saved<=0;bus_saved<=0;snapshot_ready_q<=0;
     end else begin
       if (dw_start_fire) begin slot<=!slot;inflight<=1;bridge_owner_pool<=0;end
       if (pool_start_fire) begin pool_inflight<=1;bridge_owner_pool<=1;end
       if (quant_range_fault) range_saved<=1;
       if (quant_storage_fault || (bridge_done && bridge_error)) bus_saved<=1;
       if (bridge_done) begin inflight<=0;pool_inflight<=0;end
+      snapshot_ready_q <= (dw_start_fire || pool_start_fire) ? 1'b0 : snapshot_ready_next;
     end
   end
   assign o_snapshot_retired=bridge_done && !bridge_owner_pool && !bridge_error && !bridge_cancelled && !o_range_error && !o_bus_error;

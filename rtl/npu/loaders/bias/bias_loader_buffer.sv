@@ -76,6 +76,9 @@ module bias_loader_buffer #(
   (* keep = 1'b1 *) logic [3:0] collision_equal;
   logic collision_scalar_next_equal;
   logic collision_selected;
+  (* keep = "true" *) logic collision_is_first_hit;
+  (* keep = "true" *) logic collision_ws_first_hit;
+  (* keep = "true" *) logic collision_ws_next_hit;
   logic collision_other, collision_scalar_selected;
   logic storage_read_selected;
   logic storage_write_accepted;
@@ -413,9 +416,12 @@ module bias_loader_buffer #(
   end
   // 各分支的选择条件并行形成，后续标量碰撞结果只经过最终读取使能。
   assign collision_scalar_selected = is_mode && !group_read_start;
-  assign collision_other = (is_mode && group_read_start && collision_equal[0]) ||
-      (!is_mode && ws_read_start && collision_equal[2]) ||
-      (!is_mode && !ws_read_start && collision_equal[3]);
+  // 本地地址比较结果先与 is_mode 预合并，确保晚到的 group_read_start / ws_read_start 仅经过末级 LUT。
+  assign collision_is_first_hit = is_mode && collision_equal[0];
+  assign collision_ws_first_hit = !is_mode && collision_equal[2];
+  assign collision_ws_next_hit  = !is_mode && collision_equal[3];
+  assign collision_other = (group_read_start && collision_is_first_hit) ||
+      (ws_read_start ? collision_ws_first_hit : collision_ws_next_hit);
   bias_read_enable_select u_read_enable (
       .i_enable(read_enable), .i_write(storage_write_accepted),
       .i_scalar_next(collision_scalar_selected), .i_scalar_collision(collision_equal[1]),

@@ -536,7 +536,7 @@
     assign co_rows_limit = REG_WIDTH'(cfg_ia_reuse_num) << VCOL_W;
     assign co_initial_limit = REG_WIDTH'(init_reuse_num_eff) << VCOL_W;
     // 完整位宽的字节分组比较同时准备初始与下一组行数选择。
-    unsigned_compare #(.p_width(REG_WIDTH)) u_initial_rows_compare (
+    unsigned_compare #(.p_width(REG_WIDTH), .p_split_compare(1'b0)) u_initial_rows_compare (
         .i_a(k), .i_b(co_initial_limit),
         .o_less(co_initial_is_short), .o_equal(unused_co_compare_equal[0]));
     unsigned_compare #(.p_width(REG_WIDTH)) u_next_rows_compare (
