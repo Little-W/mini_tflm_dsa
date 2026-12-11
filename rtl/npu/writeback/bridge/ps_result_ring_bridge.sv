@@ -155,11 +155,12 @@ module ps_result_ring_bridge #(
     assign o_dw_ready = i_dw_enable && !i_clear && !i_ram_wr_busy &&
         (used_rows < PTR_W'(p_ring_rows)) && (dw_meta_count_q < 2'd2);
 
-    // 读可用与仲裁判定
-    wire logic linear_avail = (used_rows != '0) &&
+    // 读可用与仲裁判定（用指针不等替代减法判非零，缩短 o_fetch_avail 组合逻辑深度）
+    wire logic linear_non_empty = (wr_ptr_q != rd_ptr_q);
+    wire logic linear_avail = linear_non_empty &&
         (!row_is_dw_q[rd_ptr_q[ROW_W-1:0]] || (dw_meta_count_q != 2'd0));
     assign o_fetch_avail    = (i_is_mode && !i_dw_enable) ? is_slot_ready_q[is_rd_slot_q] : linear_avail;
-    assign o_fetch_is_dw    = (!i_is_mode || i_dw_enable) && (used_rows != '0) &&
+    assign o_fetch_is_dw    = (!i_is_mode || i_dw_enable) && linear_non_empty &&
         row_is_dw_q[rd_ptr_q[ROW_W-1:0]];
     assign o_fetch_dw_count = dw_tag_cnt_q[dw_meta_tag_q[dw_meta_rd_ptr_q]];
 

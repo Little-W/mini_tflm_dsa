@@ -129,6 +129,7 @@ module vec_requant #(
     logic               is_mode_r;
     tile_idx_t          num_row_tiles_next, num_col_tiles_next;
     tile_idx_t          last_row_tile, last_col_tile;
+    logic [4:0]         last_row_need_r, last_col_need_r;
 
     assign num_row_tiles_next = (k == 0) ? '0 : tile_idx_t'((k + VLEN - 1) >> VLEN_SHIFT);
     assign num_col_tiles_next = (m == 0) ? '0 : tile_idx_t'((m + VLEN - 1) >> VLEN_SHIFT);
@@ -157,6 +158,8 @@ module vec_requant #(
             is_mode_r            <= 1'b0;
             last_row_tile        <= '0;
             last_col_tile        <= '0;
+            last_row_need_r      <= 5'd0;
+            last_col_need_r      <= 5'd0;
         end else if (init_cfg) begin
             s16_mode             <= ENABLE_S16 && cfg_s16;
             serial_per_channel_q <= cfg_per_channel;
@@ -173,6 +176,10 @@ module vec_requant #(
             is_mode_r            <= cfg_dataflow_mode_eff;
             last_row_tile        <= (num_row_tiles_next == '0) ? '0 : (num_row_tiles_next - tile_idx_t'(1));
             last_col_tile        <= (num_col_tiles_next == '0) ? '0 : (num_col_tiles_next - tile_idx_t'(1));
+            last_row_need_r      <= (k == 32'd0) ? 5'd0 :
+                ((k[VLEN_SHIFT-1:0] == '0) ? 5'(VLEN) : 5'(k[VLEN_SHIFT-1:0]));
+            last_col_need_r      <= (m == 32'd0) ? 5'd0 :
+                ((m[VLEN_SHIFT-1:0] == '0) ? 5'(VLEN) : 5'(m[VLEN_SHIFT-1:0]));
         end
     end
 
@@ -215,7 +222,7 @@ module vec_requant #(
     assign reuse_group_base_row = tile_row & ~ia_reuse_mask_tile_r;
     assign row_offset_in_group  = tile_row & ia_reuse_mask_tile_r;
 
-    logic [31:0] lane_start_cur, row_start_cur, reuse_group_row_start, reuse_group_capacity;
+    logic [31:0] reuse_group_row_start, reuse_group_capacity;
     logic [31:0] group_rows_difference;
     logic        unused_group_rows_carry, group_rows_capacity_exceeds;
     tile_idx_t   next_tile_row_cur, next_tile_col_cur;
@@ -232,16 +239,10 @@ module vec_requant #(
 
     always_comb begin
         logic step_row_in_group, step_col_in_group, step_next_group;
-        lane_start_cur = REG_WIDTH'(tile_col) << VLEN_SHIFT;
-        row_start_cur  = REG_WIDTH'(tile_row) << VLEN_SHIFT;
-
-        if ((m_r >> VLEN_SHIFT) > (lane_start_cur >> VLEN_SHIFT))      lane_need_cur = 32'(VLEN);
-        else if ((m_r >> VLEN_SHIFT) == (lane_start_cur >> VLEN_SHIFT)) lane_need_cur = m_r & 32'(VLEN - 1);
-        else                                                             lane_need_cur = 32'd0;
-
-        if ((k_r >> VLEN_SHIFT) > (row_start_cur >> VLEN_SHIFT))       rows_need_cur = 32'(VLEN);
-        else if ((k_r >> VLEN_SHIFT) == (row_start_cur >> VLEN_SHIFT))  rows_need_cur = k_r & 32'(VLEN - 1);
-        else                                                             rows_need_cur = 32'd0;
+        lane_need_cur = !has_tiles_r ? 32'd0 :
+            (cur_last_col_tile ? {27'd0, last_col_need_r} : 32'(VLEN));
+        rows_need_cur = !has_tiles_r ? 32'd0 :
+            (cur_last_row_tile ? {27'd0, last_row_need_r} : 32'(VLEN));
 
         group_rows_need_cur = (k_r <= reuse_group_row_start) ? 32'd0 :
             !group_rows_capacity_exceeds ? reuse_group_capacity : group_rows_difference;

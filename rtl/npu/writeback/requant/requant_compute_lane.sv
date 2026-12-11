@@ -57,6 +57,8 @@ module requant_compute_lane #(
     logic signed [31:0] active_min;
     logic signed [31:0] active_max;
     logic               wide_error_s1_q;
+    logic               wide_mode_s1_q;
+    logic               wide_bounds_err_s1;
     logic [6:0]         amount_q [p_amount_stages];
 
     logic               product_i_en;
@@ -118,9 +120,10 @@ module requant_compute_lane #(
 
     generate
         if (p_external_bounds) begin : g_ext_bounds
-            assign active_offset = i_dst_offset;
-            assign active_min    = i_activation_min;
-            assign active_max    = i_activation_max;
+            assign active_offset      = i_dst_offset;
+            assign active_min         = i_activation_min;
+            assign active_max         = i_activation_max;
+            assign wide_bounds_err_s1 = 1'b0;
         end else begin : g_int_bounds
             logic signed [31:0] offset_q  [p_stages-2];
             logic signed [31:0] minimum_q [p_stages-1];
@@ -139,9 +142,11 @@ module requant_compute_lane #(
                     end
                 end
             end
-            assign active_offset = offset_q[p_stages-3];
-            assign active_min    = minimum_q[p_stages-2];
-            assign active_max    = maximum_q[p_stages-2];
+            assign active_offset      = offset_q[p_stages-3];
+            assign active_min         = minimum_q[p_stages-2];
+            assign active_max         = maximum_q[p_stages-2];
+            assign wide_bounds_err_s1 = p_enable_wide && wide_mode_s1_q &&
+                ($signed(minimum_q[0]) > $signed(maximum_q[0]));
         end
     endgenerate
 
@@ -207,6 +212,7 @@ module requant_compute_lane #(
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
+            wide_mode_s1_q  <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
             o_s8            <= '0;
@@ -215,6 +221,7 @@ module requant_compute_lane #(
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
+            wide_mode_s1_q  <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
             o_s8            <= '0;
@@ -223,12 +230,14 @@ module requant_compute_lane #(
             valid_q       <= {valid_q[p_stages-2:0], i_valid};
             lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
             if (p_enable_wide) begin
+                wide_mode_s1_q  <= i_valid && i_wide_mode;
                 wide_error_s1_q <= (i_valid && i_wide_mode) &&
                     ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
                      (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7) ||
-                     ($signed(i_activation_min) > $signed(i_activation_max)));
-                wide_error_q <= {wide_error_q[p_stages-2:1], wide_error_s1_q, 1'b0};
+                     (p_external_bounds && ($signed(i_activation_min) > $signed(i_activation_max))));
+                wide_error_q <= {wide_error_q[p_stages-2:1], (wide_error_s1_q || wide_bounds_err_s1), 1'b0};
             end else begin
+                wide_mode_s1_q  <= 1'b0;
                 wide_error_s1_q <= 1'b0;
                 wide_error_q    <= '0;
             end
