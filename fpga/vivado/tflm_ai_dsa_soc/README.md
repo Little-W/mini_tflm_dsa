@@ -1,11 +1,29 @@
 # TFLM AI DSA Vivado SoC Project Export
 
-This directory exports an openable Vivado project for the board-level SoC top.
-The project uses `fpga_top` as the FPGA wrapper, maps pins with an Alkaid-style
+This directory exports openable Vivado projects for the board-level SoC top.
+The default project uses `fpga_top`, maps pins with an Alkaid-style Artix-7
 board pinout inside the project XDC, and pulls the accelerator RTL from this
 repository.
 The board clock constraint is 50 MHz; `clk_wiz_0` is generated automatically by
 the Tcl flow and creates the internal SoC/NPU clock.
+
+## Kintex-7 XC7K325T Project
+
+Create a Kintex-7 project with the startup reset driven by Clock Wizard lock:
+
+```sh
+vivado -mode batch \
+  -source fpga/vivado/tflm_ai_dsa_soc/scripts/create_project_k7.tcl \
+  -tclargs build/vivado/tflm_ai_dsa_soc_k7 xc7k325tffg900-2 16 4
+```
+
+The project targets `xc7k325tffg900-2`. `fpga_top_k7` receives the 200 MHz
+differential clock on AG10/AH10 and uses Clock Wizard to generate the 150 MHz
+SoC clock. The XDC assigns UART RX/TX to H12/J12 and the four user LEDs to
+B12/A12/D13/B13, using the I/O standards from the AG10/AH10 constraint set.
+The wrapper ties the Clock Wizard reset input low and holds the SoC in reset
+until `clk_wiz_locked` asserts for three SoC clock cycles. The top level has no
+external reset port.
 
 ## Hardware Configuration
 
