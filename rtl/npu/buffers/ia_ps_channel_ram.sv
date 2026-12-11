@@ -4,6 +4,22 @@
 
 // 部分和的四个固定通道共享 IA 可分配空间，每个通道保存一个 128 位数据段。
 // 同一配置内，拥有共享块的通路在首次读取后持续保持返回数据，直到下一次读取。
+// Interface Contract vs. Peer Module (`ia_ps_channel_ram` <-> `ia_ps_shared_ram`):
+// Both modules implement the 2-port IA + 4-port PS 128b shared SRAM contract in `npu_top`.
+// Ports/parameters are intentionally kept stable to preserve existing `verif/` testbenches;
+// exact naming delta:
+//   Parameters:
+//     p_bank_bytes       <-> BANK_BYTES
+//     p_total_bytes      <-> TOTAL_BYTES
+//     p_addr_width       <-> IA_ADDR_BITS / PS_ADDR_BITS
+//     p_bank_count_width <-> BANK_COUNT_BITS
+//     (ia_ps_channel_ram only: p_shared_write_stage, p_ia_nonempty_writes,
+//      p_paired_ia_ports, p_allow_inactive_return_updates)
+//   Ports:
+//     i_cfg_valid / i_cfg_ia_banks / o_capacity_fault <-> cfg_valid / cfg_ia_banks / capacity_fault
+//     i_ia_* / o_ia_read_data ([2])                   <-> ia_* / ia_read_data ([0:1])
+//     i_ps_* / o_ps_read_data ([4])                   <-> ps_* / ps_read_data ([0:3])
+//     (ia_ps_channel_ram only: i_access_enable, i_ia_shared_write_data)
 module ia_ps_channel_ram #(
     parameter bit p_shared_write_stage = 1'b0,
     // 写入来源保证有效命令至少包含一个字节时，可直接使用写使能检查碰撞。

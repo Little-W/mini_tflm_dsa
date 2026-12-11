@@ -22,7 +22,7 @@ def main(argv=None):
     if not root.is_dir() or tool is None:parser.error('Source root or Verilator unavailable')
     tool=Path(tool).resolve();backend=tool.parent/'verilator_bin'
     sources=with_dependencies([HERE/'s16_pe16_capability_tb.sv',root/'rtl/npu/conv/vector/vector_config_check.sv',
-                               root/'rtl/npu/conv/vector/s16_spatial_qualification.sv'],root)
+                               root/'rtl/npu/top/s16_spatial_qualification.sv'],root)
     inputs=input_files([*sources,Path(__file__),HERE/'support.py',ROOT/'scripts/rtl/source_files.py',tool,
                         *([backend] if backend.is_file() else [])],root,[root/'include',HERE])
     out=output_directory(args.out,readonly=([root] if root!=ROOT else []))

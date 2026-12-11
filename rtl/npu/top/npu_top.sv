@@ -1054,7 +1054,7 @@ module npu_top #(
         .kernel_burst_len_m1     (kernel_dma_burst_len_m1),
         .kernel_slot_id          (kernel_dma_slot_id),
         .kernel_use_16bits       (kernel_dma_use_16bits),
-        .kernel_lhs_zp           (kernel_dma_lhs_zp[IA_DATA_WIDTH-1:0]),
+        .kernel_lhs_zp           (kernel_dma_lhs_zp[KERNEL_DATA_WIDTH-1:0]),
         .kernel_busy             (kernel_dma_busy),
         .kernel_done             (kernel_dma_done),
         .kernel_wr_slot          (kernel_dma_wr_slot),

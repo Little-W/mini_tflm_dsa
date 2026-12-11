@@ -111,7 +111,7 @@
     input  logic [7:0] kernel_burst_len_m1 /* 驻留操作数读取：每行突发传输拍数减一 */,
     input  logic kernel_slot_id /* 驻留操作数读取：读取结果写入的缓存槽号 */,
     input  logic kernel_use_16bits /* 驻留操作数读取：输入元素采用16 位格式 */,
-    input  logic signed [DATA_WIDTH-1:0] kernel_lhs_zp /* 驻留操作数读取：输入元素的有符号零点 */,
+    input  logic signed [KERNEL_WIDTH-1:0] kernel_lhs_zp /* 驻留操作数读取：输入元素的有符号零点 */,
     output logic kernel_busy /* 驻留操作数读取：块传输正在执行 */,
     output logic kernel_done /* 驻留操作数读取：本次块传输完成 */,
     output logic kernel_wr_slot /* 驻留操作数读取：返回数据所属的缓存槽号 */,
@@ -488,7 +488,7 @@
                 rd_dma_slot_id      = '0;
                 rd_dma_slot_id[0]   = kernel_slot_id;
                 rd_dma_use_16bits   = kernel_use_16bits;
-                rd_dma_lhs_zp       = kernel_lhs_zp;
+                rd_dma_lhs_zp       = DATA_WIDTH'($signed(kernel_lhs_zp));
             end
             C_BIAS: begin
                 rd_dma_base_addr    = bias_base_addr;
