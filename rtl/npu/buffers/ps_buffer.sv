@@ -58,7 +58,6 @@
     localparam int unsigned ROW_COUNT_WIDTH = SIZE > 1 ? $clog2(SIZE) : 1;
 
     logic [FIFO_VEC_WIDTH-1:0] matrix_data_vec, replay_data_vec;
-    logic replay_row_valid, frame_final_q;
     logic stream_calc_over;
     logic [ROW_COUNT_WIDTH-1:0] output_row;
     wire row_tile_end = ia_row_valid &&
@@ -75,20 +74,22 @@
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            frame_final_q <= 1'b0;
             output_row <= '0;
-        end else begin
-            if (frame_accept) frame_final_q <= frame_final;
-            if (ia_row_valid)
-                output_row <= row_tile_end ? '0 : output_row + ROW_COUNT_WIDTH'(1);
+        end else if (ia_row_valid) begin
+            output_row <= row_tile_end ? '0 : output_row + ROW_COUNT_WIDTH'(1);
         end
     end
 
     localparam bit COMPRESS_ENABLED = PS_COMPRESS_ENABLE && (SIZE == 16) && (DATA_WIDTH == 32);
 
     generate if (COMPRESS_ENABLED) begin : g_compressed
+        logic frame_final_q;
         wire store_ready, store_complete;
         wire [FIFO_VEC_WIDTH-1:0] store_replay_data;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) frame_final_q <= 1'b0;
+            else if (frame_accept) frame_final_q <= frame_final;
+        end
         assign frame_ready = direct_final_stream || store_ready;
         assign frame_complete = direct_final_stream ? stream_calc_over : store_complete;
         assign replay_data_vec = direct_final_stream ? '0 : store_replay_data;
@@ -119,7 +120,7 @@
             .write_valid(ia_row_valid && !frame_final_q && !direct_final_stream), .write_data(matrix_data_vec),
             .write_frame_end(ia_l1_switch && !direct_final_stream),
             .replay_trigger(send_ia_trigger && !direct_final_stream),
-            .replay_data(store_replay_data), .replay_valid(replay_row_valid)
+            .replay_data(store_replay_data), .replay_valid()
         );
     end else begin : g_raw
         assign ps_ram_read_en = '0;
@@ -127,7 +128,6 @@
         assign ps_ram_read_addr = '{default:'0};
         assign ps_ram_write_addr = '{default:'0};
         assign ps_ram_write_data = '{default:'0};
-        assign replay_row_valid = 1'b0;
         assign frame_ready = 1'b1;
         assign frame_pressure = 1'b0;
         assign frame_complete = direct_final_stream && stream_calc_over;

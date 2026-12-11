@@ -261,10 +261,9 @@
     logic [4:0] rd_client_accept;
     logic rd_dma_start_q, rd_dma_start_ready, rd_dma_resource_ready;
     wire rd_dma_cancel = local_abort && rd_dma_start_q;
-    logic [2:0] rd_dma_tag_q, rd_dma_response_tag, rd_dma_finish_tag;
+    logic [2:0] rd_dma_tag_q, rd_dma_response_tag;
     logic rd_dma_busy;
     logic rd_dma_done;
-    logic rd_finish_beat;
     logic dma_conv_cfg_ready, dma_conv_cfg_valid;
     // 授予仅使用已保存的请求方和命令寄存器状态，隔开请求优先选择与外部握手。
     assign rd_command_space = !rd_dma_start_q;
@@ -714,7 +713,7 @@
         .rd_start_ready     (rd_dma_start_ready),
         .rd_resource_ready  (rd_dma_resource_ready),
         .rd_response_tag    (rd_dma_response_tag),
-        .rd_finish_tag      (rd_dma_finish_tag),
+        .rd_finish_tag      (),
         .rd_im2col          (rd_dma_im2col_q),
         .rd_wide_im2col     (rd_dma_tag_q == C_KERNEL || (rd_dma_tag_q == C_IA && ia_wide_im2col)),
         .rd_p0              (rd_dma_p0_q),
@@ -731,7 +730,7 @@
         .rd_lhs_zp          (rd_dma_lhs_zp_q),
         .rd_busy            (rd_dma_busy),
         .rd_done            (rd_dma_done),
-        .rd_finish_beat     (rd_finish_beat),
+        .rd_finish_beat     (),
         .wr_start           (wr_dma_start),
         .wr_base_addr       (wr_owner_dw ? dw_wr_base_addr : oa_base_addr),
         .wr_row_stride      (wr_owner_dw ? '0 : oa_row_stride),

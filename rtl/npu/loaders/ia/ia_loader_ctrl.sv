@@ -132,24 +132,12 @@ module ia_loader_ctrl #(
   // =====================================================================
   localparam int LOG2_SIZE     = $clog2(SIZE);
   localparam int BYTE_PER_BEAT = BUS_WIDTH / 8;
-  localparam int LOG2_BPB      = $clog2(BYTE_PER_BEAT);
   localparam int SLOT_W        = (SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS);
   localparam int LOAD_CNT_W    = $clog2(SLOT_BLOCKS + 1);
   localparam int W_CNT_W       = (PS_FRAME_COUNT <= 1) ? 1 : ($clog2(PS_FRAME_COUNT) + 1);
   localparam int ROW_CNT_W     = $clog2(SIZE + 1);
   localparam int CNT_W         = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
   typedef logic [CNT_W-1:0] count_t;
-`ifdef ASIC_SYNTHESIS
-  localparam bit p_saved_load_boundary = 1'b0;
-`elsif SYNTHESIS
-`ifdef XILINX_FPGA
-  localparam bit p_saved_load_boundary = 1'b1;
-`else
-  localparam bit p_saved_load_boundary = 1'b0;
-`endif
-`else
-  localparam bit p_saved_load_boundary = 1'b0;
-`endif
   wire [31:0] active_cache_blocks = cfg_cache_blocks == 0 ? 32'(CACHE_BLOCKS) : cfg_cache_blocks;
   // 上层可在配置边沿保存槽位掩码，所有运行阶段复用同一映射。
   wire [SLOT_W-1:0] slot_mask = p_precomputed_slot_mask ? cfg_slot_mask :
@@ -313,20 +301,10 @@ module ia_loader_ctrl #(
   assign ia_iter_last = ia_iter_last_narrow;
   assign w_iter_last  = w_iter_last_narrow;
 
-  count_t l2_next_equal_i_a;
-  count_t l2_next_equal_i_target;
   logic l2_next_equal_o_equal;
-
-  count_t w_group_next_equal_i_a;
-  count_t w_group_next_equal_i_target;
   logic w_group_next_equal_o_equal;
 
-  assign l2_next_equal_i_a = l2_idx;
-  assign l2_next_equal_i_target = l2_group_last_idx;
   assign l2_next_equal_o_equal = ((l2_idx + count_t'(1)) == l2_group_last_idx);
-
-  assign w_group_next_equal_i_a = w_group_idx;
-  assign w_group_next_equal_i_target = w_group_last_idx;
   assign w_group_next_equal_o_equal = ((w_group_idx + count_t'(1)) == w_group_last_idx);
 
   always_comb begin
@@ -424,8 +402,7 @@ module ia_loader_ctrl #(
     tile_col_idx = l1_idx;
   end
 
-  logic is_last_col_tile, is_last_row_tile, is_first_tile;
-  assign is_last_col_tile = (tile_col_idx == last_col_tile_idx);
+  logic is_last_row_tile, is_first_tile;
   assign is_last_row_tile = (tile_row_idx == count_t'(vertical_tile_num - REG_WIDTH'(1)));
   // 首列标志与列计数器同时更新，部分和帧直接读取保存结果。
 
@@ -436,31 +413,12 @@ module ia_loader_ctrl #(
   assign load_ia_cursor_cnt = load_ia_cursor[LOAD_CNT_W-1:0];
   assign load_tiles_done_cnt = load_tiles_done[LOAD_CNT_W-1:0];
   assign load_r_target_cnt = load_r_target[LOAD_CNT_W-1:0];
-  // 三种加载上界独立比较，预取和尾组选择在比较结果之后合并。
-  logic [LOAD_CNT_W-1:0] load_last_equal_i_zero;
-  logic [LOAD_CNT_W-1:0] load_last_equal_i_regular;
-  logic [LOAD_CNT_W-1:0] load_last_equal_i_tail;
-  logic [LOAD_CNT_W-1:0] load_last_equal_i_prefetch;
-  logic load_last_equal_i_one;
-  logic load_last_equal_o_regular, load_last_equal_o_tail, load_last_equal_o_prefetch;
-  assign load_last_equal_i_zero = '0;
-  assign load_last_equal_i_regular = LOAD_CNT_W'(count_t'(cfg_ia_reuse_num));
-  assign load_last_equal_i_tail = LOAD_CNT_W'(count_t'(ia_reuse_num_act));
-  assign load_last_equal_i_prefetch = pf_r_target;
-  assign load_last_equal_i_one = 1'b1;
-  assign load_last_equal_o_regular  = 1'b0;
-  assign load_last_equal_o_tail     = 1'b0;
-  assign load_last_equal_o_prefetch = 1'b0;
   assign load_is_last_row_tile = load_l2_is_last &&
       ((load_ia_cursor_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   logic load_is_last_col_tile;
   assign load_is_last_col_tile = prefetch_active ?
     (next_l1_idx == last_col_tile_idx) :
     (tile_col_idx == last_col_tile_idx);
-
-  // 有效行数
-  logic [REG_WIDTH-1:0] send_valid_rows;
-  assign send_valid_rows = is_last_row_tile ? rsp_rows_last_tile : REG_WIDTH'(SIZE);
 
   logic [REG_WIDTH-1:0] load_rows_cur;
   assign load_rows_cur = load_is_last_row_tile ? rsp_rows_last_tile : REG_WIDTH'(SIZE);
@@ -563,15 +521,6 @@ module ia_loader_ctrl #(
   logic l1_load_complete;
   logic l1_load_complete_event;
   logic completion_count_ready;
-  logic [2:0][LOAD_CNT_W-1:0] load_count_limits;
-  logic [2:0] load_count_equal, load_count_next_equal;
-  logic [LOAD_CNT_W-1:0] load_count_i_value;
-  assign load_count_i_value = load_tiles_done_cnt;
-  assign load_count_limits[0] = LOAD_CNT_W'(count_t'(cfg_ia_reuse_num));
-  assign load_count_limits[1] = LOAD_CNT_W'(count_t'(ia_reuse_num_act));
-  assign load_count_limits[2] = pf_r_target;
-  assign load_count_equal = '0;
-  assign load_count_next_equal = '0;
   assign l1_load_complete = (load_tiles_done_cnt == load_r_target_cnt);
   assign completion_count_ready = ((load_tiles_done_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   assign l1_load_complete_event =
@@ -585,17 +534,7 @@ module ia_loader_ctrl #(
   //   4. 在 S_LOAD 状态，或在 S_SEND 且 prefetch 已激活
   //   5. 还没加载完所有 tile
 
-  logic load_regular_pending, load_tail_pending, load_prefetch_pending;
   logic load_target_pending;
-  // 各加载上界分别检查剩余请求，最后选择当前组，避免目标选择进入比较器。
-  logic [2:0] load_cursor_less, unused_load_cursor_equal;
-  logic [2:0][LOAD_CNT_W-1:0] load_pending_limits;
-  assign load_pending_limits = {load_last_equal_i_prefetch, load_last_equal_i_tail, load_last_equal_i_regular};
-  assign load_cursor_less = '0;
-  assign unused_load_cursor_equal = '0;
-  assign load_regular_pending = 1'b0;
-  assign load_tail_pending = 1'b0;
-  assign load_prefetch_pending = 1'b0;
   assign load_target_pending = (load_ia_cursor_cnt < load_r_target_cnt) && !l1_load_complete;
   logic can_start_load;
   logic load_state_active, load_slot_busy, load_slot_valid;
@@ -1228,11 +1167,6 @@ module ia_loader_ctrl #(
   // ia_sending_done — 每个 L1 组全部输出完成时拉高一拍
   // =====================================================================
   assign ia_sending_done = cache_l1_done;
-
-  // ia_l1_switch：当前 L1 组最后一次输出后的切换边界脉冲
-  // 仅在后续还会输出新的 L1 组时拉高，避免把最终收尾组误当成切换点。
-  logic has_next_l1_group;
-  assign has_next_l1_group = !last_send;
 
   // =====================================================================
   // load_ia_req 生成 — 懒加载策略

@@ -52,7 +52,7 @@ module npu_operand_cache_bridge #(
     output logic o_operand_cache_idle // 操作数缓存及其读取事务均已空闲。
 );
 
-    generate if (1'b1) begin : g_operand_cache
+    generate if (p_bus_width == 32) begin : g_operand_cache
         // 保存任务范围，分阶段计算尺寸乘积和起始地址。
         localparam int HALF = (p_reg_width + 1) / 2;
         logic [3:0] range_stage;
@@ -146,6 +146,47 @@ module npu_operand_cache_bridge #(
             .s_rdata(retained_rdata), .m_rdata(i_legacy_axi_rdata),
             .s_rresp(retained_rresp), .m_rresp(i_legacy_axi_rresp),
             .s_rlast(retained_rlast), .m_rlast(i_legacy_axi_rlast)
+        );
+    end else begin : g_operand_cache_bypass
+        // 64-bit (or non-32-bit) bus bypass: omit range-bound multipliers,
+        // range pipeline FFs, and fetch64 control; forward directly through
+        // operand_read_cache in zero-latency pass-through mode.
+        operand_read_cache #(
+            .AW(p_reg_width),
+            .DW(p_bus_width),
+            .A_BYTES(p_operand_stream_bytes)
+        ) u_cache (
+            .clk(clk),
+            .rst_n(rst_n),
+            .flush(1'b0),
+            .idle(o_operand_cache_idle),
+            .prefetch_enable(1'b0),
+            .a_base('0),
+            .a_bytes('0),
+            .b_base('0),
+            .b_bytes('0),
+            .s_arvalid(i_cache_axi_arvalid),
+            .m_arvalid(o_legacy_axi_arvalid),
+            .s_arready(o_cache_axi_arready),
+            .m_arready(i_legacy_axi_arready),
+            .s_araddr(i_cache_axi_araddr),
+            .m_araddr(o_legacy_axi_araddr),
+            .s_arlen(i_cache_axi_arlen),
+            .m_arlen(o_legacy_axi_arlen),
+            .s_arsize(i_cache_axi_arsize),
+            .m_arsize(o_legacy_axi_arsize),
+            .s_arburst(i_cache_axi_arburst),
+            .m_arburst(o_legacy_axi_arburst),
+            .s_rvalid(o_cache_axi_rvalid),
+            .m_rvalid(i_legacy_axi_rvalid),
+            .s_rready(i_cache_axi_rready),
+            .m_rready(o_legacy_axi_rready),
+            .s_rdata(o_cache_axi_rdata),
+            .m_rdata(i_legacy_axi_rdata),
+            .s_rresp(o_cache_axi_rresp),
+            .m_rresp(i_legacy_axi_rresp),
+            .s_rlast(o_cache_axi_rlast),
+            .m_rlast(i_legacy_axi_rlast)
         );
     end endgenerate
 
