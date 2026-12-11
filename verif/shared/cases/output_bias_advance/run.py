@@ -161,9 +161,9 @@ def main():
         path.write_text(contents)
         snapshots[label] = path
     helpers = DEPENDENCIES['with_dependencies']([
-        ROOT/'rtl/npu/top/output_bias/npu_output_bias_advance.sv',
-        ROOT/'rtl/npu/top/output_bias/npu_output_bias_mask.sv',
-        ROOT/'rtl/npu/top/output_bias/npu_output_bias_row_select.sv',
+        ROOT/'rtl/npu/loaders/bias/npu_output_bias_advance.sv',
+        ROOT/'rtl/npu/loaders/bias/npu_output_bias_mask.sv',
+        ROOT/'rtl/npu/loaders/bias/npu_output_bias_row_select.sv',
         ROOT/'rtl/common/compare/unsigned_compare.sv',
         ROOT/'rtl/common/arithmetic/parallel_prefix_add.sv'], ROOT)
     old_mask = out/'reference_mask.sv'

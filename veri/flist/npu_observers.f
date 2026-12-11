@@ -11,7 +11,7 @@
 ../../verif/monitors/support/ia_loader_ctrl_observer.sv
 ../../verif/monitors/support/kernel_loader_buffer_observer.sv
 ../../verif/monitors/support/npu_controller_observer.sv
-../../verif/monitors/support/npu_output_pipeline_observer.sv
+// Archived to rtl/_archive_legacy/verif/monitors/support/npu_output_pipeline_observer.sv (obsolete after unified output refactor)
 ../../verif/monitors/support/npu_top_observer.sv
 ../../verif/monitors/support/ps_window_scheduler_observer.sv
 ../../verif/monitors/support/requant_group_buffer_observer.sv

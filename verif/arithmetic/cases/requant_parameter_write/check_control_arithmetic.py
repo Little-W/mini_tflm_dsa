@@ -52,7 +52,7 @@ def main():
         bias = """wire [p_reg_width-1:0] is_bias_last_group_base='0;
                   wire is_bias_next_less,is_bias_next_equal;
                """ + advance[0]
-        helper_paths.append(source_root / "rtl/npu/top/output_bias/npu_output_bias_advance.sv")
+        helper_paths.append(source_root / "rtl/npu/loaders/bias/npu_output_bias_advance.sv")
     else:
         start = content.index("        logic unused_bias_advance_carry;")
         bias = content[start:content.index("        assign is_bias_group_base_plus", start)]

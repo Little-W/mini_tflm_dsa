@@ -22,8 +22,8 @@
 ../../rtl/npu/conv/vector/s16_output_packer.sv
 ../../rtl/npu/conv/vector/s16_shared_nmsis_param_path.sv
 ../../rtl/npu/conv/vector/s16_snapshot_store.sv
-../../rtl/npu/conv/vector/s16_spatial_qualification.sv
-../../rtl/npu/conv/vector/s16_status_qualification.sv
+../../rtl/npu/top/s16_spatial_qualification.sv
+../../rtl/npu/top/s16_status_qualification.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_divider.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_parallel.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_pipelined.sv
@@ -230,9 +230,9 @@
 ../../rtl/npu/loaders/ia/ia_address_add.sv
 ../../rtl/npu/loaders/kernel/kernel_column_select4.sv
 ../../rtl/npu/loaders/kernel/kernel_group_step.sv
-../../rtl/npu/top/output_bias/npu_output_bias_mask.sv
-../../rtl/npu/top/output_bias/npu_output_bias_advance.sv
-../../rtl/npu/top/output_bias/npu_output_bias_row_select.sv
+../../rtl/npu/loaders/bias/npu_output_bias_mask.sv
+../../rtl/npu/loaders/bias/npu_output_bias_advance.sv
+../../rtl/npu/loaders/bias/npu_output_bias_row_select.sv
 ../../rtl/common/compare/add_equal_bit.sv
 ../../rtl/common/compare/add_equal_reduce.sv
 ../../rtl/common/arithmetic/parallel_prefix_high_group.sv
