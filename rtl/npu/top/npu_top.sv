@@ -385,7 +385,6 @@ module npu_top #(
     logic operand_cache_idle;
     logic ia_prefetch_idle;
     logic kernel_prefetch_idle;
-    logic block_dma_arbiter_o_kernel_eligible;
     logic frame_prefetch_idle;
 
     assign frame_prefetch_idle = ia_prefetch_idle && kernel_prefetch_idle;
@@ -573,9 +572,6 @@ module npu_top #(
     logic signed [31:0] acc_data_out [SIZE];
     logic acc_data_valid;
     logic tile_calc_over;
-    logic fifo_full_flag;
-    logic fifo_issue_full_flag;
-    logic [1:0] fifo_issue_blocked;
     logic oa_calc_over;
     logic quant_params_valid;
     logic requant_group_ready;
@@ -588,15 +584,7 @@ module npu_top #(
     logic signed [31:0] exec_q_shift;
     logic [31:0] exec_stream_k;
     logic [31:0] exec_stream_m;
-    logic init_cfg_oa;
-    logic [4:0] oa_chunk_cols_pre;
-    logic oa_is_coalesce_pre;
-    logic oa_ws_coalesce_pre;
-    logic output_pending;
-    logic [OA_S16_RESERVE_WIDTH-1:0] output_s16_ready_threshold;
-    logic [OA_S8_RESERVE_WIDTH-1:0] output_s8_ready_threshold;
     logic [31:0] requant_group_rows;
-    logic requant_group_start;
     logic run_16x8;
     logic use_per_channel_eff;
 
@@ -663,8 +651,6 @@ module npu_top #(
     logic quant_dma_start;
     logic [REG_WIDTH-1:0] quant_dma_base_addr;
     logic [7:0] quant_dma_burst_len_m1;
-    logic quant_dma_busy;
-    logic quant_dma_done;
     logic [BUS_WIDTH-1:0] quant_dma_raw_data;
     logic quant_dma_raw_valid;
 
@@ -740,11 +726,8 @@ module npu_top #(
     logic signed [31:0] dw_quant_maximum;
     logic [31:0] dw_quant_req_address;
     logic [4:0] dw_quant_req_count;
-    logic dw_quant_req_last;
     logic dw_quant_rsp_valid;
     logic dw_quant_rsp_tag;
-    logic dw_quant_cancelled;
-    logic [1:0] dw_quant_cancelled_mask;
 
     // 输出流水线统一结果池 Shared PS SRAM 仲裁信号
     logic [SHARED_PS_ADDR_WIDTH-1:0] out_ring_base_addr;
@@ -820,12 +803,8 @@ module npu_top #(
         .o_dw_quant_req_maximum(dw_quant_maximum),
         .o_dw_quant_req_address(dw_quant_req_address),
         .o_dw_quant_req_count(dw_quant_req_count),
-        .o_dw_quant_req_last(dw_quant_req_last),
         .i_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .i_dw_quant_rsp_tag(dw_quant_rsp_tag),
-        .i_dw_quant_rsp_cancelled(dw_quant_cancelled),
-        .i_dw_quant_rsp_cancelled_mask(dw_quant_cancelled_mask),
-        .i_dw_quant_rsp_data('{default: 8'sd0}),
         .o_weight_read_en(engine_o_weight_read_en),
         .o_weight_read_addr(engine_o_weight_read_addr),
         .i_weight_read_valid(engine_i_weight_read_valid),
@@ -1063,7 +1042,7 @@ module npu_top #(
         .ia_wide_im2col          (block_dma_arbiter_i_ia_wide_im2col),
         .kernel_req              (load_weight_req && !abort_pending),
         .kernel_granted          (load_weight_granted),
-        .o_kernel_eligible       (block_dma_arbiter_o_kernel_eligible),
+        .o_kernel_eligible       (),
         .kernel_start            (kernel_dma_start),
         .kernel_im2col           (kernel_dma_im2col),
         .kernel_p0               (kernel_dma_p0),
@@ -1099,8 +1078,8 @@ module npu_top #(
         .quant_start             (quant_dma_start),
         .quant_base_addr         (quant_dma_base_addr),
         .quant_burst_len_m1      (quant_dma_burst_len_m1),
-        .quant_busy              (quant_dma_busy),
-        .quant_done              (quant_dma_done),
+        .quant_busy              (),
+        .quant_done              (),
         .quant_raw_data          (quant_dma_raw_data),
         .quant_raw_valid         (quant_dma_raw_valid),
         .oa_req                  (write_oa_req && !abort_pending),
@@ -1449,8 +1428,6 @@ module npu_top #(
         .rst_n(core_rst_n),
         .i_dst_base(dst_base),
         .i_dst_row_stride_b(dst_row_stride_b),
-        .i_fifo_full_flag(fifo_full_flag),
-        .i_fifo_issue_full_flag(fifo_issue_full_flag),
         .i_ia_dma_busy(ia_dma_busy),
         .i_ia_dma_done(ia_dma_done),
         .i_ia_dma_wr_col_base(ia_dma_wr_col_base),
@@ -1517,7 +1494,6 @@ module npu_top #(
         .o_exec_q_shift(exec_q_shift),
         .o_exec_stream_k(exec_stream_k),
         .o_exec_stream_m(exec_stream_m),
-        .o_init_cfg_oa(init_cfg_oa),
         .o_frame_mode_q(frame_mode_q),
         .o_frame_scheduler_ready(frame_scheduler_ready),
         .o_ia_dma_base_addr(ia_dma_base_addr),
@@ -1560,12 +1536,6 @@ module npu_top #(
         .o_load_bias_req(load_bias_req),
         .o_load_ia_req(load_ia_req),
         .o_load_weight_req(load_weight_req),
-        .o_oa_chunk_cols_pre(oa_chunk_cols_pre),
-        .o_oa_is_coalesce_pre(oa_is_coalesce_pre),
-        .o_oa_ws_coalesce_pre(oa_ws_coalesce_pre),
-        .o_output_pending(output_pending),
-        .o_output_s16_ready_threshold(output_s16_ready_threshold),
-        .o_output_s8_ready_threshold(output_s8_ready_threshold),
         .o_ps_capacity_fault(ps_capacity_fault),
         .o_ps_ram_read_addr(ps_ram_read_addr),
         .o_ps_ram_read_en(ps_ram_read_en),
@@ -1573,7 +1543,6 @@ module npu_top #(
         .o_ps_ram_write_data(ps_ram_write_data),
         .o_ps_ram_write_en(ps_ram_write_en),
         .o_requant_group_rows(requant_group_rows),
-        .o_requant_group_start(requant_group_start),
         .o_run_16x8(run_16x8),
         .o_run_compact(run_compact),
         .o_shared_allocation_invalid(shared_allocation_invalid),
@@ -1594,7 +1563,6 @@ module npu_top #(
         .p_dim_count_width(DIM_COUNT_WIDTH),
         .p_enable_is_mode(ENABLE_IS_MODE),
         .p_enable_per_channel(ENABLE_PER_CHANNEL),
-        .p_ia_reuse_num_max(IA_REUSE_NUM_MAX),
         .p_reg_width(REG_WIDTH),
         .p_requant_max_ia_reuse(IA_REUSE_NUM_MAX),
         .p_size(SIZE),
@@ -1637,7 +1605,6 @@ module npu_top #(
         .i_run_16x8(run_16x8),
         .i_run_vector(run_vector),
         .i_use_per_channel_eff(use_per_channel_eff),
-        .i_output_pending(output_pending),
         .i_requant_group_rows(requant_group_rows),
         .i_dw_quant_req_valid(dw_quant_req_valid),
         .o_dw_quant_req_ready(dw_quant_req_ready),
@@ -1651,11 +1618,8 @@ module npu_top #(
         .i_dw_quant_maximum(dw_quant_maximum),
         .i_dw_quant_req_address(dw_quant_req_address),
         .i_dw_quant_req_count(dw_quant_req_count),
-        .i_dw_quant_req_last(dw_quant_req_last),
         .o_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .o_dw_quant_rsp_tag(dw_quant_rsp_tag),
-        .o_dw_quant_cancelled(dw_quant_cancelled),
-        .o_dw_quant_cancelled_mask(dw_quant_cancelled_mask),
         .i_s16_quant_valid(s16_shared_req_valid),
         .o_s16_quant_ready(s16_shared_req_ready),
         .i_s16_quant_tag(s16_shared_req_tag),
@@ -1679,9 +1643,6 @@ module npu_top #(
         .o_quant_dma_burst_len_m1(quant_dma_burst_len_m1),
         .i_quant_dma_raw_data(quant_dma_raw_data),
         .i_quant_dma_raw_valid(quant_dma_raw_valid),
-        .o_fifo_full_flag(fifo_full_flag),
-        .o_fifo_issue_full_flag(fifo_issue_full_flag),
-        .o_fifo_issue_blocked(fifo_issue_blocked),
         .o_requant_group_ready(requant_group_ready),
         .o_oa_calc_over(oa_calc_over),
         .o_write_oa_req(write_oa_req),

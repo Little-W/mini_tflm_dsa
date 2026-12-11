@@ -97,11 +97,6 @@ module npu_task_configuration #(
     output logic [1:0] o_frame_config_error, // 帧调度所需的配置或容量检查失败。
     output logic [31:0] o_frame_slice_tiles_s2, // 已保存的单条帧命令沿流式维度处理的分块数。
     output logic [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
-    output logic [4:0] o_oa_chunk_cols_pre, // 配置阶段准备的输出合并列分块数。
-    output logic o_oa_is_coalesce_pre, // 输入驻留模式允许合并输出写入。
-    output logic o_oa_ws_coalesce_pre, // 权重驻留模式允许合并输出写入。
-    output logic [p_s16_reserve_width-1:0] o_output_s16_ready_threshold, // 十六位输出缓存允许继续计算的空闲容量阈值。
-    output logic [p_s8_reserve_width-1:0] o_output_s8_ready_threshold, // 八位输出缓存允许继续计算的空闲容量阈值。
     output logic [p_ps_row_count_width-1:0] o_ps_admission_rows, // 单帧在部分和存储中需要预留的行数。
     output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
     output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
@@ -133,7 +128,6 @@ module npu_task_configuration #(
     localparam int unsigned p_compute_output_stages = 2;
     localparam int unsigned DIRECT_OUTPUT_EXTRA_BANKS =
     (p_size - 1 + p_compute_output_stages + requant_pkg::REQUANT_LATENCY + p_size - 1) / p_size;
-    localparam int OA_REUSE_ROWS_WIDTH=$clog2(p_oa_fifo_banks+2);
     localparam int OA_DIRECT_AVAILABLE_BANKS=p_oa_fifo_banks>DIRECT_OUTPUT_EXTRA_BANKS ?
     p_oa_fifo_banks-DIRECT_OUTPUT_EXTRA_BANKS : 0;
 
@@ -219,27 +213,6 @@ module npu_task_configuration #(
     logic [p_reg_width-1:0] ia_reuse_shape_i_value;
     logic ia_reuse_shape_o_valid;
     logic legacy_window_shape_s2;
-    logic [4:0] oa_cfg_chunk_choice;
-    logic [3:0] oa_cfg_chunk_fit;
-    logic [p_reg_width+3:0] oa_cfg_k_limit;
-    logic oa_cfg_narrow_chunk;
-    logic [OA_REUSE_ROWS_WIDTH-1:0] oa_cfg_reuse_limit;
-    logic [OA_REUSE_ROWS_WIDTH-1:0] oa_cfg_reuse_rows;
-    logic [OA_REUSE_ROWS_WIDTH-1:0] oa_cfg_row_tiles;
-    logic oa_cfg_rows_exceed;
-    logic [7:0] oa_is_alignment_mask;
-    logic [7:0] oa_ws_alignment_mask;
-    logic oa_is_coalesce_q;
-    logic oa_ws_coalesce_q;
-    logic oa_ws_reserve_fits;
-    logic [OA_REUSE_ROWS_WIDTH-1:0] oa_ws_reuse_rows_pre;
-    logic [31:0] output_reserve_calc;
-    logic [31:0] output_reserve_i_a;
-    logic [31:0] output_reserve_i_b;
-    logic output_reserve_i_carry;
-    logic output_reserve_o_carry;
-    logic [31:0] output_reserve_uncapped;
-    logic [31:0] output_s16_reserve_uncapped;
     logic ps_admission_bank_capacity_fits;
     logic [63:0] ps_admission_bank_words;
     logic [63:0] ps_admission_rows_calc;
@@ -608,7 +581,6 @@ assign ps_live_frames = 64'(ps_frames_bounded);
 assign ps_rows_frames = ps_rows_bounded * ps_frames_bounded;
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
 assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
-assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
 assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
             (ps_capacity_required_bytes <= 64'(active_ps_pool_bytes) &&
              ps_raw_bank_capacity_fits);
@@ -635,7 +607,6 @@ assign ps_config_word_cap = ps_config_force_raw ? 3'd4 :
 assign ps_long_frame_words = ps_config_word_cap == 3'd2 ?
             (ps_max_frame_rows << 1) : ps_config_word_cap == 3'd3 ?
             (ps_max_frame_rows << 1) + ps_max_frame_rows : (ps_max_frame_rows << 2);
-assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
 assign ps_long_capacity_fits_calc = !ps_cross_k_required ||
             (32'(ps_config_word_cap) <= o_active_ps_bank_count &&
              ps_long_bank_capacity_fits &&
@@ -659,7 +630,14 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
 assign ps_admission_words = ps_config_word_cap == 3'd2 ?
             (64'(o_ps_admission_rows) << 1) : ps_config_word_cap == 3'd3 ?
             (64'(o_ps_admission_rows) << 1) + 64'(o_ps_admission_rows) : (64'(o_ps_admission_rows) << 2);
-        if (p_shared_ram_enabled) begin : g_ps_bank_reservation
+        if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_raw_capacity_reservation
+            // 原始定宽容量模式由 u_capacity_limits 直接查表，省略整数除法器与冗余乘积。
+            assign ps_raw_frame_bank_words = '0;
+            assign ps_long_frame_bank_words = '0;
+            assign ps_admission_bank_words = '0;
+            assign ps_raw_bank_total = '0;
+            assign ps_long_bank_total = '0;
+        end else if (p_shared_ram_enabled) begin : g_ps_bank_reservation
             wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] admission_bank_words [0:p_shared_physical_banks-1];
@@ -695,10 +673,14 @@ assign ps_admission_words = ps_config_word_cap == 3'd2 ?
             assign ps_raw_frame_bank_words = raw_bank_words[o_active_ps_bank_count];
             assign ps_long_frame_bank_words = long_bank_words[o_active_ps_bank_count];
             assign ps_admission_bank_words = admission_bank_words[o_active_ps_bank_count];
+            assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
+            assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
         end else begin : g_ps_fixed_reservation
             assign ps_raw_frame_bank_words = ps_max_frame_rows;
             assign ps_long_frame_bank_words = (ps_long_frame_words + 64'd3) >> 2;
             assign ps_admission_bank_words = (ps_admission_words + 64'd3) >> 2;
+            assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
+            assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
         end
         // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。
         // 总字节数与目录行数检查独立保留，存储块容量只比较对应的行数上限。
@@ -823,9 +805,6 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         // 使用已保存的任务配置计算物理槽号，帧命令接收时保存计算结果。
         // 输出预留覆盖阵列尾部、计算输出寄存和量化流水。
 
-assign output_reserve_uncapped = (!o_use_frame_commands_s2 && o_direct_output_cfg) ?
-            output_reserve_calc : 32'(configuration.ia_reuse);
-assign output_s16_reserve_uncapped = 32'(configuration.ia_reuse);
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 o_run_is_mode <= 1'b0;
@@ -839,9 +818,6 @@ assign output_s16_reserve_uncapped = 32'(configuration.ia_reuse);
                 o_stream_k <= '0;
                 o_stream_m <= '0;
                 o_ia_reuse_num_eff <= p_reg_width'(1);
-
-                o_output_s8_ready_threshold <= p_s8_reserve_width'(p_oa_fifo_banks-1);
-                o_output_s16_ready_threshold <= p_s16_reserve_width'(p_oa_s16_fifo_banks-1);
                 o_w_reuse_num_eff <= p_reg_width'(1);
             end else if (o_cfg_stage2_fire) begin
                 o_run_is_mode <= configuration.is_mode;
@@ -855,27 +831,9 @@ assign output_s16_reserve_uncapped = 32'(configuration.ia_reuse);
                 o_stream_k <= configuration.stream_k;
                 o_stream_m <= configuration.stream_m;
                 o_ia_reuse_num_eff <= configuration.ia_reuse;
-
-                // 预留数量和空闲阈值在同一配置边沿保存，运行期不再执行容量减法。
-                o_output_s8_ready_threshold <= output_reserve_uncapped == 32'd0 ?
-                    p_s8_reserve_width'(p_oa_fifo_banks-1) :
-                    output_reserve_uncapped >= 32'(p_oa_fifo_banks) ? '0 :
-                    p_s8_reserve_width'(32'(p_oa_fifo_banks) - output_reserve_uncapped);
-                o_output_s16_ready_threshold <= output_s16_reserve_uncapped == 32'd0 ?
-                    p_s16_reserve_width'(p_oa_s16_fifo_banks-1) :
-                    output_s16_reserve_uncapped >= 32'(p_oa_s16_fifo_banks) ? '0 :
-                    p_s16_reserve_width'(32'(p_oa_s16_fifo_banks) - output_s16_reserve_uncapped);
                 o_w_reuse_num_eff <= configuration.w_reuse;
             end
         end
-        // 配置接收时保存最终预留量，运行阶段直接使用已完成的计数。
-        assign output_reserve_i_a = 32'(configuration.ia_reuse);
-        assign output_reserve_i_b = 32'(DIRECT_OUTPUT_EXTRA_BANKS);
-        assign output_reserve_i_carry = 1'b0;
-        parallel_prefix_add #(.p_width(32)) u_output_reserve_add (
-            .i_a(output_reserve_i_a), .i_b(output_reserve_i_b), .i_carry(output_reserve_i_carry),
-            .o_sum(output_reserve_calc), .o_carry(output_reserve_o_carry)
-        );
 assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal || !ext_w_legal ||
             ((p_oa_fifo_banks < p_ia_reuse_num_max) && !configuration.mode_16x8 &&
              configuration.ia_reuse > p_oa_fifo_banks) ||
@@ -894,84 +852,14 @@ assign frame_config_error_calc = (i_lhs_base == 0 || i_rhs_base == 0 || i_dst_ba
             if (o_cfg_valid_q[2] && cfg_capacity_phase==6)
                 o_frame_config_error <= frame_config_error_calc;
         end
-    // 配置阶段准备输出分组，运行期间直接使用已保存的容量选择。
-
-    // 两个操作数先限制到容量加一，再求最小值；该值完整保留容量判断所需的信息。
-    // 先比较未取整的行数，使向上取整仅在容量计数位宽内传播进位。
-    assign oa_cfg_k_limit = (p_reg_width+4)'(p_reg_width'(p_oa_fifo_banks)) << 4;
-    assign oa_cfg_rows_exceed = (p_reg_width+4)'(configuration.k) > oa_cfg_k_limit;
-    assign oa_cfg_row_tiles = oa_cfg_rows_exceed ? OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks+1) :
-        OA_REUSE_ROWS_WIDTH'(configuration.k >> 4) + OA_REUSE_ROWS_WIDTH'(|configuration.k[3:0]);
-    assign oa_cfg_reuse_limit = configuration.ia_reuse > p_reg_width'(p_oa_fifo_banks) ?
-        OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks+1) : OA_REUSE_ROWS_WIDTH'(configuration.ia_reuse);
-    assign oa_cfg_reuse_rows = oa_cfg_row_tiles < oa_cfg_reuse_limit ?
-        oa_cfg_row_tiles : oa_cfg_reuse_limit;
-    // 输出合并最多覆盖十六个 16 元素块，地址整除条件只涉及低八位。
-    assign oa_is_alignment_mask = (8'(configuration.ia_reuse) << 4) - 8'd1;
-    assign oa_ws_alignment_mask = (8'(o_oa_chunk_cols_pre) << 4) - 8'd1;
-    // 各分组容量条件并行形成，较大分组满足时，其较小分组也必然满足。
-    assign oa_cfg_chunk_fit[0] = configuration.w_reuse >= 2 && configuration.m >= 32 &&
-        oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 1);
-    assign oa_cfg_chunk_fit[1] = configuration.w_reuse >= 4 && configuration.m >= 64 &&
-        oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 2);
-    assign oa_cfg_chunk_fit[2] = configuration.w_reuse >= 8 && configuration.m >= 128 &&
-        oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 3);
-    assign oa_cfg_chunk_fit[3] = configuration.w_reuse >= 16 && configuration.m >= 256 &&
-        oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 4);
-    assign oa_cfg_narrow_chunk = configuration.k > 1 && configuration.k < 16 && oa_cfg_chunk_fit[0];
-    assign oa_cfg_chunk_choice = {
-        oa_cfg_chunk_fit[3] && !oa_cfg_narrow_chunk,
-        oa_cfg_chunk_fit[2] && !oa_cfg_chunk_fit[3] && !oa_cfg_narrow_chunk,
-        oa_cfg_chunk_fit[1] && !oa_cfg_chunk_fit[2] && !oa_cfg_narrow_chunk,
-        oa_cfg_narrow_chunk || (oa_cfg_chunk_fit[0] && !oa_cfg_chunk_fit[1]),
-        !oa_cfg_chunk_fit[0]
-    };
-assign o_oa_ws_coalesce_pre = !i_frame_mode_q && oa_ws_coalesce_q;
-assign o_oa_is_coalesce_pre = !i_frame_mode_q && oa_is_coalesce_q;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            oa_ws_reuse_rows_pre<=0;
-            o_oa_chunk_cols_pre<=1;
-            oa_ws_coalesce_q<=0;
-            oa_is_coalesce_q<=0;
-            oa_ws_reserve_fits<=0;
-            o_direct_output_cfg<=0;
-        end else if (o_cfg_valid_q[2]) begin
-            case (cfg_capacity_phase)
-                3'd0: begin
-                    // 容量加一表示该组无法合并写出。
-                    oa_ws_reuse_rows_pre <= oa_cfg_reuse_rows;
-                end
-                3'd1: begin
-                    o_oa_chunk_cols_pre <= oa_cfg_chunk_choice;
-                end
-                3'd2: begin
-                    oa_ws_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && !configuration.is_mode && !configuration.mode_16x8 &&
-                        configuration.k!=0 && configuration.ia_reuse<=16 && o_oa_chunk_cols_pre>=2 &&
-                        (8'(configuration.m) & oa_ws_alignment_mask)==0 && i_dst_row_stride_b==configuration.m;
-                    oa_is_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && configuration.is_mode && !configuration.mode_16x8 &&
-                        configuration.k!=0 && configuration.m!=0 && configuration.ia_reuse>=2 && configuration.ia_reuse<=16 &&
-                        configuration.ia_reuse<=p_oa_fifo_banks &&
-                        ia_reuse_shape_o_valid &&
-                        (8'(configuration.m) & oa_is_alignment_mask)==0 &&
-                        (8'(i_dst_base) & oa_is_alignment_mask)==0 &&
-                        (8'(i_dst_row_stride_b) & oa_is_alignment_mask)==0;
-                    case (o_oa_chunk_cols_pre)
-                        5'd16: oa_ws_reserve_fits<=oa_ws_reuse_rows_pre<=OA_REUSE_ROWS_WIDTH'(OA_DIRECT_AVAILABLE_BANKS>>4);
-                        5'd8: oa_ws_reserve_fits<=oa_ws_reuse_rows_pre<=OA_REUSE_ROWS_WIDTH'(OA_DIRECT_AVAILABLE_BANKS>>3);
-                        5'd4: oa_ws_reserve_fits<=oa_ws_reuse_rows_pre<=OA_REUSE_ROWS_WIDTH'(OA_DIRECT_AVAILABLE_BANKS>>2);
-                        5'd2: oa_ws_reserve_fits<=oa_ws_reuse_rows_pre<=OA_REUSE_ROWS_WIDTH'(OA_DIRECT_AVAILABLE_BANKS>>1);
-                        default: oa_ws_reserve_fits<=oa_ws_reuse_rows_pre<=OA_REUSE_ROWS_WIDTH'(OA_DIRECT_AVAILABLE_BANKS);
-                    endcase
-                end
-                3'd3: begin
-                    o_direct_output_cfg<=!configuration.is_mode && !configuration.mode_16x8 && !i_use_per_channel_eff && i_bias_base=='0 &&
-                        configuration.n<=p_reg_width'(p_size) && configuration.n!=0 &&
-                        configuration.ia_reuse<=p_reg_width'(OA_DIRECT_AVAILABLE_BANKS) &&
-                        (!oa_ws_coalesce_q || oa_ws_reserve_fits);
-                end
-                default: ;
-            endcase
+            o_direct_output_cfg <= 1'b0;
+        end else if (o_cfg_valid_q[2] && cfg_capacity_phase == 3'd3) begin
+            o_direct_output_cfg <= !configuration.is_mode && !configuration.mode_16x8 &&
+                !i_use_per_channel_eff && i_bias_base == '0 &&
+                configuration.n <= p_reg_width'(p_size) && configuration.n != 0 &&
+                configuration.ia_reuse <= p_reg_width'(OA_DIRECT_AVAILABLE_BANKS);
         end
     end
 

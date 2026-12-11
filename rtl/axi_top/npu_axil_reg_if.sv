@@ -391,6 +391,7 @@
                                          1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
                 7'h51: read_data_next = cfg_zo_seed;
                 7'h52: read_data_next = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
+                // Bits [31:5] carry upper 27 bits of L1 abs acc; bits [4:0] carry CLZ24 k.
                 7'h53: read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
                 default: read_data_next = '0;
             endcase
@@ -648,6 +649,7 @@
 
     wire unused_axil_prot = ^{s_axil_awprot, s_axil_arprot,
                               s_axil_awaddr[AXIL_ADDR_WIDTH-1:14], s_axil_awaddr[1:0],
-                              s_axil_araddr[AXIL_ADDR_WIDTH-1:14], s_axil_araddr[1:0]};
+                              s_axil_araddr[AXIL_ADDR_WIDTH-1:14], s_axil_araddr[1:0],
+                              zo_l1_abs_acc[4:0]};
 
 endmodule

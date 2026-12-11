@@ -5,6 +5,7 @@
 // 1. 将 GEMM 最终累加行与 VCE (DW_CONV_2D) 待量化 32-bit 结果统一写入 4-bank x 128-bit 1R1W Shared PS SRAM 顶部环形区。
 // 2. 通过行级写/读水位线防止 RAW 与同地址读写冲突，支持上游边写、下游 vec_requant 按 p_compute_lanes 主动 fetch。
 // 3. IS 转置模式采用循环 bank 交错写入与无冲突 4-bank 并发读出，彻底消除独立转置 FIFO。
+// 4. DW 写回地址/有效列数按 1-bit dw_tag 存入 2 项查表，供下游 oa_writer 直接索引，避免 37-bit 元数据跨 7 级量化流水线传递。
 module ps_result_ring_bridge #(
     parameter int unsigned p_size               = 16,
     parameter int unsigned p_compute_lanes      = 4,
@@ -24,7 +25,6 @@ module ps_result_ring_bridge #(
     input  wire logic signed [31:0] i_gemm_data [p_size],
     input  wire logic [31:0]        i_group_rows,
     output logic                    o_group_ready,
-    output logic                    o_ring_full,
 
     // VCE DW_CONV_2D 待量化写入接口
     input  wire logic               i_dw_enable,
@@ -40,7 +40,6 @@ module ps_result_ring_bridge #(
     input  wire logic signed [31:0] i_dw_maximum,
     input  wire logic [31:0]        i_dw_address,
     input  wire logic [4:0]         i_dw_count,
-    input  wire logic               i_dw_last,
 
     // 下游 vec_requant 主动窄 Fetch 读取接口
     output logic                    o_fetch_avail,
@@ -53,20 +52,21 @@ module ps_result_ring_bridge #(
     output logic                    o_fetch_grant,
     output logic                    o_fetch_rsp_valid,
     output logic signed [31:0]      o_fetch_rsp_data [p_compute_lanes],
-    output logic                    o_fetch_rsp_tile_done,
     output logic                    o_fetch_rsp_is_dw,
 
     // 与 o_fetch_rsp_valid 同拍对齐的 VCE 元数据
-    output logic                    o_dw_meta_tag,
+    output logic                       o_dw_meta_tag,
     output logic [p_compute_lanes-1:0] o_dw_meta_mask,
-    output logic signed [31:0]      o_dw_meta_offset,
-    output logic signed [31:0]      o_dw_meta_min,
-    output logic signed [31:0]      o_dw_meta_max,
-    output logic signed [31:0]      o_dw_meta_mul [p_compute_lanes],
-    output logic [5:0]              o_dw_meta_right [p_compute_lanes],
-    output logic [31:0]             o_dw_meta_address,
-    output logic [4:0]              o_dw_meta_count,
-    output logic                    o_dw_meta_last,
+    output logic signed [31:0]         o_dw_meta_offset,
+    output logic signed [31:0]         o_dw_meta_min,
+    output logic signed [31:0]         o_dw_meta_max,
+    output logic signed [31:0]         o_dw_meta_mul [p_compute_lanes],
+    output logic [5:0]                 o_dw_meta_right [p_compute_lanes],
+
+    // 下游 oa_writer 按 1-bit dw_tag 组合查表获取目标写回地址与有效列数
+    input  wire logic                  i_dw_lookup_tag,
+    output logic [31:0]                o_dw_lookup_addr,
+    output logic [4:0]                 o_dw_lookup_count,
 
     // 共享 PS SRAM 4-bank x 128-bit 仲裁端口（上游 ps_buffer / vector_shared_store 优先）
     input  wire logic                       i_ram_rd_busy,
@@ -88,7 +88,6 @@ module ps_result_ring_bridge #(
     logic [PTR_W-1:0]       rd_ptr_q;
     logic [PTR_W-1:0]       used_rows;
     logic [PTR_W-1:0]       free_rows;
-    logic [p_ring_rows-1:0] row_tile_done_q;
     logic [p_ring_rows-1:0] row_is_dw_q;
 
     // IS 转置分块槽位状态
@@ -98,7 +97,7 @@ module ps_result_ring_bridge #(
     logic [TILE_SLOTS-1:0]  is_slot_ready_q;
     logic [SLOT_W:0]        is_free_slots;
 
-    // VCE DW_CONV_2D 2 项紧凑元数据队列
+    // VCE DW_CONV_2D 2 项紧凑元数据队列 + 按 1-bit dw_tag 索引的 2 项写回查表
     logic                   dw_meta_wr_ptr_q;
     logic                   dw_meta_rd_ptr_q;
     logic [1:0]             dw_meta_count_q;
@@ -109,9 +108,8 @@ module ps_result_ring_bridge #(
     logic signed [31:0]     dw_meta_max_q     [2];
     logic signed [31:0]     dw_meta_mul_q     [2][p_size];
     logic [5:0]             dw_meta_right_q   [2][p_size];
-    logic [31:0]            dw_meta_addr_q    [2];
-    logic [4:0]             dw_meta_cnt_q     [2];
-    logic                   dw_meta_last_q    [2];
+    logic [31:0]            dw_tag_addr_q     [2];
+    logic [4:0]             dw_tag_cnt_q      [2];
 
     // 响应对齐寄存器（匹配 SRAM 1 拍同步读延迟）
     logic                   rsp_valid_q;
@@ -119,7 +117,6 @@ module ps_result_ring_bridge #(
     logic [1:0]             rsp_bank_q;
     logic [1:0]             rsp_is_g_q;
     logic [1:0]             rsp_is_sub_q;
-    logic                   rsp_tile_done_q;
     logic                   rsp_is_dw_q;
     logic                   rsp_dw_tag_q;
     logic [p_compute_lanes-1:0] rsp_dw_mask_q;
@@ -128,9 +125,6 @@ module ps_result_ring_bridge #(
     logic signed [31:0]     rsp_dw_max_q;
     logic signed [31:0]     rsp_dw_mul_q   [p_compute_lanes];
     logic [5:0]             rsp_dw_right_q [p_compute_lanes];
-    logic [31:0]            rsp_dw_addr_q;
-    logic [4:0]             rsp_dw_cnt_q;
-    logic                   rsp_dw_last_q;
 
     // 水位线与背压计算
     assign used_rows = wr_ptr_q - rd_ptr_q;
@@ -154,7 +148,6 @@ module ps_result_ring_bridge #(
 
     assign o_group_ready = i_is_mode ? (is_free_rows_eff >= group_rows_req) :
                                        (32'(free_rows) >= group_rows_req);
-    assign o_ring_full   = !o_group_ready;
 
     // 写使能判定
     wire logic dw_wr_fire   = i_dw_enable && i_dw_valid && o_dw_ready;
@@ -165,10 +158,13 @@ module ps_result_ring_bridge #(
     // 读可用与仲裁判定
     wire logic linear_avail = (used_rows != '0) &&
         (!row_is_dw_q[rd_ptr_q[ROW_W-1:0]] || (dw_meta_count_q != 2'd0));
-    assign o_fetch_avail = (i_is_mode && !i_dw_enable) ? is_slot_ready_q[is_rd_slot_q] : linear_avail;
-    assign o_fetch_is_dw = (!i_is_mode || i_dw_enable) && (used_rows != '0) &&
+    assign o_fetch_avail    = (i_is_mode && !i_dw_enable) ? is_slot_ready_q[is_rd_slot_q] : linear_avail;
+    assign o_fetch_is_dw    = (!i_is_mode || i_dw_enable) && (used_rows != '0) &&
         row_is_dw_q[rd_ptr_q[ROW_W-1:0]];
-    assign o_fetch_dw_count = dw_meta_cnt_q[dw_meta_rd_ptr_q];
+    assign o_fetch_dw_count = dw_tag_cnt_q[dw_meta_tag_q[dw_meta_rd_ptr_q]];
+
+    assign o_dw_lookup_addr  = dw_tag_addr_q[i_dw_lookup_tag];
+    assign o_dw_lookup_count = dw_tag_cnt_q[i_dw_lookup_tag];
 
     assign o_fetch_grant = i_fetch_req && o_fetch_avail && !i_ram_rd_busy && !i_clear;
 
@@ -240,17 +236,13 @@ module ps_result_ring_bridge #(
     endgenerate
 
     // 读响应解交错输出
-    assign o_fetch_rsp_valid     = rsp_valid_q;
-    assign o_fetch_rsp_tile_done = rsp_tile_done_q;
-    assign o_fetch_rsp_is_dw     = rsp_is_dw_q;
-    assign o_dw_meta_tag         = rsp_dw_tag_q;
-    assign o_dw_meta_mask        = rsp_dw_mask_q;
-    assign o_dw_meta_offset      = rsp_dw_offset_q;
-    assign o_dw_meta_min         = rsp_dw_min_q;
-    assign o_dw_meta_max         = rsp_dw_max_q;
-    assign o_dw_meta_address     = rsp_dw_addr_q;
-    assign o_dw_meta_count       = rsp_dw_cnt_q;
-    assign o_dw_meta_last        = rsp_dw_last_q;
+    assign o_fetch_rsp_valid = rsp_valid_q;
+    assign o_fetch_rsp_is_dw = rsp_is_dw_q;
+    assign o_dw_meta_tag     = rsp_dw_tag_q;
+    assign o_dw_meta_mask    = rsp_dw_mask_q;
+    assign o_dw_meta_offset  = rsp_dw_offset_q;
+    assign o_dw_meta_min     = rsp_dw_min_q;
+    assign o_dw_meta_max     = rsp_dw_max_q;
     always_comb begin
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             o_dw_meta_mul[lane]   = rsp_dw_mul_q[lane];
@@ -266,7 +258,6 @@ module ps_result_ring_bridge #(
         if (!rst_n) begin
             wr_ptr_q         <= '0;
             rd_ptr_q         <= '0;
-            row_tile_done_q  <= '0;
             row_is_dw_q      <= '0;
             is_wr_slot_q     <= '0;
             is_wr_row_q      <= '0;
@@ -280,16 +271,12 @@ module ps_result_ring_bridge #(
             rsp_bank_q       <= 2'd0;
             rsp_is_g_q       <= 2'd0;
             rsp_is_sub_q     <= 2'd0;
-            rsp_tile_done_q  <= 1'b0;
             rsp_is_dw_q      <= 1'b0;
             rsp_dw_tag_q     <= 1'b0;
             rsp_dw_mask_q    <= '0;
             rsp_dw_offset_q  <= '0;
             rsp_dw_min_q     <= '0;
             rsp_dw_max_q     <= '0;
-            rsp_dw_addr_q    <= '0;
-            rsp_dw_cnt_q     <= '0;
-            rsp_dw_last_q    <= 1'b0;
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
                 rsp_dw_mul_q[lane]   <= '0;
                 rsp_dw_right_q[lane] <= '0;
@@ -297,7 +284,6 @@ module ps_result_ring_bridge #(
         end else if (i_clear) begin
             wr_ptr_q         <= '0;
             rd_ptr_q         <= '0;
-            row_tile_done_q  <= '0;
             row_is_dw_q      <= '0;
             is_wr_slot_q     <= '0;
             is_wr_row_q      <= '0;
@@ -307,7 +293,6 @@ module ps_result_ring_bridge #(
             dw_meta_rd_ptr_q <= 1'b0;
             dw_meta_count_q  <= 2'd0;
             rsp_valid_q      <= 1'b0;
-            rsp_tile_done_q  <= 1'b0;
             rsp_is_dw_q      <= 1'b0;
         end else begin
             // 写指针更新
@@ -321,41 +306,34 @@ module ps_result_ring_bridge #(
                         is_wr_row_q <= is_wr_row_q + 4'd1;
                     end
                 end else begin
-                    row_tile_done_q[wr_ptr_q[ROW_W-1:0]] <= i_gemm_tile_done;
-                    row_is_dw_q[wr_ptr_q[ROW_W-1:0]]     <= 1'b0;
-                    wr_ptr_q                             <= wr_ptr_q + PTR_W'(1);
+                    row_is_dw_q[wr_ptr_q[ROW_W-1:0]] <= 1'b0;
+                    wr_ptr_q                         <= wr_ptr_q + PTR_W'(1);
                 end
             end else if (dw_wr_fire) begin
-                row_tile_done_q[wr_ptr_q[ROW_W-1:0]] <= 1'b1;
-                row_is_dw_q[wr_ptr_q[ROW_W-1:0]]     <= 1'b1;
-                wr_ptr_q                             <= wr_ptr_q + PTR_W'(1);
-                dw_meta_wr_ptr_q                     <= !dw_meta_wr_ptr_q;
+                row_is_dw_q[wr_ptr_q[ROW_W-1:0]] <= 1'b1;
+                wr_ptr_q                         <= wr_ptr_q + PTR_W'(1);
+                dw_meta_wr_ptr_q                 <= !dw_meta_wr_ptr_q;
             end
 
             // 读指针与响应对齐更新
             rsp_valid_q <= o_fetch_grant;
             if (o_fetch_grant) begin
-                rsp_is_mode_q   <= (i_is_mode && !i_dw_enable);
-                rsp_bank_q      <= i_fetch_batch_sel;
-                rsp_is_g_q      <= i_fetch_row_sel[3:2];
-                rsp_is_sub_q    <= i_fetch_row_sel[1:0];
-                rsp_is_dw_q     <= o_fetch_is_dw;
+                rsp_is_mode_q <= (i_is_mode && !i_dw_enable);
+                rsp_bank_q    <= i_fetch_batch_sel;
+                rsp_is_g_q    <= i_fetch_row_sel[3:2];
+                rsp_is_sub_q  <= i_fetch_row_sel[1:0];
+                rsp_is_dw_q   <= o_fetch_is_dw;
                 if (i_is_mode && !i_dw_enable) begin
-                    rsp_tile_done_q <= i_fetch_row_done;
                     if (i_fetch_row_done) begin
                         is_slot_ready_q[is_rd_slot_q] <= 1'b0;
                         is_rd_slot_q                  <= is_rd_slot_q + SLOT_W'(1);
                     end
                 end else begin
-                    rsp_tile_done_q <= row_tile_done_q[rd_ptr_q[ROW_W-1:0]] && i_fetch_row_done;
                     if (o_fetch_is_dw) begin
                         rsp_dw_tag_q    <= dw_meta_tag_q[dw_meta_rd_ptr_q];
                         rsp_dw_offset_q <= dw_meta_offset_q[dw_meta_rd_ptr_q];
                         rsp_dw_min_q    <= dw_meta_min_q[dw_meta_rd_ptr_q];
                         rsp_dw_max_q    <= dw_meta_max_q[dw_meta_rd_ptr_q];
-                        rsp_dw_addr_q   <= dw_meta_addr_q[dw_meta_rd_ptr_q];
-                        rsp_dw_cnt_q    <= dw_meta_cnt_q[dw_meta_rd_ptr_q];
-                        rsp_dw_last_q   <= dw_meta_last_q[dw_meta_rd_ptr_q];
                         for (int lane = 0; lane < p_compute_lanes; lane++) begin
                             rsp_dw_mask_q[lane]  <= dw_meta_mask_q[dw_meta_rd_ptr_q][{i_fetch_batch_sel, 2'(lane)}];
                             rsp_dw_mul_q[lane]   <= dw_meta_mul_q[dw_meta_rd_ptr_q][{i_fetch_batch_sel, 2'(lane)}];
@@ -380,7 +358,7 @@ module ps_result_ring_bridge #(
         end
     end
 
-    // DW 元数据寄存器阵列（无复位以省面积）
+    // DW 元数据寄存器阵列与 2 项 dw_tag 查表（无复位以省面积）
     always_ff @(posedge clk) begin
         if (dw_wr_fire) begin
             dw_meta_tag_q[dw_meta_wr_ptr_q]    <= i_dw_tag;
@@ -388,9 +366,8 @@ module ps_result_ring_bridge #(
             dw_meta_offset_q[dw_meta_wr_ptr_q] <= i_dw_offset;
             dw_meta_min_q[dw_meta_wr_ptr_q]    <= i_dw_minimum;
             dw_meta_max_q[dw_meta_wr_ptr_q]    <= i_dw_maximum;
-            dw_meta_addr_q[dw_meta_wr_ptr_q]   <= i_dw_address;
-            dw_meta_cnt_q[dw_meta_wr_ptr_q]    <= i_dw_count;
-            dw_meta_last_q[dw_meta_wr_ptr_q]   <= i_dw_last;
+            dw_tag_addr_q[i_dw_tag]            <= i_dw_address;
+            dw_tag_cnt_q[i_dw_tag]             <= i_dw_count;
             for (int lane = 0; lane < p_size; lane++) begin
                 dw_meta_mul_q[dw_meta_wr_ptr_q][lane]   <= i_dw_multiplier[lane];
                 dw_meta_right_q[dw_meta_wr_ptr_q][lane] <= i_dw_right[lane];

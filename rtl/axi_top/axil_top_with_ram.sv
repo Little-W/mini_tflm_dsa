@@ -188,7 +188,9 @@
 
         .irq(irq),
 
-        .npu_busy(npu_busy)
+        .npu_busy(npu_busy),
+        .i_lbist_en(1'b0),
+        .o_zo_lfsr_state()
     );
 
     soc_axi_ram #(

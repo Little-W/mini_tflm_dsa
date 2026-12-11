@@ -73,12 +73,8 @@ module vector_subsystem #(
   output logic signed [31:0] o_dw_quant_req_maximum,
   output logic [31:0] o_dw_quant_req_address,
   output logic [4:0] o_dw_quant_req_count,
-  output logic o_dw_quant_req_last,
   input  wire logic i_dw_quant_rsp_valid,
   input  wire logic i_dw_quant_rsp_tag,
-  input  wire logic i_dw_quant_rsp_cancelled,
-  input  wire logic [1:0] i_dw_quant_rsp_cancelled_mask,
-  input  wire logic signed [7:0] i_dw_quant_rsp_data [p_tile],
 
   // 统一权重与部分和 SRAM 接口（对接 vector_shared_store）
   output logic o_weight_read_en,
@@ -236,8 +232,6 @@ module vector_subsystem #(
   // S8 / S16 PS SRAM 与 DMA 写回分路信号
   logic engine_ps_read_en;
   logic engine_ps_write_en;
-  logic [p_shared_storage_addr_width-1:0] engine_ps_read_addr;
-  logic [p_shared_storage_addr_width-1:0] engine_ps_write_addr;
   logic [511:0] engine_ps_write_data;
   logic backend_ps_read_en;
   logic backend_ps_write_en;
@@ -374,8 +368,8 @@ module vector_subsystem #(
   // S8 / S16 PS SRAM 复用
   assign o_ps_read_en    = s16_dw_mode_q ? backend_ps_read_en    : engine_ps_read_en;
   assign o_ps_write_en   = s16_dw_mode_q ? backend_ps_write_en   : engine_ps_write_en;
-  assign o_ps_read_addr  = s16_dw_mode_q ? backend_ps_read_addr  : engine_ps_read_addr;
-  assign o_ps_write_addr = s16_dw_mode_q ? backend_ps_write_addr : engine_ps_write_addr;
+  assign o_ps_read_addr  = s16_dw_mode_q ? backend_ps_read_addr  : '0;
+  assign o_ps_write_addr = s16_dw_mode_q ? backend_ps_write_addr : '0;
   assign o_ps_write_data = s16_dw_mode_q ? backend_ps_write_data : engine_ps_write_data;
 
   // S8 / S16 DMA 写回复用
@@ -516,11 +510,9 @@ module vector_subsystem #(
         .o_weight_write_data      (o_weight_write_data),
         .o_weight_write_mask      (o_weight_write_mask),
         .o_ps_read_en             (engine_ps_read_en),
-        .o_ps_read_addr           (engine_ps_read_addr),
         .i_ps_read_valid          (i_ps_read_valid),
         .i_ps_read_data           (i_ps_read_data),
         .o_ps_write_en            (engine_ps_write_en),
-        .o_ps_write_addr          (engine_ps_write_addr),
         .o_ps_write_data          (engine_ps_write_data),
         .i_storage_error          (engine_storage_error),
         .i_s16_bias               (s16_bias_data),
@@ -591,12 +583,8 @@ module vector_subsystem #(
         .quant_req_maximum        (o_dw_quant_req_maximum),
         .quant_req_address        (o_dw_quant_req_address),
         .quant_req_count          (o_dw_quant_req_count),
-        .quant_req_last           (o_dw_quant_req_last),
         .quant_rsp_valid          (i_dw_quant_rsp_valid),
         .quant_rsp_tag            (i_dw_quant_rsp_tag),
-        .quant_rsp_cancelled      (i_dw_quant_rsp_cancelled),
-        .quant_rsp_cancelled_mask (i_dw_quant_rsp_cancelled_mask),
-        .quant_rsp_data           (i_dw_quant_rsp_data),
         .rd_req                   (o_dw_rd_req),
         .rd_start                 (o_dw_rd_start),
         .rd_granted               (i_dw_rd_granted),
@@ -656,8 +644,6 @@ module vector_subsystem #(
       assign o_weight_write_mask    = '0;
       assign engine_ps_read_en      = 1'b0;
       assign engine_ps_write_en     = 1'b0;
-      assign engine_ps_read_addr    = '0;
-      assign engine_ps_write_addr   = '0;
       assign engine_ps_write_data   = '0;
       assign s16_snapshot_valid     = 1'b0;
       assign s16_snapshot_data      = '0;
@@ -723,7 +709,6 @@ module vector_subsystem #(
       assign o_dw_quant_req_maximum = '0;
       assign o_dw_quant_req_address = '0;
       assign o_dw_quant_req_count   = '0;
-      assign o_dw_quant_req_last    = 1'b0;
       for (genvar lane = 0; lane < p_tile; lane++) begin : g_quant_zero
         assign o_dw_quant_req_accumulator[lane] = '0;
         assign o_dw_quant_req_multiplier[lane]  = '0;

@@ -60,12 +60,8 @@ module vector_engine #(
   output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
   output logic [31:0] quant_req_address, // 共享量化写回目标字节地址
   output logic [4:0] quant_req_count, // 共享量化有效通道数量
-  output logic quant_req_last, // 共享量化当前任务末像素标志
   input wire logic quant_rsp_valid, // 共享量化返回数据有效
   input wire logic quant_rsp_tag, // 共享量化返回结果的存储编号
-  input wire logic quant_rsp_cancelled, // 共享量化流水取消当前任务响应标志
-  input wire logic [1:0] quant_rsp_cancelled_mask, // 共享量化流水取消响应对应的槽位掩码
-  input wire logic signed [7:0] quant_rsp_data[TILE], // 共享量化返回的各通道字节
 
   // 权重地址以 16 字节为单位，部分和地址以 64 字节为单位；读取在下一周期返回。
   output logic o_weight_read_en, // 共享权重存储读取使能
@@ -77,11 +73,9 @@ module vector_engine #(
   output logic [127:0] o_weight_write_data, // 共享权重存储写入数据
   output logic [15:0] o_weight_write_mask, // 共享权重写入的逐字节有效掩码
   output logic o_ps_read_en, // 共享累加存储读取使能
-  output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_ps_read_addr, // 以六十四字节为单位的累加读取地址
   input wire logic i_ps_read_valid, // 共享累加读取返回有效
   input wire logic [511:0] i_ps_read_data, // 共享累加读取返回的数据
   output logic o_ps_write_en, // 共享累加存储写入使能
-  output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_ps_write_addr, // 以六十四字节为单位的累加写入地址
   output logic [511:0] o_ps_write_data, // 共享累加存储写入数据
   input wire logic i_storage_error, // 共享存储访问错误
 
@@ -183,7 +177,7 @@ module vector_engine #(
   localparam int AVG_SCALE_BITS = 8+$clog2(POOL_MAX_TAPS+1);
   localparam int ADD_INDEX_WIDTH=$clog2(TILE)>0 ? $clog2(TILE) : 1;
   localparam int POOL_SUM_WIDTH=8+$clog2(POOL_MAX_TAPS);
-  logic s16_dw_active,s16_issue_ready;
+  logic s16_dw_active;
   logic s16_pool_active,s16_pool_allow,s16_pool_fault,s16_pool_done,s16_pool_backend_busy;
   logic s16_init_pending,s16_initialized,s16_initialize;
 
@@ -331,22 +325,13 @@ module vector_engine #(
   logic dw_quant_last_issue;
   logic dw_snapshot_data_ready;
   logic [31:0] dw_snapshot_address;
-  logic dw_snapshot_last;
   logic dw_quant_next_slot;
   logic [1:0] dw_result_reserved;
-  logic [1:0] dw_result_ready;
-  logic [7:0] dw_result_bytes [2][TILE];
-  logic [31:0] dw_result_address [2];
-  logic [ACTIVE_COUNT_W-1:0] dw_result_count [2];
-  logic [1:0] dw_result_last;
-  logic dw_result_read_slot;
-  logic dw_result_accept;
   logic dw_quant_complete;
   logic dw_group_pending;
   logic dw_work_pending;
   logic dw_shared_fire;
   logic [1:0] dw_shared_inflight;
-  logic shared_storage_or_quant_error;
   logic writeback_request_valid;
   logic writeback_request_last;
   logic [31:0] writeback_request_address;
@@ -359,7 +344,6 @@ module vector_engine #(
   wire writeback_error;
   logic writeback_sink_ready;
   logic writeback_metadata_valid;
-  logic writeback_metadata_coalesce;
   logic writeback_metadata_last;
   logic writeback_metadata_capture;
   logic writeback_sink_fire;
@@ -522,7 +506,6 @@ module vector_engine #(
   assign o_s16_range_event = o_s16_accum_error || (s16_dw_active && param_bad);
   assign o_s16_failed = state_failed;
   assign o_s16_pool_fault = s16_pool_active && s16_pool_fault;
-  assign shared_storage_or_quant_error = i_storage_error || quant_rsp_cancelled;
 
   vector_engine_control #(
     .p_tile(TILE),
@@ -552,7 +535,7 @@ module vector_engine #(
     .i_dma_cfg_ready(dma_cfg_ready),
     .i_win_rsp_last(win_rsp_last),
     .i_win_busy(win_busy),
-    .i_storage_error(shared_storage_or_quant_error),
+    .i_storage_error(i_storage_error),
     .o_rd_req(rd_req),
     .i_rd_granted(rd_granted),
     .i_rd_done(rd_done),
@@ -932,7 +915,7 @@ module vector_engine #(
     .o_weight_write_addr(o_weight_write_addr),
     .o_weight_write_data(o_weight_write_data),
     .o_weight_write_mask(o_weight_write_mask),
-    .i_storage_error(shared_storage_or_quant_error),
+    .i_storage_error(i_storage_error),
     .i_rd_data(rd_data),
     .i_rd_valid(rd_valid),
     .i_rd_col_base(rd_col_base),
@@ -1029,23 +1012,19 @@ module vector_engine #(
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
     wire [31:0] word_value = word_index==0 && !byte_output && !vector_hadamard ?
         reduce_acc : acc_buf[word_index];
-    wire [31:0] normal_word = {word_value[31:8],
-        depthwise ? dw_result_bytes[dw_result_read_slot][word_index] : word_value[7:0]};
     // ZO_EMA 写回最多 2*TILE 字节（TILE/2 个 32 位字），高半字无需门控清零。
     if (word_index < TILE/2) begin : g_zo_ema_pack
       wire [31:0] zo_ema_word = {acc_buf[2*word_index+1][15:0], acc_buf[2*word_index][15:0]};
-      assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : normal_word;
+      assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : word_value;
     end else begin : g_normal_only
-      assign writeback_words[32*word_index+:32] = normal_word;
+      assign writeback_words[32*word_index+:32] = word_value;
     end
   end
   // DW_CONV_2D S8 统一由 npu_output_pipeline -> oa_writer 写回，旁路 vector_banked_writeback。
-  assign writeback_request_valid = depthwise ? 1'b0 : (state == WRITE_PREP);
-  assign writeback_request_address = depthwise ? dw_result_address[dw_result_read_slot] : write_origin;
-  assign writeback_request_bytes = depthwise ? $clog2(4*TILE+1)'(dw_result_count[dw_result_read_slot]) :
-      $clog2(4*TILE+1)'(write_total);
-  assign writeback_request_last = !depthwise || dw_result_last[dw_result_read_slot];
-  assign dw_result_accept = depthwise && writeback_request_valid && writeback_ready;
+  assign writeback_request_valid   = depthwise ? 1'b0 : (state == WRITE_PREP);
+  assign writeback_request_address = write_origin;
+  assign writeback_request_bytes   = $clog2(4*TILE+1)'(write_total);
+  assign writeback_request_last    = 1'b1;
   // 地址、长度与槽位共同保存；接收事件寄存后再释放源存储。
   // 等待接收确认期间保持原结果，写回端只接收一次当前请求。
   assign writeback_metadata_capture = writeback_request_valid &&
@@ -1067,7 +1046,6 @@ module vector_engine #(
       writeback_metadata_address <= writeback_request_address;
       writeback_metadata_bytes <= writeback_request_bytes;
       writeback_metadata_last <= writeback_request_last;
-      writeback_metadata_coalesce <= depthwise && channels==32'(dw_result_count[dw_result_read_slot]);
     end
   end
   // 请求有效时提前保存占用状态，完成后的空闲状态在下一周期提供给控制逻辑。
@@ -1080,7 +1058,7 @@ module vector_engine #(
     .clk,.rst_n,.request_valid(writeback_metadata_valid),.request_ready(writeback_sink_ready),
     .request_address(writeback_metadata_address),.request_bytes(writeback_metadata_bytes),
     .request_byte_output(byte_output),.result_words(writeback_words),
-    .request_coalesce(writeback_metadata_coalesce),
+    .request_coalesce(1'b0),
     .request_last(writeback_metadata_last),
     .flush(state_failed),
     .busy(writeback_busy_raw),.done(writeback_done),.error(writeback_error),
@@ -1130,7 +1108,6 @@ module vector_engine #(
   assign quant_req_maximum = c.activation_max;
   assign quant_req_address = dw_snapshot_address;
   assign quant_req_count   = 5'(active);
-  assign quant_req_last    = dw_snapshot_last;
   for (genvar lane=0;lane<TILE;lane++) begin : g_quant_request_mask
     assign quant_req_mask[lane] = active_lane_mask[lane];
   end
@@ -1190,7 +1167,7 @@ module vector_engine #(
     s16_dw_vector_accum_grouped u_accumulator (
       .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
       .i_initialize(s16_initialize),.i_bias(i_s16_bias),
-      .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(s16_issue_ready),
+      .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(),
       .i_issue_base(5'(compute_index)),.i_issue_mask(lane_mask),.i_activation(activation_data),.i_weight(weight_data),
       .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld && !snapshot_pending),.o_snapshot_valid(snapshot_valid_internal),
       .i_snapshot_ready(i_s16_snapshot_ready && !snapshot_overflow),.o_snapshot_data(o_s16_snapshot_data),
@@ -1205,7 +1182,6 @@ module vector_engine #(
     assign o_s16_activation_max=c.activation_max[15:0];
   end else begin : g_s16_unsupported
     assign s16_write_address='0;
-    assign s16_issue_ready=1'b0;
     assign o_s16_snapshot_valid=1'b0;
     assign o_s16_snapshot_data='0;
     assign o_s16_snapshot_count='0;
@@ -1218,8 +1194,8 @@ module vector_engine #(
   end
   logic [3:0] s16_pool_acc_read_index;
   if (TILE==16 && PE_COUNT==8) begin : g_s16_spatial_pool
-    logic finish_ready, finish_busy, finish_started, result_valid, result_error;
-    logic control_fault, fallback;
+    logic finish_ready, finish_started, result_valid, result_error;
+    logic control_fault;
     logic [4:0] result_tag;
     logic signed [15:0] result_data;
     wire request_finish = s16_pool_active && state==QUANT_INIT && valid_taps!=0 &&
@@ -1244,7 +1220,7 @@ module vector_engine #(
     s16_spatial_pool_control #(.p_channels(TILE),.p_window_lanes(WINDOW_LANES),
         .p_max_taps(POOL_MAX_TAPS),.p_count_width(TAP_COUNT_W),.p_dividers(1)) u_pool_control (
       .clk(clk),.rst_n(rst_n),.i_enable(1'b1),.i_flush(state==CHECK || state==TILE_INIT || state_failed),
-      .i_task_active(s16_pool_active),.i_global_pool(global_pool),.o_software_fallback(fallback),
+      .i_task_active(s16_pool_active),.i_global_pool(global_pool),.o_software_fallback(),
       .i_request_fire(s16_pool_active && win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
       .i_request_position(win_req_p0),.i_request_active(active_lane_mask),
       .i_response_fire(win_rsp_valid && win_rsp_ready),.i_response_slot(win_rsp_tag),
@@ -1256,7 +1232,7 @@ module vector_engine #(
       .i_activation_min(c.activation_min[15:0]),.i_activation_max(c.activation_max[15:0]),
       .i_window_tag(1'b0),.o_acc_read_index(s16_pool_acc_read_index),.i_acc_read_data(serial_acc_read_data),
       .o_valid(result_valid),.i_ready(i_s16_pool_data_ready),.o_data(result_data),.o_tag(result_tag),
-      .o_last(),.o_error(result_error),.o_busy(finish_busy));
+      .o_last(),.o_error(result_error),.o_busy());
   end else begin : g_s16_pool_unsupported
     assign s16_pool_acc_read_index=4'd0;
     assign s16_pool_active=1'b0;
@@ -1621,12 +1597,10 @@ module vector_engine #(
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
     logic read_pending;
-    assign o_ps_write_en = rst_n && dw_snapshot_fire && !shared_storage_or_quant_error && !s16_dw_active;
-    assign o_ps_write_addr = '0;
+    assign o_ps_write_en = rst_n && dw_snapshot_fire && !i_storage_error && !s16_dw_active;
     // 仅在下游结果池就绪且槽位空闲时发起 PS SRAM 读取，避免长时间占用读口并保证响应同拍直通写入结果池。
     assign o_ps_read_en = read_pending && quant_req_ready && !dw_result_reserved[dw_quant_next_slot] &&
-        !state_failed && !shared_storage_or_quant_error && !s16_dw_active;
-    assign o_ps_read_addr = '0;
+        !state_failed && !i_storage_error && !s16_dw_active;
     assign dw_snapshot_data_ready = i_ps_read_valid;
     for (genvar entry=0;entry<TILE;entry++) begin : g_channel
       assign o_ps_write_data[32*entry+:32] = dw_snapshot_value[entry];
@@ -1651,9 +1625,7 @@ module vector_engine #(
     assign dw_snapshot_data_ready = 1'b1;
     assign quant_req_accumulator = dw_snapshot;
     assign o_ps_read_en = 1'b0;
-    assign o_ps_read_addr = '0;
     assign o_ps_write_en = 1'b0;
-    assign o_ps_write_addr = '0;
     assign o_ps_write_data = '0;
     for (genvar entry=0;entry<TILE;entry++) begin : g_channel
       always_ff @(posedge clk) begin
@@ -1662,72 +1634,36 @@ module vector_engine #(
     end
   end
 
-  // 两组结果存储分别保存正在量化和等待写出的像素，写出接收后释放该组。
-  for (genvar slot=0;slot<2;slot++) begin : g_dw_result_slot
-    for (genvar entry=0;entry<TILE;entry++) begin : g_channel
-      always_ff @(posedge clk) begin
-        if (rst_n && depthwise && !state_failed) begin
-          if (quant_rsp_valid && quant_rsp_tag==1'(slot) && entry<dw_result_count[slot])
-            dw_result_bytes[slot][entry] <= quant_rsp_data[entry];
-        end
-      end
-    end
-  end
+  // 两组 DW 共享量化槽位仅保留标签预留状态，写回完成后由 quant_rsp_valid / quant_rsp_tag 释放。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      dw_commit_vld <= 1'b0;
-      dw_commit_index <= '0;
-      dw_snapshot_vld <= 1'b0;
+      dw_commit_vld       <= 1'b0;
+      dw_commit_index     <= '0;
+      dw_snapshot_vld     <= 1'b0;
       dw_snapshot_address <= '0;
-      dw_snapshot_last <= 1'b0;
-      dw_quant_next_slot <= 1'b0;
-      dw_result_reserved <= '0;
-      dw_result_ready <= '0;
-      dw_result_last <= '0;
-      dw_result_read_slot <= 1'b0;
-      for (int slot=0;slot<2;slot++) begin
-        dw_result_address[slot] <= '0;
-        dw_result_count[slot] <= '0;
-      end
+      dw_quant_next_slot  <= 1'b0;
+      dw_result_reserved  <= '0;
     end else if ((state==CHECK) || state_failed) begin
-      dw_commit_vld <= 1'b0;
-      dw_snapshot_vld <= 1'b0;
+      dw_commit_vld      <= 1'b0;
+      dw_snapshot_vld    <= 1'b0;
       dw_quant_next_slot <= 1'b0;
       dw_result_reserved <= '0;
-      dw_result_ready <= '0;
-      dw_result_read_slot <= 1'b0;
     end else begin
       dw_commit_vld <= dw_issue_fire;
       if (dw_issue_fire) dw_commit_index <= compute_index;
       if (dw_snapshot_fire) begin
-        dw_snapshot_vld <= 1'b1;
+        dw_snapshot_vld     <= 1'b1;
         dw_snapshot_address <= write_origin_next;
-        dw_snapshot_last <= position_is_last;
       end
       if (dw_quant_last_issue) begin
         dw_snapshot_vld <= 1'b0;
       end
       if (dw_quant_start) begin
         dw_result_reserved[dw_quant_next_slot] <= 1'b1;
-        dw_result_address[dw_quant_next_slot] <= dw_snapshot_address;
-        dw_result_count[dw_quant_next_slot] <= active;
-        dw_result_last[dw_quant_next_slot] <= dw_snapshot_last;
-        dw_quant_next_slot <= !dw_quant_next_slot;
+        dw_quant_next_slot                     <= !dw_quant_next_slot;
       end
       if (dw_quant_complete) begin
-        dw_result_ready[quant_rsp_tag]    <= 1'b0;
         dw_result_reserved[quant_rsp_tag] <= 1'b0;
-      end
-      if (dw_result_accept) begin
-        dw_result_ready[dw_result_read_slot] <= 1'b0;
-        dw_result_reserved[dw_result_read_slot] <= 1'b0;
-        dw_result_read_slot <= !dw_result_read_slot;
-      end
-      if (quant_rsp_cancelled) begin
-        for (int slot=0;slot<2;slot++) if (quant_rsp_cancelled_mask[slot]) begin
-          dw_result_ready[slot] <= 1'b0;
-          dw_result_reserved[slot] <= 1'b0;
-        end
       end
     end
   end
@@ -1736,26 +1672,14 @@ module vector_engine #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) dw_shared_inflight <= '0;
     else if (state==CHECK) dw_shared_inflight <= '0;
-    else if (quant_rsp_cancelled) begin
-      dw_shared_inflight <= dw_shared_inflight + 2'(dw_shared_fire) - 2'(quant_rsp_valid) -
-          2'(quant_rsp_cancelled_mask[0]) - 2'(quant_rsp_cancelled_mask[1]);
-    end else begin
-      case ({dw_shared_fire,quant_rsp_valid})
-        2'b10: dw_shared_inflight <= dw_shared_inflight+1'b1;
-        2'b01: dw_shared_inflight <= dw_shared_inflight-1'b1;
+    else begin
+      case ({dw_shared_fire, quant_rsp_valid})
+        2'b10: dw_shared_inflight <= dw_shared_inflight + 1'b1;
+        2'b01: dw_shared_inflight <= dw_shared_inflight - 1'b1;
         default: ;
       endcase
     end
   end
-
-`ifdef NPU_SIM_ASSERT
-  always_ff @(posedge clk) if (rst_n && quant_rsp_cancelled && state!=CHECK) begin
-    assert (quant_rsp_cancelled_mask!='0);
-    if (!state_failed) assert ((quant_rsp_cancelled_mask & ~dw_result_reserved)=='0);
-    assert (3'(dw_shared_inflight)+3'(dw_shared_fire) >=
-        3'(quant_rsp_valid)+3'(quant_rsp_cancelled_mask[0])+3'(quant_rsp_cancelled_mask[1]));
-  end
-`endif
 
 endmodule
 

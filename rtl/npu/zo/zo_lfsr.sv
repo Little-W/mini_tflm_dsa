@@ -27,7 +27,7 @@ module zo_lfsr (
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             lfsr_q <= ZERO_GUARD;
-        end else if (i_seed_load) begin
+        end else if (i_seed_load && !i_lbist_en) begin
             lfsr_q <= seed_guarded;
         end else if (step_en) begin
             lfsr_q <= lfsr_next;

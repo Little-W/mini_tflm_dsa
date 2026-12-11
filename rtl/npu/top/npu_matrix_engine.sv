@@ -70,8 +70,6 @@ module npu_matrix_engine #(
     input wire logic rst_n, // 低有效复位输入。
     input wire logic [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
     input wire logic [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
-    input wire logic i_fifo_full_flag, // 输出缓冲达到容量阈值。
-    input wire logic i_fifo_issue_full_flag, // 当前分组需要输出且输出缓冲容量不足。
     input wire logic i_ia_dma_busy, // 输入激活 DMA：正在执行传输。
     input wire logic i_ia_dma_done, // 输入激活 DMA：当前传输完成。
     input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_col_base, // 输入激活 DMA：返回数据的首个写入列号。
@@ -154,7 +152,6 @@ module npu_matrix_engine #(
     output logic signed [31:0] o_exec_q_shift, // 当前执行任务的量化移位或移位表地址。
     output logic [31:0] o_exec_stream_k, // 当前执行任务的量化流式行数。
     output logic [31:0] o_exec_stream_m, // 当前执行任务的量化流式列数。
-    output logic o_init_cfg_oa, // 保存输出缓冲的行合并配置。
     output logic o_frame_mode_q, // 当前任务采用帧调度方式。
     output logic o_frame_scheduler_ready, // 帧调度器允许接收新任务。
     output logic [p_reg_width-1:0] o_ia_dma_base_addr, // 输入激活 DMA：传输起始字节地址。
@@ -197,12 +194,6 @@ module npu_matrix_engine #(
     output logic o_load_bias_req, // 偏置读取的 DMA 资源请求。
     output logic o_load_ia_req, // 输入激活读取的 DMA 资源请求。
     output logic o_load_weight_req, // 卷积核读取的 DMA 资源请求。
-    output logic [4:0] o_oa_chunk_cols_pre, // 配置阶段准备的输出合并列分块数。
-    output logic o_oa_is_coalesce_pre, // 输入驻留模式允许合并输出写入。
-    output logic o_oa_ws_coalesce_pre, // 权重驻留模式允许合并输出写入。
-    output logic o_output_pending, // 当前输入分组需要生成最终输出。
-    output logic [p_s16_reserve_width-1:0] o_output_s16_ready_threshold, // 十六位输出缓冲接收阈值。
-    output logic [p_s8_reserve_width-1:0] o_output_s8_ready_threshold, // 八位输出缓冲接收阈值。
     output logic o_ps_capacity_fault, // 部分和存储容量不足或访问越界。
     output logic [p_shared_ps_addr_width-1:0] o_ps_ram_read_addr [0:3], // 部分和共享存储：各端口读取地址。
     output logic [3:0] o_ps_ram_read_en, // 部分和共享存储：各端口读取使能。
@@ -210,7 +201,6 @@ module npu_matrix_engine #(
     output logic [127:0] o_ps_ram_write_data [0:3], // 部分和共享存储：各端口写入数据。
     output logic [3:0] o_ps_ram_write_en, // 部分和共享存储：各端口写入使能。
     output logic [31:0] o_requant_group_rows, // 送往输出流水线的量化分组行数。
-    output logic o_requant_group_start, // 触发输出流水线量化分组预留。
     output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
     output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
     output logic o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
@@ -419,11 +409,6 @@ typedef struct packed {
     logic load_bias_done;
     logic load_weight_done;
     logic [31:0] loader_frame_id;
-    logic [4:0] oa_chunk_cols_pre;
-    logic oa_is_coalesce_pre;
-    logic oa_ws_coalesce_pre;
-    logic [p_s16_reserve_width-1:0] output_s16_ready_threshold;
-    logic [p_s8_reserve_width-1:0] output_s8_ready_threshold;
     logic partial_sum_calc_over;
     logic [PS_ROW_COUNT_WIDTH-1:0] ps_admission_rows;
     logic ps_frame_complete;
@@ -433,7 +418,6 @@ typedef struct packed {
     logic ps_frame_ready;
     logic [31:0] ps_frame_rows;
     logic [31:0] requant_group_rows;
-    logic requant_group_start;
     logic requant_output_group;
     logic run_16x8;
     logic signed [p_reg_width-1:0] run_compact_offset;
@@ -514,7 +498,6 @@ typedef struct packed {
     assign o_cfg_commit          = cfg_stage2_fire;
     assign direct_final_stream   = !o_frame_mode_q && direct_output_cfg;
     assign requant_output_group  = o_frame_mode_q ? frame_exec_final : ia_output_pending;
-    assign requant_group_start   = send_ia_trigger && requant_output_group;
     assign requant_group_rows    = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
     assign o_acc_data_out        = acc_data_out;
     assign o_acc_data_valid      = acc_data_valid;
@@ -528,15 +511,8 @@ typedef struct packed {
     assign o_exec_q_shift        = exec_q_shift;
     assign o_exec_stream_k       = exec_stream_k;
     assign o_exec_stream_m       = exec_stream_m;
-    assign o_init_cfg_oa         = init_cfg_oa;
-    assign o_oa_chunk_cols_pre   = oa_chunk_cols_pre;
-    assign o_oa_is_coalesce_pre  = oa_is_coalesce_pre;
-    assign o_oa_ws_coalesce_pre  = oa_ws_coalesce_pre;
-    assign o_output_pending      = ia_output_pending;
-    assign o_output_s16_ready_threshold = output_s16_ready_threshold;
-    assign o_output_s8_ready_threshold  = output_s8_ready_threshold;
+    wire logic fifo_issue_full_flag = ia_output_pending && !i_requant_group_ready;
     assign o_requant_group_rows  = requant_group_rows;
-    assign o_requant_group_start = requant_group_start;
     assign o_run_16x8            = run_16x8;
     assign o_use_per_channel_eff = use_per_channel_eff;
 
@@ -820,7 +796,7 @@ typedef struct packed {
             .quant_params_valid   ((i_quant_params_valid || (o_frame_mode_q && !frame_exec_final)) &&
                                    (!requant_output_group || i_requant_group_ready)),
         // 输出缓冲接口
-        .fifo_full_flag       (i_fifo_issue_full_flag),
+        .fifo_full_flag       (fifo_issue_full_flag),
             // 输出写回接口
             .oa_calc_over         (exec_oa_complete),
         // 任务完成握手接口
@@ -1305,11 +1281,6 @@ typedef struct packed {
         .o_frame_config_error(frame_config_error),
         .o_frame_slice_tiles_s2(frame_slice_tiles_s2),
         .o_ia_reuse_num_eff(o_ia_reuse_num_eff),
-        .o_oa_chunk_cols_pre(oa_chunk_cols_pre),
-        .o_oa_is_coalesce_pre(oa_is_coalesce_pre),
-        .o_oa_ws_coalesce_pre(oa_ws_coalesce_pre),
-        .o_output_s16_ready_threshold(output_s16_ready_threshold),
-        .o_output_s8_ready_threshold(output_s8_ready_threshold),
         .o_ps_admission_rows(ps_admission_rows),
         .o_run_16x8(run_16x8),
         .o_run_compact(o_run_compact),

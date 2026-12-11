@@ -399,3 +399,9 @@
 ../../rtl/npu/dma/cache/request/snapshot/conv_cache_snapshot_range.sv
 ../../rtl/npu/conv/im2col/stream/conv_descriptor_group_context.sv
 ../../rtl/npu/conv/im2col/descriptor/commit/conv_descriptor_group_steps.sv
+../../rtl/npu/conv/im2col/prepare/parallel_position_prepare.sv
+../../rtl/npu/conv/im2col/prepare/parallel_reduction_prepare.sv
+../../rtl/npu/conv/im2col/prepare/coordinate_prepare_transaction.sv
+../../rtl/npu/loaders/ia/ia_candidate_hint.sv
+../../rtl/npu/zo/zo_lfsr.sv
+../../rtl/npu/zo/zo_clz24.sv

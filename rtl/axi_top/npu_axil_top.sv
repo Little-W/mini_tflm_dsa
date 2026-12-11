@@ -234,6 +234,8 @@
     wire npu_done_valid;
     wire npu_done_ready;
     wire [1:0] npu_err_code;
+    wire [REG_WIDTH-1:0] npu_top_m_axi_araddr;
+    wire [REG_WIDTH-1:0] npu_top_m_axi_awaddr;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_araddr;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_awaddr;
     wire npu_core_clk;
@@ -255,6 +257,7 @@
         ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) == 7);
     wire s16_track_start;
     assign s16_track_start = S16_SPATIAL_ALLOWED && cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
+        (cfg_zo_vpu_mode_reg == 2'b00) &&
         (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
          cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
     s16_status_capture u_s16_status (
@@ -356,6 +359,19 @@
     assign npu_core_calc_start = (ENABLE_CLOCK_GATING != 0)
                                ? (npu_start_pending_q && !npu_start_warmup_q && (!INT8_PROFILE || npu_sa_ready))
                                : calc_start_pulse;
+
+    generate
+        if (NPU_ADDR_WIDTH > REG_WIDTH) begin : g_extend_top_addr
+            assign npu_m_axi_araddr = {{(NPU_ADDR_WIDTH - REG_WIDTH){1'b0}}, npu_top_m_axi_araddr};
+            assign npu_m_axi_awaddr = {{(NPU_ADDR_WIDTH - REG_WIDTH){1'b0}}, npu_top_m_axi_awaddr};
+        end else if (NPU_ADDR_WIDTH == REG_WIDTH) begin : g_direct_top_addr
+            assign npu_m_axi_araddr = npu_top_m_axi_araddr;
+            assign npu_m_axi_awaddr = npu_top_m_axi_awaddr;
+        end else begin : g_truncate_top_addr
+            assign npu_m_axi_araddr = npu_top_m_axi_araddr[NPU_ADDR_WIDTH-1:0];
+            assign npu_m_axi_awaddr = npu_top_m_axi_awaddr[NPU_ADDR_WIDTH-1:0];
+        end
+    endgenerate
 
     generate
         if (AXI_ADDR_WIDTH > NPU_ADDR_WIDTH) begin : g_extend_npu_addr
@@ -579,7 +595,7 @@
         .act_max(act_max_reg),
         .m_axi_arvalid(m_axi_arvalid),
         .m_axi_arready(m_axi_arready),
-        .m_axi_araddr(npu_m_axi_araddr),
+        .m_axi_araddr(npu_top_m_axi_araddr),
         .m_axi_arlen(m_axi_arlen),
         .m_axi_arsize(m_axi_arsize),
         .m_axi_arburst(m_axi_arburst),
@@ -590,7 +606,7 @@
         .m_axi_rlast(m_axi_rlast),
         .m_axi_awvalid(m_axi_awvalid),
         .m_axi_awready(m_axi_awready),
-        .m_axi_awaddr(npu_m_axi_awaddr),
+        .m_axi_awaddr(npu_top_m_axi_awaddr),
         .m_axi_awlen(m_axi_awlen),
         .m_axi_awsize(m_axi_awsize),
         .m_axi_awburst(m_axi_awburst),

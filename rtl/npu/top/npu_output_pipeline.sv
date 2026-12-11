@@ -2,23 +2,22 @@
 `default_nettype none
 
 // 统一输出处理流水线：
-// ps_result_ring_bridge (Shared PS SRAM 统一结果池 + 并发水位线 + IS 循环转置)
-// -> vec_requant (主动窄 Fetch 7 级流水，无 requant_group_buffer / dw_busy_q)
+// ps_result_ring_bridge (Shared PS SRAM 统一结果池 + 并发水位线 + IS 循环转置 + 2-entry dw_tag 查表)
+// -> vec_requant (主动窄 Fetch 7 级流水，仅透传 1-bit dw_tag)
 // -> requant_to_oa_packer (0-BRAM 1-beat 打包)
 // -> oa_writer (GEMM + VCE 2D 统一写回与直连握手)
 module npu_output_pipeline #(
-    parameter int unsigned p_bus_width = 32'd64,
-    parameter int unsigned p_dim_count_width = 32'd16,
-    parameter int unsigned p_enable_is_mode = 32'd1,
-    parameter int unsigned p_enable_per_channel = 32'd1,
-    parameter int unsigned p_ia_reuse_num_max = 32'd32,
-    parameter int unsigned p_reg_width = 32'd32,
-    parameter int unsigned p_requant_max_ia_reuse = 32'd32,
-    parameter int unsigned p_size = 32'd16,
+    parameter int unsigned p_bus_width             = 32'd64,
+    parameter int unsigned p_dim_count_width       = 32'd16,
+    parameter int unsigned p_enable_is_mode        = 32'd1,
+    parameter int unsigned p_enable_per_channel    = 32'd1,
+    parameter int unsigned p_reg_width             = 32'd32,
+    parameter int unsigned p_requant_max_ia_reuse  = 32'd32,
+    parameter int unsigned p_size                  = 32'd16,
     parameter int unsigned p_requant_compute_lanes = 32'd4,
-    parameter bit          p_shared_ram_enabled = 1'b1,
-    parameter int unsigned p_ps_addr_width = 32'd12,
-    parameter int unsigned p_ring_rows = 32'd64
+    parameter bit          p_shared_ram_enabled    = 1'b1,
+    parameter int unsigned p_ps_addr_width         = 32'd12,
+    parameter int unsigned p_ring_rows             = 32'd64
 ) (
     input  wire logic clk,
     input  wire logic rst_n,
@@ -60,7 +59,6 @@ module npu_output_pipeline #(
     input  wire logic i_run_16x8,
     input  wire logic i_run_vector,
     input  wire logic i_use_per_channel_eff,
-    input  wire logic i_output_pending,
     input  wire logic [31:0] i_requant_group_rows,
 
     // VCE DW_CONV_2D 待量化输入与写回完成返回
@@ -76,11 +74,8 @@ module npu_output_pipeline #(
     input  wire logic signed [31:0] i_dw_quant_maximum,
     input  wire logic [31:0] i_dw_quant_req_address,
     input  wire logic [4:0] i_dw_quant_req_count,
-    input  wire logic i_dw_quant_req_last,
     output logic o_dw_quant_rsp_valid,
     output logic o_dw_quant_rsp_tag,
-    output logic o_dw_quant_cancelled,
-    output logic [1:0] o_dw_quant_cancelled_mask,
 
     // 共享 S16 标量量化接口（lane 0 独享）
     input  wire logic i_s16_quant_valid,
@@ -110,9 +105,6 @@ module npu_output_pipeline #(
     input  wire logic i_quant_dma_raw_valid,
 
     // 反压与完成状态
-    output logic o_fifo_full_flag,
-    output logic o_fifo_issue_full_flag,
-    output logic [1:0] o_fifo_issue_blocked,
     output logic o_requant_group_ready,
     output logic o_oa_calc_over,
 
@@ -146,42 +138,29 @@ module npu_output_pipeline #(
     logic [4:0]                 fetch_dw_count;
     logic [3:0]                 fetch_row_sel;
     logic [1:0]                 fetch_batch_sel;
-    logic                       fetch_rsp_valid, fetch_rsp_tile_done, fetch_rsp_is_dw;
+    logic                       fetch_rsp_valid, fetch_rsp_is_dw;
     logic signed [31:0]         fetch_rsp_data [p_requant_compute_lanes];
-    logic                       dw_meta_tag, dw_meta_last;
+    logic                       dw_meta_tag;
     logic [p_requant_compute_lanes-1:0] dw_meta_mask;
     logic signed [31:0]         dw_meta_offset, dw_meta_min, dw_meta_max;
     logic signed [31:0]         dw_meta_mul   [p_requant_compute_lanes];
     logic [5:0]                 dw_meta_right [p_requant_compute_lanes];
-    logic [31:0]                dw_meta_address;
-    logic [4:0]                 dw_meta_count;
-    logic                       ring_full;
 
     // vec_requant <-> requant_to_oa_packer 窄流互连
     logic                       rq_out_valid, rq_out_ready;
     logic signed [7:0]          rq_out_s8  [p_requant_compute_lanes];
     logic signed [15:0]         rq_out_s16 [p_requant_compute_lanes];
     logic [p_requant_compute_lanes-1:0] rq_out_mask;
-    logic                       rq_out_s16_mode, rq_out_row_last, rq_out_tile_last;
-    logic                       rq_out_is_dw, rq_out_dw_tag, rq_out_dw_last;
-    logic [31:0]                rq_out_dw_addr;
-    logic [4:0]                 rq_out_dw_count;
+    logic                       rq_out_s16_mode, rq_out_row_last;
+    logic                       rq_out_is_dw, rq_out_dw_tag;
 
-    // requant_to_oa_packer <-> oa_writer 64-bit 直连握手
+    // requant_to_oa_packer <-> oa_writer 64-bit 直连握手 + 2-entry dw_tag 查表
     logic                       pk_out_valid, pk_out_ready;
     logic [p_bus_width-1:0]     pk_out_data;
     logic [p_bus_width/8-1:0]   pk_out_mask;
-    logic                       pk_out_row_last, pk_out_tile_last;
-    logic                       pk_out_is_dw, pk_out_dw_tag, pk_out_dw_last;
-    logic [31:0]                pk_out_dw_addr;
-    logic [4:0]                 pk_out_dw_count;
-
-    // 反压信号
-    assign o_fifo_full_flag       = ring_full;
-    assign o_fifo_issue_full_flag = i_output_pending && ring_full;
-    assign o_fifo_issue_blocked   = {1'b0, o_fifo_issue_full_flag};
-    assign o_dw_quant_cancelled      = 1'b0;
-    assign o_dw_quant_cancelled_mask = 2'b00;
+    logic                       pk_out_is_dw, pk_out_dw_tag;
+    logic [31:0]                dw_lookup_addr;
+    logic [4:0]                 dw_lookup_count;
 
     // 1. Shared PS SRAM 统一结果池与并发水位线桥接
     ps_result_ring_bridge #(
@@ -191,61 +170,58 @@ module npu_output_pipeline #(
         .p_shared_ram_enabled (p_shared_ram_enabled),
         .p_ps_addr_width      (p_ps_addr_width)
     ) u_ps_result_ring_bridge (
-        .clk                   (clk),
-        .rst_n                 (rst_n),
-        .i_clear               (requant_init_cfg),
-        .i_is_mode             (i_is_mode),
-        .i_ring_base_addr      (i_ring_base_addr),
-        .i_gemm_valid          (i_acc_data_valid && !requant_in_clear),
-        .i_gemm_tile_done      (i_tile_calc_over && i_acc_data_valid && !requant_in_clear),
-        .i_gemm_data           (i_acc_data_out),
-        .i_group_rows          (i_requant_group_rows),
-        .o_group_ready         (o_requant_group_ready),
-        .o_ring_full           (ring_full),
-        .i_dw_enable           (i_run_vector),
-        .i_dw_valid            (i_dw_quant_req_valid),
-        .o_dw_ready            (o_dw_quant_req_ready),
-        .i_dw_tag              (i_dw_quant_req_tag),
-        .i_dw_accumulator      (i_dw_quant_accumulator),
-        .i_dw_multiplier       (i_dw_quant_multiplier),
-        .i_dw_right            (i_dw_quant_right),
-        .i_dw_mask             (i_dw_quant_mask),
-        .i_dw_offset           (i_dw_quant_offset),
-        .i_dw_minimum          (i_dw_quant_minimum),
-        .i_dw_maximum          (i_dw_quant_maximum),
-        .i_dw_address          (i_dw_quant_req_address),
-        .i_dw_count            (i_dw_quant_req_count),
-        .i_dw_last             (i_dw_quant_req_last),
-        .o_fetch_avail         (fetch_avail),
-        .o_fetch_is_dw         (fetch_is_dw),
-        .o_fetch_dw_count      (fetch_dw_count),
-        .i_fetch_req           (fetch_req),
-        .i_fetch_row_sel       (fetch_row_sel),
-        .i_fetch_batch_sel     (fetch_batch_sel),
-        .i_fetch_row_done      (fetch_row_done),
-        .o_fetch_grant         (fetch_grant),
-        .o_fetch_rsp_valid     (fetch_rsp_valid),
-        .o_fetch_rsp_data      (fetch_rsp_data),
-        .o_fetch_rsp_tile_done (fetch_rsp_tile_done),
-        .o_fetch_rsp_is_dw     (fetch_rsp_is_dw),
-        .o_dw_meta_tag         (dw_meta_tag),
-        .o_dw_meta_mask        (dw_meta_mask),
-        .o_dw_meta_offset      (dw_meta_offset),
-        .o_dw_meta_min         (dw_meta_min),
-        .o_dw_meta_max         (dw_meta_max),
-        .o_dw_meta_mul         (dw_meta_mul),
-        .o_dw_meta_right       (dw_meta_right),
-        .o_dw_meta_address     (dw_meta_address),
-        .o_dw_meta_count       (dw_meta_count),
-        .o_dw_meta_last        (dw_meta_last),
-        .i_ram_rd_busy         (i_ps_ram_rd_busy),
-        .i_ram_wr_busy         (i_ps_ram_wr_busy),
-        .o_ram_wr_en           (o_ps_ram_wr_en),
-        .o_ram_wr_addr         (o_ps_ram_wr_addr),
-        .o_ram_wr_data         (o_ps_ram_wr_data),
-        .o_ram_rd_en           (o_ps_ram_rd_en),
-        .o_ram_rd_addr         (o_ps_ram_rd_addr),
-        .i_ram_rd_data         (i_ps_ram_rd_data)
+        .clk               (clk),
+        .rst_n             (rst_n),
+        .i_clear           (requant_init_cfg),
+        .i_is_mode         (i_is_mode),
+        .i_ring_base_addr  (i_ring_base_addr),
+        .i_gemm_valid      (i_acc_data_valid && !requant_in_clear),
+        .i_gemm_tile_done  (i_tile_calc_over && i_acc_data_valid && !requant_in_clear),
+        .i_gemm_data       (i_acc_data_out),
+        .i_group_rows      (i_requant_group_rows),
+        .o_group_ready     (o_requant_group_ready),
+        .i_dw_enable       (i_run_vector),
+        .i_dw_valid        (i_dw_quant_req_valid),
+        .o_dw_ready        (o_dw_quant_req_ready),
+        .i_dw_tag          (i_dw_quant_req_tag),
+        .i_dw_accumulator  (i_dw_quant_accumulator),
+        .i_dw_multiplier   (i_dw_quant_multiplier),
+        .i_dw_right        (i_dw_quant_right),
+        .i_dw_mask         (i_dw_quant_mask),
+        .i_dw_offset       (i_dw_quant_offset),
+        .i_dw_minimum      (i_dw_quant_minimum),
+        .i_dw_maximum      (i_dw_quant_maximum),
+        .i_dw_address      (i_dw_quant_req_address),
+        .i_dw_count        (i_dw_quant_req_count),
+        .o_fetch_avail     (fetch_avail),
+        .o_fetch_is_dw     (fetch_is_dw),
+        .o_fetch_dw_count  (fetch_dw_count),
+        .i_fetch_req       (fetch_req),
+        .i_fetch_row_sel   (fetch_row_sel),
+        .i_fetch_batch_sel (fetch_batch_sel),
+        .i_fetch_row_done  (fetch_row_done),
+        .o_fetch_grant     (fetch_grant),
+        .o_fetch_rsp_valid (fetch_rsp_valid),
+        .o_fetch_rsp_data  (fetch_rsp_data),
+        .o_fetch_rsp_is_dw (fetch_rsp_is_dw),
+        .o_dw_meta_tag     (dw_meta_tag),
+        .o_dw_meta_mask    (dw_meta_mask),
+        .o_dw_meta_offset  (dw_meta_offset),
+        .o_dw_meta_min     (dw_meta_min),
+        .o_dw_meta_max     (dw_meta_max),
+        .o_dw_meta_mul     (dw_meta_mul),
+        .o_dw_meta_right   (dw_meta_right),
+        .i_dw_lookup_tag   (pk_out_dw_tag),
+        .o_dw_lookup_addr  (dw_lookup_addr),
+        .o_dw_lookup_count (dw_lookup_count),
+        .i_ram_rd_busy     (i_ps_ram_rd_busy),
+        .i_ram_wr_busy     (i_ps_ram_wr_busy),
+        .o_ram_wr_en       (o_ps_ram_wr_en),
+        .o_ram_wr_addr     (o_ps_ram_wr_addr),
+        .o_ram_wr_data     (o_ps_ram_wr_data),
+        .o_ram_rd_en       (o_ps_ram_rd_en),
+        .o_ram_rd_addr     (o_ps_ram_rd_addr),
+        .i_ram_rd_data     (i_ps_ram_rd_data)
     );
 
     // 2. 主动窄 Fetch 重量化流水线
@@ -291,7 +267,6 @@ module npu_output_pipeline #(
         .i_fetch_grant        (fetch_grant),
         .i_fetch_rsp_valid    (fetch_rsp_valid),
         .i_fetch_rsp_data     (fetch_rsp_data),
-        .i_fetch_rsp_tile_done(fetch_rsp_tile_done),
         .i_fetch_rsp_is_dw    (fetch_rsp_is_dw),
         .i_dw_meta_tag        (dw_meta_tag),
         .i_dw_meta_mask       (dw_meta_mask),
@@ -300,9 +275,6 @@ module npu_output_pipeline #(
         .i_dw_meta_max        (dw_meta_max),
         .i_dw_meta_mul        (dw_meta_mul),
         .i_dw_meta_right      (dw_meta_right),
-        .i_dw_meta_address    (dw_meta_address),
-        .i_dw_meta_count      (dw_meta_count),
-        .i_dw_meta_last       (dw_meta_last),
         .i_dw_enable          (i_run_vector),
         .i_s16_req_valid      (i_s16_quant_valid),
         .i_s16_flush          (i_s16_quant_flush),
@@ -326,12 +298,8 @@ module npu_output_pipeline #(
         .o_out_mask           (rq_out_mask),
         .o_out_s16_mode       (rq_out_s16_mode),
         .o_out_row_last       (rq_out_row_last),
-        .o_out_tile_last      (rq_out_tile_last),
         .o_out_is_dw          (rq_out_is_dw),
-        .o_out_dw_tag         (rq_out_dw_tag),
-        .o_out_dw_addr        (rq_out_dw_addr),
-        .o_out_dw_count       (rq_out_dw_count),
-        .o_out_dw_last        (rq_out_dw_last)
+        .o_out_dw_tag         (rq_out_dw_tag)
     );
 
     // 3. 0-BRAM 1-beat 打包与直连握手
@@ -339,89 +307,69 @@ module npu_output_pipeline #(
         .p_bus_width     (p_bus_width),
         .p_compute_lanes (p_requant_compute_lanes)
     ) u_requant_to_oa_packer (
-        .clk            (clk),
-        .rst_n          (rst_n),
-        .i_clear        (requant_init_cfg),
-        .i_in_valid     (rq_out_valid),
-        .o_in_ready     (rq_out_ready),
-        .i_in_s8        (rq_out_s8),
-        .i_in_s16       (rq_out_s16),
-        .i_in_mask      (rq_out_mask),
-        .i_in_s16_mode  (rq_out_s16_mode),
-        .i_in_row_last  (rq_out_row_last),
-        .i_in_tile_last (rq_out_tile_last),
-        .i_in_is_dw     (rq_out_is_dw),
-        .i_in_dw_tag    (rq_out_dw_tag),
-        .i_in_dw_addr   (rq_out_dw_addr),
-        .i_in_dw_count  (rq_out_dw_count),
-        .i_in_dw_last   (rq_out_dw_last),
-        .o_out_valid    (pk_out_valid),
-        .i_out_ready    (pk_out_ready),
-        .o_out_data     (pk_out_data),
-        .o_out_mask     (pk_out_mask),
-        .o_out_row_last (pk_out_row_last),
-        .o_out_tile_last(pk_out_tile_last),
-        .o_out_is_dw    (pk_out_is_dw),
-        .o_out_dw_tag   (pk_out_dw_tag),
-        .o_out_dw_addr  (pk_out_dw_addr),
-        .o_out_dw_count (pk_out_dw_count),
-        .o_out_dw_last  (pk_out_dw_last)
+        .clk           (clk),
+        .rst_n         (rst_n),
+        .i_clear       (requant_init_cfg),
+        .i_in_valid    (rq_out_valid),
+        .o_in_ready    (rq_out_ready),
+        .i_in_s8       (rq_out_s8),
+        .i_in_s16      (rq_out_s16),
+        .i_in_mask     (rq_out_mask),
+        .i_in_s16_mode (rq_out_s16_mode),
+        .i_in_row_last (rq_out_row_last),
+        .i_in_is_dw    (rq_out_is_dw),
+        .i_in_dw_tag   (rq_out_dw_tag),
+        .o_out_valid   (pk_out_valid),
+        .i_out_ready   (pk_out_ready),
+        .o_out_data    (pk_out_data),
+        .o_out_mask    (pk_out_mask),
+        .o_out_is_dw   (pk_out_is_dw),
+        .o_out_dw_tag  (pk_out_dw_tag)
     );
 
     // 4. 统一 OA 写回控制（GEMM + VCE 2D 写回）
     oa_writer #(
         .VLEN           (p_size),
-        .DATA_WIDTH     (8),
         .REG_WIDTH      (p_reg_width),
         .BUS_WIDTH      (p_bus_width),
         .COUNT_WIDTH    (p_dim_count_width),
         .ENABLE_IS_MODE (p_enable_is_mode)
     ) u_oa_writer (
-        .clk                 (clk),
-        .rst_n               (rst_n),
-        .init_cfg            (i_exec_init_oa),
-        .oa_fifo_req         (1'b0),
-        .vec_valid_num_col   (),
-        .vec_valid_num_row   (),
-        .write_oa_req        (o_write_oa_req),
-        .write_oa_granted    (i_write_oa_granted),
-        .dst_base            (i_exec_dst_base),
-        .dst_row_stride_b    (i_dst_row_stride_b),
-        .k                   (i_exec_k),
-        .m                   (i_exec_m),
-        .ia_reuse_num        (i_ia_reuse_num_eff),
-        .is_mode             (i_is_mode),
-        .output_16bits       (i_run_16x8),
-        .coalesce_enable     (1'b0),
-        .coalesce_cols       (5'd1),
-        .coalesce_group_start(),
-        .coalesce_row_tiles  (),
-        .output_valid        (pk_out_valid),
-        .switch_row          (pk_out_row_last),
-        .output_ready        (pk_out_ready),
-        .output_mask         (pk_out_mask),
-        .output_data         (pk_out_data),
-        .i_vce_mode          (i_run_vector),
-        .i_vce_beat_valid    (pk_out_valid && pk_out_is_dw),
-        .i_vce_addr          (pk_out_dw_addr),
-        .i_vce_cols          (pk_out_dw_count),
-        .i_vce_tag           (pk_out_dw_tag),
-        .i_vce_stride        (i_dst_row_stride_b),
-        .i_vce_rows          (32'd1),
-        .o_vce_wr_done       (o_dw_quant_rsp_valid),
-        .o_vce_wr_tag        (o_dw_quant_rsp_tag),
-        .dma_start           (o_oa_dma_start),
-        .dma_base_addr       (o_oa_dma_base_addr),
-        .dma_row_stride      (o_oa_dma_row_stride),
-        .dma_rows_to_write   (o_oa_dma_rows_to_write),
-        .dma_burst_len_m1    (o_oa_dma_burst_len_m1),
-        .dma_src_wdata       (o_oa_dma_src_wdata),
-        .dma_src_wmask       (o_oa_dma_src_wmask),
-        .dma_src_wvalid      (o_oa_dma_src_wvalid),
-        .dma_src_wready      (i_oa_dma_src_wready),
-        .dma_busy            (i_oa_dma_busy),
-        .dma_done            (i_oa_dma_done),
-        .oa_calc_over        (o_oa_calc_over)
+        .clk               (clk),
+        .rst_n             (rst_n),
+        .init_cfg          (i_exec_init_oa),
+        .write_oa_req      (o_write_oa_req),
+        .write_oa_granted  (i_write_oa_granted),
+        .dst_base          (i_exec_dst_base),
+        .dst_row_stride_b  (i_dst_row_stride_b),
+        .k                 (i_exec_k),
+        .m                 (i_exec_m),
+        .ia_reuse_num      (i_ia_reuse_num_eff),
+        .is_mode           (i_is_mode),
+        .output_16bits     (i_run_16x8),
+        .output_valid      (pk_out_valid),
+        .output_ready      (pk_out_ready),
+        .output_mask       (pk_out_mask),
+        .output_data       (pk_out_data),
+        .i_vce_mode        (i_run_vector),
+        .i_vce_beat_valid  (pk_out_valid && pk_out_is_dw),
+        .i_vce_addr        (dw_lookup_addr),
+        .i_vce_cols        (dw_lookup_count),
+        .i_vce_tag         (pk_out_dw_tag),
+        .o_vce_wr_done     (o_dw_quant_rsp_valid),
+        .o_vce_wr_tag      (o_dw_quant_rsp_tag),
+        .dma_start         (o_oa_dma_start),
+        .dma_base_addr     (o_oa_dma_base_addr),
+        .dma_row_stride    (o_oa_dma_row_stride),
+        .dma_rows_to_write (o_oa_dma_rows_to_write),
+        .dma_burst_len_m1  (o_oa_dma_burst_len_m1),
+        .dma_src_wdata     (o_oa_dma_src_wdata),
+        .dma_src_wmask     (o_oa_dma_src_wmask),
+        .dma_src_wvalid    (o_oa_dma_src_wvalid),
+        .dma_src_wready    (i_oa_dma_src_wready),
+        .dma_busy          (i_oa_dma_busy),
+        .dma_done          (i_oa_dma_done),
+        .oa_calc_over      (o_oa_calc_over)
     );
 
 endmodule
