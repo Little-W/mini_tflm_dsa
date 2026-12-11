@@ -37,6 +37,16 @@
     input  wire logic [BUS_WIDTH/8-1:0] output_mask /* 当前输出拍的有效字节掩码 */,
     input  wire logic [BUS_WIDTH-1:0]   output_data /* 当前输出拍的总线数据 */,
 
+    input  wire logic                   i_vce_mode /* 向量子系统 2D 写回模式使能 */,
+    input  wire logic                   i_vce_beat_valid /* VCE 打包输出拍有效 */,
+    input  wire logic [REG_WIDTH-1:0]   i_vce_addr /* VCE 本次写回首字节地址 */,
+    input  wire logic [4:0]             i_vce_cols /* VCE 本次写回有效列数 */,
+    input  wire logic                   i_vce_tag /* VCE 写回事务标签 */,
+    input  wire logic [REG_WIDTH-1:0]   i_vce_stride /* VCE 相邻写回行字节步长 */,
+    input  wire logic [REG_WIDTH-1:0]   i_vce_rows /* VCE 本次写回行数 */,
+    output logic                        o_vce_wr_done /* VCE 本次写回事务完成脉冲 */,
+    output logic                        o_vce_wr_tag /* VCE 已完成写回事务标签 */,
+
     output logic                        dma_start /* DMA 接口：启动本次块传输 */,
     output logic [REG_WIDTH-1:0]        dma_base_addr /* 本次输出写回的首字节地址 */,
     output logic [REG_WIDTH-1:0]        dma_row_stride /* DMA 接口：相邻传输行的字节步长 */,
@@ -128,6 +138,20 @@
     logic                 beat_fire;
     logic                 rsp_fire;
     logic                 oa_calc_over_r;
+    logic                 vce_active_q;
+    logic [REG_WIDTH-1:0] vce_base_addr_q;
+    logic [REG_WIDTH-1:0] vce_stride_q;
+    logic [REG_WIDTH-1:0] vce_rows_q;
+    logic [7:0]           vce_burst_len_m1_q;
+    logic                 vce_tag_q;
+    logic                 vce_wr_done_r;
+    logic                 vce_wr_tag_r;
+    logic [4:0]           vce_beats_calc;
+
+    assign vce_beats_calc = (i_vce_cols == 5'd0) ? 5'd1 :
+        5'(({1'b0, i_vce_cols} + 6'(BYTE_PER_BEAT - 1)) >> LOG2_BPB);
+    assign o_vce_wr_done = vce_wr_done_r;
+    assign o_vce_wr_tag  = vce_wr_tag_r;
 
     wire is_mode_eff = (ENABLE_IS_MODE != 0) ? is_mode : 1'b0;
 
@@ -464,7 +488,7 @@
     assign dma_src_wmask = output_mask;
 
     assign dma_start = (state == S_START) && write_oa_granted;
-    assign dma_base_addr = tile_base_addr_cur;
+    assign dma_base_addr = vce_active_q ? vce_base_addr_q : tile_base_addr_cur;
     // 每个描述符覆盖当前 WS 组中已填充的行。
     logic [8:0] co_dma_rows;
     logic [REG_WIDTH-1:0] co_dma_stride;
@@ -608,12 +632,13 @@
             end
         end
     end
-    assign dma_row_stride = (cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_stride)
-                                                        : cfg_dst_row_stride_b;
-    assign dma_rows_to_write = (cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_rows)
-                                                           : REG_WIDTH'(rows_valid_cur_tile);
-    assign dma_burst_len_m1 = cfg_coalesce ? co_dma_len
-        : ((beats_per_row_cur_tile == '0) ? 8'd0 : 8'(beats_per_row_cur_tile - 1'b1));
+    assign dma_row_stride = vce_active_q ? vce_stride_q :
+        ((cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_stride) : cfg_dst_row_stride_b);
+    assign dma_rows_to_write = vce_active_q ? vce_rows_q :
+        ((cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_rows) : REG_WIDTH'(rows_valid_cur_tile));
+    assign dma_burst_len_m1 = vce_active_q ? vce_burst_len_m1_q :
+        (cfg_coalesce ? co_dma_len
+        : ((beats_per_row_cur_tile == '0) ? 8'd0 : 8'(beats_per_row_cur_tile - 1'b1)));
 
     assign write_done = (state == S_WRITE) && dma_done && !dma_done_q;
     assign oa_calc_over = oa_calc_over_r;
@@ -707,11 +732,21 @@
             row_in_tile <= '0;
             beats_in_row <= '0;
             oa_calc_over_r <= 1'b0;
+            vce_active_q <= 1'b0;
+            vce_base_addr_q <= '0;
+            vce_stride_q <= '0;
+            vce_rows_q <= REG_WIDTH'(1);
+            vce_burst_len_m1_q <= 8'd0;
+            vce_tag_q <= 1'b0;
+            vce_wr_done_r <= 1'b0;
+            vce_wr_tag_r <= 1'b0;
         end else begin
             dma_done_q <= dma_done;
             oa_calc_over_r <= 1'b0;
+            vce_wr_done_r <= 1'b0;
 
             if (init_cfg) begin
+                vce_active_q <= 1'b0;
                 state <= S_IDLE;
                 tiles_done <= '0;
                 tile_row_idx <= '0;
@@ -752,15 +787,29 @@
                             vec_valid_num_col_r <= (cols_valid_calc == '0) ? '0 : VCOL_W'(cols_valid_calc - 1'b1);
                             vec_valid_num_row_r <= (rows_valid_calc == '0) ? '0 : VCOL_W'(rows_valid_calc - 1'b1);
                         end
-                        if (cfg_has_tiles && (oa_fifo_req || output_valid)) begin
+                        if (i_vce_mode && i_vce_beat_valid) begin
+                            vce_active_q       <= 1'b1;
+                            vce_base_addr_q    <= i_vce_addr;
+                            vce_stride_q       <= i_vce_stride;
+                            vce_rows_q         <= (i_vce_rows == '0) ? REG_WIDTH'(1) : i_vce_rows;
+                            vce_burst_len_m1_q <= (vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1);
+                            vce_tag_q          <= i_vce_tag;
+                            state              <= S_REQ;
+                        end else if (!i_vce_mode && cfg_has_tiles && (oa_fifo_req || output_valid)) begin
+                            vce_active_q <= 1'b0;
                             state <= S_REQ;
                         end
                     end
 
                     S_REQ: begin
                         if (write_oa_granted) begin
-                            rows_valid_cur_tile <= rows_valid_calc;
-                            beats_per_row_cur_tile <= beats_per_row_calc;
+                            if (vce_active_q) begin
+                                rows_valid_cur_tile    <= (VCOL_W + 1)'(1);
+                                beats_per_row_cur_tile <= (VCOL_W + 1)'(vce_burst_len_m1_q) + (VCOL_W + 1)'(1);
+                            end else begin
+                                rows_valid_cur_tile    <= rows_valid_calc;
+                                beats_per_row_cur_tile <= beats_per_row_calc;
+                            end
                             row_in_tile <= '0;
                             beats_in_row <= '0;
 
@@ -770,15 +819,16 @@
 
                     S_START: begin
                         if (dma_start) begin
-                            next_tile_row_is_last_r <= next_tile_row_is_last_cur;
-                            next_tile_col_is_last_r <= next_tile_col_is_last_cur;
-                            next_tile_wrap_r <= next_tile_wrap_cur;
-                            next_tile_row_advance_r <= next_tile_row_advance_cur;
-                            next_tile_col_advance_r <= next_tile_col_advance_cur;
-                            next_tile_group_advance_r <= next_tile_group_advance_cur;
-                            vec_valid_num_col_next_r <= vec_valid_num_col_next_w[VCOL_W-1:0];
-                            vec_valid_num_row_next_r <= vec_valid_num_row_next_w[VCOL_W-1:0];
-
+                            if (!vce_active_q) begin
+                                next_tile_row_is_last_r <= next_tile_row_is_last_cur;
+                                next_tile_col_is_last_r <= next_tile_col_is_last_cur;
+                                next_tile_wrap_r <= next_tile_wrap_cur;
+                                next_tile_row_advance_r <= next_tile_row_advance_cur;
+                                next_tile_col_advance_r <= next_tile_col_advance_cur;
+                                next_tile_group_advance_r <= next_tile_group_advance_cur;
+                                vec_valid_num_col_next_r <= vec_valid_num_col_next_w[VCOL_W-1:0];
+                                vec_valid_num_row_next_r <= vec_valid_num_row_next_w[VCOL_W-1:0];
+                            end
                             state <= S_WRITE;
                         end
                     end
@@ -796,6 +846,12 @@
                             end
                         end
                         if (write_done) begin
+                            if (vce_active_q) begin
+                                vce_active_q  <= 1'b0;
+                                vce_wr_done_r <= 1'b1;
+                                vce_wr_tag_r  <= vce_tag_q;
+                                state         <= S_IDLE;
+                            end else begin
                             tiles_done <= tiles_done + 1'b1;
 
                             if (cfg_coalesce && !cfg_is_mode) begin
@@ -858,11 +914,22 @@
                                 state <= S_IDLE;
 
                             end
+                            end
                         end
                     end
 
                     S_DONE: begin
-                        state <= S_DONE;
+                        if (i_vce_mode && i_vce_beat_valid) begin
+                            vce_active_q       <= 1'b1;
+                            vce_base_addr_q    <= i_vce_addr;
+                            vce_stride_q       <= i_vce_stride;
+                            vce_rows_q         <= (i_vce_rows == '0) ? REG_WIDTH'(1) : i_vce_rows;
+                            vce_burst_len_m1_q <= (vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1);
+                            vce_tag_q          <= i_vce_tag;
+                            state              <= S_REQ;
+                        end else begin
+                            state <= S_DONE;
+                        end
                     end
 
                     default: state <= S_IDLE;

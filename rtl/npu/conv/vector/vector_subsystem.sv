@@ -71,6 +71,9 @@ module vector_subsystem #(
   output logic signed [31:0] o_dw_quant_req_offset,
   output logic signed [31:0] o_dw_quant_req_minimum,
   output logic signed [31:0] o_dw_quant_req_maximum,
+  output logic [31:0] o_dw_quant_req_address,
+  output logic [4:0] o_dw_quant_req_count,
+  output logic o_dw_quant_req_last,
   input  wire logic i_dw_quant_rsp_valid,
   input  wire logic i_dw_quant_rsp_tag,
   input  wire logic i_dw_quant_rsp_cancelled,
@@ -586,6 +589,9 @@ module vector_subsystem #(
         .quant_req_offset         (o_dw_quant_req_offset),
         .quant_req_minimum        (o_dw_quant_req_minimum),
         .quant_req_maximum        (o_dw_quant_req_maximum),
+        .quant_req_address        (o_dw_quant_req_address),
+        .quant_req_count          (o_dw_quant_req_count),
+        .quant_req_last           (o_dw_quant_req_last),
         .quant_rsp_valid          (i_dw_quant_rsp_valid),
         .quant_rsp_tag            (i_dw_quant_rsp_tag),
         .quant_rsp_cancelled      (i_dw_quant_rsp_cancelled),
@@ -715,6 +721,9 @@ module vector_subsystem #(
       assign o_dw_quant_req_offset  = '0;
       assign o_dw_quant_req_minimum = '0;
       assign o_dw_quant_req_maximum = '0;
+      assign o_dw_quant_req_address = '0;
+      assign o_dw_quant_req_count   = '0;
+      assign o_dw_quant_req_last    = 1'b0;
       for (genvar lane = 0; lane < p_tile; lane++) begin : g_quant_zero
         assign o_dw_quant_req_accumulator[lane] = '0;
         assign o_dw_quant_req_multiplier[lane]  = '0;

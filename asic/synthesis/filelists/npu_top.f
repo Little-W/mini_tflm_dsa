@@ -246,20 +246,11 @@
 ../../rtl/npu/loaders/kernel/kernel_candidate_equal.sv
 ../../rtl/npu/loaders/kernel/kernel_burst_encode.sv
 
-../../rtl/npu/writeback/s8/vec_s8_fifo_group_end.sv
-../../rtl/npu/writeback/s8/vec_s8_fifo_read_enable.sv
-../../rtl/npu/writeback/s8/vec_s8_fifo_row_match.sv
-../../rtl/npu/writeback/s8/vec_s8_to_fifo_full.sv
-../../rtl/npu/writeback/s8/vec_s8_to_fifo_linear.sv
-../../rtl/npu/writeback/s8/vec_s8_to_fifo.sv
-../../rtl/npu/writeback/common/vec_s8_fifo_row_ram.sv
-../../rtl/npu/writeback/common/fifo_ready_threshold.sv
-../../rtl/npu/writeback/s16/vec_s16_to_fifo.sv
-../../rtl/npu/writeback/s16/fifo_s16_issue_full.sv
 ../../rtl/npu/writeback/requant/vec_requant.sv
+../../rtl/npu/writeback/bridge/ps_result_ring_bridge.sv
+../../rtl/npu/writeback/packer/requant_to_oa_packer.sv
 ../../rtl/npu/writeback/requant/requant_shift_pipeline.sv
 ../../rtl/npu/writeback/requant/requant_compute_lane.sv
-../../rtl/npu/writeback/requant/requant_group_buffer.sv
 ../../rtl/npu/writeback/requant/requant_shared_multiplier.sv
 ../../rtl/npu/writeback/writer/oa_writer.sv
 ../../rtl/npu/writeback/writer/oa_writer_compare.sv

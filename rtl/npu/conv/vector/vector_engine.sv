@@ -58,6 +58,9 @@ module vector_engine #(
   output logic signed [31:0] quant_req_offset, // 共享量化的输出零点偏移
   output logic signed [31:0] quant_req_minimum, // 共享量化的激活下限
   output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
+  output logic [31:0] quant_req_address, // 共享量化写回目标字节地址
+  output logic [4:0] quant_req_count, // 共享量化有效通道数量
+  output logic quant_req_last, // 共享量化当前任务末像素标志
   input wire logic quant_rsp_valid, // 共享量化返回数据有效
   input wire logic quant_rsp_tag, // 共享量化返回结果的存储编号
   input wire logic quant_rsp_cancelled, // 共享量化流水取消当前任务响应标志
@@ -1036,8 +1039,8 @@ module vector_engine #(
       assign writeback_words[32*word_index+:32] = normal_word;
     end
   end
-  assign writeback_request_valid = depthwise ?
-      (dw_result_ready[dw_result_read_slot] && !state_failed) : state==WRITE_PREP;
+  // DW_CONV_2D S8 统一由 npu_output_pipeline -> oa_writer 写回，旁路 vector_banked_writeback。
+  assign writeback_request_valid = depthwise ? 1'b0 : (state == WRITE_PREP);
   assign writeback_request_address = depthwise ? dw_result_address[dw_result_read_slot] : write_origin;
   assign writeback_request_bytes = depthwise ? $clog2(4*TILE+1)'(dw_result_count[dw_result_read_slot]) :
       $clog2(4*TILE+1)'(write_total);
@@ -1125,6 +1128,9 @@ module vector_engine #(
   assign quant_req_offset = c.output_offset;
   assign quant_req_minimum = c.activation_min;
   assign quant_req_maximum = c.activation_max;
+  assign quant_req_address = dw_snapshot_address;
+  assign quant_req_count   = 5'(active);
+  assign quant_req_last    = dw_snapshot_last;
   for (genvar lane=0;lane<TILE;lane++) begin : g_quant_request_mask
     assign quant_req_mask[lane] = active_lane_mask[lane];
   end
@@ -1614,32 +1620,30 @@ module vector_engine #(
   // 完成的像素保存到独立存储行，同一边沿将累加存储初始化为下一像素的偏置。
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
-    logic read_pending, data_valid;
+    logic read_pending;
     assign o_ps_write_en = rst_n && dw_snapshot_fire && !shared_storage_or_quant_error && !s16_dw_active;
     assign o_ps_write_addr = '0;
-    assign o_ps_read_en = read_pending && !state_failed && !shared_storage_or_quant_error && !s16_dw_active;
+    // 仅在下游结果池就绪且槽位空闲时发起 PS SRAM 读取，避免长时间占用读口并保证响应同拍直通写入结果池。
+    assign o_ps_read_en = read_pending && quant_req_ready && !dw_result_reserved[dw_quant_next_slot] &&
+        !state_failed && !shared_storage_or_quant_error && !s16_dw_active;
     assign o_ps_read_addr = '0;
-    assign dw_snapshot_data_ready = data_valid || i_ps_read_valid;
+    assign dw_snapshot_data_ready = i_ps_read_valid;
     for (genvar entry=0;entry<TILE;entry++) begin : g_channel
       assign o_ps_write_data[32*entry+:32] = dw_snapshot_value[entry];
       assign quant_req_accumulator[entry] = $signed(i_ps_read_data[32*entry+:32]);
     end
-    // 写入和读取分处相邻周期；RAM 输出保持有效，直到该像素的量化输入全部接收。
+    // 若响应拍未成功握手（下游瞬态反压），自动重挂 read_pending，不依赖共享 SRAM 读口跨拍保持。
     always_ff @(posedge clk or negedge rst_n) begin
       if (!rst_n) begin
         read_pending <= 1'b0;
-        data_valid <= 1'b0;
       end else if ((state==CHECK) || state_failed) begin
         read_pending <= 1'b0;
-        data_valid <= 1'b0;
       end else begin
         if (o_ps_read_en) read_pending <= 1'b0;
-        if (i_ps_read_valid) data_valid <= 1'b1;
+        if (i_ps_read_valid && !dw_quant_last_issue) read_pending <= 1'b1;
         if (dw_snapshot_fire && !s16_dw_active) begin
           read_pending <= 1'b1;
-          data_valid <= 1'b0;
         end
-        if (dw_quant_last_issue) data_valid <= 1'b0;
       end
     end
   end else begin : g_private_snapshot
@@ -1710,8 +1714,10 @@ module vector_engine #(
         dw_result_last[dw_quant_next_slot] <= dw_snapshot_last;
         dw_quant_next_slot <= !dw_quant_next_slot;
       end
-      if (dw_quant_complete)
-        dw_result_ready[quant_rsp_tag] <= 1'b1;
+      if (dw_quant_complete) begin
+        dw_result_ready[quant_rsp_tag]    <= 1'b0;
+        dw_result_reserved[quant_rsp_tag] <= 1'b0;
+      end
       if (dw_result_accept) begin
         dw_result_ready[dw_result_read_slot] <= 1'b0;
         dw_result_reserved[dw_result_read_slot] <= 1'b0;

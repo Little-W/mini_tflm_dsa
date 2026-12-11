@@ -190,12 +190,9 @@ module npu_top #(
     SHARED_TOTAL_BYTES <= 9 * SHARED_BANK_BYTES &&
     SHARED_TOTAL_BYTES % SHARED_BANK_BYTES == 0;
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
-    // 共享重量化并行通道数：结合 16 PE / 8 PE 向量吞吐与 65k LUT 面积预算动态匹配
-    // 16 PE 下配置 8 路并行（8 通道单拍完成、16 通道仅需 2 批），8 PE 下配置 4 路并行
+    // 共享重量化并行通道数：主动 Fetch 模式下对齐 Shared PS SRAM 128-bit（4 × 32-bit）读位宽，彻底解耦 SIZE 与并行通道数
     localparam int unsigned REQUANT_COMPUTE_LANES =
-    SHARED_RAM_ENABLED && SHARED_PHYSICAL_BANKS < 8 && SIZE > 2 && (SIZE % 2) == 0 ?
-        ((VECTOR_PE_COUNT >= 16 && SIZE >= 8 && (SIZE % 8) == 0) ? 8 :
-         (SIZE >= 4 && (SIZE % 4) == 0) ? 4 : 2) : SIZE;
+    (SIZE >= 4 && (SIZE % 4) == 0) ? 4 : SIZE;
     localparam int unsigned SHARED_PHYSICAL_BANKS_WIDTH =
     ($clog2(SHARED_PHYSICAL_BANKS+1) > 0) ? $clog2(SHARED_PHYSICAL_BANKS+1) : 1;
     localparam int unsigned SHARED_MAX_IA_BANKS =
@@ -741,10 +738,24 @@ module npu_top #(
     logic signed [31:0] dw_quant_offset;
     logic signed [31:0] dw_quant_minimum;
     logic signed [31:0] dw_quant_maximum;
+    logic [31:0] dw_quant_req_address;
+    logic [4:0] dw_quant_req_count;
+    logic dw_quant_req_last;
     logic dw_quant_rsp_valid;
     logic dw_quant_rsp_tag;
     logic dw_quant_cancelled;
     logic [1:0] dw_quant_cancelled_mask;
+
+    // 输出流水线统一结果池 Shared PS SRAM 仲裁信号
+    logic [SHARED_PS_ADDR_WIDTH-1:0] out_ring_base_addr;
+    logic out_ps_ram_rd_busy;
+    logic out_ps_ram_wr_busy;
+    logic [3:0] out_ps_ram_wr_en;
+    logic [SHARED_PS_ADDR_WIDTH-1:0] out_ps_ram_wr_addr [0:3];
+    logic [127:0] out_ps_ram_wr_data [0:3];
+    logic [3:0] out_ps_ram_rd_en;
+    logic [SHARED_PS_ADDR_WIDTH-1:0] out_ps_ram_rd_addr [0:3];
+    logic [127:0] out_ps_ram_rd_data [0:3];
 
     vector_subsystem #(
         .p_vector_capable(VECTOR_ENGINE_CAPABLE),
@@ -807,11 +818,14 @@ module npu_top #(
         .o_dw_quant_req_offset(dw_quant_offset),
         .o_dw_quant_req_minimum(dw_quant_minimum),
         .o_dw_quant_req_maximum(dw_quant_maximum),
+        .o_dw_quant_req_address(dw_quant_req_address),
+        .o_dw_quant_req_count(dw_quant_req_count),
+        .o_dw_quant_req_last(dw_quant_req_last),
         .i_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .i_dw_quant_rsp_tag(dw_quant_rsp_tag),
         .i_dw_quant_rsp_cancelled(dw_quant_cancelled),
         .i_dw_quant_rsp_cancelled_mask(dw_quant_cancelled_mask),
-        .i_dw_quant_rsp_data(requant_out),
+        .i_dw_quant_rsp_data('{default: 8'sd0}),
         .o_weight_read_en(engine_o_weight_read_en),
         .o_weight_read_addr(engine_o_weight_read_addr),
         .i_weight_read_valid(engine_i_weight_read_valid),
@@ -1232,13 +1246,39 @@ module npu_top #(
         assign ram_i_ia_write_mask[1] = run_vector ? '0 : ia_ram_write_mask[1];
         assign ram_i_ia_shared_write_data = run_vector ?
             vector_shared_store_o_ia_write_data : ia_ram_shared_write_data;
+        // 顶部 64 行作为统一结果池（ps_result_ring_bridge），上游 ps_buffer / vector_shared_store 享有 1-bit 严格优先仲裁。
+        localparam int unsigned PS_ROWS_PER_BANK_SHIFT = $clog2(SHARED_BANK_BYTES / 64);
+        localparam int unsigned OUT_RING_ROWS = 64;
+        wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] active_ps_banks_live =
+            SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - ram_i_cfg_ia_banks;
+        assign out_ring_base_addr =
+            (SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
+            SHARED_PS_ADDR_WIDTH'(OUT_RING_ROWS);
+
+        wire [3:0] up_ps_read_en  = run_vector ? vector_shared_store_o_ps_read_en  : ps_ram_read_en;
+        wire [3:0] up_ps_write_en = run_vector ? vector_shared_store_o_ps_write_en : ps_ram_write_en;
+        wire up_ps_rd_any = |up_ps_read_en;
+        wire up_ps_wr_any = |up_ps_write_en;
+
+        assign out_ps_ram_rd_busy = !ram_request_enable || up_ps_rd_any;
+        assign out_ps_ram_wr_busy = !ram_request_enable || up_ps_wr_any;
+
         assign ram_i_ps_read_en = !ram_request_enable ? 4'b0000 :
-            run_vector ? vector_shared_store_o_ps_read_en : ps_ram_read_en;
+            (up_ps_rd_any ? up_ps_read_en : out_ps_ram_rd_en);
         assign ram_i_ps_write_en = !ram_request_enable ? 4'b0000 :
-            run_vector ? vector_shared_store_o_ps_write_en : ps_ram_write_en;
-        assign ram_i_ps_read_addr = run_vector ? vector_shared_store_o_ps_read_addr : ps_ram_read_addr;
-        assign ram_i_ps_write_addr = run_vector ? vector_shared_store_o_ps_write_addr : ps_ram_write_addr;
-        assign ram_i_ps_write_data = run_vector ? vector_shared_store_o_ps_write_data : ps_ram_write_data;
+            (up_ps_wr_any ? up_ps_write_en : out_ps_ram_wr_en);
+        for (genvar ps_b = 0; ps_b < 4; ps_b++) begin : g_ps_arb_mux
+            assign ram_i_ps_read_addr[ps_b] = up_ps_rd_any ?
+                (run_vector ? vector_shared_store_o_ps_read_addr[ps_b] : ps_ram_read_addr[ps_b]) :
+                out_ps_ram_rd_addr[ps_b];
+            assign ram_i_ps_write_addr[ps_b] = up_ps_wr_any ?
+                (run_vector ? vector_shared_store_o_ps_write_addr[ps_b] : ps_ram_write_addr[ps_b]) :
+                out_ps_ram_wr_addr[ps_b];
+            assign ram_i_ps_write_data[ps_b] = up_ps_wr_any ?
+                (run_vector ? vector_shared_store_o_ps_write_data[ps_b] : ps_ram_write_data[ps_b]) :
+                out_ps_ram_wr_data[ps_b];
+            assign out_ps_ram_rd_data[ps_b] = ram_o_ps_read_data[ps_b];
+        end
         assign s16_ps_ram_active = (|ram_i_ps_read_en) || (|ram_i_ps_write_en);
         assign ia_ram_read_data = ram_o_ia_read_data;
         assign ps_ram_read_data = ram_o_ps_read_data;
@@ -1322,6 +1362,10 @@ module npu_top #(
         assign vector_shared_store_o_ps_idle = 1'b1;
         assign s16_ps_ram_active = 1'b0;
         assign vector_shared_store_o_error = 1'b0;
+        assign out_ring_base_addr = '0;
+        assign out_ps_ram_rd_busy = 1'b0;
+        assign out_ps_ram_wr_busy = 1'b0;
+        assign out_ps_ram_rd_data = '{default: '0};
     end endgenerate
 
     //========================================
@@ -1551,35 +1595,67 @@ module npu_top #(
         .p_enable_is_mode(ENABLE_IS_MODE),
         .p_enable_per_channel(ENABLE_PER_CHANNEL),
         .p_ia_reuse_num_max(IA_REUSE_NUM_MAX),
-        .p_oa_fifo_banks(OA_FIFO_BANKS),
-        .p_oa_s16_fifo_banks(OA_S16_FIFO_BANKS),
         .p_reg_width(REG_WIDTH),
         .p_requant_max_ia_reuse(IA_REUSE_NUM_MAX),
         .p_size(SIZE),
         .p_requant_compute_lanes(REQUANT_COMPUTE_LANES),
-        .p_s16_reserve_width(OA_S16_RESERVE_WIDTH),
-        .p_s8_reserve_width(OA_S8_RESERVE_WIDTH),
-        .p_int8_profile(INT8_PROFILE)
+        .p_shared_ram_enabled(SHARED_RAM_ENABLED),
+        .p_ps_addr_width(SHARED_PS_ADDR_WIDTH),
+        .p_ring_rows(64)
     ) u_output_pipeline (
         .clk(clk),
         .rst_n(core_rst_n),
         .i_acc_data_out(acc_data_out),
         .i_acc_data_valid(acc_data_valid),
+        .i_tile_calc_over(tile_calc_over),
+        .i_ps_capacity_fault(ps_capacity_fault),
+        .i_ring_base_addr(out_ring_base_addr),
+        .i_ps_ram_rd_busy(out_ps_ram_rd_busy),
+        .i_ps_ram_wr_busy(out_ps_ram_wr_busy),
+        .o_ps_ram_wr_en(out_ps_ram_wr_en),
+        .o_ps_ram_wr_addr(out_ps_ram_wr_addr),
+        .o_ps_ram_wr_data(out_ps_ram_wr_data),
+        .o_ps_ram_rd_en(out_ps_ram_rd_en),
+        .o_ps_ram_rd_addr(out_ps_ram_rd_addr),
+        .i_ps_ram_rd_data(out_ps_ram_rd_data),
         .i_act_max(act_max),
         .i_act_min(act_min),
         .i_cfg_dataflow_mode_eff(cfg_dataflow_mode_eff),
         .i_dst_row_stride_b(dst_row_stride_b),
         .i_dst_zp(dst_zp),
-        .i_dw_quant_accumulator(dw_quant_accumulator),
-        .i_dw_quant_mask(dw_quant_mask),
-        .i_dw_quant_maximum(dw_quant_maximum),
-        .i_dw_quant_minimum(dw_quant_minimum),
-        .i_dw_quant_multiplier(dw_quant_multiplier),
-        .i_dw_quant_offset(dw_quant_offset),
-        .i_dw_quant_req_tag(dw_quant_req_tag),
+        .i_exec_dst_base(exec_dst_base),
+        .i_exec_init_oa(exec_init_oa),
+        .i_exec_init_requant(exec_init_requant),
+        .i_exec_k(exec_k),
+        .i_exec_m(exec_m),
+        .i_exec_q_mult(exec_q_mult),
+        .i_exec_q_shift(exec_q_shift),
+        .i_exec_stream_k(exec_stream_k),
+        .i_exec_stream_m(exec_stream_m),
+        .i_ia_reuse_num_eff(ia_reuse_num_eff),
+        .i_is_mode(is_mode),
+        .i_run_16x8(run_16x8),
+        .i_run_vector(run_vector),
+        .i_use_per_channel_eff(use_per_channel_eff),
+        .i_output_pending(output_pending),
+        .i_requant_group_rows(requant_group_rows),
         .i_dw_quant_req_valid(dw_quant_req_valid),
+        .o_dw_quant_req_ready(dw_quant_req_ready),
+        .i_dw_quant_req_tag(dw_quant_req_tag),
+        .i_dw_quant_accumulator(dw_quant_accumulator),
+        .i_dw_quant_multiplier(dw_quant_multiplier),
         .i_dw_quant_right(dw_quant_right),
-        .i_requant_group_waiting(1'b0),
+        .i_dw_quant_mask(dw_quant_mask),
+        .i_dw_quant_offset(dw_quant_offset),
+        .i_dw_quant_minimum(dw_quant_minimum),
+        .i_dw_quant_maximum(dw_quant_maximum),
+        .i_dw_quant_req_address(dw_quant_req_address),
+        .i_dw_quant_req_count(dw_quant_req_count),
+        .i_dw_quant_req_last(dw_quant_req_last),
+        .o_dw_quant_rsp_valid(dw_quant_rsp_valid),
+        .o_dw_quant_rsp_tag(dw_quant_rsp_tag),
+        .o_dw_quant_cancelled(dw_quant_cancelled),
+        .o_dw_quant_cancelled_mask(dw_quant_cancelled_mask),
         .i_s16_quant_valid(s16_shared_req_valid),
         .o_s16_quant_ready(s16_shared_req_ready),
         .i_s16_quant_tag(s16_shared_req_tag),
@@ -1595,63 +1671,32 @@ module npu_top #(
         .o_s16_quant_error(s16_shared_rsp_error),
         .i_s16_quant_flush(s16_shared_flush),
         .o_s16_quant_idle(s16_shared_idle),
-        .i_exec_dst_base(exec_dst_base),
-        .i_exec_init_oa(exec_init_oa),
-        .i_exec_init_requant(exec_init_requant),
-        .i_exec_k(exec_k),
-        .i_exec_m(exec_m),
-        .i_exec_q_mult(exec_q_mult),
-        .i_exec_q_shift(exec_q_shift),
-        .i_exec_stream_k(exec_stream_k),
-        .i_exec_stream_m(exec_stream_m),
-        .i_ia_reuse_num_eff(ia_reuse_num_eff),
-        .i_init_cfg_oa(init_cfg_oa),
-        .i_is_mode(is_mode),
+        .o_load_quant_req(load_quant_req),
         .i_load_quant_granted(load_quant_granted),
-        .i_oa_chunk_cols_pre(oa_chunk_cols_pre),
-        .i_oa_dma_busy(oa_dma_busy),
-        .i_oa_dma_done(oa_dma_done),
-        .i_oa_dma_src_wready(oa_dma_src_wready),
-        .i_oa_is_coalesce_pre(oa_is_coalesce_pre),
-        .i_oa_ws_coalesce_pre(oa_ws_coalesce_pre),
-        .i_output_s16_ready_threshold(output_s16_ready_threshold),
-        .i_output_s8_ready_threshold(output_s8_ready_threshold),
-        .i_output_pending(output_pending),
-        .i_ps_capacity_fault(ps_capacity_fault),
+        .o_quant_params_valid(quant_params_valid),
+        .o_quant_dma_start(quant_dma_start),
+        .o_quant_dma_base_addr(quant_dma_base_addr),
+        .o_quant_dma_burst_len_m1(quant_dma_burst_len_m1),
         .i_quant_dma_raw_data(quant_dma_raw_data),
         .i_quant_dma_raw_valid(quant_dma_raw_valid),
-        .i_requant_group_rows(requant_group_rows),
-        .i_requant_group_start(requant_group_start),
-        .i_run_16x8(run_16x8),
-        .i_run_vector(run_vector),
-        .i_tile_calc_over(tile_calc_over),
-        .i_use_per_channel_eff(use_per_channel_eff),
-        .i_write_oa_granted(write_oa_granted),
-        .o_dw_quant_req_ready(dw_quant_req_ready),
-        .o_dw_quant_cancelled(dw_quant_cancelled),
-        .o_dw_quant_cancelled_mask(dw_quant_cancelled_mask),
-        .o_dw_quant_rsp_tag(dw_quant_rsp_tag),
-        .o_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .o_fifo_full_flag(fifo_full_flag),
         .o_fifo_issue_full_flag(fifo_issue_full_flag),
         .o_fifo_issue_blocked(fifo_issue_blocked),
-        .o_load_quant_req(load_quant_req),
+        .o_requant_group_ready(requant_group_ready),
         .o_oa_calc_over(oa_calc_over),
+        .o_write_oa_req(write_oa_req),
+        .i_write_oa_granted(write_oa_granted),
+        .o_oa_dma_start(oa_dma_start),
         .o_oa_dma_base_addr(oa_dma_base_addr),
-        .o_oa_dma_burst_len_m1(oa_dma_burst_len_m1),
         .o_oa_dma_row_stride(oa_dma_row_stride),
         .o_oa_dma_rows_to_write(oa_dma_rows_to_write),
+        .o_oa_dma_burst_len_m1(oa_dma_burst_len_m1),
         .o_oa_dma_src_wdata(oa_dma_src_wdata),
         .o_oa_dma_src_wmask(oa_dma_src_wmask),
         .o_oa_dma_src_wvalid(oa_dma_src_wvalid),
-        .o_oa_dma_start(oa_dma_start),
-        .o_quant_dma_base_addr(quant_dma_base_addr),
-        .o_quant_dma_burst_len_m1(quant_dma_burst_len_m1),
-        .o_quant_dma_start(quant_dma_start),
-        .o_quant_params_valid(quant_params_valid),
-        .o_requant_group_ready(requant_group_ready),
-        .o_requant_out(requant_out),
-        .o_write_oa_req(write_oa_req)
+        .i_oa_dma_src_wready(oa_dma_src_wready),
+        .i_oa_dma_busy(oa_dma_busy),
+        .i_oa_dma_done(oa_dma_done)
     );
 
     npu_operand_cache_bridge #(

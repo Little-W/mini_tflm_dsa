@@ -391,8 +391,9 @@ assign o_active_ia_cache_blocks = p_shared_ram_enabled ?
 assign active_ps_pool_bytes = p_shared_ram_enabled ?
         32'(p_shared_total_bytes) - o_shared_ia_banks_q * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
 assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_q) : 32'd4;
+// 为统一输出池（ps_result_ring_bridge，64 行）预留 Shared PS SRAM 顶部空间，避免与 ps_frame_store 重叠。
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
-        32'(p_shared_bank_bytes / 16) : active_ps_pool_bytes >> 6;
+        32'(p_shared_bank_bytes / 16 - 88) : active_ps_pool_bytes >> 6;
 assign o_shared_allocation_invalid = shared_allocation_invalid_q;
 assign cfg_16bits_ia_eff = (p_ia_data_width > 8) ? i_cfg_16bits_ia : 1'b0;
 assign cfg_stream_is_mode = i_cfg_16x8 ? 1'b0 : i_cfg_dataflow_mode_eff;
