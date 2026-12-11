@@ -38,15 +38,10 @@
     input  wire logic [BUS_WIDTH-1:0]   output_data /* 当前输出拍的总线数据 */,
 
     output logic                        dma_start /* DMA 接口：启动本次块传输 */,
-    output logic                        dma_is_write /* DMA 接口：块传输方向选择，置位表示写入 */,
-    output logic                        dma_linear_read_mode /* DMA 接口：启用逐行单拍读取模式 */,
     output logic [REG_WIDTH-1:0]        dma_base_addr /* 本次输出写回的首字节地址 */,
     output logic [REG_WIDTH-1:0]        dma_row_stride /* DMA 接口：相邻传输行的字节步长 */,
-    output logic [REG_WIDTH-1:0]        dma_rows_to_read /* 本次输出写回命令的行数 */,
+    output logic [REG_WIDTH-1:0]        dma_rows_to_write /* 本次输出写回命令的行数 */,
     output logic [7:0]                  dma_burst_len_m1 /* DMA 接口：每行突发传输拍数减一 */,
-    output logic                        dma_slot_id /* DMA 接口：读取结果写入的缓存槽号 */,
-    output logic                        dma_use_16bits /* 写回 DMA 接口的元素精度选择 */,
-    output logic signed [REG_WIDTH-1:0] dma_lhs_zp /* 写回 DMA 通用接口的零点字段 */,
     output logic [BUS_WIDTH-1:0]        dma_src_wdata /* DMA 接口：发送到写引擎的总线数据 */,
     output logic [BUS_WIDTH/8-1:0]      dma_src_wmask /* DMA 接口：发送到写引擎的逐字节使能 */,
     output logic                        dma_src_wvalid /* DMA 接口：待发送写数据有效 */,
@@ -54,7 +49,6 @@
     input  wire logic                        dma_busy /* DMA 接口：块传输正在执行 */,
     input  wire logic                        dma_done /* DMA 接口：本次块传输完成 */,
 
-    output logic write_done /* 当前输出写回命令已经完成 */,
     output logic oa_calc_over /* 当前任务的全部输出结果已经写回 */
 );
 
@@ -120,6 +114,7 @@
     logic                 tile_row_is_last;
     logic                 tile_col_is_last;
     logic                 dma_done_q;
+    logic                 write_done;
     logic [VCOL_W-1:0]    row_in_tile;
     logic [VCOL_W:0]      beats_in_row;
     logic [VCOL_W:0]      beats_per_row;
@@ -469,8 +464,6 @@
     assign dma_src_wmask = output_mask;
 
     assign dma_start = (state == S_START) && write_oa_granted;
-    assign dma_is_write = 1'b1;
-    assign dma_linear_read_mode = 1'b0;
     assign dma_base_addr = tile_base_addr_cur;
     // 每个描述符覆盖当前 WS 组中已填充的行。
     logic [8:0] co_dma_rows;
@@ -617,13 +610,10 @@
     end
     assign dma_row_stride = (cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_stride)
                                                         : cfg_dst_row_stride_b;
-    assign dma_rows_to_read = (cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_rows)
+    assign dma_rows_to_write = (cfg_coalesce && !cfg_is_mode) ? REG_WIDTH'(co_dma_rows)
                                                            : REG_WIDTH'(rows_valid_cur_tile);
     assign dma_burst_len_m1 = cfg_coalesce ? co_dma_len
         : ((beats_per_row_cur_tile == '0) ? 8'd0 : 8'(beats_per_row_cur_tile - 1'b1));
-    assign dma_slot_id = 1'b0;
-    assign dma_use_16bits = cfg_output_16bits;
-    assign dma_lhs_zp = '0;
 
     assign write_done = (state == S_WRITE) && dma_done && !dma_done_q;
     assign oa_calc_over = oa_calc_over_r;

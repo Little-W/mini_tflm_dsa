@@ -31,7 +31,7 @@ module vector_engine_operand_store #(
 ) (
   input wire logic clk, // 模块工作时钟。
   input wire logic rst_n, // 低有效复位输入。
-  input wire logic [31:0] i_win_rsp_col, // 返回窗口数据的起始通道索引。
+  input wire logic [$clog2(p_tile)-1:0] i_win_rsp_col, // 返回窗口数据的起始通道索引。
   input wire logic signed [15:0] i_win_rsp_data [p_window_lanes], // 卷积前端返回的逐通道十六位数据。
   input wire logic [p_window_lanes-1:0] i_win_rsp_mask, // 本拍返回窗口数据的有效通道掩码。
   output logic signed [31:0] o_quant_req_multiplier [p_tile], // 各通道量化请求使用的三十二位乘数。
@@ -126,7 +126,7 @@ module vector_engine_operand_store #(
   input wire logic signed [15:0] i_zo_ema_write_data,
   output logic signed [15:0] o_add_input_saved16
 );
-  logic [31:0] win_rsp_col;
+  logic [$clog2(p_tile)-1:0] win_rsp_col;
   logic signed [15:0] win_rsp_data [p_window_lanes];
   logic [p_window_lanes-1:0] win_rsp_mask;
   logic signed [31:0] quant_req_multiplier [p_tile];
@@ -697,12 +697,12 @@ module vector_engine_operand_store #(
   end
   for (genvar lane=0;lane<p_window_lanes;lane++) begin : g_window_write_address
     logic [p_input_index_w:0] column_sum;
-    assign column_sum ={1'b0,win_rsp_col[p_input_index_w-1:0]}+(p_input_index_w+1)'(lane);
+    assign column_sum =(p_input_index_w+1)'(win_rsp_col)+(p_input_index_w+1)'(lane);
     logic [p_input_index_w+1:0] column_difference;
     // 扩展减法保留最高借位，完整宽度同时参与四态算术传播。
     assign column_difference = {1'b0,column_sum} - (p_input_index_w+2)'(active);
     assign window_write_valid[lane]=window_response_fire && win_rsp_mask[lane] &&
-        win_rsp_col<32'(active) && column_difference[p_input_index_w+1];
+        p_active_count_w'(win_rsp_col)<active && column_difference[p_input_index_w+1];
     assign window_lane_valid[lane]=window_write_valid[lane];
     assign window_write_index[lane]=input_response_base+p_input_index_w'(column_sum);
   end

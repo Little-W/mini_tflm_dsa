@@ -32,7 +32,7 @@ module s16_output_dma_bridge #(
   logic error_saved,cancel_saved,cancel_pending,packer_flush_pending;
   logic write_response_seen;
   logic fast_known_q,fast_cycle_known;
-  logic packer_ready,packer_valid,packer_last,unused_packer_done,unused_packer_busy,packer_fault;
+  logic packer_ready,packer_valid,packer_last,packer_fault;
   logic [31:0] packer_addr;
   logic [p_bus_width-1:0] packer_data;
   logic [p_bytes-1:0] packer_mask;
@@ -60,7 +60,7 @@ module s16_output_dma_bridge #(
     .o_data_ready(packer_ready),.i_channel(i_channel),.i_data(i_data),
     .o_write_valid(packer_valid),.i_write_ready(i_dw_src_wready && !cancel_data),
     .o_write_addr(packer_addr),.o_write_data(packer_data),.o_write_mask(packer_mask),
-    .o_write_last(packer_last),.o_done(unused_packer_done),.o_busy(unused_packer_busy),.o_fault(packer_fault));
+    .o_write_last(packer_last),.o_fault(packer_fault));
   // 快速完成仅用于本事务的有效控制及传输字段均确定的情况。
   always_comb begin
     fast_cycle_known=1'b1;

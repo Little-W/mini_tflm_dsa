@@ -35,21 +35,17 @@ module compute_core #(
     input  logic                         ia_row_valid, // 本周期输入激活行有效。
     input  logic                         final_output_overlap = 1'b0, // 允许最终输出与后续部分和处理重叠。
     input  logic                         direct_final_stream = 1'b0, // 最终结果直接输出而不进入部分和存储。
-    input  logic [$clog2(SIZE):0]         active_columns = ($clog2(SIZE)+1)'(SIZE), // 当前分块中有效的输出列数。
     input  logic                         ia_tile_start, // 启动当前输入分块的阵列计算。
     input  logic                         ia_calc_done, // 当前输入行属于最后一个归约分块。
     input  logic                         ia_is_init_data, // 当前输入行开始一次新的部分和累加。
-    input  logic                         ia_l1_switch, // 输入加载器发出的一级分组切换标志。
     input  logic                         ia_sending_done, // 当前输入行是一组输入的最后一行。
     input  logic                         send_ia_trigger, // 接受帧描述符并开始发送输入数据。
     input  logic                         ps_frame_request = 1'b0, // 请求接收新的部分和帧描述符。
     input  logic [((PS_FRAME_COUNT > 1) ? $clog2(PS_FRAME_COUNT) : 1)-1:0] ps_frame_id = '0, // 待处理的部分和帧编号。
     input  logic [31:0]                  ps_frame_rows = 32'd0, // 本帧的有效输出行数。
     input  logic [31:0]                  ps_frame_reserve_rows = 32'd0, // 本帧需要预留的部分和行数。
-    input  logic [2:0]                   ps_frame_word_cap = 3'd4, // 本帧每行允许占用的数据字上限。
     input  logic                         ps_frame_init = 1'b0, // 本帧执行首次部分和累加。
     input  logic                         ps_frame_final = 1'b0, // 本帧执行最后一次归约并产生最终结果。
-    input  logic                         ps_force_raw = 1'b0, // 强制使用未压缩的部分和存储格式。
     output logic                         ps_frame_ready, // 部分和缓存能够接收当前帧。
     output logic                         ps_frame_pressure, // 部分和缓存当前存在容量压力。
     output logic                         ps_frame_complete, // 当前部分和帧处理完成。
@@ -59,7 +55,6 @@ module compute_core #(
     output logic signed [31:0]           acc_data_out[SIZE], // 完成部分和处理后的逐通道累加结果。
     output logic                         acc_data_valid, // 输出累加结果有效。
     output logic                         partial_sum_calc_over, // 当前部分和计算阶段完成。
-    output logic                         partial_sum_advance_ready, // 部分和缓存允许推进下一输入分块。
     output logic                         tile_calc_over, // 当前矩阵分块的计算结果已全部处理。
     output logic                         ps_capacity_fault // 部分和存储容量不足或访问越界。
 );
@@ -68,8 +63,7 @@ module compute_core #(
     logic signed [31:0] systolic_sum [0:SIZE-1];
     logic signed [31:0] ps_data_out [0:SIZE-1];
     logic signed [31:0] ps_acc_out [0:SIZE-1];
-    logic ps_acc_data_valid, ps_tile_calc_over, ps_stream_calc_over;
-    logic ps_replay_ready;
+    logic ps_acc_data_valid, ps_tile_calc_over;
     logic [SIZE-1:0] row_valid_pipe, row_final_pipe, row_init_pipe, row_last_pipe;
     logic final_group_complete_q;
     logic final_output_complete;
@@ -143,22 +137,21 @@ module compute_core #(
         .ps_ram_read_en(ps_ram_read_en), .ps_ram_read_addr(ps_ram_read_addr),
         .ps_ram_read_data(ps_ram_read_data), .ps_ram_write_en(ps_ram_write_en),
         .ps_ram_write_addr(ps_ram_write_addr), .ps_ram_write_data(ps_ram_write_data),
-        .capacity_fault(ps_capacity_fault), .replay_ready(ps_replay_ready),
+        .capacity_fault(ps_capacity_fault),
         .direct_final_stream(direct_final_stream),
         .frame_request(ps_frame_request),
         .frame_id(ps_frame_id), .frame_accept(send_ia_trigger),
         .frame_rows(ps_frame_rows), .frame_reserve_rows(ps_frame_reserve_rows),
-        .frame_word_cap(ps_frame_word_cap), .frame_init(ps_frame_init),
-        .frame_final(ps_frame_final), .force_raw(ps_force_raw),
+        .frame_init(ps_frame_init),
+        .frame_final(ps_frame_final),
         .frame_ready(ps_frame_ready), .frame_pressure(ps_frame_pressure),
         .frame_complete(ps_frame_complete),
         .data_in(systolic_sum), .ia_row_valid(ps_stream_valid_d),
-        .ia_calc_done(ps_calc_done_d), .ia_tile_start(1'b0),
+        .ia_calc_done(ps_calc_done_d),
         .ia_l1_switch(ps_group_switch_d), .send_ia_trigger(ia_tile_start),
         .ia_is_init_data(ps_is_init_data_d), .replay_enable(bias_sleep),
         .data_out(ps_data_out), .acc_data_out(ps_acc_out),
-        .acc_data_valid(ps_acc_data_valid), .tile_calc_over(ps_tile_calc_over),
-        .stream_calc_over(ps_stream_calc_over)
+        .acc_data_valid(ps_acc_data_valid), .tile_calc_over(ps_tile_calc_over)
     );
 
     // 最终结果先寄存再进入重量化流水，隔离累加输出与重量化组合路径。
@@ -186,7 +179,6 @@ module compute_core #(
     // 中间部分和仍按 PS 存储的原有完成周期推进。
     assign partial_sum_calc_over = final_output_complete ||
         (ps_group_switch_d && !ps_calc_done_d);
-    assign partial_sum_advance_ready = direct_final_stream;
 
 `ifdef NPU_SIM_ASSERT
     initial forever @(posedge clk) if (rst_n) begin

@@ -25,8 +25,7 @@ module s16_window_coalesce #(
   output logic signed [15:0] out_data[LANES], // 输出响应数据
   output logic [LANES-1:0] out_mask, // 输出响应有效通道
   output logic out_last, // 输出响应为当前窗口最后一拍
-  output logic out_error, // 当前窗口错误已可报告
-  output logic busy // 仍有缓存数据或错误等待处理
+  output logic out_error // 当前窗口错误已可报告
 );
   logic signed [15:0] data_q[2*LANES];
   logic [2*LANES-1:0] mask_q;
@@ -62,7 +61,6 @@ module s16_window_coalesce #(
   assign out_mask=input_s16 ? mask_q[LANES-1:0] : in_mask;
   assign out_last=input_s16 ? grouped_last : in_last;
   assign out_error=input_s16 ? (error_q && count_q==0) : in_error;
-  assign busy=input_s16 && (count_q!=0 || final_q || error_q);
   for (genvar lane=0;lane<LANES;lane++) begin : g_output
     assign out_data[lane]=input_s16 ? data_q[lane] : in_data[lane];
   end

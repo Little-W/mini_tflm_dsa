@@ -29,8 +29,7 @@ module conv_axi_span_reader #( // 读取指定的完整字节区间，将边界�
   output logic rready, // AXI 读取接口：能够接收读取响应。
   input logic [BUS_WIDTH-1:0] rdata, // AXI 读取接口：读取响应的数据。
   input logic [1:0] rresp, // AXI 读取接口：读取响应的状态编码。
-  input logic rlast, // AXI 读取接口：当前读突发的最后一拍。
-  output logic busy // 正在处理一个字节范围读取请求。
+  input logic rlast // AXI 读取接口：当前读突发的最后一拍。
 );
   localparam int BUS_BYTES=BUS_WIDTH/8;
   localparam int BUS_SHIFT=$clog2(BUS_BYTES);
@@ -124,7 +123,6 @@ initial begin
   end
   assign finishing_span = rsp_valid && rsp_ready && rsp_last;
   assign req_ready = state == IDLE || finishing_span;
-  assign busy = state != IDLE;
   assign forward_ar = finishing_span && req_valid;
   assign arvalid = state == AR || forward_ar;
   assign araddr = forward_ar ? req_addr : araddr_q;

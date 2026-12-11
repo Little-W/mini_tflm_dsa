@@ -24,7 +24,8 @@ module npu_matrix_engine #(
     parameter int unsigned p_ps_frame_id_w = 32'd4,
     parameter int unsigned p_ps_storage_rows = 32'd799,
     parameter int unsigned p_reg_width = 32'd32,
-    parameter int unsigned p_shared_requant_lanes = 32'd2,
+    parameter int unsigned p_s16_reserve_width = 32'd3,
+    parameter int unsigned p_s8_reserve_width = 32'd6,
     parameter int unsigned p_shared_bank_bytes = 32'd8192,
     parameter int unsigned p_shared_ia_addr_width = 32'd12,
     parameter int unsigned p_shared_physical_banks = 32'd7,
@@ -42,16 +43,11 @@ module npu_matrix_engine #(
     parameter bit p_int8_profile = 1'b0
 ) (
     input wire logic i_abort_pending, // 当前任务正在等待终止和资源释放。
-    input wire logic signed [p_reg_width-1:0] i_act_max, // 输出激活值的上限。
-    input wire logic signed [p_reg_width-1:0] i_act_min, // 输出激活值的下限。
     input wire logic [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
-    input wire logic i_bias_dma_busy, // 偏置 DMA：正在执行传输。
     input wire logic i_bias_dma_done, // 偏置 DMA：当前传输完成。
     input wire logic [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_col_base, // 偏置 DMA：返回数据的首个写入列号。
     input wire logic signed [7:0] i_bias_dma_wr_data [p_bus_width/8], // 偏置 DMA：返回的逐通道写入数据。
     input wire logic [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_row, // 偏置 DMA：返回数据的写入行号。
-    input wire logic i_bias_dma_wr_slot, // 偏置 DMA：返回数据的缓存槽号。
-    input wire logic i_bias_dma_wr_use_16bits, // 偏置 DMA：返回数据采用十六位元素。
     input wire logic i_bias_dma_wr_valid [p_bus_width/8], // 偏置 DMA：返回数据各通道的写入有效标志。
     input wire logic i_calc_start, // 开始接收新的计算任务。
     input wire logic i_cfg_16bits_ia, // 输入激活采用十六位元素。
@@ -74,37 +70,14 @@ module npu_matrix_engine #(
     input wire logic rst_n, // 低有效复位输入。
     input wire logic [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
     input wire logic [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
-    input wire logic signed [p_reg_width-1:0] i_dst_zp, // 输出结果的量化零点。
-    input wire logic signed [31:0] i_dw_quant_accumulator [p_size], // 逐通道深度卷积累加结果。
-    input wire logic [p_size-1:0] i_dw_quant_mask, // 本次深度卷积量化请求的有效通道掩码。
-    input wire logic signed [31:0] i_dw_quant_maximum, // 深度卷积量化输出的激活上限。
-    input wire logic signed [31:0] i_dw_quant_minimum, // 深度卷积量化输出的激活下限。
-    input wire logic signed [31:0] i_dw_quant_multiplier [p_size], // 各深度卷积通道使用的量化乘数。
-    input wire logic signed [31:0] i_dw_quant_offset, // 深度卷积量化后的输出偏移。
-    input wire logic i_dw_quant_req_tag, // 深度卷积量化请求的返回标签。
-    input wire logic i_dw_quant_req_valid, // 深度卷积量化请求有效。
-    input wire logic [5:0] i_dw_quant_right [p_size], // 各深度卷积通道使用的右移位数。
-    input wire logic i_s16_quant_valid,
-    output logic o_s16_quant_ready,
-    input wire logic [4:0] i_s16_quant_tag,
-    input wire logic signed [63:0] i_s16_quant_acc,
-    input wire logic signed [31:0] i_s16_quant_multiplier,
-    input wire logic signed [6:0] i_s16_quant_shift,
-    input wire logic signed [15:0] i_s16_quant_min, i_s16_quant_max,
-    output logic o_s16_quant_valid,
-    input wire logic i_s16_quant_ready,
-    output logic [4:0] o_s16_quant_tag,
-    output logic signed [15:0] o_s16_quant_data,
-    output logic o_s16_quant_error,
-    input wire logic i_s16_quant_flush,
-    output logic o_s16_quant_idle,
+    input wire logic i_fifo_full_flag, // 输出缓冲达到容量阈值。
+    input wire logic i_fifo_issue_full_flag, // 当前分组需要输出且输出缓冲容量不足。
     input wire logic i_ia_dma_busy, // 输入激活 DMA：正在执行传输。
     input wire logic i_ia_dma_done, // 输入激活 DMA：当前传输完成。
     input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_col_base, // 输入激活 DMA：返回数据的首个写入列号。
     input wire logic signed [p_ia_data_width-1:0] i_ia_dma_wr_data [p_matrix_input_lanes], // 输入激活 DMA：返回的逐通道写入数据。
     input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_row, // 输入激活 DMA：返回数据的写入行号。
     input wire logic [p_ia_cache_slot_w-1:0] i_ia_dma_wr_slot, // 输入激活 DMA：返回数据的缓存槽号。
-    input wire logic i_ia_dma_wr_use_16bits, // 输入激活 DMA：返回数据采用十六位元素。
     input wire logic i_ia_dma_wr_valid [p_matrix_input_lanes], // 输入激活 DMA：返回数据各通道的写入有效标志。
     input wire logic [127:0] i_ia_ram_read_data [0:1], // 输入激活共享存储：各端口返回的读取数据。
     input wire logic [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
@@ -120,20 +93,16 @@ module npu_matrix_engine #(
     input wire logic signed [p_reg_width-1:0] i_lhs_zp, // 左操作数的量化零点。
     input wire logic i_load_bias_granted, // 偏置读取已获得共享 DMA 资源授权。
     input wire logic i_load_ia_granted, // 输入激活读取已获得共享 DMA 资源授权。
-    input wire logic i_load_quant_granted, // 量化参数读取已获得共享 DMA 资源授权。
     input wire logic i_load_weight_granted, // 卷积核读取已获得共享 DMA 资源授权。
     input wire logic [p_reg_width-1:0] i_m, // 矩阵计算的输出列数。
     input wire logic [p_reg_width-1:0] i_n, // 矩阵计算的归约长度。
-    input wire logic i_oa_dma_busy, // 输出 DMA：正在执行传输。
-    input wire logic i_oa_dma_done, // 输出 DMA：当前传输完成。
-    input wire logic i_oa_dma_src_wready, // 输出 DMA：写入器能够接收新的数据。
-    input wire logic i_operand_loader_flush_q, // 清除当前任务的操作数加载状态。
+    input wire logic i_oa_calc_over, // 输出流水线全部写回完成。
     input wire logic [31:0] i_ps_control_q, // 已保存的部分和容量及格式控制字段。
     input wire logic [127:0] i_ps_ram_read_data [0:3], // 部分和共享存储：各端口返回的读取数据。
     input wire logic signed [p_reg_width-1:0] i_q_mult_pt, // 逐张量量化乘数或逐通道乘数数组地址。
     input wire logic signed [p_reg_width-1:0] i_q_shift_pt, // 逐张量量化移位量或逐通道移位数组地址。
-    input wire logic [p_bus_width-1:0] i_quant_dma_raw_data, // 量化参数 DMA 返回的原始总线数据。
-    input wire logic i_quant_dma_raw_valid, // 量化参数 DMA 原始返回数据有效。
+    input wire logic i_quant_params_valid, // 输出流水线量化参数已准备完成。
+    input wire logic i_requant_group_ready, // 输出流水线量化器可接收下一组输入。
     input wire logic [p_reg_width-1:0] i_rhs_base, // 右操作数矩阵的字节基址。
     input wire logic [p_reg_width-1:0] i_rhs_col_stride_b, // 右操作数相邻列的字节间隔。
     input wire logic signed [p_reg_width-1:0] i_rhs_zp, // 右操作数的量化零点。
@@ -145,24 +114,15 @@ module npu_matrix_engine #(
     input wire logic i_task_completion_accept, // 本周期接收任务完成响应的事件。
     input wire logic i_use_per_channel, // 请求使用逐通道量化参数。
     input wire logic i_vector_start_fire, // 本周期开始向量任务的事件。
-    input wire logic i_write_oa_granted, // 输出数据写入已获得共享 DMA 资源授权。
+    output logic signed [31:0] o_acc_data_out [p_size], // 脉动阵列累加结果向量。
+    output logic o_acc_data_valid, // 脉动阵列累加结果有效。
     output logic [p_reg_width-1:0] o_bias_dma_base_addr, // 偏置 DMA：传输起始字节地址。
     output logic [7:0] o_bias_dma_burst_len_m1, // 偏置 DMA：每行突发的传输拍数减一。
-    output logic signed [p_reg_width-1:0] o_bias_dma_lhs_zp, // 偏置 DMA：读取数据使用的量化零点。
-    output logic o_bias_dma_linear_read_mode, // 偏置 DMA：选择线性读取布局。
-    output logic [p_reg_width-1:0] o_bias_dma_row_stride, // 偏置 DMA：相邻数据行的字节间隔。
     output logic [p_reg_width-1:0] o_bias_dma_rows_to_read, // 偏置 DMA：本次传输需要读取的行数。
-    output logic o_bias_dma_slot_id, // 偏置 DMA：读取结果写入的缓存槽号。
     output logic o_bias_dma_start, // 偏置 DMA：启动已获授权的传输。
-    output logic o_bias_dma_use_16bits, // 偏置 DMA：按十六位元素组织读取结果。
-    output logic o_cfg_16x8_q [0:2], // 各配置阶段采用十六位乘八位格式的标志。
-    output logic [p_reg_width-1:0] o_cfg_ia_reuse_q [0:2], // 各配置阶段保存的流式操作数分块复用数量。
-    output logic o_cfg_stage2_fire, // 配置准备的第三阶段完成事件。
-    output logic [p_reg_width-1:0] o_cfg_stream_k_q [0:2], // 各配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
-    output logic [p_reg_width-1:0] o_cfg_stream_m_q [0:2], // 各配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
-    output logic o_cfg_use16_q [0:2], // 各配置阶段采用十六位输入的标志。
+    output logic o_cfg_commit, // 配置准备完成提交脉冲（供共享存储配置与操作数缓存桥采样）。
     output logic [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
-    output logic [p_reg_width-1:0] o_cfg_w_reuse_q [0:2], // 各配置阶段保存的驻留分块复用数量。
+    output logic o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
     output logic o_controller_done_valid, // 矩阵调度控制器的完成响应有效。
     output logic [1:0] o_controller_err_code, // 矩阵调度控制器的完成错误码。
     output logic o_coord_hint_valid, // 候选坐标有效，未经接收不得改变任务。
@@ -184,12 +144,17 @@ module npu_matrix_engine #(
     output logic [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
     output logic [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
     output logic o_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
-    output logic o_dw_quant_req_ready, // 共享量化器可以接收深度卷积请求。
-    output logic o_dw_quant_rsp_tag, // 深度卷积量化响应对应的请求标签。
-    output logic o_dw_quant_rsp_valid, // 深度卷积量化结果有效。
-    output logic o_dw_quant_cancelled,
-    output logic [1:0] o_dw_quant_cancelled_mask,
     output logic o_exec_dma_job_init, // 初始化本任务的 DMA 执行状态。
+    output logic [31:0] o_exec_dst_base, // 当前执行任务的输出起始字节地址。
+    output logic o_exec_init_oa, // 初始化输出流水线写回控制。
+    output logic o_exec_init_requant, // 初始化输出流水线量化配置。
+    output logic [31:0] o_exec_k, // 当前执行任务的输出行数。
+    output logic [31:0] o_exec_m, // 当前执行任务的输出列数。
+    output logic signed [31:0] o_exec_q_mult, // 当前执行任务的量化乘数或乘数表地址。
+    output logic signed [31:0] o_exec_q_shift, // 当前执行任务的量化移位或移位表地址。
+    output logic [31:0] o_exec_stream_k, // 当前执行任务的量化流式行数。
+    output logic [31:0] o_exec_stream_m, // 当前执行任务的量化流式列数。
+    output logic o_init_cfg_oa, // 保存输出缓冲的行合并配置。
     output logic o_frame_mode_q, // 当前任务采用帧调度方式。
     output logic o_frame_scheduler_ready, // 帧调度器允许接收新任务。
     output logic [p_reg_width-1:0] o_ia_dma_base_addr, // 输入激活 DMA：传输起始字节地址。
@@ -197,7 +162,6 @@ module npu_matrix_engine #(
     output logic [p_reg_width-1:0] o_ia_dma_group, // 输入激活 DMA：卷积请求所属的通道组号。
     output logic o_ia_dma_im2col, // 输入激活 DMA：启用卷积窗口展开读取。
     output logic signed [p_reg_width-1:0] o_ia_dma_lhs_zp, // 输入激活 DMA：读取数据使用的量化零点。
-    output logic o_ia_dma_linear_read_mode, // 输入激活 DMA：选择线性读取布局。
     output logic [p_reg_width-1:0] o_ia_dma_p0, // 输入激活 DMA：卷积展开矩阵的输出位置起点。
     output logic [p_reg_width-1:0] o_ia_dma_q0, // 输入激活 DMA：卷积展开矩阵的归约位置起点。
     output logic [p_reg_width-1:0] o_ia_dma_row_stride, // 输入激活 DMA：相邻数据行的字节间隔。
@@ -222,7 +186,6 @@ module npu_matrix_engine #(
     output logic [p_reg_width-1:0] o_kernel_dma_group, // 卷积核 DMA：卷积请求所属的通道组号。
     output logic o_kernel_dma_im2col, // 卷积核 DMA：启用卷积窗口展开读取。
     output logic signed [p_reg_width-1:0] o_kernel_dma_lhs_zp, // 卷积核 DMA：读取数据使用的量化零点。
-    output logic o_kernel_dma_linear_read_mode, // 卷积核 DMA：选择线性读取布局。
     output logic [p_reg_width-1:0] o_kernel_dma_p0, // 卷积核 DMA：卷积展开矩阵的输出位置起点。
     output logic [p_reg_width-1:0] o_kernel_dma_q0, // 卷积核 DMA：卷积展开矩阵的归约位置起点。
     output logic [p_reg_width-1:0] o_kernel_dma_row_stride, // 卷积核 DMA：相邻数据行的字节间隔。
@@ -233,36 +196,27 @@ module npu_matrix_engine #(
     output logic o_kernel_prefetch_idle, // 卷积核预取逻辑已空闲。
     output logic o_load_bias_req, // 偏置读取的 DMA 资源请求。
     output logic o_load_ia_req, // 输入激活读取的 DMA 资源请求。
-    output logic o_load_quant_req, // 量化参数读取的 DMA 资源请求。
     output logic o_load_weight_req, // 卷积核读取的 DMA 资源请求。
-    output logic [p_reg_width-1:0] o_oa_dma_base_addr, // 输出 DMA：传输起始字节地址。
-    output logic [7:0] o_oa_dma_burst_len_m1, // 输出 DMA：每行突发的传输拍数减一。
-    output logic [p_reg_width-1:0] o_oa_dma_row_stride, // 输出 DMA：相邻数据行的字节间隔。
-    output logic [p_reg_width-1:0] o_oa_dma_rows_to_read, // 输出 DMA：本次传输需要写入的行数。
-    output logic [p_bus_width-1:0] o_oa_dma_src_wdata, // 输出 DMA：送入写入器的数据。
-    output logic [p_bus_width/8-1:0] o_oa_dma_src_wmask, // 输出 DMA：送入写入器的有效字节掩码。
-    output logic o_oa_dma_src_wvalid, // 输出 DMA：送入写入器的数据有效。
-    output logic o_oa_dma_start, // 输出 DMA：启动已获授权的传输。
+    output logic [4:0] o_oa_chunk_cols_pre, // 配置阶段准备的输出合并列分块数。
+    output logic o_oa_is_coalesce_pre, // 输入驻留模式允许合并输出写入。
+    output logic o_oa_ws_coalesce_pre, // 权重驻留模式允许合并输出写入。
+    output logic o_output_pending, // 当前输入分组需要生成最终输出。
+    output logic [p_s16_reserve_width-1:0] o_output_s16_ready_threshold, // 十六位输出缓冲接收阈值。
+    output logic [p_s8_reserve_width-1:0] o_output_s8_ready_threshold, // 八位输出缓冲接收阈值。
     output logic o_ps_capacity_fault, // 部分和存储容量不足或访问越界。
     output logic [p_shared_ps_addr_width-1:0] o_ps_ram_read_addr [0:3], // 部分和共享存储：各端口读取地址。
     output logic [3:0] o_ps_ram_read_en, // 部分和共享存储：各端口读取使能。
     output logic [p_shared_ps_addr_width-1:0] o_ps_ram_write_addr [0:3], // 部分和共享存储：各端口写入地址。
     output logic [127:0] o_ps_ram_write_data [0:3], // 部分和共享存储：各端口写入数据。
     output logic [3:0] o_ps_ram_write_en, // 部分和共享存储：各端口写入使能。
-    output logic [p_reg_width-1:0] o_quant_dma_base_addr, // 量化参数 DMA：传输起始字节地址。
-    output logic [7:0] o_quant_dma_burst_len_m1, // 量化参数 DMA：每行突发的传输拍数减一。
-    output logic signed [p_reg_width-1:0] o_quant_dma_lhs_zp, // 量化参数 DMA：读取数据使用的量化零点。
-    output logic o_quant_dma_linear_read_mode, // 量化参数 DMA：选择线性读取布局。
-    output logic [p_reg_width-1:0] o_quant_dma_row_stride, // 量化参数 DMA：相邻数据行的字节间隔。
-    output logic [p_reg_width-1:0] o_quant_dma_rows_to_read, // 量化参数 DMA：本次传输需要读取的行数。
-    output logic o_quant_dma_slot_id, // 量化参数 DMA：读取结果写入的缓存槽号。
-    output logic o_quant_dma_start, // 量化参数 DMA：启动已获授权的传输。
-    output logic o_quant_dma_use_16bits, // 量化参数 DMA：按十六位元素组织读取结果。
-    output logic signed [7:0] o_requant_out [p_size], // 矩阵结果重新量化后的逐通道数据。
+    output logic [31:0] o_requant_group_rows, // 送往输出流水线的量化分组行数。
+    output logic o_requant_group_start, // 触发输出流水线量化分组预留。
+    output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
     output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
     output logic o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
     output logic [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
-    output logic o_write_oa_req, // 输出数据写入的 DMA 资源请求。
+    output logic o_tile_calc_over, // 当前累加结果为分块最后一行。
+    output logic o_use_per_channel_eff, // 当前任务启用逐通道量化参数。
     input wire logic i_zo_perturb_en = 1'b0,
     input wire logic i_zo_seed_load = 1'b0,
     input wire logic i_zo_rwh_en = 1'b0,
@@ -301,21 +255,11 @@ module npu_matrix_engine #(
     (p_oa_fifo_banks_max == 0) ? OA_AUTO_BANK_LIMIT : p_oa_fifo_banks_max;
     localparam int unsigned OA_FIFO_BANKS =
     (OA_FIFO_BANKS_RAW <= OA_BANK_LIMIT) ? OA_FIFO_BANKS_RAW : OA_BANK_LIMIT;
-    localparam int unsigned p_s8_reserve_width = (OA_FIFO_BANKS <= 1) ? 1 : $clog2(OA_FIFO_BANKS + 1);
     localparam int unsigned OA_S16_FIFO_BANKS =
     (p_oa_s16_fifo_banks_max == 0 || OA_FIFO_BANKS <= p_oa_s16_fifo_banks_max) ?
     OA_FIFO_BANKS : p_oa_s16_fifo_banks_max;
-    localparam int unsigned p_s16_reserve_width = (OA_S16_FIFO_BANKS <= 1) ? 1 : $clog2(OA_S16_FIFO_BANKS + 1);
     localparam int unsigned BIAS_GROUP_BLOCKS_MAX =
     (p_enable_is_mode != 0) ? IA_REUSE_NUM_MAX : 1;
-    localparam int unsigned REQUANT_MAX_IA_REUSE =
-    ((p_enable_is_mode != 0) && (p_enable_per_channel != 0)) ? IA_REUSE_NUM_MAX : 1;
-    localparam int unsigned p_requant_compute_lanes =
-    p_shared_requant_lanes;
-    localparam int unsigned IS_BIAS_ROWS = BIAS_GROUP_BLOCKS_MAX * p_size;
-    localparam int unsigned IS_BIAS_ROW_W = (IS_BIAS_ROWS <= 1) ? 1 : $clog2(IS_BIAS_ROWS);
-    localparam int unsigned IS_BIAS_VALID_W =
-    (IS_BIAS_ROWS <= 1) ? 1 : ($clog2(IS_BIAS_ROWS) + 1);
     localparam int unsigned p_controller_bias_w = (p_reg_width < 32) ? p_reg_width : 32;
 
 typedef struct packed {
@@ -340,13 +284,17 @@ typedef struct packed {
     logic bias_base_nonzero;
     logic controller_bias_base_nonzero;
     logic capture_compute_bias;
-    logic cfg_16bits_ia_eff;
-    logic [p_reg_width-1:0] cfg_n_q [0:2];
+    logic [p_reg_width-1:0] cfg_ia_reuse;
+    logic [p_reg_width-1:0] cfg_n;
+    logic cfg_stage2_fire;
+    logic [p_reg_width-1:0] cfg_stream_k;
+    logic [p_reg_width-1:0] cfg_stream_m;
+    logic [p_reg_width-1:0] cfg_w_reuse;
     logic cfg_start_event;
+    logic operand_loader_flush_q;
     logic signed [31:0] compute_bias_in [p_size];
     logic signed [31:0] compute_bias_latched [p_size];
     logic compute_bias_sleep;
-    logic [p_reg_width-1:0] controller_i_bias_base;
     logic ctrl_calc_start;
     logic direct_final_stream;
     logic direct_output_cfg;
@@ -357,11 +305,6 @@ typedef struct packed {
     logic [31:0] exec_bias_base;
     logic exec_bias_present;
     logic exec_frame_bias_phase;
-    logic controller_issue_eligible;
-    logic controller_issue_without_quant, requant_wait_candidate, requant_group_waiting;
-    logic controller_issue_prepared;
-    logic controller_issue_qualified;
-    (* keep = 1 *) logic frame_issue_incomplete;
     logic [31:0] exec_channel;
     logic [31:0] exec_col_groups;
     logic [31:0] exec_col_tail;
@@ -385,9 +328,6 @@ typedef struct packed {
     logic [31:0] exec_stream_m;
     logic [31:0] exec_w;
     logic [31:0] exec_weight_base;
-    logic fifo_full_flag;
-    logic fifo_issue_full_flag;
-    logic [1:0] fifo_issue_blocked;
     logic frame_address_i_abort;
     logic [31:0] frame_address_i_column;
     logic [31:0] frame_address_i_dst_base;
@@ -461,7 +401,6 @@ typedef struct packed {
     logic [191:0] ia_loader_o_coord_final_fields;
     logic ia_data_valid;
     logic ia_is_init_data;
-    logic ia_l1_switch;
     logic signed [p_ia_data_width-1:0] ia_out [p_size];
     logic ia_output_pending;
     logic ia_row_valid;
@@ -475,34 +414,24 @@ typedef struct packed {
     logic init_cfg_oa;
     logic init_cfg_requant;
     logic init_cfg_weight;
-    logic [IS_BIAS_VALID_W-1:0] is_bias_group_rows_target;
-    logic [IS_BIAS_ROW_W-1:0] is_bias_read_idx;
     logic kernel_loader_o_admission_request;
     logic kernel_loader_o_quiescent;
     logic load_bias_done;
     logic load_weight_done;
     logic [31:0] loader_frame_id;
-    logic oa_calc_over;
     logic [4:0] oa_chunk_cols_pre;
     logic oa_is_coalesce_pre;
     logic oa_ws_coalesce_pre;
-    logic [p_s8_reserve_width-1:0] output_reserve_banks;
     logic [p_s16_reserve_width-1:0] output_s16_ready_threshold;
-    logic [p_s16_reserve_width-1:0] output_s16_reserve_banks;
     logic [p_s8_reserve_width-1:0] output_s8_ready_threshold;
-    logic partial_sum_advance_ready;
     logic partial_sum_calc_over;
-    logic [63:0] ps_admission_rows;
-    logic ps_force_raw_q;
+    logic [PS_ROW_COUNT_WIDTH-1:0] ps_admission_rows;
     logic ps_frame_complete;
     logic ps_frame_final;
     logic ps_frame_init;
     logic ps_frame_pressure;
     logic ps_frame_ready;
     logic [31:0] ps_frame_rows;
-    logic [2:0] ps_word_cap_q;
-    logic quant_params_valid;
-    logic requant_group_ready;
     logic [31:0] requant_group_rows;
     logic requant_group_start;
     logic requant_output_group;
@@ -578,17 +507,42 @@ typedef struct packed {
                 frame_exec_final <= frame_command_final;
             end
         end
-    assign requant_output_group = o_frame_mode_q ? frame_exec_final : ia_output_pending;
-    assign requant_group_start = send_ia_trigger && requant_output_group;
-    assign requant_wait_candidate = !i_run_vector && !i_abort_pending && requant_output_group && controller_issue_without_quant;
-    requant_group_wait_tracker u_requant_group_wait_tracker (
-        .clk(clk), .rst_n(rst_n), .i_candidate(requant_wait_candidate), .i_accept(requant_group_start),
-        .i_cancel(i_abort_pending || i_run_vector), .o_waiting(requant_group_waiting));
-    assign requant_group_rows = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) operand_loader_flush_q <= 1'b0;
+        else        operand_loader_flush_q <= cfg_stage2_fire;
+    end
+    assign o_cfg_commit          = cfg_stage2_fire;
+    assign direct_final_stream   = !o_frame_mode_q && direct_output_cfg;
+    assign requant_output_group  = o_frame_mode_q ? frame_exec_final : ia_output_pending;
+    assign requant_group_start   = send_ia_trigger && requant_output_group;
+    assign requant_group_rows    = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
+    assign o_acc_data_out        = acc_data_out;
+    assign o_acc_data_valid      = acc_data_valid;
+    assign o_tile_calc_over      = tile_calc_over;
+    assign o_exec_dst_base       = exec_dst_base;
+    assign o_exec_init_oa        = exec_init_oa;
+    assign o_exec_init_requant   = exec_init_requant;
+    assign o_exec_k              = exec_k;
+    assign o_exec_m              = exec_m;
+    assign o_exec_q_mult         = exec_q_mult;
+    assign o_exec_q_shift        = exec_q_shift;
+    assign o_exec_stream_k       = exec_stream_k;
+    assign o_exec_stream_m       = exec_stream_m;
+    assign o_init_cfg_oa         = init_cfg_oa;
+    assign o_oa_chunk_cols_pre   = oa_chunk_cols_pre;
+    assign o_oa_is_coalesce_pre  = oa_is_coalesce_pre;
+    assign o_oa_ws_coalesce_pre  = oa_ws_coalesce_pre;
+    assign o_output_pending      = ia_output_pending;
+    assign o_output_s16_ready_threshold = output_s16_ready_threshold;
+    assign o_output_s8_ready_threshold  = output_s8_ready_threshold;
+    assign o_requant_group_rows  = requant_group_rows;
+    assign o_requant_group_start = requant_group_start;
+    assign o_run_16x8            = run_16x8;
+    assign o_use_per_channel_eff = use_per_channel_eff;
 
     assign use_per_channel_eff = (p_enable_per_channel != 0)
                                  ? i_use_per_channel : 1'b0;
-    assign ctrl_calc_start = (o_cfg_stage2_fire && !use_frame_commands_s2) || frame_execute_start;
+    assign ctrl_calc_start = (cfg_stage2_fire && !use_frame_commands_s2) || frame_execute_start;
         assign cfg_start_event = i_calc_start && i_sa_ready && !i_cfg_vector_enable;
         assign frame_cache_slot_base_calc =
             ((frame_command_p0 >> p_size_shift) +
@@ -699,18 +653,11 @@ typedef struct packed {
             ((bias_base_nonzero && frame_exec_init) ?
                 exec_bias_address : 32'd0) : i_bias_base;
     // 两种数据流的地址条件并行计算，模式选择在完整零值检查之后完成。
-    npu_bias_address_zero #(.p_width(p_controller_bias_w),
-        .p_late_output_capacity(1'b1)) u_bias_zero (
+    npu_bias_address_zero #(.p_width(p_controller_bias_w)) u_bias_zero (
         .i_base(p_controller_bias_w'(i_bias_base)),
         .i_ws_channel(frame_exec_column), .i_is_channel(frame_exec_p0),
         .i_is_mode(o_is_mode), .o_zero(bias_zero_o_equal),
-        .i_issue_eligible(controller_issue_prepared), .i_frame_mode(o_frame_mode_q),
-        .i_output_blocked(fifo_issue_blocked),
-        .i_base_nonzero(bias_base_nonzero), .i_frame_phase(exec_frame_bias_phase),
-        .i_visible_base_nonzero(controller_bias_base_nonzero),
-        .i_bias_available(bias_group_valid || bias_sleep),
-        .i_frame_incomplete(frame_issue_incomplete), .i_output_complete(oa_calc_over),
-        .o_issue(controller_issue_qualified)
+        .o_issue()
     );
     npu_bias_presence u_bias_presence (
         .i_frame_mode(o_frame_mode_q), .i_base_nonzero(bias_base_nonzero),
@@ -719,7 +666,6 @@ typedef struct packed {
         .i_visible_base_nonzero(controller_bias_base_nonzero), .o_present(exec_bias_present),
         .o_frame_phase(exec_frame_bias_phase)
     );
-        assign controller_i_bias_base = p_reg_width'(exec_bias_present);
     assign exec_dst_base = o_frame_mode_q ? frame_address_o_dst_base : i_dst_base;
     assign exec_q_mult = i_q_mult_pt +
             ((o_frame_mode_q && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
@@ -733,13 +679,10 @@ typedef struct packed {
     assign frame_complete_i_active = frame_command_active;
     assign frame_complete_i_eligible = frame_execution_started &&
         (frame_compute_seen || partial_sum_calc_over) &&
-        (!frame_exec_final || frame_output_seen || (frame_output_armed && oa_calc_over));
-    // 仅使用已寄存的 frame_store_seen，切断 ps_frame_store/frame_init_q -> u_bias_zero/o_issue 的 15 级跨模块组合链。
+        (!frame_exec_final || frame_output_seen || (frame_output_armed && i_oa_calc_over));
     assign frame_complete_i_store_seen = frame_store_seen;
     assign frame_complete_i_store_complete = 1'b0;
-    assign frame_complete_i_output_complete = oa_calc_over;
-    assign frame_issue_incomplete = !(frame_complete_i_active && frame_complete_i_eligible &&
-        (frame_complete_i_store_seen || frame_complete_i_store_complete));
+    assign frame_complete_i_output_complete = i_oa_calc_over;
     assign exec_oa_complete = frame_complete_o_complete;
     npu_frame_complete_select u_frame_complete (
         .i_frame_mode(frame_complete_i_mode), .i_frame_active(frame_complete_i_active),
@@ -770,10 +713,10 @@ typedef struct packed {
                 frame_ps_accepted <= 1'b0; frame_compute_seen <= 1'b0; frame_store_seen <= 1'b0;
                 frame_output_seen <= 1'b0; frame_output_armed <= 1'b0;
             end else begin
-                frame_dma_init_q <= o_cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
-                if (o_cfg_stage2_fire) begin
+                frame_dma_init_q <= cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
+                if (cfg_stage2_fire) begin
                     o_frame_mode_q <= use_frame_commands_s2;
-                    frame_whole_rows_q <= frame_slice_tiles_s2 == o_cfg_ia_reuse_q[2];
+                    frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
                     stationary_valid <= 1'b0;
                 end else if (o_frame_mode_q && frame_execution_started && weight_commit) begin
                     stationary_valid <= 1'b1;
@@ -790,16 +733,16 @@ typedef struct packed {
                     if (partial_sum_calc_over) frame_compute_seen <= 1'b1;
                     if (ps_frame_complete) frame_store_seen <= 1'b1;
                     if (exec_init_oa) frame_output_armed <= 1'b1;
-                    if (frame_output_armed && oa_calc_over) frame_output_seen <= 1'b1;
+                    if (frame_output_armed && i_oa_calc_over) frame_output_seen <= 1'b1;
                 end
             end
         end
         generate if (p_frame_exec_enabled) begin : g_frame_schedule
             ps_window_scheduler #(.SIZE(p_size), .FRAME_COUNT(p_ps_frame_count),
                                   .MAX_REUSE_TILES(IA_REUSE_NUM_MAX)) u_scheduler (
-                .clk(clk), .rst_n(rst_n), .start(o_cfg_stage2_fire && use_frame_commands_s2),
-                .stream_rows(o_cfg_stream_k_q[2]), .stationary_rows(o_cfg_stream_m_q[2]), .reduction(cfg_n_q[2]),
-                .reuse_rows(o_cfg_ia_reuse_q[2]), .window_frames(o_cfg_w_reuse_q[2]),
+                .clk(clk), .rst_n(rst_n), .start(cfg_stage2_fire && use_frame_commands_s2),
+                .stream_rows(cfg_stream_k), .stationary_rows(cfg_stream_m), .reduction(cfg_n),
+                .reuse_rows(cfg_ia_reuse), .window_frames(cfg_w_reuse),
                 .slice_tiles(frame_slice_tiles_s2), .config_error(matrix_frame_config_error),
                 .ready(o_frame_scheduler_ready), .done_valid(frame_scheduler_done),
                 .done_ready(i_task_completion_accept && !i_run_vector), .err_code(frame_scheduler_error),
@@ -833,29 +776,23 @@ typedef struct packed {
         .DATA_WIDTH  (p_ia_data_width),
         .SIZE        (p_size),
         .BUS_WIDTH   (p_bus_width),
-        .REG_WIDTH   (p_reg_width),
-        .p_external_ia_issue(1'b1)
+        .REG_WIDTH   (p_reg_width)
     ) u_npu_controller (
         .clk              (clk),
         .rst_n            (rst_n),
         .calc_start       (ctrl_calc_start),
-        .cfg_16bits_ia    (cfg_16bits_ia_eff | i_cfg_16x8),
-        .cfg_dataflow_mode(i_cfg_dataflow_mode_eff),
         .cfg_tiling_error (matrix_config_invalid),
         .sa_ready         (o_ctrl_sa_ready),
         .partial_sum_calc_over(partial_sum_calc_over),
-        .partial_sum_advance_ready(partial_sum_advance_ready),
-        .tile_calc_over       (tile_calc_over),
             .init_cfg_ia          (init_cfg_ia),
         .init_cfg_weight      (init_cfg_weight),
         .init_cfg_bias        (init_cfg_bias),
         .init_cfg_requant     (init_cfg_requant),
         .init_cfg_oa          (init_cfg_oa),
-        .use_16bits           (use_16bits),
         .lhs_base             (i_lhs_base),
         .rhs_base             (i_rhs_base),
         .dst_base             (i_dst_base),
-        .bias_base            (controller_i_bias_base),
+        .i_bias_present       (exec_bias_present),
         .q_mult_pt            (i_q_mult_pt),
         .q_shift_pt           (i_q_shift_pt),
         .use_per_channel      (use_per_channel_eff),
@@ -867,10 +804,6 @@ typedef struct packed {
         .rhs_col_stride_b     (i_rhs_col_stride_b),
             // 输入加载器接口
             .send_ia_trigger      (send_ia_trigger),
-            .o_ia_issue_eligible(controller_issue_eligible),
-            .o_ia_issue_prepared(controller_issue_prepared),
-            .o_ia_issue_without_quant(controller_issue_without_quant),
-            .i_ia_issue_qualified(controller_issue_qualified),
             .ia_sending_done      (ia_sending_done),
             .ia_data_valid        (ia_data_valid),
             .ps_frame_ready       (ps_frame_ready),
@@ -884,10 +817,10 @@ typedef struct packed {
             .bias_valid           (bias_group_valid),
             .bias_sleep           (bias_sleep),
             // 量化参数接口
-            .quant_params_valid   ((quant_params_valid || (o_frame_mode_q && !frame_exec_final)) &&
-                                   (!requant_output_group || requant_group_ready)),
+            .quant_params_valid   ((i_quant_params_valid || (o_frame_mode_q && !frame_exec_final)) &&
+                                   (!requant_output_group || i_requant_group_ready)),
         // 输出缓冲接口
-        .fifo_full_flag       (fifo_issue_full_flag),
+        .fifo_full_flag       (i_fifo_issue_full_flag),
             // 输出写回接口
             .oa_calc_over         (exec_oa_complete),
         // 任务完成握手接口
@@ -939,7 +872,7 @@ typedef struct packed {
         .o_coord_final_fields(ia_loader_o_coord_final_fields),
         .o_coord_cancel_valid(o_coord_cancel_valid), .o_coord_cancel_id(o_coord_cancel_id),
         .o_coord_cancel_config(o_coord_cancel_config), .o_coord_cancel_all(o_coord_cancel_all),
-        .cache_flush(i_operand_loader_flush_q),
+        .cache_flush(operand_loader_flush_q),
         .cfg_p0_base(o_frame_mode_q ? frame_command_p0 : 32'd0),
         .cfg_q0_base(o_frame_mode_q ? frame_command_q0 : 32'd0),
         .cfg_cache_slot_base(o_frame_mode_q ? 32'(frame_cache_slot_base_q) : 32'd0),
@@ -961,8 +894,6 @@ typedef struct packed {
         .col_groups (exec_col_groups),
         .col_tail_tiles (exec_col_tail),
             .ext_dma_start(o_ia_dma_start),
-            .ext_dma_is_write(),
-            .ext_dma_linear_read_mode(o_ia_dma_linear_read_mode),
             .ext_dma_im2col(o_ia_dma_im2col),
             .ext_dma_p0(o_ia_dma_p0),
             .ext_dma_q0(o_ia_dma_q0),
@@ -981,7 +912,6 @@ typedef struct packed {
             .ext_dma_wr_col_base(i_ia_dma_wr_col_base),
             .ext_dma_wr_data(i_ia_dma_wr_data),
             .ext_dma_wr_valid(i_ia_dma_wr_valid),
-            .ext_dma_wr_use_16bits(i_ia_dma_wr_use_16bits),
             .ram_port_wr_en(o_ia_ram_write_en), .ram_port_wr_addr(o_ia_ram_write_addr),
             .ram_port_wr_data(o_ia_ram_write_data), .ram_port_wr_mask(o_ia_ram_write_mask),
             .ram_shared_wr_data(o_ia_ram_shared_write_data),
@@ -1001,8 +931,7 @@ typedef struct packed {
             .ia_output_pending(ia_output_pending),
             .bias_sleep     (bias_sleep),
         .bias_switch    (bias_switch),
-        .bias_last_loop (bias_last_loop),
-        .ia_l1_switch   (ia_l1_switch)
+        .bias_last_loop (bias_last_loop)
     );
         // 权重预取使用当前任务配置，地址计算逐级寄存后送入加载器。
 
@@ -1103,7 +1032,7 @@ typedef struct packed {
         .rst_n              (rst_n),
         .init_cfg           (init_cfg_weight && !(o_frame_mode_q && frame_stationary_hit)),
         .cfg_command_mode   (p_frame_prefetch_enable && o_frame_mode_q),
-        .cache_flush        (i_operand_loader_flush_q),
+        .cache_flush        (operand_loader_flush_q),
         .prefetch_valid     (weight_prefetch_valid),
         .prefetch_base_addr (weight_prefetch_base),
         .prefetch_p0        (weight_prediction[3].p0),
@@ -1129,13 +1058,10 @@ typedef struct packed {
         .ia_reuse_num       (o_ia_reuse_num_eff),
         .w_reuse_num        (exec_w),
         .row_groups (exec_row_groups),
-        .row_tail_tiles (exec_row_tail),
         .col_groups (exec_col_groups),
         .col_tail_tiles (exec_col_tail),
             .use_16bits         (weight_use_16bits_eff),
             .ext_dma_start(o_kernel_dma_start),
-            .ext_dma_is_write(),
-            .ext_dma_linear_read_mode(o_kernel_dma_linear_read_mode),
             .ext_dma_im2col(o_kernel_dma_im2col),
             .ext_dma_p0(o_kernel_dma_p0),
             .ext_dma_q0(o_kernel_dma_q0),
@@ -1182,38 +1108,27 @@ typedef struct packed {
         .load_bias_req    (o_load_bias_req),
             .load_bias_granted(i_load_bias_granted),
             .bias_base        (exec_bias_base),
-            .k                (exec_k),
             .m                (exec_m),
             .bias_step_blocks (o_is_mode ? o_ia_reuse_num_eff : p_reg_width'(1)),
         .bias_switch      (bias_switch),
-        .bias_sleep       (bias_sleep),
         .bias_last_loop   (bias_last_loop),
             .bias_valid       (bias_valid),
             .bias_group_valid (bias_group_valid),
             .load_bias_done   (load_bias_done),
             .is_mode          (o_is_mode),
-            .group_read_idx   (is_bias_read_idx),
-            .group_read_start (o_is_mode && send_ia_trigger && !compute_bias_sleep),
+            .ia_row_valid     (ia_row_valid && !compute_bias_sleep),
+            .send_ia_trigger  (send_ia_trigger && !compute_bias_sleep),
             .data_out         (bias_data_out),
             .group_data_scalar(bias_group_scalar),
                 .ext_dma_start    (o_bias_dma_start),
-                .ext_dma_is_write (),
-            .ext_dma_linear_read_mode(o_bias_dma_linear_read_mode),
             .ext_dma_base_addr(o_bias_dma_base_addr),
-            .ext_dma_row_stride(o_bias_dma_row_stride),
             .ext_dma_rows_to_read(o_bias_dma_rows_to_read),
             .ext_dma_burst_len_m1(o_bias_dma_burst_len_m1),
-            .ext_dma_slot_id  (o_bias_dma_slot_id),
-            .ext_dma_use_16bits(o_bias_dma_use_16bits),
-            .ext_dma_lhs_zp   (o_bias_dma_lhs_zp),
-            .ext_dma_busy     (i_bias_dma_busy),
             .ext_dma_done     (i_bias_dma_done),
-            .ext_dma_wr_slot  (i_bias_dma_wr_slot),
             .ext_dma_wr_row   (i_bias_dma_wr_row),
             .ext_dma_wr_col_base(i_bias_dma_wr_col_base),
             .ext_dma_wr_data  (i_bias_dma_wr_data),
-            .ext_dma_wr_valid (i_bias_dma_wr_valid),
-            .ext_dma_wr_use_16bits(i_bias_dma_wr_use_16bits)
+            .ext_dma_wr_valid (i_bias_dma_wr_valid)
         );
   // 脉动阵列计算核心
     assign capture_compute_bias = !o_is_mode && bias_base_nonzero &&
@@ -1259,7 +1174,7 @@ typedef struct packed {
         .PS_DIRECTORY_ROWS(p_shared_ram_enabled ? p_shared_ps_directory_rows : p_ps_frame_count * IA_REUSE_NUM_MAX * p_size),
         .PS_RAM_ADDR_BITS(p_shared_ps_addr_width)
     ) u_compute_core (
-        .ps_store_cfg_valid(p_shared_ram_enabled && o_cfg_stage2_fire && !o_shared_allocation_invalid),
+        .ps_store_cfg_valid(p_shared_ram_enabled && cfg_stage2_fire && !o_shared_allocation_invalid),
         .ps_pool_bank_words(active_ps_bank_depth),
         .ps_pool_bank_count(active_ps_bank_count),
         .ps_directory_stride(32'(ps_admission_rows)),
@@ -1269,10 +1184,8 @@ typedef struct packed {
         .ps_frame_request((o_frame_mode_q ? (frame_command_valid || (frame_command_active && !frame_ps_accepted)) : ia_data_valid) && !i_abort_pending),
         .ps_frame_id(o_frame_mode_q ? frame_command_id : p_ps_frame_id_w'(loader_frame_id)),
         .ps_frame_reserve_rows(o_frame_mode_q ? frame_command_reserve : 32'd0),
-        .ps_frame_word_cap((o_frame_mode_q ? frame_command_final : ps_frame_final) ? 3'd4 : ps_word_cap_q),
         .ps_frame_pressure(ps_frame_pressure),
         .ps_frame_complete(ps_frame_complete),
-        .ps_force_raw(ps_force_raw_q),
         .ps_frame_rows   (o_frame_mode_q ? frame_command_rows : ps_frame_rows),
         .ps_frame_init   (o_frame_mode_q ? frame_command_init : ps_frame_init),
         .ps_frame_final  (o_frame_mode_q ? frame_command_final : ps_frame_final),
@@ -1286,11 +1199,9 @@ typedef struct packed {
         .ia_row_valid    (ia_row_valid),
         .final_output_overlap(!o_is_mode && !use_per_channel_eff),
         .direct_final_stream(direct_final_stream),
-        .active_columns  (($clog2(p_size)+1)'((stream_m > p_reg_width'(p_size)) ? p_reg_width'(p_size) : stream_m)),
         .ia_tile_start   (ia_tile_start),
         .ia_calc_done    (o_frame_mode_q ? frame_command_final : ia_calc_done),
         .ia_is_init_data (o_frame_mode_q ? frame_command_init : ia_is_init_data),
-        .ia_l1_switch    (o_frame_mode_q ? ia_sending_done : ia_l1_switch),
         .ia_sending_done (ia_sending_done),
         .send_ia_trigger (send_ia_trigger),
         .bias_sleep      (compute_bias_sleep),
@@ -1298,7 +1209,6 @@ typedef struct packed {
         .acc_data_out    (acc_data_out),
         .acc_data_valid  (acc_data_valid),
         .partial_sum_calc_over(partial_sum_calc_over),
-        .partial_sum_advance_ready(partial_sum_advance_ready),
         .tile_calc_over  (tile_calc_over)
     );
     npu_task_configuration #(
@@ -1313,7 +1223,6 @@ typedef struct packed {
         .p_ia_data_width(p_ia_data_width),
         .p_ia_reuse_num_max(IA_REUSE_NUM_MAX),
         .p_ia_reuse_w(IA_REUSE_W),
-        .p_is_bias_valid_w(IS_BIAS_VALID_W),
         .p_kernel_data_width(p_kernel_data_width),
         .p_oa_fifo_banks(OA_FIFO_BANKS),
         .p_oa_s16_fifo_banks(OA_S16_FIFO_BANKS),
@@ -1382,33 +1291,26 @@ typedef struct packed {
         .o_active_ia_cache_blocks(active_ia_cache_blocks),
         .o_active_ps_bank_count(active_ps_bank_count),
         .o_active_ps_bank_depth(active_ps_bank_depth),
-        .o_cfg_16bits_ia_eff(cfg_16bits_ia_eff),
-        .o_cfg_16x8_q(o_cfg_16x8_q),
-        .o_cfg_ia_reuse_q(o_cfg_ia_reuse_q),
-        .o_cfg_n_q(cfg_n_q),
-        .o_cfg_stage2_fire(o_cfg_stage2_fire),
-        .o_cfg_stream_k_q(o_cfg_stream_k_q),
-        .o_cfg_stream_m_q(o_cfg_stream_m_q),
-        .o_cfg_use16_q(o_cfg_use16_q),
+        .o_cfg_ia_reuse(cfg_ia_reuse),
+        .o_cfg_n(cfg_n),
+        .o_cfg_stage2_fire(cfg_stage2_fire),
+        .o_cfg_stream_k(cfg_stream_k),
+        .o_cfg_stream_m(cfg_stream_m),
         .o_cfg_valid_q(o_cfg_valid_q),
-        .o_cfg_w_reuse_q(o_cfg_w_reuse_q),
+        .o_cfg_w_reuse(cfg_w_reuse),
+        .o_single_group_bypass(o_single_group_bypass),
         .o_conv_range_base(o_conv_range_base),
         .o_conv_range_end(o_conv_range_end),
         .o_direct_output_cfg(direct_output_cfg),
         .o_frame_config_error(frame_config_error),
         .o_frame_slice_tiles_s2(frame_slice_tiles_s2),
         .o_ia_reuse_num_eff(o_ia_reuse_num_eff),
-        .o_is_bias_group_rows_target(is_bias_group_rows_target),
         .o_oa_chunk_cols_pre(oa_chunk_cols_pre),
         .o_oa_is_coalesce_pre(oa_is_coalesce_pre),
         .o_oa_ws_coalesce_pre(oa_ws_coalesce_pre),
-        .o_output_reserve_banks(output_reserve_banks),
         .o_output_s16_ready_threshold(output_s16_ready_threshold),
-        .o_output_s16_reserve_banks(output_s16_reserve_banks),
         .o_output_s8_ready_threshold(output_s8_ready_threshold),
         .o_ps_admission_rows(ps_admission_rows),
-        .o_ps_force_raw_q(ps_force_raw_q),
-        .o_ps_word_cap_q(ps_word_cap_q),
         .o_run_16x8(run_16x8),
         .o_run_compact(o_run_compact),
         .o_run_compact_offset(run_compact_offset),
@@ -1424,125 +1326,6 @@ typedef struct packed {
         .o_tiling_invalid(tiling_invalid),
         .o_use_frame_commands_s2(use_frame_commands_s2),
         .o_w_reuse_num_eff(w_reuse_num_eff)
-    );
-    npu_output_pipeline #(
-        .p_bus_width(p_bus_width),
-        .p_dim_count_width(DIM_COUNT_WIDTH),
-        .p_enable_is_mode(p_enable_is_mode),
-        .p_enable_per_channel(p_enable_per_channel),
-        .p_ia_reuse_num_max(IA_REUSE_NUM_MAX),
-        .p_is_bias_row_w(IS_BIAS_ROW_W),
-        .p_is_bias_valid_w(IS_BIAS_VALID_W),
-        .p_oa_fifo_banks(OA_FIFO_BANKS),
-        .p_oa_s16_fifo_banks(OA_S16_FIFO_BANKS),
-        .p_reg_width(p_reg_width),
-        .p_requant_max_ia_reuse(REQUANT_MAX_IA_REUSE),
-        .p_size(p_size),
-        .p_requant_compute_lanes(p_requant_compute_lanes),
-        .p_s16_reserve_width(p_s16_reserve_width),
-        .p_s8_reserve_width(p_s8_reserve_width),
-        .p_int8_profile(p_int8_profile)
-    ) u_output_pipeline (
-        .i_acc_data_out(acc_data_out),
-        .i_acc_data_valid(acc_data_valid),
-        .i_act_max(i_act_max),
-        .i_act_min(i_act_min),
-        .i_bias_sleep(compute_bias_sleep),
-        .i_bias_switch(bias_switch),
-        .i_cfg_dataflow_mode_eff(i_cfg_dataflow_mode_eff),
-        .clk(clk),
-        .rst_n(rst_n),
-        .i_direct_output_cfg(direct_output_cfg),
-        .i_dst_row_stride_b(i_dst_row_stride_b),
-        .i_dst_zp(i_dst_zp),
-        .i_dw_quant_accumulator(i_dw_quant_accumulator),
-        .i_dw_quant_mask(i_dw_quant_mask),
-        .i_dw_quant_maximum(i_dw_quant_maximum),
-        .i_dw_quant_minimum(i_dw_quant_minimum),
-        .i_dw_quant_multiplier(i_dw_quant_multiplier),
-        .i_dw_quant_offset(i_dw_quant_offset),
-        .i_dw_quant_req_tag(i_dw_quant_req_tag),
-        .i_dw_quant_req_valid(i_dw_quant_req_valid),
-        .i_dw_quant_right(i_dw_quant_right),
-        .i_s16_quant_valid(i_s16_quant_valid), .o_s16_quant_ready(o_s16_quant_ready),
-        .i_s16_quant_tag(i_s16_quant_tag), .i_s16_quant_acc(i_s16_quant_acc),
-        .i_s16_quant_multiplier(i_s16_quant_multiplier), .i_s16_quant_shift(i_s16_quant_shift),
-        .i_s16_quant_min(i_s16_quant_min), .i_s16_quant_max(i_s16_quant_max),
-        .o_s16_quant_valid(o_s16_quant_valid), .i_s16_quant_ready(i_s16_quant_ready),
-        .o_s16_quant_tag(o_s16_quant_tag), .o_s16_quant_data(o_s16_quant_data),
-        .o_s16_quant_error(o_s16_quant_error), .i_s16_quant_flush(i_s16_quant_flush), .o_s16_quant_idle(o_s16_quant_idle),
-        .i_exec_dst_base(exec_dst_base),
-        .i_exec_init_oa(exec_init_oa),
-        .i_exec_init_requant(exec_init_requant),
-        .i_exec_k(exec_k),
-        .i_exec_m(exec_m),
-        .i_exec_q_mult(exec_q_mult),
-        .i_exec_q_shift(exec_q_shift),
-        .i_exec_stream_k(exec_stream_k),
-        .i_exec_stream_m(exec_stream_m),
-        .i_frame_mode_q(o_frame_mode_q),
-        .i_ia_reuse_num_eff(o_ia_reuse_num_eff),
-        .i_ia_row_valid(ia_row_valid),
-        .i_init_cfg_ia(init_cfg_ia),
-        .i_init_cfg_oa(init_cfg_oa),
-        .i_is_bias_group_rows_target(is_bias_group_rows_target),
-        .i_is_mode(o_is_mode),
-        .i_load_quant_granted(i_load_quant_granted),
-        .i_oa_chunk_cols_pre(oa_chunk_cols_pre),
-        .i_oa_dma_busy(i_oa_dma_busy),
-        .i_oa_dma_done(i_oa_dma_done),
-        .i_oa_dma_src_wready(i_oa_dma_src_wready),
-        .i_oa_is_coalesce_pre(oa_is_coalesce_pre),
-        .i_oa_ws_coalesce_pre(oa_ws_coalesce_pre),
-        .i_output_reserve_banks(output_reserve_banks),
-        .i_output_s16_ready_threshold(output_s16_ready_threshold),
-        .i_output_s16_reserve_banks(output_s16_reserve_banks),
-        .i_output_s8_ready_threshold(output_s8_ready_threshold),
-        .i_output_pending(ia_output_pending),
-        .i_ps_capacity_fault(o_ps_capacity_fault),
-        .i_quant_dma_raw_data(i_quant_dma_raw_data),
-        .i_quant_dma_raw_valid(i_quant_dma_raw_valid),
-        .i_requant_group_rows(requant_group_rows),
-        .i_requant_group_start(requant_group_start),
-        .i_run_16x8(run_16x8),
-        .i_run_vector(i_run_vector),
-        .i_send_ia_trigger(send_ia_trigger),
-        .i_requant_group_waiting(requant_group_waiting),
-        .i_tile_calc_over(tile_calc_over),
-        .i_use_per_channel_eff(use_per_channel_eff),
-        .i_write_oa_granted(i_write_oa_granted),
-        .o_direct_final_stream(direct_final_stream),
-        .o_dw_quant_req_ready(o_dw_quant_req_ready),
-        .o_dw_quant_rsp_tag(o_dw_quant_rsp_tag),
-        .o_dw_quant_rsp_valid(o_dw_quant_rsp_valid),
-        .o_dw_quant_cancelled(o_dw_quant_cancelled), .o_dw_quant_cancelled_mask(o_dw_quant_cancelled_mask),
-        .o_fifo_full_flag(fifo_full_flag),
-        .o_fifo_issue_full_flag(fifo_issue_full_flag),
-        .o_fifo_issue_blocked(fifo_issue_blocked),
-        .o_is_bias_read_idx(is_bias_read_idx),
-        .o_load_quant_req(o_load_quant_req),
-        .o_oa_calc_over(oa_calc_over),
-        .o_oa_dma_base_addr(o_oa_dma_base_addr),
-        .o_oa_dma_burst_len_m1(o_oa_dma_burst_len_m1),
-        .o_oa_dma_row_stride(o_oa_dma_row_stride),
-        .o_oa_dma_rows_to_read(o_oa_dma_rows_to_read),
-        .o_oa_dma_src_wdata(o_oa_dma_src_wdata),
-        .o_oa_dma_src_wmask(o_oa_dma_src_wmask),
-        .o_oa_dma_src_wvalid(o_oa_dma_src_wvalid),
-        .o_oa_dma_start(o_oa_dma_start),
-        .o_quant_dma_base_addr(o_quant_dma_base_addr),
-        .o_quant_dma_burst_len_m1(o_quant_dma_burst_len_m1),
-        .o_quant_dma_lhs_zp(o_quant_dma_lhs_zp),
-        .o_quant_dma_linear_read_mode(o_quant_dma_linear_read_mode),
-        .o_quant_dma_row_stride(o_quant_dma_row_stride),
-        .o_quant_dma_rows_to_read(o_quant_dma_rows_to_read),
-        .o_quant_dma_slot_id(o_quant_dma_slot_id),
-        .o_quant_dma_start(o_quant_dma_start),
-        .o_quant_dma_use_16bits(o_quant_dma_use_16bits),
-        .o_quant_params_valid(quant_params_valid),
-        .o_requant_group_ready(requant_group_ready),
-        .o_requant_out(o_requant_out),
-        .o_write_oa_req(o_write_oa_req)
     );
 
 endmodule

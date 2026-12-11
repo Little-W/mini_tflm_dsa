@@ -21,8 +21,7 @@ module requant_shared_multiplier #(
     input  wire logic               i_wide_mode,         // 宽输入模式选择（1: NMSIS 64位累加值与Q15系数）
     input  wire logic signed [31:0] i_value,             // 常规 Q31 模式的 32 位有符号累加值
     input  wire logic signed [63:0] i_wide_value,        // 宽模式下的 64 位有符号累加值
-    input  wire logic signed [31:0] i_multiplier,        // 常规模式的 32 位有符号乘数
-    input  wire logic signed [31:0] i_factor_multiplier, // 宽模式下用于生成 Q15 系数的 32 位有符号乘数
+    input  wire logic signed [31:0] i_multiplier,        // 32 位有符号量化乘数（宽模式下同时用于生成 Q15 系数）
     output logic signed      [63:0] o_product            // 已寄存的 64 位有符号完整乘积输出
 );
     logic [47:0]        value_q;
@@ -70,9 +69,9 @@ module requant_shared_multiplier #(
                 end
             end
             // 乘数按最近偶数规则舍入为有符号 Q15 系数，并对正向饱和限幅。
-            assign factor_input = (i_factor_multiplier[31:16] == 16'h7fff) ? 16'h7fff :
-                (i_factor_multiplier[31:16] +
-                 16'(i_factor_multiplier[15] && ((|i_factor_multiplier[14:0]) || i_factor_multiplier[16])));
+            assign factor_input = (i_multiplier[31:16] == 16'h7fff) ? 16'h7fff :
+                (i_multiplier[31:16] +
+                 16'(i_multiplier[15] && ((|i_multiplier[14:0]) || i_multiplier[16])));
         end else begin : g_std_input
             logic [31:0] std_value_q;
             always_ff @(posedge clk) begin

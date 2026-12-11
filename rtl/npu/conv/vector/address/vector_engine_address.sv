@@ -38,7 +38,7 @@ module vector_engine_address #(
   input wire logic i_win_req_ready, // 卷积前端能够接收当前窗口请求。
   output logic [31:0] o_win_req_p0, // 窗口请求对应的线性输出位置起点。
   output logic [31:0] o_win_req_q0, // 窗口请求对应的卷积归约位置起点。
-  output logic [31:0] o_win_req_cols, // 当前窗口请求需要返回的通道数。
+  output logic [p_active_count_w-1:0] o_win_req_cols, // 当前窗口请求需要返回的通道数。
   output logic [1:0] o_win_req_tag, // 当前窗口请求分配的输入缓存槽标签。
   input wire logic i_win_rsp_valid, // 卷积前端返回的窗口数据有效。
   output logic o_win_rsp_ready, // 能够接收卷积前端的窗口数据。
@@ -52,9 +52,6 @@ module vector_engine_address #(
   input wire logic i_rd_req, // 向共享 DMA 仲裁器申请读取资源。
   output logic o_rd_start, // 启动已获得授权的 DMA 读取任务。
   input wire logic i_rd_granted, // 共享 DMA 仲裁器授予读取资源。
-  output logic o_rd_im2col, // 当前 DMA 读取使用卷积窗口展开。
-  output logic [31:0] o_rd_p0, // DMA 卷积读取的线性输出位置起点。
-  output logic [31:0] o_rd_q0, // DMA 卷积读取的归约位置起点。
   output logic [31:0] o_rd_base_addr, // DMA 读取的起始字节地址。
   output logic [31:0] o_rd_row_stride, // DMA 相邻读取行的字节间隔。
   output logic [31:0] o_rd_rows_to_read, // 当前 DMA 任务需要读取的行数。
@@ -200,7 +197,7 @@ module vector_engine_address #(
   logic win_req_ready;
   logic [31:0] win_req_p0;
   logic [31:0] win_req_q0;
-  logic [31:0] win_req_cols;
+  logic [p_active_count_w-1:0] win_req_cols;
   logic [1:0] win_req_tag;
   logic win_rsp_valid;
   logic win_rsp_ready;
@@ -212,9 +209,6 @@ module vector_engine_address #(
   logic rd_req;
   logic rd_start;
   logic rd_granted;
-  logic rd_im2col;
-  logic [31:0] rd_p0;
-  logic [31:0] rd_q0;
   logic [31:0] rd_base_addr;
   logic [31:0] rd_row_stride;
   logic [31:0] rd_rows_to_read;
@@ -368,9 +362,6 @@ module vector_engine_address #(
   assign rd_req = i_rd_req;
   assign o_rd_start = rd_start;
   assign rd_granted = i_rd_granted;
-  assign o_rd_im2col = rd_im2col;
-  assign o_rd_p0 = rd_p0;
-  assign o_rd_q0 = rd_q0;
   assign o_rd_base_addr = rd_base_addr;
   assign o_rd_row_stride = rd_row_stride;
   assign o_rd_rows_to_read = rd_rows_to_read;
@@ -849,7 +840,7 @@ module vector_engine_address #(
   );
   assign win_req_p0=fetch_position;
   assign win_req_q0=window_request_offset;
-  assign win_req_cols=32'(active);
+  assign win_req_cols=active;
   assign win_req_tag=wf_bank;
   // 末组操作数捕获后，就绪标志在边沿清空，随后才接收对应槽位的后续数据。
   // 错误响应和失败状态持续接收待完成请求，使任务能够排空窗口队列。
@@ -1154,9 +1145,6 @@ module vector_engine_address #(
   );
   always_comb begin
     logic [31:0] burst_bytes_sel;
-    rd_im2col = 1'b0;
-    rd_p0 = 0;
-    rd_q0 = 0;
     rd_row_stride = 0;
     rd_rows_to_read = 1;
     rd_valid_cols = 32'(active);

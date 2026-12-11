@@ -46,7 +46,6 @@ module ia_loader_cache_mgr #(
     input  logic [$clog2(SIZE)-1:0]              wr_col_base /* DMA 返回数据首通道在矩阵块内的列号 */,
     input  logic signed [DATA_WIDTH-1:0]         wr_data  [DMA_LANES] /* DMA 返回的待写入输入元素数组 */,
     input  logic                                 wr_valid [DMA_LANES] /* DMA 返回各元素通道的写入有效标记 */,
-    input  logic                                 wr_use_16bits /* DMA 返回的输入元素采用16 位格式 */,
 
     // ---- L1 group row-stream control ----
     // ctrl 一次性指定 L1 组的起始/终止 slot，cache_mgr 自主完成整组输出

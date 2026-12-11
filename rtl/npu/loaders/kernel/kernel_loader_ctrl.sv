@@ -21,7 +21,6 @@ module kernel_loader_ctrl #(
     input  wire logic [REG_WIDTH-1:0]        cfg_ia_reuse_num, // 一个流式操作数复用组包含的分块数。
     input  wire logic [REG_WIDTH-1:0]        cfg_w_reuse_num, // 一个驻留操作数复用组包含的分块数。
     input wire logic [REG_WIDTH-1:0] cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [REG_WIDTH-1:0] cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
     input wire logic [REG_WIDTH-1:0] cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
     input wire logic [REG_WIDTH-1:0] cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
     input  wire logic                        load_weight_granted, // 当前装载请求取得资源授予。
@@ -48,10 +47,7 @@ module kernel_loader_ctrl #(
     output logic                        buf_load_start, // 通知权重缓冲区预留装载槽位。
     output logic                        buf_send_start, // 通知权重缓冲区开始发送队首分块。
     output logic [REG_WIDTH-1:0]        dma_valid_cols, // 当前 DMA 每行的有效归约元素数。
-    output logic                        ctrl_all_done, // 当前任务的装载和发送调度全部完成。
-    output logic [REG_WIDTH-1:0]        tile_row_dbg, // 当前装载分块的归约行索引。
-    output logic [REG_WIDTH-1:0]        tile_col_dbg, // 当前装载分块的输出列索引。
-    output logic [REG_WIDTH-1:0]        repeat_dbg // 当前装载分块所属的流式维度复用组编号。
+    output logic                        ctrl_all_done // 当前任务的装载和发送调度全部完成。
 );
 
   localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
@@ -392,9 +388,6 @@ module kernel_loader_ctrl #(
 
     load_complete = all_loads_done;
 
-    tile_row_dbg = REG_WIDTH'(load_tile_row);
-    tile_col_dbg = REG_WIDTH'(load_tile_col);
-    repeat_dbg   = REG_WIDTH'(load_repeat);
 
     load_weight_req = !clear && load_pending_q && buf_load_ready;
     dma_start       = load_weight_req && load_weight_granted;

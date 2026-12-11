@@ -4,8 +4,7 @@
 module vec_s16_to_fifo #(
     parameter int unsigned VLEN  = 16,
     parameter int unsigned BANKS = 16,
-    parameter int unsigned BUS_WIDTH = 32,
-    parameter bit p_precomputed_watermark = 1'b0
+    parameter int unsigned BUS_WIDTH = 32
 ) (
     input  wire logic                         clk /* 工作时钟 */,
     input  wire logic                         rst_n /* 低有效复位 */,
@@ -13,7 +12,6 @@ module vec_s16_to_fifo #(
     input  wire logic                         in_tile_done /* 当前输入结果行结束一个矩阵块 */,
     input  wire logic [VLEN*16-1:0]           in_vec_s16 /* 当前行的16 位有符号结果向量 */,
     output logic                         oa_fifo_req /* 已有完整结果块可供写回 */,
-    input  wire logic [31:0]                  reserve_banks /* 当前计算分组需要预留的结果存储体数 */,
     input  wire logic [31:0]                  i_ready_bank_threshold /* 允许接收下一计算组的已完成存储体数量阈值 */,
     input  wire logic [$clog2(VLEN)-1:0]      vec_valid_num_col /* 当前矩阵块最后一个有效列的编号 */,
     output logic                         output_valid /* 当前输出数据拍有效 */,
@@ -103,31 +101,22 @@ module vec_s16_to_fifo #(
     assign output_valid = stream_active && data_valid;
     assign output_row_switch = last_beat_in_row;
 
-    logic [31:0] watermark_i_reserve;
-    logic [BANK_COUNT_WIDTH-1:0] watermark_i_ready_banks;
-    logic watermark_i_partial_write, watermark_o_full;
-    assign watermark_i_reserve = reserve_banks;
-    assign watermark_i_ready_banks = ready_bank_count_q;
-    assign watermark_i_partial_write = partial_write_q;
+    logic watermark_o_full;
     assign fifo_full_flag = write_bank_blocked || next_write_bank_blocked || watermark_o_full;
-    fifo_bank_watermark #(.p_banks(BANKS), .p_count_width(BANK_COUNT_WIDTH),
-        .p_precomputed_threshold(p_precomputed_watermark)) u_watermark (
-        .i_reserve(watermark_i_reserve), .i_ready_banks(watermark_i_ready_banks),
-        .i_partial_write(watermark_i_partial_write),
-        .i_ready_threshold(BANK_COUNT_WIDTH'(i_ready_bank_threshold)), .o_full(watermark_o_full)
+    fifo_ready_threshold #(.p_width(BANK_COUNT_WIDTH)) u_threshold (
+        .i_ready(ready_bank_count_q),
+        .i_threshold(BANK_COUNT_WIDTH'(i_ready_bank_threshold)),
+        .i_partial(partial_write_q),
+        .o_full(watermark_o_full)
     );
-    if (p_precomputed_watermark) begin : g_issue_full
-        fifo_s16_issue_full #(.p_count_width(BANK_COUNT_WIDTH)) u_full (
-            .i_ready(ready_bank_count_q),
-            .i_threshold(BANK_COUNT_WIDTH'(i_ready_bank_threshold)),
-            .i_partial(partial_write_q), .i_write_blocked(write_bank_blocked_q),
-            .i_next_blocked(next_write_bank_blocked_q), .i_selected(i_full_select),
-            .i_output_pending(i_output_pending), .i_other_full(i_other_full),
-            .o_full(o_issue_full)
-        );
-    end else begin : g_issue_reserve
-        assign o_issue_full = (i_full_select ? fifo_full_flag : i_other_full) && i_output_pending;
-    end
+    fifo_s16_issue_full #(.p_count_width(BANK_COUNT_WIDTH)) u_full (
+        .i_ready(ready_bank_count_q),
+        .i_threshold(BANK_COUNT_WIDTH'(i_ready_bank_threshold)),
+        .i_partial(partial_write_q), .i_write_blocked(write_bank_blocked_q),
+        .i_next_blocked(next_write_bank_blocked_q), .i_selected(i_full_select),
+        .i_output_pending(i_output_pending), .i_other_full(i_other_full),
+        .o_full(o_issue_full)
+    );
 
     always_comb begin
         next_read_row = start_stream ? '0 : (read_ptr + 1'b1);

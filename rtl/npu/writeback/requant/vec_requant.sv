@@ -39,15 +39,8 @@ module vec_requant #(
 
     // 逐通道量化参数的 DMA 读取接口。
     output logic                        dma_start, // 启动当前量化参数 DMA 读取。
-    output logic                        dma_is_write, // DMA 方向标志，本模块固定为读取。
-    output logic                        dma_linear_read_mode, // DMA 线性读取标志，本模块使用逐行读取。
     output logic [REG_WIDTH-1:0]        dma_base_addr, // 当前乘数表或移位表的读取字节地址。
-    output logic [REG_WIDTH-1:0]        dma_row_stride, // 量化参数 DMA 相邻行起点的字节跨度。
-    output logic [REG_WIDTH-1:0]        dma_rows_to_read, // 当前量化参数 DMA 需要读取的行数。
     output logic [7:0]                  dma_burst_len_m1, // 当前量化参数 DMA 的传输拍数减一。
-    output logic                        dma_slot_id, // 量化参数 DMA 返回的目标槽号。
-    output logic                        dma_use_16bits, // 量化参数 DMA 的十六位元素方式标志。
-    output logic signed [REG_WIDTH-1:0] dma_lhs_zp, // 量化参数 DMA 的零点输入，固定为零。
     input  wire logic [BUS_WIDTH-1:0]        dma_raw_data, // DMA 返回的原始量化参数数据拍。
     input  wire logic                        dma_raw_valid, // DMA 返回的量化参数数据拍有效。
 
@@ -89,9 +82,6 @@ module vec_requant #(
     output logic [4:0] o_s16_rsp_tag,
     output logic signed [15:0] o_s16_rsp_data,
     output logic o_s16_rsp_error,
-    output logic o_s16_cancelled,
-    output logic [4:0] o_s16_cancelled_tag,
-    output logic [31:0] o_s16_cancelled_mask,
 
     // 数据口
     input  wire logic               in_valid, // 常规输入累加结果向量有效。
@@ -493,8 +483,6 @@ module vec_requant #(
   end
 
   assign dma_start = dma_start_hskd;
-  assign dma_is_write = 1'b0;
-  assign dma_linear_read_mode = 1'b0;
   localparam int p_dma_address_width = REG_WIDTH > 32 ? REG_WIDTH : 32;
   logic [p_dma_address_width-1:0] dma_element_offset;
   logic [p_dma_address_width-1:0] dma_byte_offset;
@@ -512,12 +500,7 @@ module vec_requant #(
                            ? REG_WIDTH'(dma_multiplier_address)
                            : REG_WIDTH'(dma_shift_address);
   assign dma_base_addr = cmd_base_addr_r;
-  assign dma_row_stride = REG_WIDTH'(REG_WIDTH / 8);
-  assign dma_rows_to_read = REG_WIDTH'(1);
   assign dma_burst_len_m1 = cmd_burst_len_m1_r;
-  assign dma_slot_id = 1'b0;
-  assign dma_use_16bits = 1'b0;
-  assign dma_lhs_zp = '0;
 
   // ----------------------------
   // 逐通道参数存储
@@ -549,12 +532,8 @@ module vec_requant #(
     assign parameter_product_multiplier[word]=requant_pkg::requant_prepare_multiplier(value,s16_mode);
     assign parameter_product_amount[word]=requant_pkg::requant_prepare_amount(value,s16_mode);
     assign parameter_index[word]=quant_rsp_idx+QBUF_IDX_W'(word);
-    requant_parameter_last #(
-        .p_index_width(QBUF_IDX_W), .p_banks(PARAM_BANKS), .p_word(word)
-    ) u_last_word (
-        .i_index(quant_rsp_idx), .i_limit(quant_need_load_r),
-        .o_last(parameter_last_word[word])
-    );
+    assign parameter_last_word[word] =
+        ({1'b0, 32'(parameter_index[word])} + 33'(PARAM_BANKS)) >= {1'b0, quant_need_load_r};
   end
 
   logic [QBUF_IDX_W-1:0] input_group_idx_cur;
@@ -1166,13 +1145,9 @@ module vec_requant #(
     if (!rst_n) begin
       s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
       s16_tag_q <= '0; s16_last_tag_q <= '0; s16_error_q <= 1'b0; s16_result_q <= '0;
-      o_s16_cancelled <= 1'b0; o_s16_cancelled_tag <= '0; o_s16_cancelled_mask <= '0;
     end else if (init_cfg || (i_s16_flush && s16_busy_q)) begin
-      o_s16_cancelled <= s16_busy_q; o_s16_cancelled_tag <= s16_last_tag_q;
-      o_s16_cancelled_mask <= s16_tags_q;
       s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
     end else begin
-      o_s16_cancelled <= 1'b0; o_s16_cancelled_mask <= '0;
       if (s16_accept) begin
         s16_busy_q <= 1'b1; s16_multiplier_q <= i_s16_req_multiplier; s16_shift_q <= i_s16_req_shift;
         s16_last_tag_q <= i_s16_req_tag;
@@ -1222,7 +1197,8 @@ module vec_requant #(
     assign row_consume_tile_done = in_tile_done;
     assign parameter_read_idx = input_group_idx_cur;
     // 当前末行使用已装载参数；下一参数组在参数装载完成后获得启动许可。
-    assign o_group_ready = !s16_busy_q && !(|dw_owner_q) && !(cfg_control_per_channel && row_consume_valid &&
+    assign o_group_ready = !s16_busy_q && !(|dw_owner_q) && !(cfg_control_per_channel &&
+        in_valid && (!i_dw_enable || (parallel_reserved_q != 0)) &&
         row_consume_tile_done && !next_same_quant_group_cur);
     assign parallel_group_accept = i_group_start && o_group_ready;
     assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step && !in_valid && !i_group_start && !i_group_waiting &&
@@ -1343,7 +1319,7 @@ module vec_requant #(
       logic lane_i_wide_mode;
       logic signed [63:0] lane_i_wide_value;
       logic signed [6:0] lane_i_wide_shift;
-      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_factor_multiplier, lane_i_dst_offset;
+      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
       logic lane_o_valid, lane_o_wide_error;
@@ -1372,7 +1348,6 @@ module vec_requant #(
         assign lane_i_lane_enable = s16_data_select ? 1'b1 : dw_accept ? i_dw_mask[lane] :
             (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
         assign lane_i_multiplier = (s16_busy_q || s16_data_select) ? s16_multiplier_q : lane_multiplier;
-        assign lane_i_factor_multiplier = lane_i_multiplier;
         assign lane_i_amount = s16_busy_q ? 7'(15 - $signed(s16_shift_q)) : lane_amount;
         assign lane_i_s16 = s16_data_select ? 1'b1 : (dw_accept ? 1'b0 : s16_mode);
         assign lane_i_activation_min = s16_data_select ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} :
@@ -1389,7 +1364,6 @@ module vec_requant #(
         assign lane_i_lane_enable = dw_accept ? i_dw_mask[lane] :
             (lane < (cfg_per_channel_eff ? lane_need_q : lane_need_cur));
         assign lane_i_multiplier = lane_multiplier;
-        assign lane_i_factor_multiplier = 32'sd0;
         assign lane_i_amount = lane_amount;
         assign lane_i_s16 = dw_accept ? 1'b0 : s16_mode;
         assign lane_i_activation_min = par_min_pipe_q[p_pipeline_stages-2];
@@ -1409,7 +1383,7 @@ module vec_requant #(
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
           .i_value(lane_i_value), .i_wide_mode(lane_i_wide_mode), .i_wide_value(lane_i_wide_value), .i_wide_shift(lane_i_wide_shift),
-          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_factor_multiplier), .i_amount(lane_i_amount),
+          .i_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
           .o_valid(lane_o_valid), .o_wide_error(lane_o_wide_error), .o_s8(lane_o_s8), .o_s16(lane_o_s16)
@@ -1584,7 +1558,7 @@ module vec_requant #(
       logic [VLEN_IDX_W-1:0] element_index;
       logic [31:0] element_index_full;
       logic element_present;
-      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_factor_multiplier, lane_i_dst_offset;
+      logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
       logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
       logic [6:0] lane_i_amount;
 
@@ -1625,7 +1599,6 @@ module vec_requant #(
         assign lane_i_s16 = s16_data_select ? 1'b1 : (dw_busy_q ? 1'b0 : s16_mode);
         assign lane_i_multiplier = s16_data_select ? i_s16_req_multiplier : (dw_busy_q ? lane_dw_mul :
             (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier));
-        assign lane_i_factor_multiplier = i_s16_req_multiplier;
         assign lane_i_amount = s16_data_select ? 7'(15 - $signed(i_s16_req_shift)) : (dw_busy_q ? {1'b0, lane_dw_right} :
             (ws_parameters_select ? serial_product_amount[lane] : common_amount));
         assign lane_i_activation_min = s16_data_select ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : (dw_busy_q ? dw_minimum_q : activation_min_r);
@@ -1639,7 +1612,6 @@ module vec_requant #(
         assign lane_i_s16 = dw_busy_q ? 1'b0 : s16_mode;
         assign lane_i_multiplier = dw_busy_q ? lane_dw_mul :
             (ws_parameters_select ? serial_product_multiplier[lane] : common_multiplier);
-        assign lane_i_factor_multiplier = 32'sd0;
         assign lane_i_amount = dw_busy_q ? {1'b0, lane_dw_right} :
             (ws_parameters_select ? serial_product_amount[lane] : common_amount);
         assign lane_i_activation_min = ser_min_pipe_q[p_stages-2];
@@ -1656,7 +1628,7 @@ module vec_requant #(
           .clk(clk), .rst_n(rst_n), .i_en(lane_i_en), .i_clear(lane_i_clear),
           .i_valid(lane_i_valid), .i_lane_enable(lane_i_lane_enable),
           .i_value(lane_i_value), .i_wide_mode(lane_i_wide_mode), .i_wide_value(lane_i_wide_value), .i_wide_shift(lane_i_wide_shift),
-          .i_multiplier(lane_i_multiplier), .i_factor_multiplier(lane_i_factor_multiplier), .i_amount(lane_i_amount),
+          .i_multiplier(lane_i_multiplier), .i_amount(lane_i_amount),
           .i_s16(lane_i_s16), .i_dst_offset(lane_i_dst_offset),
           .i_activation_min(lane_i_activation_min), .i_activation_max(lane_i_activation_max),
           .o_valid(lane_o_valid[lane]), .o_wide_error(lane_o_wide_error[lane]), .o_s8(lane_o_s8[lane]), .o_s16(lane_o_s16[lane])

@@ -7,8 +7,7 @@
     parameter integer BUS_WIDTH = 32,
     parameter integer ENABLE_TRANSPOSE = 1,
     // 启用时，合并输出从开始到完成期间须保持 transpose_mode。
-    parameter bit p_cyclic_storage = 1'b0,
-    parameter bit p_precomputed_watermark = 1'b0
+    parameter bit p_cyclic_storage = 1'b0
 ) (
     input  wire                 clk /* 工作时钟 */,
     input  wire                 rst_n /* 低有效复位 */,
@@ -21,7 +20,6 @@
     input  wire                 coalesce_group_start /* 启动一次输出分组合并 */,
     input  wire [31:0]          coalesce_rows /* 合并输出分组的有效行数 */,
     input  wire [31:0]          coalesce_cols /* 合并输出分组的有效列数 */,
-    input  wire [          31:0] reserve_banks /* 当前计算分组需要预留的结果存储体数 */,
     input  wire [31:0] i_ready_bank_threshold /* 允许接收下一计算组的已完成存储体数量阈值 */,
     input  wire [$clog2(VLEN)-1:0] vec_valid_num_col /* 当前矩阵块最后一个有效列的编号 */,
     input  wire [$clog2(VLEN)-1:0] vec_valid_num_row /* 当前矩阵块最后一个有效行的编号 */,
@@ -39,8 +37,7 @@
       vec_s8_to_fifo_linear #(
         .VLEN (VLEN),
         .BANKS(BANKS),
-        .BUS_WIDTH(BUS_WIDTH),
-        .p_precomputed_watermark(p_precomputed_watermark)
+        .BUS_WIDTH(BUS_WIDTH)
       ) u_linear (
         .clk              (clk),
         .rst_n            (rst_n),
@@ -48,7 +45,6 @@
         .in_tile_done     (in_tile_done),
         .in_vec_s8        (in_vec_s8),
         .oa_fifo_req      (oa_fifo_req),
-        .reserve_banks    (reserve_banks),
         .i_ready_bank_threshold(i_ready_bank_threshold),
         .vec_valid_num_col(vec_valid_num_col),
         .vec_valid_num_row(vec_valid_num_row),
@@ -101,8 +97,7 @@
         .BANKS(BANKS),
         .BUS_WIDTH(BUS_WIDTH),
         .ENABLE_TRANSPOSE(ENABLE_TRANSPOSE),
-        .p_cyclic_storage(p_cyclic_storage),
-        .p_precomputed_watermark(p_precomputed_watermark)
+        .p_cyclic_storage(p_cyclic_storage)
       ) u_full (
         .clk              (clk),
         .rst_n            (rst_n),
@@ -116,7 +111,6 @@
         .coalesce_group_start(coalesce_group_start),
         .coalesce_rows    (coalesce_rows),
         .coalesce_cols    (coalesce_cols),
-        .reserve_banks    (reserve_banks),
         .i_ready_bank_threshold(i_ready_bank_threshold),
         .vec_valid_num_col(vec_valid_num_col),
         .vec_valid_num_row(vec_valid_num_row),

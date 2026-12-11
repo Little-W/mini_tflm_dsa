@@ -13,7 +13,6 @@ module npu_task_configuration #(
     parameter int unsigned p_ia_data_width = 32'd16,
     parameter int unsigned p_ia_reuse_num_max = 32'd32,
     parameter int unsigned p_ia_reuse_w = 32'd6,
-    parameter int unsigned p_is_bias_valid_w = 32'd10,
     parameter int unsigned p_kernel_data_width = 32'd16,
     parameter int unsigned p_oa_fifo_banks = 32'd32,
     parameter int unsigned p_oa_s16_fifo_banks = 32'd4,
@@ -84,33 +83,26 @@ module npu_task_configuration #(
     output logic [31:0] o_active_ia_cache_blocks, // 当前配置可使用的输入激活缓存块数。
     output logic [31:0] o_active_ps_bank_count, // 当前配置可使用的部分和存储分组数。
     output logic [31:0] o_active_ps_bank_depth, // 每个部分和存储分组的可用深度。
-    output logic o_cfg_16bits_ia_eff, // 经过输入存储位宽筛选的十六位格式使能。
-    output logic o_cfg_16x8_q [0:2], // 各配置阶段采用十六位乘八位格式的标志。
-    output logic [p_reg_width-1:0] o_cfg_ia_reuse_q [0:2], // 各配置阶段保存的流式操作数分块复用数量。
-    output logic [p_reg_width-1:0] o_cfg_n_q [0:2], // 各配置阶段保存的归约长度。
+    output logic [p_reg_width-1:0] o_cfg_ia_reuse, // 当前配置阶段的流式操作数分块复用数量。
+    output logic [p_reg_width-1:0] o_cfg_n, // 当前配置阶段的归约长度。
     output logic o_cfg_stage2_fire, // 配置准备的第三阶段完成事件。
-    output logic [p_reg_width-1:0] o_cfg_stream_k_q [0:2], // 各配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
-    output logic [p_reg_width-1:0] o_cfg_stream_m_q [0:2], // 各配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
-    output logic o_cfg_use16_q [0:2], // 各配置阶段采用十六位输入的标志。
+    output logic [p_reg_width-1:0] o_cfg_stream_k, // 当前配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
+    output logic [p_reg_width-1:0] o_cfg_stream_m, // 当前配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
     output logic [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
-    output logic [p_reg_width-1:0] o_cfg_w_reuse_q [0:2], // 各配置阶段保存的驻留分块复用数量。
+    output logic [p_reg_width-1:0] o_cfg_w_reuse, // 当前配置阶段的驻留分块复用数量。
+    output logic o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
     output logic [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
     output logic [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
     output logic o_direct_output_cfg, // 当前配置允许将最终结果直接送入输出处理。
     output logic [1:0] o_frame_config_error, // 帧调度所需的配置或容量检查失败。
     output logic [31:0] o_frame_slice_tiles_s2, // 已保存的单条帧命令沿流式维度处理的分块数。
     output logic [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
-    output logic [p_is_bias_valid_w-1:0] o_is_bias_group_rows_target, // 输入驻留模式下一组偏置需要覆盖的输出行数。
     output logic [4:0] o_oa_chunk_cols_pre, // 配置阶段准备的输出合并列分块数。
     output logic o_oa_is_coalesce_pre, // 输入驻留模式允许合并输出写入。
     output logic o_oa_ws_coalesce_pre, // 权重驻留模式允许合并输出写入。
-    output logic [p_s8_reserve_width-1:0] o_output_reserve_banks, // 为在途八位输出结果预留的存储分组数。
     output logic [p_s16_reserve_width-1:0] o_output_s16_ready_threshold, // 十六位输出缓存允许继续计算的空闲容量阈值。
-    output logic [p_s16_reserve_width-1:0] o_output_s16_reserve_banks, // 为在途十六位输出结果预留的存储分组数。
     output logic [p_s8_reserve_width-1:0] o_output_s8_ready_threshold, // 八位输出缓存允许继续计算的空闲容量阈值。
-    output logic [63:0] o_ps_admission_rows, // 单帧在部分和存储中需要预留的行数。
-    output logic o_ps_force_raw_q, // 当前任务强制采用未压缩部分和格式。
-    output logic [2:0] o_ps_word_cap_q, // 当前任务每行允许的部分和数据字上限。
+    output logic [p_ps_row_count_width-1:0] o_ps_admission_rows, // 单帧在部分和存储中需要预留的行数。
     output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
     output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
     output logic signed [p_reg_width-1:0] o_run_compact_offset, // 紧凑输入存储采用的数值偏移。
@@ -147,7 +139,7 @@ module npu_task_configuration #(
 
     logic [p_shared_physical_banks_width-1:0] active_ps_bank_count_q;
     logic [31:0] active_ps_pool_bytes;
-    logic [p_is_bias_valid_w-1:0] cfg_bias_rows_target_s2;
+    logic cfg_16bits_ia_eff;
     logic [2:0] cfg_capacity_phase;
     // 配置接收仅允许在三个准备阶段均空闲时发生，全部阶段共用一份任务字段。
     // 阶段有效位标记运算进度，跨周期的计算结果由各阶段独立寄存。
@@ -402,25 +394,25 @@ assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
         32'(p_shared_bank_bytes / 16) : active_ps_pool_bytes >> 6;
 assign o_shared_allocation_invalid = shared_allocation_invalid_q;
-assign o_cfg_16bits_ia_eff = (p_ia_data_width > 8) ? i_cfg_16bits_ia : 1'b0;
+assign cfg_16bits_ia_eff = (p_ia_data_width > 8) ? i_cfg_16bits_ia : 1'b0;
 assign cfg_stream_is_mode = i_cfg_16x8 ? 1'b0 : i_cfg_dataflow_mode_eff;
 assign cfg_stream_source_s8 = cfg_stream_is_mode ||
-            (i_cfg_conv_enable ? !i_cfg_conv.input_s16 : !(o_cfg_16bits_ia_eff || i_cfg_16x8));
+            (i_cfg_conv_enable ? !i_cfg_conv.input_s16 : !(cfg_16bits_ia_eff || i_cfg_16x8));
 assign cfg_stream_offset = cfg_stream_is_mode ? i_rhs_zp :
             (i_cfg_conv_enable ? p_reg_width'($signed(i_cfg_conv.input_offset)) : i_lhs_zp);
         assign cfg_stream_compact = (p_ia_compact_enable != 0) && (p_ia_data_width == 16) &&
             cfg_stream_source_s8 && ($signed(cfg_stream_offset) >= -127) &&
             ($signed(cfg_stream_offset) <= 128);
 assign ps_configuration_invalid = p_ps_storage_rows != 0 &&
-            o_cfg_n_q[2] > p_reg_width'(p_size) && 32'(cfg_ps_required_s2) > p_ps_storage_rows;
-assign cfg_ps_row_tiles_s0 = (o_cfg_stream_k_q[0] >> p_size_shift) +
-            p_reg_width'((o_cfg_stream_k_q[0] & p_reg_width'(p_size-1)) != 0);
-assign cfg_ps_col_tiles_s0 = (o_cfg_stream_m_q[0] >> p_size_shift) +
-            p_reg_width'((o_cfg_stream_m_q[0] & p_reg_width'(p_size-1)) != 0);
-assign cfg_ps_r_s0 = o_cfg_ia_reuse_q[0] < cfg_ps_row_tiles_s0 ?
-            o_cfg_ia_reuse_q[0] : cfg_ps_row_tiles_s0;
-assign cfg_ps_w_s0 = o_cfg_w_reuse_q[0] < cfg_ps_col_tiles_s0 ?
-            o_cfg_w_reuse_q[0] : cfg_ps_col_tiles_s0;
+            configuration.n > p_reg_width'(p_size) && 32'(cfg_ps_required_s2) > p_ps_storage_rows;
+assign cfg_ps_row_tiles_s0 = (configuration.stream_k >> p_size_shift) +
+            p_reg_width'((configuration.stream_k & p_reg_width'(p_size-1)) != 0);
+assign cfg_ps_col_tiles_s0 = (configuration.stream_m >> p_size_shift) +
+            p_reg_width'((configuration.stream_m & p_reg_width'(p_size-1)) != 0);
+assign cfg_ps_r_s0 = configuration.ia_reuse < cfg_ps_row_tiles_s0 ?
+            configuration.ia_reuse : cfg_ps_row_tiles_s0;
+assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
+            configuration.w_reuse : cfg_ps_col_tiles_s0;
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 o_shared_ia_banks_q <= 32'd1;
@@ -534,12 +526,12 @@ assign cfg_ps_w_s0 = o_cfg_w_reuse_q[0] < cfg_ps_col_tiles_s0 ?
         // 相同配置值共用幂次检查，供容量与输出合并逻辑使用。
         // 容量检查限制有效复用数，输出合并最多使用16行，幂次判断仅需覆盖相应低位。
 
-        assign ia_reuse_shape_i_value = o_cfg_ia_reuse_q[2];
+        assign ia_reuse_shape_i_value = configuration.ia_reuse;
         onehot_check #(.p_width(IA_SHAPE_WIDTH), .p_allow_zero(1'b1)) u_ia_reuse_shape (
           .i_value(IA_SHAPE_WIDTH'(ia_reuse_shape_i_value)),
           .o_valid(ia_reuse_shape_o_valid)
         );
-        assign w_reuse_shape_i_value = o_cfg_w_reuse_q[2];
+        assign w_reuse_shape_i_value = configuration.w_reuse;
         onehot_check #(.p_width(p_reg_width), .p_allow_zero(1'b1)) u_w_reuse_shape (
           .i_value(w_reuse_shape_i_value),
           .o_valid(w_reuse_shape_o_valid)
@@ -554,10 +546,10 @@ assign use_frame_commands_calc = p_frame_exec_enabled &&
             else if (o_cfg_valid_q[2] && cfg_capacity_phase == 3'd2)
                 o_use_frame_commands_s2 <= use_frame_commands_calc;
         end
-assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? o_cfg_ia_reuse_q[2] :
-            i_ps_control_q[3:2] == 2'd2 ? ((o_cfg_ia_reuse_q[2] < 2) ? o_cfg_ia_reuse_q[2] : 32'd2) :
+assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_reuse :
+            i_ps_control_q[3:2] == 2'd2 ? ((configuration.ia_reuse < 2) ? configuration.ia_reuse : 32'd2) :
             i_ps_control_q[3:2] == 2'd1 ? 32'd1 :
-            ps_raw_capacity_fits ? o_cfg_ia_reuse_q[2] : 32'd1;
+            ps_raw_capacity_fits ? configuration.ia_reuse : 32'd1;
         // 容量比较完成后保存分片大小，后续目录行数计算从该寄存级开始。
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q[2] && cfg_capacity_phase==2)
@@ -565,17 +557,17 @@ assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? o_cfg_ia_reuse_q[2
         end
         // 空闲状态、后台请求和故障状态共同限定新配置的接收。
         // ABI 2 由软件提供有效的输入复用数与权重窗口大小。
-assign ext_r_small = o_cfg_ia_reuse_q[2][p_ia_reuse_w-1:0];
-assign ext_w_small = o_cfg_w_reuse_q[2][p_w_reuse_w-1:0];
+assign ext_r_small = configuration.ia_reuse[p_ia_reuse_w-1:0];
+assign ext_w_small = configuration.w_reuse[p_w_reuse_w-1:0];
         assign ext_ia_capacity = configuration.compact ? o_active_ia_cache_blocks : o_active_ia_cache_blocks >> 1;
         unsigned_compare #(.p_width(p_reg_width)) u_external_ia_capacity (
-            .i_a(ext_ia_capacity), .i_b(o_cfg_ia_reuse_q[2]),
+            .i_a(ext_ia_capacity), .i_b(configuration.ia_reuse),
             .o_less(ext_ia_capacity_less), .o_equal(ext_ia_capacity_equal)
         );
-assign ext_r_legal = (o_cfg_ia_reuse_q[2] >> p_ia_reuse_w)==0 && ext_r_small!=0 &&
+assign ext_r_legal = (configuration.ia_reuse >> p_ia_reuse_w)==0 && ext_r_small!=0 &&
             !ext_ia_capacity_less &&
             (ia_reuse_shape_o_valid || ext_r_small==25);
-assign ext_w_legal = (o_cfg_w_reuse_q[2] >> p_w_reuse_w)==0 && ext_w_small!=0 &&
+assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0 &&
             ext_w_small<=p_w_reuse_w'(p_w_reuse_num_max) &&
             (p_frame_exec_enabled || w_reuse_shape_o_valid || ext_w_small==25);
     generate if (p_ps_compress_enable) begin : g_ps_compress
@@ -585,12 +577,12 @@ assign ps_group_rows_bounded = ext_r_legal ?
         assign ps_unchecked_rows = CAP_ROWS_W'(ext_r_small) << p_size_shift;
         assign ps_unchecked_group_rows = 32'(ps_unchecked_rows);
         unsigned_compare #(.p_width(32)) u_ps_stream_row_bound (
-            .i_a(o_cfg_stream_k_q[2]), .i_b(ps_unchecked_group_rows),
+            .i_a(configuration.stream_k), .i_b(ps_unchecked_group_rows),
             .o_less(ps_stream_rows_less), .o_equal(ps_stream_rows_equal)
         );
         // 行数比较与容量资格并行完成，非法配置在最终选择处生成零行数。
 assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
-            CAP_ROWS_W'(o_cfg_stream_k_q[2]) : CAP_ROWS_W'(ps_unchecked_group_rows);
+            CAP_ROWS_W'(configuration.stream_k) : CAP_ROWS_W'(ps_unchecked_group_rows);
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q[2] && cfg_capacity_phase==0) begin
                 ps_rows_bounded <= ps_rows_bounded_calc;
@@ -600,21 +592,21 @@ assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
 assign ps_max_frame_rows = 64'(ps_rows_bounded);
 assign ps_output_column_tiles = 64'(ps_column_sum >> p_size_shift);
         // 三十三位保存完整取整结果，分组加法限制配置到调度器的进位深度。
-        assign column_sum_i_a = {1'b0, o_cfg_stream_m_q[2]};
+        assign column_sum_i_a = {1'b0, configuration.stream_m};
         assign column_sum_i_b = 33'(p_size - 1);
         parallel_prefix_add #(.p_width(33)) u_column_sum (
             .i_a(column_sum_i_a), .i_b(column_sum_i_b), .i_carry(1'b0),
             .o_sum(ps_column_sum), .o_carry(unused_column_sum_carry)
         );
-assign ps_column_sum_overflow = 64'(o_cfg_stream_m_q[2]) > (64'hffffffffffffffff - 64'(p_size - 1));
+assign ps_column_sum_overflow = 64'(configuration.stream_m) > (64'hffffffffffffffff - 64'(p_size - 1));
         // 先比较未取整的列数与窗口上界，取整结果只保留容量计数需要的低位。
         assign ps_frames_bounded_calc = (!ext_w_legal || ps_column_sum_overflow) ? '0 :
-            (64'(o_cfg_stream_m_q[2]) >= (64'(ext_w_small) << p_size_shift) ?
+            (64'(configuration.stream_m) >= (64'(ext_w_small) << p_size_shift) ?
              CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(ps_output_column_tiles));
 assign ps_live_frames = 64'(ps_frames_bounded);
 assign ps_rows_frames = ps_rows_bounded * ps_frames_bounded;
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
-assign ps_cross_k_required = 64'(o_cfg_n_q[2]) > 64'(p_size);
+assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
 assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
 assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
             (ps_capacity_required_bytes <= 64'(active_ps_pool_bytes) &&
@@ -622,7 +614,7 @@ assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
 assign ps_config_force_raw = PS_REQUIRE_RAW_CAPACITY || i_ps_control_q[0];
         // 偏置在末尾 K 分块后加入。按操作数格式和部分归约长度计算保留和的范围，
         // 使用二次幂比较完成容量检查。
-assign ps_lhs_source_s16_s2 = i_run_conv ? i_conv_cfg_q.input_s16 : o_cfg_use16_q[2];
+assign ps_lhs_source_s16_s2 = i_run_conv ? i_conv_cfg_q.input_s16 : configuration.use16;
 assign ps_lhs_offset_s2 = i_run_conv ?
             p_reg_width'($signed(i_conv_cfg_q.input_offset)) : i_lhs_zp;
 assign ps_lhs_exp_s2 = ps_lhs_source_s16_s2 ? 6'd15 :
@@ -631,7 +623,7 @@ assign ps_lhs_exp_s2 = ps_lhs_source_s16_s2 ? 6'd15 :
 assign ps_rhs_exp_s2 = i_rhs_zp == 0 ? 6'd7 :
             ($signed(i_rhs_zp) >= -32'sd128 && $signed(i_rhs_zp) <= 32'sd128) ? 6'd8 : 6'd15;
 assign ps_product_exp_s2 = ps_lhs_exp_s2 + ps_rhs_exp_s2;
-assign ps_retained_k_s2 = (o_cfg_n_q[2] - 32'd1) & ~32'(p_size - 1);
+assign ps_retained_k_s2 = (configuration.n - 32'd1) & ~32'(p_size - 1);
 assign ps_s24_bound_s2 = ps_product_exp_s2 < 6'd23 &&
             ps_retained_k_s2 < (32'd1 << (6'd23 - ps_product_exp_s2));
         // 软件可根据固定层权重提供更小的范围；存储模块逐条检查编码记录的预留空间。
@@ -661,11 +653,11 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
         // 目录步长与分片选择分拍保存，配置提交后保持至下一项任务。
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q[2] && cfg_capacity_phase==3)
-                o_ps_admission_rows <= ps_admission_rows_calc;
+                o_ps_admission_rows <= p_ps_row_count_width'(ps_admission_rows_calc);
         end
 assign ps_admission_words = ps_config_word_cap == 3'd2 ?
-            (o_ps_admission_rows << 1) : ps_config_word_cap == 3'd3 ?
-            (o_ps_admission_rows << 1) + o_ps_admission_rows : (o_ps_admission_rows << 2);
+            (64'(o_ps_admission_rows) << 1) : ps_config_word_cap == 3'd3 ?
+            (64'(o_ps_admission_rows) << 1) + 64'(o_ps_admission_rows) : (64'(o_ps_admission_rows) << 2);
         if (p_shared_ram_enabled) begin : g_ps_bank_reservation
             wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
@@ -764,22 +756,22 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         assign ps_capacity_config_invalid_calc = ps_configuration_invalid;
         assign ps_config_force_raw = 1'b1;
         assign ps_config_word_cap = 3'd4;
-        assign o_ps_admission_rows = 64'd0;
+        assign o_ps_admission_rows = '0;
     end endgenerate
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q[2] && cfg_capacity_phase==4)
                 ps_capacity_config_invalid <= ps_capacity_config_invalid_calc;
         end
         // 字段视图共用配置寄存器，使用方在对应有效阶段读取这些字段。
-        for (genvar stage = 0; stage < 3; stage++) begin : g_configuration_view
-            assign o_cfg_use16_q[stage] = configuration.use16;
-            assign o_cfg_16x8_q[stage] = configuration.mode_16x8;
-            assign o_cfg_n_q[stage] = configuration.n;
-            assign o_cfg_stream_k_q[stage] = configuration.stream_k;
-            assign o_cfg_stream_m_q[stage] = configuration.stream_m;
-            assign o_cfg_ia_reuse_q[stage] = configuration.ia_reuse;
-            assign o_cfg_w_reuse_q[stage] = configuration.w_reuse;
-        end
+        assign o_cfg_n        = configuration.n;
+        assign o_cfg_stream_k = configuration.stream_k;
+        assign o_cfg_stream_m = configuration.stream_m;
+        assign o_cfg_ia_reuse = configuration.ia_reuse;
+        assign o_cfg_w_reuse  = configuration.w_reuse;
+        assign o_single_group_bypass = !configuration.use16 && !configuration.mode_16x8 &&
+            configuration.stream_k != 0 && configuration.stream_m != 0 &&
+            configuration.stream_k <= (configuration.ia_reuse << p_size_shift) &&
+            configuration.stream_m <= (configuration.w_reuse << p_size_shift);
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 configuration <= '0;
@@ -787,7 +779,7 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 configuration.w_reuse <= p_reg_width'(1);
             end else if (i_cfg_start_event) begin
                 configuration.is_mode <= cfg_stream_is_mode;
-                configuration.use16 <= o_cfg_16bits_ia_eff | i_cfg_16x8;
+                configuration.use16 <= cfg_16bits_ia_eff | i_cfg_16x8;
                 configuration.mode_16x8 <= i_cfg_16x8;
                 configuration.compact <= cfg_stream_compact;
                 configuration.compact_offset <= cfg_stream_offset;
@@ -803,7 +795,6 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 o_cfg_valid_q <= '0;
-                cfg_bias_rows_target_s2 <= p_is_bias_valid_w'(p_size);
                 cfg_ps_rows_s1 <= '0;
                 cfg_ps_frames_s1 <= '0;
                 cfg_ps_required_s2 <= '0;
@@ -814,7 +805,6 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 if (o_cfg_valid_q[1] && !o_cfg_valid_q[2]) begin
                     o_cfg_valid_q[2] <= 1'b1;
                     o_cfg_valid_q[1] <= 1'b0;
-                    cfg_bias_rows_target_s2 <= p_is_bias_valid_w'(configuration.ia_reuse << p_size_shift);
                     cfg_ps_required_s2 <= p_ps_required_width'(cfg_ps_rows_s1) *
                         p_ps_required_width'(cfg_ps_frames_s1);
                 end
@@ -833,8 +823,8 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         // 输出预留覆盖阵列尾部、计算输出寄存和量化流水。
 
 assign output_reserve_uncapped = (!o_use_frame_commands_s2 && o_direct_output_cfg) ?
-            output_reserve_calc : 32'(o_cfg_ia_reuse_q[2]);
-assign output_s16_reserve_uncapped = 32'(o_cfg_ia_reuse_q[2]);
+            output_reserve_calc : 32'(configuration.ia_reuse);
+assign output_s16_reserve_uncapped = 32'(configuration.ia_reuse);
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 o_run_is_mode <= 1'b0;
@@ -842,39 +832,29 @@ assign output_s16_reserve_uncapped = 32'(o_cfg_ia_reuse_q[2]);
                 o_run_16x8 <= 1'b0;
                 o_run_compact <= 1'b0;
                 o_run_compact_offset <= '0;
-                o_ps_force_raw_q <= 1'b1;
-                o_ps_word_cap_q <= 3'd4;
                 o_run_k <= '0;
                 o_run_m <= '0;
                 o_run_n <= '0;
                 o_stream_k <= '0;
                 o_stream_m <= '0;
                 o_ia_reuse_num_eff <= p_reg_width'(1);
-                o_output_reserve_banks <= p_s8_reserve_width'(1);
-                o_output_s16_reserve_banks <= p_s16_reserve_width'(1);
+
                 o_output_s8_ready_threshold <= p_s8_reserve_width'(p_oa_fifo_banks-1);
                 o_output_s16_ready_threshold <= p_s16_reserve_width'(p_oa_s16_fifo_banks-1);
                 o_w_reuse_num_eff <= p_reg_width'(1);
-                o_is_bias_group_rows_target <= p_is_bias_valid_w'(p_size);
             end else if (o_cfg_stage2_fire) begin
                 o_run_is_mode <= configuration.is_mode;
-                o_run_use_16bits <= o_cfg_use16_q[2];
-                o_run_16x8 <= o_cfg_16x8_q[2];
+                o_run_use_16bits <= configuration.use16;
+                o_run_16x8 <= configuration.mode_16x8;
                 o_run_compact <= configuration.compact;
                 o_run_compact_offset <= configuration.compact_offset;
-                o_ps_force_raw_q <= ps_config_force_raw;
-                o_ps_word_cap_q <= ps_config_word_cap;
                 o_run_k <= configuration.k;
                 o_run_m <= configuration.m;
-                o_run_n <= o_cfg_n_q[2];
-                o_stream_k <= o_cfg_stream_k_q[2];
-                o_stream_m <= o_cfg_stream_m_q[2];
-                o_ia_reuse_num_eff <= o_cfg_ia_reuse_q[2];
-                // 预留数量在配置提交时限制到实际容量，运行期间只比较有效计数位。
-                o_output_reserve_banks <= (output_reserve_uncapped >= 32'(p_oa_fifo_banks)) ?
-                    p_s8_reserve_width'(p_oa_fifo_banks) : p_s8_reserve_width'(output_reserve_uncapped);
-                o_output_s16_reserve_banks <= (output_s16_reserve_uncapped >= 32'(p_oa_s16_fifo_banks)) ?
-                    p_s16_reserve_width'(p_oa_s16_fifo_banks) : p_s16_reserve_width'(output_s16_reserve_uncapped);
+                o_run_n <= configuration.n;
+                o_stream_k <= configuration.stream_k;
+                o_stream_m <= configuration.stream_m;
+                o_ia_reuse_num_eff <= configuration.ia_reuse;
+
                 // 预留数量和空闲阈值在同一配置边沿保存，运行期不再执行容量减法。
                 o_output_s8_ready_threshold <= output_reserve_uncapped == 32'd0 ?
                     p_s8_reserve_width'(p_oa_fifo_banks-1) :
@@ -884,12 +864,11 @@ assign output_s16_reserve_uncapped = 32'(o_cfg_ia_reuse_q[2]);
                     p_s16_reserve_width'(p_oa_s16_fifo_banks-1) :
                     output_s16_reserve_uncapped >= 32'(p_oa_s16_fifo_banks) ? '0 :
                     p_s16_reserve_width'(32'(p_oa_s16_fifo_banks) - output_s16_reserve_uncapped);
-                o_w_reuse_num_eff <= o_cfg_w_reuse_q[2];
-                o_is_bias_group_rows_target <= cfg_bias_rows_target_s2;
+                o_w_reuse_num_eff <= configuration.w_reuse;
             end
         end
         // 配置接收时保存最终预留量，运行阶段直接使用已完成的计数。
-        assign output_reserve_i_a = 32'(o_cfg_ia_reuse_q[2]);
+        assign output_reserve_i_a = 32'(configuration.ia_reuse);
         assign output_reserve_i_b = 32'(DIRECT_OUTPUT_EXTRA_BANKS);
         assign output_reserve_i_carry = 1'b0;
         parallel_prefix_add #(.p_width(32)) u_output_reserve_add (
@@ -897,13 +876,13 @@ assign output_s16_reserve_uncapped = 32'(o_cfg_ia_reuse_q[2]);
             .o_sum(output_reserve_calc), .o_carry(output_reserve_o_carry)
         );
 assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal || !ext_w_legal ||
-            ((p_oa_fifo_banks < p_ia_reuse_num_max) && !o_cfg_16x8_q[2] &&
-             o_cfg_ia_reuse_q[2] > p_oa_fifo_banks) ||
-            (o_cfg_16x8_q[2] && o_cfg_ia_reuse_q[2] > p_oa_s16_fifo_banks) ||
+            ((p_oa_fifo_banks < p_ia_reuse_num_max) && !configuration.mode_16x8 &&
+             configuration.ia_reuse > p_oa_fifo_banks) ||
+            (configuration.mode_16x8 && configuration.ia_reuse > p_oa_s16_fifo_banks) ||
             (i_ps_control_q[31:6] != 0) || (i_ps_control_q[5:4] == 2'd3) ||
             (!p_frame_exec_enabled && i_ps_control_q != 0) ||
             i_cfg_row_groups == 0 || i_cfg_col_groups == 0 || i_cfg_row_tail_tiles == 0 || i_cfg_col_tail_tiles == 0 ||
-            i_cfg_row_tail_tiles > o_cfg_ia_reuse_q[2] || i_cfg_col_tail_tiles > o_cfg_w_reuse_q[2] ||
+            i_cfg_row_tail_tiles > configuration.ia_reuse || i_cfg_col_tail_tiles > configuration.w_reuse ||
             (i_cfg_row_groups >> p_dim_count_width) != 0 || (i_cfg_col_groups >> p_dim_count_width) != 0;
 assign frame_config_error_calc = (i_lhs_base == 0 || i_rhs_base == 0 || i_dst_base == 0) ? 2'b10 :
             ((o_tiling_invalid || i_lhs_row_stride_b == 0 || i_rhs_col_stride_b == 0 || i_dst_row_stride_b == 0 ||
@@ -922,21 +901,21 @@ assign frame_config_error_calc = (i_lhs_base == 0 || i_rhs_base == 0 || i_dst_ba
     assign oa_cfg_rows_exceed = (p_reg_width+4)'(configuration.k) > oa_cfg_k_limit;
     assign oa_cfg_row_tiles = oa_cfg_rows_exceed ? OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks+1) :
         OA_REUSE_ROWS_WIDTH'(configuration.k >> 4) + OA_REUSE_ROWS_WIDTH'(|configuration.k[3:0]);
-    assign oa_cfg_reuse_limit = o_cfg_ia_reuse_q[2] > p_reg_width'(p_oa_fifo_banks) ?
-        OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks+1) : OA_REUSE_ROWS_WIDTH'(o_cfg_ia_reuse_q[2]);
+    assign oa_cfg_reuse_limit = configuration.ia_reuse > p_reg_width'(p_oa_fifo_banks) ?
+        OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks+1) : OA_REUSE_ROWS_WIDTH'(configuration.ia_reuse);
     assign oa_cfg_reuse_rows = oa_cfg_row_tiles < oa_cfg_reuse_limit ?
         oa_cfg_row_tiles : oa_cfg_reuse_limit;
     // 输出合并最多覆盖十六个 16 元素块，地址整除条件只涉及低八位。
-    assign oa_is_alignment_mask = (8'(o_cfg_ia_reuse_q[2]) << 4) - 8'd1;
+    assign oa_is_alignment_mask = (8'(configuration.ia_reuse) << 4) - 8'd1;
     assign oa_ws_alignment_mask = (8'(o_oa_chunk_cols_pre) << 4) - 8'd1;
     // 各分组容量条件并行形成，较大分组满足时，其较小分组也必然满足。
-    assign oa_cfg_chunk_fit[0] = o_cfg_w_reuse_q[2] >= 2 && configuration.m >= 32 &&
+    assign oa_cfg_chunk_fit[0] = configuration.w_reuse >= 2 && configuration.m >= 32 &&
         oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 1);
-    assign oa_cfg_chunk_fit[1] = o_cfg_w_reuse_q[2] >= 4 && configuration.m >= 64 &&
+    assign oa_cfg_chunk_fit[1] = configuration.w_reuse >= 4 && configuration.m >= 64 &&
         oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 2);
-    assign oa_cfg_chunk_fit[2] = o_cfg_w_reuse_q[2] >= 8 && configuration.m >= 128 &&
+    assign oa_cfg_chunk_fit[2] = configuration.w_reuse >= 8 && configuration.m >= 128 &&
         oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 3);
-    assign oa_cfg_chunk_fit[3] = o_cfg_w_reuse_q[2] >= 16 && configuration.m >= 256 &&
+    assign oa_cfg_chunk_fit[3] = configuration.w_reuse >= 16 && configuration.m >= 256 &&
         oa_ws_reuse_rows_pre <= OA_REUSE_ROWS_WIDTH'(p_oa_fifo_banks >> 4);
     assign oa_cfg_narrow_chunk = configuration.k > 1 && configuration.k < 16 && oa_cfg_chunk_fit[0];
     assign oa_cfg_chunk_choice = {
@@ -966,12 +945,12 @@ assign o_oa_is_coalesce_pre = !i_frame_mode_q && oa_is_coalesce_q;
                     o_oa_chunk_cols_pre <= oa_cfg_chunk_choice;
                 end
                 3'd2: begin
-                    oa_ws_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && !configuration.is_mode && !o_cfg_16x8_q[2] &&
-                        configuration.k!=0 && o_cfg_ia_reuse_q[2]<=16 && o_oa_chunk_cols_pre>=2 &&
+                    oa_ws_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && !configuration.is_mode && !configuration.mode_16x8 &&
+                        configuration.k!=0 && configuration.ia_reuse<=16 && o_oa_chunk_cols_pre>=2 &&
                         (8'(configuration.m) & oa_ws_alignment_mask)==0 && i_dst_row_stride_b==configuration.m;
-                    oa_is_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && configuration.is_mode && !o_cfg_16x8_q[2] &&
-                        configuration.k!=0 && configuration.m!=0 && o_cfg_ia_reuse_q[2]>=2 && o_cfg_ia_reuse_q[2]<=16 &&
-                        o_cfg_ia_reuse_q[2]<=p_oa_fifo_banks &&
+                    oa_is_coalesce_q<=(p_size==16) && (p_enable_is_mode!=0) && configuration.is_mode && !configuration.mode_16x8 &&
+                        configuration.k!=0 && configuration.m!=0 && configuration.ia_reuse>=2 && configuration.ia_reuse<=16 &&
+                        configuration.ia_reuse<=p_oa_fifo_banks &&
                         ia_reuse_shape_o_valid &&
                         (8'(configuration.m) & oa_is_alignment_mask)==0 &&
                         (8'(i_dst_base) & oa_is_alignment_mask)==0 &&
@@ -985,9 +964,9 @@ assign o_oa_is_coalesce_pre = !i_frame_mode_q && oa_is_coalesce_q;
                     endcase
                 end
                 3'd3: begin
-                    o_direct_output_cfg<=!configuration.is_mode && !o_cfg_16x8_q[2] && !i_use_per_channel_eff && i_bias_base=='0 &&
-                        o_cfg_n_q[2]<=p_reg_width'(p_size) && o_cfg_n_q[2]!=0 &&
-                        o_cfg_ia_reuse_q[2]<=p_reg_width'(OA_DIRECT_AVAILABLE_BANKS) &&
+                    o_direct_output_cfg<=!configuration.is_mode && !configuration.mode_16x8 && !i_use_per_channel_eff && i_bias_base=='0 &&
+                        configuration.n<=p_reg_width'(p_size) && configuration.n!=0 &&
+                        configuration.ia_reuse<=p_reg_width'(OA_DIRECT_AVAILABLE_BANKS) &&
                         (!oa_ws_coalesce_q || oa_ws_reserve_fits);
                 end
                 default: ;

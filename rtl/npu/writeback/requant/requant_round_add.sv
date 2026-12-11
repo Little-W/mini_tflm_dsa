@@ -10,8 +10,7 @@
 //     在满足 150 MHz 时序的同时消除双份进位选择加法器与前缀选择逻辑。
 // =============================================================================
 module requant_round_add #(
-    parameter int unsigned p_width     = 35, // 输入与输出数据位宽（默认 35 位）
-    parameter int unsigned p_low_width = 18  // 兼容保留参数（不改变外部例化接口）
+    parameter int unsigned p_width     = 35  // 输入与输出数据位宽（默认 35 位）
 ) (
     input  wire logic [p_width-1:0] i_a,         // 量化商的完整有符号扩展位值
     input  wire logic [p_width-1:0] i_b,         // 输出零点偏移的完整有符号扩展位值

@@ -70,7 +70,6 @@ module ia_loader_ctrl #(
     output logic                        ps_frame_init /* 当前帧处于首次归约，初始化部分和 */,
     output logic                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
     output logic                        ia_sending_done /* 当前输入分组的全部行发送完成 */,
-    output logic                        ia_l1_switch /* 当前输入复用分组边界切换 */,
     output logic                        bias_sleep /* 当前输入组无需读取初始化偏置 */,
     output logic                        bias_switch /* 切换当前偏置分组 */,
     output logic                        bias_last_loop /* 当前偏置分组进入最后一次复用 */,
@@ -1234,7 +1233,6 @@ module ia_loader_ctrl #(
   // 仅在后续还会输出新的 L1 组时拉高，避免把最终收尾组误当成切换点。
   logic has_next_l1_group;
   assign has_next_l1_group = !last_send;
-  assign ia_l1_switch      = cache_l1_done && has_next_l1_group;
 
   // =====================================================================
   // load_ia_req 生成 — 懒加载策略

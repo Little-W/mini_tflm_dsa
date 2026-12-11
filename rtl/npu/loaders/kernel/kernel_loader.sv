@@ -40,12 +40,9 @@ module kernel_loader #(
     input  wire logic [REG_WIDTH-1:0]        ia_reuse_num, // 一个流式操作数复用组包含的分块数。
     input  wire logic [REG_WIDTH-1:0]        w_reuse_num, // 一个驻留操作数复用组包含的分块数。
     input wire logic [REG_WIDTH-1:0] row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [REG_WIDTH-1:0] row_tail_tiles, // 最后一个流式维度分组的有效分块数。
     input wire logic [REG_WIDTH-1:0] col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
     input wire logic [REG_WIDTH-1:0] col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
 	    output logic                        ext_dma_start, // 启动已取得授予的外部读取传输。
-	    output logic                        ext_dma_is_write, // DMA 方向标志，本模块固定为读取。
-	    output logic                        ext_dma_linear_read_mode, // DMA 连续线性读取标志，本模块使用逐行读取。
     output logic                        ext_dma_im2col, // 当前 DMA 请求采用图像展开读取。
     output logic [REG_WIDTH-1:0]        ext_dma_p0, // 当前 DMA 分块的列位置或图像输出位置起点。
     output logic [REG_WIDTH-1:0]        ext_dma_q0, // 当前 DMA 分块的归约位置起点。
@@ -528,8 +525,6 @@ module kernel_loader #(
   );
 
 	  assign ext_dma_start            = dma_start;
-	  assign ext_dma_is_write         = 1'b0;
-	  assign ext_dma_linear_read_mode = 1'b0;
   assign ext_dma_im2col           = port_descriptor.im2col;
   assign ext_dma_p0               = port_descriptor.p0;
   assign ext_dma_q0               = port_descriptor.q0;
@@ -625,7 +620,6 @@ module kernel_loader #(
     .cfg_ia_reuse_num      (cfg_ia_reuse_num),
     .cfg_w_reuse_num       (cfg_w_reuse_num),
     .cfg_row_groups (row_groups),
-    .cfg_row_tail_tiles (row_tail_tiles),
     .cfg_col_groups (col_groups),
     .cfg_col_tail_tiles (col_tail_tiles),
     .load_weight_granted   (ctrl_i_request_accept),
@@ -652,10 +646,7 @@ module kernel_loader #(
     .dma_rhs_zp            (dma_rhs_zp),
     .buf_load_start        (ctrl_buf_load_start),
     .buf_send_start        (buf_send_start),
-    .ctrl_all_done         (ctrl_all_done),
-    .tile_row_dbg          (),
-    .tile_col_dbg          (),
-    .repeat_dbg            ()
+    .ctrl_all_done         (ctrl_all_done)
   );
 
   logic signed [DATA_WIDTH-1:0] row_acc [SIZE];

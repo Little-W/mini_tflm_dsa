@@ -50,7 +50,6 @@ module conv_windowed_cache #(
   output logic rsp_valid, // 响应有效
   input wire logic rsp_ready, // 下游可接收响应
   output logic [READ_WIDTH-1:0] rsp_data, // 响应数据
-  output logic rsp_error, // 响应错误
   output logic rsp_success, // 成功响应事件
   output logic rsp_failure, // 失败响应事件
   output logic arvalid, // AXI读取地址有效
@@ -64,26 +63,24 @@ module conv_windowed_cache #(
   input wire logic [BUS_WIDTH-1:0] rdata, // AXI读取数据
   input wire logic [1:0] rresp, // AXI读取响应状态
   input wire logic rlast, // AXI突发最后一拍
-  input wire logic cfg_windowed, // 启用窗口索引
-  input wire logic cfg_prefetch_enable, // 允许预取
-  input wire logic req_window_index_valid, // 正式请求窗口索引有效
-  input wire logic [31:0] req_window_index, // 正式请求窗口索引
-  input wire logic [31:0] req_window_epoch, // 正式请求窗口代次
-  input wire logic [31:0] req_window_rank, // 正式请求完整窗口顺序
-  input wire logic [31:0] req_window_progress, // 正式请求进度
-  input wire logic prefetch_valid, // 预取请求有效
-  output logic prefetch_ready, // 预取请求可接收
-  input wire logic [31:0] prefetch_addr, // 预取字节地址
-  input wire logic prefetch_window_index_valid, // 预取窗口索引有效
-  input wire logic [31:0] prefetch_window_index, // 预取窗口索引
-  input wire logic [31:0] prefetch_window_epoch, // 预取窗口代次
-  input wire logic [31:0] prefetch_window_rank, // 预取完整窗口顺序
-  input wire logic prefetch_next_fragment, // 预取的下一片段有效
-  input wire logic prefetch_ref_valid, // 预取参考位置有效
-  input wire logic [31:0] prefetch_ref_addr, // 预取参考字节地址
-  input wire logic prefetch_ref_index_valid, // 预取参考窗口索引有效
-  input wire logic [31:0] prefetch_ref_index, // 预取参考窗口索引
-  input wire logic [31:0] prefetch_ref_epoch /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
+  input wire logic cfg_windowed = 1'b0, // 启用窗口索引
+  input wire logic cfg_prefetch_enable = 1'b0, // 允许预取
+  input wire logic req_window_index_valid = 1'b0, // 正式请求窗口索引有效
+  input wire logic [31:0] req_window_index = 32'd0, // 正式请求窗口索引
+  input wire logic [31:0] req_window_epoch = 32'd0, // 正式请求窗口代次
+  input wire logic [31:0] req_window_rank = 32'hffff_ffff, // 正式请求完整窗口顺序
+  input wire logic [31:0] req_window_progress = 32'd0, // 正式请求进度
+  input wire logic prefetch_valid = 1'b0, // 预取请求有效
+  input wire logic [31:0] prefetch_addr = 32'd0, // 预取字节地址
+  input wire logic prefetch_window_index_valid = 1'b0, // 预取窗口索引有效
+  input wire logic [31:0] prefetch_window_index = 32'd0, // 预取窗口索引
+  input wire logic [31:0] prefetch_window_epoch = 32'd0, // 预取窗口代次
+  input wire logic [31:0] prefetch_window_rank = 32'hffff_ffff, // 预取完整窗口顺序
+  input wire logic prefetch_next_fragment = 1'b0, // 预取的下一片段有效
+  input wire logic [31:0] prefetch_ref_addr = 32'd0, // 预取参考字节地址
+  input wire logic prefetch_ref_index_valid = 1'b0, // 预取参考窗口索引有效
+  input wire logic [31:0] prefetch_ref_index = 32'd0, // 预取参考窗口索引
+  input wire logic [31:0] prefetch_ref_epoch = 32'd0 /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
   localparam int p_read_bytes = READ_WIDTH / 8;
   localparam int p_read_shift = $clog2(p_read_bytes);
   localparam logic [31:0] INF=32'hffff_ffff;
@@ -291,11 +288,11 @@ module conv_windowed_cache #(
 
   wire [SI-1:0] initial_pf_set = cache_set(prefetch_addr,
       windowed_q && prefetch_window_index_valid, prefetch_window_index);
-  wire [31:0] reference_addr = prefetch_ref_valid ? prefetch_ref_addr : req_addr;
-  wire [31:0] reference_index = prefetch_ref_valid ? prefetch_ref_index : req_window_index;
-  wire [31:0] reference_epoch = prefetch_ref_valid ? prefetch_ref_epoch : req_window_epoch;
+  wire [31:0] reference_addr = prefetch_ref_addr;
+  wire [31:0] reference_index = prefetch_ref_index;
+  wire [31:0] reference_epoch = prefetch_ref_epoch;
   assign reference_next_epoch = reference_epoch + 32'd1;
-  wire reference_index_valid = prefetch_ref_valid ? prefetch_ref_index_valid : req_window_index_valid;
+  wire reference_index_valid = prefetch_ref_index_valid;
   wire [SI-1:0] next_pf_set = cache_set(reference_next_address,
       windowed_q && reference_index_valid, reference_index);
   logic [3:0] offer_read_set_match_q;
@@ -407,7 +404,7 @@ module conv_windowed_cache #(
     .i_req_addr(req_addr), .i_req_geometry(req_geometry),
     .i_req_event_first(req_event_first), .o_rsp_valid(rsp_valid),
     .i_rsp_ready(rsp_ready), .o_rsp_data(rsp_data),
-    .o_rsp_error(rsp_error), .o_rsp_success(rsp_success),
+    .o_rsp_success(rsp_success),
     .o_rsp_failure(rsp_failure), .i_req_window_index_valid(req_window_index_valid),
     .i_req_window_index(req_window_index), .i_req_window_epoch(req_window_epoch),
     .i_req_window_rank(req_window_rank), .i_req_window_progress(req_window_progress),
@@ -466,7 +463,6 @@ module conv_windowed_cache #(
   assign pf_pending=pf_active_valid;
   logic prefetch_ready_int;
   assign prefetch_ready_int = prefetch_en_q && !cfg_valid && (!offer_valid || offer_consume);
-  assign prefetch_ready = prefetch_ready_int;
   assign offer_capture = prefetch_valid && prefetch_ready_int;
   assign offer_consume = offer_valid && offer_checked && incoming_lookup_ready &&
       (!offer_next_fragment_q || next_lookup_ready) &&
@@ -904,7 +900,7 @@ module conv_windowed_cache #(
     .rsp_valid(span_rsp_valid),.rsp_ready(span_rsp_ready),
     .rsp_word_addr(span_addr),.rsp_data(span_data),.rsp_strb(span_strb),
     .rsp_last(span_last),.rsp_error(span_error),
-    .arvalid,.arready,.araddr,.arlen,.arsize,.arburst,.rvalid,.rready,.rdata,.rresp,.rlast,.busy());
+    .arvalid,.arready,.araddr,.arlen,.arsize,.arburst,.rvalid,.rready,.rdata,.rresp,.rlast);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin

@@ -40,14 +40,13 @@ module vector_shared_store #(
     input  wire logic [p_addr_width-1:0] i_ps_write_addr /* 待写入部分和行的存储地址 */,
     input  wire logic [511:0] i_ps_write_data /* 待写入的16 个 32 位部分和元素 */,
 
-    output logic [1:0] o_ia_read_en /* 两个输入数据通道的读使能 */,
-    output logic [1:0] o_ia_write_en /* 两个输入数据通道的写使能 */,
-    output logic [p_addr_width-1:0] o_ia_read_addr [2] /* 两个输入数据通道的存储字读取地址 */,
-    output logic [p_addr_width-1:0] o_ia_write_addr [2] /* 两个输入数据通道的存储字写入地址 */,
-    input  wire logic [127:0] i_ia_read_data [2] /* 两个输入数据通道同步返回的各128 位数据 */,
-    output logic [127:0] o_ia_write_data [2] /* 两个输入数据通道的各128 位写数据 */,
-    output logic [15:0] o_ia_write_mask [2] /* 两个输入数据通道的逐字节写使能 */,
-    output logic [127:0] o_ia_shared_write_data /* 预先选择的共享物理存储块写数据 */,
+    output logic o_ia_read_en /* 输入数据通道 0 的读使能 */,
+    output logic o_ia_write_en /* 输入数据通道 0 的写使能 */,
+    output logic [p_addr_width-1:0] o_ia_read_addr /* 输入数据通道 0 的存储字读取地址 */,
+    output logic [p_addr_width-1:0] o_ia_write_addr /* 输入数据通道 0 的存储字写入地址 */,
+    input  wire logic [127:0] i_ia_read_data /* 输入数据通道 0 同步返回的 128 位数据 */,
+    output logic [127:0] o_ia_write_data /* 输入数据通道 0 的 128 位写数据 */,
+    output logic [15:0] o_ia_write_mask /* 输入数据通道 0 的逐字节写使能 */,
     output logic [3:0] o_ps_read_en /* 四个部分和存储通道的读使能 */,
     output logic [3:0] o_ps_write_en /* 四个部分和存储通道的写使能 */,
     output logic [p_addr_width-1:0] o_ps_read_addr [4] /* 四个部分和通道的存储字读取地址 */,
@@ -74,7 +73,6 @@ module vector_shared_store #(
     logic weight_access_err, ps_access_err;
     logic weight_read_fire, weight_write_fire, ps_read_fire, ps_write_fire;
     logic weight_return_vld, ps_return_vld, ps_write_recent;
-    logic unused_ia_read_data;
 
     //! 1. 配置检查与访问判定
     //! ----------------------
@@ -196,24 +194,18 @@ module vector_shared_store #(
 
     assign o_weight_read_valid = weight_return_vld && i_enable && !i_flush && !i_cfg_valid;
     assign o_ps_read_valid = ps_return_vld && i_enable && !i_flush && !i_cfg_valid;
-    assign o_weight_read_data = i_ia_read_data[0];
+    assign o_weight_read_data = i_ia_read_data;
     assign o_idle = !(weight_return_vld || ps_return_vld || weight_read_fire ||
         weight_write_fire || ps_read_fire || ps_write_fire);
     assign o_ps_idle = !(ps_return_vld || ps_write_recent);
 
-    // 权重只使用 IA 端口零；共享写数据也来自同一个请求，适配已有写数据流水。
-    assign o_ia_read_en = {1'b0, weight_read_fire};
-    assign o_ia_write_en = {1'b0, weight_write_fire};
-    assign o_ia_read_addr[0] = i_weight_read_addr;
-    assign o_ia_write_addr[0] = i_weight_write_addr;
-    assign o_ia_write_data[0] = i_weight_write_data;
-    assign o_ia_write_mask[0] = i_weight_write_mask;
-    assign o_ia_read_addr[1] = '0;
-    assign o_ia_write_addr[1] = '0;
-    assign o_ia_write_data[1] = '0;
-    assign o_ia_write_mask[1] = '0;
-    assign o_ia_shared_write_data = i_weight_write_data;
-    assign unused_ia_read_data = ^i_ia_read_data[1];
+    // 权重仅使用 IA 端口 0（单通道直连）。
+    assign o_ia_read_en = weight_read_fire;
+    assign o_ia_write_en = weight_write_fire;
+    assign o_ia_read_addr = i_weight_read_addr;
+    assign o_ia_write_addr = i_weight_write_addr;
+    assign o_ia_write_data = i_weight_write_data;
+    assign o_ia_write_mask = i_weight_write_mask;
 
     // VCE 的 PS 地址始终表示 512 位行。固定通道共享行号，轮转映射选择前四个 PS 块。
     assign o_ps_read_en = {4{ps_read_fire}};

@@ -43,7 +43,6 @@ module conv_cache_request_path #(
   output logic o_rsp_valid, // 返回数据有效
   input wire logic i_rsp_ready, // 下游可接收返回数据
   output logic [p_read_width-1:0] o_rsp_data, // 返回数据
-  output logic o_rsp_error, // 返回错误状态
   output logic o_rsp_success, // 成功返回事件
   output logic o_rsp_failure, // 错误返回事件
   input wire logic i_req_window_index_valid, // 正式请求窗口索引有效
@@ -313,7 +312,6 @@ module conv_cache_request_path #(
   assign o_rsp_valid = rsp_valid;
   assign rsp_ready = i_rsp_ready;
   assign o_rsp_data = rsp_data;
-  assign o_rsp_error = rsp_error;
   assign o_rsp_success = rsp_success;
   assign o_rsp_failure = rsp_failure;
   assign req_window_index_valid = i_req_window_index_valid;

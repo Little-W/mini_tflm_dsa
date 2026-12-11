@@ -119,8 +119,7 @@
     input  wire [31:0]                  zo_l1_abs_acc /* LCV-QZO 32 位 L1 累加值。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
-    output wire                         npu_busy /* NPU 正在执行任务。 */,
-    output wire [31:0]                  status_bits /* 汇总的任务与接口状态位。 */
+    output wire                         npu_busy /* NPU 正在执行任务。 */
 );
 
     localparam int unsigned STRB_WIDTH = AXIL_DATA_WIDTH / 8;
@@ -219,7 +218,8 @@
     logic                       irq_enable;
     logic                       done_sticky;
     logic                       npu_busy_q;
-    logic [1:0]                 last_err_code;
+    logic [1:0] last_err_code;
+    logic [31:0] status_bits;
 
     wire aw_accept = s_axil_awvalid && s_axil_awready;
     wire w_accept  = s_axil_wvalid  && s_axil_wready;

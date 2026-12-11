@@ -35,12 +35,13 @@
     // Independent ordered window requests use destination tags and credits.
     input wire logic win_req_valid = 1'b0 /* 有序窗口读取请求有效 */,
     output logic win_req_ready /* 窗口队列可接收新请求 */,
-    input wire logic [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */, win_req_cols = '0 /* 窗口请求的有效列数 */,
+    input wire logic [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */,
+    input wire logic [$clog2(IM2COL_SIZE+1)-1:0] win_req_cols = '0 /* 窗口请求的有效列数 */,
     input wire logic [1:0] win_req_tag = '0 /* 窗口响应目的端标签 */,
     output logic win_rsp_valid /* 窗口响应数据有效 */,
     input wire logic win_rsp_ready = 1'b1 /* 目的端可接收窗口响应 */,
     output logic [1:0] win_rsp_tag /* 窗口响应对应的目的端标签 */,
-    output logic [31:0] win_rsp_col /* 当前窗口响应的起始列号 */,
+    output logic [$clog2(IM2COL_SIZE)-1:0] win_rsp_col /* 当前窗口响应的起始列号 */,
     output logic signed [15:0] win_rsp_data[WINDOW_LANES] /* 当前窗口响应各通道的有符号元素 */,
     output logic [WINDOW_LANES-1:0] win_rsp_mask /* 窗口响应各通道的有效标记 */,
     output logic win_rsp_last /* 当前窗口请求的最后一个响应拍 */,win_rsp_error /* 当前窗口请求发生读取错误 */,win_busy /* 窗口队列或窗口读取仍有未完成请求 */,
@@ -86,7 +87,6 @@
     output logic                                   rd_resource_ready /* 当前读命令所需资源可用，配置握手单独控制 */,
     output logic [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
     output logic [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
-    input  wire logic                                   rd_linear_read_mode /* 块读取：启用逐行单拍读取模式 */,
     input  wire logic        [           REG_WIDTH-1:0] rd_base_addr /* 块读取：本次传输的首字节地址 */,
     input  wire logic        [           REG_WIDTH-1:0] rd_row_stride /* 块读取：相邻传输行的字节步长 */,
     input  wire logic        [           REG_WIDTH-1:0] rd_rows_to_read /* 块读取：本次块传输的行数 */,
@@ -95,7 +95,7 @@
     input  wire logic        [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
     input  wire logic        [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
     input  wire logic                                   rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
-    input  wire logic signed [           REG_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
+    input  wire logic signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
     output logic                                   rd_busy /* 块读取：块传输正在执行 */,
     output logic                                   rd_done /* 块读取：本次块传输完成 */,
     output logic                                   rd_finish_beat /* 当前接收数据拍结束一个读命令 */,
@@ -161,8 +161,6 @@
     // ---- Raw read stream for quant/bias-like users ----
     output logic [   BUS_WIDTH-1:0] rd_raw_data /* 块读取：未经元素解包的总线读取数据 */,
     output logic                    rd_raw_valid /* 块读取：原始总线读取数据有效 */,
-    output logic [$clog2(SIZE)-1:0] rd_raw_row /* 块读取：原始读取数据在块内的行号 */,
-    output logic [$clog2(SIZE)-1:0] rd_raw_col_base /* 块读取：原始读取数据在块内的起始列号 */,
 
     output logic rd_error /* 块读取：本次块传输出现响应或范围错误 */,
     output logic wr_error /* 块写入：本次块传输出现响应或范围错误 */
@@ -243,11 +241,12 @@
     logic [CONV_RW-1:0] rows_q, cols_q;
     logic [SLOT_W-1:0] slot_q;
     logic win_frontend_valid,win_frontend_active,win_frontend_rsp_ready,win_queue_req_ready;
-    logic window_merge_input_ready,window_merge_valid,window_merge_last,window_merge_error,unused_window_merge_busy;
+    logic window_merge_input_ready,window_merge_valid,window_merge_last,window_merge_error;
     logic [CONV_CW-1:0] window_merge_col;
     logic signed [15:0] window_merge_data [WINDOW_LANES];
     logic [WINDOW_LANES-1:0] window_merge_mask;
-    logic [31:0] win_frontend_p0,win_frontend_q0,win_frontend_cols;
+    logic [31:0] win_frontend_p0,win_frontend_q0;
+    logic [CONV_RW-1:0] win_frontend_cols;
     logic win_cols_valid;
     logic [CONV_CW-1:0] win_response_col;
     logic frontend_i_tile_valid;
@@ -258,7 +257,7 @@
     logic image_command_valid, image_descriptor_valid, image_payload_select;
     logic [CONV_RW-1:0] image_columns;
 
-    assign win_rsp_col=32'(win_response_col);
+    assign win_rsp_col=win_response_col;
     assign win_req_ready=win_queue_req_ready && !conv_cfg_valid && !rd_start;
     conv_window_queue #(.DEPTH(WINDOW_OUTSTANDING),.COL_W(CONV_CW),
         .WINDOW_LANES(WINDOW_LANES),.p_max_cols(IM2COL_SIZE),.p_frontend_outstanding(WINDOW_OUTSTANDING < 3 ? WINDOW_OUTSTANDING : 3)) u_window_queue (
@@ -289,7 +288,7 @@
             .in_last(fe_output_last),.in_error(fe_window_error),
             .out_valid(window_merge_valid),.out_ready(win_frontend_rsp_ready),.out_col(window_merge_col),
             .out_data(window_merge_data),.out_mask(window_merge_mask),.out_last(window_merge_last),
-            .out_error(window_merge_error),.busy(unused_window_merge_busy));
+            .out_error(window_merge_error));
     end else begin : g_window_passthrough
         assign window_merge_input_ready=win_frontend_rsp_ready;
         assign window_merge_valid=fe_output_valid && fe_output_window;
@@ -298,7 +297,6 @@
         assign window_merge_mask=fe_output_mask;
         assign window_merge_last=fe_output_last;
         assign window_merge_error=fe_window_error;
-        assign unused_window_merge_busy=1'b0;
     end
     logic accept_read, accept_linear, accept_image, image_start_ready, image_resource_ready;
     logic configuration_available_q;
@@ -519,7 +517,7 @@
         .READ_OUTSTANDING(READ_OUTSTANDING), .WRITE_OUTSTANDING(WRITE_OUTSTANDING),
         .RD_CONTEXT_DEPTH(RD_CONTEXT_DEPTH), .RD_TAG_WIDTH(RD_TAG_WIDTH)
     ) u_linear (
-        .clk, .rst_n, .abort, .rd_start(linear_start), .rd_linear_read_mode,
+        .clk, .rst_n, .abort, .rd_start(linear_start),
         .rd_tag, .rd_start_ready(linear_start_ready),
         .rd_response_tag(linear_response_tag), .rd_finish_tag(linear_finish_tag),
         .rd_base_addr, .rd_row_stride, .rd_rows_to_read, .rd_valid_cols,
@@ -542,7 +540,7 @@
         .m_axi_bvalid(linear_bvalid), .m_axi_bready(linear_bready), .m_axi_bresp(linear_bresp),
         .wr_slot(linear_slot), .wr_row(linear_row), .wr_col_base(linear_col),
         .wr_data(linear_data), .wr_valid(linear_valid), .wr_use_16bits(linear_use_16bits),
-        .rd_raw_data, .rd_raw_valid, .rd_raw_row, .rd_raw_col_base
+        .rd_raw_data, .rd_raw_valid
     );
 
     logic buffered_wvalid, buffered_wready, buffered_wlast;

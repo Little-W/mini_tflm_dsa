@@ -14,6 +14,7 @@
 ../../rtl/npu/conv/registered_multiplier_s32.sv
 ../../rtl/npu/conv/vector/operand/vector_quant_params.sv
 ../../rtl/npu/conv/vector/vector_engine.sv
+../../rtl/npu/conv/vector/vector_subsystem.sv
 ../../rtl/npu/conv/vector/s16_bias_loader.sv
 ../../rtl/npu/conv/vector/s16_dw_backend.sv
 ../../rtl/npu/conv/vector/s16_dw_issue_control.sv
@@ -116,7 +117,6 @@
 ../../rtl/npu/conv/im2col/shared/conv_coordinate_step_four_state.sv
 ../../rtl/npu/conv/im2col/geometry/coordinate_range/conv_coordinate_range.sv
 ../../rtl/npu/dma/cache/conv_next_use_predictor.sv
-../../rtl/npu/dma/cache/conv_read_cache.sv
 ../../rtl/npu/dma/cache/conv_windowed_cache.sv
 ../../rtl/npu/dma/cache/prefetch/conv_cache_offer_duplicate.sv
 ../../rtl/npu/dma/cache/prefetch/conv_cache_prefetch_priority.sv
@@ -168,7 +168,6 @@
 ../../rtl/npu/loaders/kernel/count/kernel_count_compare.sv
 ../../rtl/npu/loaders/kernel/count/kernel_count_next_reaches.sv
 ../../rtl/npu/control/npu_controller.sv
-../../rtl/npu/control/npu_ia_issue_select.sv
 ../../rtl/npu/control/ps_window_scheduler.sv
 ../../rtl/npu/control/ps_scheduler_any.sv
 ../../rtl/npu/control/ps_scheduler_priority.sv
@@ -185,7 +184,6 @@
 ../../rtl/npu/top/npu_frame_row_tiles.sv
 ../../rtl/npu/top/npu_packed_extent.sv
 ../../rtl/npu/top/npu_task_accept_qualify.sv
-../../rtl/npu/top/requant_group_wait_tracker.sv
 ../../rtl/npu/top/npu_output_pipeline.sv
 ../../rtl/npu/top/npu_matrix_engine.sv
 ../../rtl/npu/top/npu_frame_complete_select.sv
@@ -245,7 +243,6 @@
 ../../rtl/npu/writeback/s8/vec_s8_to_fifo_linear.sv
 ../../rtl/npu/writeback/s8/vec_s8_to_fifo.sv
 ../../rtl/npu/writeback/common/vec_s8_fifo_row_ram.sv
-../../rtl/npu/writeback/common/fifo_bank_watermark.sv
 ../../rtl/npu/writeback/common/fifo_ready_threshold.sv
 ../../rtl/npu/writeback/s16/vec_s16_to_fifo.sv
 ../../rtl/npu/writeback/s16/fifo_s16_issue_full.sv
@@ -286,7 +283,6 @@
 ../../rtl/npu/writeback/requant/requant_group_difference.sv
 ../../rtl/npu/writeback/requant/requant_group_last.sv
 ../../rtl/npu/writeback/requant/requant_load_advance.sv
-../../rtl/npu/writeback/requant/requant_parameter_last.sv
 ../../rtl/npu/writeback/requant/requant_round_add.sv
 ../../rtl/npu/conv/im2col/request/conv_im2col_address_sources.sv
 ../../rtl/npu/conv/im2col/descriptor/admission/conv_im2col_descriptor_state.sv

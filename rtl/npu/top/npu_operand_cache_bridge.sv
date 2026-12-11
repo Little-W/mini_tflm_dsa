@@ -4,8 +4,7 @@
 module npu_operand_cache_bridge #(
     parameter int unsigned p_bus_width = 32'd64,
     parameter int unsigned p_operand_stream_bytes = 32'd65536,
-    parameter int unsigned p_reg_width = 32'd32,
-    parameter int unsigned p_size_shift = 32'd4
+    parameter int unsigned p_reg_width = 32'd32
 ) (
     input wire logic [p_reg_width-1:0] i_cache_axi_araddr, // 操作数请求侧的 AXI 接口：读事务起始字节地址。
     input wire logic [1:0] i_cache_axi_arburst, // 操作数请求侧的 AXI 接口：读事务的突发类型。
@@ -14,19 +13,14 @@ module npu_operand_cache_bridge #(
     input wire logic i_cache_axi_arvalid, // 操作数请求侧的 AXI 接口：读地址请求有效。
     input wire logic i_cache_axi_rready, // 操作数请求侧的 AXI 接口：能够接收读取响应。
     input wire logic i_calc_start, // 开始接收新的计算任务。
-    input wire logic i_cfg_16x8_q [0:2], // 各配置阶段采用十六位乘八位格式的标志。
     input wire logic i_cfg_conv_enable, // 启用卷积窗口展开。
     input wire logic i_cfg_dataflow_mode_eff, // 经过能力配置筛选的数据流模式。
-    input wire logic [p_reg_width-1:0] i_cfg_ia_reuse_q [0:2], // 各配置阶段保存的输入分块复用数量。
     input wire logic i_cfg_lhs_tile_packed, // 左操作数采用分块打包存储。
     input wire logic i_cfg_operand_fetch64, // 启用操作数范围预读。
     input wire logic i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
     input wire logic i_cfg_stage2_fire, // 配置准备的第三阶段完成事件。
-    input wire logic [p_reg_width-1:0] i_cfg_stream_k_q [0:2], // 各配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
-    input wire logic [p_reg_width-1:0] i_cfg_stream_m_q [0:2], // 各配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
-    input wire logic i_cfg_use16_q [0:2], // 各配置阶段采用十六位输入的标志。
     input wire logic i_cfg_vector_enable, // 启用向量计算任务。
-    input wire logic [p_reg_width-1:0] i_cfg_w_reuse_q [0:2], // 各配置阶段保存的驻留分块复用数量。
+    input wire logic i_single_group_bypass, // 单分组直通判定（由任务配置单元预计算）。
     input wire logic clk, // 模块工作时钟。
     input wire logic rst_n, // 低有效复位输入。
     input wire logic [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
@@ -85,10 +79,7 @@ module npu_operand_cache_bridge #(
                     i_cfg_lhs_tile_packed || i_cfg_rhs_tile_packed;
                 if (i_cfg_stage2_fire)
                     single_group_bypass <= i_run_conv || i_run_lhs_tile_packed || i_run_rhs_tile_packed ||
-                        (!fetch64_q && !i_cfg_use16_q[2] && !i_cfg_16x8_q[2] &&
-                        i_cfg_stream_k_q[2] != 0 && i_cfg_stream_m_q[2] != 0 &&
-                        i_cfg_stream_k_q[2] <= (i_cfg_ia_reuse_q[2] << p_size_shift) &&
-                        i_cfg_stream_m_q[2] <= (i_cfg_w_reuse_q[2] << p_size_shift));
+                        (!fetch64_q && i_single_group_bypass);
             end
         end
         always_ff @(posedge clk) begin

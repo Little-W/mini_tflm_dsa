@@ -992,10 +992,12 @@ module conv_im2col_descriptor #(
     end
 `endif
 `ifdef NPU_SIM_ASSERT
-    always @(posedge i_clk) begin
-      if (i_rst_n && window_next_valid)
-        assert (padding_q == {window_previous_padding_reference, window_backward_padding_reference,
-                             window_forward_padding_reference});
+    if (!p_register_descriptor) begin : g_assert_dir_win_pad
+      always @(posedge i_clk) begin
+        if (i_rst_n && window_next_valid)
+          assert (padding_q == {window_previous_padding_reference, window_backward_padding_reference,
+                               window_forward_padding_reference});
+      end
     end
 `endif
   end

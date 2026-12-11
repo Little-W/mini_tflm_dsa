@@ -17,7 +17,7 @@ module s16_output_packer #(
   output logic [31:0] o_write_addr,
   output logic [p_bus_width-1:0] o_write_data,
   output logic [p_bus_width/8-1:0] o_write_mask,
-  output logic o_write_last, o_done, o_busy, o_fault
+  output logic o_write_last, o_fault
 );
   localparam int p_bytes=p_bus_width/8;
   localparam int p_lane_bits=$clog2(p_bytes);
@@ -36,15 +36,13 @@ module s16_output_packer #(
   assign o_write_data=beat_data;
   assign o_write_mask=beat_mask;
   assign o_write_last=pending_last;
-  assign o_busy=active || pending;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       active<=0;pending<=0;pending_last<=0;next_addr<=0;beat_addr<=0;
-      count_saved<=0;next_channel<=0;beat_data<=0;beat_mask<=0;o_done<=0;o_fault<=0;
+      count_saved<=0;next_channel<=0;beat_data<=0;beat_mask<=0;o_fault<=0;
     end else if (i_flush) begin
-      active<=0;pending<=0;pending_last<=0;beat_mask<=0;o_done<=0;o_fault<=0;
+      active<=0;pending<=0;pending_last<=0;beat_mask<=0;o_fault<=0;
     end else begin
-      o_done<=0;
       if (i_start && !active && !pending) begin
         o_fault <= i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) || end_overflow;
         active <= !(i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) || end_overflow);
@@ -53,7 +51,7 @@ module s16_output_packer #(
       end else begin
         if (o_write_valid && i_write_ready) begin
           pending<=0;beat_data<=0;beat_mask<=0;beat_addr<=beat_addr+32'(p_bytes);
-          if (pending_last) begin active<=0;o_done<=1;end
+          if (pending_last) active<=0;
           pending_last<=0;
         end
         if (i_data_valid && o_data_ready) begin

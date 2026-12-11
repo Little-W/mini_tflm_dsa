@@ -12,10 +12,10 @@ module vector_config_check #(
   input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
   output logic ready /* 能够接收新的配置检查请求。 */,done /* 本次配置检查完成。 */,error /* 配置字段、尺寸或地址范围检查失败。 */,
   output logic [31:0] kernel_count /* 卷积核或池化窗口包含的位置总数。 */,position_count /* 输出图像的空间位置总数。 */,
-  output logic [63:0] input_bytes /* 输入数据需要占用的总字节数。 */,output_bytes /* 输出数据需要占用的总字节数。 */,weight_bytes /* 深度卷积权重需要占用的总字节数。 */,
   output logic [32:0] o_read_end[4] // 四个受检读取区间的右端地址，不包含该地址。
 );
   import vector_engine_pkg::*;
+  logic [63:0] input_bytes, output_bytes, weight_bytes;
   // 定宽范围先检查高位扩展，再比较低位边界。
   function automatic logic input_offset_valid(input logic signed [31:0] value);
     logic high_zero, high_one, low_nonzero;

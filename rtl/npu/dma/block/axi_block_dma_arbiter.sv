@@ -36,12 +36,13 @@
     // Independent ordered window requests use destination tags and credits.
     input logic win_req_valid = 1'b0 /* 有序窗口读取请求有效 */,
     output logic win_req_ready /* 窗口队列可接收新请求 */,
-    input logic [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */, win_req_cols = '0 /* 窗口请求的有效列数 */,
+    input logic [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */,
+    input logic [$clog2(SIZE+1)-1:0] win_req_cols = '0 /* 窗口请求的有效列数 */,
     input logic [1:0] win_req_tag = '0 /* 窗口响应目的端标签 */,
     output logic win_rsp_valid /* 窗口响应数据有效 */,
     input logic win_rsp_ready = 1'b1 /* 目的端可接收窗口响应 */,
     output logic [1:0] win_rsp_tag /* 窗口响应对应的目的端标签 */,
-    output logic [31:0] win_rsp_col /* 当前窗口响应的起始列号 */,
+    output logic [$clog2(SIZE)-1:0] win_rsp_col /* 当前窗口响应的起始列号 */,
     output logic signed [15:0] win_rsp_data[WINDOW_LANES] /* 当前窗口响应各通道的有符号元素 */,
     output logic [WINDOW_LANES-1:0] win_rsp_mask /* 窗口响应各通道的有效标记 */,
     output logic win_rsp_last /* 当前窗口请求的最后一个响应拍 */,win_rsp_error /* 当前窗口请求发生读取错误 */,win_busy /* 窗口队列或窗口读取仍有未完成请求 */,
@@ -81,14 +82,13 @@
     input  logic [31:0] ia_p0 = 32'd0 /* 输入激活读取：逻辑矩阵块的起始行坐标 */,
     input  logic [31:0] ia_q0 = 32'd0 /* 输入激活读取：逻辑矩阵块的归约起点 */,
     input  logic [31:0] ia_group = 32'd0 /* 输入激活读取：当前调度分组编号 */,
-    input  logic ia_linear_read_mode /* 输入激活读取：启用逐行单拍读取模式 */,
     input  logic [REG_WIDTH-1:0] ia_base_addr /* 输入激活读取：本次传输的首字节地址 */,
     input  logic [REG_WIDTH-1:0] ia_row_stride /* 输入激活读取：相邻传输行的字节步长 */,
     input  logic [REG_WIDTH-1:0] ia_rows_to_read /* 输入激活读取：本次块传输的行数 */,
     input  logic [7:0] ia_burst_len_m1 /* 输入激活读取：每行突发传输拍数减一 */,
     input  logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] ia_slot_id /* 输入激活读取：读取结果写入的缓存槽号 */,
     input  logic ia_use_16bits /* 输入激活读取：输入元素采用16 位格式 */,
-    input  logic signed [REG_WIDTH-1:0] ia_lhs_zp /* 输入激活读取：输入元素的有符号零点 */,
+    input  logic signed [DATA_WIDTH-1:0] ia_lhs_zp /* 输入激活读取：输入元素的有符号零点 */,
     output logic ia_busy /* 输入激活读取：块传输正在执行 */,
     output logic ia_done /* 输入激活读取：本次块传输完成 */,
     output logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] ia_wr_slot /* 输入激活读取：返回数据所属的缓存槽号 */,
@@ -97,7 +97,6 @@
     output logic signed [DATA_WIDTH-1:0] ia_wr_data [DATA_LANES] /* 输入激活读取：写入缓存的解包元素数组 */,
     output logic ia_wr_valid [DATA_LANES] /* 输入激活读取：解包元素各通道的写入有效标记 */,
     input logic ia_wide_im2col = 1'b0 /* 输入激活读取：选择宽数据通道的图像展开读取 */,
-    output logic ia_wr_use_16bits /* 输入激活读取：返回元素采用16 位格式 */,
 
     input  logic kernel_req /* 驻留操作数读取：请求共享 DMA 使用权 */,
     output logic kernel_granted /* 驻留操作数读取：共享 DMA 已授予当前请求 */,
@@ -106,14 +105,13 @@
     input  logic [31:0] kernel_p0 = 32'd0 /* 驻留操作数读取：逻辑矩阵块的起始行坐标 */,
     input  logic [31:0] kernel_q0 = 32'd0 /* 驻留操作数读取：逻辑矩阵块的归约起点 */,
     input  logic [31:0] kernel_group = 32'd0 /* 驻留操作数读取：当前调度分组编号 */,
-    input  logic kernel_linear_read_mode /* 驻留操作数读取：启用逐行单拍读取模式 */,
     input  logic [REG_WIDTH-1:0] kernel_base_addr /* 驻留操作数读取：本次传输的首字节地址 */,
     input  logic [REG_WIDTH-1:0] kernel_row_stride /* 驻留操作数读取：相邻传输行的字节步长 */,
     input  logic [REG_WIDTH-1:0] kernel_rows_to_read /* 驻留操作数读取：本次块传输的行数 */,
     input  logic [7:0] kernel_burst_len_m1 /* 驻留操作数读取：每行突发传输拍数减一 */,
     input  logic kernel_slot_id /* 驻留操作数读取：读取结果写入的缓存槽号 */,
     input  logic kernel_use_16bits /* 驻留操作数读取：输入元素采用16 位格式 */,
-    input  logic signed [REG_WIDTH-1:0] kernel_lhs_zp /* 驻留操作数读取：输入元素的有符号零点 */,
+    input  logic signed [DATA_WIDTH-1:0] kernel_lhs_zp /* 驻留操作数读取：输入元素的有符号零点 */,
     output logic kernel_busy /* 驻留操作数读取：块传输正在执行 */,
     output logic kernel_done /* 驻留操作数读取：本次块传输完成 */,
     output logic kernel_wr_slot /* 驻留操作数读取：返回数据所属的缓存槽号 */,
@@ -125,34 +123,20 @@
     input  logic bias_req /* 偏置读取：请求共享 DMA 使用权 */,
     output logic bias_granted /* 偏置读取：共享 DMA 已授予当前请求 */,
     input  logic bias_start /* 偏置读取：启动本次块传输 */,
-    input  logic bias_linear_read_mode /* 偏置读取：启用逐行单拍读取模式 */,
     input  logic [REG_WIDTH-1:0] bias_base_addr /* 偏置读取：本次传输的首字节地址 */,
-    input  logic [REG_WIDTH-1:0] bias_row_stride /* 偏置读取：相邻传输行的字节步长 */,
     input  logic [REG_WIDTH-1:0] bias_rows_to_read /* 偏置读取：本次块传输的行数 */,
     input  logic [7:0] bias_burst_len_m1 /* 偏置读取：每行突发传输拍数减一 */,
-    input  logic bias_slot_id /* 偏置读取：读取结果写入的缓存槽号 */,
-    input  logic bias_use_16bits /* 偏置读取：输入元素采用16 位格式 */,
-    input  logic signed [REG_WIDTH-1:0] bias_lhs_zp /* 偏置读取：输入元素的有符号零点 */,
-    output logic bias_busy /* 偏置读取：块传输正在执行 */,
     output logic bias_done /* 偏置读取：本次块传输完成 */,
-    output logic bias_wr_slot /* 偏置读取：返回数据所属的缓存槽号 */,
     output logic [$clog2(DMA_SIZE)-1:0] bias_wr_row /* 偏置读取：返回数据在矩阵块内的行号 */,
     output logic [$clog2(DMA_SIZE)-1:0] bias_wr_col_base /* 偏置读取：返回数据首通道在矩阵块内的列号 */,
     output logic signed [7:0] bias_wr_data [BUS_WIDTH/8] /* 偏置读取：写入缓存的解包元素数组 */,
     output logic bias_wr_valid [BUS_WIDTH/8] /* 偏置读取：解包元素各通道的写入有效标记 */,
-    output logic bias_wr_use_16bits /* 偏置读取：返回元素采用16 位格式 */,
 
     input  logic quant_req /* 量化参数读取：请求共享 DMA 使用权 */,
     output logic quant_granted /* 量化参数读取：共享 DMA 已授予当前请求 */,
     input  logic quant_start /* 量化参数读取：启动本次块传输 */,
-    input  logic quant_linear_read_mode /* 量化参数读取：启用逐行单拍读取模式 */,
     input  logic [REG_WIDTH-1:0] quant_base_addr /* 量化参数读取：本次传输的首字节地址 */,
-    input  logic [REG_WIDTH-1:0] quant_row_stride /* 量化参数读取：相邻传输行的字节步长 */,
-    input  logic [REG_WIDTH-1:0] quant_rows_to_read /* 量化参数读取：本次块传输的行数 */,
     input  logic [7:0] quant_burst_len_m1 /* 量化参数读取：每行突发传输拍数减一 */,
-    input  logic quant_slot_id /* 量化参数读取：读取结果写入的缓存槽号 */,
-    input  logic quant_use_16bits /* 量化参数读取：输入元素采用16 位格式 */,
-    input  logic signed [REG_WIDTH-1:0] quant_lhs_zp /* 量化参数读取：输入元素的有符号零点 */,
     output logic quant_busy /* 量化参数读取：块传输正在执行 */,
     output logic quant_done /* 量化参数读取：本次块传输完成 */,
     output logic [BUS_WIDTH-1:0] quant_raw_data /* 量化参数读取：未经元素解包的总线读取数据 */,
@@ -162,18 +146,14 @@
     input  logic dw_req = 1'b0 /* 向量与窗口读取：请求共享 DMA 使用权 */,
     output logic dw_granted /* 向量与窗口读取：共享 DMA 已授予当前请求 */,
     input  logic dw_start = 1'b0 /* 向量与窗口读取：启动本次块传输 */,
-    input  logic dw_im2col = 1'b0 /* 向量与窗口读取：选择图像展开读取 */,
-    input  logic [31:0] dw_p0 = '0 /* 向量与窗口读取：逻辑矩阵块的起始行坐标 */, dw_q0 = '0 /* 向量与窗口读取：逻辑矩阵块的归约起点 */, dw_group = '0 /* 向量与窗口读取：当前调度分组编号 */,
-    input  logic dw_linear_read_mode = 1'b0 /* 向量与窗口读取：启用逐行单拍读取模式 */,
     input  logic [REG_WIDTH-1:0] dw_base_addr = '0 /* 向量与窗口读取：本次传输的首字节地址 */,
     input  logic [REG_WIDTH-1:0] dw_row_stride = '0 /* 向量与窗口读取：相邻传输行的字节步长 */,
     input  logic [REG_WIDTH-1:0] dw_rows_to_read = '0 /* 向量与窗口读取：本次块传输的行数 */,
     input  logic [REG_WIDTH-1:0] dw_valid_cols = REG_WIDTH'(DMA_SIZE) /* 向量与窗口读取：每行实际有效的元素数 */,
     input  logic [7:0] dw_burst_len_m1 = '0 /* 向量与窗口读取：每行突发传输拍数减一 */,
     input  logic dw_use_16bits = 1'b0 /* 向量与窗口读取：输入元素采用16 位格式 */,
-    input  logic signed [REG_WIDTH-1:0] dw_lhs_zp = '0 /* 向量与窗口读取：输入元素的有符号零点 */,
     output logic dw_busy /* 向量与窗口读取：块传输正在执行 */, dw_done /* 向量与窗口读取：本次块传输完成 */, dw_error /* 向量与窗口读取：本次块传输出现响应或范围错误 */,
-    output logic [$clog2(DMA_SIZE)-1:0] dw_row /* 窗口或向量读取数据的块内行号 */, dw_col_base /* 窗口或向量读取数据的块内起始列号 */,
+    output logic [$clog2(DMA_SIZE)-1:0] dw_col_base /* 窗口或向量读取数据的块内起始列号 */,
     output logic signed [DATA_WIDTH-1:0] dw_data [BUS_WIDTH/8] /* 窗口或向量读取返回的有符号元素数组 */,
     output logic dw_valid [BUS_WIDTH/8] /* 窗口或向量读取各元素通道的有效标记 */,
     output logic [BUS_WIDTH-1:0] dw_raw_data /* 向量与窗口读取：未经元素解包的总线读取数据 */,
@@ -183,7 +163,6 @@
     output logic dw_wr_granted /* 向量与窗口结果写入：共享 DMA 已授予当前请求 */,
     input  logic dw_wr_start = 1'b0 /* 向量与窗口结果写入：启动本次块传输 */,
     input  logic [REG_WIDTH-1:0] dw_wr_base_addr = '0 /* 向量与窗口结果写入：本次传输的首字节地址 */,
-    input  logic [REG_WIDTH-1:0] dw_wr_row_stride = '0 /* 向量与窗口结果写入：相邻传输行的字节步长 */,
     input  logic [REG_WIDTH-1:0] dw_wr_rows_to_write = '0 /* 向量与窗口结果写入：本次写入的行数 */,
     input  logic [7:0] dw_wr_burst_len_m1 = '0 /* 向量与窗口结果写入：每行突发传输拍数减一 */,
     input  logic [BUS_WIDTH-1:0] dw_src_wdata = '0 /* 向量与窗口读取：发送到写引擎的总线数据 */,
@@ -197,7 +176,7 @@
     input  logic oa_start /* 输出激活写入：启动本次块传输 */,
     input  logic [REG_WIDTH-1:0] oa_base_addr /* 输出激活写入：本次传输的首字节地址 */,
     input  logic [REG_WIDTH-1:0] oa_row_stride /* 输出激活写入：相邻传输行的字节步长 */,
-    input  logic [REG_WIDTH-1:0] oa_rows_to_read /* 输出写回命令的行数 */,
+    input  logic [REG_WIDTH-1:0] oa_rows_to_write /* 输出写回命令的行数 */,
     input  logic [7:0] oa_burst_len_m1 /* 输出激活写入：每行突发传输拍数减一 */,
     input  logic [BUS_WIDTH-1:0] oa_src_wdata /* 输出激活写入：发送到写引擎的总线数据 */,
     input  logic [BUS_WIDTH/8-1:0] oa_src_wmask /* 输出激活写入：发送到写引擎的逐字节使能 */,
@@ -307,7 +286,6 @@
     assign conv_cfg_ready = dma_conv_cfg_ready && !rd_active &&
                             !rd_dma_start_q && rd_grant_client == C_NONE;
 
-    logic rd_dma_linear_read_mode;
     logic rd_dma_im2col;
     logic [31:0] rd_dma_p0, rd_dma_q0, rd_dma_group;
     logic [REG_WIDTH-1:0] rd_dma_base_addr;
@@ -317,18 +295,15 @@
     logic [7:0] rd_dma_burst_len_m1;
     logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_dma_slot_id;
     logic rd_dma_use_16bits;
-    logic signed [REG_WIDTH-1:0] rd_dma_lhs_zp;
+    logic signed [DATA_WIDTH-1:0] rd_dma_lhs_zp;
 
     logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] dma_wr_slot;
     logic [$clog2(DMA_SIZE)-1:0] dma_wr_row;
     logic [$clog2(DMA_SIZE)-1:0] dma_wr_col_base;
     logic signed [DATA_WIDTH-1:0] dma_wr_data [DATA_LANES];
     logic dma_wr_valid [DATA_LANES];
-    logic dma_wr_use_16bits;
     logic [BUS_WIDTH-1:0] dma_raw_data;
     logic dma_raw_valid;
-    logic [$clog2(DMA_SIZE)-1:0] dma_raw_row;
-    logic [$clog2(DMA_SIZE)-1:0] dma_raw_col_base;
     logic dma_rd_error;
     logic dma_wr_error;
 
@@ -454,7 +429,6 @@
     assign dw_error = dw_done && dma_rd_error;
     assign ia_busy = (rd_client_inflight[C_IA] != 0);
     assign kernel_busy = (rd_client_inflight[C_KERNEL] != 0);
-    assign bias_busy = (rd_client_inflight[C_BIAS] != 0);
     assign quant_busy = (rd_client_inflight[C_QUANT] != 0);
     // Internal completion always releases the DMA owner, including errors.
     // A failed Conv operand must not publish a successful tile commit to its
@@ -472,7 +446,6 @@
         rd_dma_p0               = '0;
         rd_dma_q0               = '0;
         rd_dma_group            = '0;
-        rd_dma_linear_read_mode = 1'b0;
         rd_dma_base_addr        = '0;
         rd_dma_row_stride       = '0;
         rd_dma_rows_to_read     = '0;
@@ -484,70 +457,58 @@
 
         unique case (rd_command_client)
             C_DW: begin
-                rd_dma_im2col = dw_im2col;
-                rd_dma_p0 = dw_p0;
-                rd_dma_q0 = dw_q0;
-                rd_dma_group = dw_group;
-                rd_dma_linear_read_mode = dw_linear_read_mode;
-                rd_dma_base_addr = dw_base_addr;
-                rd_dma_row_stride = dw_row_stride;
+                rd_dma_base_addr    = dw_base_addr;
+                rd_dma_row_stride   = dw_row_stride;
                 rd_dma_rows_to_read = dw_rows_to_read;
-                rd_dma_valid_cols = dw_valid_cols;
+                rd_dma_valid_cols   = dw_valid_cols;
                 rd_dma_burst_len_m1 = dw_burst_len_m1;
-                rd_dma_use_16bits = dw_use_16bits;
-                rd_dma_lhs_zp = dw_lhs_zp;
+                rd_dma_use_16bits   = dw_use_16bits;
             end
             C_IA: begin
-                rd_dma_im2col           = ia_im2col;
-                rd_dma_p0               = ia_p0;
-                rd_dma_q0               = ia_q0;
-                rd_dma_group            = ia_group;
-                rd_dma_linear_read_mode = ia_linear_read_mode;
-                rd_dma_base_addr        = ia_base_addr;
-                rd_dma_row_stride       = ia_row_stride;
-                rd_dma_rows_to_read     = ia_rows_to_read;
-                rd_dma_burst_len_m1     = ia_burst_len_m1;
-                rd_dma_slot_id          = ia_slot_id;
-                rd_dma_use_16bits       = ia_use_16bits;
-                rd_dma_lhs_zp           = ia_lhs_zp;
+                rd_dma_im2col       = ia_im2col;
+                rd_dma_p0           = ia_p0;
+                rd_dma_q0           = ia_q0;
+                rd_dma_group        = ia_group;
+                rd_dma_base_addr    = ia_base_addr;
+                rd_dma_row_stride   = ia_row_stride;
+                rd_dma_rows_to_read = ia_rows_to_read;
+                rd_dma_burst_len_m1 = ia_burst_len_m1;
+                rd_dma_slot_id      = ia_slot_id;
+                rd_dma_use_16bits   = ia_use_16bits;
+                rd_dma_lhs_zp       = ia_lhs_zp;
             end
             C_KERNEL: begin
-                rd_dma_im2col           = kernel_im2col;
-                rd_dma_p0               = kernel_p0;
-                rd_dma_q0               = kernel_q0;
-                rd_dma_group            = kernel_group;
-                rd_dma_linear_read_mode = kernel_linear_read_mode;
-                rd_dma_base_addr        = kernel_base_addr;
-                rd_dma_row_stride       = kernel_row_stride;
-                rd_dma_rows_to_read     = kernel_rows_to_read;
-                rd_dma_burst_len_m1     = kernel_burst_len_m1;
-                rd_dma_slot_id          = '0;
-                rd_dma_slot_id[0]       = kernel_slot_id;
-                rd_dma_use_16bits       = kernel_use_16bits;
-                rd_dma_lhs_zp           = kernel_lhs_zp;
+                rd_dma_im2col       = kernel_im2col;
+                rd_dma_p0           = kernel_p0;
+                rd_dma_q0           = kernel_q0;
+                rd_dma_group        = kernel_group;
+                rd_dma_base_addr    = kernel_base_addr;
+                rd_dma_row_stride   = kernel_row_stride;
+                rd_dma_rows_to_read = kernel_rows_to_read;
+                rd_dma_burst_len_m1 = kernel_burst_len_m1;
+                rd_dma_slot_id      = '0;
+                rd_dma_slot_id[0]   = kernel_slot_id;
+                rd_dma_use_16bits   = kernel_use_16bits;
+                rd_dma_lhs_zp       = kernel_lhs_zp;
             end
             C_BIAS: begin
-                rd_dma_linear_read_mode = bias_linear_read_mode;
-                rd_dma_base_addr        = bias_base_addr;
-                rd_dma_row_stride       = bias_row_stride;
-                rd_dma_rows_to_read     = bias_rows_to_read;
-                rd_dma_burst_len_m1     = bias_burst_len_m1;
-                rd_dma_slot_id          = '0;
-                rd_dma_slot_id[0]       = bias_slot_id;
-                rd_dma_use_16bits       = bias_use_16bits;
-                rd_dma_lhs_zp           = bias_lhs_zp;
+                rd_dma_base_addr    = bias_base_addr;
+                rd_dma_row_stride   = REG_WIDTH'(SIZE * 4);
+                rd_dma_rows_to_read = bias_rows_to_read;
+                rd_dma_burst_len_m1 = bias_burst_len_m1;
+                rd_dma_slot_id      = '0;
+                rd_dma_use_16bits   = 1'b0;
+                rd_dma_lhs_zp       = '0;
             end
             C_QUANT: begin
                 if (ENABLE_QUANT_CLIENT != 0) begin
-                    rd_dma_linear_read_mode = quant_linear_read_mode;
-                    rd_dma_base_addr        = quant_base_addr;
-                    rd_dma_row_stride       = quant_row_stride;
-                    rd_dma_rows_to_read     = quant_rows_to_read;
-                    rd_dma_burst_len_m1     = quant_burst_len_m1;
-                    rd_dma_slot_id          = '0;
-                    rd_dma_slot_id[0]       = quant_slot_id;
-                    rd_dma_use_16bits       = quant_use_16bits;
-                    rd_dma_lhs_zp           = quant_lhs_zp;
+                    rd_dma_base_addr    = quant_base_addr;
+                    rd_dma_row_stride   = REG_WIDTH'(4);
+                    rd_dma_rows_to_read = REG_WIDTH'(1);
+                    rd_dma_burst_len_m1 = quant_burst_len_m1;
+                    rd_dma_slot_id      = '0;
+                    rd_dma_use_16bits   = 1'b0;
+                    rd_dma_lhs_zp       = '0;
                 end
             end
             default: ;
@@ -608,7 +569,6 @@
         assign kernel_wr_valid[i] = (rd_response_client == C_KERNEL) && dma_wr_valid[i];
     end
 
-    assign dw_row = dma_wr_row;
     assign dw_col_base = dma_wr_col_base;
     assign dw_raw_data = dma_raw_data;
     assign dw_raw_valid = (rd_response_client == C_DW) && dma_raw_valid;
@@ -616,16 +576,13 @@
     assign ia_wr_slot       = dma_wr_slot;
     assign ia_wr_row        = dma_wr_row[$clog2(SIZE)-1:0];
     assign ia_wr_col_base   = dma_wr_col_base[$clog2(SIZE)-1:0];
-    assign ia_wr_use_16bits = dma_wr_use_16bits;
 
     assign kernel_wr_slot     = dma_wr_slot[0];
     assign kernel_wr_row      = dma_wr_row[$clog2(SIZE)-1:0];
     assign kernel_wr_col_base = dma_wr_col_base[$clog2(SIZE)-1:0];
 
-    assign bias_wr_slot       = dma_wr_slot[0];
     assign bias_wr_row        = dma_wr_row;
     assign bias_wr_col_base   = dma_wr_col_base;
-    assign bias_wr_use_16bits = dma_wr_use_16bits;
 
     assign quant_raw_data  = (ENABLE_QUANT_CLIENT != 0) ? dma_raw_data : '0;
     assign quant_raw_valid = (rd_response_client == C_QUANT) && dma_raw_valid;
@@ -649,7 +606,6 @@
     assign bus_error_event = (m_axi_rvalid && m_axi_rready && m_axi_rresp[1]) ||
         (m_axi_bvalid && m_axi_bready && m_axi_bresp[1]) ||
         completed_error;
-    logic rd_dma_linear_read_mode_q;
     logic rd_dma_im2col_q;
     logic [31:0] rd_dma_p0_q, rd_dma_q0_q, rd_dma_group_q;
     logic [REG_WIDTH-1:0] rd_dma_base_addr_q;
@@ -676,7 +632,7 @@
     logic [8-1:0] rd_dma_burst_len_m1_q;
     logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_dma_slot_id_q;
     logic rd_dma_use_16bits_q;
-    logic [REG_WIDTH-1:0] rd_dma_lhs_zp_q;
+    logic signed [DATA_WIDTH-1:0] rd_dma_lhs_zp_q;
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_dma_start_q <= '0;
@@ -685,7 +641,6 @@
             rd_dma_p0_q <= '0;
             rd_dma_q0_q <= '0;
             rd_dma_group_q <= '0;
-            rd_dma_linear_read_mode_q <= '0;
             rd_dma_base_addr_q <= '0;
             rd_dma_row_stride_q <= '0;
             rd_dma_rows_to_read_q <= '0;
@@ -706,7 +661,6 @@
                 rd_dma_p0_q <= rd_dma_p0;
                 rd_dma_q0_q <= rd_dma_q0;
                 rd_dma_group_q <= rd_dma_group;
-                rd_dma_linear_read_mode_q <= rd_dma_linear_read_mode;
                 rd_dma_base_addr_q <= rd_dma_base_addr;
                 rd_dma_row_stride_q <= rd_dma_row_stride;
                 rd_dma_rows_to_read_q <= rd_dma_rows_to_read;
@@ -766,7 +720,6 @@
         .rd_p0              (rd_dma_p0_q),
         .rd_q0              (rd_dma_q0_q),
         .rd_group           (rd_dma_group_q),
-        .rd_linear_read_mode(rd_dma_linear_read_mode_q),
         .rd_base_addr       (rd_dma_base_addr_q),
         .rd_row_stride      (rd_dma_row_stride_q),
         .rd_rows_to_read    (rd_dma_rows_to_read_q),
@@ -781,8 +734,8 @@
         .rd_finish_beat     (rd_finish_beat),
         .wr_start           (wr_dma_start),
         .wr_base_addr       (wr_owner_dw ? dw_wr_base_addr : oa_base_addr),
-        .wr_row_stride      (wr_owner_dw ? dw_wr_row_stride : oa_row_stride),
-        .wr_rows_to_write   (wr_owner_dw ? dw_wr_rows_to_write : oa_rows_to_read),
+        .wr_row_stride      (wr_owner_dw ? '0 : oa_row_stride),
+        .wr_rows_to_write   (wr_owner_dw ? dw_wr_rows_to_write : oa_rows_to_write),
         .wr_burst_len_m1    (wr_owner_dw ? dw_wr_burst_len_m1 : oa_burst_len_m1),
         .wr_busy            (wr_dma_busy),
         .wr_done            (wr_dma_done),
@@ -820,11 +773,9 @@
         .wr_col_base        (dma_wr_col_base),
         .wr_data            (dma_wr_data),
         .wr_valid           (dma_wr_valid),
-        .wr_use_16bits      (dma_wr_use_16bits),
+        .wr_use_16bits      (),
         .rd_raw_data        (dma_raw_data),
         .rd_raw_valid       (dma_raw_valid),
-        .rd_raw_row         (dma_raw_row),
-        .rd_raw_col_base    (dma_raw_col_base),
         .rd_error           (dma_rd_error),
         .wr_error           (dma_wr_error)
     );

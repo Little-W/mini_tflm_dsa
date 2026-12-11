@@ -20,7 +20,6 @@ module bias_loader_ctrl #(
     output logic                 load_bias_req /* 请求共享 DMA 装载偏置分组 */,
     input  logic                 load_bias_granted /* 偏置装载请求已获得共享 DMA 授予 */,
 
-    input  logic                 dma_busy /* DMA 接口：块传输正在执行 */,
     input  logic                 dma_done /* DMA 接口：本次块传输完成 */,
     input  logic                 load_block_valid /* 缓冲区确认一个偏置块已经写入完成 */,
     input  logic                 load_block_bank /* 已写入完成偏置块所属的存储体 */,

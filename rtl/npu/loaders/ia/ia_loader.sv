@@ -92,8 +92,6 @@
 
     // ---- 共享 AXI block_dma 客户端接口 ----
     output logic                                   ext_dma_start /* 共享 DMA 接口：启动本次块传输 */,
-    output logic                                   ext_dma_is_write /* 共享 DMA 接口：块传输方向选择，置位表示写入 */,
-    output logic                                   ext_dma_linear_read_mode /* 共享 DMA 接口：启用逐行单拍读取模式 */,
     output logic                                   ext_dma_im2col /* 共享 DMA 接口：选择图像展开读取 */,
     output logic        [           REG_WIDTH-1:0] ext_dma_p0 /* 共享 DMA 接口：逻辑矩阵块的起始行坐标 */,
     output logic        [           REG_WIDTH-1:0] ext_dma_q0 /* 共享 DMA 接口：逻辑矩阵块的归约起点 */,
@@ -112,7 +110,6 @@
     input  wire logic        [        $clog2(SIZE)-1:0] ext_dma_wr_col_base /* 共享 DMA 接口：返回数据首通道在矩阵块内的列号 */,
     input  wire logic signed [          DATA_WIDTH-1:0] ext_dma_wr_data         [DMA_LANES] /* 共享 DMA 接口：写入缓存的解包元素数组 */,
     input  wire logic                                   ext_dma_wr_valid        [DMA_LANES] /* 共享 DMA 接口：解包元素各通道的写入有效标记 */,
-    input  wire logic                                   ext_dma_wr_use_16bits /* 共享 DMA 接口：返回元素采用16 位格式 */,
 
     output logic [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
     output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
@@ -138,8 +135,7 @@
     output logic                         ia_output_pending /* 输入行发送或其读出流水仍有待完成数据 */,
     output logic                         bias_sleep /* 当前输入组无需读取初始化偏置 */,
     output logic                         bias_switch /* 切换当前偏置分组 */,
-    output logic                         bias_last_loop /* 当前偏置分组进入最后一次复用 */,
-    output logic                         ia_l1_switch /* 当前输入复用分组边界切换 */
+    output logic                         bias_last_loop /* 当前偏置分组进入最后一次复用 */
 );
     // =======================================================================
     // 局部参数
@@ -492,7 +488,6 @@
     logic        [        $clog2(SIZE)-1:0] tl_wr_col_base;
     logic signed [          DATA_WIDTH-1:0] tl_wr_data          [DMA_LANES];
     logic                                   tl_wr_valid         [DMA_LANES];
-    logic                                   tl_wr_use_16bits;
 
     // ctrl init_start 信号
     logic                                   ctrl_init_start;
@@ -1004,8 +999,6 @@
     end
 
     assign ext_dma_start            = (tl_start && !cache_hit_event) || prefetch_start;
-    assign ext_dma_is_write         = 1'b0;
-    assign ext_dma_linear_read_mode = 1'b0;
     assign ext_dma_im2col           = dma_descriptor.im2col;
     assign ext_dma_p0               = dma_descriptor.p0;
     assign ext_dma_q0               = dma_descriptor.q0;
@@ -1093,7 +1086,6 @@
         .ps_frame_init  (ps_frame_init),
         .ps_frame_final (ps_frame_final),
         .ia_sending_done(ia_sending_done),
-        .ia_l1_switch   (ia_l1_switch),
         .bias_sleep     (bias_sleep),
         .bias_switch    (bias_switch),
         .bias_last_loop (bias_last_loop),
@@ -1203,7 +1195,6 @@
     assign tl_wr_slot       = ext_dma_wr_slot;
     assign tl_wr_row        = ext_dma_wr_row;
     assign tl_wr_col_base   = ext_dma_wr_col_base;
-    assign tl_wr_use_16bits = ext_dma_wr_use_16bits;
 
     generate
         for (genvar dma_i = 0; dma_i < DMA_LANES; dma_i++) begin : gen_ext_wr
@@ -1269,7 +1260,6 @@
         .wr_col_base  (tl_wr_col_base),
         .wr_data      (tl_wr_data),
         .wr_valid     (tl_wr_valid),
-        .wr_use_16bits(tl_wr_use_16bits),
 
         // ---- L1组发送控制（来自 ctrl）----
         .l1_start     (cache_l1_start_q),

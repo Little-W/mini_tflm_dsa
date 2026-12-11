@@ -32,7 +32,6 @@ module requant_compute_lane #(
     input  wire logic signed [63:0] i_wide_value, // NMSIS 宽模式 64 位有符号累加值
     input  wire logic signed [6:0]  i_wide_shift,  // NMSIS 量化位移（用于范围合法性检查）
     input  wire logic signed [31:0] i_multiplier,                 // 本次量化使用的 32 位有符号乘数
-    input  wire logic signed [31:0] i_factor_multiplier, // 宽输入模式对应的 32 位有符号乘数
     input  wire logic [6:0]         i_amount,            // 乘积的总算术右移位数
     input  wire logic               i_s16,               // 当前结果选择 16 位输出格式标志
     input  wire logic signed [31:0] i_dst_offset,        // 舍入后加入的输出零点偏移
@@ -105,7 +104,6 @@ module requant_compute_lane #(
         .i_value             (product_i_a),
         .i_wide_value        (i_wide_value),
         .i_multiplier        (product_i_b),
-        .i_factor_multiplier (i_factor_multiplier),
         .o_product           (product_o_product)
     );
 

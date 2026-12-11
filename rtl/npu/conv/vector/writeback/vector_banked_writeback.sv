@@ -21,7 +21,7 @@ module vector_banked_writeback #(
   output logic busy /* 仍有待发送结果或在途写事务。 */, done /* 当前结果序列的写回完成。 */, error /* 当前结果序列发生写回错误。 */,
   output logic wr_req /* 向共享 DMA 仲裁器请求写入资源。 */, wr_start /* 在获得授权后启动本次写事务。 */,
   input  wire logic wr_granted, // 共享 DMA 仲裁器授予写入资源。
-  output logic [31:0] wr_base_addr /* 当前写事务的起始字节地址。 */, wr_row_stride /* 当前写事务相邻行的字节间隔。 */, wr_rows_to_write /* 当前写事务需要输出的行数。 */,
+  output logic [31:0] wr_base_addr /* 当前写事务的起始字节地址。 */, wr_rows_to_write /* 当前写事务需要输出的行数。 */,
   output logic [7:0] wr_burst_len_m1, // 当前写事务突发拍数减一。
   output logic [BUS_WIDTH-1:0] src_wdata, // 当前待发送的总线数据。
   output logic [BUS_WIDTH/8-1:0] src_wmask, // 当前总线数据的有效字节掩码。
@@ -273,7 +273,6 @@ module vector_banked_writeback #(
   assign wr_req = c_st==REQUEST;
   assign wr_start = wr_req && wr_granted;
   assign wr_base_addr = payload_address;
-  assign wr_row_stride = 32'd0;
   assign wr_rows_to_write = 32'd1;
   assign wr_burst_len_m1 = payload_burst_length;
 

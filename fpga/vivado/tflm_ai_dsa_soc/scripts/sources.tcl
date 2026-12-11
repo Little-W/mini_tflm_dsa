@@ -52,6 +52,7 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv vector vector_scalar_multiplier.sv] \
         [file join $npu_root conv vector operand vector_quant_params.sv] \
         [file join $npu_root conv vector vector_engine.sv] \
+        [file join $npu_root conv vector vector_subsystem.sv] \
         [file join $npu_root conv vector control vector_engine_control.sv] \
         [file join $npu_root conv vector control vector_tap_update_select.sv] \
         [file join $npu_root conv vector address vector_engine_address.sv] \
@@ -70,7 +71,6 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv im2col prefetch conv_im2col_prefetch.sv] \
         [file join $npu_root conv im2col shared conv_coordinate_step.sv] \
         [file join $npu_root dma cache conv_next_use_predictor.sv] \
-        [file join $npu_root dma cache conv_read_cache.sv] \
         [file join $npu_root dma cache metadata conv_cache_metadata_way.sv] \
         [file join $npu_root dma cache conv_sdp_ram.sv] \
         [file join $project_export_dir rtl fpga_top.sv] \

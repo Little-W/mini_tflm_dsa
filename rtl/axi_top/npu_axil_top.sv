@@ -234,7 +234,6 @@
     wire npu_done_valid;
     wire npu_done_ready;
     wire [1:0] npu_err_code;
-    wire [31:0] status_bits;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_araddr;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_awaddr;
     wire npu_core_clk;
@@ -250,20 +249,19 @@
     wire s16_start_ready, s16_terminal, s16_dma_idle, s16_bridge_idle, s16_internal_idle, s16_core_reset;
     wire s16_range_event, s16_bus_event, s16_abort_event, s16_task_active;
     wire [4:0] s16_status;
-    wire s16_spatial_allowed;
-    s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
-        .p_shared_capable(SHARED_CAPABLE), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT), .p_bus_width(BUS_WIDTH),
-        .p_window_lanes(VECTOR_PE_COUNT>=16 ? 16 : BUS_WIDTH/8), .p_shared_banks(SHARED_TOTAL_BYTES/SHARED_BANK_BYTES))
-        u_s16_spatial_qualification (.o_allowed(s16_spatial_allowed));
+    localparam bit S16_SPATIAL_ALLOWED = ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
+        (SIZE == 16) && (VECTOR_PE_COUNT == 8) && (BUS_WIDTH == 64) &&
+        ((VECTOR_PE_COUNT >= 16 ? 16 : BUS_WIDTH / 8) == 8) &&
+        ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) == 7);
     wire s16_track_start;
-    assign s16_track_start = s16_spatial_allowed && cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
+    assign s16_track_start = S16_SPATIAL_ALLOWED && cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
         (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
          cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
     s16_status_capture u_s16_status (
         .clk(clk), .rst_n(rst_n), .i_start_valid(npu_core_calc_start && npu_sa_ready),
         .i_start_track(s16_track_start), .o_start_ready(s16_start_ready),
         .i_completion_accepted(npu_done_fire), .i_terminal(s16_terminal),
-        .i_range_task_match(s16_task_active), .i_bus_task_match(s16_task_active), .i_abort_task_match(s16_task_active),
+        .i_task_match(s16_task_active),
         .i_range_error(s16_range_event), .i_bus_error(s16_bus_event), .i_abort(s16_abort_event),
         .i_dma_idle(s16_dma_idle), .i_axi_idle(npu_axi_idle), .i_bridge_idle(s16_bridge_idle),
         .i_internal_idle(s16_internal_idle), .i_core_reset_active(s16_core_reset), .o_status(s16_status));
@@ -392,8 +390,7 @@
         .MATRIX_PS_ROWS(PS_STORAGE_ROWS != 0 ? PS_STORAGE_ROWS :
             ((((IA_CACHE_BLOCKS < 2 ? 1 : IA_CACHE_BLOCKS/2) + 1) * SIZE - 1) * (PS_FRAME_COUNT + 1))),
         .MATRIX_S8_BANKS(MATRIX_S8_BANKS), .MATRIX_S16_BANKS(MATRIX_S16_BANKS),
-        .VECTOR_S16_SPATIAL_CAPABLE(ENABLE_VECTOR_S16_CAPABILITY && ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
-            SIZE == 16 && VECTOR_PE_COUNT == 8 && BUS_WIDTH == 64 && SHARED_TOTAL_BYTES / SHARED_BANK_BYTES == 7),
+        .VECTOR_S16_SPATIAL_CAPABLE(ENABLE_VECTOR_S16_CAPABILITY && S16_SPATIAL_ALLOWED),
         .PS_CAPS(PS_CAPS), .PS_POOL_BYTES(PS_POOL_BYTES_CAP),
         .IA_CACHE_BYTES(IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8),
         .CONV_CACHE_BYTES(CONV_CACHE_SETS * CONV_CACHE_WAYS * CONV_LINE_BYTES),
@@ -483,8 +480,7 @@
         .zo_clz_k_out(zo_clz_k_out_w),
         .zo_l1_abs_acc(zo_l1_abs_acc_w),
         .irq(irq),
-        .npu_busy(npu_busy),
-        .status_bits(status_bits)
+        .npu_busy(npu_busy)
     );
 
     npu_top #(

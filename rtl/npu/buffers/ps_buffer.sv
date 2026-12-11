@@ -30,7 +30,6 @@
     input  wire logic signed [DATA_WIDTH-1:0] data_in       [0:SIZE-1] /* 阵列产生的完整部分和行 */,
     input  wire logic                         ia_row_valid /* 当前完整输入行有效 */,
     input  wire logic                         ia_calc_done /* 当前有效行完成最终归约累加 */,
-    input  wire logic                         ia_tile_start /* 提前两个周期标记当前矩阵块首行 */,
     input  wire logic                         ia_l1_switch /* 当前输入复用分组边界切换 */,
     input  wire logic                         send_ia_trigger /* 启动已就绪输入分组的行输出 */,
     input  wire logic                         ia_is_init_data /* 当前有效行属于部分和初始化阶段 */,
@@ -41,10 +40,8 @@
     input  wire logic                         frame_accept = 1'b0 /* 当前帧命令已被接收 */,
     input  wire logic [31:0]                  frame_rows = 32'd0 /* 当前部分和帧的有效行数 */,
     input  wire logic [31:0]                  frame_reserve_rows = 32'd0 /* 本次帧命令需要预留的部分和行数 */,
-    input  wire logic [2:0]                   frame_word_cap = 3'd4 /* 每行部分和最多占用的128 位存储字数 */,
     input  wire logic                         frame_init = 1'b0 /* 当前帧开始首次归约并初始化部分和 */,
     input  wire logic                         frame_final = 1'b0 /* 当前帧执行最终归约并输出结果 */,
-    input  wire logic                         force_raw = 1'b0 /* 部分和始终使用原始32 位格式 */,
     output logic                         frame_ready /* 部分和存储可接收当前帧命令 */,
     output logic                         frame_pressure /* 剩余部分和存储需要提前结束当前切片 */,
     output logic                         frame_complete /* 当前部分和帧的读写处理完成 */,
@@ -52,9 +49,7 @@
     output logic signed [DATA_WIDTH-1:0] acc_data_out  [0:SIZE-1] /* 送入量化输出通路的最终累加结果行 */,
     output logic                         acc_data_valid /* 当前最终累加结果行有效 */,
     output logic                         tile_calc_over /* 当前最终输出矩阵块已经完成计算 */,
-    output logic                         stream_calc_over /* 当前最终输出流已经完成计算 */,
-    output logic                         capacity_fault /* 容量配置或实际存储访问超出限制 */,
-    output logic                         replay_ready /* 已保存的部分和帧可开始回放 */
+    output logic                         capacity_fault /* 容量配置或实际存储访问超出限制 */
 );
     localparam int unsigned MAX_FRAME_LEN = MAX_IA_REUSE * SIZE;
     localparam int unsigned DEPTH = STORAGE_ROWS != 0 ? STORAGE_ROWS :
@@ -64,6 +59,7 @@
 
     logic [FIFO_VEC_WIDTH-1:0] matrix_data_vec, replay_data_vec;
     logic replay_row_valid, frame_final_q;
+    logic stream_calc_over;
     logic [ROW_COUNT_WIDTH-1:0] output_row;
     wire row_tile_end = ia_row_valid &&
         (output_row == ROW_COUNT_WIDTH'(SIZE-1) || ia_l1_switch);
@@ -95,7 +91,6 @@
         wire [FIFO_VEC_WIDTH-1:0] store_replay_data;
         assign frame_ready = direct_final_stream || store_ready;
         assign frame_complete = direct_final_stream ? stream_calc_over : store_complete;
-        assign replay_ready = !direct_final_stream && store_ready && !frame_init;
         assign replay_data_vec = direct_final_stream ? '0 : store_replay_data;
         ps_frame_store #(
             .MAX_FRAME_ROWS(MAX_IA_REUSE * SIZE),
@@ -117,8 +112,8 @@
             .frame_request(frame_request && !direct_final_stream),
             .frame_accept(frame_accept), .frame_accept_permit(!direct_final_stream),
             .frame_id(frame_id), .frame_reserve_rows(frame_reserve_rows),
-            .frame_word_cap(frame_word_cap), .frame_rows(frame_rows),
-            .frame_init(frame_init), .frame_final(frame_final), .force_raw_i(force_raw),
+            .frame_rows(frame_rows),
+            .frame_init(frame_init), .frame_final(frame_final),
             .frame_ready(store_ready), .capacity_fault(capacity_fault),
             .frame_pressure(frame_pressure), .frame_complete(store_complete),
             .write_valid(ia_row_valid && !frame_final_q && !direct_final_stream), .write_data(matrix_data_vec),
@@ -145,7 +140,7 @@
             .ia_l1_switch_i(ia_l1_switch && !direct_final_stream),
             .send_ia_trigger_i(send_ia_trigger && !direct_final_stream),
             .replay_enable_i(replay_enable), .capacity_fault(capacity_fault),
-            .replay_ready(replay_ready), .data_out(replay_data_vec)
+            .replay_ready(), .data_out(replay_data_vec)
         );
     end endgenerate
 

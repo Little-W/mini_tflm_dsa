@@ -35,12 +35,12 @@ module vector_engine #(
   input wire logic win_req_ready, // 窗口读取请求可接收
   output logic [31:0] win_req_p0, // 窗口请求的输出空间起点
   output logic [31:0] win_req_q0, // 窗口请求的归约维起点
-  output logic [31:0] win_req_cols, // 窗口请求的有效通道数量
+  output logic [$clog2(TILE+1)-1:0] win_req_cols, // 窗口请求的有效通道数量
   output logic [1:0] win_req_tag, // 窗口请求使用的输入存储编号
   input wire logic win_rsp_valid, // 窗口响应数据有效
   output logic win_rsp_ready, // 引擎允许接收窗口响应
   input wire logic [1:0] win_rsp_tag, // 窗口响应对应的输入存储编号
-  input wire logic [31:0] win_rsp_col, // 窗口响应的起始列编号
+  input wire logic [$clog2(TILE)-1:0] win_rsp_col, // 窗口响应的起始列编号
   input wire logic signed [15:0] win_rsp_data[WINDOW_LANES], // 并行返回的有符号输入元素
   input wire logic [WINDOW_LANES-1:0] win_rsp_mask, // 各返回通道的数据有效标志
   input wire logic win_rsp_last, // 当前窗口请求的最后一次响应
@@ -85,9 +85,6 @@ module vector_engine #(
   output logic rd_req, // 申请 DMA 读取通道
   output logic rd_start, // 启动已授权的 DMA 读取
   input wire logic rd_granted, // DMA 读取通道已授权
-  output logic rd_im2col, // 本次 DMA 读取使用卷积窗口模式
-  output logic [31:0] rd_p0, // 卷积读取的输出空间起点
-  output logic [31:0] rd_q0, // 卷积读取的归约维起点
   output logic [31:0] rd_base_addr, // 线性读取的字节起始地址
   output logic [31:0] rd_row_stride, // 相邻读取行的字节地址步长
   output logic [31:0] rd_rows_to_read, // 本次读取的行数
@@ -107,7 +104,6 @@ module vector_engine #(
   output logic wr_start, // 启动已授权的 DMA 写入
   input wire logic wr_granted, // DMA 写入通道已授权
   output logic [31:0] wr_base_addr, // 结果写入的字节起始地址
-  output logic [31:0] wr_row_stride, // 相邻结果行的字节地址步长
   output logic [31:0] wr_rows_to_write, // 本次结果写入的行数
   output logic [7:0] wr_burst_len_m1, // 结果写入突发长度减一
   output logic [BUS_WIDTH-1:0] src_wdata, // 交给 DMA 的结果总线数据
@@ -127,7 +123,6 @@ module vector_engine #(
   output logic [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据
   output logic [4:0] o_s16_snapshot_count, // S16 深度卷积快照有效通道数
   output logic [31:0] o_s16_snapshot_address, // S16 深度卷积快照写回起始字节地址
-  output logic o_s16_snapshot_last, // S16 深度卷积当前快照为末像素标志
   output logic o_s16_accum_error, // S16 深度卷积累加器溢出错误标志
   output logic o_s16_range_event, // S16 深度卷积溢出或量化参数越界事件
   output logic o_s16_failed, // S16 任务进入错误失败状态标志
@@ -151,7 +146,6 @@ module vector_engine #(
   output logic o_s16_pool_valid, // S16 池化十六位结果数据有效
   output logic [4:0] o_s16_pool_channel, // S16 池化当前输出通道编号
   output logic signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
-  output logic o_s16_pool_last, // S16 池化当前输出为本像素末通道标志
   output logic o_s16_pool_cancel, // S16 池化写回后端取消脉冲
   // LCV-QZO / ORCA-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update + SR) 复用接口
   input wire logic [1:0] i_zo_vpu_mode,
@@ -435,7 +429,6 @@ module vector_engine #(
   logic [31:0] soft_lut_data;
   logic signed [31:0] soft_mul_a;
   logic signed [31:0] soft_mul_b;
-  logic signed [31:0] soft_exp_data;
   logic signed [7:0] soft_out_data;
   logic soft_exp_write_valid;
   logic soft_out_write_valid;
@@ -773,9 +766,6 @@ module vector_engine #(
     .i_rd_req(rd_req),
     .o_rd_start(rd_start),
     .i_rd_granted(rd_granted),
-    .o_rd_im2col(rd_im2col),
-    .o_rd_p0(rd_p0),
-    .o_rd_q0(rd_q0),
     .o_rd_base_addr(rd_base_addr),
     .o_rd_row_stride(rd_row_stride),
     .o_rd_rows_to_read(rd_rows_to_read),
@@ -1031,7 +1021,6 @@ module vector_engine #(
     .i_zo_vpu_mode(zo_ema ? 2'b01 : zo_upd ? 2'b10 : 2'b00),
     .done(config_check_done),.error(config_check_error),
     .kernel_count(checked_kernel_count),.position_count(checked_position_count),
-    .input_bytes(),.output_bytes(),.weight_bytes(),
     .o_read_end(checked_range_end));
   // DW 前台每周期发射一组操作数，提交下标独立保存，连续卷积位置转发累加结果。
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
@@ -1092,7 +1081,7 @@ module vector_engine #(
     .request_last(writeback_metadata_last),
     .flush(state_failed),
     .busy(writeback_busy_raw),.done(writeback_done),.error(writeback_error),
-    .wr_req,.wr_start,.wr_granted,.wr_base_addr,.wr_row_stride,.wr_rows_to_write,
+    .wr_req,.wr_start,.wr_granted,.wr_base_addr,.wr_rows_to_write,
     .wr_burst_len_m1,.src_wdata,.src_wmask,.src_wvalid,.src_wready,.wr_done(write_response_done_q),.wr_error(write_response_error_q));
   // 倒数表使用完整精度的静态常量，同步读取阶段保存当前分母对应的数值。
   assign avg_reciprocal[0]='0;
@@ -1204,7 +1193,6 @@ module vector_engine #(
     assign o_s16_snapshot_valid=snapshot_valid_internal && !snapshot_overflow && !state_failed;
     assign o_s16_snapshot_count=5'(active);
     assign o_s16_snapshot_address=s16_write_address;
-    assign o_s16_snapshot_last=position_is_last;
     assign o_s16_param_multiplier=params_o_multiplier;
     assign o_s16_param_shift=7'sd31-$signed({1'b0,params_o_right_shift});
     assign o_s16_activation_min=c.activation_min[15:0];
@@ -1216,7 +1204,6 @@ module vector_engine #(
     assign o_s16_snapshot_data='0;
     assign o_s16_snapshot_count='0;
     assign o_s16_snapshot_address='0;
-    assign o_s16_snapshot_last=1'b0;
     assign o_s16_accum_error=1'b0;
     assign o_s16_param_multiplier='0;
     assign o_s16_param_shift='0;
@@ -1255,7 +1242,7 @@ module vector_engine #(
       .i_request_fire(s16_pool_active && win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
       .i_request_position(win_req_p0),.i_request_active(active_lane_mask),
       .i_response_fire(win_rsp_valid && win_rsp_ready),.i_response_slot(win_rsp_tag),
-      .i_response_column(win_rsp_col),.i_response_mask(win_rsp_mask),.i_response_last(win_rsp_last),
+      .i_response_column(32'(win_rsp_col)),.i_response_mask(win_rsp_mask),.i_response_last(win_rsp_last),
       .i_response_error(win_rsp_error),.i_consume_fire(state_compute_commit && compute_group_last_q),
       .i_consume_slot(read_bank),.i_consume_position(position),.o_consume_allow(s16_pool_allow),
       .o_task_error(control_fault),.i_finish_start_valid(request_finish),.o_finish_start_ready(finish_ready),
@@ -1263,7 +1250,7 @@ module vector_engine #(
       .i_activation_min(c.activation_min[15:0]),.i_activation_max(c.activation_max[15:0]),
       .i_window_tag(1'b0),.o_acc_read_index(s16_pool_acc_read_index),.i_acc_read_data(serial_acc_read_data),
       .o_valid(result_valid),.i_ready(i_s16_pool_data_ready),.o_data(result_data),.o_tag(result_tag),
-      .o_last(o_s16_pool_last),.o_error(result_error),.o_busy(finish_busy));
+      .o_last(),.o_error(result_error),.o_busy(finish_busy));
   end else begin : g_s16_pool_unsupported
     assign s16_pool_acc_read_index=4'd0;
     assign s16_pool_active=1'b0;
@@ -1277,7 +1264,6 @@ module vector_engine #(
     assign o_s16_pool_valid=1'b0;
     assign o_s16_pool_channel='0;
     assign o_s16_pool_data='0;
-    assign o_s16_pool_last=1'b0;
     assign o_s16_pool_cancel=1'b0;
   end
 
@@ -1485,11 +1471,6 @@ module vector_engine #(
     .lut_req_valid(soft_lut_req_valid),.lut_req_ready(soft_lut_req_ready),.lut_index(soft_lut_index),
     .lut_rsp_valid(soft_lut_rsp_valid),.lut_rsp_data(soft_lut_data),.lut_rsp_error(read_error_q),
     .exp_we(soft_exp_we),.exp_index(soft_exp_index),.exp_rdata(softmax_i_exp_rdata),
-`ifdef NPU_SIM_ASSERT
-    .exp_wdata(soft_exp_data),
-`else
-    .exp_wdata(),
-`endif
     .out_we(soft_out_we),.out_index(soft_out_index),.out_data(soft_out_data),
     .mul_a(soft_mul_a),.mul_b(soft_mul_b),.mul_product(multiplier_product)
   );

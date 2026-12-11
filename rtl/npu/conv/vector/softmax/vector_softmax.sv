@@ -23,7 +23,6 @@ module vector_softmax #(
   input  wire logic lut_rsp_error, // 指数近似表读取发生错误。
   output logic exp_we, // 使能写入当前元素的指数近似值。
   output logic [IW-1:0] exp_index, // 指数值缓存的当前读写索引。
-  output logic signed [31:0] exp_wdata, // 待写入缓存的指数近似值。
   input  wire logic signed [31:0] exp_rdata, // 指数值缓存返回的数据。
   output logic out_we, // 当前归一化结果的写入使能。
   output logic [IW-1:0] out_index, // 当前归一化结果的元素索引。
@@ -442,7 +441,6 @@ module vector_softmax #(
   assign lut_index = 8'($signed(32'(maximum)) - $signed(32'(input_data)));
   assign exp_we = lut_accept_fire;
   assign exp_index = IW'(index);
-  assign exp_wdata = $signed(lut_rsp_data);
   assign out_we = c_st == OUTPUT_STORE;
   assign out_index = IW'(index);
 

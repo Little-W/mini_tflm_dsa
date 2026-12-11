@@ -15,7 +15,8 @@ module conv_window_queue #(
   input wire logic clk /* 窗口队列工作时钟。 */,rst_n /* 低有效异步复位。 */,configure /* 清空窗口队列、在途计数和错误状态。 */,enable /* 允许接收窗口请求并向前端发送描述符。 */,
   input wire logic req_valid, // 输入窗口描述符有效。
   output logic req_ready, // 窗口队列可接收输入描述符。
-  input wire logic [31:0] req_p0 /* 窗口起始输出位置。 */,req_q0 /* 窗口起始归约位置。 */,req_cols /* 窗口请求的输出列数。 */,
+  input wire logic [31:0] req_p0 /* 窗口起始输出位置。 */,req_q0 /* 窗口起始归约位置。 */,
+  input wire logic [$clog2(p_max_cols+1)-1:0] req_cols /* 窗口请求的输出列数。 */,
   input wire logic [TAG_W-1:0] req_tag, // 请求所属目标的标签。
   output logic rsp_valid, // 队首窗口的返回数据或错误有效。
   input wire logic rsp_ready, // 下游可接收当前窗口返回。
@@ -26,7 +27,8 @@ module conv_window_queue #(
   output logic rsp_last /* 当前返回为窗口最后一拍。 */,rsp_error /* 当前窗口返回错误。 */,busy /* 队列中仍有尚未完成返回的窗口。 */,
   output logic frontend_valid /* 已准备的窗口描述符可发送到前端。 */,frontend_active /* 已有窗口在前端执行或等待末拍返回。 */,
   input wire logic frontend_ready, // 前端可接收当前窗口描述符。
-  output logic [31:0] frontend_p0 /* 发送到前端的起始输出位置。 */,frontend_q0 /* 发送到前端的起始归约位置。 */,frontend_cols /* 发送到前端的窗口列数。 */,
+  output logic [31:0] frontend_p0 /* 发送到前端的起始输出位置。 */,frontend_q0 /* 发送到前端的起始归约位置。 */,
+  output logic [$clog2(p_max_cols+1)-1:0] frontend_cols /* 发送到前端的窗口列数。 */,
   output logic frontend_cols_valid, // 已准备窗口的列数处于支持范围。
   input wire logic frontend_rsp_valid, // 前端返回数据有效。
   output logic frontend_rsp_ready, // 当前在途窗口可接收前端返回。
@@ -195,7 +197,7 @@ module conv_window_queue #(
   assign descriptor_i_wr_addr = tail;
   assign descriptor_i_wr_data[0] = req_p0;
   assign descriptor_i_wr_data[1] = req_q0;
-  assign descriptor_i_wr_data[2] = req_cols;
+  assign descriptor_i_wr_data[2] = 32'(req_cols);
   assign descriptor_i_wr_mask = 1'b1;
   assign descriptor_i_rd_en = 2'b11;
   // 第一个端口提前选择正常预取或错误恢复地址，发送事件只作用于末级选择。
@@ -215,12 +217,12 @@ module conv_window_queue #(
   end
   assign frontend_p0 = descriptor_prepared_data[0];
   assign frontend_q0 = descriptor_prepared_data[1];
-  assign frontend_cols = descriptor_prepared_data[2];
+  assign frontend_cols = descriptor_prepared_data[2][$clog2(p_max_cols+1)-1:0];
   // 当前项与下一项的列资格并行读取，晚到发送事件只选择一位结果。
   assign descriptor_current_cols_valid = cols_valid[present];
   assign descriptor_next_cols_valid = cols_valid[increment(present)];
   conv_window_cols_range #(.p_max_cols(p_max_cols)) u_cols_range (
-    .i_columns(req_cols), .o_valid(descriptor_request_cols_valid)
+    .i_columns(32'(req_cols)), .o_valid(descriptor_request_cols_valid)
   );
   conv_window_cols_candidates u_cols_candidates (
     .i_available(descriptor_available), .i_multiple(descriptor_multiple), .i_accept(accept),

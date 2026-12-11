@@ -140,8 +140,6 @@ module conv_im2col_geometry #(
   output logic [31:0] o_pf_step_base, // 预取跨度计算的最小像素步长。
   output logic [4:0] o_current_q_div3, // 当前归约位置除以三的商。
   output logic [15:0] o_current_q_remainder, // 当前归约位置除以三的余数。
-  output logic [31:0] o_incoming_req_index, // 描述符来源的完整窗口索引。
-  output logic [31:0] o_incoming_req_epoch, // 输入描述符对应的缓存纪元。
   output logic [4:0][31:0] o_epoch_o_sum, // 不同请求来源的通道偏移累加结果。
   output logic [31:0] o_stream_channel_full, // 流式推进后的完整通道索引。
   output logic [p_coord_w-1:0] o_bound_sum [7], // 七种候选坐标的边界计算结果。
@@ -1297,11 +1295,6 @@ module conv_im2col_geometry #(
   assign {unused_stream_channel_carry, o_stream_channel_full} =
     {1'b0, stream_channel_i_a} + {1'b0, stream_channel_i_b} + {32'd0, epoch_i_carry};
 
-  // 当前项与新描述符分别完成索引移位和纪元运算，描述符有效条件只控制末级选择。
-  assign incoming_epoch_channel = i_incoming_next_position_fast ? o_epoch_o_sum[0] : o_epoch_o_sum[1];
-  assign o_incoming_req_index = o_short_pixel_q ? i_incoming_pixel >> o_window_index_shift_q : i_incoming_pixel;
-  assign o_incoming_req_epoch = o_short_pixel_q ? 32'd0 :
-    (incoming_epoch_channel << i_c.input_s16) >> $clog2(p_line_bytes);
 
 endmodule
 

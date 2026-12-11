@@ -232,7 +232,6 @@ module conv_im2col_frontend #(
   logic cache_cfg_ready;
   logic cache_req_ready;
   logic cache_rsp_valid;
-  logic unused_cache_rsp_error;
   logic cache_rsp_success;
   logic cache_rsp_failure;
   logic cache_req_valid;
@@ -249,7 +248,6 @@ module conv_im2col_frontend #(
   logic request_row_context;
   logic request_row_metadata_context;
   logic request_descriptor_metadata_context;
-  logic [31:0] unused_geometry_request_index, unused_geometry_request_epoch;
   logic active_after_chunk;
   logic [p_word_shift+1:0] byte_offset_sum;
   logic incoming_context;
@@ -354,7 +352,6 @@ module conv_im2col_frontend #(
   logic window_index_valid_q;
   logic [4:0] window_index_shift_q;
   logic pf_valid;
-  logic unused_pf_ready;
   logic [31:0] pf_addr;
   logic [31:0] pf_index;
   logic [31:0] pf_epoch;
@@ -842,8 +839,6 @@ module conv_im2col_frontend #(
     .o_current_q_div3(current_q_div3),
     .o_current_q_remainder(current_q_remainder),
     .i_request_y(request_y),
-    .o_incoming_req_index(unused_geometry_request_index),
-    .o_incoming_req_epoch(unused_geometry_request_epoch),
     .o_epoch_o_sum(epoch_o_sum),
     .o_stream_channel_full(stream_channel_full),
     .o_bound_sum(bound_sum),
@@ -1528,7 +1523,7 @@ module conv_im2col_frontend #(
                (geometry_tile && cache_req_addr[3:0] == 4'd0)}),
     .o_valid(rank_stage_valid), .i_ready(cache_port_ready), .o_data(rank_request)
   );
-  conv_read_cache #(.SETS(CACHE_SETS),.WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES),
+  conv_windowed_cache #(.SETS(CACHE_SETS),.WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES),
     .BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(p_cache_read_width),.DMA_MAX_BYTES(DMA_MAX_BYTES),
     .DEMAND_DEPTH(CACHE_RESPONSE_DEPTH),
     .p_preview_request(REGISTER_CACHE_REQUEST)) u_cache (
@@ -1550,16 +1545,16 @@ module conv_im2col_frontend #(
     .req_window_epoch(rank_request.epoch),
     .req_window_rank(rank_request.rank),
     .req_window_progress(rank_request.progress),
-    .prefetch_valid(pf_valid),.prefetch_ready(unused_pf_ready),.prefetch_addr(pf_addr),
+    .prefetch_valid(pf_valid),.prefetch_addr(pf_addr),
     .prefetch_window_index_valid(pf_index_valid),.prefetch_window_index(pf_index),
     .prefetch_window_epoch(pf_epoch),.prefetch_window_rank(
       (!pf1_coordinate_valid && pf1_fragment) ? pf1_ref_rank : pf1_rank),
     .prefetch_next_fragment(pf1_fragment),
-    .prefetch_ref_valid(1'b1),.prefetch_ref_addr(pf1_ref_addr),
+    .prefetch_ref_addr(pf1_ref_addr),
     .prefetch_ref_index_valid(pf1_ref_index_valid),.prefetch_ref_index(pf1_ref_index),
     .prefetch_ref_epoch(pf1_ref_epoch),
     .rsp_valid(cache_rsp_valid),.rsp_ready(cache_rsp_ready),
-    .rsp_data(cache_rsp_data),.rsp_error(unused_cache_rsp_error),
+    .rsp_data(cache_rsp_data),
     .rsp_success(cache_rsp_success),.rsp_failure(cache_rsp_failure),
     .arvalid,.arready,.araddr,.arlen,.arsize,.arburst,.rvalid,.rready,.rdata,.rresp,.rlast
   );
