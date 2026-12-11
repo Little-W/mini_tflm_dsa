@@ -3,7 +3,6 @@
 
 // 在一个末级选择中合并三个偏置候选和当前任务的完成状态。
 // 帧模式使用提前准备的帧内状态，直接执行模式使用输出完成信号。
-(* keep_hierarchy = "yes" *)
 module npu_bias_issue_select #(
     parameter bit p_late_output_capacity = 1'b0
 ) (
@@ -15,7 +14,7 @@ module npu_bias_issue_select #(
     output logic o_issue // 本周期触发输入数据发送
 );
     if (p_late_output_capacity) begin : g_late_capacity
-        (* keep = 1 *) logic task_pending;
+        logic task_pending;
         // 完成条件与容量判断并行准备，三个候选及两种格式的阻塞在末级合并。
         assign task_pending = i_frame_mode ? i_frame_incomplete : !i_output_complete;
         assign o_issue = (|i_candidates) && task_pending &&

@@ -97,21 +97,16 @@ module kernel_loader #(
   logic ctrl_all_done;
 
   logic                        dma_start;
-  logic                        ctrl_dma_start, ctrl_load_req, ctrl_load_granted;
+  logic                        ctrl_load_req, ctrl_load_granted;
   logic ctrl_o_request_pending;
   logic ctrl_i_request_accept;
   logic managed_demand_available, unmanaged_demand_available;
   logic prefetch_available;
   // 需求接收独立完成，控制器状态更新只使用该接收结果。
   logic managed_demand_granted;
-  logic                        ctrl_buf_load_start, ctrl_i_request_open;
+  logic                        ctrl_i_request_open;
   logic [REG_WIDTH-1:0]        dma_p0, dma_q0, dma_group;
   logic [REG_WIDTH-1:0]        dma_tile_base_addr;
-  logic [REG_WIDTH-1:0] ctrl_o_column_group_base;
-  logic [REG_WIDTH-1:0] ctrl_o_column_group_offset;
-  logic [REG_WIDTH-1:0] ctrl_o_address_group_base;
-  logic [REG_WIDTH-1:0] ctrl_o_address_row_offset;
-  logic [REG_WIDTH-1:0] ctrl_o_address_column_offset;
   logic ctrl_o_descriptor_update;
   logic [REG_WIDTH-1:0]        dma_rows_to_read;
   logic [REG_WIDTH-1:0]        dma_row_stride_b;
@@ -126,7 +121,6 @@ module kernel_loader #(
   logic                        buf_weight_sending_done;
   logic                        buf_store_weight_req;
   logic signed [DATA_WIDTH-1:0] buf_weight_out [SIZE];
-  logic                        dma_busy;
 	  logic                        dma_done, raw_dma_done;
 	  assign load_weight_done = dma_done;
 
@@ -159,19 +153,9 @@ module kernel_loader #(
   logic comparison_fixed_equal;
   logic comparison_rows_equal, comparison_columns_equal;
   logic [3*REG_WIDTH+2:0] metadata_equal_i_current, metadata_equal_i_saved;
-  logic [REG_WIDTH-1:0] column_equal_i_a, column_equal_i_b, column_equal_i_c;
-  logic [REG_WIDTH-1:0] column_equal_i_target;
   logic column_equal_o_equal;
-  logic [REG_WIDTH-1:0] row_equal_i_a, row_equal_i_b, row_equal_i_target;
-  logic row_equal_i_carry_in;
   logic row_equal_o_equal;
-  logic [REG_WIDTH-1:0] address_equal_i_a, address_equal_i_b, address_equal_i_c;
-  logic [REG_WIDTH-1:0] address_equal_i_target;
   logic address_equal_o_equal;
-  logic address_equal_four_state;
-  logic column_equal_four_state, column_equal_fast;
-  localparam int p_count_width = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
-  localparam int p_size_shift = $clog2(SIZE);
   localparam int p_dimension_width = (SIZE < 1) ? 1 : $clog2(SIZE+1);
   logic demand_issue, prefetch_issue, demand_dma_start, prefetch_dma_start;
   logic cache_data_available, demand_data_available;
@@ -186,16 +170,13 @@ module kernel_loader #(
   logic load_idle_i_request, load_idle_i_granted, load_idle_i_quiescent;
   logic load_idle_o_start, load_idle_o_idle;
   logic admission_o_request;
-  logic [1:0][REG_WIDTH-1:0] position_i_a, position_i_b, position_fast, position_sum;
-  logic [1:0] unused_position_carry;
+  logic [1:0][REG_WIDTH-1:0] position_i_a, position_i_b, position_sum;
 
   assign position_i_a[0] = dma_p0;
   assign position_i_a[1] = dma_q0;
   assign position_i_b[0] = p0_base_q;
   assign position_i_b[1] = q0_base_q;
   for (genvar dimension = 0; dimension < 2; dimension++) begin : g_descriptor_position
-    assign position_fast[dimension] = '0;
-    assign unused_position_carry[dimension] = 1'b0;
     assign position_sum[dimension] = position_i_a[dimension] + position_i_b[dimension];
   end
 
@@ -275,21 +256,6 @@ module kernel_loader #(
       .o_equal(candidate_equal_o_equal)
   );
 
-  assign column_equal_i_a = dma_p0;
-  assign column_equal_i_b = p0_base_q;
-  assign column_equal_i_c = '0;
-  assign column_equal_i_target = comparison_descriptor.p0;
-  assign row_equal_i_a = dma_q0;
-  assign row_equal_i_b = q0_base_q;
-  assign row_equal_i_target = comparison_descriptor.q0;
-  assign row_equal_i_carry_in = 1'b0;
-  assign address_equal_i_a = '0;
-  assign address_equal_i_b = '0;
-  assign address_equal_i_c = '0;
-  assign address_equal_i_target = comparison_descriptor.base_addr;
-  assign column_equal_four_state = 1'b0;
-  assign column_equal_fast = 1'b0;
-  assign address_equal_four_state = 1'b0;
   assign column_equal_o_equal = (position_sum[0] == comparison_descriptor.p0);
   assign row_equal_o_equal = (position_sum[1] == comparison_descriptor.q0);
   assign address_equal_o_equal = (dma_tile_base_addr == comparison_descriptor.base_addr);
@@ -512,8 +478,6 @@ module kernel_loader #(
 	  logic [$clog2(SIZE)-1:0]     dma_row_idx;
 	  logic signed [DATA_WIDTH-1:0] dma_row_data [SIZE];
 	  localparam int BYTE_PER_BEAT = BUS_WIDTH / 8;
-	  localparam int ELEM_PER_BEAT_S8 = BYTE_PER_BEAT;
-	  localparam int ELEM_PER_BEAT_S16 = BYTE_PER_BEAT / 2;
 	  logic [7:0]           dma_burst_len_m1;
   kernel_burst_encode #(
       .p_width(REG_WIDTH), .p_size(SIZE), .p_bus_width(BUS_WIDTH)
@@ -629,22 +593,22 @@ module kernel_loader #(
     .buf_load_ready          (ctrl_i_request_open),
     .load_done               (dma_done),
     .load_weight_req       (ctrl_o_request_pending),
-    .dma_start             (ctrl_dma_start),
+    .dma_start             (),
     .dma_p0                (dma_p0),
     .dma_q0                (dma_q0),
     .dma_group             (dma_group),
     .dma_tile_base_addr    (dma_tile_base_addr),
-    .o_column_group_base   (ctrl_o_column_group_base),
-    .o_column_group_offset (ctrl_o_column_group_offset),
-    .o_address_group_base  (ctrl_o_address_group_base),
-    .o_address_row_offset  (ctrl_o_address_row_offset),
-    .o_address_column_offset(ctrl_o_address_column_offset),
+    .o_column_group_base   (),
+    .o_column_group_offset (),
+    .o_address_group_base  (),
+    .o_address_row_offset  (),
+    .o_address_column_offset(),
     .o_descriptor_update(ctrl_o_descriptor_update),
     .dma_rows_to_read      (dma_rows_to_read),
     .dma_row_stride_b      (dma_row_stride_b),
     .dma_valid_cols        (dma_valid_cols),
     .dma_rhs_zp            (dma_rhs_zp),
-    .buf_load_start        (ctrl_buf_load_start),
+    .buf_load_start        (),
     .buf_send_start        (buf_send_start),
     .ctrl_all_done         (ctrl_all_done)
   );
@@ -792,7 +756,6 @@ module kernel_loader #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      dma_busy <= 1'b0;
       row_finish_q <= 1'b0;
       for (int bank = 0; bank < 2; bank++) begin
         ext_dma_valid_cols_r[bank] <= p_dimension_width'(SIZE);
@@ -802,7 +765,6 @@ module kernel_loader #(
         row_acc_data[column] <= '0;
       end
     end else begin
-      dma_busy <= ext_dma_busy;
       row_finish_q <= last_ext_beat;
       if (dma_start) begin
         // 图像块保留完整行长度，归约尾部由零元素填充。

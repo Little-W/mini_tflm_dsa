@@ -64,7 +64,7 @@ module compute_core #(
     logic signed [31:0] ps_data_out [0:SIZE-1];
     logic signed [31:0] ps_acc_out [0:SIZE-1];
     logic ps_acc_data_valid, ps_tile_calc_over;
-    logic [SIZE-1:0] row_valid_pipe, row_final_pipe, row_init_pipe, row_last_pipe;
+    logic [SIZE-1:0] row_valid_pipe, row_final_pipe, row_last_pipe;
     logic final_group_complete_q;
     logic final_output_complete;
 
@@ -75,7 +75,6 @@ module compute_core #(
         if (!rst_n) begin
             row_valid_pipe <= '0;
             row_final_pipe <= '0;
-            row_init_pipe <= '0;
             row_last_pipe <= '0;
             final_group_complete_q <= 1'b0;
         end else begin
@@ -83,20 +82,35 @@ module compute_core #(
                 row_final_pipe[SIZE-1] && !final_output_overlap;
             row_valid_pipe[0] <= ia_row_valid;
             row_final_pipe[0] <= ia_row_valid && ia_calc_done;
-            row_init_pipe[0] <= ia_row_valid && ia_is_init_data;
             row_last_pipe[0] <= ia_row_valid && ia_sending_done;
             for (int stage=1; stage<SIZE; stage++) begin
                 row_valid_pipe[stage] <= row_valid_pipe[stage-1];
                 row_final_pipe[stage] <= row_final_pipe[stage-1];
-                row_init_pipe[stage] <= row_init_pipe[stage-1];
                 row_last_pipe[stage] <= row_last_pipe[stage-1];
             end
         end
     end
 
+`ifdef NPU_SIM_ASSERT
+    // Simulation-only metadata pipeline consumed exclusively by ps_buffer assertions.
+    logic [SIZE-1:0] row_init_pipe;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            row_init_pipe <= '0;
+        end else begin
+            row_init_pipe[0] <= ia_row_valid && ia_is_init_data;
+            for (int stage=1; stage<SIZE; stage++) begin
+                row_init_pipe[stage] <= row_init_pipe[stage-1];
+            end
+        end
+    end
+    wire ps_is_init_data_d = row_init_pipe[SIZE-1];
+`else
+    wire ps_is_init_data_d = 1'b0;
+`endif
+
     wire ps_stream_valid_d = row_valid_pipe[SIZE-1];
     wire ps_calc_done_d = row_final_pipe[SIZE-1];
-    wire ps_is_init_data_d = row_init_pipe[SIZE-1];
     wire ps_group_switch_d = row_last_pipe[SIZE-1];
     localparam int unsigned PS_EFFECTIVE_FRAME_COUNT =
         (PS_FRAME_COUNT < 1) ? MAX_IA_REUSE : PS_FRAME_COUNT;

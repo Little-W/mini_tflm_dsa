@@ -899,7 +899,9 @@
         .m_axi_bready(npu_core_axi_bready),
         .m_axi_bresp(npu_core_axi_bresp),
         .irq(npu_irq),
-        .npu_busy(npu_busy)
+        .npu_busy(npu_busy),
+        .i_lbist_en(1'b0),
+        .o_zo_lfsr_state()
     );
 
     generate

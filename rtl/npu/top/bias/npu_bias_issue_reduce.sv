@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 在比较分组的末级同时合并输入发送和数据流资格，保持各条件的并行路径。
-(* keep_hierarchy = "yes" *)
 module npu_bias_issue_reduce #(
     parameter int unsigned p_groups = 3
 ) (

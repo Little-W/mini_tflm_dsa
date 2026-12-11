@@ -104,16 +104,15 @@ module npu_controller #(
     output reg  [1:0] err_code   // 完成状态码: 00=正常, 01=配置错误, 10=资源缺失
 );
 
-    // 状态机定义
-    typedef enum logic [3:0] {
-        IDLE = 4'b0000,
-        INIT = 4'b0001,
-        WEIGHT_START = 4'b0010,
-        IA_START = 4'b0011,
-        WEIGHT_WAIT = 4'b0101,  // 在发送权重触发后等待发送完成
-        IA_WAIT = 4'b0110,      // 在发送IA触发后等待发送完成（保证单拍脉冲）
-        WAIT_DONE = 4'b0111,      // 等待完成握手
-        ERROR = 4'b1000         // 参数配置错误状态
+    // 状态机定义 (7 reachable states encoded in 3 bits; unreachable WEIGHT_WAIT removed)
+    typedef enum logic [2:0] {
+        IDLE         = 3'd0,
+        INIT         = 3'd1,
+        WEIGHT_START = 3'd2,
+        IA_START     = 3'd3,
+        IA_WAIT      = 3'd4,  // 在发送IA触发后等待发送完成（保证单拍脉冲）
+        WAIT_DONE    = 3'd5,  // 等待完成握手
+        ERROR        = 3'd6   // 参数配置错误状态
     } state_t;
 
     state_t current_state, next_state;

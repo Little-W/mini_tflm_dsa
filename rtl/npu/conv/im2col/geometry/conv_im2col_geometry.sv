@@ -197,8 +197,6 @@ module conv_im2col_geometry #(
   logic [48:0] cfg_tensor_product;
   logic [47:0] cfg_reduction_product;
   logic cfg_address_overflow;
-  logic [3:0] cfg_address_generate;
-  logic [3:0] cfg_address_propagate;
   logic [16:0] channel_byte_offset;
   logic [2:0][31:0] decode_end_i_target;
   logic window_rank_enabled_q;
@@ -233,19 +231,14 @@ module conv_im2col_geometry #(
   logic [15:0] p_sum_wrap_i_a;
   logic [15:0] p_sum_wrap_i_b;
   logic [15:0] p_sum_wrap_i_target;
-  logic p_sum_wrap_i_carry_in;
   logic p_sum_wrap_o_equal;
   logic unused_p_sum_wrap_carry;
-  logic [15:0] p_sum_last_i_a;
-  logic [15:0] p_sum_last_i_b;
   logic [15:0] p_sum_last_i_target;
-  logic p_sum_last_i_carry_in;
   logic p_sum_last_o_equal;
   logic [1:0][15:0] rank_input_y;
   logic [31:0] cfg_pixel_bytes;
   logic [31:0] cfg_line_pixels;
   logic [p_prefetch_count_width-1:0] prefetch_line_pixels;
-  logic [31:0] incoming_epoch_channel;
   logic [4:0][31:0] epoch_i_a;
   logic [4:0][31:0] epoch_i_b;
   logic epoch_i_carry;
@@ -260,10 +253,8 @@ module conv_im2col_geometry #(
   logic [15:0] bound_limit [7];
   logic [6:0] bound_valid_reference;
   logic [31-p_word_shift:0] next_word_i_target;
-  logic [1:0] next_word_match;
   logic [2:0][p_coord_w-1:0] tap_pair_i_a;
   logic [2:0][p_coord_w-1:0] tap_pair_i_b;
-  logic [2:0][p_coord_w-1:0] tap_pair_o_sum;
   logic [15:0] tap_next_i_a;
   logic [15:0] tap_next_i_b;
   logic [15:0] tap_next_i_target;
@@ -335,8 +326,6 @@ module conv_im2col_geometry #(
   logic cfg_group_within_input;
   logic [2:0] cfg_dimension_valid;
   logic cfg_s8_offset_valid;
-  logic [p_line_bytes:0] cfg_line_threshold;
-  logic [p_line_bytes:0] cfg_line_select;
   logic [31:0] cfg_base_step;
   assign committing_tile = prepared_tile_t'(i_committing_tile_packed);
   logic decode_position_equal;
@@ -447,7 +436,6 @@ module conv_im2col_geometry #(
 
   // 直接复用下一卷积核地址的高位标签与运行字/保存字比较，消除四组 30 位 add_equal 冗余逻辑。
   assign next_word_i_target = i_addr[31:p_word_shift];
-  assign next_word_match = 2'b00;
   assign o_next_saved_word_equal = (o_next_tap_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift]);
   assign o_next_word_o_equal = (o_next_tap_addr[31:p_word_shift] == next_word_i_target);
 
@@ -463,9 +451,6 @@ module conv_im2col_geometry #(
     endcase
     tap_pair_shared_sum = tap_pair_shared_a + tap_pair_shared_b;
   end
-  assign tap_pair_o_sum[0] = tap_pair_shared_sum;
-  assign tap_pair_o_sum[1] = tap_pair_shared_sum;
-  assign tap_pair_o_sum[2] = tap_pair_shared_sum;
   always_ff @(posedge i_clk) begin
     if (i_address_step_phase == 2'd2) o_tap_pair_dx <= $signed(tap_pair_shared_sum);
     if (i_address_step_phase == 2'd1) o_tap_pair_pixels <= tap_pair_shared_sum[31:0];
@@ -854,12 +839,8 @@ module conv_im2col_geometry #(
   assign p_sum_wrap_i_b = p_history_delta_q[15:0];
   assign unused_p_sum_wrap_carry = 1'b0;
   assign p_sum_wrap_i_target = p_wrap_target_q;
-  assign p_sum_wrap_i_carry_in = 1'b0;
   assign p_sum_wrap_o_equal = (p_sum[15:0] == p_sum_wrap_i_target);
-  assign p_sum_last_i_a = p_sum_wrap_i_a;
-  assign p_sum_last_i_b = p_sum_wrap_i_b;
   assign p_sum_last_i_target = o_last_output_col_q;
-  assign p_sum_last_i_carry_in = 1'b0;
   assign p_sum_last_o_equal = (p_sum[15:0] == p_sum_last_i_target);
   assign history_last_after = (p_sum_last_i_target < i_last_x);
   assign unused_history_last_equal = 1'b0;
@@ -1122,8 +1103,6 @@ module conv_im2col_geometry #(
   assign o_prefetch_pixel_sum = o_shared_channel_product[1][31:0] + i_pf0_x;
 
   // 行为级 33 位加法检查地址溢出与通道范围。
-  assign cfg_address_generate = 4'd0;
-  assign cfg_address_propagate = 4'd0;
   logic [32:0] cfg_end_addr;
   assign cfg_end_addr = {1'b0, i_c.input_base} + {1'b0, cfg_tensor_product[31:0]};
   assign cfg_address_overflow = cfg_end_addr[32];
@@ -1181,8 +1160,6 @@ module conv_im2col_geometry #(
   end
 
   assign cfg_pixel_bytes = 32'(i_cfg.input_c) << i_cfg.input_s16;
-  assign cfg_line_threshold = '0;
-  assign cfg_line_select = '0;
   assign cfg_base_step = i_cfg.kernel_w == 16'd1 ? 32'(i_cfg.stride_w) : 32'(i_cfg.dilation_w);
   always_comb begin
     if (cfg_pixel_bytes >= 32'(p_line_bytes)) begin

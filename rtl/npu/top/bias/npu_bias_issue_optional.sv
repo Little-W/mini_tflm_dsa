@@ -3,7 +3,6 @@
 
 // 直接归并六项输入条件，在当前步骤不需要读取偏置时形成完整发送候选。
 // 帧位置和基址零值分别输入，允许各自与数据、控制准备过程并行完成。
-(* keep_hierarchy = "yes" *)
 module npu_bias_issue_optional (
     input wire logic i_eligible, // 数据、部分和、状态和输出空间允许发送
     input wire logic i_frame_mode, // 当前采用帧执行模式
