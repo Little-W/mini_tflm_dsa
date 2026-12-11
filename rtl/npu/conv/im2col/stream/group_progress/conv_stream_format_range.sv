@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 各通道提前选择数据字覆盖许可，通道范围与后续列资格按两路分组归并。
-(* keep_hierarchy = "yes" *)
 module conv_stream_format_range #(
   parameter int p_lanes = 8
 ) (
@@ -16,7 +15,7 @@ module conv_stream_format_range #(
   output logic o_after // 当前输出推进后仍处于有效范围内
 );
   localparam int p_data_groups = (p_lanes+1)/2;
-  (* keep = "true" *) logic [p_data_groups-1:0] after_group;
+  logic [p_data_groups-1:0] after_group;
   logic [p_lanes-1:0] word_lane, effective_word;
   logic reference_after;
   for (genvar group_index = 0; group_index < p_data_groups; group_index++) begin : g_data

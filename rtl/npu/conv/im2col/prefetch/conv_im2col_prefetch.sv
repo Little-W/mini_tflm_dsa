@@ -210,141 +210,47 @@ module conv_im2col_prefetch #(
   assign pf_prepare_i_b = {pf_distance_q, 32'(pf_y_wrap_delta_q), 32'(pf_y_delta_q)};
   assign pf_prepare_i_carry = 1'b0;
   for (genvar source = 0; source < 3; source++) begin : g_prefetch_prepare
-    // 可变步长采用两个十六位段并行求和，高位修正按组同时完成。
-    parallel_prefix_add #(
-      .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-      .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)
-    ) u_sum (
-      .i_a(pf_prepare_i_a[source]), .i_b(pf_prepare_i_b[source]), .i_carry(pf_prepare_i_carry),
-      .o_sum(pf_prepare_o_sum[source]), .o_carry(unused_pf_prepare_carry[source])
-    );
+    assign {unused_pf_prepare_carry[source], pf_prepare_o_sum[source]} =
+      {1'b0, pf_prepare_i_a[source]} + {1'b0, pf_prepare_i_b[source]} + {32'd0, pf_prepare_i_carry};
   end
-
-  // 两种横坐标并行计算，跨行起点在第一准备周期保存。
-
   assign prefetch_wrap_i_a = 32'(accepted_coordinate_q[0]);
   assign prefetch_wrap_i_b = ~{16'd0, i_c.input_w};
-  // 输入行宽只有低十六位，两个位段并行求差，高段按低位借位条件修正。
-  parallel_prefix_add #(
-    .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0),
-    .p_preserve_grouped_unknowns(1'b1), .p_direct_subtract(1'b1)
-  ) u_prefetch_wrap_base (
-    .i_a(prefetch_wrap_i_a), .i_b(prefetch_wrap_i_b), .i_carry(1'b1),
-    .o_sum(prefetch_wrap_base), .o_carry(unused_prefetch_x_carry[0])
-  );
-  parallel_prefix_add #(
-    .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)
-  ) u_prefetch_x (
-    .i_a(32'(accepted_coordinate_q[0])), .i_b(pf_step_q), .i_carry(1'b0),
-    .o_sum(prefetch_next_x), .o_carry(unused_prefetch_x_carry[1])
-  );
-  parallel_prefix_add #(
-    .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1),
-    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)
-  ) u_prefetch_wrapped_x (
-    .i_a(prefetch_wrap_base_q), .i_b(pf_step_q), .i_carry(1'b0),
-    .o_sum(prefetch_wrapped_x), .o_carry(unused_prefetch_x_carry[2])
-  );
-
-  // 行宽为十六位，高半字的两种进位情况并行比较，低半字复用三进位关系。
-  assign prefetch_range_a = {prefetch_wrap_base_q[15:0], accepted_coordinate_q[0][15:0], accepted_coordinate_q[0][15:0]};
-  assign prefetch_range_b = {pf_step_q[15:0], pf_step_q[15:0], ~i_c.input_w};
-  for (genvar range_index = 0; range_index < 3; range_index++) begin : g_prefetch_range_carry
-    parallel_prefix_add #(.p_width(16), .p_group_width(4), .p_preserve_groups(1'b0)) u_carry (
-      .i_a(prefetch_range_a[range_index]), .i_b(prefetch_range_b[range_index]),
-      .i_carry(range_index == 0), .o_sum(unused_prefetch_range_sum[range_index]),
-      .o_carry(prefetch_x_carry[range_index])
-    );
-  end
-  for (genvar high_carry = 0; high_carry < 2; high_carry++) begin : g_prefetch_high_zero
-    add_equal #(.p_width(16)) u_match (
-      .i_a(accepted_coordinate_q[0][31:16]), .i_b(pf_step_q[31:16]),
-      .i_target(high_carry == 0 ? 16'd0 : 16'hffff), .i_carry_in(1'b0),
-      .o_equal(prefetch_high_zero[high_carry])
-    );
-  end
-  assign prefetch_next_high_zero = prefetch_x_carry[1] ? prefetch_high_zero[1] : prefetch_high_zero[0];
-
-  // 保存减法的无借位标志，并用两个候选坐标的进位确定模加法后的行边界。
-  // 三个进位处于同一十六位范围，高半字与低半字共同形成完整边界条件。
-`ifdef SYNTHESIS
-  assign pf_crosses_row = !prefetch_next_high_zero |
-          (prefetch_x_carry[1] ^ prefetch_base_no_borrow_q ^ prefetch_x_carry[2]);
-`else
-  always_comb begin
-    case (^{accepted_coordinate_q[0][31:0], pf_step_q, i_c.input_w})
-      1'b0, 1'b1: pf_crosses_row =
-          !prefetch_next_high_zero |
-          (prefetch_x_carry[1] ^ prefetch_base_no_borrow_q ^ prefetch_x_carry[2]);
-      default: pf_crosses_row = prefetch_next_x >= 32'(i_c.input_w);
-    endcase
-  end
-`endif
-
-  // 核行片段和跨步窗口共用横坐标加法，模式选择在既有准备阶段完成。
+  assign {unused_prefetch_x_carry[0], prefetch_wrap_base} =
+    {1'b0, prefetch_wrap_i_a} + {1'b0, prefetch_wrap_i_b} + 33'd1;
+  assign {unused_prefetch_x_carry[1], prefetch_next_x} =
+    {1'b0, 32'(accepted_coordinate_q[0])} + {1'b0, pf_step_q};
+  assign {unused_prefetch_x_carry[2], prefetch_wrapped_x} =
+    {1'b0, prefetch_wrap_base_q} + {1'b0, pf_step_q};
+  assign prefetch_range_a = '0;
+  assign prefetch_range_b = '0;
+  assign unused_prefetch_range_sum = '0;
+  assign prefetch_x_carry = 3'b0;
+  assign prefetch_high_zero = 2'b0;
+  assign prefetch_next_high_zero = 1'b0;
+  assign pf_crosses_row = prefetch_next_x >= 32'(i_c.input_w);
   assign pf_window_ahead = !pf_stream_lookahead && i_c.windowed && tile_extent_q[0] == 32'd1 &&
       tile_extent_q[1] <= 32'(i_c.group_c) && (i_c.stride_h > 16'd1 || i_c.stride_w > 16'd1);
-  // 窗口位移先保存，下一阶段计算低十六位进位，最终保留完整三十五位和值。
   always_comb begin
     if (i_c.output_w == 16'd1) pf_window_dx_next = 33'sd0;
     else if (pf_wrap_once) pf_window_dx_next = pf_ahead_two ? i_row_pair_dx : i_row_wrap_dx;
     else pf_window_dx_next = $signed(33'(i_c.stride_w) << pf_ahead_two);
   end
-  parallel_prefix_add #(.p_width(16), .p_group_width(4), .p_preserve_groups(1'b0)) u_prefetch_horizontal_prepare (
-    .i_a(accepted_coordinate_q[0][15:0]), .i_b(pf_horizontal_delta[15:0]), .i_carry(1'b0),
-    .o_sum(unused_prefetch_horizontal_prepare_sum), .o_carry(prefetch_horizontal_reference_carry)
-  );
-  // 低半字加法溢出等价于坐标大于位移反码，三位比较组并行归并进位。
-  parallel_unsigned_compare #(.p_width(16), .p_preserve_groups(1'b1),
-      .p_infer_arithmetic(1'b0), .p_preserve_equal_output(1'b0),
-      .p_preserve_partial_less(1'b0)) u_prefetch_horizontal_carry (
-    .i_a(~pf_horizontal_delta[15:0]), .i_b(accepted_coordinate_q[0][15:0]),
-    .o_less(prefetch_horizontal_binary_carry), .o_equal(unused_prefetch_horizontal_equal)
-  );
-  // 未知输入使用完整分组进位关系，保持各位产生与传播的四态结果。
-  always_comb begin
-    case (^{accepted_coordinate_q[0][15:0], pf_horizontal_delta[15:0]})
-      1'b0, 1'b1: prefetch_horizontal_low_carry = prefetch_horizontal_binary_carry;
-      default: prefetch_horizontal_low_carry = prefetch_horizontal_reference_carry;
-    endcase
-  end
-
   assign pf_horizontal_delta = pf_window_ahead_q ?
       $signed(p_coord_w'(pf_window_dx_q)) : $signed(p_coord_w'(pf_fragment_dx_q));
-
-  parallel_prefix_add #(.p_width(16), .p_group_width(4), .p_preserve_groups(1'b1)) u_prefetch_horizontal_low (
-    .i_a(accepted_coordinate_q[0][15:0]), .i_b(pf_horizontal_delta[15:0]), .i_carry(1'b0),
-    .o_sum(prefetch_horizontal_sum[15:0]), .o_carry(unused_prefetch_horizontal_low_carry)
-  );
-  parallel_prefix_add #(.p_width(p_coord_w-16), .p_group_width(4), .p_preserve_groups(1'b1)) u_prefetch_horizontal_high (
-    .i_a(accepted_coordinate_q[0][p_coord_w-1:16]), .i_b(pf_horizontal_delta[p_coord_w-1:16]),
-    .i_carry(prefetch_horizontal_low_carry_q),
-    .o_sum(prefetch_horizontal_sum[p_coord_w-1:16]), .o_carry(unused_prefetch_horizontal_carry)
-  );
-`ifdef SYNTHESIS
+  assign {prefetch_horizontal_reference_carry, unused_prefetch_horizontal_prepare_sum} =
+    {1'b0, accepted_coordinate_q[0][15:0]} + {1'b0, pf_horizontal_delta[15:0]};
+  assign prefetch_horizontal_binary_carry = prefetch_horizontal_reference_carry;
+  assign unused_prefetch_horizontal_equal = 1'b0;
+  assign prefetch_horizontal_low_carry    = prefetch_horizontal_reference_carry;
+  assign {unused_prefetch_horizontal_low_carry, prefetch_horizontal_sum[15:0]} =
+    {1'b0, accepted_coordinate_q[0][15:0]} + {1'b0, pf_horizontal_delta[15:0]};
+  assign {unused_prefetch_horizontal_carry, prefetch_horizontal_sum[p_coord_w-1:16]} =
+    {1'b0, accepted_coordinate_q[0][p_coord_w-1:16]} + {1'b0, pf_horizontal_delta[p_coord_w-1:16]} +
+    {{(p_coord_w-16){1'b0}}, prefetch_horizontal_low_carry_q};
   assign pf_horizontal_sum = $signed(prefetch_horizontal_sum);
-`else
-  always_comb begin
-    case (^{accepted_coordinate_q[0], pf_horizontal_delta})
-      1'b0, 1'b1: pf_horizontal_sum = $signed(prefetch_horizontal_sum);
-      default: pf_horizontal_sum = accepted_coordinate_q[0] + pf_horizontal_delta;
-    endcase
-  end
-`endif
-  // 核行加一使用分组进位，窗口纵坐标的两个位段并行求和。
-  conditional_increment #(.p_width(32), .p_group_width(4)) u_fragment_y (
-    .i_value(32'(accepted_coordinate_q[1])), .i_enable(1'b1),
-    .o_result(prefetch_fragment_y)
-  );
-  parallel_prefix_add #(
-    .p_width(p_coord_w), .p_group_width(8), .p_preserve_groups(1'b1),
-    .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)
-  ) u_window_y (
-    .i_a(accepted_coordinate_q[1]), .i_b(p_coord_w'(pf_window_dy_q)),
-    .i_carry(1'b0), .o_sum(prefetch_window_y), .o_carry(unused_prefetch_window_y_carry)
-  );
+  assign prefetch_fragment_y = 32'(accepted_coordinate_q[1]) + 32'd1;
+  assign {unused_prefetch_window_y_carry, prefetch_window_y} =
+    {1'b0, accepted_coordinate_q[1]} + {1'b0, p_coord_w'(pf_window_dy_q)};
 
   // 较大通道数按缓存行预测后续像素，提前保存新进入卷积窗口的输入行。
   assign pf_stream_lookahead = i_c.windowed && i_c.input_c >= 16'd16;

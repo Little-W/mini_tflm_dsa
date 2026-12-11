@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 并行比较通道范围的高位部分，提供相等、加一相等和最高高位组标志。
-(* keep_hierarchy = "yes" *)
 module conv_group_high_compare #(
   parameter int unsigned p_width = 11
 ) (
@@ -13,7 +12,7 @@ module conv_group_high_compare #(
   output logic o_last // 通道高位全部为一
 );
   localparam int p_groups = (p_width + 5) / 6;
-  (* keep = "true" *) logic [p_groups-1:0] last_group;
+  logic [p_groups-1:0] last_group;
   conv_descriptor_match #(.p_width(p_width), .p_preserve_groups(1'b1)) u_same (
     .i_a(i_group), .i_b(i_channel), .o_equal(o_equal)
   );

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 空闲与输出完成分别准备接收资格，缓存返回在外层完成末级选择。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_tile_context (
   input wire logic i_static_ready, // 配置和准备阶段允许接收描述符。
   input wire logic i_idle, // 当前运行状态空闲。

@@ -125,14 +125,8 @@ module bias_loader_ctrl #(
       end
     endcase
   end
-  (* keep_hierarchy = "yes" *)
-  parallel_prefix_add #(
-      .p_width(p_arithmetic_width), .p_group_width(8), .p_preserve_groups(1'b1),
-      .p_dsp_split_width((p_arithmetic_width+1)/2), .p_keep_carry(1'b0)
-  ) u_arithmetic (
-      .i_a(arithmetic_i_a), .i_b(arithmetic_i_b), .i_carry(arithmetic_i_carry),
-      .o_sum(arithmetic_o_sum), .o_carry(arithmetic_o_carry)
-  );
+  assign {arithmetic_o_carry, arithmetic_o_sum} =
+      {1'b0, arithmetic_i_a} + {1'b0, arithmetic_i_b} + {{p_arithmetic_width{1'b0}}, arithmetic_i_carry};
   assign bounded_load_count_narrow = (remaining_blocks < count_t'(GROUP_BLOCKS_MAX)) ?
       load_count_t'(remaining_blocks) : load_count_t'(GROUP_BLOCKS_MAX);
   assign bounded_load_count = count_t'(bounded_load_count_narrow);
@@ -145,10 +139,8 @@ module bias_loader_ctrl #(
     assign rounded_i_a = QUOTIENT_W'(geometry_count >> SIZE_SHIFT);
     assign rounded_i_b = '0;
     assign rounded_i_carry = (geometry_count & count_t'(SIZE - 1)) != '0;
-    parallel_prefix_add #(.p_width(QUOTIENT_W)) u_rounded (
-        .i_a(rounded_i_a), .i_b(rounded_i_b), .i_carry(rounded_i_carry),
-        .o_sum(rounded_o_sum), .o_carry(rounded_o_carry)
-    );
+    assign {rounded_o_carry, rounded_o_sum} =
+        {1'b0, rounded_i_a} + {1'b0, rounded_i_b} + {{QUOTIENT_W{1'b0}}, rounded_i_carry};
     assign initial_num_blocks = count_t'(rounded_o_sum);
   end else begin : g_initial_blocks_general
     assign initial_num_blocks = (geometry_count + count_t'(SIZE - 1)) >> SIZE_SHIFT;

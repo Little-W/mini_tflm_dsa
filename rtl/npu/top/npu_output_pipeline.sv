@@ -66,7 +66,7 @@ module npu_output_pipeline #(
     input wire logic [31:0] i_exec_stream_m, // 量化输入流的列维度长度。
     input wire logic i_frame_mode_q, // 已保存的整帧输出处理模式。
     input wire logic [p_reg_width-1:0] i_ia_reuse_num_eff, // 当前输入复用组包含的输出行分块数。
-    input wire logic i_ia_row_valid = 1'b0, // 送入计算阵列的输入行有效，用于推进输入驻留标量偏置索引。
+    input wire logic i_ia_row_valid, // 送入计算阵列的输入行有效，用于推进输入驻留标量偏置索引。
     input wire logic i_init_cfg_ia, // 初始化输入驻留偏置读取与分组位置。
     input wire logic i_init_cfg_oa, // 保存输出缓冲的行合并配置。
     input wire logic [p_is_bias_valid_w-1:0] i_is_bias_group_rows_target, // 输入驻留模式每个偏置分组的目标行数。
@@ -82,7 +82,7 @@ module npu_output_pipeline #(
     input wire logic [p_s16_reserve_width-1:0] i_output_s16_ready_threshold, // 十六位输出缓冲允许接收的占用阈值。
     input wire logic [p_s16_reserve_width-1:0] i_output_s16_reserve_banks, // 十六位输出缓冲需要预留的存储体数。
     input wire logic [p_s8_reserve_width-1:0] i_output_s8_ready_threshold, // 八位输出缓冲允许接收的占用阈值。
-    input wire logic i_output_pending = 1'b1, // 当前输入分组需要生成最终输出。
+    input wire logic i_output_pending, // 当前输入分组需要生成最终输出。
     input wire logic i_ps_capacity_fault, // 部分和容量异常，屏蔽待进入量化的累加结果。
     input wire logic [p_bus_width-1:0] i_quant_dma_raw_data, // DMA 返回的原始量化参数数据拍。
     input wire logic i_quant_dma_raw_valid, // DMA 返回的量化参数数据拍有效。
@@ -210,12 +210,8 @@ module npu_output_pipeline #(
     assign is_bias_group_rows_target_ext = p_reg_width'(i_is_bias_group_rows_target);
 
     assign is_bias_rows_fit = is_bias_rows_less || is_bias_rows_equal;
-        // 行数与组容量独立比较，完整保留执行行数的高位。
-        unsigned_compare #(.p_width(p_bias_compare_width)) u_bias_rows_bound (
-            .i_a(p_bias_compare_width'(i_exec_m)),
-            .i_b(p_bias_compare_width'(is_bias_group_rows_target_ext)),
-            .o_less(is_bias_rows_less), .o_equal(is_bias_rows_equal)
-        );
+        assign is_bias_rows_less = p_bias_compare_width'(i_exec_m) < p_bias_compare_width'(is_bias_group_rows_target_ext);
+        assign is_bias_rows_equal = p_bias_compare_width'(i_exec_m) == p_bias_compare_width'(is_bias_group_rows_target_ext);
 
         assign is_bias_exec_m_ext = p_reg_width'(i_exec_m);
         // 每四位独立产生零判断，跨组借位只归并这些短组结果。
@@ -336,20 +332,13 @@ module npu_output_pipeline #(
           !is_bias_rows_fit
               ? i_is_bias_group_rows_target
               : i_exec_m[p_is_bias_valid_w-1:0];
-        // 下一组高段的两种范围关系并行计算，低段进位只选择最终结果。
-        npu_output_bias_advance #(
-            .p_width(p_reg_width), .p_count_width(p_is_bias_valid_w)
-        ) u_bias_advance (
-            .i_base(is_bias_group_base), .i_rows(is_bias_rows_valid),
-            .i_bound(is_bias_last_group_base), .o_sum(is_bias_advance_sum),
-            .o_less(is_bias_next_less), .o_equal(is_bias_next_equal)
-        );
+        // 原生定宽加法与无符号比较（映射至 CARRY4）。
+        assign is_bias_advance_sum = is_bias_group_base + p_reg_width'(is_bias_rows_valid);
+        assign is_bias_next_less   = (is_bias_advance_sum < is_bias_last_group_base);
+        assign is_bias_next_equal  = (is_bias_advance_sum == is_bias_last_group_base);
         assign is_bias_group_base_plus = is_bias_advance_sum;
-        // 当前组和候选下一组并行比较，回绕只选择已经完成的范围判断。
-        unsigned_compare #(.p_width(p_reg_width)) u_bias_current_bound (
-            .i_a(is_bias_group_base), .i_b(is_bias_last_group_base),
-            .o_less(is_bias_current_less), .o_equal(is_bias_current_equal)
-        );
+        assign is_bias_current_less = (is_bias_group_base < is_bias_last_group_base);
+        assign is_bias_current_equal = (is_bias_group_base == is_bias_last_group_base);
     assign is_bias_group_wrap_step = !is_bias_current_less;
     assign is_bias_group_base_step = is_bias_group_wrap_step ? p_reg_width'(0) : is_bias_group_base_plus;
     assign is_bias_group_step_is_last = is_bias_group_wrap_step ? (is_bias_last_group_base == p_reg_width'(0)) : !is_bias_next_less;

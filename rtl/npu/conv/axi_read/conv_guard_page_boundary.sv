@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 以四个二位字段并行检查完整字突发是否位于当前 4 KiB 页内。
-(* keep_hierarchy = "yes" *)
 module conv_guard_page_boundary #(parameter int p_width=9)(
     input wire logic [p_width-1:0] i_offset, // 当前页内的起始字索引
     input wire logic [7:0] i_length, // 突发字数减一
@@ -9,8 +8,8 @@ module conv_guard_page_boundary #(parameter int p_width=9)(
 );
         // ARLEN 最多为八位。页内高位未全置一时，整个突发都位于当前页。
         // 其余情况并行比较两个四位字段，直接得到跨页条件。
-        (* keep *) logic [3:0] page_generate, page_propagate;
-        (* keep *) logic lower_carry, upper_generate, upper_propagate;
+        logic [3:0] page_generate, page_propagate;
+        logic lower_carry, upper_generate, upper_propagate;
         logic page_high_full;
         if (p_width > 8) begin : g_page_high
             assign page_high_full = &i_offset[p_width-1:8];

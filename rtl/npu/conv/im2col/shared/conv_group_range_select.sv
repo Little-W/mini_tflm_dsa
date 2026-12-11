@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 按每组三路形成通道范围候选，再并行归并完整通道范围。
-(* keep_hierarchy = "yes" *)
 module conv_group_range_select #(
   parameter int unsigned p_choices = 8,
   parameter int unsigned p_width = 9,
@@ -19,7 +18,7 @@ module conv_group_range_select #(
       localparam int p_first = group_index * 3;
       localparam int p_count = p_choices - p_first < 3 ? p_choices - p_first : 3;
       logic [p_count-1:0] selected_data;
-      (* keep = p_preserve_outputs[bit_index] *) logic group_result;
+      logic group_result;
       for (genvar item = 0; item < p_count; item++) begin : g_item
         assign selected_data[item] = i_select[p_first+item] && i_data[p_first+item][bit_index];
       end

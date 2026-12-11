@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 按运行状态及归约起点选择已经完成的组范围解码结果。
-(* keep_hierarchy = "yes" *)
 module conv_group_decode_select (
   input wire conv_im2col_frontend_pkg::st_t i_state, // 当前前端运行状态
   input wire logic i_q_nonzero, // 当前归约起点非零

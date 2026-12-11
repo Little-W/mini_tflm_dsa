@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 数据格式先确定各通道的跨字资格，再与独立的通道范围按三路分组归并。
-(* keep_hierarchy = "yes" *)
 module conv_stream_word_boundary #(
   parameter int unsigned p_lanes = 8
 ) (
@@ -23,7 +22,7 @@ module conv_stream_word_boundary #(
         (i_boundary_s16[lane] && (!i_word_output || i_word_s16[lane])) :
         (i_boundary_s8[lane] && (!i_word_output || i_word_s8[lane]));
   end
-  (* keep_hierarchy = "yes" *) onehot_mux #(
+  onehot_mux #(
     .p_choices(p_lanes), .p_width(1), .p_preserve_groups(1'b1)
   ) u_group (
     .i_select(i_static_lane), .i_data(format_boundary), .o_data(grouped_boundary)

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 独立比较一个固定步长对应的进位区间，使选择结果只依赖完整低段和值。
-(* keep_hierarchy = "yes" *)
 module conv_stream_epoch_carry_bit #(
   parameter int p_width = 5,
   parameter int p_step = 0,

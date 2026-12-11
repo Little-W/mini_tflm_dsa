@@ -3,7 +3,6 @@
 
 // 选择普通读取、Softmax 查表和池化读取的完整地址分量。
 // 候选分量并行准备，末级按查表、池化、普通读取的次序选择，保留四态 if 语义。
-(* keep_hierarchy = "yes" *)
 module vector_read_address_select (
   input wire logic i_lut_read, // 当前读取 Softmax 指数查找表
   input wire logic i_pool_read, // 当前读取池化输入数据

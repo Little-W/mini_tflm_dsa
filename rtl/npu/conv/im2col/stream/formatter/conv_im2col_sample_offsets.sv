@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 各通道保留独立的九位模加结果，组合模块共用同一输入偏移。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_sample_offsets #(
   parameter int unsigned p_lanes = 8
 ) (

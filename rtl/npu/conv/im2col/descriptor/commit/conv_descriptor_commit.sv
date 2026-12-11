@@ -150,13 +150,8 @@ module conv_descriptor_commit #(
 
   for (genvar axis = 0; axis < 2; axis++) begin : g_commit_bound
     if (p_register_descriptor) begin : g_saved
-      logic unused_equal;
-      unsigned_compare #(.p_width(p_coord_w)) u_limit (
-        .i_a     (axis == 0 ? $unsigned(i_ix) : $unsigned(i_iy)),
-        .i_b     (p_coord_w'(axis == 0 ? i_c.input_w : i_c.input_h)),
-        .o_less  (committing_coordinate_valid[axis]),
-        .o_equal (unused_equal)
-      );
+      assign committing_coordinate_valid[axis] =
+        (axis == 0 ? $unsigned(i_ix) : $unsigned(i_iy)) < p_coord_w'(axis == 0 ? i_c.input_w : i_c.input_h);
     end else begin : g_direct
       assign committing_coordinate_valid[axis] = 1'b0;
     end

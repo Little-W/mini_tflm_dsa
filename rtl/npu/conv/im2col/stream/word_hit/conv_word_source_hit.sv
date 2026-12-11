@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 运行返回、描述符转发和保存字分别提供命中来源，完整资格在末级合并。
-(* keep_hierarchy = "yes" *)
 module conv_word_source_hit (
   input wire logic i_live, // 当前运行字与目标读取地址匹配
   input wire logic i_saved, // 保存字标签与目标读取地址匹配

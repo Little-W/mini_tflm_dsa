@@ -148,44 +148,14 @@
 
         assign dimensions[0] = k;
         assign dimensions[1] = m;
-        // 低位非零时递增商，各八位分组直接读取原商的传播条件。
+        // 低位非零时递增商（映射至原生 CARRY4）。
         for (genvar axis = 0; axis < 2; axis++) begin : g_axis
             logic [p_quotient_width-1:0] quotient;
             logic round_up;
-            localparam int p_effective_width = (CNT_W < p_quotient_width) ? CNT_W : p_quotient_width;
-            logic initial_is_last_binary;
-            if (p_effective_width == 1) begin : g_single_count_bit
-                assign initial_is_last_binary = 1'b1;
-            end else begin : g_multiple_count_bits
-                // 有限位宽商取0或1，以及向上取整后的模回绕，都属于首块末尾。
-                assign initial_is_last_binary =
-                    ((quotient[p_effective_width-1:1] == '0) && (!round_up || !quotient[0])) ||
-                    ((&quotient[p_effective_width-1:0]) && round_up);
-            end
-            always_comb begin
-                initial_axis_is_last[axis] = initial_is_last_binary;
-`ifndef SYNTHESIS
-                if ((^dimensions[axis]) === 1'bx) begin
-                    initial_axis_is_last[axis] = count_t'(REG_WIDTH'(rounded[axis])) <= count_t'(1);
-                end
-`endif
-            end
-
             assign quotient = dimensions[axis][REG_WIDTH-1:VCOL_W];
             assign round_up = |dimensions[axis][VCOL_W-1:0];
-            for (genvar group = 0; group < (p_quotient_width+7)/8; group++) begin : g_group
-                localparam int p_first = 8 * group;
-                localparam int p_bits = (p_quotient_width-p_first < 8) ? p_quotient_width-p_first : 8;
-                logic carry;
-
-                if (group == 0) begin : g_first
-                    assign carry = round_up;
-                end else begin : g_upper
-                    assign carry = round_up && (&quotient[p_first-1:0]);
-                end
-                assign rounded[axis][p_first +: p_bits] =
-                    quotient[p_first +: p_bits] + p_bits'(carry);
-            end
+            assign rounded[axis] = quotient + p_quotient_width'(round_up);
+            assign initial_axis_is_last[axis] = count_t'(REG_WIDTH'(rounded[axis])) <= count_t'(1);
         end
         assign k_tiles_pre_w = REG_WIDTH'(rounded[0]);
         assign m_tiles_pre_w = REG_WIDTH'(rounded[1]);
@@ -206,7 +176,7 @@
     wire count_t row_tiles_total_pre = is_mode_eff ? m_tiles_pre : k_tiles_pre;
     wire count_t col_tiles_total_pre = is_mode_eff ? k_tiles_pre : m_tiles_pre;
     // 首块末尾资格分别读取两个维度，模式仅选择一位判断结果。
-    (* keep = "true" *) logic k_initial_is_last_pre, m_initial_is_last_pre;
+    logic k_initial_is_last_pre, m_initial_is_last_pre;
     logic row_initial_is_last_pre, col_initial_is_last_pre;
     assign k_initial_is_last_pre = initial_axis_is_last[0];
     assign m_initial_is_last_pre = initial_axis_is_last[1];
@@ -299,9 +269,8 @@
     logic co_advance_group;
     logic co_wrap_group;
 
-    // 步长与地址推进独立计算，状态机只在原有更新周期选择结果。
+    // 步长与地址推进独立计算，复用数量译为有限位宽系数后映射至 DSP48E1 乘法以节省 LUT。
     assign init_group_step_25 = row_addr_step_cur * 5'd25;
-    // 复用数量先译为有限位宽系数，组步长由完整定宽乘法计算。
     always_comb begin
         case (cfg_ia_reuse_num)
             count_t'(2):  init_group_factor = 7'd2;
@@ -311,7 +280,7 @@
             count_t'(25): init_group_factor = 7'd25;
             count_t'(32): init_group_factor = 7'd32;
             count_t'(64): init_group_factor = 7'd64;
-            default:     init_group_factor = 7'd1;
+            default:      init_group_factor = 7'd1;
         endcase
     end
     assign init_group_product = row_addr_step_cur * init_group_factor;
@@ -324,35 +293,10 @@
     assign k_last_index = (k_last_valid == '0) ? '0 : (k_last_valid - 1'b1);
     assign m_last_index = (m_last_valid == '0) ? '0 : (m_last_valid - 1'b1);
 
-`ifdef SYNTHESIS
-    count_t tile_row_selected_step;
-    count_t tile_row_next;
 
-    assign tile_row_selected_step = (cfg_coalesce && cfg_is_mode) ?
-        cfg_ia_reuse_num : count_t'(1);
-    if (CNT_W > 16) begin : g_row_carry_select
-        logic unused_carry;
-        // 高段两种和值并行计算，低段进位只选择结果，计数器仍在原有边沿更新。
-        parallel_prefix_add #(
-            .p_width(CNT_W),
-            .p_group_width(8),
-            .p_carry_select_width(16)
-        ) u_row_add (
-            .i_a(tile_row_idx),
-            .i_b(tile_row_selected_step),
-            .i_carry(1'b0),
-            .o_sum(tile_row_next),
-            .o_carry(unused_carry)
-        );
-    end else begin : g_row_short_add
-        assign tile_row_next = tile_row_idx + tile_row_selected_step;
-    end
-`endif
 
     // 初始复用数量的零值条件独立比较，输出行数计算使用已经完成的一位结果。
-    (* keep_hierarchy = "yes" *) zero_reduce #(.p_width(REG_WIDTH)) u_initial_reuse_zero (
-        .i_value(ia_reuse_num), .o_zero(init_reuse_is_zero)
-    );
+    assign init_reuse_is_zero = (ia_reuse_num == '0);
     always_comb begin
         init_reuse_num_eff = init_reuse_is_zero ? count_t'(1) : count_t'(ia_reuse_num);
         init_tile_linear_step = REG_WIDTH'(VLEN) << (output_16bits ? 1 : 0);
@@ -390,19 +334,20 @@
             endcase
         end
 
+
+
         if (CNT_W >= 7 && REG_WIDTH >= 7) begin
+`ifdef SYNTHESIS
+            init_group_row_addr_step = init_group_product;
+`else
             case (^row_addr_step_cur)
                 1'b0, 1'b1: init_group_row_addr_step = init_group_product;
                 default: begin end
             endcase
+`endif
         end
-
-`ifdef SYNTHESIS
-        tile_row_inc = tile_row_next;
-`else
         tile_row_inc = tile_row_idx +
                        ((cfg_coalesce && cfg_is_mode) ? cfg_ia_reuse_num : count_t'(1));
-`endif
         tile_col_inc = tile_col_idx + count_t'(1);
         reuse_group_base_cur = row_group_base_idx;
         reuse_group_next_base_cur = row_group_next_base_idx;
@@ -536,12 +481,9 @@
     assign co_rows_limit = REG_WIDTH'(cfg_ia_reuse_num) << VCOL_W;
     assign co_initial_limit = REG_WIDTH'(init_reuse_num_eff) << VCOL_W;
     // 完整位宽的字节分组比较同时准备初始与下一组行数选择。
-    unsigned_compare #(.p_width(REG_WIDTH), .p_split_compare(1'b0)) u_initial_rows_compare (
-        .i_a(k), .i_b(co_initial_limit),
-        .o_less(co_initial_is_short), .o_equal(unused_co_compare_equal[0]));
-    unsigned_compare #(.p_width(REG_WIDTH)) u_next_rows_compare (
-        .i_a(co_next_rows_remaining_q), .i_b(co_rows_limit),
-        .o_less(co_next_is_short), .o_equal(unused_co_compare_equal[1]));
+    assign co_initial_is_short = (k < co_initial_limit);
+    assign co_next_is_short = (co_next_rows_remaining_q < co_rows_limit);
+    assign unused_co_compare_equal = 2'b00;
     assign row_tiles_decrement = row_tiles_total - count_t'(1);
     assign col_tiles_decrement = col_tiles_total - count_t'(1);
     assign co_initial_rows_calc = 9'(co_initial_is_short ? k : co_initial_limit);

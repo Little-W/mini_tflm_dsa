@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 合并偏置同步读取资格与同址写入条件，后续标量地址比较直接参与末级使能。
-(* keep_hierarchy = "yes" *)
+// 合并偏置同步读取资格与同址写入条件。
 module bias_read_enable_select (
     input wire logic i_enable, // 当前周期请求同步读取偏置数据。
     input wire logic i_write, // 当前周期存在实际被接受的存储写入。

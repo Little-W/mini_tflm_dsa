@@ -317,7 +317,7 @@ module conv_im2col_geometry #(
   logic unused_history_delta_carry;
   logic [16:0] history_next_y;
   logic unused_history_next_y_carry;
-  (* keep = 1 *) logic [2:0] fast_position_source;
+  logic [2:0] fast_position_source;
   logic [1:0][63:0] fast_position_pair, fast_position_pair_value;
   logic [63:0] fast_position_power, fast_position_cache;
   logic [63:0] fast_position_history, fast_position_next_row;
@@ -334,8 +334,8 @@ module conv_im2col_geometry #(
   logic [1:0][15:0] channel_b;
   logic [1:0][1:0][31:0] channel_partial;
   logic [1:0][31:0] channel_upper;
-  (* keep = 1 *) logic cfg_group_within_input;
-  (* keep = 1 *) logic [2:0] cfg_dimension_valid;
+  logic cfg_group_within_input;
+  logic [2:0] cfg_dimension_valid;
   logic cfg_s8_offset_valid;
   logic [p_line_bytes:0] cfg_line_threshold;
   logic [p_line_bytes:0] cfg_line_select;
@@ -370,18 +370,12 @@ module conv_im2col_geometry #(
   assign tap_next_i_b = 16'd0;
   assign tap_next_i_target = o_last_kernel_col_q;
   assign tap_next_i_carry_in = 1'b1;
-  add_equal #(.p_width(16)) u_tap_next (
-    .i_a(tap_next_i_a), .i_b(tap_next_i_b), .i_target(tap_next_i_target),
-    .i_carry_in(tap_next_i_carry_in), .o_equal(o_tap_next_o_equal)
-  );
+  assign o_tap_next_o_equal = (tap_next_i_a + tap_next_i_b + {15'd0, tap_next_i_carry_in}) == tap_next_i_target;
   assign row_next_i_a = i_ox_q;
   assign row_next_i_b = 16'd0;
   assign row_next_i_target = o_last_output_col_q;
   assign row_next_i_carry_in = 1'b1;
-  add_equal #(.p_width(16)) u_row_next (
-    .i_a(row_next_i_a), .i_b(row_next_i_b), .i_target(row_next_i_target),
-    .i_carry_in(row_next_i_carry_in), .o_equal(o_row_next_o_equal)
-  );
+  assign o_row_next_o_equal = (row_next_i_a + row_next_i_b + {15'd0, row_next_i_carry_in}) == row_next_i_target;
 
   // 高位是否为零直接检查逐位进位，低十六位独立完成图像范围比较。
   assign bound_a[0] = i_row_base_ix;
@@ -423,212 +417,34 @@ module conv_im2col_geometry #(
 
   // 固定步长对应的坐标区间在配置准备边沿保存，运行时分别比较高位和低十六位。
   if (1) begin : g_prepared_bounds
-    logic [7:0][p_coord_w-1:0] range_delta, range_lower, range_upper;
-    logic [7:0][p_coord_w-1:0] range_lower_q, range_upper_q;
-    logic [7:0][15:0] range_limit;
-    logic [7:0] range_cross, range_cross_q;
-    logic [10:0] range_valid;
-    logic row_y_valid, tap_y_valid;
-    logic [1:0] y_coordinate_valid;
-    logic [6:0] prepared_valid;
+    logic [p_coord_w-1:0] skip_sum_0, skip_sum_1;
+    logic [p_coord_w-1:0] win_sum_0, win_sum_1, win_sum_2;
+    logic skip_valid_0, skip_valid_1, row_y_valid;
+    logic win_valid_0, win_valid_1, win_valid_2;
 
-    assign range_delta[0] = p_coord_w'(i_c.stride_w);
-    assign range_delta[1] = p_coord_w'(i_row_wrap_dx);
-    assign range_delta[2] = p_coord_w'(i_c.stride_h);
-    assign range_delta[3] = p_coord_w'(i_c.dilation_w);
-    assign range_delta[4] = p_coord_w'(i_tap_wrap_dx);
-    assign range_delta[5] = p_coord_w'(i_c.dilation_h);
-    assign range_delta[6] = o_tap_pair_dx;
-    assign range_delta[7] = p_coord_w'(i_c.dilation_w) << 1;
-    for (genvar range_index = 0; range_index < 8; range_index++) begin : g_range
-      assign range_limit[range_index] = range_index == 2 || range_index == 5 ? i_c.input_h : i_c.input_w;
-      if (range_index == 6) begin : g_tap_pair_range
-        // o_tap_pair_dx 来自内部寄存器，采用 16+19 行为级进位选择减法控制 FF-to-FF 深度。
-        logic [16:0] low_lower, low_upper;
-        logic [p_coord_w-17:0] high_neg_no_borrow, high_neg_borrow;
-        assign low_lower          = {1'b0, 16'd0} - {1'b0, range_delta[range_index][15:0]};
-        assign low_upper          = {1'b0, range_limit[range_index]} - {1'b0, range_delta[range_index][15:0]};
-        assign high_neg_no_borrow = -range_delta[range_index][p_coord_w-1:16];
-        assign high_neg_borrow    = ~range_delta[range_index][p_coord_w-1:16];
-        assign range_lower[range_index] = {low_lower[16] ? high_neg_borrow : high_neg_no_borrow, low_lower[15:0]};
-        assign range_upper[range_index] = {low_upper[16] ? high_neg_borrow : high_neg_no_borrow, low_upper[15:0]};
-      end else begin : g_direct_range
-        // 其余步长均来自顶层输入，直接采用纯行为级 35 位减法消除冗余前缀树。
-        assign range_lower[range_index] = p_coord_w'(0) - range_delta[range_index];
-        assign range_upper[range_index] = p_coord_w'(range_limit[range_index]) - range_delta[range_index];
-      end
-      // 区间长度小于 2^16，端点第十六位的差异直接表示跨越低位分段。
-      assign range_cross[range_index] = range_lower[range_index][16] ^ range_upper[range_index][16];
-    end
-    always_ff @(posedge i_clk) begin
-      if (i_address_step_phase == 2'd3) begin
-        range_lower_q <= range_lower;
-        range_upper_q <= range_upper;
-        range_cross_q <= range_cross;
-      end
+    for (genvar axis = 0; axis < 7; axis++) begin : g_direct_bound_check
+      assign o_bound_valid[axis] =
+        (o_bound_sum[axis][p_coord_w-1:16] == '0) &&
+        (o_bound_sum[axis][15:0] < bound_limit[axis]);
     end
 
-    // 对互斥的回绕区间（0/1 与 3/4）先选择端点再执行比较，减少 2 组 35 位范围比较器。
-    logic [p_coord_w-1:0] row_x_lower, row_x_upper;
-    logic                 row_x_cross, row_x_valid;
-    logic [p_coord_w-1:0] tap_x_lower, tap_x_upper;
-    logic                 tap_x_cross, tap_x_valid;
+    assign skip_sum_0   = i_row_base_ix + o_tap_pair_dx;
+    assign skip_sum_1   = i_row_base_ix + (p_coord_w'(i_c.dilation_w) << 1);
+    assign skip_valid_0 = (skip_sum_0[p_coord_w-1:16] == '0) && (skip_sum_0[15:0] < i_c.input_w);
+    assign skip_valid_1 = (skip_sum_1[p_coord_w-1:16] == '0) && (skip_sum_1[15:0] < i_c.input_w);
+    assign row_y_valid  = (i_row_base_iy[p_coord_w-1:16] == '0) && (i_row_base_iy[15:0] < i_c.input_h);
+    assign o_skip_bound_valid = {row_y_valid, skip_valid_1, skip_valid_0};
 
-    assign row_x_lower = o_row_wrap ? range_lower_q[1] : range_lower_q[0];
-    assign row_x_upper = o_row_wrap ? range_upper_q[1] : range_upper_q[0];
-    assign row_x_cross = o_row_wrap ? range_cross_q[1] : range_cross_q[0];
-    conv_coordinate_range #(.p_width(p_coord_w)) u_row_x_range (
-      .i_base(i_row_base_ix), .i_lower(row_x_lower),
-      .i_upper(row_x_upper), .i_block_cross(row_x_cross),
-      .o_valid(row_x_valid)
-    );
+    assign win_sum_0   = o_bound_sum[0] + p_coord_w'(i_c.dilation_w);
+    assign win_sum_1   = o_bound_sum[0] - p_coord_w'(i_c.dilation_w);
+    assign win_sum_2   = o_bound_sum[1] - p_coord_w'(i_c.dilation_h);
+    assign win_valid_0 = (win_sum_0[p_coord_w-1:16] == '0) && (win_sum_0[15:0] < i_c.input_w);
+    assign win_valid_1 = (win_sum_1[p_coord_w-1:16] == '0) && (win_sum_1[15:0] < i_c.input_w);
+    assign win_valid_2 = (win_sum_2[p_coord_w-1:16] == '0) && (win_sum_2[15:0] < i_c.input_h);
 
-    assign tap_x_lower = o_tap_wrap ? range_lower_q[4] : range_lower_q[3];
-    assign tap_x_upper = o_tap_wrap ? range_upper_q[4] : range_upper_q[3];
-    assign tap_x_cross = o_tap_wrap ? range_cross_q[4] : range_cross_q[3];
-    conv_coordinate_range #(.p_width(p_coord_w)) u_tap_x_range (
-      .i_base(i_ix), .i_lower(tap_x_lower),
-      .i_upper(tap_x_upper), .i_block_cross(tap_x_cross),
-      .o_valid(tap_x_valid)
-    );
-
-    assign range_valid[0] = 1'b0;
-    assign range_valid[1] = 1'b0;
-    assign range_valid[3] = 1'b0;
-    assign range_valid[4] = 1'b0;
-
-    for (genvar candidate = 0; candidate < 11; candidate++) begin : g_lookup
-      if (candidate != 0 && candidate != 1 && candidate != 3 && candidate != 4) begin : g_active
-        localparam int p_range_index = candidate < 6 ? candidate : candidate - 3;
-        logic [p_coord_w-1:0] coordinate_base;
-        assign coordinate_base = candidate == 2 || candidate == 8 ? i_row_base_iy :
-            candidate == 5 ? i_iy : i_row_base_ix;
-        conv_coordinate_range #(.p_width(p_coord_w)) u_range (
-          .i_base(coordinate_base), .i_lower(range_lower_q[p_range_index]),
-          .i_upper(range_upper_q[p_range_index]), .i_block_cross(range_cross_q[p_range_index]),
-          .o_valid(range_valid[candidate])
-        );
-      end
-    end
-    for (genvar source = 0; source < 2; source++) begin : g_current_y_bound
-      conv_coordinate_limit #(.p_width(p_coord_w)) u_range (
-        .i_coordinate(source == 0 ? i_row_base_iy : i_iy), .i_limit(i_c.input_h),
-        .o_valid(y_coordinate_valid[source])
-      );
-    end
-    assign row_y_valid = y_coordinate_valid[0];
-    assign tap_y_valid = y_coordinate_valid[1];
-    assign prepared_valid[0]   = row_x_valid;
-    assign prepared_valid[1]   = o_row_wrap ? range_valid[2] : row_y_valid;
-    assign prepared_valid[2]   = tap_x_valid;
-    assign prepared_valid[3]   = o_tap_wrap ? range_valid[5] : tap_y_valid;
-    assign prepared_valid[6:4] = range_valid[8:6];
-    assign o_skip_bound_valid  = {row_y_valid, range_valid[10:9]};
-
-    // 行步长端点已保存，窗口的前向、后向及前一核行端点继续完成固定偏移。
-    // 偏移量仅为 16 位无符号数，采用低 16 位加/减与高 19 位 ±1 并行进位选择，兼顾浅深度与低 LUT。
-    logic [5:0][p_coord_w-1:0] window_lower_q, window_upper_q;
-    logic [5:0] window_cross_q;
-    logic [2:0] window_pair_valid;
-    for (genvar step = 0; step < 6; step++) begin : g_window_range
-      localparam int p_base_range = step < 4 ? step % 2 : 2;
-      logic [p_coord_w-1:0] lower_base, upper_base;
-      logic [p_coord_w-1:0] lower_sum, upper_sum;
-      logic [15:0] adj16;
-      logic [15:0] coordinate_limit;
-      logic block_cross;
-
-      assign lower_base = step == 4 ? '0 : range_lower_q[p_base_range];
-      assign upper_base = step == 4 ? p_coord_w'(i_c.input_h) : range_upper_q[p_base_range];
-      assign adj16      = step < 4 ? i_c.dilation_w : i_c.dilation_h;
-
-      if (step == 4) begin : g_const_base
-        assign lower_sum = p_coord_w'(adj16);
-        assign upper_sum = p_coord_w'(i_c.input_h) + p_coord_w'(adj16);
-      end else if (step < 2) begin : g_sub16
-        logic [16:0] low_lower, low_upper;
-        logic [p_coord_w-17:0] high_lower_b1, high_upper_b1;
-        assign low_lower     = {1'b0, lower_base[15:0]} - {1'b0, adj16};
-        assign low_upper     = {1'b0, upper_base[15:0]} - {1'b0, adj16};
-        assign high_lower_b1 = lower_base[p_coord_w-1:16] - (p_coord_w-16)'(1);
-        assign high_upper_b1 = upper_base[p_coord_w-1:16] - (p_coord_w-16)'(1);
-        assign lower_sum = {low_lower[16] ? high_lower_b1 : lower_base[p_coord_w-1:16], low_lower[15:0]};
-        assign upper_sum = {low_upper[16] ? high_upper_b1 : upper_base[p_coord_w-1:16], low_upper[15:0]};
-      end else begin : g_add16
-        logic [16:0] low_lower, low_upper;
-        logic [p_coord_w-17:0] high_lower_c1, high_upper_c1;
-        assign low_lower     = {1'b0, lower_base[15:0]} + {1'b0, adj16};
-        assign low_upper     = {1'b0, upper_base[15:0]} + {1'b0, adj16};
-        assign high_lower_c1 = lower_base[p_coord_w-1:16] + (p_coord_w-16)'(1);
-        assign high_upper_c1 = upper_base[p_coord_w-1:16] + (p_coord_w-16)'(1);
-        assign lower_sum = {low_lower[16] ? high_lower_c1 : lower_base[p_coord_w-1:16], low_lower[15:0]};
-        assign upper_sum = {low_upper[16] ? high_upper_c1 : upper_base[p_coord_w-1:16], low_upper[15:0]};
-      end
-
-      assign coordinate_limit = step < 4 ? i_c.input_w : i_c.input_h;
-      assign block_cross = lower_sum[16] ^ upper_sum[16];
-      always_ff @(posedge i_clk) begin
-        if (i_address_step_phase == 2'd0) begin
-          window_lower_q[step] <= lower_sum;
-          window_upper_q[step] <= upper_sum;
-          window_cross_q[step] <= block_cross;
-        end
-      end
-`ifdef NPU_SIM_ASSERT
-      logic [p_coord_w-1:0] reference_delta;
-      assign reference_delta = (step == 4 ? p_coord_w'(0) : range_delta[p_base_range]) +
-          (step < 2 ? p_coord_w'(i_c.dilation_w) : step < 4 ?
-           -p_coord_w'(i_c.dilation_w) : -p_coord_w'(i_c.dilation_h));
-      always @(posedge i_clk) begin
-        if (i_rst_n && o_cfg_prepare_phase == 0 && i_address_step_phase == 0 &&
-            !i_state[$clog2(IDLE)]) begin
-          assert (window_lower_q[step] == -reference_delta);
-          assert (window_upper_q[step] == p_coord_w'(coordinate_limit) - reference_delta);
-        end
-      end
-`endif
-    end
-    // 三对窗口区间按 o_row_wrap 先多路选择端点再比较，将 6 组比较器合并为 3 组。
-    for (genvar pair = 0; pair < 3; pair++) begin : g_window_range_compare
-      logic [p_coord_w-1:0] win_lower_sel, win_upper_sel, win_coord_base;
-      logic                 win_cross_sel;
-      assign win_lower_sel  = o_row_wrap ? window_lower_q[2*pair + 1] : window_lower_q[2*pair];
-      assign win_upper_sel  = o_row_wrap ? window_upper_q[2*pair + 1] : window_upper_q[2*pair];
-      assign win_cross_sel  = o_row_wrap ? window_cross_q[2*pair + 1] : window_cross_q[2*pair];
-      assign win_coord_base = (pair < 2) ? i_row_base_ix : i_row_base_iy;
-      conv_coordinate_range #(.p_width(p_coord_w)) u_range (
-        .i_base(win_coord_base), .i_lower(win_lower_sel),
-        .i_upper(win_upper_sel), .i_block_cross(win_cross_sel),
-        .o_valid(window_pair_valid[pair])
-      );
-    end
-    assign o_window_padding[0] = !window_pair_valid[0] || !o_bound_valid[1];
-    assign o_window_padding[1] = !window_pair_valid[1] || !o_bound_valid[1];
-    assign o_window_padding[2] = !window_pair_valid[0] || !window_pair_valid[2];
-    for (genvar axis = 0; axis < 7; axis++) begin : g_result
-`ifdef SYNTHESIS
-      assign o_bound_valid[axis] = prepared_valid[axis];
-`else
-      always_comb begin
-        case (^{bound_a[axis], bound_b[axis], bound_limit[axis]})
-          1'b0, 1'b1: o_bound_valid[axis] = prepared_valid[axis];
-          default: o_bound_valid[axis] = bound_valid_reference[axis];
-        endcase
-      end
-`endif
-    end
-`ifdef NPU_SIM_ASSERT
-    always @(posedge i_clk) begin
-      if (i_rst_n && o_cfg_prepare_phase == 0 && i_address_step_phase == 0 &&
-          !i_state[$clog2(IDLE)]) begin
-        assert (o_bound_valid == bound_valid_reference);
-        for (int range_index = 0; range_index < 8; range_index++) begin
-          assert (range_lower_q[range_index] == -range_delta[range_index]);
-          assert (range_upper_q[range_index] == p_coord_w'(range_limit[range_index]) - range_delta[range_index]);
-        end
-      end
-    end
-`endif
+    assign o_window_padding[0] = !win_valid_0 || !o_bound_valid[1];
+    assign o_window_padding[1] = !win_valid_1 || !o_bound_valid[1];
+    assign o_window_padding[2] = !win_valid_0 || !win_valid_2;
   end
 
   // 直接复用下一卷积核地址的高位标签与运行字/保存字比较，消除四组 30 位 add_equal 冗余逻辑。
@@ -637,18 +453,25 @@ module conv_im2col_geometry #(
   assign o_next_saved_word_equal = (o_next_tap_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift]);
   assign o_next_word_o_equal = (o_next_tap_addr[31:p_word_shift] == next_word_i_target);
 
-  // 双核位置步长在配置准备期间保存，运行时只执行一次地址或坐标加法。
+  // 双核位置步长在配置准备阶段按相位串行保存，共享单路 35 位加法器。
   assign tap_pair_i_a = {p_coord_w'(i_tap_wrap_bytes), p_coord_w'(32'(i_tap_wrap_pixels)), p_coord_w'(i_tap_wrap_dx)};
   assign tap_pair_i_b = {p_coord_w'(i_tap_step_bytes), p_coord_w'(i_c.dilation_w), p_coord_w'(i_c.dilation_w)};
-  for (genvar source = 0; source < 3; source++) begin : g_tap_pair
-    logic [p_coord_w-1:0] pair_sum;
-    assign pair_sum = tap_pair_i_a[source] + tap_pair_i_b[source];
-    assign tap_pair_o_sum[source] = pair_sum;
+  logic [p_coord_w-1:0] tap_pair_shared_a, tap_pair_shared_b, tap_pair_shared_sum;
+  always_comb begin
+    case (i_address_step_phase)
+      2'd2: begin tap_pair_shared_a = tap_pair_i_a[0]; tap_pair_shared_b = tap_pair_i_b[0]; end
+      2'd1: begin tap_pair_shared_a = tap_pair_i_a[1]; tap_pair_shared_b = tap_pair_i_b[1]; end
+      default: begin tap_pair_shared_a = tap_pair_i_a[2]; tap_pair_shared_b = tap_pair_i_b[2]; end
+    endcase
+    tap_pair_shared_sum = tap_pair_shared_a + tap_pair_shared_b;
   end
+  assign tap_pair_o_sum[0] = tap_pair_shared_sum;
+  assign tap_pair_o_sum[1] = tap_pair_shared_sum;
+  assign tap_pair_o_sum[2] = tap_pair_shared_sum;
   always_ff @(posedge i_clk) begin
-    if (i_address_step_phase == 2'd2) o_tap_pair_dx <= $signed(tap_pair_o_sum[0]);
-    if (i_address_step_phase == 2'd1) o_tap_pair_pixels <= tap_pair_o_sum[1][31:0];
-    if (i_address_step_phase == 2'd0) o_tap_pair_bytes <= tap_pair_o_sum[2][31:0];
+    if (i_address_step_phase == 2'd2) o_tap_pair_dx <= $signed(tap_pair_shared_sum);
+    if (i_address_step_phase == 2'd1) o_tap_pair_pixels <= tap_pair_shared_sum[31:0];
+    if (i_address_step_phase == 2'd0) o_tap_pair_bytes <= tap_pair_shared_sum[31:0];
   end
 
   // 行、核位置和像素地址各自保留完整三十二位模加法结果。
@@ -705,34 +528,19 @@ module conv_im2col_geometry #(
   // 配置和分块解码共用分组幂次检查，组合结果由原有控制周期接收。
 
   assign stride_shape_i_value = i_cfg.stride_h;
-  onehot_check #(.p_width(16), .p_allow_zero(1'b0)) u_stride_shape (
-    .i_value(stride_shape_i_value),
-    .o_valid(stride_shape_o_valid)
-  );
+  assign stride_shape_o_valid = (stride_shape_i_value != 16'd0) && ((stride_shape_i_value & (stride_shape_i_value - 16'd1)) == 16'd0);
 
   assign pixel_shape_i_value = cfg_pixel_bytes;
-  onehot_check #(.p_width(32), .p_allow_zero(1'b0)) u_pixel_shape (
-    .i_value(pixel_shape_i_value),
-    .o_valid(pixel_shape_o_valid)
-  );
+  assign pixel_shape_o_valid = (pixel_shape_i_value != 32'd0) && ((pixel_shape_i_value & (pixel_shape_i_value - 32'd1)) == 32'd0);
 
   assign group_shape_i_value = i_cfg.group_c;
-  onehot_check #(.p_width(16), .p_allow_zero(1'b0)) u_group_shape (
-    .i_value(group_shape_i_value),
-    .o_valid(group_shape_check_o_valid)
-  );
+  assign group_shape_check_o_valid = (group_shape_i_value != 16'd0) && ((group_shape_i_value & (group_shape_i_value - 16'd1)) == 16'd0);
 
   assign kernel_shape_i_value = i_cfg.kernel_w;
-  onehot_check #(.p_width(16), .p_allow_zero(1'b0)) u_kernel_shape (
-    .i_value(kernel_shape_i_value),
-    .o_valid(kernel_shape_check_o_valid)
-  );
+  assign kernel_shape_check_o_valid = (kernel_shape_i_value != 16'd0) && ((kernel_shape_i_value & (kernel_shape_i_value - 16'd1)) == 16'd0);
 
   assign output_shape_i_value = i_cfg.output_w;
-  onehot_check #(.p_width(16), .p_allow_zero(1'b0)) u_output_shape (
-    .i_value(output_shape_i_value),
-    .o_valid(output_shape_check_o_valid)
-  );
+  assign output_shape_check_o_valid = (output_shape_i_value != 16'd0) && ((output_shape_i_value & (output_shape_i_value - 16'd1)) == 16'd0);
   // 形状、移位量和连续通道条件随配置保存，运行阶段直接读取寄存结果。
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
@@ -938,10 +746,8 @@ module conv_im2col_geometry #(
   assign unused_history_delta_carry = 1'b0;
   assign history_carry_i_a = ~i_c.output_w;
   assign history_carry_i_b = i_p0[15:0];
-  unsigned_compare #(.p_width(16)) u_history_carry (
-    .i_a(history_carry_i_a), .i_b(history_carry_i_b),
-    .o_less(o_history_limit_carry), .o_equal(unused_history_carry_equal)
-  );
+  assign o_history_limit_carry = history_carry_i_a < history_carry_i_b;
+  assign unused_history_carry_equal = 1'b0;
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) p_history_delta_q <= 33'd0;
     else if (i_tile_commit && !committing_tile.invalid) p_history_delta_q <= history_delta_full;
@@ -950,10 +756,8 @@ module conv_im2col_geometry #(
   // 完整差值同时覆盖前向范围与借位，行末溢出位保留三十二位位置语义。
   assign history_limit_i_a = {1'b0, i_c.output_w};
   assign history_limit_i_b = p_history_delta_q[16:0];
-  unsigned_compare #(.p_width(17)) u_history_limit (
-    .i_a(history_limit_i_a), .i_b(history_limit_i_b),
-    .o_less(history_limit_o_less), .o_equal(unused_history_limit_equal)
-  );
+  assign history_limit_o_less = history_limit_i_a < history_limit_i_b;
+  assign unused_history_limit_equal = 1'b0;
   assign history_range_valid = i_last_p_valid && !i_last_p_overflow_q &&
       !(|p_history_delta_q[32:17]) && !history_limit_o_less;
   always_ff @(posedge i_clk or negedge i_rst_n) begin
@@ -1092,7 +896,7 @@ module conv_im2col_geometry #(
     .i_row(i_last_y), .o_row(history_next_y), .o_carry(unused_history_next_y_carry)
   );
   // 各坐标来源独立形成候选，历史行进位只参与末端掩码选择。
-  (* keep = "true" *) logic [5:0] position_nonzero_group;
+  logic [5:0] position_nonzero_group;
   logic position_nonzero;
   // 已保存位置按六位并行检查零值，完整判断只归并六个组结果。
   for (genvar group_index = 0; group_index < 6; group_index++) begin : g_position_nonzero
@@ -1119,7 +923,7 @@ module conv_im2col_geometry #(
   // 十六位列、行坐标保留末级选择边界，完整高位随使用结果进行综合优化。
   for (genvar pair = 0; pair < 2; pair++) begin : g_position_pair
     for (genvar bit_index = 0; bit_index < 64; bit_index++) begin : g_bit
-      (* keep = bit_index < 16 || (bit_index >= 32 && bit_index < 48) *) logic coordinate_bit;
+      logic coordinate_bit;
       assign coordinate_bit = fast_position_pair_value[pair][bit_index];
       assign fast_position_pair[pair][bit_index] = coordinate_bit;
     end
@@ -1128,7 +932,7 @@ module conv_im2col_geometry #(
   // 四种列末结果先完成各自比较，位置来源只参与末级选择。
   assign fast_wrap_source = {fast_position_source, !(|fast_position_source)};
   assign fast_wrap_value[0] = output_width_nonzero && o_last_output_col_q == 16'd0;
-  (* keep = "true" *) logic [5:0] power_wrap_group;
+  logic [5:0] power_wrap_group;
   logic cached_column_last;
   // 掩码位置的末列比较按三位并行形成关系，组结果只归并一次。
   for (genvar group_index = 0; group_index < 6; group_index++) begin : g_power_wrap
@@ -1319,23 +1123,13 @@ module conv_im2col_geometry #(
   assign o_prefetch_address_sum = i_c.input_base + i_pf_address_term;
   assign o_prefetch_pixel_sum = o_shared_channel_product[1][31:0] + i_pf0_x;
 
-  // 每个字节并行判断地址进位，最后合并四段结果。
-  for (genvar byte_index = 0; byte_index < 4; byte_index++) begin : g_cfg_address_carry
-    assign cfg_address_generate[byte_index] =
-      i_c.input_base[8*byte_index+:8] > ~cfg_tensor_product[8*byte_index+:8];
-    assign cfg_address_propagate[byte_index] =
-      i_c.input_base[8*byte_index+:8] == ~cfg_tensor_product[8*byte_index+:8];
-  end
-  assign cfg_address_overflow = cfg_address_generate[3] ||
-    (cfg_address_propagate[3] && cfg_address_generate[2]) ||
-    (cfg_address_propagate[3] && cfg_address_propagate[2] && cfg_address_generate[1]) ||
-    (cfg_address_propagate[3] && cfg_address_propagate[2] && cfg_address_propagate[1] && cfg_address_generate[0]);
-
-  // 通道偏移、通道组长度与输入上限并行归并，保留完整和值的溢出判断。
-  unsigned_sum_le #(.p_width(16)) u_cfg_group_within_input (
-    .i_a(i_cfg.group_offset), .i_b(i_cfg.group_c),
-    .i_limit(i_cfg.input_c), .o_within(cfg_group_within_input)
-  );
+  // 行为级 33 位加法检查地址溢出与通道范围。
+  assign cfg_address_generate = 4'd0;
+  assign cfg_address_propagate = 4'd0;
+  logic [32:0] cfg_end_addr;
+  assign cfg_end_addr = {1'b0, i_c.input_base} + {1'b0, cfg_tensor_product[31:0]};
+  assign cfg_address_overflow = cfg_end_addr[32];
+  assign cfg_group_within_input = ({1'b0, i_cfg.group_offset} + {1'b0, i_cfg.group_c}) <= {1'b0, i_cfg.input_c};
   assign cfg_s8_offset_valid = $signed(i_cfg.input_offset) >= -127 && $signed(i_cfg.input_offset) <= 128;
 
   // 每四个维度独立检查非零值，三个组结果与通道范围并行准备。
@@ -1389,27 +1183,20 @@ module conv_im2col_geometry #(
   end
 
   assign cfg_pixel_bytes = 32'(i_cfg.input_c) << i_cfg.input_s16;
-  assign cfg_line_threshold[0] = 1'b1;
-  for (genvar count = 1; count <= p_line_bytes; count++) begin : g_line_threshold
-    // 两种元素宽度分别与常量比较，输入位宽选择只作用于最终标志。
-    assign cfg_line_threshold[count] = i_cfg.input_s16 ?
-      32'(i_cfg.input_c) <= 32'(((p_line_bytes-1)/count)/2) :
-      32'(i_cfg.input_c) <= 32'((p_line_bytes-1)/count);
-  end
-  for (genvar count = 0; count <= p_line_bytes; count++) begin : g_line_select
-    if (count == p_line_bytes) begin : g_last
-      assign cfg_line_select[count] = cfg_line_threshold[count];
-    end else begin : g_has_next
-      assign cfg_line_select[count] = cfg_line_threshold[count] && !cfg_line_threshold[count+1];
-    end
-  end
-
+  assign cfg_line_threshold = '0;
+  assign cfg_line_select = '0;
   assign cfg_base_step = i_cfg.kernel_w == 16'd1 ? 32'(i_cfg.stride_w) : 32'(i_cfg.dilation_w);
-  // 配置接收时保存行内像素数与基础步长，准备周期再完成最大值比较。
   always_comb begin
-    cfg_line_pixels = 32'd0;
-    for (int count = 0; count <= p_line_bytes; count++) begin
-      cfg_line_pixels |= {32{cfg_line_select[count]}} & 32'(count+1);
+    if (cfg_pixel_bytes >= 32'(p_line_bytes)) begin
+      cfg_line_pixels = 32'd1;
+    end else if (cfg_pixel_bytes == 32'd0) begin
+      cfg_line_pixels = 32'(p_line_bytes + 1);
+    end else begin
+      cfg_line_pixels = 32'd1;
+      for (int pb = 1; pb < p_line_bytes; pb++) begin
+        if (cfg_pixel_bytes[$clog2(p_line_bytes)-1:0] == ($clog2(p_line_bytes))'(pb))
+          cfg_line_pixels = 32'(((p_line_bytes - 1) / pb) + 1);
+      end
     end
   end
   always_ff @(posedge i_clk or negedge i_rst_n) begin

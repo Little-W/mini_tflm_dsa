@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 并行合并控制状态与发送活动，输出当周期可接受分组就绪条件的发送许可。
-(* keep_hierarchy = "yes" *)
 module ia_data_ready_select (
     input wire logic i_eligible, // 下一控制状态允许输入分组发送
     input wire logic i_clear_output, // 空闲或初始化状态清除输入发送状态
@@ -14,7 +13,6 @@ module ia_data_ready_select (
 );
     logic output_active_after;
 
-    // 清除、启动、完成按原有优先级更新当周期的输出状态。
     always_comb begin
         output_active_after = i_output_active;
         if (i_clear_output) begin

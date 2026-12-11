@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 分别准备五种运行地址的写入资格，组末和列末条件直接选择对应来源。
-(* keep_hierarchy = "yes" *)
 module conv_stream_address_select (
   input wire logic i_commit, // 当前周期提交已经准备的描述符
   input wire logic i_invalid, // 提交描述符的范围无效

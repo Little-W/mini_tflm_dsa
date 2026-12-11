@@ -3,7 +3,6 @@
 
 // 检查一个存储通道的请求许可、地址范围和同地址读写冲突。
 // 未访问的通道不产生错误，请求到来时直接汇总所有独立准备的检查结果。
-(* keep_hierarchy = "yes" *)
 module ps_channel_request_fault (
     input wire logic i_read_request, // 当前通道的读取请求
     input wire logic i_write_request, // 当前通道的写入请求

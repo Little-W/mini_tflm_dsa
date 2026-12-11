@@ -8,7 +8,7 @@ module vector_config_check #(
 ) (
   input wire logic clk /* 模块工作时钟。 */,rst_n /* 低有效复位输入。 */,start /* 启动一次向量任务配置检查。 */,
   input wire logic i_input_range, // 为输入张量读取方式选择受检地址区间。
-  input wire logic [1:0] i_zo_vpu_mode = 2'b00, // LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。
+  input wire logic [1:0] i_zo_vpu_mode, // LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。
   input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
   output logic ready /* 能够接收新的配置检查请求。 */,done /* 本次配置检查完成。 */,error /* 配置字段、尺寸或地址范围检查失败。 */,
   output logic [31:0] kernel_count /* 卷积核或池化窗口包含的位置总数。 */,position_count /* 输出图像的空间位置总数。 */,
@@ -22,31 +22,50 @@ module vector_config_check #(
     high_zero = !(|value[31:8]);
     high_one = &value[31:8];
     low_nonzero = |value[6:0];
+`ifdef SYNTHESIS
+    input_offset_valid =
+        (high_zero && (!value[7] || !low_nonzero)) || (high_one && value[7] && low_nonzero);
+`else
     case (^value)
       1'b0, 1'b1: input_offset_valid =
           (high_zero && (!value[7] || !low_nonzero)) || (high_one && value[7] && low_nonzero);
       default: input_offset_valid = value >= -127 && value <= 128;
     endcase
+`endif
   endfunction
   function automatic logic output_offset_valid(input logic signed [31:0] value);
+`ifdef SYNTHESIS
+    output_offset_valid = value[31:8] == {24{value[7]}};
+`else
     case (^value)
       1'b0, 1'b1: output_offset_valid = value[31:8] == {24{value[7]}};
       default: output_offset_valid = value >= -128 && value <= 127;
     endcase
+`endif
   endfunction
   function automatic logic shift_valid(input logic signed [31:0] value, input bit positive);
+`ifdef SYNTHESIS
+    shift_valid =
+        ((!(|value[31:5])) && (positive ? value[4:0] != 5'd31 : value[4:0] == 5'd0)) ||
+        ((&value[31:5]) && (|value[4:0]));
+`else
     case (^value)
       1'b0, 1'b1: shift_valid =
           ((!(|value[31:5])) && (positive ? value[4:0] != 5'd31 : value[4:0] == 5'd0)) ||
           ((&value[31:5]) && (|value[4:0]));
       default: shift_valid = value >= -31 && value <= (positive ? 30 : 0);
     endcase
+`endif
   endfunction
   function automatic logic left_shift_valid(input logic signed [31:0] value);
+`ifdef SYNTHESIS
+    left_shift_valid = !(|value[31:5]) && value[4:0] <= 5'd22;
+`else
     case (^value)
       1'b0, 1'b1: left_shift_valid = !(|value[31:5]) && value[4:0] <= 5'd22;
       default: left_shift_valid = value >= 0 && value <= 22;
     endcase
+`endif
   endfunction
   typedef enum logic [3:0] {IDLE,CALCULATE,CAPTURE,FIELDS,
     RANGE_SELECT,RANGE_ADD,RANGE_COMPARE,COMPLETE} state_t;
@@ -59,9 +78,7 @@ module vector_config_check #(
   wire [47:0] product_q={product_upper,multiply_low[15:0]};
   logic [15:0] range_dimension, range_padding;
   logic [15:0] range_dimension_saved, range_padding_saved;
-  logic [16:0] range_sum, range_carry;
-  logic [17:0] range_compare, range_i_a, range_i_b;
-  logic unused_range_carry;
+  logic [16:0] range_limit_sum;
   logic output_coordinate_in_range;
   logic output_x_in_range, output_y_in_range;
   logic fields_ok,spatial,depthwise,binary_vector,add_s8,softmax_s8;
@@ -69,37 +86,30 @@ module vector_config_check #(
   logic kernel_limit_ok_q;
   logic activation_range_ok;
   logic activation_range_s16_ok;
-  assign activation_range_s16_ok =
-      (cfg.activation_min[31:16] == {16{cfg.activation_min[15]}}) &&
-      (cfg.activation_max[31:16] == {16{cfg.activation_max[15]}}) &&
-      ($signed(cfg.activation_min[15:0]) <= $signed(cfg.activation_max[15:0]));
+  wire act_min_hi16_ok = (cfg.activation_min[31:16] == {16{cfg.activation_min[15]}});
+  wire act_max_hi16_ok = (cfg.activation_max[31:16] == {16{cfg.activation_max[15]}});
+  wire act_s16_order_ok = ($signed(cfg.activation_min[15:0]) <= $signed(cfg.activation_max[15:0]));
+  assign activation_range_s16_ok = act_min_hi16_ok && act_max_hi16_ok && act_s16_order_ok;
   logic [31:0] selected_base,range_base_q;
-  logic [63:0] selected_bytes,range_bytes_q;
+  logic [31:0] selected_bytes,range_bytes_q;
+  logic selected_bytes_overflow,range_bytes_overflow_q;
   logic selected_enable,range_enable_q,range_size_ok;
   logic [32:0] range_end_q,output_end_q;
   logic range_before_output, output_before_range;
-  logic range_output_less, output_range_less;
-  logic unused_range_output_equal, unused_output_range_equal;
-  // 两个完整三十三位端点并行比较，输出范围检查直接使用无借位关系。
-  unsigned_compare #(.p_width(33)) u_range_before_output (
-      .i_a({1'b0,cfg.output_base}), .i_b(range_end_q),
-      .o_less(range_output_less), .o_equal(unused_range_output_equal));
-  unsigned_compare #(.p_width(33)) u_output_before_range (
-      .i_a({1'b0,range_base_q}), .i_b(output_end_q),
-      .o_less(output_range_less), .o_equal(unused_output_range_equal));
-  assign range_before_output = !range_output_less;
-  assign output_before_range = !output_range_less;
+  // 两个完整三十三位端点原生比较，利用 FPGA 进位链节省 LUT。
+  assign range_before_output = ({1'b0, cfg.output_base} >= range_end_q);
+  assign output_before_range = ({1'b0, range_base_q} >= output_end_q);
   logic [7:0] range_end_low;
   logic range_end_carry;
   logic [24:0] range_end_high;
   assign product_upper = multiply_high + {16'd0,multiply_low[31:16]};
   assign range_end_high = {1'b0, range_base_q[31:8]} +
       {1'b0, range_bytes_q[31:8]} + {24'd0, range_end_carry};
-  // 两端均为有效 INT8 值时，仅比较低八位的有符号次序。
+  // 复用高 16 位符号扩展与有符号比较器检查 INT8 范围。
   assign activation_range_ok =
-      (cfg.activation_min[31:8] == {24{cfg.activation_min[7]}}) &&
-      (cfg.activation_max[31:8] == {24{cfg.activation_max[7]}}) &&
-      ($signed(cfg.activation_min[7:0]) <= $signed(cfg.activation_max[7:0]));
+      act_min_hi16_ok && (cfg.activation_min[15:8] == {8{cfg.activation_min[7]}}) &&
+      act_max_hi16_ok && (cfg.activation_max[15:8] == {8{cfg.activation_max[7]}}) &&
+      act_s16_order_ok;
   assign ready=state==IDLE;
   assign done=state==COMPLETE;
   wire zo_ema = (i_zo_vpu_mode == 2'b01);
@@ -132,16 +142,9 @@ module vector_config_check #(
   // 纵、横坐标按乘积阶段共用范围检查器，分别保存检查结果。
   assign range_dimension = phase == 3'd6 ? cfg.image.input_h : cfg.image.input_w;
   assign range_padding = phase == 3'd6 ? cfg.image.pad_top : cfg.image.pad_left;
-  assign range_sum = {1'b0, range_dimension_saved} ^ {1'b0, range_padding_saved} ^ ~product_q[16:0];
-  assign range_carry = ({1'b0, range_dimension_saved} & {1'b0, range_padding_saved}) |
-      (({1'b0, range_dimension_saved} ^ {1'b0, range_padding_saved}) & ~product_q[16:0]);
-  assign range_i_a = {1'b0, range_sum};
-  assign range_i_b = {range_carry, 1'b0};
-  parallel_prefix_add #(.p_width(18), .p_group_width(4)) u_range (
-      .i_a(range_i_a), .i_b(range_i_b), .i_carry(1'b0),
-      .o_sum(range_compare), .o_carry(unused_range_carry)
-  );
-  assign output_coordinate_in_range = !(|product_q[47:17]) && range_compare[17];
+  assign range_limit_sum = {1'b0, range_dimension_saved} + {1'b0, range_padding_saved};
+  assign output_coordinate_in_range = !(|product_q[47:17]) && (range_limit_sum > product_q[16:0]);
+  wire output_offset_ok = output_offset_valid(cfg.output_offset);
 
   always_comb begin
     static_fields_ok=cfg.op<=SOFTMAX_S8;
@@ -158,7 +161,7 @@ module vector_config_check #(
         static_fields_ok=static_fields_ok && (cfg.vector_s16 ?
           (cfg.image.input_offset==0 && cfg.output_offset==0) :
           (input_offset_valid({{16{cfg.image.input_offset[15]}},cfg.image.input_offset}) &&
-           output_offset_valid(cfg.output_offset))) &&
+           output_offset_ok)) &&
           cfg.multiplier_base[1:0]==0 && cfg.shift_base[1:0]==0;
         if (cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8;
         if (cfg.bias_base!=0) static_fields_ok=static_fields_ok &&
@@ -186,7 +189,7 @@ module vector_config_check #(
         shift_valid(cfg.add.input2_shift, 1'b0) &&
         left_shift_valid(cfg.add.left_shift) &&
         shift_valid(cfg.add.output_shift, 1'b1) &&
-        output_offset_valid(cfg.output_offset) &&
+        output_offset_ok &&
         activation_range_ok;
     end
   end
@@ -198,26 +201,37 @@ module vector_config_check #(
       (kernel_limit_ok_q &&
        weight_bytes[63:32] == 0 && (depthwise || (output_y_in_range && output_x_in_range))));
   always_comb begin
-    selected_base=0;selected_bytes=0;selected_enable=0;
+    selected_base=0;selected_bytes=0;selected_bytes_overflow=1'b0;selected_enable=0;
     case (range_index)
-      0: begin selected_base=cfg.output_base;selected_bytes=output_bytes;selected_enable=1;end
-      1: begin selected_base=cfg.input_base;selected_bytes=input_bytes;selected_enable=1;end
+      0: begin
+        selected_base=cfg.output_base;
+        selected_bytes=output_bytes[31:0];
+        selected_bytes_overflow=|output_bytes[63:32];
+        selected_enable=1;
+      end
+      1: begin
+        selected_base=cfg.input_base;
+        selected_bytes=input_bytes[31:0];
+        selected_bytes_overflow=|input_bytes[63:32];
+        selected_enable=1;
+      end
       2: begin
         selected_base=cfg.rhs_base;
-        selected_bytes=depthwise ? weight_bytes : softmax_s8 ? 64'd1024 : zo_upd ? {32'd0,cfg.length} : input_bytes;
+        selected_bytes=depthwise ? weight_bytes[31:0] : softmax_s8 ? 32'd1024 : zo_upd ? cfg.length : input_bytes[31:0];
+        selected_bytes_overflow=depthwise ? |weight_bytes[63:32] : (softmax_s8 || zo_upd) ? 1'b0 : |input_bytes[63:32];
         selected_enable=depthwise || binary_vector || softmax_s8;
       end
       3: begin
         selected_base=cfg.bias_base;
-        selected_bytes=cfg.vector_s16 && depthwise ? {45'd0,cfg.image.input_c,3'b000} : {46'd0,cfg.image.input_c,2'b00};
+        selected_bytes=cfg.vector_s16 && depthwise ? {13'd0,cfg.image.input_c,3'b000} : {14'd0,cfg.image.input_c,2'b00};
         selected_enable=depthwise && cfg.bias_base!=0;
       end
       4: begin
-        selected_base=cfg.multiplier_base;selected_bytes={46'd0,cfg.image.input_c,2'b00};
+        selected_base=cfg.multiplier_base;selected_bytes={14'd0,cfg.image.input_c,2'b00};
         selected_enable=depthwise;
       end
       5: begin
-        selected_base=cfg.shift_base;selected_bytes={46'd0,cfg.image.input_c,2'b00};
+        selected_base=cfg.shift_base;selected_bytes={14'd0,cfg.image.input_c,2'b00};
         selected_enable=depthwise;
       end
       default: ;
@@ -271,7 +285,7 @@ module vector_config_check #(
         state<=RANGE_ADD;
       end
       RANGE_ADD: begin
-        range_size_ok<=range_bytes_q!=0 && range_bytes_q[63:32]==0;
+        range_size_ok<=range_bytes_q!=32'd0 && !range_bytes_overflow_q;
         state<=RANGE_COMPARE;
       end
       RANGE_COMPARE: begin
@@ -311,6 +325,7 @@ module vector_config_check #(
         RANGE_SELECT: begin
           range_base_q <= selected_base;
           range_bytes_q <= selected_bytes;
+          range_bytes_overflow_q <= selected_bytes_overflow;
         end
         RANGE_ADD: begin
           range_end_q[7:0] <= range_end_low;

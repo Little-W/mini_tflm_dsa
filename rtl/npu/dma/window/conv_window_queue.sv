@@ -47,7 +47,7 @@ module conv_window_queue #(
   logic [COUNT_W-1:0] count,next_count;
   logic count_increment, count_decrement, next_busy;
   logic active,failed,accept,retire,response_fire;
-  (* keep = 1 *) logic launch;
+  logic launch;
   logic [p_active_width-1:0] active_count;
   logic active_retire;
   logic frontend_slot_available, frontend_tail_accept;

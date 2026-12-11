@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 结合历史列坐标和完整和值比较，生成历史空间位置的回绕条件。
-(* keep_hierarchy = "yes" *)
 module conv_history_wrap_select (
   input wire logic i_width_nonzero, // 输出图像宽度非零
   input wire logic i_sum_last_equal, // 步进后的坐标等于历史末列坐标

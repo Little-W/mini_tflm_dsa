@@ -35,33 +35,33 @@ module conv_im2col_frontend #(
   output logic cfg_ready, // 前端能够接收卷积配置。
   input wire conv_im2col_pkg::conv_cfg_t cfg, // 卷积几何、格式和地址配置。
   // IA 调度上下文中的组数为零时关闭几何预测，支持任意描述符顺序。
-  input wire logic [31:0] cfg_sched_r = 32'd0, // 调度上下文中的归约长度。
-  input wire logic [31:0] cfg_sched_groups = 32'd0, // 调度上下文中的通道组数。
-  input wire logic coord_hint_valid = 1'b0, // 提前输出位置和通道位置候选有效。
+  input wire logic [31:0] cfg_sched_r, // 调度上下文中的归约长度。
+  input wire logic [31:0] cfg_sched_groups, // 调度上下文中的通道组数。
+  input wire logic coord_hint_valid, // 提前输出位置和通道位置候选有效。
   output logic coord_hint_ready, // 可以接收提前坐标候选。
   output logic coord_hint_ready_early, // 不包含全体取消条件的提前接收资格。
-  input wire logic [15:0] coord_hint_id = '0, // 提前候选事务编号。
-  input wire logic [15:0] coord_hint_config = '0, // 提前候选配置编号。
-  input wire logic [31:0] coord_hint_p0 = '0, // 提前候选的输出位置。
-  input wire logic [31:0] coord_hint_q0 = '0, // 提前候选的通道位置。
-  input wire logic coord_final_valid = 1'b0, // 候选的完整描述符有效。
+  input wire logic [15:0] coord_hint_id, // 提前候选事务编号。
+  input wire logic [15:0] coord_hint_config, // 提前候选配置编号。
+  input wire logic [31:0] coord_hint_p0, // 提前候选的输出位置。
+  input wire logic [31:0] coord_hint_q0, // 提前候选的通道位置。
+  input wire logic coord_final_valid, // 候选的完整描述符有效。
   output logic coord_final_ready, // 可以接收或丢弃完整候选。
-  input wire logic [15:0] coord_final_id = '0, // 完整候选事务编号。
-  input wire logic [15:0] coord_final_config = '0, // 完整候选配置编号。
-  input wire logic [191:0] coord_final_fields = '0, // 候选的完整描述符字段。
-  input wire logic coord_cancel_valid = 1'b0, // 指定候选已撤销。
-  input wire logic [15:0] coord_cancel_id = '0, // 已撤销候选的事务编号。
-  input wire logic [15:0] coord_cancel_config = '0, // 已撤销候选的配置编号。
-  input wire logic coord_cancel_all = 1'b0, // 清除所有尚未使用的候选。
+  input wire logic [15:0] coord_final_id, // 完整候选事务编号。
+  input wire logic [15:0] coord_final_config, // 完整候选配置编号。
+  input wire logic [191:0] coord_final_fields, // 候选的完整描述符字段。
+  input wire logic coord_cancel_valid, // 指定候选已撤销。
+  input wire logic [15:0] coord_cancel_id, // 已撤销候选的事务编号。
+  input wire logic [15:0] coord_cancel_config, // 已撤销候选的配置编号。
+  input wire logic coord_cancel_all, // 清除所有尚未使用的候选。
   input wire logic tile_valid, // 输入分块描述符有效。
   output logic tile_ready, // 前端能够接收分块描述符。
   input wire logic [31:0] tile_p0, // 分块首个输出位置索引。
   input wire logic [31:0] tile_q0, // 分块首个归约位置索引。
   input wire logic [RW-1:0] tile_rows, // 分块包含的输出行数。
-  input wire logic [RW-1:0] tile_cols = '0, // 零值选择完整的 SIZE 列。
+  input wire logic [RW-1:0] tile_cols, // 零值选择完整的 SIZE 列。
   input wire logic [SLOT_W-1:0] tile_slot, // 分块写入的目标存储槽。
-  input wire logic [31:0] tile_group = 32'd0, // 分块所属的通道组索引。
-  input wire logic tile_narrow = 1'b0, // 使用窄通道输出格式。
+  input wire logic [31:0] tile_group, // 分块所属的通道组索引。
+  input wire logic tile_narrow, // 使用窄通道输出格式。
   output logic wr_valid, // 当前校正数据输出有效。
   input wire logic wr_ready, // 目标存储能够接收当前输出。
   output logic [SLOT_W-1:0] wr_slot, // 当前输出的目标存储槽。
@@ -1292,16 +1292,12 @@ module conv_im2col_frontend #(
     logic low_less, unused_low_equal;
     assign coordinate = axis == 0 ? ix : iy;
     assign limit_value = axis == 0 ? c.input_w : c.input_h;
-    unsigned_compare #(.p_width(16)) u_limit (
-      .i_a(coordinate[15:0]), .i_b(limit_value),
-      .o_less(low_less), .o_equal(unused_low_equal)
-    );
+    assign low_less = coordinate[15:0] < limit_value;
+    assign unused_low_equal = 1'b0;
     assign address_axis_valid[axis] = !(|coordinate[COORD_W-1:16]) && low_less;
   end
-  unsigned_compare #(.p_width(33)) u_address_reduction (
-    .i_a(q_current), .i_b({1'b0, reduction_len}),
-    .o_less(address_reduction_valid), .o_equal(unused_address_reduction_equal)
-  );
+  assign address_reduction_valid = q_current < {1'b0, reduction_len};
+  assign unused_address_reduction_equal = 1'b0;
   assign address_position_valid = (&address_axis_valid) && address_reduction_valid;
   assign row_pair_dx_sum = row_wrap_dx + $signed(33'(c.stride_w));
   assign row_wrap_pixel_sum = row_y_pixels + row_wrap_dx;
@@ -1409,10 +1405,7 @@ module conv_im2col_frontend #(
       end
     end
   // 预测器的位置输入提前按四位分组进位，后续可直接执行分块移位。
-  parallel_prefix_add #(.p_width(32), .p_group_width(4), .p_preserve_groups(1'b1)) u_predictor_position (
-    .i_a(p0), .i_b(32'(row_idx)), .i_carry(1'b0),
-    .o_sum(predictor_position), .o_carry(unused_predictor_position_carry)
-  );
+  assign {unused_predictor_position_carry, predictor_position} = {1'b0, p0} + {1'b0, 32'(row_idx)};
     conv_next_use_predictor u_predictor (
       .clk,.rst_n,.cfg_valid(pred_cfg_pending),.cfg(c),
       .cfg_r(predictor_cfg_r),.cfg_groups(groups_q),

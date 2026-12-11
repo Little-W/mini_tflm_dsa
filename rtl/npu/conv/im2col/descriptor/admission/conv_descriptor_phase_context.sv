@@ -3,7 +3,6 @@
 
 // 分别准备运行阶段和描述符检查阶段的接收、提交与提前准备资格。
 // 检查阶段的数据字命中仅参与末级选择，保持各输出原有的周期和四态传播。
-(* keep_hierarchy = "yes" *)
 module conv_descriptor_phase_context (
   input  wire logic [3:0] i_current,       // 当前状态的空闲、保存字、填充和缓存等待四位
   input  wire logic i_check,               // 当前周期检查已经提交的描述符
@@ -22,8 +21,8 @@ module conv_descriptor_phase_context (
   //! -------------
 
   logic base_enable, wait_active;
-  (* keep = "true" *) logic [1:0] saved_candidate;
-  (* keep = "true" *) logic [1:0] early_candidate;
+  logic [1:0] saved_candidate;
+  logic [1:0] early_candidate;
   logic [3:0] reference_mode;
   logic [2:0] reference_base, reference_commit;
   logic reference_early;

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 组内读取在有效位置跨越数据字边界时发出请求。
-(* keep_hierarchy = "yes" *)
 module conv_stream_column_request (
   input wire logic i_selected, // 当前选择组内连续推进。
   input wire logic i_padding, // 当前输入位置需要填充。

@@ -23,6 +23,9 @@ module s16_window_coverage #(
   //! 0. Helper
   //! ---------
 
+  localparam int unsigned p_col_w = (p_channels > 1) ? $clog2(p_channels) : 1;
+  localparam int unsigned p_shift_w = p_channels + p_lanes;
+
   logic [p_channels-1:0] expected [p_slots], seen [p_slots];
   logic [p_slots-1:0] open_slot, error_slot;
   logic same_slot, response_had_open, response_owned;
@@ -31,8 +34,9 @@ module s16_window_coverage #(
   logic invalid_element, speculative_invalid, duplicate_element;
   logic response_fault, speculative_fault;
   logic completion_error, speculative_completion_error;
-  logic [p_lanes-1:0] lane_invalid;
-  logic [p_channels-1:0] lane_mask [p_lanes];
+  logic col_in_range;
+  logic [p_shift_w-1:0] shifted_mask;
+  logic mask_any;
 
   //! 1. Input Decode
   //! ---------------
@@ -56,54 +60,47 @@ module s16_window_coverage #(
     response_expected = response_owned ? speculative_expected : '0;
   end
 
-  // 各输入通道并行比较固定的输出通道位置。
-  for (genvar lane = 0; lane < p_lanes; lane++) begin : g_lane_decode
-    always_comb begin
-      lane_mask[lane] = '0;
-      lane_invalid[lane] = 1'b0;
-      case (i_mask[lane])
-        1'b0: ;
-        1'b1: case (^i_column)
-          1'b0, 1'b1: begin
-            lane_invalid[lane] = 1'b1;
-            for (int channel = 0; channel < p_channels; channel++) begin
-              if ((channel >= lane) && (i_column == 32'(channel - lane))) begin
-                if (!speculative_expected[channel]) begin
-                  lane_invalid[lane] = 1'b1;
-                end else begin
-                  lane_invalid[lane] = 1'b0;
-                  lane_mask[lane][channel] = 1'b1;
-                end
-              end
-            end
-          end
-          default: lane_invalid[lane] = 1'b1;
-        endcase
-        default: lane_invalid[lane] = 1'b1;
-      endcase
+  // 单次高位范围检查与桶形移位替代逐通道 32 位比较器，保持精确越界与未知值语义。
+  assign col_in_range = (i_column[31:p_col_w] == '0);
+  assign shifted_mask = ({{(p_channels){1'b0}}, i_mask} << i_column[p_col_w-1:0]);
+  assign mask_any = |i_mask;
+
+  always_comb begin
+    speculative_mask = '0;
+    speculative_invalid = 1'b0;
+`ifndef SYNTHESIS
+    if (^i_mask === 1'bx) begin
+      speculative_invalid = 1'b1;
+    end else if (mask_any && (^i_column === 1'bx)) begin
+      speculative_invalid = 1'b1;
+    end else
+`endif
+    if (mask_any) begin
+      if (!col_in_range) begin
+        speculative_invalid = 1'b1;
+      end else begin
+        speculative_mask = shifted_mask[p_channels-1:0] & speculative_expected;
+        speculative_invalid = (|shifted_mask[p_shift_w-1:p_channels]) ||
+                              (|(shifted_mask[p_channels-1:0] & ~speculative_expected));
+      end
     end
   end
 
   always_comb begin
-    speculative_mask = '0;
-    speculative_invalid = |lane_invalid;
-    for (int lane = 0; lane < p_lanes; lane++) begin
-      speculative_mask = speculative_mask | lane_mask[lane];
-    end
-
     beat_mask = '0;
-    invalid_element = |i_mask;
+    invalid_element = mask_any;
     if (response_owned) begin
       beat_mask = speculative_mask;
       invalid_element = speculative_invalid;
     end else begin
-      // Unknown mask bits are invalid, matching the original lane decoder.
+`ifndef SYNTHESIS
       for (int lane = 0; lane < p_lanes; lane++) begin
         case (i_mask[lane])
           1'b0: ;
           default: invalid_element = 1'b1;
         endcase
       end
+`endif
     end
 
     merged_mask = response_seen | beat_mask;
@@ -112,8 +109,6 @@ module s16_window_coverage #(
         (|(response_seen & speculative_mask)) || i_response_error ||
         (response_had_open && error_slot[i_response_slot]);
 
-    // Use the precomputed interpretation only when a response belongs to an
-    // open slot or to a request accepted in this cycle.
     case ({response_had_open, same_slot})
       2'b00: response_fault = 1'b1;
       2'b01, 2'b10, 2'b11: response_fault = speculative_fault;
@@ -122,7 +117,6 @@ module s16_window_coverage #(
           (response_had_open && error_slot[i_response_slot]);
     endcase
 
-    // 先并行完成覆盖比较，再按响应归属选择结果，避免请求接收信号串入宽比较路径。
     speculative_completion_error = speculative_fault ||
         ((response_seen | speculative_mask) != speculative_expected) || !(|speculative_expected);
     case ({response_had_open, same_slot})

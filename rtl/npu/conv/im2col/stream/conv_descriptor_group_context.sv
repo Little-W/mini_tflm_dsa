@@ -52,13 +52,9 @@ module conv_descriptor_group_context #(
     logic high_next_o_equal;
     assign high_i_a = compare_channel[source][15:p_low_width];
     assign high_i_b = compare_group[source][15:p_low_width];
-    parallel_unsigned_compare #(.p_width(p_high_width)) u_high (
-      .i_a(high_i_a), .i_b(high_i_b),
-      .o_less(high_o_less), .o_equal(high_o_equal)
-    );
-    increment_equal #(.p_width(p_high_width)) u_high_next (
-      .i_a(high_i_a), .i_target(high_i_b), .o_equal(high_next_o_equal)
-    );
+    assign high_o_less = high_i_a < high_i_b;
+    assign high_o_equal = high_i_a == high_i_b;
+    assign high_next_o_equal = (high_i_a + p_high_width'(1)) == high_i_b;
     assign compare_flags[source] = {high_next_o_equal, high_o_equal, high_o_less};
   end
 

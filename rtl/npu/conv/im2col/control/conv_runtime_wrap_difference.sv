@@ -2,14 +2,13 @@
 `default_nettype none
 // 计算十六位步长减去三十三位空间跨度，用于配置阶段保存行和卷积核的回绕位移。
 // 低段借位与高段两种结果并行形成，保持完整三十三位模减法及未知输入传播。
-(* keep_hierarchy = "yes" *)
 module conv_runtime_wrap_difference (
   input wire logic [15:0] i_step, // 沿列推进的无符号步长。
   input wire logic [32:0] i_span, // 已保存的完整空间跨度。
   output logic [32:0] o_difference // 步长减去跨度的三十三位回绕结果。
 );
-  (* keep = "true" *) logic [16:0] low_difference;
-  (* keep = "true" *) logic [16:0] high_without_borrow;
+  logic [16:0] low_difference;
+  logic [16:0] high_without_borrow;
   logic [16:0] high_with_borrow;
   logic [32:0] complete_difference;
 

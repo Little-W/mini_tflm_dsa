@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 各描述符来源先计算保存字和返回字的复用资格，再用完整来源选择位归并命中结果。
-(* keep_hierarchy = "yes" *)
 module conv_incoming_word_hit #(
   parameter bit p_fold_saved_forward = 1'b0 // 将保存字转发与当前响应来源在同级合并
 ) (
@@ -14,7 +13,7 @@ module conv_incoming_word_hit #(
   input wire logic i_reference, // 完整条件表达式对应的四态命中结果
   output logic o_hit // 描述符首数据字可以直接复用
 );
-  (* keep = "true" *) logic [9:0] candidate_hit;
+  logic [9:0] candidate_hit;
   logic selected_hit;
   logic saved_forward;
   assign saved_forward = p_fold_saved_forward && i_word_forward;

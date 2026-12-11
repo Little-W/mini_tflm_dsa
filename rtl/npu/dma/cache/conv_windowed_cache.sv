@@ -34,18 +34,18 @@ module conv_windowed_cache #(
   output logic cfg_ready, // 配置可接收
   input wire logic [31:0] cfg_base /* 输入区域首地址 */, cfg_bytes /* 输入区域字节数 */ , // 输入区域首地址；输入区域字节数
   input wire logic cfg_bypass, // 启用缓存旁路
-  input wire logic cfg_geometry = 1'b0, // 启用几何布局
+  input wire logic cfg_geometry, // 启用几何布局
   input wire logic req_valid, // 正式请求有效
   output logic req_ready, // 正式请求可接收
-  input wire logic preview_valid = 1'b0, // 预读请求有效
-  input wire logic [31:0] preview_addr = 32'd0, // 预读字节地址
-  input wire logic preview_index_valid = 1'b0, // 预读窗口索引有效
-  input wire logic [31:0] preview_index = 32'd0, // 预读窗口索引
+  input wire logic preview_valid, // 预读请求有效
+  input wire logic [31:0] preview_addr, // 预读字节地址
+  input wire logic preview_index_valid, // 预读窗口索引有效
+  input wire logic [31:0] preview_index, // 预读窗口索引
   input wire logic [31:0] req_addr, // 正式请求字节地址
-  input wire logic req_geometry = 1'b0, // 请求采用几何布局
-  input wire logic req_event_first = 1'b0, // 请求为几何事件首拍
-  input wire logic hint_valid = 1'b0, // 下一次使用提示有效
-  input wire logic [31:0] hint_next = 32'hffff_ffff, // 下一次使用顺序
+  input wire logic req_geometry, // 请求采用几何布局
+  input wire logic req_event_first, // 请求为几何事件首拍
+  input wire logic hint_valid, // 下一次使用提示有效
+  input wire logic [31:0] hint_next, // 下一次使用顺序
   output logic hint_pending, // 等待下一次使用提示
   output logic rsp_valid, // 响应有效
   input wire logic rsp_ready, // 下游可接收响应
@@ -64,26 +64,26 @@ module conv_windowed_cache #(
   input wire logic [BUS_WIDTH-1:0] rdata, // AXI读取数据
   input wire logic [1:0] rresp, // AXI读取响应状态
   input wire logic rlast, // AXI突发最后一拍
-  input wire logic cfg_windowed = 1'b0, // 启用窗口索引
-  input wire logic cfg_prefetch_enable = 1'b0, // 允许预取
-  input wire logic req_window_index_valid = 1'b0, // 正式请求窗口索引有效
-  input wire logic [31:0] req_window_index = 32'd0, // 正式请求窗口索引
-  input wire logic [31:0] req_window_epoch = 32'd0, // 正式请求窗口代次
-  input wire logic [31:0] req_window_rank = 32'hffff_ffff, // 正式请求完整窗口顺序
-  input wire logic [31:0] req_window_progress = 32'd0, // 正式请求进度
-  input wire logic prefetch_valid = 1'b0, // 预取请求有效
+  input wire logic cfg_windowed, // 启用窗口索引
+  input wire logic cfg_prefetch_enable, // 允许预取
+  input wire logic req_window_index_valid, // 正式请求窗口索引有效
+  input wire logic [31:0] req_window_index, // 正式请求窗口索引
+  input wire logic [31:0] req_window_epoch, // 正式请求窗口代次
+  input wire logic [31:0] req_window_rank, // 正式请求完整窗口顺序
+  input wire logic [31:0] req_window_progress, // 正式请求进度
+  input wire logic prefetch_valid, // 预取请求有效
   output logic prefetch_ready, // 预取请求可接收
-  input wire logic [31:0] prefetch_addr = 32'd0, // 预取字节地址
-  input wire logic prefetch_window_index_valid = 1'b0, // 预取窗口索引有效
-  input wire logic [31:0] prefetch_window_index = 32'd0, // 预取窗口索引
-  input wire logic [31:0] prefetch_window_epoch = 32'd0, // 预取窗口代次
-  input wire logic [31:0] prefetch_window_rank = 32'hffff_ffff, // 预取完整窗口顺序
-  input wire logic prefetch_next_fragment = 1'b0, // 预取的下一片段有效
-  input wire logic prefetch_ref_valid = 1'b0, // 预取参考位置有效
-  input wire logic [31:0] prefetch_ref_addr = 32'd0, // 预取参考字节地址
-  input wire logic prefetch_ref_index_valid = 1'b0, // 预取参考窗口索引有效
-  input wire logic [31:0] prefetch_ref_index = 32'd0, // 预取参考窗口索引
-  input wire logic [31:0] prefetch_ref_epoch = 32'd0 /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
+  input wire logic [31:0] prefetch_addr, // 预取字节地址
+  input wire logic prefetch_window_index_valid, // 预取窗口索引有效
+  input wire logic [31:0] prefetch_window_index, // 预取窗口索引
+  input wire logic [31:0] prefetch_window_epoch, // 预取窗口代次
+  input wire logic [31:0] prefetch_window_rank, // 预取完整窗口顺序
+  input wire logic prefetch_next_fragment, // 预取的下一片段有效
+  input wire logic prefetch_ref_valid, // 预取参考位置有效
+  input wire logic [31:0] prefetch_ref_addr, // 预取参考字节地址
+  input wire logic prefetch_ref_index_valid, // 预取参考窗口索引有效
+  input wire logic [31:0] prefetch_ref_index, // 预取参考窗口索引
+  input wire logic [31:0] prefetch_ref_epoch /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
   localparam int p_read_bytes = READ_WIDTH / 8;
   localparam int p_read_shift = $clog2(p_read_bytes);
   localparam logic [31:0] INF=32'hffff_ffff;
@@ -165,7 +165,7 @@ module conv_windowed_cache #(
   logic select_prefetch_launch;
   logic [PF_DEPTH-1:0] pf_slot_valid, pf_current_by_slot;
   // 保留并行独热选择结果，使逻辑位置编码与物理读取地址分别归并。
-  (* keep = "true" *) logic [PF_DEPTH-1:0] pf_pick_by_slot;
+  logic [PF_DEPTH-1:0] pf_pick_by_slot;
   logic offer_valid, offer_capture, offer_consume;
   logic offer_checked, offer_duplicate_q, offer_select_next_q;
   logic [31:0] offer_addr_q, offer_index_q, offer_epoch_q, offer_rank_q;
@@ -364,10 +364,8 @@ module conv_windowed_cache #(
       .o_carry(unused_reference_next_carry)
     );
   end else begin : g_reference_bytes
-    parallel_prefix_add #(.p_width(32), .p_group_width(4), .p_preserve_groups(1'b1)) u_reference_next (
-      .i_a(reference_addr), .i_b(32'(LINE_BYTES)), .i_carry(1'b0),
-      .o_sum(reference_next_address), .o_carry(unused_reference_next_carry)
-    );
+    assign {unused_reference_next_carry, reference_next_address} =
+      {1'b0, reference_addr} + {1'b0, 32'(LINE_BYTES)};
   end
 
   // 缓存空闲判定全部使用单比特寄存标志，仅需两级 LUT5/LUT2 完成 cfg_ready 归并。
@@ -651,7 +649,7 @@ module conv_windowed_cache #(
       assign physical_bits[slot] = pf_pick_by_slot[slot] && pf_slot_map_q[slot][bit_index];
     end
     localparam int p_groups = (PF_DEPTH+2)/3;
-    (* keep = 1 *) logic [p_groups-1:0] physical_groups;
+    logic [p_groups-1:0] physical_groups;
     // 每组最多合并三个候选，物理槽号经过两级归并进入存储器读地址。
     for (genvar group_index = 0; group_index < p_groups; group_index++) begin : g_physical
       localparam int p_low = 3*group_index;
@@ -856,12 +854,8 @@ module conv_windowed_cache #(
     logic [p_index_width-1:0] line_index, next_line_index;
     logic line_before_limit, unused_limit_equal, unused_index_carry;
     assign line_index = fill_mode == 0 ? select_addr[31:p_shift] : demand_addr[31:p_shift];
-    parallel_prefix_add #(
-      .p_width(p_index_width), .p_group_width(4), .p_preserve_groups(1'b1)
-    ) u_next_line (
-      .i_a(line_index), .i_b({p_index_width{1'b0}}), .i_carry(1'b1),
-      .o_sum(next_line_index), .o_carry(unused_index_carry)
-    );
+    assign {unused_index_carry, next_line_index} =
+      {1'b0, line_index} + (p_index_width + 1)'(1);
     assign line_before_limit = line_index < end_q[31:p_shift];
     assign unused_limit_equal = 1'b0;
     assign fill_line_before_limit[fill_mode] = line_before_limit;

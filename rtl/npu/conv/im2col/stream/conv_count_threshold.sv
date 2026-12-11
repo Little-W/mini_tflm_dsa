@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 独立比较固定通道编号和剩余数量，输出完整定宽比较结果。
-(* keep_hierarchy = "yes" *)
 module conv_count_threshold #(
   parameter int p_width = 5,
   parameter int p_threshold = 0

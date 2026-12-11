@@ -39,7 +39,7 @@ module conv_im2col_state_control #(
   output logic o_state_update // 本周期允许运行状态寄存器更新。
 );
   import conv_im2col_frontend_pkg::*;
-  (* keep = 1 *) st_t operation_state;
+  st_t operation_state;
 
   logic [2:0] decode_equal;
   logic [2:0][31:0] decode_target;
@@ -110,7 +110,7 @@ module conv_im2col_state_control #(
   always_comb operation_state = operation_for(IDLE);
 
   logic stream_context, response_failed;
-  (* keep = 1 *) logic [3:0] state_source_select;
+  logic [3:0] state_source_select;
   logic [3:0][26:0] state_candidate;
   // 打包联合体为同一组状态位提供位向量和枚举表示，保留每一位的四态值。
   union packed {
@@ -130,7 +130,6 @@ module conv_im2col_state_control #(
   assign state_source_select[2] = !response_failed && i_descriptor_context;
   assign state_source_select[3] = response_failed;
   assign state_candidate = {IDLE, i_descriptor_state, i_stream_state, operation_state};
-  (* keep_hierarchy = "yes" *)
   onehot_mux #(.p_choices(4), .p_width(27)) u_state_choice (
       .i_select(state_source_select), .i_data(state_candidate), .o_data(selected_bits)
   );

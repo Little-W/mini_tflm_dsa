@@ -27,12 +27,12 @@ module axi_linear_block_dma #(
 ) (
     input logic clk /* 工作时钟 */,
     input logic rst_n /* 低有效复位 */,
-    input logic abort = 1'b0 /* 中止当前传输并清空未完成命令状态 */,
+    input logic abort /* 中止当前传输并清空未完成命令状态 */,
 
     // 块读取命令
     input  logic                                   rd_start /* 块读取：启动本次块传输 */,
     output logic                                   rd_start_ready /* 读命令队列可接收新命令 */,
-    input  logic [RD_TAG_WIDTH-1:0]                 rd_tag = '0 /* 读命令携带的客户端标签 */,
+    input  logic [RD_TAG_WIDTH-1:0]                 rd_tag /* 读命令携带的客户端标签 */,
     output logic [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
     output logic [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
     input  logic                                   rd_linear_read_mode /* 块读取：启用逐行单拍读取模式 */,
@@ -458,10 +458,7 @@ module axi_linear_block_dma #(
     assign merge_i_stride_b = REG_WIDTH'(1) << ADDR_LSB;
     assign merge_i_stride_target = rd_row_stride;
     assign merge_i_carry = 1'b0;
-    add_equal #(.p_width(REG_WIDTH)) u_merge_stride_equal (
-        .i_a(merge_i_stride_a), .i_b(merge_i_stride_b), .i_target(merge_i_stride_target),
-        .i_carry_in(merge_i_carry), .o_equal(merge_o_stride_equal)
-    );
+    assign merge_o_stride_equal = ((merge_i_stride_a + merge_i_stride_b + REG_WIDTH'(merge_i_carry)) == merge_i_stride_target);
 
     assign rd_merge_base_ok = (rd_base_addr[ADDR_LSB-1:0] == '0) && merge_o_stride_equal &&
         (row_count_t'(rd_rows_to_read) > row_count_t'(1));
@@ -513,7 +510,7 @@ module axi_linear_block_dma #(
 
     // 32 位地址更新拆分：rd_plan 采用低段进位选择，rd_cmd 复用空闲周期两拍完成 16+16 加法。
     if (REG_WIDTH == 32) begin : g_rd_addr_csel
-        (* keep = "true" *) logic [16:0] rd_plan_lo;
+        logic [16:0] rd_plan_lo;
         logic [15:0] rd_plan_hi1;
         assign rd_plan_lo = {1'b0, rd_plan_addr[15:0]} +
             (17'(rd_plan_selected) << ADDR_LSB);
@@ -885,7 +882,7 @@ module axi_linear_block_dma #(
         };
 
         // wr_cmd_step_addr: 直接将 +1 融入低段拍地址加法，消除串行 CARRY4
-        (* keep = "true" *) logic [16-ADDR_LSB:0] wr_step_lo;
+        logic [16-ADDR_LSB:0] wr_step_lo;
         logic [15:0] wr_step_hi1;
         assign wr_step_lo = {1'b0, wr_cmd_cur_addr[15:ADDR_LSB]} +
             (17-ADDR_LSB)'(m_axi_awlen) + (17-ADDR_LSB)'(1);
@@ -984,8 +981,8 @@ module axi_linear_block_dma #(
     if (ADDR_LSB > 2 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_grouped_write_shift
         logic [2*BUS_WIDTH-1:0] low_shifted_data;
         logic [2*BYTE_PER_BEAT-1:0] low_shifted_mask;
-        (* keep = 1 *) logic [2*BUS_WIDTH-1:8] low_shifted_upper_data;
-        (* keep = 1 *) logic [2*BYTE_PER_BEAT-1:1] low_shifted_upper_mask;
+        logic [2*BUS_WIDTH-1:8] low_shifted_upper_data;
+        logic [2*BYTE_PER_BEAT-1:1] low_shifted_upper_mask;
         logic [2*BUS_WIDTH-1:0] complete_shifted_data;
         logic [2*BYTE_PER_BEAT-1:0] complete_shifted_mask;
         // 低两位先选择四种字节偏移，高位只选择已经形成的部分结果。

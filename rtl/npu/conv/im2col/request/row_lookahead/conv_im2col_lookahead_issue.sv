@@ -3,7 +3,6 @@
 
 // 根据当前上下文选择首项或后续项范围，并同时检查格式、运行状态和清空条件。
 // 上下文状态明确有效时选择后续项范围，其余状态使用首项范围。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_lookahead_issue (
   input wire logic i_format_ready, // 格式与分块字段满足连续读取条件
   input wire logic i_stream, // 当前运行项处于等待或输出缓存数据的阶段

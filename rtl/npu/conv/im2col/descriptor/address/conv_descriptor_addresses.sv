@@ -147,69 +147,12 @@ module conv_descriptor_addresses #(
                            i_tap_step_bytes;
 
       if (!p_register_descriptor || p_preview_registered) begin : g_direct_sum
-        if (base == 0 && candidate >= 4) begin : g_fast_window_addr
-          // 窗口数据地址位于关键路径：
-          // 采用 7+6+6+13 纯行为级四段进位选择结构，+1 进位通过低位补 1'b1 单级求和实现，
-          // 避免综合器共享子表达式后串联两级加法器，全 32 位组合深度收敛至 6 级以内。
-          logic [31:0] op_a;
-          logic [31:0] op_b;
-          logic [7:0]  seg0_sum;
-          logic [6:0]  seg1_c0;
-          logic [7:0]  seg1_c1_ext;
-          logic [6:0]  seg2_c0;
-          logic [7:0]  seg2_c1_ext;
-          logic [12:0] seg3_c0;
-          logic [13:0] seg3_c1_ext;
-          logic        carry1;
-          logic        carry2;
-          logic        carry3;
-          logic [5:0]  seg1_sel;
-          logic [5:0]  seg2_sel;
-          logic [12:0] seg3_sel;
-
-          assign op_a = incoming_address_a[candidate][base];
-          assign op_b = p_is_sub ? ~incoming_address_step[candidate][base] :
-                                    incoming_address_step[candidate][base];
-
-          assign seg0_sum    = {1'b0, op_a[6:0]}   + {1'b0, op_b[6:0]}   + {7'd0, p_is_sub};
-          assign seg1_c0     = {1'b0, op_a[12:7]}  + {1'b0, op_b[12:7]};
-          assign seg1_c1_ext = {1'b0, op_a[12:7],  1'b1} + {1'b0, op_b[12:7],  1'b1};
-          assign seg2_c0     = {1'b0, op_a[18:13]} + {1'b0, op_b[18:13]};
-          assign seg2_c1_ext = {1'b0, op_a[18:13], 1'b1} + {1'b0, op_b[18:13], 1'b1};
-          assign seg3_c0     = op_a[31:19] + op_b[31:19];
-          assign seg3_c1_ext = {op_a[31:19], 1'b1} + {op_b[31:19], 1'b1};
-
-          assign carry1 = seg0_sum[7];
-          assign carry2 = seg1_c0[6] | (seg1_c1_ext[7] & carry1);
-          assign carry3 = seg2_c0[6] | (seg2_c1_ext[7] & seg1_c0[6]) |
-                          (seg2_c1_ext[7] & seg1_c1_ext[7] & carry1);
-
-          assign seg1_sel = carry1 ? seg1_c1_ext[6:1]  : seg1_c0[5:0];
-          assign seg2_sel = carry2 ? seg2_c1_ext[6:1]  : seg2_c0[5:0];
-          assign seg3_sel = carry3 ? seg3_c1_ext[13:1] : seg3_c0[12:0];
-          assign o_candidate_address[candidate][base] = {seg3_sel, seg2_sel, seg1_sel, seg0_sum[6:0]};
-        end else if (base == 0) begin : g_fast_row_addr
-          // 当前输出行数据地址：采用 16+16 两段进位选择加法，兼顾低面积与浅组合级数。
-          logic [16:0] low_sum;
-          logic [15:0] high_sum0;
-          logic [15:0] high_sum1;
-
-          assign low_sum   = {1'b0, incoming_address_a[candidate][base][15:0]} +
-                             {1'b0, incoming_address_step[candidate][base][15:0]};
-          assign high_sum0 = incoming_address_a[candidate][base][31:16] +
-                             incoming_address_step[candidate][base][31:16];
-          assign high_sum1 = incoming_address_a[candidate][base][31:16] +
-                             incoming_address_step[candidate][base][31:16] + 16'd1;
-          assign o_candidate_address[candidate][base] = {low_sum[16] ? high_sum1 : high_sum0, low_sum[15:0]};
-        end else begin : g_group_addr
-          // 通道组基址仅输出到候选端口，采用行为级 32 位加/减法以最小化 LUT 占用。
-          if (p_is_sub) begin : g_sub
-            assign o_candidate_address[candidate][base] =
-              incoming_address_a[candidate][base] - incoming_address_step[candidate][base];
-          end else begin : g_add
-            assign o_candidate_address[candidate][base] =
-              incoming_address_a[candidate][base] + incoming_address_step[candidate][base];
-          end
+        if (p_is_sub) begin : g_sub
+          assign o_candidate_address[candidate][base] =
+            incoming_address_a[candidate][base] - incoming_address_step[candidate][base];
+        end else begin : g_add
+          assign o_candidate_address[candidate][base] =
+            incoming_address_a[candidate][base] + incoming_address_step[candidate][base];
         end
       end else begin : g_saved_operands
         assign o_candidate_address[candidate][base] = 32'd0;

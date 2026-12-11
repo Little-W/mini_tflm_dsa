@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 配置、描述符和流传输按既有优先级选择已准备的回绕字段。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_wrap_update_select (
   input wire logic i_configuration, // 当前周期接收新配置。
   input wire logic i_commit, // 当前周期接收描述符。

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 指数累加器先保存数据及舍入进位，再在下一边沿更新三十二位累计结果。
-(* keep_hierarchy = "yes" *)
 module vector_softmax_accumulator (
     input  wire logic        clk, // 模块工作时钟。
     input  wire logic        rst_n, // 低有效复位输入。
@@ -27,12 +26,7 @@ module vector_softmax_accumulator (
     //! -----------
 
     assign sum_clear = !rst_n || i_clear;
-    parallel_prefix_add #(
-        .p_width(32), .p_group_width(8), .p_preserve_groups(1'b1)
-    ) u_accumulate (
-        .i_a(sum), .i_b({12'd0, value_stage}), .i_carry(increment_stage),
-        .o_sum(sum_next), .o_carry(unused_sum_carry)
-    );
+    assign {unused_sum_carry, sum_next} = {1'b0, sum} + {13'd0, value_stage} + 33'(increment_stage);
 
     //! 2. 保存输入与累计结果
     //! ---------------------

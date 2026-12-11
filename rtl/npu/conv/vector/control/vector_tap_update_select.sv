@@ -3,7 +3,6 @@
 
 // 并行形成参数初始化、卷积核推进和输出行推进的寄存器更新选择。
 // 深度卷积的较晚接收事件只参与最终归并，权重位置与输入纵坐标独立保持。
-(* keep_hierarchy = "yes" *)
 module vector_tap_update_select (
   input wire vector_engine_control_pkg::state_t i_state, // 当前向量执行状态
   input wire logic i_config_done, // 配置检查已经完成
@@ -20,7 +19,7 @@ module vector_tap_update_select (
   output logic [2:0] o_weight_select, // 配置初值、核初值、下一核位置的独热选择
   output logic [2:0] o_y_select // 原始纵坐标、下一行纵坐标、下一核纵坐标的独热选择
 );
-  (* keep = 1 *) logic dw_advance_allowed, other_advance;
+  logic dw_advance_allowed, other_advance;
   logic advance;
   logic initialize, output_position;
   logic [2:0] weight_select, y_select;

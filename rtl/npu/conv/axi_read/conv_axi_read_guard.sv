@@ -49,7 +49,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     logic request_page_fits;
     logic request_format_legal;
     logic direct_legal;
-    (* keep *) logic [3:0] fast_allocation;
+    logic [3:0] fast_allocation;
     logic [ADDR_W-1:0] word_addr;
     logic [ADDR_W-BUS_SHIFT-1:0] word_addr_upper_next;
     logic [32:0] next_word_address;
@@ -62,8 +62,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     wire direct_mode = SPLIT_GEMM_4K && !enable && state == IDLE;
     wire direct_ar = direct_mode && direct_legal && s_arvalid && m_arready;
     wire direct_last = direct_mode && m_rvalid && s_rready && m_rlast;
-    (* keep = 1 *) logic [BUS_BYTES-1:0] allocation_mask [4];
-    (* keep = 1 *) logic [3:0] allocation_has_byte;
+    logic [BUS_BYTES-1:0] allocation_mask [4];
+    logic [3:0] allocation_has_byte;
     logic allowed_word_has_byte;
     // Accepted AXI words and the internal word cursor are bus aligned.
     // Share the word-address comparisons across every byte in each range.
@@ -74,13 +74,10 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         wire after_base_word, before_end_word;
         wire at_base_word, at_end_word;
         // 各字节分组并行比较完整字地址，范围选择只组合比较结果。
-        (* keep_hierarchy = "yes" *) unsigned_compare #(.p_width(p_word_width)) u_base_word (
-            .i_a({1'b0,base_q[allocation][31:BUS_SHIFT]}),
-            .i_b(addr_q[32:BUS_SHIFT]),
-            .o_less(after_base_word), .o_equal(at_base_word));
-        (* keep_hierarchy = "yes" *) unsigned_compare #(.p_width(p_word_width)) u_end_word (
-            .i_a(addr_q[32:BUS_SHIFT]), .i_b(end_q[allocation][32:BUS_SHIFT]),
-            .o_less(before_end_word), .o_equal(at_end_word));
+        assign after_base_word = ({1'b0, base_q[allocation][31:BUS_SHIFT]} < addr_q[32:BUS_SHIFT]);
+        assign at_base_word    = ({1'b0, base_q[allocation][31:BUS_SHIFT]} == addr_q[32:BUS_SHIFT]);
+        assign before_end_word = (addr_q[32:BUS_SHIFT] < end_q[allocation][32:BUS_SHIFT]);
+        assign at_end_word     = (addr_q[32:BUS_SHIFT] == end_q[allocation][32:BUS_SHIFT]);
         for (genvar byte_lane=0; byte_lane<BUS_BYTES; byte_lane++) begin : g_byte_lane
             wire after_base_byte, before_end_byte;
             if (byte_lane==BUS_BYTES-1) begin : g_last_byte
@@ -99,8 +96,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         // 状态更新使用区间是否含有字节的条件，字节掩码独立保存到数据返回阶段。
         // 低位范围继续由逐字节比较归并，保留未知输入的四态行为。
         // 字内边界与完整字范围并行判断，再合并为状态推进条件。
-        (* keep = 1 *) logic before_end_present, overlapping_present;
-        (* keep = 1 *) logic allocation_before_end, allocation_at_end;
+        logic before_end_present, overlapping_present;
+        logic allocation_before_end, allocation_at_end;
         assign before_end_present = |before_end_byte_mask;
         assign overlapping_present = |overlapping_byte_mask;
         assign allocation_before_end = before_end_word && (after_base_word || at_base_word);
@@ -122,9 +119,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         // 页内末字索引只需首字索引加ARLEN，最高位直接表示请求是否跨页。
         // 页内末字使用三位分组进位，随后与各区间的结束位置并行比较。
         logic unused_last_word_carry;
-        parallel_prefix_add #(.p_width(p_page_word_w+1), .p_group_width(3), .p_preserve_groups(1'b1)) u_last_word (
-            .i_a({1'b0, request_addr_ext[11:BUS_SHIFT]}), .i_b((p_page_word_w+1)'(s_arlen)),
-            .i_carry(1'b0), .o_sum(request_last_word), .o_carry(unused_last_word_carry));
+        assign {unused_last_word_carry, request_last_word} =
+            {2'b0, request_addr_ext[11:BUS_SHIFT]} + (p_page_word_w + 2)'(s_arlen);
         conv_guard_page_boundary #(.p_width(p_page_word_w)) u_page_boundary (
             .i_offset(request_addr_ext[11:BUS_SHIFT]), .i_length(s_arlen),
             .o_fits(request_page_fits)
@@ -141,7 +137,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                 .i_a(request_addr_ext[32:12]), .i_b(end_q[allocation][32:12]),
                 .o_less(before_end_page), .o_equal(unused_page_equal));
             // 结束地址为开区间端点，页号关系与页内末字同时计算。
-            (* keep = 1 *) logic same_end_page, before_end_offset;
+            logic same_end_page, before_end_offset;
             assign same_end_page = request_addr_ext[32:12] == end_q[allocation][32:12];
             assign before_end_offset = request_last_word < {1'b0, end_q[allocation][11:BUS_SHIFT]};
             assign fast_allocation[allocation] = base_q[allocation] != 0 && !below_base &&
@@ -158,9 +154,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             conv_guard_range_compare #(.p_width(33), .p_preserve_equal_output(1'b0)) u_request_base (
                 .i_a(request_addr_ext), .i_b({1'b0,base_q[allocation]}),
                 .o_less(below_base), .o_equal(unused_base_equal));
-            unsigned_compare #(.p_width(33)) u_request_end (
-                .i_a(end_q[allocation]), .i_b(request_end),
-                .o_less(after_end), .o_equal(unused_end_equal));
+            assign after_end        = (end_q[allocation] < request_end);
+            assign unused_end_equal = 1'b0;
             assign fast_allocation[allocation] = base_q[allocation] != 0 &&
                 !below_base && !after_end;
         end

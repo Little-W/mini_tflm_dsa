@@ -3,7 +3,6 @@
 
 // 将当前任务错误、任务开始清零和高优先级错误归并为下一拍错误编码。
 // 保留末级选择边界，使任务开始信号只经过本级组合选择即可进入错误寄存器。
-(* keep_hierarchy = "yes" *)
 module vector_engine_error_select (
   input wire logic [1:0] i_local, // 当前状态对应的错误保持或更新结果。
   input wire logic i_idle, // 当前控制器处于任务接收状态。

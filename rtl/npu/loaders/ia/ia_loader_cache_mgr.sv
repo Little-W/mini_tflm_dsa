@@ -25,11 +25,11 @@ module ia_loader_cache_mgr #(
 ) (
     input  logic clk /* 工作时钟 */,
     input  logic rst_n /* 低有效复位 */,
-    input  logic compact_mode = 1'b0 /* 输入缓存采用8 位紧凑存储 */,
-    input  logic signed [DATA_WIDTH-1:0] compact_offset = '0 /* 紧凑8 位数据读出后恢复的有符号偏移 */,
-    input  logic [31:0] cfg_cache_blocks = 32'd0 /* 当前任务可使用的物理输入缓存块数 */,
-    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask = '0 /* 预先计算的有效缓存槽号掩码 */,
-    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] slot_base = '0 /* 当前帧对应的物理输入缓存起始槽号 */,
+    input  logic compact_mode /* 输入缓存采用8 位紧凑存储 */,
+    input  logic signed [DATA_WIDTH-1:0] compact_offset /* 紧凑8 位数据读出后恢复的有符号偏移 */,
+    input  logic [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
+    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
 
     output logic [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
     output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
@@ -38,7 +38,7 @@ module ia_loader_cache_mgr #(
     output logic [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
     output logic [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
     output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
-    input  logic [127:0] ram_port_rd_data [0:1] = '{default:'0} /* 两个输入存储端口同步返回的128 位数据 */,
+    input  logic [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
 
     // ---- 写入端 ----
     input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]      wr_slot /* DMA 返回数据写入的缓存槽号 */,
@@ -57,7 +57,7 @@ module ia_loader_cache_mgr #(
     input  logic                              l1_calc_done,    // L1组 calc_done 标记
     input  logic [$clog2(SIZE + 1)-1:0]       slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
     output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] row_table_index [3] /* 当前读取与后续预读所需的三个缓存槽号 */,
-    input logic [$clog2(SIZE+1)-1:0] row_table_value [3] = '{default:'0} /* 三个查询槽号返回的有效行数 */,
+    input logic [$clog2(SIZE+1)-1:0] row_table_value [3] /* 三个查询槽号返回的有效行数 */,
     output logic                              tile_done,       // 单 tile 输出完成
     output logic                              l1_done,         // L1组全部输出完成
     output logic                              ia_tile_start,   // 提前两个周期指示单 tile 首行
@@ -228,16 +228,8 @@ module ia_loader_cache_mgr #(
             input_data_q[lane*16 +: 16] : 16'd0;
         // 普通与紧凑格式共用列排列结果，紧凑偏移在选定列的低字节上完成。
         assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
-        always_comb begin
-          compact_data[lane*8 +: 8] = row_mask[lane] ?
-              compact_row[lane*8 +: 8] : empty_byte_q;
-          // 未知控制位使用通道偏移后排列的表达式，保留四态选择顺序。
-          case (^{column_q, input_mask_q})
-            1'b0, 1'b1: compact_data[lane*8 +: 8] = row_mask[lane] ?
-                shifted_compact_byte : empty_byte_q;
-            default: ;
-          endcase
-        end
+        assign compact_data[lane*8 +: 8] = row_mask[lane] ?
+            shifted_compact_byte : empty_byte_q;
       end
       always_ff @(posedge clk) begin
         input_data_q <= input_data;
@@ -260,7 +252,6 @@ module ia_loader_cache_mgr #(
       if (DMA_LANES == 8 && !p_zero_masked_write_data) begin : g_mask_qualified_data
         logic [255:0] repeated_data, shifted_data;
         logic [127:0] rotated_data, first_half_data;
-        // 八个输入元素共用循环排列，第一端口继续保留所有未选中元素的零值。
         assign repeated_data = {input_data_q[127:0], input_data_q[127:0]};
         assign shifted_data = repeated_data << (int'(column_q[2:0]) * 16);
         assign rotated_data = shifted_data[255:128];
@@ -268,21 +259,14 @@ module ia_loader_cache_mgr #(
           assign first_half_data[16*lane+:16] = row_mask[lane] ?
               rotated_data[16*lane+:16] : 16'd0;
         end
-        always_comb begin
-          ram_port_wr_data[0] = compact_q ? compact_data : wide_row[127:0];
-          ram_port_wr_data[1] = wide_row[255:128];
-          ram_shared_wr_data = ram_port_wr_en[1] ? wide_row[255:128] :
-              (compact_q ? compact_data : wide_row[127:0]);
-          case (^{column_q, compact_q, input_mask_q, ram_port_wr_en})
-            1'b0, 1'b1: begin
-              if (!compact_q) begin
-                ram_port_wr_data[0] = first_half_data;
-                ram_port_wr_data[1] = rotated_data;
-                ram_shared_wr_data = rotated_data;
-              end
-            end
-            default: ;
-          endcase
+        if (p_compact_supported) begin : g_compact_mux
+          assign ram_port_wr_data[0] = compact_q ? compact_data : first_half_data;
+          assign ram_port_wr_data[1] = rotated_data;
+          assign ram_shared_wr_data  = compact_q ? compact_data : rotated_data;
+        end else begin : g_wide_only
+          assign ram_port_wr_data[0] = first_half_data;
+          assign ram_port_wr_data[1] = rotated_data;
+          assign ram_shared_wr_data  = rotated_data;
         end
       end else begin : g_zero_masked_data
         assign ram_port_wr_data[0] = compact_q ? compact_data : wide_row[127:0];
@@ -508,10 +492,7 @@ module ia_loader_cache_mgr #(
   logic [ROW_CNT_W-1:0] start_next_rows, active_next_rows;
   logic issue_row_is_last;
   // 行末直接检查加一等式，输入位进位和比较并行求解。
-  add_equal #(.p_width(ROW_CNT_W)) u_issue_row_end (
-    .i_a(issue_row_idx_r), .i_b(ROW_CNT_W'(0)), .i_carry_in(1'b1),
-    .i_target(issue_rows_r), .o_equal(issue_row_is_last)
-  );
+  assign issue_row_is_last = ((issue_row_idx_r + ROW_CNT_W'(1)) == issue_rows_r);
   // 起始组和正在发送的组并行读取下一槽行数，状态选择只位于末级。
   // 固定加一的每一位只取决于低位全一条件，起始槽和当前槽并行计算。
   for (genvar bit_index = 0; bit_index < SLOT_W; bit_index++) begin : g_next_slot
@@ -632,21 +613,19 @@ module ia_loader_cache_mgr #(
         end
       end
 
-      for (int j = 0; j < SIZE; j++) begin
-        rd_en_pipe[j]     <= src_rd_en;
-        rd_addr_pipe[j]   <= src_rd_addr;
-      end
+      rd_en_pipe[0]   <= src_rd_en;
+      rd_addr_pipe[0] <= src_rd_addr;
 
     end
   end
 
   // =====================================================================
-  // RAM 读地址生成（由移位管线直接驱动）
+  // RAM 读地址生成（所有通道共用同一拍读命令）
   // =====================================================================
   always_comb begin
     for (int j = 0; j < SIZE; j++) begin
-      ram_rd_en[j]   = rd_en_pipe[j];
-      ram_rd_addr[j] = rd_addr_pipe[j];
+      ram_rd_en[j]   = rd_en_pipe[0];
+      ram_rd_addr[j] = rd_addr_pipe[0];
     end
   end
 

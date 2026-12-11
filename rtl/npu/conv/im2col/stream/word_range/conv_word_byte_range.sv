@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 独立检查固定字节编号是否落在当前字内剩余范围中。
-(* keep_hierarchy = "yes" *)
 module conv_word_byte_range #(
   parameter int p_offset_width = 3,
   parameter int p_word_bytes = 8,

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 检查请求列数是否处于一至配置最大列数的有效区间。
-(* keep_hierarchy = "yes" *)
 module conv_window_cols_range #(
   parameter int p_max_cols = 16
 ) (

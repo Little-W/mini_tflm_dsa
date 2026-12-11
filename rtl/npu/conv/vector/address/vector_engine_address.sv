@@ -70,8 +70,8 @@ module vector_engine_address #(
   input wire logic i_wr_busy, // 共享 DMA 仍在执行写入。
   input wire logic i_read_done_q, // 已保存的 DMA 读取完成状态。
   input wire vector_engine_control_pkg::state_t i_state, // 向量控制器当前的状态编码。
-  input wire logic i_state_soft_lut_read = 1'b0, // 控制器正在读取 Softmax 指数近似表。
-  input wire logic i_state_pool_read = 1'b0, // 控制器正在读取池化输入数据。
+  input wire logic i_state_soft_lut_read, // 控制器正在读取 Softmax 指数近似表。
+  input wire logic i_state_pool_read, // 控制器正在读取池化输入数据。
   input wire logic i_state_failed, // 控制器正在处理任务错误。
   input wire logic i_state_compute_commit, // 控制器正在提交本轮计算结果。
   input wire logic i_state_dw_execute, // 控制器正在发射深度卷积计算。
@@ -79,7 +79,7 @@ module vector_engine_address #(
   input wire logic i_state_dw_finish, // 控制器正在完成当前深度卷积输出位置。
   input wire logic i_window_fetch_phase, // 当前状态允许继续预取输入窗口。
   input wire vector_engine_control_pkg::load_t i_load_kind, // 当前 DMA 读取的数据类型。
-  input wire logic [5:0] i_load_read_select = 6'b000000, // 各类读取来源的独立选择标志。
+  input wire logic [5:0] i_load_read_select, // 各类读取来源的独立选择标志。
   input wire vector_engine_pkg::vector_engine_cfg_t i_c, // 当前已保存的向量任务配置。
   input wire logic i_spatial, // 当前任务为深度卷积或空间池化运算。
   input wire logic i_depthwise, // 当前任务执行八位深度卷积。
@@ -185,8 +185,8 @@ module vector_engine_address #(
   output logic o_pool_read_complete_saved, // DMA 完成时保存的池化输入数量完整条件。
   output logic [31:0] o_position_next, // 当前线性输出位置加一后的结果。
   output logic [31:0] o_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
-  input wire logic i_zo_ema = 1'b0,
-  input wire logic i_zo_upd = 1'b0
+  input wire logic i_zo_ema,
+  input wire logic i_zo_upd
 );
   logic start;
   vector_engine_pkg::vector_engine_cfg_t cfg;
@@ -305,7 +305,7 @@ module vector_engine_address #(
   logic [1:0] input_bank_mask;
   logic [3:0] input_ready;
   logic [3:0] input_reserved;
-  (* keep = 1 *) logic input_drain_ready;
+  logic input_drain_ready;
   logic [p_input_index_w-1:0] input_read_base;
   logic [p_input_index_w-1:0] input_response_base;
   logic [31:0] window_received;
@@ -538,7 +538,7 @@ module vector_engine_address #(
   logic input_slot_release;
   logic input_ready_clear_all;
   logic input_ready_release;
-  (* keep = 1 *) logic input_drain_local_idle;
+  logic input_drain_local_idle;
   logic window_slot_available;
   logic window_request_idle;
   logic window_request_release_enabled;
@@ -592,8 +592,8 @@ module vector_engine_address #(
   logic [p_input_index_w:0] pool_count_i_b;
   logic [p_input_index_w:0] pool_count_i_target;
   logic pool_count_i_carry;
-  (* keep = 1 *) logic pool_count_o_equal;
-  (* keep = 1 *) logic pool_received_equal;
+  logic pool_count_o_equal;
+  logic pool_received_equal;
   logic pool_receive_complete;
   logic unused_position_carry;
   logic [31:0] read_address_base;
@@ -606,7 +606,7 @@ module vector_engine_address #(
   logic [1:0] unused_read_address_carry;
   logic [31:0] parameter_stride_i_b;
   logic parameter_stride_carry;
-  (* keep = 1 *) logic parameter_stride_equal;
+  logic parameter_stride_equal;
   logic parameter_bases_equal;
   logic [31:0] parameter_row_stride_next;
   logic parameter_two_rows_next;
@@ -665,25 +665,10 @@ module vector_engine_address #(
   assign window_count_i_increment = 32'(window_response_count);
   assign window_count_i_target = 32'(active);
   assign window_count_i_carry = 1'b0;
-  add_equal #(.p_width(32)) u_window_count_equal (
-      .i_a(window_count_i_value), .i_b(window_count_i_increment),
-      .i_target(window_count_i_target), .i_carry_in(window_count_i_carry),
-      .o_equal(window_count_o_equal)
-  );
-  // 本拍元素数只进入低段加法，高段预先准备全部传播条件。
-  vector_window_count_add #(.p_width(32), .p_increment_width($clog2(p_window_lanes+1))) u_window_count_sum (
-      .i_value(window_count_i_value), .i_increment(window_response_count), .o_sum(window_count_o_sum)
-  );
+  assign window_count_o_sum = window_count_i_value + window_count_i_increment;
+  assign window_count_o_equal = (window_count_o_sum == window_count_i_target);
   assign unused_window_count_carry = 1'b0;
-  // 每组三位并行检查核列编号，组间归并供坐标与范围选择共同使用。
-  localparam int p_column_equal_groups = (p_tap_count_w + 2) / 3;
-  (* keep = 1 *) logic [p_column_equal_groups-1:0] kernel_column_equal;
-  for (genvar group = 0; group < p_column_equal_groups; group++) begin : g_kernel_column_equal
-    localparam int p_group_width = p_tap_count_w-3*group < 3 ? p_tap_count_w-3*group : 3;
-    assign kernel_column_equal[group] =
-        kx[3*group+:p_group_width] == kernel_last_column[3*group+:p_group_width];
-  end
-  assign kernel_column_end = &kernel_column_equal;
+  assign kernel_column_end = (kx == kernel_last_column);
   assign next_column_x = $signed(coordinate_step_o_value[0]);
   assign next_row_y = $signed(coordinate_step_o_value[1]);
 
@@ -756,51 +741,20 @@ module vector_engine_address #(
   always_ff @(posedge clk) begin
     if (rd_done) pool_read_complete_saved <= pool_receive_complete;
   end
-  add_equal #(.p_width(p_input_index_w+1)) u_pool_count_equal (
-      .i_a(pool_count_i_a), .i_b(pool_count_i_b), .i_target(pool_count_i_target),
-      .i_carry_in(pool_count_i_carry), .o_equal(pool_count_o_equal)
-  );
+  assign pool_count_o_equal = (pool_count_i_a + pool_count_i_b) == pool_count_i_target;
 
   // 像素位置的递增结果供完成判断和状态更新共同使用。
-  parallel_prefix_add #(.p_width(32), .p_preserve_groups(1'b1)) u_position_next (
-      .i_a(position), .i_b(32'd0), .i_carry(1'b1),
-      .o_sum(position_next), .o_carry(unused_position_carry)
-  );
+  assign position_next = position + 32'd1;
+  assign unused_position_carry = 1'b0;
 
-  // 有效通道数只影响低位；高位比较与低位加法并行执行，保留三十二位回绕。
-  assign vector_low_sum = {1'b0, vector_offset[p_active_count_w-1:0]} + {1'b0, active};
-  unsigned_compare #(.p_width(32-p_active_count_w)) u_vector_length_compare (
-      .i_a(vector_offset[31:p_active_count_w]), .i_b(c.length[31:p_active_count_w]),
-      .o_less(vector_high_less), .o_equal(vector_high_equal)
-  );
-  assign vector_high_next_equal =
-      ((vector_offset[31:p_active_count_w] ^ c.length[31:p_active_count_w]) ==
-       {(vector_offset[30:p_active_count_w] & ~c.length[30:p_active_count_w]), 1'b1});
-  assign vector_high_next_less = (vector_high_less && !vector_high_next_equal) ||
-      ((&vector_offset[31:p_active_count_w]) && (|c.length[31:p_active_count_w]));
-  assign vector_has_more_comb = vector_low_sum[p_active_count_w] ?
-      (vector_high_next_less || (vector_high_next_equal &&
-          (vector_low_sum[p_active_count_w-1:0] < c.length[p_active_count_w-1:0]))) :
-      (vector_high_less || (vector_high_equal &&
-          (vector_low_sum[p_active_count_w-1:0] < c.length[p_active_count_w-1:0])));
-  // 剩余长度复用低位偏移加法；低位借位与加法进位共同决定高位的递增量。
-  // 逐位检查高位差值是否为零，只保留下一批需要的有效通道数。
-  assign vector_remaining_low = {1'b0, c.length[p_active_count_w-1:0]} -
-      {1'b0, vector_low_sum[p_active_count_w-1:0]};
-  assign vector_high_increment = (32-p_active_count_w)'({
-      vector_low_sum[p_active_count_w] && vector_remaining_low[p_active_count_w],
-      vector_low_sum[p_active_count_w] ^ vector_remaining_low[p_active_count_w]});
-  assign vector_remaining_carry_needed = vector_offset[31:p_active_count_w] ^
-      vector_high_increment ^ c.length[31:p_active_count_w];
-  assign vector_remaining_carry_generated =
-      (vector_offset[31:p_active_count_w] & vector_high_increment) |
-      ((vector_offset[31:p_active_count_w] | vector_high_increment) & ~c.length[31:p_active_count_w]);
-  assign {unused_vector_remaining_carry, vector_remaining_carry_expected} =
-      {vector_remaining_carry_generated, 1'b0};
-  assign vector_remaining_high_zero = vector_remaining_carry_needed == vector_remaining_carry_expected;
-  assign vector_next_active_comb = vector_remaining_high_zero &&
-      vector_remaining_low[p_active_count_w-1:0] < p_active_count_w'(p_tile) ?
-      vector_remaining_low[p_active_count_w-1:0] : p_active_count_w'(p_tile);
+  // 共用一次 33 位减法同时生成剩余元素数与 vector_has_more_comb。
+  logic [31:0] vector_offset_next_val;
+  logic [32:0] vector_remaining_ext;
+  assign vector_offset_next_val = vector_offset + 32'(active);
+  assign vector_remaining_ext = {1'b0, c.length} - {1'b0, vector_offset_next_val};
+  assign vector_has_more_comb = !vector_remaining_ext[32] && (vector_remaining_ext[31:0] != 32'd0);
+  assign vector_next_active_comb = (vector_remaining_ext[31:0] < 32'(p_tile)) ?
+      p_active_count_w'(vector_remaining_ext[31:0]) : p_active_count_w'(p_tile);
   // 一个分块的偏移和有效通道数在计算期间保持稳定，转移周期使用准备好的条件。
   always_ff @(posedge clk) begin
     vector_has_more <= vector_has_more_comb;
@@ -957,7 +911,7 @@ module vector_engine_address #(
   // 每个槽位并行生成接收和释放条件，就绪信号只参与最后的数据选择。
   // 同周期返回完成优先释放对应槽位，初始化和错误恢复同时清空全部槽位。
   for (genvar bank = 0; bank < 4; bank++) begin : g_input_reservation
-    (* keep = 1 *) logic request_selected, release_selected;
+    logic request_selected, release_selected;
     assign request_selected = window_slot_available && (wf_bank == 2'(bank)) &&
         ((p_pe_count < 16 && depthwise) || (depthwise && !window_response_fault) ||
          !input_ready[bank] || input_slot_release);
@@ -1073,35 +1027,13 @@ module vector_engine_address #(
   assign rd_start = rd_req && rd_granted;
 
   // 等距参数数组由二维 DMA 连续读取，接收端在每行结束后切换参数类型。
-  // 采用 16+16 进位选择行为级减法，将 32 位地址差值组合深度压缩至 6 级以内。
-  logic [16:0] param_stride_lo, param_stride_hi0, param_stride_hi1;
-  assign parameter_stride_i_b = ~c.multiplier_base;
-  assign param_stride_lo  = {1'b0, c.shift_base[15:0]}  + {1'b0, parameter_stride_i_b[15:0]}  + 17'd1;
-  assign param_stride_hi0 = {1'b0, c.shift_base[31:16]} + {1'b0, parameter_stride_i_b[31:16]};
-  assign param_stride_hi1 = {1'b0, c.shift_base[31:16]} + {1'b0, parameter_stride_i_b[31:16]} + 17'd1;
-  assign parameter_row_stride_next = {
-      param_stride_lo[16] ? param_stride_hi1[15:0] : param_stride_hi0[15:0],
-      param_stride_lo[15:0]
-  };
-  assign parameter_stride_carry = param_stride_lo[16] ? param_stride_hi1[16] : param_stride_hi0[16];
-  add_equal #(.p_width(32)) u_parameter_stride_equal (
-      .i_a(c.bias_base), .i_b(c.shift_base), .i_target({c.multiplier_base[30:0], 1'b0}),
-      .i_carry_in(1'b0), .o_equal(parameter_stride_equal)
-  );
-  parallel_equal #(.p_width(32)) u_parameter_bases_equal (
-      .i_a(c.shift_base), .i_b(c.multiplier_base), .o_equal(parameter_bases_equal)
-  );
-  // 地址相等判断与减法借位并行生成，严格递增条件直接合并两个单比特结果。
-  always_comb begin
-    case (^{c.shift_base, c.multiplier_base})
-      1'b0, 1'b1: parameter_two_rows_next = parameter_stride_carry && !parameter_bases_equal;
-      default: parameter_two_rows_next = c.shift_base > c.multiplier_base;
-    endcase
-  end
-  parallel_unsigned_compare #(.p_width(32)) u_parameter_bias_order (
-      .i_a(c.bias_base), .i_b(c.multiplier_base),
-      .o_less(parameter_bias_before_multiplier), .o_equal(unused_parameter_bias_equal)
-  );
+  // 共用一次 33 位减法计算参数行步长与顺序关系（仅在 CHECK 状态寄存一次）。
+  logic [32:0] parameter_row_stride_ext;
+  assign parameter_row_stride_ext = {1'b0, c.shift_base} - {1'b0, c.multiplier_base};
+  assign parameter_row_stride_next = parameter_row_stride_ext[31:0];
+  assign parameter_stride_equal = (c.bias_base + c.shift_base) == {c.multiplier_base[30:0], 1'b0};
+  assign parameter_two_rows_next = !parameter_row_stride_ext[32] && (parameter_row_stride_ext[31:0] != 32'd0);
+  assign parameter_bias_before_multiplier = c.bias_base < c.multiplier_base;
   assign parameter_three_rows_next = c.bias_base!=0 &&
       !(depthwise && c.vector_s16) &&
       parameter_bias_before_multiplier && parameter_two_rows_next &&
@@ -1131,6 +1063,7 @@ module vector_engine_address #(
   // 低八位突发编码直接判断减一的借位，避免先向上取整再减一。
   function automatic logic [7:0] burst_length_from_bytes(input logic [31:0] value);
     burst_length_from_bytes = 8'(((value+p_bus_bytes-1)>>p_bus_shift)-1);
+`ifndef SYNTHESIS
     if (p_bus_shift <= 24) begin
       case (^value)
         1'b0, 1'b1: begin
@@ -1142,6 +1075,7 @@ module vector_engine_address #(
         default: begin end
       endcase
     end
+`endif
   endfunction
 
   // 预寄存静态移位选择，避免 LCV-QZO 模式叠加到 load_read_select -> DMA 基址关键路径。
@@ -1219,6 +1153,7 @@ module vector_engine_address #(
     .o_carry(unused_read_address_carry)
   );
   always_comb begin
+    logic [31:0] burst_bytes_sel;
     rd_im2col = 1'b0;
     rd_p0 = 0;
     rd_q0 = 0;
@@ -1254,32 +1189,41 @@ module vector_engine_address #(
       default: begin
       end
     endcase
-    rd_burst_len_m1 = burst_length_from_bytes(load_bytes);
-    if (p_registered_read_phase ? i_state_soft_lut_read :
-        (state==vector_engine_control_pkg::SOFT_LUT_REQ || state==vector_engine_control_pkg::SOFT_LUT_WAIT)) begin
-      rd_use_16bits=0;rd_valid_cols=4;rd_burst_len_m1=0;
-    end
-    if (p_registered_read_phase ? i_state_pool_read :
-        (state==vector_engine_control_pkg::POOL_LOAD_REQ || state==vector_engine_control_pkg::POOL_LOAD_WAIT)) begin
+    burst_bytes_sel = load_bytes;
+    if (read_select_i_lut_read) begin
       rd_use_16bits = 1'b0;
-      if (channels==32'(active)) begin
-        rd_rows_to_read=1;rd_valid_cols=32'(pool_elements);rd_row_stride=0;
-        rd_burst_len_m1=burst_length_from_bytes(32'(pool_elements));
+      rd_valid_cols = 32'd4;
+    end
+    if (read_select_i_pool_read) begin
+      rd_use_16bits = 1'b0;
+      if (channels == 32'(active)) begin
+        rd_rows_to_read = 32'd1;
+        rd_valid_cols = 32'(pool_elements);
+        rd_row_stride = 32'd0;
+        burst_bytes_sel = 32'(pool_elements);
       end else begin
-        rd_rows_to_read=32'(pool_pixels);rd_valid_cols=32'(active);rd_row_stride=channels;
-        rd_burst_len_m1=burst_length_from_bytes(32'(active));
+        rd_rows_to_read = 32'(pool_pixels);
+        rd_valid_cols = 32'(active);
+        rd_row_stride = channels;
+        burst_bytes_sel = 32'(active);
       end
     end
+    rd_burst_len_m1 = (read_select_i_lut_read && !read_select_i_pool_read) ? 8'd0 : burst_length_from_bytes(burst_bytes_sel);
     param_bad = 1'b0;
     for(int word=0;word<p_bus_width/32;word++) begin
-      if(state==vector_engine_control_pkg::LOAD_WAIT && rd_raw_valid && ((32'(rd_col_base)>>2)+32'(word))<active)
+      logic [31:0] pw;
+      logic lt_m31, gt_7, gt_30;
+      pw = rd_raw_data[word*32+:32];
+      lt_m31 = pw[31] && !((&pw[30:5]) && (|pw[4:0]));
+      gt_7   = !pw[31] && (|pw[30:3]);
+      gt_30  = !pw[31] && ((|pw[30:5]) || (&pw[4:0]));
+      if(state==vector_engine_control_pkg::LOAD_WAIT && rd_raw_valid &&
+         ((rd_col_base>>2) + p_input_index_w'(word)) < p_input_index_w'(active))
         if (depthwise && c.vector_s16)
-          param_bad |= load_kind==vector_engine_control_pkg::LD_SHIFT &&
-              ($signed(rd_raw_data[word*32+:32]) < -31 || $signed(rd_raw_data[word*32+:32]) > 7);
+          param_bad |= (load_kind==vector_engine_control_pkg::LD_SHIFT) && (lt_m31 || gt_7);
         else
-          param_bad |= (load_kind==vector_engine_control_pkg::LD_SHIFT && ($signed(rd_raw_data[word*32+:32])<-31 ||
-                       $signed(rd_raw_data[word*32+:32])>30)) ||
-                       (load_kind==vector_engine_control_pkg::LD_MULT && $signed(rd_raw_data[word*32+:32])<0);
+          param_bad |= ((load_kind==vector_engine_control_pkg::LD_SHIFT) && (lt_m31 || gt_30)) ||
+                       ((load_kind==vector_engine_control_pkg::LD_MULT) && pw[31]);
     end
   end
 
@@ -1314,6 +1258,7 @@ module vector_engine_address #(
       .i_channel(write_channel_offset), .o_address(write_origin_fast),
       .o_carry(unused_write_origin_carry)
   );
+`ifndef SYNTHESIS
   parallel_prefix_add #(.p_width(32), .p_group_width(8), .p_preserve_groups(1'b0)) u_write_origin_four_state (
       .i_a(c.output_base), .i_b(write_address_offset), .i_carry(1'b0),
       .o_sum(write_origin_four_state), .o_carry(unused_write_origin_four_state_carry)
@@ -1324,6 +1269,9 @@ module vector_engine_address #(
       default: write_origin_next = write_origin_four_state;
     endcase
   end
+`else
+  assign write_origin_next = write_origin_fast;
+`endif
 endmodule
 
 `default_nettype wire

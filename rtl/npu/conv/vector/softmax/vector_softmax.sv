@@ -87,9 +87,7 @@ module vector_softmax #(
   logic output_increment;
   logic [7:0] output_rounded_byte;
   logic output_above_range;
-  (* keep = 1 *) logic [7:0] output_byte_direct, output_byte_increment;
   logic [31:0] reciprocal_rounded_word;
-  logic [3:0] reciprocal_byte_carry;
   logic reciprocal_above_range;
   logic signed [31:0] reciprocal_rounded_q31;
   logic signed [33:0] update_scaled;
@@ -140,40 +138,15 @@ module vector_softmax #(
   assign output_shift1 =result_shift[0] ?
       {output_shift2[17],output_shift2[17:2],(|output_shift2[1:0])} : output_shift2;
   assign output_increment =output_shift1[1] && (output_shift1[0] || output_shift1[2]);
-  // 两个舍入结果并行计算，保护位仅选择已完成的结果。
-  assign output_byte_direct = output_shift1[9:2] + 8'd0;
-  assign output_byte_increment = output_shift1[9:2] + 8'd1;
-  always_comb begin
-    case (output_increment)
-      1'b0: output_rounded_byte = output_byte_direct;
-      1'b1: output_rounded_byte = output_byte_increment;
-      default: output_rounded_byte = output_shift1[9:2] + 8'(output_increment);
-    endcase
-  end
+  // 原生八位舍入与饱和判断。
+  assign output_rounded_byte = output_shift1[9:2] + 8'(output_increment);
+  assign output_above_range = (output_shift1[9:2] == 8'd255) ||
+      (output_increment && (output_shift1[9:2] == 8'd254));
 
-  // 饱和资格直接比较舍入前的八位值，与结果递增并行完成。
-  always_comb begin
-    case (output_increment)
-      1'b0: output_above_range = output_shift1[9:2] >= 8'd255;
-      1'b1: output_above_range = output_shift1[9:2] >= 8'd254;
-      default: output_above_range = ({1'b0, output_shift1[9:2]} + 9'(output_increment)) >= 9'd255;
-    endcase
-  end
-
-  // 正向饱和条件由舍入前的商确定，商等于最大值时输出仍为最大值。
-  // 四个字节分别递增，低位全一条件并行提供各字节的进位。
+  // 正向饱和条件由舍入前的商确定，原生 32 位递增利用 CARRY4。
   assign reciprocal_above_range = !reciprocal_quotient_q[32] &&
       (reciprocal_quotient_q[31] || (&reciprocal_quotient_q[30:0]));
-  assign reciprocal_byte_carry[0] = reciprocal_increment_q;
-  for (genvar part = 0; part < 4; part++) begin : g_reciprocal_round
-    logic unused_carry;
-    if (part > 0) begin : g_carry
-      assign reciprocal_byte_carry[part] = reciprocal_increment_q &&
-          (&reciprocal_quotient_q[8*part-1:0]);
-    end
-    assign {unused_carry, reciprocal_rounded_word[8*part +: 8]} =
-        {1'b0, reciprocal_quotient_q[8*part +: 8]} + 9'(reciprocal_byte_carry[part]);
-  end
+  assign reciprocal_rounded_word = reciprocal_quotient_q[31:0] + 32'(reciprocal_increment_q);
   assign reciprocal_rounded_q31 = reciprocal_above_range ?
       32'sh7fff_ffff : $signed(reciprocal_rounded_word);
   assign update_scaled ={reciprocal_q31,2'b00};
@@ -183,13 +156,8 @@ module vector_softmax #(
   // 初值和迭代更新共用完整三十二位模加法，操作数选择与后续舍入分属不同周期。
   assign estimate_lhs = estimate_initial_q ? 32'd1515870810 : estimate;
   assign estimate_rhs = estimate_initial_q ? reciprocal_q31 : update_saturated;
-  // 采用 16+16 进位选择行为级加法，压缩 32 位倒数迭代加法关键路径并降低 LUT 占用。
-  logic [16:0] est_sum_lo, est_sum_hi0, est_sum_hi1;
-  assign est_sum_lo  = {1'b0, estimate_lhs[15:0]}  + {1'b0, estimate_rhs[15:0]};
-  assign est_sum_hi0 = {1'b0, estimate_lhs[31:16]} + {1'b0, estimate_rhs[31:16]};
-  assign est_sum_hi1 = {1'b0, estimate_lhs[31:16]} + {1'b0, estimate_rhs[31:16]} + 17'd1;
-  assign estimate_next = {est_sum_lo[16] ? est_sum_hi1[15:0] : est_sum_hi0[15:0], est_sum_lo[15:0]};
-  assign unused_estimate_carry = est_sum_lo[16] ? est_sum_hi1[16] : est_sum_hi0[16];
+  // 原生 32 位加法利用 FPGA CARRY4 进位链节省 LUT。
+  assign {unused_estimate_carry, estimate_next} = {1'b0, estimate_lhs} + {1'b0, estimate_rhs};
   assign residual_next = 32'h2000_0000 - $unsigned(reciprocal_q31);
   assign reciprocal_scaled ={estimate,1'b0};
   assign reciprocal_saturated =

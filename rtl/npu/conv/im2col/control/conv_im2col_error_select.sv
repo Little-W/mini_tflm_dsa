@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 // 配置、描述符和运行分支只在末级选择完整的错误标志。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_error_select (
   input wire logic i_configuration, // 当前周期接收新配置。
   input wire logic i_commit, // 当前周期接收描述符。

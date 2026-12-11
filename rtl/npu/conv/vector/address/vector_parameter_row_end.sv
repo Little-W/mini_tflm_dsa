@@ -3,7 +3,6 @@
 
 // 判断当前 DMA 总线拍是否覆盖参数数组末尾，每个参数占四字节。
 // 列索引、拍字节数和元素数保持完整三十二位运算语义，输出为当前周期组合资格。
-(* keep_hierarchy = "yes" *)
 module vector_parameter_row_end #(
     parameter int p_column_width = 6,
     parameter int p_active_width = 5,

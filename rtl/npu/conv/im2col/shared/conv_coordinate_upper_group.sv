@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 检查连续高位的零值进位关系，两位结果只需要六个输入信号。
-(* keep_hierarchy = "yes" *)
 module conv_coordinate_upper_group #(
   parameter int p_bits = 2
 ) (

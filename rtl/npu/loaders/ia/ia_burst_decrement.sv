@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
 
-// 将矩阵块每行拍数转换为八位突发长度减一字段，保持完整输入的四态传播。
-(* keep_hierarchy = "yes" *)
+// 将矩阵块每行拍数转换为八位突发长度减一字段。
 module ia_burst_decrement #(
     parameter int unsigned p_width = 32
 ) (

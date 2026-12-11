@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 使用共用高位条件和短低位比较，确定一个固定通道是否处于剩余范围内。
-(* keep_hierarchy = "yes" *)
 module conv_group_lane_range #(
   parameter int unsigned p_width = 4,
   parameter int unsigned p_lane = 0

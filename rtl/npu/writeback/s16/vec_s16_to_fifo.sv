@@ -22,9 +22,9 @@ module vec_s16_to_fifo #(
     output logic [BUS_WIDTH/8-1:0]       output_mask /* 当前输出拍的有效字节掩码 */,
     output logic [BUS_WIDTH-1:0]         output_data /* 当前输出拍的总线数据 */,
     output logic                         fifo_full_flag /* 结果存储余量不足以接收下一计算组 */,
-    input wire logic i_full_select = 1'b1, // 当前任务选择十六位输出缓冲。
-    input wire logic i_output_pending = 1'b1, // 当前计算分组需要生成最终输出。
-    input wire logic i_other_full = 1'b0, // 八位输出缓冲的容量阻塞状态。
+    input wire logic i_full_select, // 当前任务选择十六位输出缓冲。
+    input wire logic i_output_pending, // 当前计算分组需要生成最终输出。
+    input wire logic i_other_full, // 八位输出缓冲的容量阻塞状态。
     output logic o_issue_full // 所选输出缓冲需要暂停当前输入分组。
 );
 
@@ -58,8 +58,8 @@ module vec_s16_to_fifo #(
     logic data_valid;
     logic ram_read_valid_q;
     logic [VLEN*16-1:0] ram_rd_data;
-    (* keep = 1 *) logic [BUS_WIDTH-1:0] selected_read_data;
-    (* keep = 1 *) logic [BUS_WIDTH/8-1:0] selected_read_mask;
+    logic [BUS_WIDTH-1:0] selected_read_data;
+    logic [BUS_WIDTH/8-1:0] selected_read_mask;
     logic [MEM_ADDR_W-1:0] ram_wr_addr;
     logic [MEM_ADDR_W-1:0] ram_rd_addr;
     logic [PTR_WIDTH-1:0] next_read_row;

@@ -3,7 +3,6 @@
 
 // 部分和写入资格同时检查目标地址、读取碰撞和当前访问状态。
 // 各项地址关系独立计算，请求信号在本模块内直接形成最终写入条件。
-(* keep_hierarchy = "yes" *)
 module ps_channel_write_enable (
     input wire logic i_write_request, // 当前通道的部分和写入请求
     input wire logic i_read_request, // 当前通道的部分和读取请求

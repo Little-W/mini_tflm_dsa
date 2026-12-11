@@ -159,7 +159,7 @@ module conv_cache_metadata_way #(
       end
       logic lookup_selected_valid;
       if (p_preview_request) begin : g_parallel_input
-        (* keep = 1 *) logic [1:0] input_forwarded_valid;
+        logic [1:0] input_forwarded_valid;
         logic [3:0] formal_candidates;
         logic parallel_selected_valid;
         // 两种输入分别读取有效位并转发同拍写入，来源选择只处理一位结果。

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 同时归并列、归约、通道组和缓存字的推进结果，形成连续读取资格。
-(* keep_hierarchy = "yes" *)
 module conv_stream_request_eligible (
   input wire logic i_zero_stream, // 当前状态仅输出补零数据
   input wire logic i_column_after, // 本次输出之后仍有分块列

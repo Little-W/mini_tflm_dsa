@@ -82,12 +82,8 @@ module conv_im2col_row_lookahead #(
       output_step_source = following_output_x[15:0];
     end
   end
-  conditional_increment #(.p_width(17), .p_group_width(6)) u_input_step (
-    .i_value({1'b0,input_step_source}), .i_enable(1'b1), .o_result(next_input_x)
-  );
-  conditional_increment #(.p_width(17), .p_group_width(6)) u_output_step (
-    .i_value({1'b0,output_step_source}), .i_enable(1'b1), .o_result(next_output_x)
-  );
+  assign next_input_x  = {1'b0, input_step_source} + 17'd1;
+  assign next_output_x = {1'b0, output_step_source} + 17'd1;
   assign continuing_ready = format_ready && i_stream &&
       following_row < i_rows &&
       following_input_x < {1'b0,i_configuration.input_w} &&

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 统一配置、描述符、归约解码和流式推进的组范围优先级，输出完整候选选择。
-(* keep_hierarchy = "yes" *)
 module conv_group_range_choice (
   input wire logic i_configure, // 当前周期接收新配置
   input wire logic i_commit, // 当前周期提交有效的快速描述符

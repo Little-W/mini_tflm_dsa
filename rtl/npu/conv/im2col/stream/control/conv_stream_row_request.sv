@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 下一行读取只依赖本行结束、行起点和数据字是否可直接使用。
-(* keep_hierarchy = "yes" *)
 module conv_stream_row_request (
   input wire logic i_selected, // 当前选择下一行推进。
   input wire logic i_last, // 当前输出为分块最后一行。

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 两个端口分别检查目标分段，第一端口优先选择并同时合并访问及碰撞资格。
-(* keep_hierarchy = "yes" *)
 module ia_channel_segment_enable (
     input wire logic i_first_request, // 第一端口请求访问当前物理存储块
     input wire logic i_second_request, // 第二端口请求访问当前物理存储块

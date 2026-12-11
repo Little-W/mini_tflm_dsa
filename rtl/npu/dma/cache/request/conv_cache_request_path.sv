@@ -440,14 +440,10 @@ module conv_cache_request_path #(
                            cache_set(req_addr, windowed_q && req_window_index_valid, req_window_index),
                            req_geometry,req_event_first,incoming_range};
   // 完整请求保存时同步读取标签和数据，正式接收沿使用对应的读取快照。
-  unsigned_compare #(.p_width(32)) u_preview_base (
-    .i_a(preview_addr), .i_b(base_q),
-    .o_less(preview_below_base), .o_equal(unused_preview_base_equal)
-  );
-  unsigned_compare #(.p_width(32)) u_preview_end (
-    .i_a(preview_addr), .i_b(end_q),
-    .o_less(preview_below_end), .o_equal(unused_preview_end_equal)
-  );
+  assign preview_below_base        = (preview_addr < base_q);
+  assign unused_preview_base_equal = 1'b0;
+  assign preview_below_end         = (preview_addr < end_q);
+  assign unused_preview_end_equal  = 1'b0;
   always_comb begin
     preview_request = incoming_request;
     preview_request.address = preview_addr;

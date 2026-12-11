@@ -95,8 +95,8 @@ module axi_write_page_guard #(
         logic [p_word_bits:0] last_word;
         logic [7:0] remaining_words;
         logic unaligned, upper_full;
-        (* keep = 1 *) logic [2:0] length_less, length_equal;
-        (* keep = 1 *) logic lower_allowed;
+        logic [2:0] length_less, length_equal;
+        logic lower_allowed;
         if (SIZE == 0) begin : g_byte_bus
             assign unaligned = 1'b0;
         end else begin : g_word_bus

@@ -168,7 +168,7 @@ module conv_im2col_stream #(
   logic [p_cache_read_bytes-1:0] word_available_q;
   logic [p_lanes-1:0] group_lane_allowed;
   logic [p_saved_group_lanes:0] group_range_q;
-  (* keep = "true" *) logic [p_saved_group_lanes:0] group_range_cfg;
+  logic [p_saved_group_lanes:0] group_range_cfg;
   logic [p_saved_group_lanes:0] group_transfer_range;
   logic group_after_chunk;
   logic [16:0] cfg_next_group_low;
@@ -219,12 +219,12 @@ module conv_im2col_stream #(
   logic [15:0] channel_update;
   logic [15:0] channel_value;
   prepared_tile_t committing_tile;
-  (* keep = 1 *) logic [4:0] word_hit_update_select;
+  logic [4:0] word_hit_update_select;
   logic [4:0] word_hit_candidate;
   logic word_hit_write_enable;
   logic word_hit_write_value;
-  (* keep = 1 *) logic [1:0] word_hit_group;
-  (* keep = 1 *) logic word_hit_any_update;
+  logic [1:0] word_hit_group;
+  logic word_hit_any_update;
   logic word_response_write;
   logic [16:0] channel_position_sum;
   logic unused_channel_position_carry;
@@ -241,7 +241,7 @@ module conv_im2col_stream #(
   logic group_range_advance_select;
   logic range_stream_allowed;
   logic range_decode_write;
-  (* keep = "true" *) logic [5:0] q_nonzero_group;
+  logic [5:0] q_nonzero_group;
   logic q_nonzero, q_before_limit, decode_index_matches;
   logic [15:0] channel_decode_value;
   logic [p_saved_group_lanes:0] range_decode_value;
@@ -266,112 +266,9 @@ module conv_im2col_stream #(
       assign o_chunk_selected[step] = o_chunk_lane_allowed[step-1] && !(|o_chunk_lane_allowed[p_lanes-1:step]);
     end
   end
-  if (p_chunk_count_w + 1 < 32) begin : g_byte_address
-    localparam int p_step_width = p_chunk_count_w + 1;
-    logic [p_step_width:0] address_low;
-    logic [31-p_step_width:0] address_high_next;
-    logic [32-p_step_width:0] address_high_sum;
-    logic unused_address_carry;
-
-    // 块内字节步长仅影响低位，高位加一提前完成。
-    if (p_lanes <= 16) begin : g_parallel_byte_step
-      logic [p_lanes:0][p_step_width:0] low_for_step;
-      // 固定短步长按位生成和值，常量步长消除无效进位项并保留完整进位。
-      function automatic logic [p_step_width:0] add_byte_step(
-        input logic [p_step_width-1:0] value,
-        input logic [p_step_width:0] amount
-      );
-        logic carry;
-        logic value_bit;
-        carry = 1'b0;
-        for (int bit_index = 0; bit_index <= p_step_width; bit_index++) begin
-          value_bit = bit_index < p_step_width ? value[bit_index] : 1'b0;
-          add_byte_step[bit_index] = value_bit ^ amount[bit_index] ^ carry;
-          carry = (value_bit & amount[bit_index]) |
-              ((value_bit | amount[bit_index]) & carry);
-        end
-      endfunction
-      // 每种传输数量先计算低位地址，通道资格只选择完整候选。
-      for (genvar step = 0; step <= p_lanes; step++) begin : g_step
-        logic [p_step_width:0] low_s8, low_s16;
-        assign low_s8 = add_byte_step(o_addr[p_step_width-1:0], (p_step_width+1)'(step));
-        assign low_s16 = add_byte_step(o_addr[p_step_width-1:0], (p_step_width+1)'(2*step));
-        assign low_for_step[step] = i_c.input_s16 ? low_s16 : low_s8;
-      end
-      // 固定步长先完成算术，通道选择按三路分组后归并地址低位。
-      conv_group_range_select #(.p_choices(p_lanes+1), .p_width(p_step_width+1)) u_step_address (
-        .i_select(o_chunk_selected), .i_data(low_for_step), .o_data(address_low)
-      );
-    end else begin : g_encoded_byte_step
-    logic [p_step_width-1:0] byte_step;
-    assign byte_step = i_c.input_s16 ? {o_chunk_count, 1'b0} : {1'b0, o_chunk_count};
-      assign address_low = {1'b0, o_addr[p_step_width-1:0]} + {1'b0, byte_step};
-    end
-    // 高位字递增按 15 位分段进位选择，将进位链压至 4 级 CARRY4 以内，避免组合深度超标。
-    if ((32 - p_step_width) > 16) begin : g_addr_high_split
-      localparam int p_hi_w = 32 - p_step_width;
-      localparam int p_lo_w = 15;
-      logic [p_lo_w:0] addr_hi_lo_inc;
-      logic [p_hi_w-p_lo_w-1:0] addr_hi_up_inc;
-      assign addr_hi_lo_inc = {1'b0, o_addr[p_step_width + p_lo_w - 1 : p_step_width]} + (p_lo_w+1)'(1);
-      assign addr_hi_up_inc = o_addr[31 : p_step_width + p_lo_w] + (p_hi_w-p_lo_w)'(1);
-      assign address_high_next = {
-        addr_hi_lo_inc[p_lo_w] ? addr_hi_up_inc : o_addr[31 : p_step_width + p_lo_w],
-        addr_hi_lo_inc[p_lo_w-1:0]
-      };
-      assign address_high_sum = {1'b0, address_high_next};
-      assign unused_address_carry = 1'b0;
-    end else begin : g_addr_high_flat
-      assign address_high_sum = {1'b0, o_addr[31:p_step_width]} + (33-p_step_width)'(1);
-      assign {unused_address_carry, address_high_next} = address_high_sum;
-    end
-    assign next_byte_addr = {
-      address_low[p_step_width] ? address_high_next : o_addr[31:p_step_width],
-      address_low[p_step_width-1:0]};
-  end else begin : g_byte_address_wide
-    logic unused_address_carry;
-    assign {unused_address_carry, next_byte_addr} =
-      {1'b0, o_addr} + {1'b0, (32'(o_chunk_count) << i_c.input_s16)};
-  end
-
-  if (p_chunk_count_w < 33) begin : g_reduction_position
-    logic [p_chunk_count_w:0] position_low;
-    logic [32-p_chunk_count_w:0] position_high_next;
-    logic [33-p_chunk_count_w:0] position_high_sum;
-    logic unused_position_carry;
-
-    // 当前归约位置使用同一短步长，高位加一与低位求和并行。
-    assign position_low = {1'b0, i_q_current[p_chunk_count_w-1:0]} + {1'b0, o_chunk_count};
-    assign position_high_sum = {1'b0, i_q_current[32:p_chunk_count_w]} + (34-p_chunk_count_w)'(1);
-    assign {unused_position_carry, position_high_next} = position_high_sum;
-    assign o_next_q_current = {
-      position_low[p_chunk_count_w] ? position_high_next : i_q_current[32:p_chunk_count_w],
-      position_low[p_chunk_count_w-1:0]};
-  end else begin : g_reduction_position_wide
-    logic unused_position_carry;
-    assign {unused_position_carry, o_next_q_current} = {1'b0, i_q_current} + 34'(o_chunk_count);
-  end
-
-  if (p_lanes <= 16 && p_chunk_count_w < 16) begin : g_channel_step
-    logic [p_lanes:0][p_chunk_count_w:0] low_for_step;
-    logic [p_chunk_count_w:0] channel_low;
-    logic [16-p_chunk_count_w:0] channel_high_next;
-    // 通道低位提前计算固定步长，高位加一与传输数量选择并行。
-    for (genvar step = 0; step <= p_lanes; step++) begin : g_step
-      assign low_for_step[step] = {1'b0, o_ch_q[p_chunk_count_w-1:0]} + (p_chunk_count_w+1)'(step);
-    end
-    always_comb begin
-      channel_low = '0;
-      for (int step = 0; step <= p_lanes; step++)
-        channel_low |= {(p_chunk_count_w+1){o_chunk_selected[step]}} & low_for_step[step];
-    end
-    assign channel_high_next = {1'b0, o_ch_q[15:p_chunk_count_w]} + (17-p_chunk_count_w)'(1);
-    assign channel_position_sum = {
-        channel_low[p_chunk_count_w] ? channel_high_next : {1'b0, o_ch_q[15:p_chunk_count_w]},
-        channel_low[p_chunk_count_w-1:0]};
-  end else begin : g_channel_step_wide
-    assign channel_position_sum = {1'b0, o_ch_q} + 17'(o_chunk_count);
-  end
+  assign next_byte_addr = o_addr + (32'(o_chunk_count) << i_c.input_s16);
+  assign o_next_q_current = i_q_current + 33'(o_chunk_count);
+  assign channel_position_sum = {1'b0, o_ch_q} + 17'(o_chunk_count);
   assign {unused_channel_position_carry, next_channel} = channel_position_sum;
 
   // 当前组的剩余通道数采用纯行为级 17 位扩展减法，窗口上下文保存对应剩余值。
@@ -458,10 +355,7 @@ module conv_im2col_stream #(
       assign high_before = high_i_a < high_i_target;
       assign high_equal = high_i_a == high_i_target;
       assign low_within = column_end_low[p_tile_count_w-1:0] <= i_c.group_c[p_tile_count_w-1:0];
-      add_equal #(.p_width(p_high_w)) u_high_next (
-        .i_a(high_i_a), .i_b(high_i_b), .i_target(high_i_target),
-        .i_carry_in(high_i_carry), .o_equal(high_o_equal)
-      );
+      assign high_o_equal = (high_i_a + high_i_b + {{(p_high_w-1){1'b0}}, high_i_carry}) == high_i_target;
       assign o_incoming_tile_group_fits[source] =
         (high_before && (!column_end_low[p_tile_count_w] || !high_o_equal || low_within)) ||
         (high_equal && !column_end_low[p_tile_count_w] && low_within);
@@ -475,98 +369,23 @@ module conv_im2col_stream #(
   end
   assign o_incoming_tap_wrap = i_incoming_tap_wrap_q;
 
-  if (p_lanes <= 16 && p_lanes <= p_cache_read_bytes) begin : g_short_word_advance
-    localparam int p_tag_count = 1 + (2*p_lanes + (1 << p_word_shift) - 1) / (1 << p_word_shift);
-    localparam int p_tag_index_width = $clog2(p_tag_count);
-    logic [p_lanes:0][p_tag_index_width-1:0] selected_word_tag;
-    logic [p_lanes:0] step_boundary_s8, step_boundary_s16;
-    logic [p_tag_count-1:0] shared_word_equal;
-
-    // 全部步长共用相邻字标签的比较，数据格式只选择已经完成的匹配结果。
-    for (genvar word_step = 0; word_step < p_tag_count; word_step++) begin : g_tag
-      conv_saved_word_step_match #(
-        .p_width(32-p_word_shift), .p_step(word_step)
-      ) u_match (
-        .i_a(o_addr[31:p_word_shift]), .i_saved(i_saved_word_addr[31:p_word_shift]),
-        .i_forward(p_register_descriptor && i_descriptor_check && i_committing_saved_word_hit),
-        .o_equal(shared_word_equal[word_step])
-      );
-    end
-    for (genvar step = 0; step <= p_lanes; step++) begin : g_step
-      logic [p_word_shift+1:0] offset_sum;
-      logic saved_word_equal;
-      assign offset_sum = {2'b0, o_addr[p_word_shift-1:0]} +
-        (i_c.input_s16 ? (p_word_shift+2)'(2*step) : (p_word_shift+2)'(step));
-      logic boundary_s8, boundary_s16;
-      // 固定步长直接与字内剩余字节比较，边界条件不经过地址求和。
-      if (step == 0) begin : g_no_advance
-        assign boundary_s8 = 1'b0;
-        assign boundary_s16 = 1'b0;
-      end else begin : g_positive_advance
-        if (step >= p_cache_read_bytes) begin : g_s8_full_word
-          assign boundary_s8 = 1'b1;
-        end else begin : g_s8_remaining
-          assign boundary_s8 = p_saved_word_range ? !word_available_q[step] :
-              o_addr[p_word_shift-1:0] >= p_word_shift'(p_cache_read_bytes-step);
-        end
-        if (2*step >= p_cache_read_bytes) begin : g_s16_full_word
-          assign boundary_s16 = 1'b1;
-        end else begin : g_s16_remaining
-          assign boundary_s16 = p_saved_word_range ? !word_available_q[2*step] :
-              o_addr[p_word_shift-1:0] >= p_word_shift'(p_cache_read_bytes-2*step);
-        end
-      end
-      assign step_boundary_s8[step] = boundary_s8;
-      assign step_boundary_s16[step] = boundary_s16;
-      assign step_word_boundary[step] = i_c.input_s16 ? boundary_s16 : boundary_s8;
-      assign saved_word_equal = shared_word_equal[p_tag_index_width'(offset_sum[p_word_shift+1:p_word_shift])];
-      assign selected_word_tag[step] = p_tag_index_width'(offset_sum[p_word_shift+1:p_word_shift]);
-      assign step_saved_hit[step] = i_state[$clog2(WAIT_WORD)] ? !step_word_boundary[step] :
-        i_word_valid && i_word_addr[p_word_shift-1:0] == '0 && saved_word_equal;
-    end
-    conv_stream_word_progress #(.p_lanes(p_lanes), .p_tags(p_tag_count)) u_word_progress (
-      .i_static_lane(lane_context_allowed & column_lane_allowed_q[p_lanes-1:0]),
-      .i_word_s8(word_lane_s8), .i_word_s16(word_lane_s16),
-      .i_boundary_s8(step_boundary_s8[p_lanes:1]), .i_boundary_s16(step_boundary_s16[p_lanes:1]),
-      .i_word_output(i_word_output_q), .i_input_s16(i_c.input_s16),
-      .i_select(o_chunk_selected), .i_tag(selected_word_tag), .i_boundary(step_word_boundary),
-      .i_equal(shared_word_equal), .i_wait(i_state[$clog2(WAIT_WORD)]),
-      .i_valid(i_word_valid), .i_aligned(i_word_addr[p_word_shift-1:0] == '0),
-      .i_reference(|(o_chunk_selected & step_saved_hit)), .o_boundary(word_boundary),
-      .o_hit(next_byte_saved_hit)
-    );
-  end else begin : g_wide_word_advance
-    assign word_boundary = i_byte_offset_sum >= (p_word_shift+2)'(p_cache_read_bytes);
-    assign next_byte_saved_hit = i_state[$clog2(WAIT_WORD)] ?
-      next_byte_addr[31:p_word_shift] == o_addr[31:p_word_shift] :
-      i_word_valid && i_word_addr == {next_byte_addr[31:p_word_shift], {p_word_shift{1'b0}}};
-    assign step_word_boundary = '0;
-    assign step_saved_hit = '0;
-  end
+  assign word_boundary = i_byte_offset_sum >= (p_word_shift+2)'(p_cache_read_bytes);
+  assign next_byte_saved_hit = i_state[$clog2(WAIT_WORD)] ?
+    !word_boundary :
+    (i_word_valid && (i_word_addr[p_word_shift-1:0] == '0) &&
+     ((p_register_descriptor && i_descriptor_check && i_committing_saved_word_hit)
+       ? (next_byte_addr[31:p_word_shift] == o_addr[31:p_word_shift])
+       : (next_byte_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift])));
+  assign step_word_boundary = '0;
+  assign step_saved_hit = '0;
   // 连续读取只在耗尽当前缓存字时发起，下一请求地址独立于传输数量编码。
   assign stream_request_addr[p_word_shift-1:0] = '0;
   assign stream_request_addr[31:p_word_shift] = request_increment_selected;
   assign request_increment_i_value = o_addr[31:p_word_shift];
   assign request_increment_i_enable = 1'b1;
   // 字地址递增采用纯行为级 15 位分段进位选择，消除重复前缀网络同时保持组合深度 <= 9。
-  if ((32 - p_word_shift) > 16) begin : g_req_inc_split
-    localparam int p_req_w = 32 - p_word_shift;
-    localparam int p_req_lo_w = 15;
-    logic [p_req_lo_w:0] req_lo_inc;
-    logic [p_req_w-p_req_lo_w:0] req_hi_inc;
-    assign req_lo_inc = {1'b0, request_increment_i_value[p_req_lo_w-1:0]} +
-        {{p_req_lo_w{1'b0}}, request_increment_i_enable};
-    assign req_hi_inc = {1'b0, request_increment_i_value[p_req_w-1:p_req_lo_w]} +
-        (p_req_w-p_req_lo_w+1)'(1);
-    assign request_increment_reference = {
-      req_lo_inc[p_req_lo_w] ? req_hi_inc[p_req_w-p_req_lo_w-1:0] : request_increment_i_value[p_req_w-1:p_req_lo_w],
-      req_lo_inc[p_req_lo_w-1:0]
-    };
-    assign request_increment_reference_carry = req_lo_inc[p_req_lo_w] & req_hi_inc[p_req_w-p_req_lo_w];
-  end else begin : g_req_inc_flat
-    assign {request_increment_reference_carry, request_increment_reference} =
-        {1'b0, request_increment_i_value} + {{(32-p_word_shift){1'b0}}, request_increment_i_enable};
-  end
+  assign {request_increment_reference_carry, request_increment_reference} =
+      {1'b0, request_increment_i_value} + {{(32-p_word_shift){1'b0}}, request_increment_i_enable};
   assign request_increment_o_result = request_increment_reference;
   assign request_increment_selected = request_increment_reference;
   if (p_tile_count_w >= p_chunk_count_w) begin : g_stream_remaining
@@ -690,10 +509,7 @@ module conv_im2col_stream #(
   assign group_end_i_b = 17'(o_chunk_count);
   assign group_end_i_target = {1'b0, i_c.group_c};
   assign group_end_i_carry_in = 1'b0;
-    add_equal #(.p_width(17)) u_group_end (
-      .i_a(group_end_i_a), .i_b(group_end_i_b), .i_target(group_end_i_target),
-      .i_carry_in(group_end_i_carry_in), .o_equal(o_group_end_o_equal)
-    );
+    assign o_group_end_o_equal = (group_end_i_a + group_end_i_b + {16'd0, group_end_i_carry_in}) == group_end_i_target;
   end
 
   if (p_lanes <= 16) begin : g_short_group_lane
@@ -1222,7 +1038,7 @@ module conv_im2col_stream #(
     logic [p_cache_read_bytes-1:0][4:0] source_available;
     logic [p_cache_read_bytes-1:0] next_available;
     logic [p_cache_read_bytes-1:0] running_available;
-    (* keep = 1 *) logic [p_cache_read_bytes-1:0] available_write_value;
+    logic [p_cache_read_bytes-1:0] available_write_value;
     // 各地址候选并行计算字内剩余范围，接收地址的边沿同时保存范围位。
     assign source_low[0] = committing_tile.address[p_word_shift-1:0];
     assign source_low[1] = i_next_row_addr[p_word_shift-1:0];
@@ -1346,56 +1162,8 @@ module conv_im2col_stream #(
       ({p_tile_count_w{active_data_select[1]}} & column_update_candidate[1]) |
       ({p_tile_count_w{active_data_select[2]}} & column_update_candidate[2]);
   for (genvar lane = 0; lane <= p_lanes; lane++) begin : g_active_lane_update
-    // 各来源先完成固定通道阈值比较，来源选择只参与末级归并。
-    (* keep = 1 *) logic [2:0] candidate_allowed, column_allowed;
-    for (genvar source = 0; source < 3; source++) begin : g_source
-      if (source == 2 && p_lanes <= 16) begin : g_step
-        logic [p_lanes:0] active_allowed, remaining_allowed;
-        // 各种传输长度提前计算范围，末通道选择只参与最后归并。
-        for (genvar step = 0; step <= p_lanes; step++) begin : g_length
-          localparam logic [p_tile_count_w-1:0] p_step = p_tile_count_w'(step);
-          localparam logic [p_tile_count_w-1:0] p_lane = p_tile_count_w'(lane);
-          localparam logic [p_tile_count_w:0] p_boundary = {1'b0, p_step} + {1'b0, p_lane};
-          logic active_before_step, remaining_before_step;
-          logic active_after_boundary, remaining_after_boundary;
-          if (p_step == '0) begin : g_zero_step
-            assign active_before_step = 1'b0;
-            assign remaining_before_step = 1'b0;
-          end else begin : g_positive_step
-            assign active_before_step = active_remaining < p_step;
-            assign remaining_before_step = col_remaining < p_step;
-          end
-          if (&p_boundary[p_tile_count_w-1:0]) begin : g_last_boundary
-            assign active_after_boundary = 1'b0;
-            assign remaining_after_boundary = 1'b0;
-          end else begin : g_lower_boundary
-            assign active_after_boundary = active_remaining > p_boundary[p_tile_count_w-1:0];
-            assign remaining_after_boundary = col_remaining > p_boundary[p_tile_count_w-1:0];
-          end
-          // 模减法后的范围直接表示为两个常量边界之间的区间。
-          if (p_boundary[p_tile_count_w]) begin : g_wrapped_boundary
-            assign active_allowed[step] = active_before_step && active_after_boundary;
-            assign remaining_allowed[step] = remaining_before_step && remaining_after_boundary;
-          end else begin : g_ordered_boundary
-            assign active_allowed[step] = active_before_step || active_after_boundary;
-            assign remaining_allowed[step] = remaining_before_step || remaining_after_boundary;
-          end
-        end
-        assign candidate_allowed[source] = |(o_chunk_selected & active_allowed);
-        assign column_allowed[source] = |(o_chunk_selected & remaining_allowed);
-      end else begin : g_count
-        if (source == 0) begin : g_descriptor_threshold
-          conv_count_threshold #(.p_width(p_tile_count_w), .p_threshold(lane)) u_active (
-            .i_count(active_update_candidate[source]), .o_above(candidate_allowed[source])
-          );
-        end else begin : g_saved_threshold
-          assign candidate_allowed[source] = p_tile_count_w'(lane) < active_update_candidate[source];
-        end
-        assign column_allowed[source] = p_tile_count_w'(lane) < column_update_candidate[source];
-      end
-    end
-    assign active_lane_update[lane] = |(active_data_select & candidate_allowed);
-    assign column_lane_update[lane] = |(active_data_select & column_allowed);
+    assign active_lane_update[lane] = p_tile_count_w'(lane) < active_update_value;
+    assign column_lane_update[lane] = p_tile_count_w'(lane) < column_update_value;
     always_ff @(posedge i_clk or negedge i_rst_n) begin
       if (!i_rst_n) column_lane_allowed_q[lane] <= $unsigned(p_tile_count_w'(lane)) < $unsigned(p_tile_count_w'(p_size));
       else if (|active_update_select) column_lane_allowed_q[lane] <= column_lane_update[lane];

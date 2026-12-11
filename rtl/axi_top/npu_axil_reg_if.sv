@@ -101,7 +101,7 @@
     input  wire                         npu_done_valid /* 任务完成状态有效。 */,
     output wire                         npu_done_ready /* 可接收任务完成状态。 */,
     input  wire [1:0]                   npu_err_code /* 本次任务错误码。 */,
-    input  wire [4:0]                   s16_task_status = 5'b0 /* 最近一次十六位空间任务状态。 */,
+    input  wire [4:0]                   s16_task_status /* 最近一次十六位空间任务状态。 */,
     output logic                        cfg_zo_perturb_en /* LCV-QZO Phase 0 权重 ±1 扰动使能。 */,
     output logic [1:0]                  cfg_zo_vpu_mode /* LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。 */,
     output logic                        zo_seed_load_pulse /* LCV-QZO LFSR 种子装载与 L1 清零单拍脉冲。 */,
@@ -115,8 +115,8 @@
     output logic [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
     output logic signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
     output logic signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
-    input  wire [4:0]                   zo_clz_k_out = 5'd23 /* LCV-QZO CLZ24 动态移位量。 */,
-    input  wire [31:0]                  zo_l1_abs_acc = 32'd0 /* LCV-QZO 32 位 L1 累加值。 */,
+    input  wire [4:0]                   zo_clz_k_out /* LCV-QZO CLZ24 动态移位量。 */,
+    input  wire [31:0]                  zo_l1_abs_acc /* LCV-QZO 32 位 L1 累加值。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */,
@@ -205,42 +205,38 @@
         (|SHARED_IA_BANK_MASK[7:4]) ? 3 :
         (|SHARED_IA_BANK_MASK[3:2]) ? 2 : 1;
 
-    logic [AXIL_ADDR_WIDTH-1:0] awaddr_q;
+    logic [11:0]                aw_word_addr_q;
     logic                       awvalid_q;
     logic [AXIL_DATA_WIDTH-1:0] wdata_q;
     logic [STRB_WIDTH-1:0]      wstrb_q;
     logic                       wvalid_q;
     logic                       bvalid_q;
-    logic [1:0] bresp_q;
+    logic [1:0]                 bresp_q;
     logic [AXIL_DATA_WIDTH-1:0] rdata_q;
     logic                       rvalid_q;
 
-    logic [REG_WIDTH-1:0]       last_done_data;
+    logic [1:0]                 last_done_data_q;
     logic                       irq_enable;
     logic                       done_sticky;
     logic                       npu_busy_q;
-    logic [1:0] last_err_code;
+    logic [1:0]                 last_err_code;
 
     wire aw_accept = s_axil_awvalid && s_axil_awready;
     wire w_accept  = s_axil_wvalid  && s_axil_wready;
     wire ar_accept = s_axil_arvalid && s_axil_arready;
 
-    wire [AXIL_ADDR_WIDTH-1:0] wr_addr = awaddr_q;
     wire [AXIL_DATA_WIDTH-1:0] wr_data = wdata_q;
     wire [STRB_WIDTH-1:0]      wr_strb = wstrb_q;
     wire write_commit = !bvalid_q && awvalid_q && wvalid_q;
 
-    wire [11:0] wr_word_addr = wr_addr[13:2];
+    wire [11:0] wr_word_addr = aw_word_addr_q;
     wire [11:0] rd_word_addr = s_axil_araddr[13:2];
+    wire        wr_in_range  = (wr_word_addr[11:7] == 5'b0);
+    wire        rd_in_range  = (rd_word_addr[11:7] == 5'b0);
+    wire [6:0]  wr_idx       = wr_word_addr[6:0];
+    wire [6:0]  rd_idx       = rd_word_addr[6:0];
     wire ctrl_start_commit = write_commit && !npu_busy_q && npu_sa_ready && (wr_word_addr == REG_CTRL) && wr_strb[0] && wr_data[0];
 
-    localparam int p_read_addr_width = $clog2(REG_ZO_CLZ_STAT + 1);
-    localparam int p_read_group_bits = 4;
-    localparam int p_read_group_count = 1 << (p_read_addr_width - p_read_group_bits);
-    logic [AXIL_DATA_WIDTH-1:0] read_data_next;
-    logic [AXIL_DATA_WIDTH-1:0] read_words [0:(1 << p_read_addr_width)-1];
-    logic [AXIL_DATA_WIDTH-1:0] read_group_data [0:p_read_group_count-1];
-    logic [AXIL_DATA_WIDTH-1:0] read_selected_data;
     wire [31:0] shared_ia_banks_next = apply_wstrb(cfg_shared_ia_banks, wr_data, wr_strb);
     wire shared_allocation_valid = SHARED_CAPABLE && shared_ia_banks_next < 32 &&
         SHARED_IA_BANK_MASK[shared_ia_banks_next[4:0]];
@@ -277,136 +273,133 @@
         end
     endfunction
 
-    // 读回字表保持各寄存器的位布局，未使用的地址返回零值。
-    always_comb begin
-        for (int word = 0; word < (1 << p_read_addr_width); word++) begin
-            read_words[word] = '0;
-        end
-        read_words[p_read_addr_width'(REG_CTRL)][10:9] = {cfg_rhs_tile_packed, cfg_lhs_tile_packed};
-        read_words[p_read_addr_width'(REG_CTRL)][8] = cfg_vector_enable;
-        read_words[p_read_addr_width'(REG_CTRL)][7:1] = {cfg_conv.bypass_cache, cfg_conv_enable, cfg_16x8, irq_enable, cfg_dataflow_mode,
-                                    use_per_channel, cfg_16bits_ia};
-        read_words[p_read_addr_width'(REG_VECTOR_OP)] = {23'b0, cfg_vector_s16, 4'b0, cfg_vector_op};
-        read_words[p_read_addr_width'(REG_MATRIX_CAPS)] = {8'(MATRIX_SIZE), 8'(MATRIX_PS_FRAMES),
-                                      8'(MATRIX_IA_CACHE_BLOCKS),
-                                      8'((MATRIX_LAYOUT_CAPABLE ? 3 : 0) |
-                                         (MATRIX_IS_CAPABLE ? 4 : 0))};
-        read_words[p_read_addr_width'(REG_MATRIX_PS_ROWS)] = MATRIX_PS_ROWS;
-        read_words[p_read_addr_width'(REG_MATRIX_OUTPUT_BANKS)] = {16'(MATRIX_S16_BANKS), 16'(MATRIX_S8_BANKS)};
-        read_words[p_read_addr_width'(REG_DMA_MAX_BYTES)] = DMA_MAX_BYTES;
-        read_words[p_read_addr_width'(REG_AXI_DATA_BITS)] = AXI_DATA_BITS;
-        read_words[p_read_addr_width'(REG_VECTOR_S16_CAPS)] = {30'd0, {2{VECTOR_S16_SPATIAL_CAPABLE}}};
-        read_words[p_read_addr_width'(REG_VECTOR_S16_STATUS)] = {27'd0, s16_task_status};
-        read_words[p_read_addr_width'(REG_VECTOR_LENGTH)] = cfg_vector_length;
-        read_words[p_read_addr_width'(REG_VECTOR_CAPS)] = VECTOR_ENGINE_CAPABLE ?
-            {8'd1, 8'(DW_MAX_TAPS), 8'(VECTOR_PE_COUNT), 8'hff} : 32'd0;
-        read_words[p_read_addr_width'(REG_VECTOR_CYCLES)] = 32'd0;
-        read_words[p_read_addr_width'(REG_VECTOR_COMPUTE)] = 32'd0;
-        read_words[p_read_addr_width'(REG_VECTOR_DMA_WAIT)] = 32'd0;
-        read_words[p_read_addr_width'(REG_SOFTMAX_MAX_DEPTH)] = VECTOR_ENGINE_CAPABLE ? 32'(SOFTMAX_MAX_DEPTH) : 32'd0;
-        read_words[p_read_addr_width'(REG_POOL_MAX_TAPS)] = VECTOR_ENGINE_CAPABLE ? 32'(POOL_MAX_TAPS) : 32'd0;
-        read_words[p_read_addr_width'(REG_ADD_INPUT1_MULT)] = cfg_add_input1_multiplier;
-        read_words[p_read_addr_width'(REG_ADD_INPUT1_SHIFT)] = cfg_add_input1_shift;
-        read_words[p_read_addr_width'(REG_ADD_INPUT2_MULT)] = cfg_add_input2_multiplier;
-        read_words[p_read_addr_width'(REG_ADD_INPUT2_SHIFT)] = cfg_add_input2_shift;
-        read_words[p_read_addr_width'(REG_ADD_LEFT_SHIFT)] = cfg_add_left_shift;
-        read_words[p_read_addr_width'(REG_STATUS)][7:0] = status_bits[7:0];
-        read_words[p_read_addr_width'(REG_WB_DATA)] = last_done_data;
-        read_words[p_read_addr_width'(REG_LHS_BASE)] = lhs_base;
-        read_words[p_read_addr_width'(REG_RHS_BASE)] = rhs_base;
-        read_words[p_read_addr_width'(REG_DST_BASE)] = dst_base;
-        read_words[p_read_addr_width'(REG_BIAS_BASE)] = bias_base;
-        read_words[p_read_addr_width'(REG_K)] = k;
-        read_words[p_read_addr_width'(REG_N)] = n;
-        read_words[p_read_addr_width'(REG_M)] = m;
-        read_words[p_read_addr_width'(REG_LHS_STRIDE_B)] = lhs_row_stride_b;
-        read_words[p_read_addr_width'(REG_RHS_STRIDE_B)] = rhs_col_stride_b;
-        read_words[p_read_addr_width'(REG_DST_STRIDE_B)] = dst_row_stride_b;
-        read_words[p_read_addr_width'(REG_LHS_ZP)] = lhs_zp;
-        read_words[p_read_addr_width'(REG_RHS_ZP)] = rhs_zp;
-        read_words[p_read_addr_width'(REG_DST_ZP)] = dst_zp;
-        read_words[p_read_addr_width'(REG_Q_MULT)] = q_mult_pt;
-        read_words[p_read_addr_width'(REG_Q_SHIFT)] = q_shift_pt;
-        read_words[p_read_addr_width'(REG_ACT_MIN)] = act_min;
-        read_words[p_read_addr_width'(REG_ACT_MAX)] = act_max;
-        read_words[p_read_addr_width'(REG_IA_REUSE)] = cfg_ia_reuse_num;
-        read_words[p_read_addr_width'(REG_W_REUSE)] = cfg_w_reuse_num;
-        read_words[p_read_addr_width'(REG_DATAFLOW)][0] = cfg_dataflow_mode;
-        read_words[p_read_addr_width'(REG_ROW_GROUPS)] = cfg_row_groups;
-        read_words[p_read_addr_width'(REG_ROW_TAIL_TILES)] = cfg_row_tail_tiles;
-        read_words[p_read_addr_width'(REG_COL_GROUPS)] = cfg_col_groups;
-        read_words[p_read_addr_width'(REG_COL_TAIL_TILES)] = cfg_col_tail_tiles;
-        read_words[p_read_addr_width'(REG_CONFIG_ABI)] = 32'd2;
-        read_words[p_read_addr_width'(REG_PS_CONTROL)] = cfg_ps_control;
-        read_words[p_read_addr_width'(REG_PS_CAPS)] = PS_CAPS;
-        read_words[p_read_addr_width'(REG_PS_COMMANDS)] = 32'd0;
-        read_words[p_read_addr_width'(REG_PS_PRESSURE)] = 32'd0;
-        read_words[p_read_addr_width'(REG_PS_EARLY_FINISH)] = 32'd0;
-        read_words[p_read_addr_width'(REG_PS_POOL_BYTES)] = SHARED_CAPABLE ?
-            32'(SHARED_TOTAL_BYTES) - cfg_shared_ia_banks * 32'(SHARED_BANK_BYTES) : 32'(PS_POOL_BYTES);
-        read_words[p_read_addr_width'(REG_IA_CACHE_BYTES)] = SHARED_CAPABLE ?
-            cfg_shared_ia_banks * 32'(SHARED_BANK_BYTES) : 32'(IA_CACHE_BYTES);
-        read_words[p_read_addr_width'(REG_IM2COL_CACHE_BYTES)] = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
-        read_words[p_read_addr_width'(REG_SHARED_TOTAL_BYTES)] = SHARED_CAPABLE ? 32'(SHARED_TOTAL_BYTES) : 32'd0;
-        read_words[p_read_addr_width'(REG_SHARED_BANK_BYTES)] = SHARED_CAPABLE ? 32'(SHARED_BANK_BYTES) : 32'd0;
-        read_words[p_read_addr_width'(REG_SHARED_IA_BANKS)] = cfg_shared_ia_banks;
-        read_words[p_read_addr_width'(REG_SHARED_IA_BANK_MASK)] = SHARED_CAPABLE ? SHARED_IA_BANK_MASK : 32'd0;
-        read_words[p_read_addr_width'(REG_PS_DIRECTORY_ROWS)] = SHARED_CAPABLE ? 32'(PS_DIRECTORY_ROWS) : 32'd0;
-        read_words[p_read_addr_width'(12'h01d)] = cfg_conv.input_base;
-        read_words[p_read_addr_width'(12'h01e)] = {cfg_conv.input_w, cfg_conv.input_h};
-        read_words[p_read_addr_width'(12'h01f)] = {cfg_conv.group_c, cfg_conv.input_c};
-        read_words[p_read_addr_width'(12'h020)] = {16'b0, cfg_conv.group_offset};
-        read_words[p_read_addr_width'(12'h021)] = {cfg_conv.kernel_w, cfg_conv.kernel_h};
-        read_words[p_read_addr_width'(12'h022)] = {cfg_conv.output_w, cfg_conv.output_h};
-        read_words[p_read_addr_width'(12'h023)] = {cfg_conv.stride_w, cfg_conv.stride_h};
-        read_words[p_read_addr_width'(12'h024)] = {cfg_conv.dilation_w, cfg_conv.dilation_h};
-        read_words[p_read_addr_width'(12'h025)] = {cfg_conv.pad_left, cfg_conv.pad_top};
-        read_words[p_read_addr_width'(12'h026)] = {{16{cfg_conv.input_offset[15]}}, cfg_conv.input_offset};
-        read_words[p_read_addr_width'(12'h027)] = CONV_CAPABLE ?
-            (32'h0001_0003 | (CONV_IS_CAPABLE ? 32'h0000_0004 : 32'b0)) : 32'b0;
-        read_words[p_read_addr_width'(12'h028)] = 32'd0;
-        read_words[p_read_addr_width'(12'h029)] = 32'd0;
-        read_words[p_read_addr_width'(12'h02a)] = 32'd0;
-        read_words[p_read_addr_width'(12'h02b)] = 32'd0;
-        read_words[p_read_addr_width'(REG_ID)] = NPU_ID;
-        read_words[p_read_addr_width'(REG_ZO_CTRL)] = {
-            10'd0, cfg_zo_h_idx, cfg_zo_num_classes, cfg_zo_target_cls,
-            cfg_zo_cls_en, cfg_zo_ema_nodecay, cfg_zo_sr_en, cfg_zo_rwh_en,
-            1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
-        read_words[p_read_addr_width'(REG_ZO_SEED)] = cfg_zo_seed;
-        read_words[p_read_addr_width'(REG_ZO_SCALAR)] = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
-        read_words[p_read_addr_width'(REG_ZO_CLZ_STAT)] = {zo_l1_abs_acc[31:5], zo_clz_k_out};
-    end
+    // -------------------------------------------------------------------------
+    // 64x32 distributed shadow RAM for zero-reset pure-RW register readback.
+    // Replaces the 40-way x 32-bit readback mux with 4 byte-wide RAM64M banks
+    // while keeping reset/wstrb semantics 100% cycle- and bit-exact via
+    // shadow_written_q.
+    // -------------------------------------------------------------------------
+    (* ram_style = "distributed" *) logic [7:0] shadow_ram_b0 [0:63];
+    (* ram_style = "distributed" *) logic [7:0] shadow_ram_b1 [0:63];
+    (* ram_style = "distributed" *) logic [7:0] shadow_ram_b2 [0:63];
+    (* ram_style = "distributed" *) logic [7:0] shadow_ram_b3 [0:63];
+    logic [63:0] shadow_written_q;
 
-    // 每组包含十六个读回字，组内由低位地址选择。
-    for (genvar group_index = 0; group_index < p_read_group_count; group_index++) begin : g_read_group
-        assign read_group_data[group_index] = read_words[
-            {(p_read_addr_width-p_read_group_bits)'(group_index),
-             rd_word_addr[p_read_group_bits-1:0]}];
-    end
+    function automatic logic is_shadow_reg(input logic [6:0] idx);
+        case (idx)
+            7'h04, 7'h05, 7'h06, 7'h07,
+            7'h08, 7'h09, 7'h0a, 7'h0b,
+            7'h0c, 7'h0d, 7'h0e, 7'h0f,
+            7'h10, 7'h11, 7'h12, 7'h13,
+            7'h14, 7'h15, 7'h16,
+            7'h18, 7'h19, 7'h1a, 7'h1b,
+            7'h1d, 7'h1e, 7'h1f, 7'h20,
+            7'h21, 7'h22, 7'h23, 7'h24,
+            7'h25, 7'h26,
+            7'h2d,
+            7'h33, 7'h34, 7'h35, 7'h36, 7'h37,
+            7'h48:
+                is_shadow_reg = 1'b1;
+            default:
+                is_shadow_reg = 1'b0;
+        endcase
+    endfunction
 
-    // 高位地址的比较条件互斥，直接选择对应组的数据。
-    always_comb begin
-        read_selected_data = '0;
-        for (int group_index = 0; group_index < p_read_group_count; group_index++) begin
-            if (rd_word_addr[p_read_addr_width-1:p_read_group_bits] ==
-                (p_read_addr_width-p_read_group_bits)'(group_index)) begin
-                read_selected_data = read_group_data[group_index];
-            end
+    function automatic logic [5:0] shadow_slot(input logic [6:0] idx);
+        shadow_slot = (idx == 7'h48) ? 6'h03 : idx[5:0];
+    endfunction
+
+    wire       wr_shadow_hit   = wr_in_range && is_shadow_reg(wr_idx);
+    wire [5:0] wr_shadow_idx   = shadow_slot(wr_idx);
+    wire       shadow_wr_fire  = write_commit && !npu_busy_q && wr_shadow_hit;
+    wire       shadow_first_wr = !shadow_written_q[wr_shadow_idx];
+
+    always_ff @(posedge clk) begin
+        if (shadow_wr_fire) begin
+            if (wr_strb[0] || shadow_first_wr)
+                shadow_ram_b0[wr_shadow_idx] <= wr_strb[0] ? wr_data[7:0]   : 8'h00;
+            if (wr_strb[1] || shadow_first_wr)
+                shadow_ram_b1[wr_shadow_idx] <= wr_strb[1] ? wr_data[15:8]  : 8'h00;
+            if (wr_strb[2] || shadow_first_wr)
+                shadow_ram_b2[wr_shadow_idx] <= wr_strb[2] ? wr_data[23:16] : 8'h00;
+            if (wr_strb[3] || shadow_first_wr)
+                shadow_ram_b3[wr_shadow_idx] <= wr_strb[3] ? wr_data[31:24] : 8'h00;
         end
     end
 
-    // 完整地址有效时才采用选择结果；越界地址及未知地址保持默认零值。
+    wire       rd_shadow_hit   = rd_in_range && is_shadow_reg(rd_idx);
+    wire [5:0] rd_shadow_idx   = shadow_slot(rd_idx);
+    wire       rd_shadow_valid = rd_shadow_hit && shadow_written_q[rd_shadow_idx];
+    wire [31:0] shadow_rd_raw  = {shadow_ram_b3[rd_shadow_idx], shadow_ram_b2[rd_shadow_idx],
+                                  shadow_ram_b1[rd_shadow_idx], shadow_ram_b0[rd_shadow_idx]};
+    wire [31:0] shadow_rd_word = rd_shadow_valid ? shadow_rd_raw : 32'd0;
+
+    wire [31:0] shared_ia_bytes = SHARED_CAPABLE ?
+        (32'(cfg_shared_ia_banks[p_shared_count_width-1:0]) * 32'(SHARED_BANK_BYTES)) : 32'(IA_CACHE_BYTES);
+    wire [31:0] shared_ps_bytes = SHARED_CAPABLE ?
+        (32'(SHARED_TOTAL_BYTES) - shared_ia_bytes) : 32'(PS_POOL_BYTES);
+
+    logic [AXIL_DATA_WIDTH-1:0] read_data_next;
     always_comb begin
         read_data_next = '0;
-        if (32'(rd_word_addr) < (32'd1 << p_read_addr_width)) begin
-            read_data_next = read_selected_data;
+        if (rd_shadow_hit) begin
+            if (rd_idx == 7'h20)
+                read_data_next = {16'b0, shadow_rd_word[15:0]};
+            else if (rd_idx == 7'h26)
+                read_data_next = {{16{shadow_rd_word[15]}}, shadow_rd_word[15:0]};
+            else
+                read_data_next = shadow_rd_word;
+        end else if (rd_in_range) begin
+            case (rd_idx)
+                7'h00: read_data_next = {21'b0, cfg_rhs_tile_packed, cfg_lhs_tile_packed,
+                                         cfg_vector_enable, cfg_conv.bypass_cache,
+                                         cfg_conv_enable, cfg_16x8, irq_enable,
+                                         cfg_dataflow_mode, use_per_channel, cfg_16bits_ia, 1'b0};
+                7'h01: read_data_next = {24'b0, status_bits[7:0]};
+                7'h02: read_data_next = {30'b0, last_done_data_q};
+                7'h17: read_data_next = {31'b0, cfg_dataflow_mode};
+                7'h1c: read_data_next = 32'd2;
+                7'h27: read_data_next = CONV_CAPABLE ?
+                                        (32'h0001_0003 | (CONV_IS_CAPABLE ? 32'h0000_0004 : 32'b0)) : 32'b0;
+                7'h2c: read_data_next = {23'b0, cfg_vector_s16, 4'b0, cfg_vector_op};
+                7'h2e: read_data_next = VECTOR_ENGINE_CAPABLE ?
+                                        {8'd1, 8'(DW_MAX_TAPS), 8'(VECTOR_PE_COUNT), 8'hff} : 32'd0;
+                7'h32: read_data_next = VECTOR_ENGINE_CAPABLE ? 32'(POOL_MAX_TAPS) : 32'd0;
+                7'h38: read_data_next = VECTOR_ENGINE_CAPABLE ? 32'(SOFTMAX_MAX_DEPTH) : 32'd0;
+                7'h39: read_data_next = {8'(MATRIX_SIZE), 8'(MATRIX_PS_FRAMES),
+                                         8'(MATRIX_IA_CACHE_BLOCKS),
+                                         8'((MATRIX_LAYOUT_CAPABLE ? 3 : 0) |
+                                            (MATRIX_IS_CAPABLE ? 4 : 0))};
+                7'h3a: read_data_next = MATRIX_PS_ROWS;
+                7'h3b: read_data_next = {16'(MATRIX_S16_BANKS), 16'(MATRIX_S8_BANKS)};
+                7'h3c: read_data_next = DMA_MAX_BYTES;
+                7'h3d: read_data_next = AXI_DATA_BITS;
+                7'h3e: read_data_next = {30'd0, {2{VECTOR_S16_SPATIAL_CAPABLE}}};
+                7'h3f: read_data_next = NPU_ID;
+                7'h40: read_data_next = SHARED_CAPABLE ? 32'(SHARED_TOTAL_BYTES) : 32'd0;
+                7'h41: read_data_next = SHARED_CAPABLE ? 32'(SHARED_BANK_BYTES) : 32'd0;
+                7'h42: read_data_next = cfg_shared_ia_banks;
+                7'h43: read_data_next = SHARED_CAPABLE ? SHARED_IA_BANK_MASK : 32'd0;
+                7'h44: read_data_next = SHARED_CAPABLE ? 32'(PS_DIRECTORY_ROWS) : 32'd0;
+                7'h45: read_data_next = {27'd0, s16_task_status};
+                7'h49: read_data_next = PS_CAPS;
+                7'h4d: read_data_next = shared_ps_bytes;
+                7'h4e: read_data_next = shared_ia_bytes;
+                7'h4f: read_data_next = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
+                7'h50: read_data_next = {10'd0, cfg_zo_h_idx, cfg_zo_num_classes, cfg_zo_target_cls,
+                                         cfg_zo_cls_en, cfg_zo_ema_nodecay, cfg_zo_sr_en, cfg_zo_rwh_en,
+                                         1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
+                7'h51: read_data_next = cfg_zo_seed;
+                7'h52: read_data_next = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
+                7'h53: read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
+                default: read_data_next = '0;
+            endcase
         end
     end
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            awaddr_q            <= '0;
+            aw_word_addr_q      <= '0;
             awvalid_q           <= 1'b0;
             wdata_q             <= '0;
             wstrb_q             <= '0;
@@ -415,6 +408,7 @@
             bresp_q             <= 2'b00;
             rdata_q             <= '0;
             rvalid_q            <= 1'b0;
+            shadow_written_q    <= 64'd0;
             lhs_base            <= '0;
             rhs_base            <= '0;
             dst_base            <= '0;
@@ -434,17 +428,17 @@
             act_max             <= '0;
             cfg_16bits_ia       <= 1'b0;
             cfg_conv_enable     <= 1'b0;
-            cfg_vector_enable       <= 1'b0;
-            cfg_vector_op           <= '0;
-            cfg_vector_s16   <= 1'b0;
-            cfg_vector_length       <= '0;
+            cfg_vector_enable   <= 1'b0;
+            cfg_vector_op       <= '0;
+            cfg_vector_s16      <= 1'b0;
+            cfg_vector_length   <= '0;
             cfg_add_input1_multiplier <= '0;
             cfg_add_input1_shift <= '0;
             cfg_add_input2_multiplier <= '0;
             cfg_add_input2_shift <= '0;
-            cfg_add_left_shift <= '0;
+            cfg_add_left_shift  <= '0;
             cfg_conv            <= '0;
-            cfg_conv.windowed <= 1'b1;
+            cfg_conv.windowed   <= 1'b1;
             cfg_conv.prefetch_enable <= 1'b1;
             last_err_code       <= '0;
             cfg_16x8            <= 1'b0;
@@ -455,11 +449,11 @@
             irq_enable          <= 1'b0;
             cfg_ia_reuse_num    <= '0;
             cfg_w_reuse_num     <= '0;
-            cfg_row_groups <= '0;
-            cfg_row_tail_tiles <= '0;
-            cfg_col_groups <= '0;
-            cfg_col_tail_tiles <= '0;
-            cfg_ps_control <= '0;
+            cfg_row_groups      <= '0;
+            cfg_row_tail_tiles  <= '0;
+            cfg_col_groups      <= '0;
+            cfg_col_tail_tiles  <= '0;
+            cfg_ps_control      <= '0;
             cfg_shared_ia_banks <= SHARED_CAPABLE ? 32'd1 : 32'd0;
             calc_start          <= 1'b0;
             cfg_zo_perturb_en   <= 1'b0;
@@ -477,7 +471,7 @@
             cfg_zo_neg_lr_q8    <= 16'sd0;
             npu_busy_q          <= 1'b0;
             done_sticky         <= 1'b0;
-            last_done_data      <= '0;
+            last_done_data_q    <= 2'b00;
         end else begin
             calc_start <= 1'b0;
             zo_seed_load_pulse <= 1'b0;
@@ -487,14 +481,18 @@
             end
 
             if (aw_accept) begin
-                awaddr_q  <= s_axil_awaddr;
-                awvalid_q <= 1'b1;
+                aw_word_addr_q <= s_axil_awaddr[13:2];
+                awvalid_q      <= 1'b1;
             end
 
             if (w_accept) begin
                 wdata_q  <= s_axil_wdata;
                 wstrb_q  <= s_axil_wstrb;
                 wvalid_q <= 1'b1;
+            end
+
+            if (shadow_wr_fire) begin
+                shadow_written_q[wr_shadow_idx] <= 1'b1;
             end
 
             if (write_commit) begin
@@ -509,118 +507,121 @@
                     bresp_q <= 2'b10;
                 end else if (wr_word_addr == REG_CTRL && wr_strb[0] && wr_data[0] && !npu_sa_ready) begin
                     bresp_q <= 2'b10;
-                end else case (wr_word_addr)
-                    REG_CTRL: begin
-                        if (wr_strb[1]) begin
-                            cfg_vector_enable <= wr_data[8];
-                            cfg_lhs_tile_packed <= wr_data[9];
-                            cfg_rhs_tile_packed <= wr_data[10];
-                        end
-                        if (wr_strb[0]) begin
-                            cfg_16bits_ia     <= wr_data[1];
-                            use_per_channel   <= wr_data[2];
-                            cfg_dataflow_mode <= wr_data[3];
-                            irq_enable        <= wr_data[4];
-                            cfg_16x8           <= wr_data[5];
-                            cfg_conv_enable     <= wr_data[6];
-                            cfg_conv.bypass_cache <= wr_data[7];
-                            if (wr_data[0]) begin
-                                calc_start    <= 1'b1;
-                                npu_busy_q    <= 1'b1;
-                                done_sticky   <= 1'b0;
-                                last_err_code <= 2'b00;
+                end else if (wr_in_range) begin
+                    case (wr_idx)
+                        7'h00: begin // REG_CTRL
+                            if (wr_strb[1]) begin
+                                cfg_vector_enable   <= wr_data[8];
+                                cfg_lhs_tile_packed <= wr_data[9];
+                                cfg_rhs_tile_packed <= wr_data[10];
+                            end
+                            if (wr_strb[0]) begin
+                                cfg_16bits_ia         <= wr_data[1];
+                                use_per_channel       <= wr_data[2];
+                                cfg_dataflow_mode     <= wr_data[3];
+                                irq_enable            <= wr_data[4];
+                                cfg_16x8              <= wr_data[5];
+                                cfg_conv_enable       <= wr_data[6];
+                                cfg_conv.bypass_cache <= wr_data[7];
+                                if (wr_data[0]) begin
+                                    calc_start    <= 1'b1;
+                                    npu_busy_q    <= 1'b1;
+                                    done_sticky   <= 1'b0;
+                                    last_err_code <= 2'b00;
+                                end
                             end
                         end
-                    end
-                    REG_VECTOR_OP: begin
-                        if (wr_strb[0]) cfg_vector_op <= wr_data[3:0];
-                        if (wr_strb[1]) cfg_vector_s16 <= wr_data[8];
-                    end
-                    REG_VECTOR_LENGTH: cfg_vector_length <= apply_wstrb(cfg_vector_length, wr_data, wr_strb);
-                    REG_ADD_INPUT1_MULT: cfg_add_input1_multiplier <= apply_wstrb(cfg_add_input1_multiplier, wr_data, wr_strb);
-                    REG_ADD_INPUT1_SHIFT: cfg_add_input1_shift <= apply_wstrb(cfg_add_input1_shift, wr_data, wr_strb);
-                    REG_ADD_INPUT2_MULT: cfg_add_input2_multiplier <= apply_wstrb(cfg_add_input2_multiplier, wr_data, wr_strb);
-                    REG_ADD_INPUT2_SHIFT: cfg_add_input2_shift <= apply_wstrb(cfg_add_input2_shift, wr_data, wr_strb);
-                    REG_ADD_LEFT_SHIFT: cfg_add_left_shift <= apply_wstrb(cfg_add_left_shift, wr_data, wr_strb);
-                    REG_STATUS: begin
-                        if (wr_strb[0]) begin
-                            if (wr_data[2]) begin
-                                done_sticky <= 1'b0;
+                        7'h2c: begin // REG_VECTOR_OP
+                            if (wr_strb[0]) cfg_vector_op <= wr_data[3:0];
+                            if (wr_strb[1]) cfg_vector_s16 <= wr_data[8];
+                        end
+                        7'h2d: cfg_vector_length <= apply_wstrb(cfg_vector_length, wr_data, wr_strb);
+                        7'h33: cfg_add_input1_multiplier <= apply_wstrb(cfg_add_input1_multiplier, wr_data, wr_strb);
+                        7'h34: cfg_add_input1_shift <= apply_wstrb(cfg_add_input1_shift, wr_data, wr_strb);
+                        7'h35: cfg_add_input2_multiplier <= apply_wstrb(cfg_add_input2_multiplier, wr_data, wr_strb);
+                        7'h36: cfg_add_input2_shift <= apply_wstrb(cfg_add_input2_shift, wr_data, wr_strb);
+                        7'h37: cfg_add_left_shift <= apply_wstrb(cfg_add_left_shift, wr_data, wr_strb);
+                        7'h01: begin // REG_STATUS
+                            if (wr_strb[0]) begin
+                                if (wr_data[2]) begin
+                                    done_sticky <= 1'b0;
+                                end
                             end
                         end
-                    end
-                    REG_LHS_BASE:     lhs_base <= apply_wstrb(lhs_base, wr_data, wr_strb);
-                    REG_RHS_BASE:     rhs_base <= apply_wstrb(rhs_base, wr_data, wr_strb);
-                    REG_DST_BASE:     dst_base <= apply_wstrb(dst_base, wr_data, wr_strb);
-                    REG_BIAS_BASE:    bias_base <= apply_wstrb(bias_base, wr_data, wr_strb);
-                    REG_K:            k <= apply_wstrb(k, wr_data, wr_strb);
-                    REG_N:            n <= apply_wstrb(n, wr_data, wr_strb);
-                    REG_M:            m <= apply_wstrb(m, wr_data, wr_strb);
-                    REG_LHS_STRIDE_B: lhs_row_stride_b <= apply_wstrb(lhs_row_stride_b, wr_data, wr_strb);
-                    REG_RHS_STRIDE_B: rhs_col_stride_b <= apply_wstrb(rhs_col_stride_b, wr_data, wr_strb);
-                    REG_DST_STRIDE_B: dst_row_stride_b <= apply_wstrb(dst_row_stride_b, wr_data, wr_strb);
-                    REG_LHS_ZP:       lhs_zp <= apply_wstrb(lhs_zp, wr_data, wr_strb);
-                    REG_RHS_ZP:       rhs_zp <= apply_wstrb(rhs_zp, wr_data, wr_strb);
-                    REG_DST_ZP:       dst_zp <= apply_wstrb(dst_zp, wr_data, wr_strb);
-                    REG_Q_MULT:       q_mult_pt <= apply_wstrb(q_mult_pt, wr_data, wr_strb);
-                    REG_Q_SHIFT:      q_shift_pt <= apply_wstrb(q_shift_pt, wr_data, wr_strb);
-                    REG_ACT_MIN:      act_min <= apply_wstrb(act_min, wr_data, wr_strb);
-                    REG_ACT_MAX:      act_max <= apply_wstrb(act_max, wr_data, wr_strb);
-                    REG_IA_REUSE:     cfg_ia_reuse_num <= apply_wstrb(cfg_ia_reuse_num, wr_data, wr_strb);
-                    REG_W_REUSE:      cfg_w_reuse_num <= apply_wstrb(cfg_w_reuse_num, wr_data, wr_strb);
-                    REG_ROW_GROUPS: cfg_row_groups <= apply_wstrb(cfg_row_groups, wr_data, wr_strb);
-                    REG_ROW_TAIL_TILES: cfg_row_tail_tiles <= apply_wstrb(cfg_row_tail_tiles, wr_data, wr_strb);
-                    REG_COL_GROUPS: cfg_col_groups <= apply_wstrb(cfg_col_groups, wr_data, wr_strb);
-                    REG_COL_TAIL_TILES: cfg_col_tail_tiles <= apply_wstrb(cfg_col_tail_tiles, wr_data, wr_strb);
-                    REG_PS_CONTROL: cfg_ps_control <= apply_wstrb(cfg_ps_control, wr_data, wr_strb);
-                    REG_SHARED_IA_BANKS: begin
-                        if (shared_allocation_valid) begin
-                            cfg_shared_ia_banks <= 32'(shared_ia_banks_next[p_shared_count_width-1:0]);
+                        7'h04: lhs_base <= apply_wstrb(lhs_base, wr_data, wr_strb);
+                        7'h05: rhs_base <= apply_wstrb(rhs_base, wr_data, wr_strb);
+                        7'h06: dst_base <= apply_wstrb(dst_base, wr_data, wr_strb);
+                        7'h07: bias_base <= apply_wstrb(bias_base, wr_data, wr_strb);
+                        7'h08: k <= apply_wstrb(k, wr_data, wr_strb);
+                        7'h09: n <= apply_wstrb(n, wr_data, wr_strb);
+                        7'h0a: m <= apply_wstrb(m, wr_data, wr_strb);
+                        7'h0b: lhs_row_stride_b <= apply_wstrb(lhs_row_stride_b, wr_data, wr_strb);
+                        7'h0c: rhs_col_stride_b <= apply_wstrb(rhs_col_stride_b, wr_data, wr_strb);
+                        7'h0d: dst_row_stride_b <= apply_wstrb(dst_row_stride_b, wr_data, wr_strb);
+                        7'h0e: lhs_zp <= apply_wstrb(lhs_zp, wr_data, wr_strb);
+                        7'h0f: rhs_zp <= apply_wstrb(rhs_zp, wr_data, wr_strb);
+                        7'h10: dst_zp <= apply_wstrb(dst_zp, wr_data, wr_strb);
+                        7'h11: q_mult_pt <= apply_wstrb(q_mult_pt, wr_data, wr_strb);
+                        7'h12: q_shift_pt <= apply_wstrb(q_shift_pt, wr_data, wr_strb);
+                        7'h13: act_min <= apply_wstrb(act_min, wr_data, wr_strb);
+                        7'h14: act_max <= apply_wstrb(act_max, wr_data, wr_strb);
+                        7'h15: cfg_ia_reuse_num <= apply_wstrb(cfg_ia_reuse_num, wr_data, wr_strb);
+                        7'h16: cfg_w_reuse_num <= apply_wstrb(cfg_w_reuse_num, wr_data, wr_strb);
+                        7'h18: cfg_row_groups <= apply_wstrb(cfg_row_groups, wr_data, wr_strb);
+                        7'h19: cfg_row_tail_tiles <= apply_wstrb(cfg_row_tail_tiles, wr_data, wr_strb);
+                        7'h1a: cfg_col_groups <= apply_wstrb(cfg_col_groups, wr_data, wr_strb);
+                        7'h1b: cfg_col_tail_tiles <= apply_wstrb(cfg_col_tail_tiles, wr_data, wr_strb);
+                        7'h48: cfg_ps_control <= apply_wstrb(cfg_ps_control, wr_data, wr_strb);
+                        7'h42: begin // REG_SHARED_IA_BANKS
+                            if (shared_allocation_valid) begin
+                                cfg_shared_ia_banks <= 32'(shared_ia_banks_next[p_shared_count_width-1:0]);
+                            end else begin
+                                bresp_q <= 2'b10;
+                            end
                         end
-                        else bresp_q <= 2'b10;
-                    end
-                    12'h01d: cfg_conv.input_base <= apply_wstrb(cfg_conv.input_base, wr_data, wr_strb);
-                    12'h01e: {cfg_conv.input_w,cfg_conv.input_h} <= apply_wstrb({cfg_conv.input_w,cfg_conv.input_h}, wr_data, wr_strb);
-                    12'h01f: {cfg_conv.group_c,cfg_conv.input_c} <= apply_wstrb({cfg_conv.group_c,cfg_conv.input_c}, wr_data, wr_strb);
-                    12'h020: cfg_conv.group_offset <= 16'(apply_wstrb({16'b0,cfg_conv.group_offset}, wr_data, wr_strb));
-                    12'h021: {cfg_conv.kernel_w,cfg_conv.kernel_h} <= apply_wstrb({cfg_conv.kernel_w,cfg_conv.kernel_h}, wr_data, wr_strb);
-                    12'h022: {cfg_conv.output_w,cfg_conv.output_h} <= apply_wstrb({cfg_conv.output_w,cfg_conv.output_h}, wr_data, wr_strb);
-                    12'h023: {cfg_conv.stride_w,cfg_conv.stride_h} <= apply_wstrb({cfg_conv.stride_w,cfg_conv.stride_h}, wr_data, wr_strb);
-                    12'h024: {cfg_conv.dilation_w,cfg_conv.dilation_h} <= apply_wstrb({cfg_conv.dilation_w,cfg_conv.dilation_h}, wr_data, wr_strb);
-                    12'h025: {cfg_conv.pad_left,cfg_conv.pad_top} <= apply_wstrb({cfg_conv.pad_left,cfg_conv.pad_top}, wr_data, wr_strb);
-                    12'h026: cfg_conv.input_offset <= 16'(apply_wstrb({{16{cfg_conv.input_offset[15]}},cfg_conv.input_offset}, wr_data, wr_strb));
-                    REG_DATAFLOW: begin
-                        if (wr_strb[0]) begin
-                            cfg_dataflow_mode <= wr_data[0];
+                        7'h1d: cfg_conv.input_base <= apply_wstrb(cfg_conv.input_base, wr_data, wr_strb);
+                        7'h1e: {cfg_conv.input_w,cfg_conv.input_h} <= apply_wstrb({cfg_conv.input_w,cfg_conv.input_h}, wr_data, wr_strb);
+                        7'h1f: {cfg_conv.group_c,cfg_conv.input_c} <= apply_wstrb({cfg_conv.group_c,cfg_conv.input_c}, wr_data, wr_strb);
+                        7'h20: cfg_conv.group_offset <= 16'(apply_wstrb({16'b0,cfg_conv.group_offset}, wr_data, wr_strb));
+                        7'h21: {cfg_conv.kernel_w,cfg_conv.kernel_h} <= apply_wstrb({cfg_conv.kernel_w,cfg_conv.kernel_h}, wr_data, wr_strb);
+                        7'h22: {cfg_conv.output_w,cfg_conv.output_h} <= apply_wstrb({cfg_conv.output_w,cfg_conv.output_h}, wr_data, wr_strb);
+                        7'h23: {cfg_conv.stride_w,cfg_conv.stride_h} <= apply_wstrb({cfg_conv.stride_w,cfg_conv.stride_h}, wr_data, wr_strb);
+                        7'h24: {cfg_conv.dilation_w,cfg_conv.dilation_h} <= apply_wstrb({cfg_conv.dilation_w,cfg_conv.dilation_h}, wr_data, wr_strb);
+                        7'h25: {cfg_conv.pad_left,cfg_conv.pad_top} <= apply_wstrb({cfg_conv.pad_left,cfg_conv.pad_top}, wr_data, wr_strb);
+                        7'h26: cfg_conv.input_offset <= 16'(apply_wstrb({{16{cfg_conv.input_offset[15]}},cfg_conv.input_offset}, wr_data, wr_strb));
+                        7'h17: begin // REG_DATAFLOW
+                            if (wr_strb[0]) begin
+                                cfg_dataflow_mode <= wr_data[0];
+                            end
                         end
-                    end
-                    REG_ZO_CTRL: begin
-                        if (wr_strb[0]) begin
-                            cfg_zo_perturb_en  <= wr_data[0];
-                            cfg_zo_vpu_mode    <= wr_data[2:1];
-                            if (wr_data[3]) zo_seed_load_pulse <= 1'b1;
-                            cfg_zo_rwh_en      <= wr_data[4];
-                            cfg_zo_sr_en       <= wr_data[5];
-                            cfg_zo_ema_nodecay <= wr_data[6];
-                            cfg_zo_cls_en      <= wr_data[7];
+                        7'h50: begin // REG_ZO_CTRL
+                            if (wr_strb[0]) begin
+                                cfg_zo_perturb_en  <= wr_data[0];
+                                cfg_zo_vpu_mode    <= wr_data[2:1];
+                                if (wr_data[3]) zo_seed_load_pulse <= 1'b1;
+                                cfg_zo_rwh_en      <= wr_data[4];
+                                cfg_zo_sr_en       <= wr_data[5];
+                                cfg_zo_ema_nodecay <= wr_data[6];
+                                cfg_zo_cls_en      <= wr_data[7];
+                            end
+                            if (wr_strb[1]) begin
+                                cfg_zo_target_cls  <= wr_data[11:8];
+                                cfg_zo_num_classes <= wr_data[15:12];
+                            end
+                            if (wr_strb[2]) begin
+                                cfg_zo_h_idx       <= wr_data[21:16];
+                            end
                         end
-                        if (wr_strb[1]) begin
-                            cfg_zo_target_cls  <= wr_data[11:8];
-                            cfg_zo_num_classes <= wr_data[15:12];
+                        7'h51: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);
+                        7'h52: begin // REG_ZO_SCALAR
+                            if (wr_strb[0]) cfg_zo_diff_i8 <= wr_data[7:0];
+                            if (wr_strb[1]) cfg_zo_neg_lr_q8[7:0] <= wr_data[15:8];
+                            if (wr_strb[2]) cfg_zo_neg_lr_q8[15:8] <= wr_data[23:16];
                         end
-                        if (wr_strb[2]) begin
-                            cfg_zo_h_idx       <= wr_data[21:16];
+                        default: begin
                         end
-                    end
-                    REG_ZO_SEED: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);
-                    REG_ZO_SCALAR: begin
-                        if (wr_strb[0]) cfg_zo_diff_i8 <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_zo_neg_lr_q8[7:0] <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_zo_neg_lr_q8[15:8] <= wr_data[23:16];
-                    end
-                    default: begin
-                    end
-                endcase
+                    endcase
+                end
             end
 
             if (rvalid_q && s_axil_rready) begin
@@ -637,14 +638,16 @@
             end
 
             if (npu_done_valid && npu_done_ready && !ctrl_start_commit) begin
-                npu_busy_q    <= 1'b0;
-                done_sticky   <= 1'b1;
-                last_done_data <= {{(REG_WIDTH-2){1'b0}}, npu_err_code};
-                last_err_code <= npu_err_code;
+                npu_busy_q       <= 1'b0;
+                done_sticky      <= 1'b1;
+                last_done_data_q <= npu_err_code;
+                last_err_code    <= npu_err_code;
             end
         end
     end
 
-    wire unused_axil_prot = ^{s_axil_awprot, s_axil_arprot};
+    wire unused_axil_prot = ^{s_axil_awprot, s_axil_arprot,
+                              s_axil_awaddr[AXIL_ADDR_WIDTH-1:14], s_axil_awaddr[1:0],
+                              s_axil_araddr[AXIL_ADDR_WIDTH-1:14], s_axil_araddr[1:0]};
 
 endmodule

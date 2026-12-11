@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 直接结合通道组边界与各输出格式的覆盖范围，分别准备有效归约及尾部填充的组末标志。
-(* keep_hierarchy = "yes" *)
 module conv_stream_group_end #(
   parameter int p_lanes = 8,
   parameter int p_narrow_lanes = 8,

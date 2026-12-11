@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 对短通道低段独立计算最高进位，分组产生条件与低段和值并行形成。
-(* keep_hierarchy = "yes" *)
 module conv_stream_epoch_low_carry #(
   parameter int p_width = 4
 ) (
@@ -16,8 +15,8 @@ module conv_stream_epoch_low_carry #(
   for (genvar group_index = 0; group_index < p_low_groups; group_index++) begin : g_low
     localparam int p_start = group_index*2;
     localparam int p_bits = p_width-p_start < 2 ? 1 : 2;
-    (* keep = "true" *) logic group_generate;
-    (* keep = group_index > 0 *) logic group_propagate;
+    logic group_generate;
+    logic group_propagate;
     if (p_bits == 1) begin : g_single
       assign group_generate = i_a[p_start] && i_b[p_start];
       assign group_propagate = i_a[p_start] || i_b[p_start];

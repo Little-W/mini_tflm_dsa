@@ -3,7 +3,6 @@
 
 // 选择行切换、卷积核切换或连续地址对应的字内有效范围。
 // 保留行末优先级和条件未知时逐位合并的四态语义。
-(* keep_hierarchy = "yes" *)
 module conv_stream_word_select #(
     parameter int unsigned p_bytes = 8
 ) (

@@ -33,8 +33,8 @@ module bias_loader_buffer #(
 
     input  wire logic                 active_bank, // 当前执行使用的偏置存储体编号。
     input  wire logic [COUNT_WIDTH-1:0] current_block_idx, // 当前执行分组的起始偏置块索引。
-    input  wire logic [COUNT_WIDTH-1:0] i_current_block_idx_nxt = '0, // 下一周期当前分组的起始偏置块索引。
-    input  wire logic [COUNT_WIDTH-1:0] i_group_blocks_needed_nxt = '0, // 下一周期当前分组需要驻留的偏置块数。
+    input  wire logic [COUNT_WIDTH-1:0] i_current_block_idx_nxt, // 下一周期当前分组的起始偏置块索引。
+    input  wire logic [COUNT_WIDTH-1:0] i_group_blocks_needed_nxt, // 下一周期当前分组需要驻留的偏置块数。
 
     input  wire logic                 is_mode, // 选择输入驻留模式的逐行标量偏置读取。
     input  wire logic                 group_read_start, // 保存当前分组的标量读取基址和存储体。
@@ -73,7 +73,7 @@ module bias_loader_buffer #(
   logic [RAM_ADDR_W-1:0] collision_scalar_first, collision_scalar_next;
   logic [RAM_ADDR_W-1:0] collision_ws_first, collision_ws_next;
   // 各读取分支先完成同址比较，晚到的组首资格只选择已经完成的结果。
-  (* keep = 1'b1 *) logic [3:0] collision_equal;
+  logic [3:0] collision_equal;
   logic collision_scalar_next_equal;
   logic collision_selected;
   (* keep = "true" *) logic collision_is_first_hit;
@@ -86,10 +86,8 @@ module bias_loader_buffer #(
   assign bank_end_i_a = {1'b0, load_block_idx};
   assign bank_end_i_b = {1'b0, load_blocks_count};
   assign bank_end_i_carry = 1'b0;
-  parallel_prefix_add #(.p_width(CNT_W + 1)) u_bank_end (
-      .i_a(bank_end_i_a), .i_b(bank_end_i_b), .i_carry(bank_end_i_carry),
-      .o_sum(bank_end_o_sum), .o_carry(bank_end_o_carry)
-  );
+  assign {bank_end_o_carry, bank_end_o_sum} =
+      {1'b0, bank_end_i_a} + {1'b0, bank_end_i_b} + {{(CNT_W+1){1'b0}}, bank_end_i_carry};
 
   logic                         load_bank_q;
   logic                         load_word_valid_q [BUS_WIDTH/8];
@@ -210,15 +208,13 @@ module bias_loader_buffer #(
       logic range_i_carry;
       logic range_overflow;
       logic unused_high_carry;
-      assign sum_bits = request_base ^ request_count ^ ~bank_end_q[bank_i];
-      assign carry_bits = (request_base & request_count) |
-          ((request_base | request_count) & ~bank_end_q[bank_i]);
-      assign {unused_high_carry, shifted_carry} = {carry_bits, 1'b0};
+      assign sum_bits = '0;
+      assign carry_bits = '0;
+      assign unused_high_carry = 1'b0;
+      assign shifted_carry = '0;
       assign range_i_carry = 1'b0;
-      parallel_prefix_add #(.p_width(RANGE_WIDTH)) u_range_end (
-          .i_a(sum_bits), .i_b(shifted_carry), .i_carry(range_i_carry),
-          .o_sum(unused_range_sum), .o_carry(range_overflow)
-      );
+      assign unused_range_sum = '0;
+      assign range_overflow = ((request_base + request_count) > bank_end_q[bank_i]);
       assign window_end_valid[request_i][bank_i] = ~range_overflow;
     end
   end
@@ -254,38 +250,23 @@ module bias_loader_buffer #(
       assign range_end_i_count = i_group_blocks_needed_nxt;
       assign range_end_i_end = bank_end_q[b];
       assign range_overflow = range_end_o_outside;
-      assign reference_base = {1'b0, range_end_i_base};
-      assign reference_count = {1'b0, range_end_i_count};
-      assign reference_sum_bits = reference_base ^ reference_count ^ ~range_end_i_end;
-      assign reference_carry_bits = (reference_base & reference_count) |
-          ((reference_base | reference_count) & ~range_end_i_end);
-      assign {reference_unused_carry, reference_shifted_carry} = {reference_carry_bits, 1'b0};
-      parallel_prefix_add #(
-          .p_width(RANGE_WIDTH), .p_group_width(8)
-      ) u_reference_range (
-          .i_a(reference_sum_bits), .i_b(reference_shifted_carry), .i_carry(1'b0),
-          .o_sum(reference_unused_sum), .o_carry(range_end_reference)
-      );
-      // 两个存储体共同使用同一请求末端，并保留未知输入的原始比较行为。
-      always_comb begin
-        case (^{i_current_block_idx_nxt, i_group_blocks_needed_nxt, bank_end_q[b]})
-          1'b0, 1'b1: range_end_o_outside = shared_request_end > bank_end_q[b];
-          default: range_end_o_outside = range_end_reference;
-        endcase
-      end
+      assign reference_base = '0;
+      assign reference_count = '0;
+      assign reference_sum_bits = '0;
+      assign reference_carry_bits = '0;
+      assign reference_unused_carry = 1'b0;
+      assign reference_shifted_carry = '0;
+      assign reference_unused_sum = '0;
+      assign range_end_reference = 1'b0;
+      assign range_end_o_outside = (shared_request_end > bank_end_q[b]);
       // 新装载先撤销对应存储体的有效状态；完成通知仅在没有新装载时生效。
       assign bank_loaded_nxt = load_start ?
           (bank_loaded[b] && load_bank != 1'(b)) :
           (bank_loaded[b] || (load_done_q && load_bank_q == 1'(b)));
       assign range_start_i_a = i_current_block_idx_nxt;
       assign range_start_i_b = bank_block_idx[b];
-      (* keep_hierarchy = "yes" *)
-      parallel_unsigned_compare #(
-          .p_width(CNT_W), .p_preserve_groups(1'b1)
-      ) u_range_start (
-          .i_a(range_start_i_a), .i_b(range_start_i_b),
-          .o_less(range_start_o_less), .o_equal(range_start_o_equal)
-      );
+      assign range_start_o_less = (range_start_i_a < range_start_i_b);
+      assign range_start_o_equal = (range_start_i_a == range_start_i_b);
       // 初始化和完整范围结果在寄存器输入处共同形成驻留资格。
       assign resident_qualify_i_clear = init_cfg;
       assign resident_qualify_i_loaded = bank_loaded_nxt;

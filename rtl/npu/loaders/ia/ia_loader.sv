@@ -38,24 +38,24 @@
     input  wire logic init_cfg /* 接收任务参数并初始化当前模块 */,
     // Select a matrix-block request generated from the original image by DMA.
     // This loader does not own image geometry, an input cache or an AXI path.
-    input  wire logic cfg_im2col = 1'b0 /* 由共享 DMA 从原图像生成输入矩阵块 */,
-    input  wire logic cfg_tile_packed = 1'b0 /* 输入矩阵使用连续分块布局 */,
-    input  wire logic cfg_compact = 1'b0 /* 在输入存储中紧凑保存8 位元素 */,
-    input  wire logic signed [REG_WIDTH-1:0] cfg_compact_offset = '0 /* 紧凑8 位数据恢复为阵列元素时加入的有符号偏移 */,
-    input  wire logic [31:0] cfg_cache_blocks = 32'd0 /* 当前任务可使用的物理输入缓存块数 */,
-    input  wire logic cfg_preserve_cache = 1'b0 /* 保留可供当前配置复用的已完成缓存内容 */,
-    input  wire logic cache_flush = 1'b0 /* 清除已保存输入块的有效状态 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_p0_base = '0 /* 当前帧在完整逻辑矩阵中的起始行坐标 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_q0_base = '0 /* 当前帧在完整归约维度中的起始坐标 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_cache_slot_base = '0 /* 当前帧对应的物理输入缓存起始槽号 */,
-    input  wire logic cfg_prefetch_enable = 1'b0 /* 允许提前装载下一输入分组 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_global_reduction = '0 /* 完整任务的归约长度，用于分块地址和末段限制 */,
+    input  wire logic cfg_im2col /* 由共享 DMA 从原图像生成输入矩阵块 */,
+    input  wire logic cfg_tile_packed /* 输入矩阵使用连续分块布局 */,
+    input  wire logic cfg_compact /* 在输入存储中紧凑保存8 位元素 */,
+    input  wire logic signed [REG_WIDTH-1:0] cfg_compact_offset /* 紧凑8 位数据恢复为阵列元素时加入的有符号偏移 */,
+    input  wire logic [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input  wire logic cfg_preserve_cache /* 保留可供当前配置复用的已完成缓存内容 */,
+    input  wire logic cache_flush /* 清除已保存输入块的有效状态 */,
+    input  wire logic [REG_WIDTH-1:0] cfg_p0_base /* 当前帧在完整逻辑矩阵中的起始行坐标 */,
+    input  wire logic [REG_WIDTH-1:0] cfg_q0_base /* 当前帧在完整归约维度中的起始坐标 */,
+    input  wire logic [REG_WIDTH-1:0] cfg_cache_slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
+    input  wire logic cfg_prefetch_enable /* 允许提前装载下一输入分组 */,
+    input  wire logic [REG_WIDTH-1:0] cfg_global_reduction /* 完整任务的归约长度，用于分块地址和末段限制 */,
     output logic prefetch_idle /* 输入预取状态已空闲，可接收后续任务配置 */,
     output logic o_coord_hint_valid /* 候选坐标有效，未经接收不得改变任务 */,
-    input wire logic i_coord_hint_ready = 1'b0 /* 坐标准备模块能够接收候选 */,
-    input wire logic i_coord_hint_ready_early = 1'b0 /* 不含全体取消条件的提前接收资格 */,
-    input wire logic i_coord_final_ready = 1'b0 /* 坐标准备模块能够接收完整描述 */,
-    input wire logic i_coord_abort = 1'b0 /* 任务中止时清除候选 */,
+    input wire logic i_coord_hint_ready /* 坐标准备模块能够接收候选 */,
+    input wire logic i_coord_hint_ready_early /* 不含全体取消条件的提前接收资格 */,
+    input wire logic i_coord_final_ready /* 坐标准备模块能够接收完整描述 */,
+    input wire logic i_coord_abort /* 任务中止时清除候选 */,
     output logic [15:0] o_coord_hint_id /* 候选坐标的事务编号 */,
     output logic [15:0] o_coord_hint_config /* 候选坐标对应的配置编号 */,
     output logic [31:0] o_coord_hint_p0 /* 候选行坐标，未经接收不得改变任务 */,
@@ -121,7 +121,7 @@
     output logic [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
     output logic [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
     output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
-    input  wire logic [127:0] ram_port_rd_data [0:1] = '{default:'0} /* 两个输入存储端口同步返回的128 位数据 */,
+    input  wire logic [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
 
     // ---- 输出到脉动阵列（SIZE 维数据 + 最后一列指示信号）----
     output logic signed [DATA_WIDTH-1:0] ia_out         [SIZE] /* 发送到脉动阵列的完整输入行 */,
@@ -262,75 +262,15 @@
     logic packed_global_zero;
     assign packed_reduction_nxt = !packed_global_zero ? cfg_global_reduction :
         ((state == IDLE) ? n : cfg_n);
-    // 全局长度的零值条件独立归并，避免来源选择和分组进位串联展开。
-    zero_reduce #(.p_width(REG_WIDTH), .p_group_width(6)) u_packed_global_zero (
-        .i_value(cfg_global_reduction), .o_zero(packed_global_zero)
-    );
-    // 余数决定最低组进位，各组并行形成分块数并在配置边沿保存。
+    assign packed_global_zero = (cfg_global_reduction == '0);
     assign packed_tiles_round_up = (packed_reduction_nxt & REG_WIDTH'(SIZE - 1)) != '0;
-    conditional_increment #(
-        .p_width(REG_WIDTH+1), .p_native_groups(1'b1)
-    ) u_packed_tiles (
-        .i_value({1'b0, (packed_reduction_nxt >> LOG2_SIZE)}),
-        .i_enable(packed_tiles_round_up), .o_result(packed_tiles_parallel_sum)
-    );
-    always_comb begin
-        case (^packed_reduction_nxt)
-            1'b0, 1'b1:
-                {unused_packed_tiles_carry, packed_k_tiles_nxt} = packed_tiles_parallel_sum;
-            // 未知输入保留完整定宽加法的四态传播。
-            default: {unused_packed_tiles_carry, packed_k_tiles_nxt} =
-                {1'b0, (packed_reduction_nxt >> LOG2_SIZE)} +
-                {1'b0, REG_WIDTH'((packed_reduction_nxt & REG_WIDTH'(SIZE - 1)) != '0)};
-        endcase
-    end
+    assign packed_tiles_parallel_sum = '0;
+    assign unused_packed_tiles_carry = 1'b0;
+    assign packed_k_tiles_nxt = (packed_reduction_nxt >> LOG2_SIZE) + REG_WIDTH'(packed_tiles_round_up);
 
-    // 配置接收时先求出下一列分块的有效宽度，供后续预取描述符生成使用。
-    // 减法保留 REG_WIDTH 位模运算；二的幂尺寸只保存尾部所需的有效低位。
-    logic [REG_WIDTH-1:0] next_cols_inverse, next_cols_constant;
-    logic [REG_WIDTH-1:0] next_cols_sum, next_cols_carry;
-    logic unused_next_cols_carry;
-    assign next_cols_inverse = ~cfg_q0_base;
-    assign next_cols_constant = REG_WIDTH'(1) - REG_WIDTH'(SIZE);
-    assign next_cols_sum = cfg_global_reduction ^ next_cols_inverse ^ next_cols_constant;
-    assign next_cols_carry = ((cfg_global_reduction & next_cols_inverse) |
-        (cfg_global_reduction & next_cols_constant) | (next_cols_inverse & next_cols_constant)) << 1;
-    parallel_prefix_add #(
-        .p_width(REG_WIDTH), .p_preserve_groups(!p_parallel_prefetch_tail)
-    ) u_next_cols (
-        .i_a(next_cols_sum), .i_b(next_cols_carry), .i_carry(1'b0),
-        .o_sum(next_remaining_cols), .o_carry(unused_next_cols_carry)
-    );
-    if (p_parallel_prefetch_tail) begin : g_prefetch_tail
-        localparam int p_high_width = REG_WIDTH - LOG2_SIZE;
-        logic [LOG2_SIZE-1:0] low_difference;
-        logic low_borrow;
-        logic high_is_zero;
-
-        // 尾部宽度只需要低位差及高位是否为零，完整高位减法改为并行等式。
-        // 低位借位和固定分块减一共同参与高位的定宽模加比较。
-        assign low_difference = cfg_global_reduction[LOG2_SIZE-1:0] -
-            cfg_q0_base[LOG2_SIZE-1:0];
-        assign low_borrow = cfg_global_reduction[LOG2_SIZE-1:0] < cfg_q0_base[LOG2_SIZE-1:0];
-        add_equal #(.p_width(p_high_width), .p_preserve_bits(1'b1)) u_high_zero (
-            .i_a(cfg_q0_base[REG_WIDTH-1:LOG2_SIZE]), .i_b(p_high_width'(1)),
-            .i_target(cfg_global_reduction[REG_WIDTH-1:LOG2_SIZE]),
-            .i_carry_in(low_borrow), .o_equal(high_is_zero)
-        );
-        // 已知配置使用并行结果，未知配置保留完整模减表达式的四态传播。
-        always_comb begin
-            next_cols_comb = (|next_remaining_cols[REG_WIDTH-1:LOG2_SIZE]) ?
-                REG_WIDTH'(SIZE) : REG_WIDTH'(next_remaining_cols[LOG2_SIZE-1:0]);
-            case (^{cfg_global_reduction, cfg_q0_base})
-                1'b0, 1'b1: next_cols_comb = high_is_zero ?
-                    REG_WIDTH'(low_difference) : REG_WIDTH'(SIZE);
-                default: ;
-            endcase
-        end
-    end else begin : g_prefetch_general_tail
-        assign next_cols_comb = (next_remaining_cols >= REG_WIDTH'(SIZE)) ?
-            REG_WIDTH'(SIZE) : next_remaining_cols;
-    end
+    assign next_remaining_cols = cfg_global_reduction - cfg_q0_base - REG_WIDTH'(SIZE);
+    assign next_cols_comb = (next_remaining_cols >= REG_WIDTH'(SIZE)) ?
+        REG_WIDTH'(SIZE) : next_remaining_cols;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -436,24 +376,11 @@
         localparam int p_high_width = 32 - LOG2_SIZE;
         logic [p_high_width-1:0] last_high;
 
-        logic [p_high_width-1:0] tiles_high, parallel_last_high;
-        logic decrement, unused_frame_carry;
+        logic [p_high_width-1:0] tiles_high;
+        logic decrement;
         assign tiles_high = p_high_width'(frame_last_tiles);
         assign decrement = |k[LOG2_SIZE-1:0];
-        // 固定减一等价于加全一并补入反向借位，组间进位按平衡前缀传播。
-        parallel_prefix_add #(
-            .p_width(p_high_width), .p_group_width(4), .p_preserve_groups(1'b1)
-        ) u_frame_tail (
-            .i_a(tiles_high), .i_b('1), .i_carry(!decrement),
-            .o_sum(parallel_last_high), .o_carry(unused_frame_carry)
-        );
-        always_comb begin
-            last_high = tiles_high - p_high_width'(decrement);
-            case (^{tiles_high, decrement})
-                1'b0, 1'b1: last_high = parallel_last_high;
-                default: ;
-            endcase
-        end
+        assign last_high = tiles_high - p_high_width'(decrement);
         assign frame_last_rows_next = {last_high, k[LOG2_SIZE-1:0]};
     end else begin : g_frame_rows_general
         assign frame_last_rows_next = (32'(frame_last_tiles) << LOG2_SIZE) -
@@ -628,7 +555,7 @@
     logic request_q0_matches;
     logic request_rows_matches;
     logic request_lookup_ready;
-    (* keep = 1 *) logic request_tag_match;
+    logic request_tag_match;
 
     always_ff @(posedge clk) begin
         request_tag_q <= cache_tags[request_descriptor.slot];
@@ -749,14 +676,14 @@
 
     // 有序任务并行比较坐标高位与行数，低位进位和首个高位等式共同完成。
     if (ORDERED_JOB) begin : g_ordered_request_match
-        (* keep = 1 *) logic request_p0_equal_o_equal;
-        (* keep = 1 *) logic request_q0_equal_o_equal;
+        logic request_p0_equal_o_equal;
+        logic request_q0_equal_o_equal;
 
         assign request_p0_equal_o_equal = ordered_p_match;
         assign request_q0_equal_o_equal = request_q0_matches;
         logic request_rows_match;
         logic request_slot_match;
-        (* keep = 1 *) logic request_filter_ready;
+        logic request_filter_ready;
 
         // 行数与槽位先完成比较，坐标等式在末级合并。
         assign request_rows_match = request_rows_matches;
@@ -770,37 +697,14 @@
             (request_lookup_slot_q == request_descriptor.slot) && request_lookup_match;
     end
 
-    // 查询就绪已确认标记与描述符相等，两个命中判断共用已保存标记的比较。
-    localparam int p_tag_compare_groups = (CACHE_TAG_W + 2) / 3;
-    localparam int p_tag_compare_parts = (p_tag_compare_groups + 5) / 6;
-    (* keep = 1 *) logic [p_tag_compare_groups-1:0] request_tag_group_equal;
-    (* keep = 1 *) logic [p_tag_compare_parts-1:0] request_tag_part_equal;
-    (* keep = 1 *) logic [p_tag_compare_groups-1:0] prefetch_query_group_equal, prefetch_tag_group_equal;
-    (* keep = 1 *) logic [p_tag_compare_parts-1:0] prefetch_query_part_equal, prefetch_tag_part_equal;
     logic [CACHE_TAG_W-1:0] prefetch_query_tag;
+    logic prefetch_tag_match;
     assign prefetch_query_tag = descriptor_tag(prefetch_descriptor);
-    // 每组比较三对标记位，再分两级归并比较结果。
-    for (genvar group_index = 0; group_index < p_tag_compare_groups; group_index++) begin : g_tag_group
-        localparam int p_first = group_index * 3;
-        localparam int p_width = CACHE_TAG_W - p_first < 3 ? CACHE_TAG_W - p_first : 3;
-        assign request_tag_group_equal[group_index] =
-            request_tag_q[p_first +: p_width] == request_lookup_q[p_first +: p_width];
-        assign prefetch_query_group_equal[group_index] =
-            prefetch_query_tag[p_first +: p_width] == prefetch_lookup_q[p_first +: p_width];
-        assign prefetch_tag_group_equal[group_index] =
-            prefetch_tag_q[p_first +: p_width] == prefetch_lookup_q[p_first +: p_width];
-    end
-    for (genvar part = 0; part < p_tag_compare_parts; part++) begin : g_tag_part
-        localparam int p_first = part * 6;
-        localparam int p_width = p_tag_compare_groups - p_first < 6 ? p_tag_compare_groups - p_first : 6;
-        assign request_tag_part_equal[part] = &request_tag_group_equal[p_first +: p_width];
-        assign prefetch_query_part_equal[part] = &prefetch_query_group_equal[p_first +: p_width];
-        assign prefetch_tag_part_equal[part] = &prefetch_tag_group_equal[p_first +: p_width];
-    end
-    assign request_tag_match = &request_tag_part_equal;
+    assign request_tag_match = (request_tag_q == request_lookup_q);
+    assign prefetch_tag_match = (prefetch_tag_q == prefetch_lookup_q);
     wire prefetch_lookup_ready = prefetch_lookup_valid &&
         (prefetch_lookup_slot_q == prefetch_descriptor.slot) &&
-        (&prefetch_query_part_equal);
+        (prefetch_query_tag == prefetch_lookup_q);
     logic request_cache_eligible;
     assign request_cache_eligible = preserve_cache_q &&
         cache_tags_valid[request_descriptor.slot] && request_tag_match;
@@ -820,11 +724,11 @@
         assign demand_lookup_match = (request_lookup_slot_q == demand_descriptor.slot) &&
             (request_lookup_q == descriptor_tag(demand_descriptor));
     end
-    (* keep = 1 *) logic demand_hit_allowed;
+    logic demand_hit_allowed;
     // 请求启动资格与标记比较并行计算，命中结果只归并已经完成的条件。
     assign demand_hit_allowed = tl_start && preserve_cache_q && request_lookup_valid &&
         demand_lookup_match && !cache_flush && !init_cfg;
-    (* keep = 1 *) wire cache_hit_event = demand_hit_allowed &&
+    wire cache_hit_event = demand_hit_allowed &&
         cache_tags_valid[request_lookup_slot_q] && request_tag_match;
     logic coord_next_in_group, coord_next_group_valid, coord_context_change;
     logic [15:0] coord_config_generation;
@@ -864,7 +768,7 @@
     assign o_coord_final_fields = {coord_final_p0, coord_final_q0, coord_final_rows,
         coord_final_cols, coord_final_group, 32'(coord_final_slot)};
     wire prefetch_cached = prefetch_lookup_ready && cache_tags_valid[prefetch_descriptor.slot] &&
-        (&prefetch_tag_part_equal);
+        prefetch_tag_match;
     wire prefetch_inflight = (fill_pending && fill_is_prefetch) || prefetch_start;
     wire prefetch_done = ext_dma_done && fill_pending && fill_is_prefetch;
     wire dma_available = !fill_pending && !ext_dma_busy && !tl_start && !prefetch_start;
@@ -875,8 +779,8 @@
         (prefetch_done || (!prefetch_inflight && prefetch_cached && !init_cfg && !cache_flush));
 
     // 缓存资格和请求条件先独立计算，查询就绪仅进入请求与授予的末级组合。
-    (* keep = 1 *) logic request_without_lookup, request_with_lookup;
-    (* keep = 1 *) logic grant_without_lookup, grant_with_lookup;
+    logic request_without_lookup, request_with_lookup;
+    logic grant_without_lookup, grant_with_lookup;
     logic prefetch_grant_enabled;
     assign request_without_lookup = prefetch_enable_q ?
         prefetch_request :
@@ -910,29 +814,13 @@
     // A following command may consume the prefetched K group or reuse its
     // predecessor. Any other source/slot mapping cancels unissued requests.
     // Issued reads finish with their captured descriptor before job reconfiguration.
-    localparam int p_context_groups = (REG_WIDTH + 2) / 3;
-    localparam int p_context_parts = (p_context_groups + 5) / 6;
     logic [4:0][REG_WIDTH-1:0] context_left, context_right;
     logic [4:0] context_equal;
     assign context_left = {cfg_p0_base, k, ia_reuse_num, cfg_q0_base, cfg_q0_base};
     assign context_right = {prefetch_group_p0, prefetch_group_rows, prefetch_group_r,
         prefetch_descriptor.q0, prefetch_previous_q0};
-    // 配置与归约坐标独立比较，预取保留资格只归并保存字段的比较结果。
     for (genvar value = 0; value < 5; value++) begin : g_prefetch_context
-        (* keep = 1 *) logic [p_context_groups-1:0] groups_equal;
-        (* keep = 1 *) logic [p_context_parts-1:0] parts_equal;
-        for (genvar part = 0; part < p_context_groups; part++) begin : g_group
-            localparam int p_first = part * 3;
-            localparam int p_width = REG_WIDTH - p_first < 3 ? REG_WIDTH - p_first : 3;
-            assign groups_equal[part] = context_left[value][p_first +: p_width] ==
-                context_right[value][p_first +: p_width];
-        end
-        for (genvar part = 0; part < p_context_parts; part++) begin : g_part
-            localparam int p_first = part * 6;
-            localparam int p_width = p_context_groups - p_first < 6 ? p_context_groups - p_first : 6;
-            assign parts_equal[part] = &groups_equal[p_first +: p_width];
-        end
-        assign context_equal[value] = &parts_equal;
+        assign context_equal[value] = (context_left[value] == context_right[value]);
     end
     logic [CACHE_SLOT_W-1:0] context_current_slot, context_advanced_slot;
     logic context_current_slot_match, context_advanced_slot_match;
@@ -965,47 +853,9 @@
              CACHE_SLOT_W'(ia_reuse_num))) & incoming_slot_mask) == prefetch_group_slot);
 `endif
     logic [REG_WIDTH-1:0] next_q0;
-    logic unused_next_q0_carry;
-    parallel_prefix_add #(
-        .p_width(REG_WIDTH), .p_group_width(4), .p_preserve_groups(1'b1)
-    ) u_next_q0 (
-        .i_a(q0_base_q), .i_b(REG_WIDTH'(SIZE)), .i_carry(1'b0),
-        .o_sum(next_q0), .o_carry(unused_next_q0_carry)
-    );
+    assign next_q0 = q0_base_q + REG_WIDTH'(SIZE);
     logic prefetch_next_in_range;
-    if (p_parallel_prefetch_tail) begin : g_prefetch_range
-        localparam int p_high_width = REG_WIDTH - LOG2_SIZE;
-        (* keep = 1 *) logic current_high_less, next_high_equal;
-        logic unused_current_high_equal, low_less;
-
-        // 下一块增加一个高位单位；先比较当前高位和边界，再检查相邻块的低位。
-        // 当前高位小于边界同时排除地址回绕，不必串接完整加法与宽比较。
-        parallel_unsigned_compare #(
-            .p_width(p_high_width), .p_preserve_groups(1'b1)
-        ) u_high_less (
-            .i_a(q0_base_q[REG_WIDTH-1:LOG2_SIZE]),
-            .i_b(global_reduction_q[REG_WIDTH-1:LOG2_SIZE]),
-            .o_less(current_high_less), .o_equal(unused_current_high_equal)
-        );
-        // 下一分块的高位增加一个单位，共用常量加一的分组相等检查。
-        increment_equal #(
-            .p_width(p_high_width), .p_preserve_pairs(1'b1), .p_reduce_group_width(6)
-        ) u_next_high_equal (
-            .i_a(q0_base_q[REG_WIDTH-1:LOG2_SIZE]),
-            .i_target(global_reduction_q[REG_WIDTH-1:LOG2_SIZE]),
-            .o_equal(next_high_equal)
-        );
-        assign low_less = q0_base_q[LOG2_SIZE-1:0] < global_reduction_q[LOG2_SIZE-1:0];
-        always_comb begin
-            prefetch_next_in_range = (next_q0 > q0_base_q) && (next_q0 < global_reduction_q);
-            case (^{q0_base_q, global_reduction_q})
-                1'b0, 1'b1: prefetch_next_in_range = current_high_less && (!next_high_equal || low_less);
-                default: ;
-            endcase
-        end
-    end else begin : g_prefetch_range_general
-        assign prefetch_next_in_range = (next_q0 > q0_base_q) && (next_q0 < global_reduction_q);
-    end
+    assign prefetch_next_in_range = (next_q0 > q0_base_q) && (next_q0 < global_reduction_q);
     wire [REG_WIDTH-1:0] next_beats =
         (((tile_packed_q ? REG_WIDTH'(SIZE) : next_cols) << cfg_use_16bits) +
          REG_WIDTH'(BYTE_PER_BEAT - 1)) >> LOG2_BYTE_PER_BEAT;
@@ -1124,7 +974,7 @@
     end
 
     for (genvar slot_index = 0; slot_index < SLOT_BLOCKS; slot_index++) begin : g_cache_valid
-        (* keep = 1 *) logic demand_slot_selected, prefetch_slot_selected;
+        logic demand_slot_selected, prefetch_slot_selected;
         logic invalidate_slot;
         // 两个已保存槽号先独立解码，启动条件只参与当前槽的最终写使能。
         assign demand_slot_selected = demand_descriptor.slot == CACHE_SLOT_W'(slot_index);

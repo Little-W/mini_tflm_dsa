@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 按当前前端握手选择已准备的列数有效资格。
-(* keep_hierarchy = "yes" *)
 module conv_window_cols_select (
   input wire logic i_frontend_valid, // 送往前端的描述符有效
   input wire logic i_frontend_ready, // 前端允许接收描述符

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 提前准备共享存储错误状态，四个读取请求按两个通道分组汇总。
-(* keep_hierarchy = "yes" *)
 module shared_ram_capacity_next (
     input wire logic i_access_enable, // 顶层允许当前任务访问共享存储。
     input wire logic i_cfg_valid, // 当前周期接收存储分配配置。
@@ -13,8 +12,8 @@ module shared_ram_capacity_next (
     input wire logic [3:0] i_read_fault_ready, // 对应读取请求将触发许可、地址或冲突错误。
     output logic o_next_fault // 下一时钟沿保存的容量或访问错误状态。
 );
-    (* keep = 1 *) logic [1:0] read_group_fault;
-    (* keep = 1 *) logic prepared_fault;
+    logic [1:0] read_group_fault;
+    logic prepared_fault;
 
     // 配置、原有错误和其他访问错误先独立归并。
     assign prepared_fault = (!i_cfg_valid && i_current_fault) ||

@@ -11,7 +11,7 @@ module conv_channel_increment_match #(
     output logic o_equal // 定宽运算结果与目标值相等
 );
     localparam int unsigned p_pairs = (p_width+1)/2;
-    (* keep = p_keep_pairs *) logic [p_pairs-1:0] pair_equal;
+    logic [p_pairs-1:0] pair_equal;
     for (genvar pair = 0; pair < p_pairs; pair++) begin : g_pair
         localparam int unsigned p_count = p_width-2*pair < 2 ? 1 : 2;
         logic [2:0] a_pair, target_pair;

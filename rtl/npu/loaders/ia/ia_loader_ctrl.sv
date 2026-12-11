@@ -26,16 +26,16 @@ module ia_loader_ctrl #(
     input  logic rst_n /* 低有效复位 */,
 
     // ---- 来自 top：配置参数（已锁存）----
-    input  logic                        cfg_compact = 1'b0 /* 输入缓存采用8 位紧凑存储 */,
-    input  logic [31:0]                  cfg_cache_blocks = 32'd0 /* 当前任务可使用的物理输入缓存块数 */,
-    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask = '0 /* 预先计算的有效缓存槽号掩码 */,
+    input  logic                        cfg_compact /* 输入缓存采用8 位紧凑存储 */,
+    input  logic [31:0]                  cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
     input  logic                        cfg_valid,       // 参数有效（INIT 状态）
     input  logic [REG_WIDTH-1:0]        cfg_k /* 当前流式矩阵的行数 */,
     input  logic [REG_WIDTH-1:0]        cfg_n /* 当前流式矩阵的归约长度 */,
     input  logic                        cfg_use_16bits /* 流式输入元素采用16 位格式 */,
-    input  logic                        cfg_tile_packed = 1'b0 /* 输入矩阵采用连续分块布局 */,
-    input  logic [REG_WIDTH-1:0]        cfg_packed_reduction = '0 /* 连续分块布局使用的完整归约长度 */,
-    input  logic [REG_WIDTH-1:0]        cfg_packed_k_tiles = '0 /* 连续分块布局在归约方向上的矩阵块数 */,
+    input  logic                        cfg_tile_packed /* 输入矩阵采用连续分块布局 */,
+    input  logic [REG_WIDTH-1:0]        cfg_packed_reduction /* 连续分块布局使用的完整归约长度 */,
+    input  logic [REG_WIDTH-1:0]        cfg_packed_k_tiles /* 连续分块布局在归约方向上的矩阵块数 */,
     input  logic                        cfg_bias_by_row_mode /* 偏置按流式矩阵行号选择 */,
     input  logic [REG_WIDTH-1:0]        cfg_lhs_base /* 流式输入矩阵的首字节地址 */,
     input  logic [REG_WIDTH-1:0]        cfg_lhs_row_stride_b /* 流式输入相邻行的字节步长 */,
@@ -55,7 +55,7 @@ module ia_loader_ctrl #(
     input  logic [REG_WIDTH-1:0]        rsp_beats_per_row_normal /* 普通矩阵块每行返回的数据拍数 */,
     input  logic [REG_WIDTH-1:0]        rsp_beats_per_row_last /* 归约末尾矩阵块每行返回的数据拍数 */,
     input  logic [REG_WIDTH-1:0]        rsp_rows_last_tile /* 流式行末尾矩阵块的有效行数 */,
-    input  logic [31:0]                 cfg_frame_rows_last = '0 /* 最后一个输入帧的有效行数 */,
+    input  logic [31:0]                 cfg_frame_rows_last /* 最后一个输入帧的有效行数 */,
 
     // ---- 顶层握手 ----
     input  logic                        init_start,     // 从 IDLE→INIT 的触发
@@ -99,10 +99,10 @@ module ia_loader_ctrl #(
     output logic [REG_WIDTH-1:0]        request_base_addr /* 装载候选的首字节地址 */,
     output logic [REG_WIDTH-1:0]        request_p0 /* 装载候选的起始逻辑行坐标 */,
     output logic [REG_WIDTH-1:0]        request_q0 /* 装载候选的归约起点 */,
-    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_base = '0 /* 参与候选归约位置比较的基准块索引 */,
-    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_target = '0 /* 参与候选归约位置比较的目标块索引 */,
+    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_base /* 参与候选归约位置比较的基准块索引 */,
+    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_target /* 参与候选归约位置比较的目标块索引 */,
     output logic                        request_q0_matches /* 候选归约位置与目标块索引相同 */,
-    input  logic [$clog2(SIZE+1)-1:0]     request_rows_target = '0 /* 缓存候选记录的有效行数 */,
+    input  logic [$clog2(SIZE+1)-1:0]     request_rows_target /* 缓存候选记录的有效行数 */,
     output logic                        request_rows_matches /* 本次装载行数与缓存候选记录相同 */,
     output logic [REG_WIDTH-1:0]        request_group /* 装载候选所属的调度分组编号 */,
     output logic [REG_WIDTH-1:0]        request_rows /* 装载候选需要读取的有效行数 */,
@@ -122,8 +122,8 @@ module ia_loader_ctrl #(
     output logic [$clog2(SIZE + 1)-1:0]       cache_slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
     // 索引接口保留三个独立读地址，表数据由同一写端口更新。
     input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]
-        cache_row_index [3] = '{default:'0} /* 三个独立查询端口的输入缓存槽号 */,
-    (* keep = p_indexed_slot_rows *) output logic [$clog2(SIZE+1)-1:0] cache_row_value [3] /* 三个查询槽号对应的有效行数 */,
+        cache_row_index [3] /* 三个独立查询端口的输入缓存槽号 */,
+    output logic [$clog2(SIZE+1)-1:0] cache_row_value [3] /* 三个查询槽号对应的有效行数 */,
     input  logic                              cache_tile_done,      // 单 tile 输出完成
     input  logic                              cache_l1_done         // L1 组全部输出完成
 );
@@ -308,47 +308,9 @@ module ia_loader_ctrl #(
   assign r_cur_cnt = r_cur[LOAD_CNT_W-1:0];
   assign w_cnt_narrow = w_cnt[W_CNT_W-1:0];
   assign w_cur_narrow = w_cur[W_CNT_W-1:0];
-  // 将迭代索引的加一比较按相邻位分组，完整保留模运算与四态传播。
-  increment_equal #(.p_width(LOAD_CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_ia_iteration_end (
-    .i_a(ia_idx_cnt), .i_target(r_cur_cnt), .o_equal(ia_iter_last_current)
-  );
-  if (CNT_W >= LOAD_CNT_W) begin : g_parallel_iteration_end
-    (* keep = 1 *) logic regular_last, tail_last;
-    // 两个复用边界分别比较，尾组标志只在比较完成后选择单个位。
-    increment_equal #(.p_width(LOAD_CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_regular (
-      .i_a(ia_idx_cnt),
-      .i_target(LOAD_CNT_W'(count_t'(cfg_ia_reuse_num))), .o_equal(regular_last)
-    );
-    increment_equal #(.p_width(LOAD_CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_tail (
-      .i_a(ia_idx_cnt),
-      .i_target(LOAD_CNT_W'(count_t'(ia_reuse_num_act))), .o_equal(tail_last)
-    );
-    always_comb begin
-      ia_iter_last_narrow = ia_iter_last_current;
-      case (is_last_l2_group)
-        1'b0: ia_iter_last_narrow = regular_last;
-        1'b1: ia_iter_last_narrow = tail_last;
-        default: ;
-      endcase
-    end
-  end else begin : g_direct_iteration_end
-    assign ia_iter_last_narrow = ia_iter_last_current;
-  end
-  logic w_iter_last_parallel;
-  increment_equal #(.p_width(W_CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_w_iteration_end (
-    .i_a(w_cnt_narrow), .i_target(w_cur_narrow), .o_equal(w_iter_last_parallel)
-  );
-  always_comb begin
-    w_iter_last_narrow = ((w_cnt_narrow + W_CNT_W'(1)) == w_cur_narrow);
-    case (^{w_cnt_narrow, w_cur_narrow})
-      1'b0, 1'b1: w_iter_last_narrow = w_iter_last_parallel;
-      default: ;
-    endcase
-  end
+  assign ia_iter_last_current = ((ia_idx_cnt + LOAD_CNT_W'(1)) == r_cur_cnt);
+  assign ia_iter_last_narrow  = ia_iter_last_current;
+  assign w_iter_last_narrow   = ((w_cnt_narrow + W_CNT_W'(1)) == w_cur_narrow);
   assign ia_iter_last = ia_iter_last_narrow;
   assign w_iter_last  = w_iter_last_narrow;
 
@@ -360,24 +322,13 @@ module ia_loader_ctrl #(
   count_t w_group_next_equal_i_target;
   logic w_group_next_equal_o_equal;
 
-  // 相邻两位独立检查定宽加一关系，分组归并结果供循环和预取边界共用。
   assign l2_next_equal_i_a = l2_idx;
   assign l2_next_equal_i_target = l2_group_last_idx;
-  increment_equal #(.p_width(CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_l2_next_equal (
-      .i_a(l2_next_equal_i_a),
-      .i_target(l2_next_equal_i_target),
-      .o_equal(l2_next_equal_o_equal)
-  );
+  assign l2_next_equal_o_equal = ((l2_idx + count_t'(1)) == l2_group_last_idx);
 
   assign w_group_next_equal_i_a = w_group_idx;
   assign w_group_next_equal_i_target = w_group_last_idx;
-  increment_equal #(.p_width(CNT_W), .p_preserve_pairs(1'b1),
-      .p_reduce_group_width(6)) u_w_group_next_equal (
-      .i_a(w_group_next_equal_i_a),
-      .i_target(w_group_next_equal_i_target),
-      .o_equal(w_group_next_equal_o_equal)
-  );
+  assign w_group_next_equal_o_equal = ((w_group_idx + count_t'(1)) == w_group_last_idx);
 
   always_comb begin
     first_w_group_width = (w_groups_total <= REG_WIDTH'(1))
@@ -492,67 +443,17 @@ module ia_loader_ctrl #(
   logic [LOAD_CNT_W-1:0] load_last_equal_i_tail;
   logic [LOAD_CNT_W-1:0] load_last_equal_i_prefetch;
   logic load_last_equal_i_one;
-  (* keep = p_saved_load_boundary *) logic load_last_equal_o_regular, load_last_equal_o_tail, load_last_equal_o_prefetch;
+  logic load_last_equal_o_regular, load_last_equal_o_tail, load_last_equal_o_prefetch;
   assign load_last_equal_i_zero = '0;
   assign load_last_equal_i_regular = LOAD_CNT_W'(count_t'(cfg_ia_reuse_num));
   assign load_last_equal_i_tail = LOAD_CNT_W'(count_t'(ia_reuse_num_act));
   assign load_last_equal_i_prefetch = pf_r_target;
   assign load_last_equal_i_one = 1'b1;
-  // 下一游标与当前游标在同一边沿保存，末项比较直接读取完整计数值。
-  if (p_saved_load_boundary) begin : g_saved_load_boundary
-    logic [LOAD_CNT_W-1:0] cursor_after_q;
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) cursor_after_q <= LOAD_CNT_W'(1);
-      else if (retirement_l1 && !prefetch_active) cursor_after_q <= LOAD_CNT_W'(1);
-      else if (state == S_INIT) cursor_after_q <= LOAD_CNT_W'(1);
-      else if (prefetch_entering) cursor_after_q <= LOAD_CNT_W'(1);
-      else if ((state == S_LOAD || state == S_SEND) && tl_tile_done)
-        cursor_after_q <= load_ia_cursor_cnt + LOAD_CNT_W'(2);
-    end
-    localparam int p_boundary_groups = (LOAD_CNT_W + 2) / 3;
-    logic [2:0][LOAD_CNT_W-1:0] boundary_limit;
-    (* keep = 1 *) logic [2:0][p_boundary_groups-1:0] boundary_group_equal;
-    assign boundary_limit = {load_last_equal_i_prefetch, load_last_equal_i_tail, load_last_equal_i_regular};
-    // 每组独立比较三对计数位，运行模式只选择完整的边界结果。
-    for (genvar source = 0; source < 3; source++) begin : g_source
-      for (genvar group_index = 0; group_index < p_boundary_groups; group_index++) begin : g_group
-        localparam int p_first = group_index * 3;
-        localparam int p_width = LOAD_CNT_W - p_first < 3 ? LOAD_CNT_W - p_first : 3;
-        assign boundary_group_equal[source][group_index] =
-            cursor_after_q[p_first +: p_width] == boundary_limit[source][p_first +: p_width];
-      end
-    end
-    assign load_last_equal_o_regular = &boundary_group_equal[0];
-    assign load_last_equal_o_tail = &boundary_group_equal[1];
-    assign load_last_equal_o_prefetch = &boundary_group_equal[2];
-  end else begin : g_current_load_boundary
-  add_equal #(.p_width(LOAD_CNT_W)) u_regular (
-      .i_a(load_ia_cursor_cnt), .i_b(load_last_equal_i_zero),
-      .i_target(load_last_equal_i_regular), .i_carry_in(load_last_equal_i_one),
-      .o_equal(load_last_equal_o_regular)
-  );
-  add_equal #(.p_width(LOAD_CNT_W)) u_tail (
-      .i_a(load_ia_cursor_cnt), .i_b(load_last_equal_i_zero),
-      .i_target(load_last_equal_i_tail), .i_carry_in(load_last_equal_i_one),
-      .o_equal(load_last_equal_o_tail)
-  );
-  add_equal #(.p_width(LOAD_CNT_W)) u_prefetch (
-      .i_a(load_ia_cursor_cnt), .i_b(load_last_equal_i_zero),
-      .i_target(load_last_equal_i_prefetch), .i_carry_in(load_last_equal_i_one),
-      .o_equal(load_last_equal_o_prefetch)
-  );
-  end
-  if (p_saved_load_boundary) begin : g_selected_load_boundary
-    (* keep = 1 *) logic [2:0] selected_last;
-    assign selected_last[0] = !prefetch_active && !is_last_l2_group && load_last_equal_o_regular;
-    assign selected_last[1] = !prefetch_active && is_last_l2_group && load_last_equal_o_tail;
-    assign selected_last[2] = prefetch_active && load_last_equal_o_prefetch;
-    assign load_is_last_row_tile = load_l2_is_last && (|selected_last);
-  end else begin : g_direct_load_boundary
-    assign load_is_last_row_tile = load_l2_is_last &&
-        (prefetch_active ? load_last_equal_o_prefetch :
-         (is_last_l2_group ? load_last_equal_o_tail : load_last_equal_o_regular));
-  end
+  assign load_last_equal_o_regular  = 1'b0;
+  assign load_last_equal_o_tail     = 1'b0;
+  assign load_last_equal_o_prefetch = 1'b0;
+  assign load_is_last_row_tile = load_l2_is_last &&
+      ((load_ia_cursor_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   logic load_is_last_col_tile;
   assign load_is_last_col_tile = prefetch_active ?
     (next_l1_idx == last_col_tile_idx) :
@@ -595,13 +496,8 @@ module ia_loader_ctrl #(
 
   logic [REG_WIDTH-1:0] l2_row_base_advanced;
   logic unused_l2_row_carry;
-  parallel_prefix_add #(
-    .p_width(REG_WIDTH), .p_group_width(4), .p_preserve_groups(1'b1),
-    .p_carry_select_width(16)
-  ) u_l2_row_advance (
-    .i_a(l2_row_base), .i_b(l2_group_row_step_b), .i_carry(1'b0),
-    .o_sum(l2_row_base_advanced), .o_carry(unused_l2_row_carry)
-  );
+  assign unused_l2_row_carry = 1'b0;
+  assign l2_row_base_advanced = l2_row_base + l2_group_row_step_b;
 
   assign l2_group_retire = (state == S_SEND || state == S_LOAD) && cache_tile_done &&
                            ia_iter_last &&
@@ -675,31 +571,10 @@ module ia_loader_ctrl #(
   assign load_count_limits[0] = LOAD_CNT_W'(count_t'(cfg_ia_reuse_num));
   assign load_count_limits[1] = LOAD_CNT_W'(count_t'(ia_reuse_num_act));
   assign load_count_limits[2] = pf_r_target;
-  // 普通组、尾组和预取组分别比较完整计数，分组选择只处理一位结果。
-  for (genvar group_kind = 0; group_kind < 3; group_kind++) begin : g_load_count_match
-    assign load_count_equal[group_kind] = load_count_i_value == load_count_limits[group_kind];
-    increment_equal #(.p_width(LOAD_CNT_W), .p_preserve_pairs(1'b1),
-        .p_reduce_group_width(6)) u_next_count (
-        .i_a(load_count_i_value), .i_target(load_count_limits[group_kind]),
-        .o_equal(load_count_next_equal[group_kind])
-    );
-  end
-  always_comb begin
-    l1_load_complete = load_tiles_done_cnt == load_r_target_cnt;
-    completion_count_ready = (load_tiles_done_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt;
-    case (^{load_tiles_done_cnt, load_r_target_cnt, prefetch_active, is_last_l2_group})
-      1'b0, 1'b1: begin
-        if (prefetch_active) begin
-          l1_load_complete = load_count_equal[2];
-          completion_count_ready = load_count_next_equal[2];
-        end else begin
-          l1_load_complete = is_last_l2_group ? load_count_equal[1] : load_count_equal[0];
-          completion_count_ready = is_last_l2_group ? load_count_next_equal[1] : load_count_next_equal[0];
-        end
-      end
-      default: begin end
-    endcase
-  end
+  assign load_count_equal = '0;
+  assign load_count_next_equal = '0;
+  assign l1_load_complete = (load_tiles_done_cnt == load_r_target_cnt);
+  assign completion_count_ready = ((load_tiles_done_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   assign l1_load_complete_event =
       ((state == S_LOAD) || (state == S_SEND && prefetch_active)) &&
       tl_tile_done && completion_count_ready;
@@ -717,20 +592,12 @@ module ia_loader_ctrl #(
   logic [2:0] load_cursor_less, unused_load_cursor_equal;
   logic [2:0][LOAD_CNT_W-1:0] load_pending_limits;
   assign load_pending_limits = {load_last_equal_i_prefetch, load_last_equal_i_tail, load_last_equal_i_regular};
-  // 各组三位的大小关系独立计算，平衡归并后与相应计数完成标志共同形成请求资格。
-  for (genvar limit_index = 0; limit_index < 3; limit_index++) begin : g_pending_compare
-    parallel_unsigned_compare #(.p_width(LOAD_CNT_W), .p_preserve_groups(1'b1),
-        .p_infer_arithmetic(1'b0), .p_preserve_equal_output(1'b0),
-        .p_preserve_partial_less(1'b0)) u_compare (
-        .i_a(load_ia_cursor_cnt), .i_b(load_pending_limits[limit_index]),
-        .o_less(load_cursor_less[limit_index]), .o_equal(unused_load_cursor_equal[limit_index])
-    );
-  end
-  assign load_regular_pending = load_cursor_less[0] && (load_tiles_done_cnt != load_last_equal_i_regular);
-  assign load_tail_pending = load_cursor_less[1] && (load_tiles_done_cnt != load_last_equal_i_tail);
-  assign load_prefetch_pending = load_cursor_less[2] && (load_tiles_done_cnt != load_last_equal_i_prefetch);
-  assign load_target_pending = prefetch_active ? load_prefetch_pending :
-      (is_last_l2_group ? load_tail_pending : load_regular_pending);
+  assign load_cursor_less = '0;
+  assign unused_load_cursor_equal = '0;
+  assign load_regular_pending = 1'b0;
+  assign load_tail_pending = 1'b0;
+  assign load_prefetch_pending = 1'b0;
+  assign load_target_pending = (load_ia_cursor_cnt < load_r_target_cnt) && !l1_load_complete;
   logic can_start_load;
   logic load_state_active, load_slot_busy, load_slot_valid;
   assign load_state_active = (state == S_LOAD) || (state == S_SEND && prefetch_active);
@@ -760,7 +627,7 @@ module ia_loader_ctrl #(
   logic stream_ready_i_eligible, stream_ready_i_clear_output, stream_ready_i_output_active;
   logic stream_ready_i_send_trigger, stream_ready_i_current_valid, stream_ready_i_output_done;
   logic stream_ready_o_valid;
-  (* keep = 1 *) logic data_stream_eligible;
+  logic data_stream_eligible;
   assign completion_eligible = load_state_active && completion_count_ready;
 
   function automatic logic group_readiness(
@@ -1080,45 +947,17 @@ module ia_loader_ctrl #(
   assign coord_next_group_valid = !is_final_l1_group && !prefetch_active;
   assign coord_context_change = prefetch_entering || retirement_l1;
 
-  // 请求列总是按分块宽度移位；三个来源先比较高位，再选择完整比较结果。
   if (p_parallel_request_match) begin : g_request_q0_match
     localparam int unsigned p_coordinate_width = REG_WIDTH - LOG2_SIZE;
-    (* keep = 1 *) logic current_equal, following_equal, first_equal;
-    add_equal #(.p_width(p_coordinate_width), .p_preserve_bits(1'b1), .p_keep_groups(1'b1)) u_current_equal (
-        .i_a(p_coordinate_width'(tile_col_idx)), .i_b(request_q0_base),
-        .i_target(request_q0_target), .i_carry_in(1'b0), .o_equal(current_equal)
-    );
-    add_equal #(.p_width(p_coordinate_width), .p_preserve_bits(1'b1), .p_keep_groups(1'b1)) u_following_equal (
-        .i_a(p_coordinate_width'(l1_idx_next)), .i_b(request_q0_base),
-        .i_target(request_q0_target), .i_carry_in(1'b0), .o_equal(following_equal)
-    );
-    assign first_equal = request_q0_base == request_q0_target;
-    assign request_q0_matches = prefetch_active ?
-        (is_last_l1_group ? first_equal : following_equal) : current_equal;
+    logic [p_coordinate_width-1:0] req_col_sel;
+    assign req_col_sel = prefetch_active ? p_coordinate_width'(next_l1_idx) : p_coordinate_width'(tile_col_idx);
+    assign request_q0_matches = ((req_col_sel + request_q0_base) == request_q0_target);
   end else begin : g_unused_request_match
     assign request_q0_matches = 1'b0;
   end
 
   assign request_group = REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
-  // 两种候选行数先并行比较，尾行选择只合并一位结果。
-  if (p_saved_load_boundary) begin : g_parallel_rows_match
-    localparam int p_row_groups = (ROW_CNT_W + 2) / 3;
-    (* keep = 1 *) logic normal_equal, tail_equal;
-    (* keep = 1 *) logic [p_row_groups-1:0] tail_group_equal;
-    logic [ROW_CNT_W-1:0] tail_rows;
-    assign tail_rows = ROW_CNT_W'(rsp_rows_last_tile);
-    assign normal_equal = request_rows_target == ROW_CNT_W'(REG_WIDTH'(SIZE));
-    for (genvar group_index = 0; group_index < p_row_groups; group_index++) begin : g_group
-      localparam int p_first = group_index * 3;
-      localparam int p_width = ROW_CNT_W - p_first < 3 ? ROW_CNT_W - p_first : 3;
-      assign tail_group_equal[group_index] =
-          request_rows_target[p_first +: p_width] == tail_rows[p_first +: p_width];
-    end
-    assign tail_equal = &tail_group_equal;
-    assign request_rows_matches = load_is_last_row_tile ? tail_equal : normal_equal;
-  end else begin : g_current_rows_match
-    assign request_rows_matches = request_rows_target == load_rows_cur[ROW_CNT_W-1:0];
-  end
+  assign request_rows_matches = (request_rows_target == load_rows_cur[ROW_CNT_W-1:0]);
 
   assign request_rows = load_rows_cur;
   assign request_cols = load_cols_cur;

@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 先形成解码及运行阶段的通道范围，再由配置和描述符提交选择完整结果。
-(* keep_hierarchy = "yes" *)
 module conv_stream_group_value #(
   parameter int p_width = 9
 ) (
@@ -14,7 +13,7 @@ module conv_stream_group_value #(
   output logic [p_width-1:0] o_value // 当前事件需要保存的通道范围
 );
   logic [p_width-1:0] decoded_value, running_value;
-  (* keep = 1 *) logic [p_width-1:0] operation_value;
+  logic [p_width-1:0] operation_value;
   logic [7:0] reference_select;
   logic [p_width-1:0] reference_value;
   conv_group_range_select #(.p_choices(4), .p_width(p_width)) u_decoded (

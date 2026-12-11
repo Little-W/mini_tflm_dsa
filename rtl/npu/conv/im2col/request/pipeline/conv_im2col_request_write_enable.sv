@@ -3,7 +3,6 @@
 
 // 直接根据请求槽位与连续读取状态生成字段写入许可，保持请求有效位的原周期。
 // 地址和元数据分别计算最终许可，使晚到的普通请求有效位只经过一次六输入归并。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_request_write_enable #(
   parameter bit p_metadata = 1'b0 // 元数据模式在连续请求已经启动时保持当前事件信息
 ) (

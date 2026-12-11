@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 并行检查三个输出宽度分组，将各组的零值结果归并为完整非零标志。
-(* keep_hierarchy = "yes" *)
 module conv_output_width_nonzero (
   input wire logic [15:0] i_width, // 输出图像的完整十六位宽度
   output logic o_nonzero // 输出宽度至少包含一个有效置位

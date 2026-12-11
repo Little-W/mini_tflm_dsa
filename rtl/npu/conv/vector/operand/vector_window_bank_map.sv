@@ -3,7 +3,6 @@
 
 // 并行计算八个窗口存储分区的循环起点与来源通道编号。
 // 三位进位和借位直接展开，保留按八取模的完整加减法及四态结果。
-(* keep_hierarchy = "yes" *)
 module vector_window_bank_map (
     input wire logic [2:0] i_base, // 输入存储起点对应的分区编号
     input wire logic [2:0] i_column, // 本拍返回列号除以八的余数

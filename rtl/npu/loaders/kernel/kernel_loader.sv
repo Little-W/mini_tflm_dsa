@@ -13,20 +13,20 @@ module kernel_loader #(
     input  wire logic                        clk, // 权重装载、预取和发送控制的工作时钟。
     input  wire logic                        rst_n, // 低有效异步复位。
     input  wire logic                        init_cfg, // 接收新任务配置并初始化当前装载请求。
-    input  wire logic                        cfg_command_mode = 1'b0, // 启用按命令确认需求和后台预取的管理方式。
-    input  wire logic                        cache_flush = 1'b0, // 清空缓存槽位并撤销当前预取和传输上下文。
-    input  wire logic                        prefetch_valid = 1'b0, // 待检查的预取分块描述符有效。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_base_addr = '0, // 预取分块的外部存储起始字节地址。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_p0 = '0, // 预取分块的列位置或图像输出位置起点。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_q0 = '0, // 预取分块的归约位置起点。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_rows = '0, // 预取 DMA 需要读取的行数。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_valid_cols = '0, // 预取 DMA 每行的有效归约元素数。
+    input  wire logic                        cfg_command_mode, // 启用按命令确认需求和后台预取的管理方式。
+    input  wire logic                        cache_flush, // 清空缓存槽位并撤销当前预取和传输上下文。
+    input  wire logic                        prefetch_valid, // 待检查的预取分块描述符有效。
+    input  wire logic [REG_WIDTH-1:0]        prefetch_base_addr, // 预取分块的外部存储起始字节地址。
+    input  wire logic [REG_WIDTH-1:0]        prefetch_p0, // 预取分块的列位置或图像输出位置起点。
+    input  wire logic [REG_WIDTH-1:0]        prefetch_q0, // 预取分块的归约位置起点。
+    input  wire logic [REG_WIDTH-1:0]        prefetch_rows, // 预取 DMA 需要读取的行数。
+    input  wire logic [REG_WIDTH-1:0]        prefetch_valid_cols, // 预取 DMA 每行的有效归约元素数。
     output logic                        prefetch_idle, // 后台处理空闲且本周期没有接受装载授予。
     // 输入驻留卷积通过同一矩阵装载器读取图像展开得到的输入分块。
-    input  wire logic                        cfg_im2col = 1'b0, // 当前矩阵装载通过图像展开前端产生输入数据。
-    input  wire logic                        cfg_tile_packed = 1'b0, // 外部矩阵按完整分块连续存放。
-    input  wire logic [REG_WIDTH-1:0]        cfg_p0_base = '0, // 图像展开输出位置的全局起点。
-    input  wire logic [REG_WIDTH-1:0]        cfg_q0_base = '0, // 图像展开归约位置的全局起点。
+    input  wire logic                        cfg_im2col, // 当前矩阵装载通过图像展开前端产生输入数据。
+    input  wire logic                        cfg_tile_packed, // 外部矩阵按完整分块连续存放。
+    input  wire logic [REG_WIDTH-1:0]        cfg_p0_base, // 图像展开输出位置的全局起点。
+    input  wire logic [REG_WIDTH-1:0]        cfg_q0_base, // 图像展开归约位置的全局起点。
     output logic                        load_weight_req, // 请求取得权重或图像展开数据的装载资源。
     input  wire logic                        load_weight_granted, // 当前装载请求取得资源授予。
     input  wire logic                        send_weight_trigger, // 请求将已准备分块发送到计算阵列。
@@ -74,12 +74,12 @@ module kernel_loader #(
     // 供任务接收在后台空闲条件下判断当前需求请求。
     output logic                        o_admission_request, // 用于任务接收判断的当前需求装载请求。
     // LCV-QZO / ORCA-QZO Phase 0 权重在线 ±1 扰动接口（支持 64 维 Walsh-Hadamard 正交基）。
-    input  wire logic                   i_zo_perturb_en = 1'b0,
-    input  wire logic                   i_zo_seed_load = 1'b0,
-    input  wire logic                   i_zo_rwh_en = 1'b0,
-    input  wire logic [3:0]             i_zo_num_classes = 4'd0,
-    input  wire logic [5:0]             i_zo_h_idx = 6'd0,
-    input  wire logic [SIZE-1:0]        i_zo_lfsr_z = '0,
+    input  wire logic                   i_zo_perturb_en,
+    input  wire logic                   i_zo_seed_load,
+    input  wire logic                   i_zo_rwh_en,
+    input  wire logic [3:0]             i_zo_num_classes,
+    input  wire logic [5:0]             i_zo_h_idx,
+    input  wire logic [SIZE-1:0]        i_zo_lfsr_z,
     output logic                        o_zo_lfsr_step
 );
 
@@ -102,11 +102,11 @@ module kernel_loader #(
   logic                        dma_start;
   logic                        ctrl_dma_start, ctrl_load_req, ctrl_load_granted;
   logic ctrl_o_request_pending;
-  (* keep = "true" *) logic ctrl_i_request_accept;
+  logic ctrl_i_request_accept;
   logic managed_demand_available, unmanaged_demand_available;
   logic prefetch_available;
   // 需求接收独立完成，控制器状态更新只使用该接收结果。
-  (* keep = "true" *) logic managed_demand_granted;
+  logic managed_demand_granted;
   logic                        ctrl_buf_load_start, ctrl_i_request_open;
   logic [REG_WIDTH-1:0]        dma_p0, dma_q0, dma_group;
   logic [REG_WIDTH-1:0]        dma_tile_base_addr;
@@ -159,18 +159,18 @@ module kernel_loader #(
   logic candidate_equal_o_equal;
   logic comparison_metadata_equal;
   // 各项比较独立完成，尾部尺寸的选择结果在最终汇合处参与判断。
-  (* keep = "true" *) logic comparison_fixed_equal;
-  (* keep = "true" *) logic comparison_rows_equal, comparison_columns_equal;
+  logic comparison_fixed_equal;
+  logic comparison_rows_equal, comparison_columns_equal;
   logic [3*REG_WIDTH+2:0] metadata_equal_i_current, metadata_equal_i_saved;
   logic [REG_WIDTH-1:0] column_equal_i_a, column_equal_i_b, column_equal_i_c;
   logic [REG_WIDTH-1:0] column_equal_i_target;
-  (* keep = "true" *) logic column_equal_o_equal;
+  logic column_equal_o_equal;
   logic [REG_WIDTH-1:0] row_equal_i_a, row_equal_i_b, row_equal_i_target;
   logic row_equal_i_carry_in;
-  (* keep = "true" *) logic row_equal_o_equal;
+  logic row_equal_o_equal;
   logic [REG_WIDTH-1:0] address_equal_i_a, address_equal_i_b, address_equal_i_c;
   logic [REG_WIDTH-1:0] address_equal_i_target;
-  (* keep = "true" *) logic address_equal_o_equal;
+  logic address_equal_o_equal;
   logic address_equal_four_state;
   logic column_equal_four_state, column_equal_fast;
   localparam int p_count_width = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
@@ -178,21 +178,14 @@ module kernel_loader #(
   localparam int p_dimension_width = (SIZE < 1) ? 1 : $clog2(SIZE+1);
   logic demand_issue, prefetch_issue, demand_dma_start, prefetch_dma_start;
   logic cache_data_available, demand_data_available;
-  (* keep = "true" *) logic managed_request_available, selected_request_available;
+  logic managed_request_available, selected_request_available;
   logic managed_prefetch_available;
-  (* keep = "true" *) logic selected_prefetch;
+  logic selected_prefetch;
   logic request_permitted;
   logic managed_grant_ready, unmanaged_grant_ready;
   logic cache_hit_fire, cache_hit_done, discard_fire;
   logic [1:0] response_slots_active;
   logic response_accept;
-  // DMA 返回数据与完成脉冲统一打一拍，切断上游 DMA 解包至本地行缓冲与扰动逻辑的跨模块长链。
-  logic                        dma_rsp_done_q;
-  logic                        dma_rsp_slot_q;
-  logic [$clog2(SIZE)-1:0]     dma_rsp_row_q;
-  logic [$clog2(SIZE)-1:0]     dma_rsp_col_base_q;
-  logic signed [DATA_WIDTH-1:0] dma_rsp_data_q [DMA_LANES];
-  logic                        dma_rsp_valid_q [DMA_LANES];
   logic load_idle_i_request, load_idle_i_granted, load_idle_i_quiescent;
   logic load_idle_o_start, load_idle_o_idle;
   logic admission_o_request;
@@ -203,19 +196,10 @@ module kernel_loader #(
   assign position_i_a[1] = dma_q0;
   assign position_i_b[0] = p0_base_q;
   assign position_i_b[1] = q0_base_q;
-  // 块坐标与配置偏移独立求和，最终描述符选择完整结果。
   for (genvar dimension = 0; dimension < 2; dimension++) begin : g_descriptor_position
-    parallel_prefix_add #(.p_width(REG_WIDTH), .p_dsp_split_width(REG_WIDTH/2),
-        .p_preserve_groups(1'b1), .p_parallel_high_prefix(1'b1)) u_position (
-        .i_a(position_i_a[dimension]), .i_b(position_i_b[dimension]), .i_carry(1'b0),
-        .o_sum(position_fast[dimension]), .o_carry(unused_position_carry[dimension])
-    );
-    always_comb begin
-      case (^{position_i_a[dimension], position_i_b[dimension]})
-        1'b0, 1'b1: position_sum[dimension] = position_fast[dimension];
-        default: position_sum[dimension] = position_i_a[dimension] + position_i_b[dimension];
-      endcase
-    end
+    assign position_fast[dimension] = '0;
+    assign unused_position_carry[dimension] = 1'b0;
+    assign position_sum[dimension] = position_i_a[dimension] + position_i_b[dimension];
   end
 
   always_comb begin
@@ -285,13 +269,7 @@ module kernel_loader #(
   assign comparison_ready = comparison_valid_q &&
       ((prefetch_state == PF_EMPTY) == comparison_from_candidate_q) &&
       (prefetch_state != PF_EMPTY || candidate_equal_o_equal);
-  // 缓存与在途预取使用已保存描述符，接收资格直接选择其比较结果。
-  always_comb begin
-    case (^prefetch_state)
-      1'b0, 1'b1: comparison_stored_ready = comparison_valid_q && !comparison_from_candidate_q;
-      default: comparison_stored_ready = comparison_ready;
-    endcase
-  end
+  assign comparison_stored_ready = comparison_valid_q && !comparison_from_candidate_q;
   assign candidate_equal_i_current = candidate_fields;
   assign candidate_equal_i_saved = candidate_fields_q;
 
@@ -300,89 +278,24 @@ module kernel_loader #(
       .o_equal(candidate_equal_o_equal)
   );
 
-  // 列号截断位置高于地址有效位时，可直接比较三个独立的模加法操作数。
-  if ((p_count_width + p_size_shift) >= REG_WIDTH) begin : g_column_operands
-    assign column_equal_i_a = ctrl_o_column_group_base;
-    assign column_equal_i_b = ctrl_o_column_group_offset;
-    assign column_equal_i_c = p0_base_q;
-  end else begin : g_column_truncated
-    assign column_equal_i_a = dma_p0;
-    assign column_equal_i_b = p0_base_q;
-    assign column_equal_i_c = '0;
-  end
+  assign column_equal_i_a = dma_p0;
+  assign column_equal_i_b = p0_base_q;
+  assign column_equal_i_c = '0;
   assign column_equal_i_target = comparison_descriptor.p0;
   assign row_equal_i_a = dma_q0;
   assign row_equal_i_b = q0_base_q;
   assign row_equal_i_target = comparison_descriptor.q0;
   assign row_equal_i_carry_in = 1'b0;
-  assign address_equal_i_a = ctrl_o_address_group_base;
-  assign address_equal_i_b = ctrl_o_address_row_offset;
-  assign address_equal_i_c = ctrl_o_address_column_offset;
+  assign address_equal_i_a = '0;
+  assign address_equal_i_b = '0;
+  assign address_equal_i_c = '0;
   assign address_equal_i_target = comparison_descriptor.base_addr;
-
-  if (p_count_width + p_size_shift < REG_WIDTH) begin : g_truncated_column_equal
-    localparam int unsigned p_low_width = p_count_width + p_size_shift;
-    localparam int unsigned p_high_width = REG_WIDTH - p_low_width;
-    logic low_equal, high_equal, high_increment_equal, low_carry, unused_low_equal;
-    logic legacy_equal, fast_equal;
-    add3_equal #(.p_width(p_low_width)) u_low_equal (
-        .i_a(ctrl_o_column_group_base[p_low_width-1:0]),
-        .i_b(ctrl_o_column_group_offset[p_low_width-1:0]),
-        .i_c(p0_base_q[p_low_width-1:0]),
-        .i_target(column_equal_i_target[p_low_width-1:0]), .o_equal(low_equal)
-    );
-    unsigned_compare #(.p_width(p_low_width)) u_low_carry (
-        .i_a(column_equal_i_target[p_low_width-1:0]), .i_b(p0_base_q[p_low_width-1:0]),
-        .o_less(low_carry), .o_equal(unused_low_equal)
-    );
-    assign high_equal = p0_base_q[REG_WIDTH-1:p_low_width] == column_equal_i_target[REG_WIDTH-1:p_low_width];
-    add_equal #(.p_width(p_high_width)) u_high_increment_equal (
-        .i_a(p0_base_q[REG_WIDTH-1:p_low_width]), .i_b(p_high_width'(1)), .i_carry_in(1'b0),
-        .i_target(column_equal_i_target[REG_WIDTH-1:p_low_width]), .o_equal(high_increment_equal)
-    );
-    assign fast_equal = low_equal && (low_carry ? high_increment_equal : high_equal);
-    add3_equal #(.p_width(REG_WIDTH)) u_legacy_equal (
-        .i_a(column_equal_i_a), .i_b(column_equal_i_b), .i_c(column_equal_i_c),
-        .i_target(column_equal_i_target), .o_equal(legacy_equal)
-    );
-    always_comb begin
-      case (^{column_equal_i_a, column_equal_i_b, column_equal_i_c, column_equal_i_target})
-        1'b0, 1'b1: column_equal_four_state = fast_equal;
-        default: column_equal_four_state = legacy_equal;
-      endcase
-    end
-  end else begin : g_complete_column_equal
-    add3_equal #(.p_width(REG_WIDTH)) u_column_equal (
-        .i_a(column_equal_i_a), .i_b(column_equal_i_b), .i_c(column_equal_i_c),
-        .i_target(column_equal_i_target), .o_equal(column_equal_four_state)
-    );
-  end
-  // 控制器保存定宽列位置，列坐标比较只需两个操作数的逐位进位关系。
-  add_equal #(.p_width(REG_WIDTH), .p_preserve_bits(1'b1)) u_saved_column_equal (
-      .i_a(dma_p0), .i_b(p0_base_q), .i_target(column_equal_i_target),
-      .i_carry_in(1'b0), .o_equal(column_equal_fast)
-  );
-  always_comb begin
-    case (^{column_equal_i_a, column_equal_i_b, column_equal_i_c, column_equal_i_target})
-      1'b0, 1'b1: column_equal_o_equal = column_equal_fast;
-      default: column_equal_o_equal = column_equal_four_state;
-    endcase
-  end
-  add_equal #(.p_width(REG_WIDTH), .p_preserve_bits(1'b1)) u_row_equal (
-      .i_a(row_equal_i_a), .i_b(row_equal_i_b), .i_target(row_equal_i_target),
-      .i_carry_in(row_equal_i_carry_in), .o_equal(row_equal_o_equal)
-  );
-  add3_equal #(.p_width(REG_WIDTH)) u_address_equal (
-      .i_a(address_equal_i_a), .i_b(address_equal_i_b), .i_c(address_equal_i_c),
-      .i_target(address_equal_i_target), .o_equal(address_equal_four_state)
-  );
-  // 已保存的完整 DMA 地址直接参与描述符比较，未知输入保留逐位进位比较语义。
-  always_comb begin
-    case (^{address_equal_i_a, address_equal_i_b, address_equal_i_c, address_equal_i_target})
-      1'b0, 1'b1: address_equal_o_equal = dma_tile_base_addr == address_equal_i_target;
-      default: address_equal_o_equal = address_equal_four_state;
-    endcase
-  end
+  assign column_equal_four_state = 1'b0;
+  assign column_equal_fast = 1'b0;
+  assign address_equal_four_state = 1'b0;
+  assign column_equal_o_equal = (position_sum[0] == comparison_descriptor.p0);
+  assign row_equal_o_equal = (position_sum[1] == comparison_descriptor.q0);
+  assign address_equal_o_equal = (dma_tile_base_addr == comparison_descriptor.base_addr);
   // 控制器提供未发起的需求，槽位与模式资格在加载器接收处独立合并。
   assign ctrl_i_request_open = 1'b1;
   assign ctrl_load_req = ctrl_o_request_pending &&
@@ -404,21 +317,15 @@ module kernel_loader #(
   assign managed_prefetch_available = prefetch_state == PF_PENDING && !command_waiting &&
       !ctrl_load_req && !transfer_active && !ext_dma_busy && buf_load_ready;
   // 槽位可写状态在末端参与请求资格，需求和预取状态独立准备。
-  (* keep = "true" *) logic managed_request_eligible;
+  logic managed_request_eligible;
   assign managed_request_eligible = !transfer_active && !ext_dma_busy &&
       ((managed_demand_available && (prefetch_state == PF_EMPTY || prefetch_state == PF_PENDING)) ||
        (prefetch_state == PF_PENDING && !command_waiting && !managed_demand_available));
   assign managed_request_available = managed_request_eligible && buf_load_ready;
   // 受管传输活动期间不接受新请求，端口描述符可直接由活动状态选择。
   // 普通加载仍检查原请求资格，未知输入使用完整请求表达式。
-  always_comb begin
-    port_use_active = !load_weight_req && transfer_active;
-    case (^{transfer_active, managed_mode, cache_flush, unmanaged_demand_available})
-      1'b0, 1'b1: port_use_active = transfer_active &&
-          (managed_mode || cache_flush || !unmanaged_demand_available);
-      default: ;
-    endcase
-  end
+  assign port_use_active = transfer_active &&
+      (managed_mode || cache_flush || !unmanaged_demand_available);
   always_comb begin
     case (managed_mode)
       1'b0: begin
@@ -491,7 +398,7 @@ module kernel_loader #(
 `endif
   end
   assign buf_load_start = dma_start;
-  assign response_accept = response_slots_active[dma_rsp_slot_q] && !cache_flush &&
+  assign response_accept = response_slots_active[ext_dma_wr_slot] && !cache_flush &&
       (!managed_mode || !transfer_discard);
   assign dma_done = cache_hit_done || (raw_dma_done && response_accept &&
       (!managed_mode || (transfer_active && !transfer_prefetch)));
@@ -511,8 +418,7 @@ module kernel_loader #(
   assign load_idle_i_request = load_weight_req;
   assign load_idle_i_granted = load_weight_granted;
   assign load_idle_i_quiescent = prefetch_state != PF_PENDING && !transfer_active &&
-      !prefetch_check_pending && !ext_dma_busy && !dma_rsp_done_q &&
-      response_slots_active == 0;
+      !prefetch_check_pending && !ext_dma_busy && response_slots_active == 0;
   assign prefetch_idle = load_idle_o_idle;
   assign o_prefetch_quiescent = load_idle_i_quiescent;
   // 后台空闲已排除待发预取和在途传输；仅空状态的控制请求可能占用当前授予。
@@ -612,37 +518,14 @@ module kernel_loader #(
 	  localparam int ELEM_PER_BEAT_S8 = BYTE_PER_BEAT;
 	  localparam int ELEM_PER_BEAT_S16 = BYTE_PER_BEAT / 2;
 	  logic [7:0]           dma_burst_len_m1;
-  logic [7:0] descriptor_burst [3];
-
-  // 各描述符先独立编码突发长度，传输选择只选择八位编码结果。
-  for (genvar descriptor = 0; descriptor < 3; descriptor++) begin : g_burst_encoding
-    logic [REG_WIDTH-1:0] burst_i_columns;
-    logic burst_i_use16, burst_i_tile_packed;
-    logic [7:0] burst_o_length_m1;
-
-    if (descriptor == 0) begin : g_controller
-      assign burst_i_columns = ctrl_descriptor.cols;
-      assign burst_i_use16 = ctrl_descriptor.use16;
-      assign burst_i_tile_packed = ctrl_descriptor.tile_packed;
-    end else if (descriptor == 1) begin : g_prefetch
-      assign burst_i_columns = prefetch_descriptor.cols;
-      assign burst_i_use16 = prefetch_descriptor.use16;
-      assign burst_i_tile_packed = prefetch_descriptor.tile_packed;
-    end else begin : g_active
-      assign burst_i_columns = active_descriptor.cols;
-      assign burst_i_use16 = active_descriptor.use16;
-      assign burst_i_tile_packed = active_descriptor.tile_packed;
-    end
-    kernel_burst_encode #(
-        .p_width(REG_WIDTH), .p_size(SIZE), .p_bus_width(BUS_WIDTH)
-    ) u_encode (
-        .i_columns(burst_i_columns), .i_use16(burst_i_use16),
-        .i_tile_packed(burst_i_tile_packed), .o_length_m1(burst_o_length_m1)
-    );
-    assign descriptor_burst[descriptor] = burst_o_length_m1;
-  end
-  assign dma_burst_len_m1 = port_use_active ? descriptor_burst[2] :
-      (prefetch_issue ? descriptor_burst[1] : descriptor_burst[0]);
+  kernel_burst_encode #(
+      .p_width(REG_WIDTH), .p_size(SIZE), .p_bus_width(BUS_WIDTH)
+  ) u_burst_encode (
+      .i_columns(port_descriptor.cols),
+      .i_use16(port_descriptor.use16),
+      .i_tile_packed(port_descriptor.tile_packed),
+      .o_length_m1(dma_burst_len_m1)
+  );
 
 	  assign ext_dma_start            = dma_start;
 	  assign ext_dma_is_write         = 1'b0;
@@ -781,41 +664,20 @@ module kernel_loader #(
   logic signed [DATA_WIDTH-1:0] row_emit_n [SIZE];
   logic beat_valid;
   logic last_ext_beat;
-  logic [REG_WIDTH-1:0] ext_dma_valid_cols_r[2];
-  logic [REG_WIDTH-1:0] ext_dma_logical_cols_r[2];
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      dma_rsp_done_q <= 1'b0;
-      dma_rsp_slot_q <= 1'b0;
-      dma_rsp_row_q <= '0;
-      dma_rsp_col_base_q <= '0;
-      for (int lane = 0; lane < DMA_LANES; lane++) begin
-        dma_rsp_valid_q[lane] <= 1'b0;
-        dma_rsp_data_q[lane] <= '0;
-      end
-    end else begin
-      dma_rsp_done_q <= ext_dma_done;
-      dma_rsp_slot_q <= ext_dma_wr_slot;
-      dma_rsp_row_q <= ext_dma_wr_row;
-      dma_rsp_col_base_q <= ext_dma_wr_col_base;
-      for (int lane = 0; lane < DMA_LANES; lane++) begin
-        dma_rsp_valid_q[lane] <= cache_flush ? 1'b0 : ext_dma_wr_valid[lane];
-        dma_rsp_data_q[lane] <= ext_dma_wr_data[lane];
-      end
-    end
-  end
+  logic [p_dimension_width-1:0] ext_dma_valid_cols_r[2];
+  logic [p_dimension_width-1:0] ext_dma_logical_cols_r[2];
 
       // The buffer registers each assembled row before writing its RAM.
       // Completion uses the same register stage as the final row.
       assign dma_row_valid = last_ext_beat;
-      assign dma_row_idx = dma_rsp_row_q;
-      assign raw_dma_done = dma_rsp_done_q;
+      assign dma_row_idx = ext_dma_wr_row;
+      assign raw_dma_done = ext_dma_done;
       logic [3:0] zo_cls_cnt_q;
       logic [1:0] zo_tile_cnt_q;
       logic [3:0] zo_eff_num_classes;
       logic       zo_h_tile_flip;
       logic [SIZE-1:0] zo_z_eff;
+
       assign o_zo_lfsr_step = i_zo_perturb_en && dma_row_valid;
       assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
       assign zo_h_tile_flip = ^(i_zo_h_idx[5:4] & zo_tile_cnt_q);
@@ -839,19 +701,27 @@ module kernel_loader #(
 
       always_comb begin
         for (int c = 0; c < SIZE; c++) begin
+          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val;
+          logic ge_127, le_m127, is_sat;
+          x_val = row_emit_n[c];
           zo_z_eff[c] = i_zo_rwh_en ?
                         (i_zo_lfsr_z[c] ^ (^(i_zo_h_idx[3:0] & 4'(c))) ^ zo_h_tile_flip) :
                         i_zo_lfsr_z[c];
-          if (i_zo_perturb_en && (REG_WIDTH'(c) < ext_dma_logical_cols_r[dma_rsp_slot_q])) begin
-            if (zo_z_eff[c]) begin
-              dma_row_data[c] = (row_emit_n[c] >= $signed(DATA_WIDTH'(127))) ?
-                                $signed(DATA_WIDTH'(127)) : (row_emit_n[c] + $signed(DATA_WIDTH'(1)));
-            end else begin
-              dma_row_data[c] = (row_emit_n[c] <= -$signed(DATA_WIDTH'(127))) ?
-                                -$signed(DATA_WIDTH'(127)) : (row_emit_n[c] - $signed(DATA_WIDTH'(1)));
-            end
+          step_val = x_val + (zo_z_eff[c] ? $signed(DATA_WIDTH'(1)) : -$signed(DATA_WIDTH'(1)));
+          if (DATA_WIDTH > 8) begin
+            localparam int p_hi_msb = (DATA_WIDTH > 8) ? (DATA_WIDTH - 2) : 7;
+            ge_127  = !x_val[DATA_WIDTH-1] && ((|x_val[p_hi_msb:7]) || (&x_val[6:0]));
+            le_m127 =  x_val[DATA_WIDTH-1] && ((~&x_val[p_hi_msb:7]) || (~|x_val[6:1]));
           end else begin
-            dma_row_data[c] = row_emit_n[c];
+            ge_127  = !x_val[DATA_WIDTH-1] && (&x_val[6:0]);
+            le_m127 =  x_val[DATA_WIDTH-1] && (~|x_val[6:1]);
+          end
+          is_sat  = zo_z_eff[c] ? ge_127 : le_m127;
+          sat_val = zo_z_eff[c] ? $signed(DATA_WIDTH'(127)) : -$signed(DATA_WIDTH'(127));
+          if (i_zo_perturb_en && (p_dimension_width'(c) < ext_dma_logical_cols_r[ext_dma_wr_slot])) begin
+            dma_row_data[c] = is_sat ? sat_val : step_val;
+          end else begin
+            dma_row_data[c] = x_val;
           end
         end
       end
@@ -861,10 +731,10 @@ module kernel_loader #(
     beat_valid = 1'b0;
     last_ext_beat = 1'b0;
     for (int lane = 0; lane < DMA_LANES; lane++) begin
-      beat_valid |= dma_rsp_valid_q[lane] && response_accept;
-      if (dma_rsp_valid_q[lane] && response_accept &&
-          (REG_WIDTH'(dma_rsp_col_base_q) + REG_WIDTH'(lane) + REG_WIDTH'(1) >=
-           ext_dma_valid_cols_r[dma_rsp_slot_q])) begin
+      beat_valid |= ext_dma_wr_valid[lane] && response_accept;
+      if (ext_dma_wr_valid[lane] && response_accept &&
+          (p_dimension_width'(ext_dma_wr_col_base) + p_dimension_width'(lane + 1) >=
+           ext_dma_valid_cols_r[ext_dma_wr_slot])) begin
         last_ext_beat = 1'b1;
       end
     end
@@ -879,30 +749,23 @@ module kernel_loader #(
     assign row_clear = cache_flush || (managed_mode && transfer_discard);
     for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_rotate
       logic [p_lane_bits-1:0] source_lane;
-      assign source_lane = p_lane_bits'(lane) - p_lane_bits'(dma_rsp_col_base_q);
-      assign rotated_data[lane] = dma_rsp_data_q[source_lane];
-      assign rotated_valid[lane] = dma_rsp_valid_q[source_lane];
+      assign source_lane = p_lane_bits'(lane) - p_lane_bits'(ext_dma_wr_col_base);
+      assign rotated_data[lane] = ext_dma_wr_data[source_lane];
+      assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
     end
     for (genvar column = 0; column < SIZE; column++) begin : g_column
       logic column_in_beat, column_update, column_logical;
       if (column < DMA_LANES) begin : g_first_group
-        assign column_in_beat = int'(dma_rsp_col_base_q) <= column;
+        assign column_in_beat = int'(ext_dma_wr_col_base) <= column;
       end else begin : g_later_group
-        assign column_in_beat = int'(dma_rsp_col_base_q) <= column &&
-          int'(dma_rsp_col_base_q) > column-DMA_LANES;
+        assign column_in_beat = int'(ext_dma_wr_col_base) <= column &&
+          int'(ext_dma_wr_col_base) > column-DMA_LANES;
       end
       // 每列只检查对应通道，返回资格与列范围并行形成。
-      always_comb begin
-        case (^dma_rsp_col_base_q)
-          1'b0, 1'b1: column_update = response_accept && column_in_beat &&
-              rotated_valid[column % DMA_LANES] &&
-              REG_WIDTH'(column) < ext_dma_valid_cols_r[dma_rsp_slot_q];
-          default: column_update = beat_valid && column_in_beat &&
-              rotated_valid[column % DMA_LANES] &&
-              REG_WIDTH'(column) < ext_dma_valid_cols_r[dma_rsp_slot_q];
-        endcase
-      end
-      assign column_logical = REG_WIDTH'(column) < ext_dma_logical_cols_r[dma_rsp_slot_q];
+      assign column_update = response_accept && column_in_beat &&
+          rotated_valid[column % DMA_LANES] &&
+          (p_dimension_width'(column) < ext_dma_valid_cols_r[ext_dma_wr_slot]);
+      assign column_logical = (p_dimension_width'(column) < ext_dma_logical_cols_r[ext_dma_wr_slot]);
       // 每列独立选择接收、填零或保留；最后一次传输清空累积状态。
       assign row_emit_n[column] = column_update ?
         (column_logical ? rotated_data[column % DMA_LANES] : '0) :
@@ -922,9 +785,9 @@ module kernel_loader #(
       if (beat_valid) begin
         for (int i = 0; i < DMA_LANES; i++) begin
           automatic int col;
-          col = int'(dma_rsp_col_base_q) + i;
-          if (dma_rsp_valid_q[i] && col < SIZE && REG_WIDTH'(col) < ext_dma_valid_cols_r[dma_rsp_slot_q]) begin
-            row_emit_n[col] = REG_WIDTH'(col) < ext_dma_logical_cols_r[dma_rsp_slot_q] ? dma_rsp_data_q[i] : '0;
+          col = int'(ext_dma_wr_col_base) + i;
+          if (ext_dma_wr_valid[i] && col < SIZE && p_dimension_width'(col) < ext_dma_valid_cols_r[ext_dma_wr_slot]) begin
+            row_emit_n[col] = p_dimension_width'(col) < ext_dma_logical_cols_r[ext_dma_wr_slot] ? ext_dma_wr_data[i] : '0;
           end
         end
       end
@@ -941,8 +804,8 @@ module kernel_loader #(
       dma_busy <= 1'b0;
       row_finish_q <= 1'b0;
       for (int bank = 0; bank < 2; bank++) begin
-        ext_dma_valid_cols_r[bank] <= REG_WIDTH'(SIZE);
-        ext_dma_logical_cols_r[bank] <= REG_WIDTH'(SIZE);
+        ext_dma_valid_cols_r[bank] <= p_dimension_width'(SIZE);
+        ext_dma_logical_cols_r[bank] <= p_dimension_width'(SIZE);
       end
       for (int column = 0; column < SIZE; column++) begin
         row_acc_data[column] <= '0;
@@ -953,9 +816,9 @@ module kernel_loader #(
       if (dma_start) begin
         // 图像块保留完整行长度，归约尾部由零元素填充。
         ext_dma_valid_cols_r[buf_load_slot] <=
-            (port_descriptor.im2col || port_descriptor.tile_packed) ? REG_WIDTH'(SIZE) : port_descriptor.cols;
+            (port_descriptor.im2col || port_descriptor.tile_packed) ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
         ext_dma_logical_cols_r[buf_load_slot] <=
-            port_descriptor.im2col ? REG_WIDTH'(SIZE) : port_descriptor.cols;
+            port_descriptor.im2col ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
       end
       for (int column = 0; column < SIZE; column++) begin
         row_acc_data[column] <= row_emit_n[column];
@@ -973,8 +836,8 @@ module kernel_loader #(
     .discard_head        (buf_discard_head),
     .load_start          (buf_load_start),
     .load_slot_id        (buf_load_slot),
-    .row_slot            (dma_rsp_slot_q),
-    .done_slot           (dma_rsp_slot_q),
+    .row_slot            (ext_dma_wr_slot),
+    .done_slot           (ext_dma_wr_slot),
     .row_valid           (dma_row_valid),
     .row_idx             (dma_row_idx),
     .row_data            (dma_row_data),

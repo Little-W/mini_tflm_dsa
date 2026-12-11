@@ -71,12 +71,10 @@
   assign cfg_accumulated_upper = cfg_product_accumulator[63:16] + cfg_accumulate_addend;
 
   // 取整偏移压缩为两个操作数，再并行计算四位分组进位。
-  assign cfg_round_sum = ~({1'b0, cfg_points_q} ^ {1'b0, block_rows_q});
-  assign cfg_round_carry = {cfg_points_q | block_rows_q, 1'b0};
-  parallel_prefix_add #(.p_width(33), .p_group_width(4), .p_preserve_groups(1'b1)) u_cfg_round (
-    .i_a(cfg_round_sum), .i_b(cfg_round_carry), .i_carry(1'b0),
-    .o_sum(cfg_block_round), .o_carry(unused_cfg_round_carry)
-  );
+  assign cfg_round_sum          = 33'd0;
+  assign cfg_round_carry        = 33'd0;
+  assign unused_cfg_round_carry = 1'b0;
+  assign cfg_block_round        = {1'b0, cfg_points_q} + {1'b0, block_rows_q} - 33'd1;
   // 配置乘法等待期间保存取整和，分块数量只需经过后续移位。
   always_ff @(posedge clk) begin
     cfg_block_round_q <= cfg_block_round;
@@ -185,28 +183,20 @@
     logic [33:0] limit_sum_i_a, limit_sum_i_b, limit_sum;
     logic [33:0] limit_operand_a, limit_operand_b, limit_operand_c;
     logic unused_limit_carry;
-    assign difference_i_a = {1'b0, coordinate_pad[axis]};
-    assign difference_i_b = ~{2'b0, coordinate_product[axis]};
-    parallel_prefix_add #(.p_width(34), .p_group_width(4), .p_preserve_groups(1'b1),
-        .p_dsp_split_width(20), .p_parallel_high_prefix(1'b1),
-        .p_keep_carry(1'b0), .p_preserve_grouped_unknowns(1'b1),
-        .p_direct_subtract(1'b1)) u_difference (
-      .i_a(difference_i_a), .i_b(difference_i_b), .i_carry(1'b1),
-      .o_sum(coordinate_difference[axis]), .o_carry(unused_difference_carry)
-    );
-    assign coordinate_limit = axis == 0 ? y_limit_q : x_limit_q;
-    // 范围比较直接压缩三个操作数，与完整坐标减法并行计算。
-    assign limit_operand_a = {2'b0, coordinate_product[axis]};
-    assign limit_operand_b = {2'b0, coordinate_limit};
-    assign limit_operand_c = ~{1'b0, coordinate_pad[axis]};
-    assign limit_sum_i_a = limit_operand_a ^ limit_operand_b ^ limit_operand_c;
-    assign limit_sum_i_b = ((limit_operand_a & limit_operand_b) |
-      ((limit_operand_a | limit_operand_b) & limit_operand_c)) << 1;
-    parallel_prefix_add #(.p_width(34), .p_group_width(4), .p_preserve_groups(1'b1)) u_limit (
-      .i_a(limit_sum_i_a), .i_b(limit_sum_i_b), .i_carry(1'b0),
-      .o_sum(limit_sum), .o_carry(unused_limit_carry)
-    );
-    assign coordinate_before_limit[axis] = !coordinate_difference[axis][33] && !limit_sum[33];
+    assign difference_i_a          = {1'b0, coordinate_pad[axis]};
+    assign difference_i_b          = {2'b0, coordinate_product[axis]};
+    assign unused_difference_carry = 1'b0;
+    assign coordinate_difference[axis] = difference_i_a - difference_i_b;
+    assign coordinate_limit        = axis == 0 ? y_limit_q : x_limit_q;
+    assign limit_operand_a         = 34'd0;
+    assign limit_operand_b         = 34'd0;
+    assign limit_operand_c         = 34'd0;
+    assign limit_sum_i_a           = 34'd0;
+    assign limit_sum_i_b           = 34'd0;
+    assign limit_sum               = 34'd0;
+    assign unused_limit_carry      = 1'b0;
+    assign coordinate_before_limit[axis] =
+      !coordinate_difference[axis][33] && (coordinate_difference[axis] < {2'b0, coordinate_limit});
   end
   assign ny_s0 = $signed(coordinate_difference[0]);
   assign nx_s0 = $signed(coordinate_difference[1]);

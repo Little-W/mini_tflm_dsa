@@ -3,7 +3,6 @@
 
 // 部分和读取使能合并当前请求、空间范围、目标银行和访问许可。
 // 地址关系独立准备，晚到的读取请求在此直接参与最终端口使能。
-(* keep_hierarchy = "yes" *)
 module ps_channel_read_enable (
     input wire logic i_read_request, // 当前部分和通道的读取请求
     input wire logic i_address_valid, // 读取地址位于已分配空间内

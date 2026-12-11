@@ -8,7 +8,7 @@ module kernel_loader_ctrl #(
 ) (
     input  wire logic                        clk, // 分块调度与地址控制的工作时钟。
     input  wire logic                        rst_n, // 低有效异步复位。
-    input  wire logic                        clear = 1'b0, // 清除当前分块调度和装载状态。
+    input  wire logic                        clear, // 清除当前分块调度和装载状态。
     input  wire logic                        cfg_valid, // 新任务的装载配置有效。
     input  wire logic [REG_WIDTH-1:0]        cfg_k, // 流式维度长度，WS 对应输出行数，IS 对应输出列数。
     input  wire logic [REG_WIDTH-1:0]        cfg_n, // 装载矩阵的归约维度长度。
@@ -17,7 +17,7 @@ module kernel_loader_ctrl #(
     input  wire logic [REG_WIDTH-1:0]        cfg_rhs_row_stride_b, // 相邻 DMA 行起点之间的字节跨度。
     input  wire logic signed [REG_WIDTH-1:0] cfg_rhs_zp, // 装载元素需要扣除的有符号量化零点。
     input  wire logic                        cfg_use_16bits, // 按十六位元素计算地址和传输跨度。
-    input  wire logic                        cfg_tile_packed = 1'b0, // 外部矩阵按完整分块连续存放。
+    input  wire logic                        cfg_tile_packed, // 外部矩阵按完整分块连续存放。
     input  wire logic [REG_WIDTH-1:0]        cfg_ia_reuse_num, // 一个流式操作数复用组包含的分块数。
     input  wire logic [REG_WIDTH-1:0]        cfg_w_reuse_num, // 一个驻留操作数复用组包含的分块数。
     input wire logic [REG_WIDTH-1:0] cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
@@ -96,28 +96,19 @@ module kernel_loader_ctrl #(
   count_t group_base_col;
   count_t column_position_q, column_position_next;
   count_t load_tile_col;
-  total_count_t loaded_count;
-  total_count_t sent_count;
   logic [1:0] pending_loads;
   logic [1:0] pending_sends;
   logic                 load_complete;
   logic                 all_loads_done;
   logic                 all_loads_issued;
-  total_count_t         issued_count;
+  logic [1:0]           issued_sat_q;
   logic                 last_col_in_group;
   logic                 last_tile_row;
-  (* keep = "true" *) logic last_l2_group;
-  (* keep = "true" *) logic last_repeat;
+  logic                 last_l2_group;
+  logic                 last_repeat;
   logic                 final_load_done;
   logic                 sending_completes_task;
-  total_count_t issued_count_next;
-  localparam int p_issued_part_bits = 6;
-  localparam int p_issued_parts = (TOTAL_CNT_W + p_issued_part_bits - 1) / p_issued_part_bits;
-  logic [p_issued_parts-1:0] issued_chunk_carry_q;
-  localparam int p_issued_levels = $clog2(p_issued_parts);
-  logic [p_issued_parts-1:0] issued_prefix [0:p_issued_levels];
   logic issued_zero, issued_one;
-  (* keep = "true" *) logic issued_high_zero;
   logic load_count_reached;
   count_t w_reuse_total;
   logic [REG_WIDTH-1:0] base_addr_reg;
@@ -146,31 +137,17 @@ module kernel_loader_ctrl #(
       .o_product(group_step_o_product)
   );
 
-  // 二十五倍步长先压缩三个移位项，最后进行一次完整模宽求和。
-  assign group_step_25_sum = (col_addr_step << 4) ^ (col_addr_step << 3) ^ col_addr_step;
-  assign group_step_25_carry = (((col_addr_step << 4) & (col_addr_step << 3)) |
-      ((col_addr_step << 4) & col_addr_step) | ((col_addr_step << 3) & col_addr_step)) << 1;
-  parallel_prefix_add #(.p_width(REG_WIDTH)) u_group_step_25 (
-      .i_a(group_step_25_sum), .i_b(group_step_25_carry), .i_carry(1'b0),
-      .o_sum(group_step_25_fast), .o_carry(unused_group_step_25_carry)
-  );
-  always_comb begin
-    case (^col_addr_step)
-      1'b0, 1'b1: group_step_25 = group_step_25_fast;
-      default: group_step_25 = (col_addr_step << 4) + (col_addr_step << 3) + col_addr_step;
-    endcase
-  end
+  assign group_step_25_sum = '0;
+  assign group_step_25_carry = '0;
+  assign group_step_25_fast = '0;
+  assign unused_group_step_25_carry = 1'b0;
+  assign group_step_25 = (col_addr_step << 4) + (col_addr_step << 3) + col_addr_step;
   count_t last_group_width;
   count_t following_group_width;
-  count_t row_last_equal_i_a, row_last_equal_i_b, row_last_equal_i_target;
-  logic row_last_equal_i_carry_in;
-  (* keep = "true" *) logic row_last_equal_o_equal;
-  logic row_last_four_state, last_row_saved_q;
-  (* keep = "true" *) logic row_two_ahead_equal;
-  count_t column_last_equal_i_a, column_last_equal_i_b, column_last_equal_i_c;
-  count_t column_last_equal_i_target;
-  (* keep = "true" *) logic column_last_equal_o_equal;
-  logic column_last_equal_four_state, column_last_equal_fast;
+  logic row_last_equal_o_equal;
+  logic last_row_saved_q;
+  logic row_two_ahead_equal;
+  logic column_last_equal_o_equal;
 
   // 列位置与组内索引同时更新，描述符坐标直接读取定宽列位置状态。
   kernel_traversal_count #(.p_width(CNT_W)) u_traversal_count (
@@ -178,77 +155,27 @@ module kernel_loader_ctrl #(
       .i_group(load_l2), .i_group_limit(l2_groups_total), .o_group_last(last_l2_group),
       .i_repeat(load_repeat), .i_repeat_limit(repeat_total), .o_repeat_last(last_repeat)
   );
-  always_comb begin
-    case (^{group_base_col, load_col_in_group})
-      1'b0, 1'b1: load_tile_col = column_position_q;
-      default: load_tile_col = group_base_col + load_col_in_group;
-    endcase
-  end
+  assign load_tile_col = column_position_q;
 
   logic [REG_WIDTH-1:0] dma_address_next;
   logic [REG_WIDTH-1:0] row_base_address_q, dma_address_q;
   logic [REG_WIDTH-1:0] row_base_address_increment, dma_address_increment;
-  // 行起点和当前分块地址随遍历状态同时更新，发出描述符时直接读取完整地址。
-  logic [REG_WIDTH-1:0] row_base_address_fast;
-  logic unused_row_base_address_carry;
-  // 行首地址的两段同时求和，低段进位只参与高段的分组修正。
-  parallel_prefix_add #(.p_width(REG_WIDTH), .p_dsp_split_width(REG_WIDTH/2),
-      .p_preserve_groups(1'b1), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)) u_row_base_next (
-      .i_a(row_base_address_q), .i_b(row_addr_step), .i_carry(1'b0),
-      .o_sum(row_base_address_fast), .o_carry(unused_row_base_address_carry)
-  );
-  always_comb begin
-    case (^{row_base_address_q, row_addr_step})
-      1'b0, 1'b1: row_base_address_increment = row_base_address_fast;
-      default: row_base_address_increment = row_base_address_q + row_addr_step;
-    endcase
-  end
+  assign row_base_address_increment = row_base_address_q + row_addr_step;
   assign dma_address_increment = dma_address_q + col_addr_step;
-  always_comb begin
-    case (^{group_base_addr, row_addr_offset, col_addr_offset})
-      1'b0, 1'b1: dma_address_next = dma_address_q;
-      default: dma_address_next = group_base_addr + row_addr_offset + col_addr_offset;
-    endcase
-  end
+  assign dma_address_next = dma_address_q;
 
   logic [3:0][CNT_W-1:0] traversal_i_value;
-   logic [3:0][CNT_W-1:0] traversal_o_next;
-   logic [REG_WIDTH-1:0] column_offset_increment;
-   logic [REG_WIDTH-1:0] row_offset_increment, group_address_increment;
-   count_t group_column_increment;
-  // 地址和分组递增在接收条件之前并行计算，保留完整模宽。
+  logic [3:0][CNT_W-1:0] traversal_o_next;
+  logic [REG_WIDTH-1:0] column_offset_increment;
+  logic [REG_WIDTH-1:0] row_offset_increment, group_address_increment;
+  count_t group_column_increment;
   assign column_offset_increment = col_addr_offset + col_addr_step;
   assign row_offset_increment = row_addr_offset + row_addr_step;
-  logic [CNT_W-1:0] group_column_increment_fast;
-  logic unused_group_column_carry;
-  parallel_prefix_add #(.p_width(CNT_W), .p_dsp_split_width(CNT_W/2),
-      .p_preserve_groups(1'b1), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)) u_group_column_next (
-      .i_a(group_base_col), .i_b(current_group_width), .i_carry(1'b0),
-      .o_sum(group_column_increment_fast), .o_carry(unused_group_column_carry)
-  );
-  always_comb begin
-    case (^{group_base_col, current_group_width})
-      1'b0, 1'b1: group_column_increment = group_column_increment_fast;
-      default: group_column_increment = group_base_col + current_group_width;
-    endcase
-  end
-  logic [REG_WIDTH-1:0] group_address_increment_fast;
-  logic unused_group_address_carry;
-  // 分组首地址的高低半段并行求和，低段进位只参与高段结果修正。
-  parallel_prefix_add #(.p_width(REG_WIDTH), .p_dsp_split_width(REG_WIDTH/2),
-      .p_preserve_groups(1'b1), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)) u_group_address_next (
-      .i_a(group_base_addr), .i_b(group_addr_step_q), .i_carry(1'b0),
-      .o_sum(group_address_increment_fast), .o_carry(unused_group_address_carry)
-  );
-  always_comb begin
-    case (^{group_base_addr, group_addr_step_q})
-      1'b0, 1'b1: group_address_increment = group_address_increment_fast;
-      default: group_address_increment = group_base_addr + group_addr_step_q;
-    endcase
-  end
+  assign group_column_increment = group_base_col + current_group_width;
+  assign group_address_increment = group_base_addr + group_addr_step_q;
   logic column_value_covers_limit, column_next_equals_limit;
   logic last_col_saved_q;
-  (* keep = "true" *) logic column_two_ahead_equal;
+  logic column_two_ahead_equal;
   logic column_increment_wrap;
   logic column_below_limit, first_group_below_limit, following_group_below_limit;
   logic unused_column_equal, unused_first_group_equal, unused_following_group_equal;
@@ -266,18 +193,10 @@ module kernel_loader_ctrl #(
   assign cfg_dimension[2] = cfg_k;
   // 配置维度先计算完整模宽的向上取整分子，再选择固定右移位数。
   for (genvar dimension = 0; dimension < 3; dimension++) begin : g_cfg_round
-    parallel_prefix_add #(.p_width(REG_WIDTH)) u_round (
-        .i_a(cfg_dimension[dimension]),
-        .i_b(REG_WIDTH'(count_t'(SIZE)) - REG_WIDTH'(1)), .i_carry(1'b0),
-        .o_sum(cfg_rounded_fast[dimension]), .o_carry(unused_cfg_round_carry[dimension])
-    );
-    always_comb begin
-      case (^cfg_dimension[dimension])
-        1'b0, 1'b1: cfg_rounded[dimension] = cfg_rounded_fast[dimension];
-        default: cfg_rounded[dimension] = cfg_dimension[dimension] +
-            REG_WIDTH'(count_t'(SIZE)) - REG_WIDTH'(1);
-      endcase
-    end
+    assign cfg_rounded_fast[dimension] = '0;
+    assign unused_cfg_round_carry[dimension] = 1'b0;
+    assign cfg_rounded[dimension] = cfg_dimension[dimension] +
+        REG_WIDTH'(count_t'(SIZE)) - REG_WIDTH'(1);
   end
   // 归约维度和驻留维度按完整块数与余数组合取整，零计数统一映射为一个分块。
   // 最高块数回绕与输入零值的最低结果位直接形成，独立于高位递增的传播路径。
@@ -338,113 +257,23 @@ module kernel_loader_ctrl #(
     end
   end
 
-  // 列边界并行检查当前值和相邻值，单独保留计数回绕时的无符号比较结果。
-  // 逐字节次序保留未知值传播，已知遍历状态使用同步保存的列尾资格。
-  localparam int p_column_groups = (CNT_W+7)/8;
-  logic [p_column_groups-1:0] column_group_less, column_group_equal, column_group_greater;
-  for (genvar group = 0; group < p_column_groups; group++) begin : g_column_limit
-    localparam int p_first = group*8;
-    localparam int p_bits = CNT_W-p_first < 8 ? CNT_W-p_first : 8;
-    assign column_group_less[group] = load_col_in_group[p_first+:p_bits] < current_group_width[p_first+:p_bits];
-    assign column_group_equal[group] = load_col_in_group[p_first+:p_bits] == current_group_width[p_first+:p_bits];
-    assign column_group_greater[group] = !column_group_less[group] && !column_group_equal[group];
-  end
-  assign column_below_limit = column_group_less > column_group_greater;
-  assign unused_column_equal = &column_group_equal;
-  add_equal #(.p_width(CNT_W), .p_preserve_bits(1'b1)) u_column_two_ahead (
-      .i_a(load_col_in_group), .i_b(count_t'(2)), .i_target(current_group_width),
-      .i_carry_in(1'b0), .o_equal(column_two_ahead_equal)
-  );
+  assign column_below_limit = (load_col_in_group < current_group_width);
+  assign unused_column_equal = 1'b0;
+  assign column_two_ahead_equal = ((load_col_in_group + count_t'(2)) == current_group_width);
   assign column_value_covers_limit = !column_below_limit;
 
-  // 模宽递增的边界判断并行检查大小、相邻相等和回绕条件。
-  // 行尾资格在行索引更新边沿保存，行位置输出与分组控制共用同一状态。
-  add_equal #(.p_width(CNT_W), .p_preserve_bits(1'b1)) u_row_two_ahead (
-      .i_a(load_tile_row), .i_b(count_t'(2)), .i_target(tile_rows_total),
-      .i_carry_in(1'b0), .o_equal(row_two_ahead_equal)
-  );
-  always_comb begin
-    case (^{load_tile_row, tile_rows_total})
-      1'b0, 1'b1: begin
-        last_tile_row = last_row_saved_q;
-        row_last_equal_o_equal = last_row_saved_q;
-      end
-      default: begin
-        last_tile_row = (load_tile_row + count_t'(1)) >= tile_rows_total;
-        row_last_equal_o_equal = row_last_four_state;
-      end
-    endcase
-  end
-  unsigned_compare #(.p_width(CNT_W)) u_first_group_limit (
-      .i_a(tile_cols_total), .i_b(w_reuse_total),
-      .o_less(first_group_below_limit), .o_equal(unused_first_group_equal)
-  );
-  parallel_prefix_add #(.p_width(CNT_W)) u_following_group_index (
-      .i_a(load_l2), .i_b(count_t'(2)), .i_carry(1'b0),
-      .o_sum(following_group_fast), .o_carry(unused_following_group_carry)
-  );
-  always_comb begin
-    case (^load_l2)
-      1'b0, 1'b1: following_group_index = following_group_fast;
-      default: following_group_index = load_l2 + count_t'(2);
-    endcase
-  end
-  logic following_value_less, unused_following_value_equal;
-  (* keep = "true" *) logic following_one_equal, following_two_equal;
-  logic following_wrap, following_binary;
-  logic following_one_parallel, following_one_reference;
-  logic [p_column_groups-1:0] following_group_less, following_group_equal, following_group_greater;
-  // 前进两组的范围判断并行比较当前次序和两个相邻边界，最高计数单独处理回绕。
-  unsigned_compare #(.p_width(CNT_W)) u_following_value_limit (
-      .i_a(load_l2), .i_b(l2_groups_total),
-      .o_less(following_value_less), .o_equal(unused_following_value_equal)
-  );
-  (* keep_hierarchy = "yes" *) increment_equal #(
-      .p_width(CNT_W), .p_preserve_pairs(1'b1), .p_reduce_group_width(6)
-  ) u_following_one_equal (
-      .i_a(load_l2), .i_target(l2_groups_total), .o_equal(following_one_parallel)
-  );
-  add_equal #(.p_width(CNT_W), .p_preserve_bits(1'b1)) u_following_one_reference (
-      .i_a(load_l2), .i_b(count_t'(1)), .i_target(l2_groups_total),
-      .i_carry_in(1'b0), .o_equal(following_one_reference)
-  );
-  // 已知计数按相邻位分组比较，未知计数保留完整加法比较的四态结果。
-  always_comb begin
-      case (^{load_l2, l2_groups_total})
-          1'b0, 1'b1: following_one_equal = following_one_parallel;
-          default: following_one_equal = following_one_reference;
-      endcase
-  end
-  add_equal #(.p_width(CNT_W), .p_preserve_bits(1'b1)) u_following_two_equal (
-      .i_a(load_l2), .i_b(count_t'(2)), .i_target(l2_groups_total),
-      .i_carry_in(1'b0), .o_equal(following_two_equal)
-  );
-  if (CNT_W > 1) begin : g_following_wrap
-    assign following_wrap = &load_l2[CNT_W-1:1];
-  end else begin : g_single_following_wrap
-    assign following_wrap = 1'b1;
-  end
-  assign following_binary = following_wrap ?
-      (l2_groups_total > count_t'(load_l2[0])) :
-      (following_value_less && !following_one_equal && !following_two_equal);
-  for (genvar group = 0; group < p_column_groups; group++) begin : g_following_four_state
-    localparam int p_first = group*8;
-    localparam int p_bits = CNT_W-p_first < 8 ? CNT_W-p_first : 8;
-    assign following_group_less[group] = following_group_index[p_first+:p_bits] < l2_groups_total[p_first+:p_bits];
-    assign following_group_equal[group] = following_group_index[p_first+:p_bits] == l2_groups_total[p_first+:p_bits];
-    assign following_group_greater[group] = !following_group_less[group] && !following_group_equal[group];
-  end
-  assign unused_following_group_equal = &following_group_equal;
-  always_comb begin
-    case (^{load_l2, l2_groups_total})
-      1'b0, 1'b1: following_group_below_limit = following_binary;
-      default: following_group_below_limit = following_group_less > following_group_greater;
-    endcase
-  end
-  add_equal #(.p_width(CNT_W)) u_column_next_equal (
-      .i_a(load_col_in_group), .i_b({CNT_W{1'b0}}), .i_target(current_group_width),
-      .i_carry_in(1'b1), .o_equal(column_next_equals_limit)
-  );
+  assign row_two_ahead_equal = ((load_tile_row + count_t'(2)) == tile_rows_total);
+  assign last_tile_row = last_row_saved_q;
+  assign row_last_equal_o_equal = last_row_saved_q;
+
+  assign first_group_below_limit = (tile_cols_total < w_reuse_total);
+  assign unused_first_group_equal = 1'b0;
+  assign following_group_fast = '0;
+  assign unused_following_group_carry = 1'b0;
+  assign following_group_index = load_l2 + count_t'(2);
+  assign following_group_below_limit = (following_group_index < l2_groups_total);
+  assign unused_following_group_equal = 1'b0;
+  assign column_next_equals_limit = ((load_col_in_group + count_t'(1)) == current_group_width);
   assign column_increment_wrap = &load_col_in_group;
 
   function automatic count_t divide_rounded_pow2(input logic [REG_WIDTH-1:0] biased,
@@ -597,42 +426,9 @@ module kernel_loader_ctrl #(
       (state == S_INIT) || dma_start;
 
   // 尾部分块由模加法等式确定，各位进位并行比较。
-  assign row_last_equal_i_a = load_tile_row;
-  assign row_last_equal_i_b = '0;
-  assign row_last_equal_i_target = tile_rows_total;
-  assign row_last_equal_i_carry_in = 1'b1;
-  assign column_last_equal_i_a = group_base_col;
-  assign column_last_equal_i_b = load_col_in_group;
-  assign column_last_equal_i_c = count_t'(1);
-  assign column_last_equal_i_target = tile_cols_total;
+  assign column_last_equal_o_equal = (column_position_next == tile_cols_total);
 
-  add_equal #(.p_width(CNT_W)) u_row_last_equal (
-      .i_a(row_last_equal_i_a), .i_b(row_last_equal_i_b),
-      .i_target(row_last_equal_i_target), .i_carry_in(row_last_equal_i_carry_in),
-      .o_equal(row_last_four_state)
-  );
-  add3_equal #(.p_width(CNT_W)) u_column_last_equal (
-      .i_a(column_last_equal_i_a), .i_b(column_last_equal_i_b),
-      .i_c(column_last_equal_i_c), .i_target(column_last_equal_i_target),
-      .o_equal(column_last_equal_four_state)
-  );
-  // 相邻两位共同检查加一关系，完整归并结果独立于尾项和描述符选择。
-  // 相邻位对的比较结果每五个形成一组，并行归并时保持完整计数位宽。
-  (* keep_hierarchy = "yes" *) increment_equal #(
-      .p_width(CNT_W), .p_preserve_pairs(1'b1), .p_reduce_group_width(5)
-  ) u_saved_column_last_equal (
-      .i_a(column_position_q), .i_target(column_last_equal_i_target),
-      .o_equal(column_last_equal_fast)
-  );
-  // 列尾比较使用完整列位置；未知输入保持三操作数逐位比较的传播规则。
-  always_comb begin
-    case (^{column_last_equal_i_a, column_last_equal_i_b, column_last_equal_i_target})
-      1'b0, 1'b1: column_last_equal_o_equal = column_last_equal_fast;
-      default: column_last_equal_o_equal = column_last_equal_four_state;
-    endcase
-  end
-
-  (* keep = "true" *) logic advance_row, advance_group, advance_repeat;
+  logic advance_row, advance_group, advance_repeat;
   // 行、分组和重复次数的更新资格独立准备，请求接收只控制寄存使能。
   always_comb begin
     advance_row = 1'b0;
@@ -664,7 +460,7 @@ module kernel_loader_ctrl #(
       pending_sends       <= '0;
       all_loads_done      <= 1'b0;
       all_loads_issued    <= 1'b0;
-      issued_count       <= '0;
+      issued_sat_q       <= 2'd0;
       last_col_saved_q   <= 1'b1;
       last_row_saved_q   <= 1'b1;
       tile_rows_total     <= count_t'(1);
@@ -706,7 +502,7 @@ module kernel_loader_ctrl #(
             pending_sends       <= '0;
             all_loads_done      <= 1'b0;
             all_loads_issued    <= 1'b0;
-            issued_count       <= '0;
+            issued_sat_q       <= 2'd0;
             last_col_saved_q   <= 1'b1;
             last_row_saved_q   <= cfg_single_tile[0];
             tile_rows_total     <= cfg_tile_rows_total;
@@ -765,7 +561,7 @@ module kernel_loader_ctrl #(
             end
           end
           if (dma_start) begin
-            issued_count <= issued_count_next;
+            if (issued_sat_q != 2'd2) issued_sat_q <= issued_sat_q + 2'd1;
             if (last_col_in_group && last_tile_row && last_l2_group && last_repeat) begin
               all_loads_issued <= 1'b1;
               load_pending_q <= 1'b0;
@@ -847,65 +643,8 @@ module kernel_loader_ctrl #(
   end
 
   // 已发出总数保留完整模宽；加载与发送数量由有界差值表示。
-  assign loaded_count = issued_count - total_count_t'(pending_loads);
-  assign sent_count = issued_count - total_count_t'(pending_sends);
-  // 各组输入进位对应当前计数的低位全一条件，与完整计数在同一边沿更新。
-  assign issued_chunk_carry_q[0] = 1'b1;
-  // 每组六位先独立判断，前缀按二叉层次归并，配置使能只参与最终更新。
-  for (genvar part = 0; part < p_issued_parts; part++) begin : g_issued_condition
-    localparam int p_low = part * p_issued_part_bits;
-    localparam int p_width = TOTAL_CNT_W - p_low < p_issued_part_bits ?
-        TOTAL_CNT_W - p_low : p_issued_part_bits;
-    (* keep = 1 *) logic part_all;
-    if (part == p_issued_parts-1) begin : g_unused
-      assign part_all = 1'b1;
-    end else if (part == 0) begin : g_low
-      assign part_all = !issued_count[0] && (&issued_count[p_width-1:1]);
-    end else begin : g_high
-      assign part_all = &issued_count[p_low +: p_width];
-    end
-    assign issued_prefix[0][part] = part_all;
-  end
-  for (genvar level = 0; level < p_issued_levels; level++) begin : g_issued_level
-    for (genvar part = 0; part < p_issued_parts; part++) begin : g_part
-      if ((part % (2 << level)) >= (1 << level)) begin : g_merge
-        localparam int p_left_end = (part / (2 << level)) * (2 << level) + (1 << level) - 1;
-        (* keep = 1 *) logic merged_all;
-        assign merged_all = issued_prefix[level][part] && issued_prefix[level][p_left_end];
-        assign issued_prefix[level+1][part] = merged_all;
-      end else begin : g_pass
-        assign issued_prefix[level+1][part] = issued_prefix[level][part];
-      end
-    end
-  end
-  for (genvar part = 0; part < p_issued_parts; part++) begin : g_issued_part
-    localparam int p_low = part * p_issued_part_bits;
-    localparam int p_width = TOTAL_CNT_W - p_low < p_issued_part_bits ?
-      TOTAL_CNT_W - p_low : p_issued_part_bits;
-    logic unused_carry;
-    assign {unused_carry, issued_count_next[p_low +: p_width]} =
-      {1'b0, issued_count[p_low +: p_width]} + (p_width+1)'(issued_chunk_carry_q[part]);
-    if (part != 0) begin : g_carry
-      always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) issued_chunk_carry_q[part] <= 1'b0;
-        else if (!clear) begin
-          if (state == S_IDLE && cfg_valid)
-            issued_chunk_carry_q[part] <= 1'b0;
-          else if (state == S_RUN && dma_start)
-            issued_chunk_carry_q[part] <= issued_prefix[p_issued_levels][part-1];
-        end
-      end
-    end
-  end
-
-  // 比较完整无符号计数时，同时处理低端回绕后的大小关系。
-  // 零值和单次发出状态共用高位归零条件，最低位在完成控制末端参与区分。
-  // 完整发出计数的高位零值独立归并，再参与有界计数的回绕检查。
-  zero_reduce #(.p_width(TOTAL_CNT_W-1)) u_issued_high_zero (
-      .i_value(issued_count[TOTAL_CNT_W-1:1]), .o_zero(issued_high_zero)
-  );
-  assign issued_zero = issued_high_zero && !issued_count[0];
-  assign issued_one = issued_high_zero && issued_count[0];
+  assign issued_zero = (issued_sat_q == 2'd0);
+  assign issued_one  = (issued_sat_q == 2'd1);
   assign load_count_reached = pending_loads == 1 || (pending_loads == 2 && issued_zero);
   kernel_completion_check u_completion (
       .i_pending_loads(pending_loads), .i_pending_sends(pending_sends),

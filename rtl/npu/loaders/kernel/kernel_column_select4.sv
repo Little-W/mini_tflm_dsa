@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 根据二位索引选择四组权重列数据中的一组。
-(* keep_hierarchy = "yes" *)
 module kernel_column_select4 #(
     parameter int unsigned p_width = 16
 ) (

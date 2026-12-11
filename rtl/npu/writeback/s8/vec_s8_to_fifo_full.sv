@@ -93,44 +93,7 @@
   logic [4:0] co_next_col;
   logic [BEAT_WIDTH-1:0] co_next_beat;
   logic [BANK_COUNT_WIDTH-1:0] co_tiles;
-  logic [BANK_COUNT_WIDTH-1:0] co_tile_partial [0:4];
-  logic [BANK_COUNT_WIDTH-1:0] co_tile_sum [0:2];
-  logic [BANK_COUNT_WIDTH-1:0] co_tile_carry [0:2];
-  logic [BANK_COUNT_WIDTH-1:0] co_tile_product;
-  // 部分积在存储体计数宽度内保留，进位保存归并只在最后一步传播进位。
-  for (genvar term = 0; term < 5; term++) begin : g_co_tile_partial
-    assign co_tile_partial[term] =
-        (BANK_COUNT_WIDTH'(coalesce_cols[4:0]) << term) &
-        {BANK_COUNT_WIDTH{coalesce_rows[term]}};
-  end
-  assign co_tile_sum[0] = co_tile_partial[0] ^ co_tile_partial[1] ^ co_tile_partial[2];
-  assign co_tile_carry[0] = ((co_tile_partial[0] & co_tile_partial[1]) |
-      (co_tile_partial[0] & co_tile_partial[2]) |
-      (co_tile_partial[1] & co_tile_partial[2])) << 1;
-  assign co_tile_sum[1] = co_tile_partial[3] ^ co_tile_partial[4] ^ co_tile_carry[0];
-  assign co_tile_carry[1] = ((co_tile_partial[3] & co_tile_partial[4]) |
-      (co_tile_partial[3] & co_tile_carry[0]) |
-      (co_tile_partial[4] & co_tile_carry[0])) << 1;
-  assign co_tile_sum[2] = co_tile_sum[0] ^ co_tile_sum[1] ^ co_tile_carry[1];
-  assign co_tile_carry[2] = ((co_tile_sum[0] & co_tile_sum[1]) |
-      (co_tile_sum[0] & co_tile_carry[1]) |
-      (co_tile_sum[1] & co_tile_carry[1])) << 1;
-  logic unused_tile_carry;
-  parallel_prefix_add #(
-      .p_width(BANK_COUNT_WIDTH), .p_group_width(3), .p_preserve_groups(1'b1)
-  ) u_tile_sum (
-      .i_a(co_tile_sum[2]), .i_b(co_tile_carry[2]), .i_carry(1'b0),
-      .o_sum(co_tile_product), .o_carry(unused_tile_carry)
-  );
-  // 已知输入使用归并结果，含未知位的输入保留乘法的四态传播语义。
-  always_comb begin
-    co_tiles = BANK_COUNT_WIDTH'(coalesce_rows[4:0] * coalesce_cols[4:0]);
-    case (^{coalesce_rows[4:0], coalesce_cols[4:0]})
-      1'b0, 1'b1: begin
-        co_tiles = co_tile_product;
-      end
-    endcase
-  end
+  assign co_tiles = BANK_COUNT_WIDTH'(coalesce_rows[4:0] * coalesce_cols[4:0]);
   logic [4:0] co_nonzero_terms;
   // 截断乘积非零时，至少有一对置位输入的位序之和落在保留范围内。
   // 并行判断各行位可影响的列位，启动条件不等待完整乘法结果。
@@ -286,44 +249,10 @@
   end
   wire [COUNT_WIDTH-1:0] write_rows_next =
       in_valid ? (COUNT_WIDTH'(write_ptr) + COUNT_WIDTH'(1)) : COUNT_WIDTH'(write_ptr);
-  if (p_count_storage) begin : g_parallel_co_row_match
-    // 各存储体先比较行数，当前存储体编号只选择单比特行结束结果。
-    vec_s8_fifo_row_match #(
-        .p_banks(BANKS), .p_count_width(COUNT_WIDTH), .p_bank_width(BANK_WIDTH)
-    ) u_row_match (
-        .i_clk(clk), .i_write_enable(bank_count_i_wr_en),
-        .i_write_bank(bank_count_i_wr_addr), .i_write_count(bank_count_i_wr_data),
-        .i_bank_ready(bank_ready), .i_row_limit(co_row_limit_q),
-        .i_read_bank(co_current_bank), .o_row_last(co_selected_row_last)
-    );
-  end else begin : g_selected_co_row_match
-    assign co_selected_row_last = co_row_limit_q >= co_bank_count;
-  end
+  // 直接复用 u_bank_count 端口 1 读出的 co_bank_count 进行单次 5 位比较，省去 32 路重复寄存器与比较树。
+  assign co_selected_row_last = (co_row_limit_q >= co_bank_count);
   logic selected_read_bank_ready;
-  if (p_count_storage) begin : g_read_bank_selection
-    // 每层完成四选一，所保存的组合边界限制存储体有效位选择的深度。
-    localparam integer p_select_levels = (BANK_WIDTH + 1) / 2;
-    wire [BANKS-1:0] ready_level [0:p_select_levels];
-    assign ready_level[0] = bank_ready;
-    for (genvar level = 0; level < p_select_levels; level++) begin : g_level
-      localparam integer p_inputs = BANKS >> (2 * level);
-      localparam integer p_outputs = (p_inputs + 3) / 4;
-      (* keep = 1 *) logic [p_outputs-1:0] ready_group;
-      for (genvar group_index = 0; group_index < p_outputs; group_index++) begin : g_group
-        if (p_inputs >= 4) begin : g_four
-          wire [3:0] group_ready = ready_level[level][group_index*4+:4];
-          assign ready_group[group_index] = group_ready[read_bank[level*2+:2]];
-        end else begin : g_two
-          wire [1:0] group_ready = ready_level[level][1:0];
-          assign ready_group[group_index] = group_ready[read_bank[level*2]];
-        end
-      end
-      assign ready_level[level+1] = BANKS'(ready_group);
-    end
-    assign selected_read_bank_ready = ready_level[p_select_levels][0];
-  end else begin : g_direct_read_bank_selection
-    assign selected_read_bank_ready = bank_ready[read_bank];
-  end
+  assign selected_read_bank_ready = bank_ready[read_bank];
 
   if (p_count_storage) begin : g_count_memory
     // 计数只在存储体完成写入时保存；有效位同时管理复位和存储体释放。
@@ -366,7 +295,7 @@
   logic read_bank_ready;
   if (p_count_storage) begin : g_memory_read_qualification
     // 有效位和行数分别完成归并，最终一级生成读取资格。
-    (* keep = 1 *) logic read_count_nonzero;
+    logic read_count_nonzero;
     assign read_count_nonzero = bank_count_o_rd_data[0] != '0;
     assign read_bank_ready = selected_read_bank_ready && read_count_nonzero;
   end else begin : g_register_read_qualification
@@ -394,53 +323,9 @@
   logic [COUNT_WIDTH-1:0] read_row_limit_q;
   logic [PTR_WIDTH-1:0] read_ptr_increment;
   assign read_ptr_increment = read_ptr + PTR_WIDTH'(1);
-  // 行范围比较独立完成，输出握手只参与最终释放条件。
-  (* keep = 1 *) logic read_row_count_last;
-  (* keep = 1 *) logic read_normal_row_last, read_transpose_row_last;
-  if (COUNT_WIDTH > 3) begin : g_split_row_compare
-    (* keep = 1 *) logic normal_low_last, transpose_low_last;
-    logic normal_combined_last, transpose_combined_last;
-    // 低三位先比较，较高位的大小关系与低位结果在后一级合并。
-    assign normal_low_last = read_row_limit_q[2:0] >= active_read_count[2:0];
-    assign transpose_low_last = read_row_limit_q[2:0] >= transpose_row_count_q[2:0];
-    assign normal_combined_last =
-        (read_row_limit_q[COUNT_WIDTH-1:3] > active_read_count[COUNT_WIDTH-1:3]) ||
-        ((read_row_limit_q[COUNT_WIDTH-1:3] == active_read_count[COUNT_WIDTH-1:3]) &&
-         normal_low_last);
-    assign transpose_combined_last =
-        (read_row_limit_q[COUNT_WIDTH-1:3] > transpose_row_count_q[COUNT_WIDTH-1:3]) ||
-        ((read_row_limit_q[COUNT_WIDTH-1:3] == transpose_row_count_q[COUNT_WIDTH-1:3]) &&
-         transpose_low_last);
-    // 含未知位时保留整体比较语义，已知输入选择分段比较结果。
-    always_comb begin
-      read_normal_row_last = read_row_limit_q >= active_read_count;
-      case (^{read_row_limit_q, active_read_count})
-        1'b0, 1'b1: begin
-          read_normal_row_last = normal_combined_last;
-        end
-      endcase
-      read_transpose_row_last = read_row_limit_q >= transpose_row_count_q;
-      case (^{read_row_limit_q, transpose_row_count_q})
-        1'b0, 1'b1: begin
-          read_transpose_row_last = transpose_combined_last;
-        end
-      endcase
-    end
-  end else begin : g_short_row_compare
-    assign read_normal_row_last = read_row_limit_q >= active_read_count;
-    assign read_transpose_row_last = read_row_limit_q >= transpose_row_count_q;
-  end
-  always_comb begin
-    read_row_count_last = read_row_limit_q >= output_row_count;
-    case (transpose_mode_tmp)
-      1'b0: begin
-        read_row_count_last = read_normal_row_last;
-      end
-      1'b1: begin
-        read_row_count_last = read_transpose_row_last;
-      end
-    endcase
-  end
+  // 单次 5 位原生比较判断当前行是否为该存储体末行。
+  logic read_row_count_last;
+  assign read_row_count_last = (read_row_limit_q >= output_row_count);
   wire last_row_in_bank = last_beat_in_row && read_row_count_last;
   wire start_stream = start_permitted && !stream_active && read_bank_ready;
   wire stream_has_next = output_fire && !last_row_in_bank;
@@ -611,8 +496,11 @@
     assign candidate_mask[2] = {next_write_bank_mask[BANKS-2:0], next_write_bank_mask[BANKS-1]};
     // 当前位置及后续两个位置并行计算阻塞状态，写入完成只选择所需的两个结果。
     for (genvar position = 0; position < 3; position++) begin : g_candidate
+      wire [BANK_WIDTH-1:0] cand_dist = candidate_bank[position] - read_bank;
       wire candidate_group_release = coalesce_enable && co_finish &&
-          (((int'(candidate_bank[position]) + BANKS - int'(read_bank)) % BANKS) < int'(co_tiles));
+          (((BANKS & (BANKS - 1)) == 0)
+              ? ({1'b0, cand_dist} < co_tiles)
+              : (((int'(candidate_bank[position]) + BANKS - int'(read_bank)) % BANKS) < int'(co_tiles)));
       wire candidate_stream_release = !coalesce_enable && output_ready && stream_active && data_valid &&
           (COUNT_WIDTH'(beat_idx) == last_beat_idx_cur) && read_row_count_last &&
           read_bank == candidate_bank[position];
@@ -659,8 +547,11 @@
     logic write_complete, group_release, stream_release;
     assign write_complete = finish_write_bank && !write_bank_blocked &&
         write_bank == BANK_WIDTH'(bank);
+    wire [BANK_WIDTH-1:0] bank_dist = BANK_WIDTH'(bank) - read_bank;
     assign group_release = coalesce_enable && co_finish &&
-        (((bank + BANKS - int'(read_bank)) % BANKS) < int'(co_tiles));
+        (((BANKS & (BANKS - 1)) == 0)
+            ? ({1'b0, bank_dist} < co_tiles)
+            : (((bank + BANKS - int'(read_bank)) % BANKS) < int'(co_tiles)));
     assign stream_release = !coalesce_enable && output_ready && stream_active && data_valid &&
         (COUNT_WIDTH'(beat_idx) == last_beat_idx_cur) && read_row_count_last &&
         read_bank == BANK_WIDTH'(bank);
@@ -819,23 +710,25 @@
     read_bank_i = 0;
     output_data = '0;
     output_mask = '0;
-    valid_cols_i = int'(output_col_count);
-    beat_col_start_i = int'(beat_idx) * BYTE_PER_BEAT;
-    valid_in_beat_i = valid_cols_i - beat_col_start_i;
+    valid_cols_i = 0;
+    beat_col_start_i = 0;
+    valid_in_beat_i = 0;
+    src_row_i = 0;
+    read_bank_i = 0;
 
     if (select_coalesce || stream_active) begin
       if (p_use_cyclic_storage) begin
         for (int byte_lane = 0; byte_lane < BYTE_PER_BEAT; ++byte_lane) begin
-          src_row_i = int'(select_beat) * BYTE_PER_BEAT + byte_lane;
-          if (!select_transpose || select_coalesce || src_row_i < active_read_count) begin
+          if (!select_transpose || select_coalesce ||
+              ((COUNT_WIDTH'(select_beat) * COUNT_WIDTH'(BYTE_PER_BEAT) + COUNT_WIDTH'(byte_lane)) < active_read_count)) begin
             output_data[byte_lane*8+:8] = read_rotation[BYTE_SHIFT][byte_lane*8+:8];
           end
         end
       end else begin
         if (select_transpose) begin
           for (int byte_lane = 0; byte_lane < BYTE_PER_BEAT; ++byte_lane) begin
-            src_row_i = int'(select_beat) * BYTE_PER_BEAT + byte_lane;
-            if (select_coalesce || src_row_i < active_read_count) begin
+            if (select_coalesce ||
+                ((COUNT_WIDTH'(select_beat) * COUNT_WIDTH'(BYTE_PER_BEAT) + COUNT_WIDTH'(byte_lane)) < active_read_count)) begin
               output_data[byte_lane*8+:8] =
                   ram_rd_data[byte_lane][int'(select_row)*8+:8];
             end
@@ -848,9 +741,10 @@
       if (select_coalesce) begin
         output_mask = '1;
       end else begin
-        // 每个字节直接与本拍剩余的有效列数比较。
+        // 使用窄位宽无符号比较直接生成每字节有效掩码，消除 32 位减法与比较器。
         for (int byte_lane = 0; byte_lane < BYTE_PER_BEAT; ++byte_lane) begin
-          output_mask[byte_lane] = byte_lane < valid_in_beat_i;
+          output_mask[byte_lane] =
+              (COUNT_WIDTH'(beat_idx) * COUNT_WIDTH'(BYTE_PER_BEAT) + COUNT_WIDTH'(byte_lane)) < output_col_count;
         end
       end
     end

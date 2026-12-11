@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 为前端保持和接收两种情况分别准备列数有效资格。
-(* keep_hierarchy = "yes" *)
 module conv_window_cols_candidates (
   input wire logic i_available, // 队列中存在可发送描述符
   input wire logic i_multiple, // 队列中有多个可发送描述符

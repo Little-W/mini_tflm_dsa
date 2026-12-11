@@ -51,12 +51,6 @@ module ps_buffer_wide_fifo #(
     logic [FRAME_LEN_W-1:0] frame_len_next;
     logic [FRAME_LEN_W-1:0] replay_frame_len;
     logic [DATA_WIDTH-1:0]  ram_read_data;
-    logic                   read_forward_valid;
-    logic [DATA_WIDTH-1:0]  read_forward_data;
-    logic                   ram_write_en_q;
-    logic [ADDR_W-1:0]      ram_write_addr_q;
-    logic [DATA_WIDTH-1:0]  ram_write_data_q;
-    logic                   replay_data_valid;
     logic [CNT_W:0]         ram_write_addr_ext;
     logic [CNT_W:0]         write_base_next_ext;
     logic [CNT_W:0]         read_base_next_ext;
@@ -67,8 +61,8 @@ module ps_buffer_wide_fifo #(
     logic [FRAME_IDX_W-1:0] frame_rd_ptr_inc;
 
     assign replay_ready = (frame_count != '0) && (replay_count == '0);
-    assign ram_write_en   = input_valid_i;
-    assign ram_read_en    = (replay_count != '0);
+    assign ram_write_en   = rst_n && input_valid_i;
+    assign ram_read_en    = rst_n && (replay_count != '0);
     assign ram_read_addr  = read_ptr;
     assign write_ptr_ext  = write_ptr;
     assign frame_len_next = input_valid_i
@@ -97,45 +91,34 @@ module ps_buffer_wide_fifo #(
                               ((frame_rd_ptr == FRAME_IDX_W'(FRAME_COUNT - 1)) ?
                                '0 : (frame_rd_ptr + 1'b1));
 
-    assign data_out = replay_data_valid ?
-        (read_forward_valid ? read_forward_data : ram_read_data) : '0;
+`ifdef ASIC_SRAM
+    logic replay_data_valid;
+    assign data_out = replay_data_valid ? ram_read_data : '0;
+`else
+    // u_ps_fifo_ram uses ZERO_ON_IDLE=1 (BRAM synchronous output reset when
+    // !ram_read_en), eliminating 512 external LUT2 output-gating cells.
+    assign data_out = ram_read_data;
+`endif
 
-    // 同步读写地址相同时转发已保存的写入数据，读端返回本次写入值。
-    // 转发资格与同步读取结果在同一时钟边沿保存。
-    always_ff @(posedge clk) begin
-        if (!rst_n) read_forward_valid <= 1'b0;
-        else begin
-            read_forward_valid <= ram_read_en && ram_write_en_q &&
-                                  ram_read_addr == ram_write_addr_q;
-            if (ram_read_en && ram_write_en_q && ram_read_addr == ram_write_addr_q)
-                read_forward_data <= ram_write_data_q;
-        end
-    end
-
-    assign capacity_fault=1'b0;
+    assign capacity_fault = 1'b0;
     ps_buffer_exact_ram #(
         .DEPTH(DEPTH),
         .DATA_WIDTH(DATA_WIDTH),
-        .ADDR_WIDTH (ADDR_W)
+        .ADDR_WIDTH (ADDR_W),
+        .ZERO_ON_IDLE(1'b1)
     ) u_ps_fifo_ram (
         .clk   (clk),
         .ena   (1'b1),
         .enb   (ram_read_en),
-        .wea   (ram_write_en_q),
-        .addra (ram_write_addr_q),
-        .dia   (ram_write_data_q),
+        .wea   (ram_write_en),
+        .addra (ram_write_addr),
+        .dia   (data_in),
         .addrb (ram_read_addr),
         .dob   (ram_read_data)
     );
 
     always_ff @(posedge clk) begin
-        ram_write_addr_q <= ram_write_addr;
-        ram_write_data_q <= data_in;
-    end
-
-    always_ff @(posedge clk) begin
         if (!rst_n) begin
-            ram_write_en_q      <= 1'b0;
             write_ptr           <= '0;
             read_ptr            <= '0;
             write_base          <= '0;
@@ -146,7 +129,9 @@ module ps_buffer_wide_fifo #(
             replay_count        <= '0;
             ia_l1_switch_i_d    <= 1'b0;
             send_ia_trigger_i_d <= 1'b0;
+`ifdef ASIC_SRAM
             replay_data_valid   <= 1'b0;
+`endif
             for (int frame_i = 0; frame_i < FRAME_COUNT; frame_i++) begin
                 frame_len_fifo[frame_i] <= '0;
             end
@@ -162,8 +147,9 @@ module ps_buffer_wide_fifo #(
 
             ia_l1_switch_i_d    <= ia_l1_switch_i;
             send_ia_trigger_i_d <= send_ia_trigger_i;
+`ifdef ASIC_SRAM
             replay_data_valid   <= ram_read_en;
-            ram_write_en_q      <= ram_write_en;
+`endif
 
             if (input_valid_i) begin
                 write_ptr <= write_ptr + 1'b1;
@@ -174,7 +160,6 @@ module ps_buffer_wide_fifo #(
                     frame_len_fifo[frame_wr_ptr] <= frame_len_next;
                     frame_wr_ptr <= frame_wr_ptr_inc;
                     write_base   <= write_base_next;
-
                 end
                 write_ptr    <= '0;
             end
@@ -185,7 +170,6 @@ module ps_buffer_wide_fifo #(
                     read_base    <= read_base_next;
                     replay_count <= replay_frame_len;
                     frame_rd_ptr <= frame_rd_ptr_inc;
-
                 end
             end
 
@@ -198,11 +182,9 @@ module ps_buffer_wide_fifo #(
                 end
             end
 
-            if (push_frame && !pop_frame) begin
-                if (frame_count < FRAME_COUNT_C) begin
-                    frame_count <= frame_count + 1'b1;
-                end
-            end else if (!push_frame && pop_frame) begin
+            if (push_frame && !pop_frame && (frame_count < FRAME_COUNT_C)) begin
+                frame_count <= frame_count + 1'b1;
+            end else if (!push_frame && pop_frame && (frame_count != '0)) begin
                 frame_count <= frame_count - 1'b1;
             end
         end

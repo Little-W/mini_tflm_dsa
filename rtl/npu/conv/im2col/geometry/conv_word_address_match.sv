@@ -18,7 +18,7 @@ module conv_word_address_match #(
     logic [p_word_shift:0] low_sum;
     assign low_sum = {1'b0, i_base[p_word_shift-1:0]} +
         {1'b0, i_delta[candidate][p_word_shift-1:0]};
-    (* keep_hierarchy = "yes" *) add_equal #(
+    add_equal #(
       .p_width(32-p_word_shift), .p_preserve_bits(1'b1), .p_late_carry(1'b1)
     ) u_match (
       .i_a(i_base[31:p_word_shift]), .i_b(i_delta[candidate][31:p_word_shift]),

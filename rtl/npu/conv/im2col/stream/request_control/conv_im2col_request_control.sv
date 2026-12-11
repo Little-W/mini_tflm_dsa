@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 描述符、当前读取和输出推进并行决定请求资格，末端统一归并。
-(* keep_hierarchy = "yes" *)
 module conv_im2col_request_control #(
   parameter int p_size = 16,
   parameter int p_rw = $clog2(p_size+1),
@@ -27,10 +26,10 @@ module conv_im2col_request_control #(
   input wire logic i_tap_selected, // 选择下一卷积核读取请求
   output logic o_cache_req_valid // 当前缓存读取请求有效
 );
-  (* keep = "true" *) logic descriptor_data_ready;
-  (* keep = "true" *) logic fetch_request;
-  (* keep = "true" *) logic output_request;
-  (* keep = "true" *) logic descriptor_eligible;
+  logic descriptor_data_ready;
+  logic fetch_request;
+  logic output_request;
+  logic descriptor_eligible;
 
   conv_im2col_descriptor_request #(
     .p_size(p_size), .p_rw(p_rw), .p_register_descriptor(p_register_descriptor),

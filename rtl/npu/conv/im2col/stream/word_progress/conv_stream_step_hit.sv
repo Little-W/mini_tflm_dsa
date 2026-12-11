@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 各固定步长并行计算数据字匹配，传输长度仅参与末级分组选择。
-(* keep_hierarchy = "yes" *)
 module conv_stream_step_hit #(
   parameter int unsigned p_steps = 9,
   parameter int unsigned p_tags = 3,
@@ -21,7 +20,7 @@ module conv_stream_step_hit #(
   //! 0. 辅助信号
   //! -------------
 
-  (* keep = "true" *) logic [p_steps-1:0] step_hit;
+  logic [p_steps-1:0] step_hit;
   logic selected_hit;
 
   //! 1. 并行准备各步长的匹配结果

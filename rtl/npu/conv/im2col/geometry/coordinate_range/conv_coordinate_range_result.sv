@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 合并坐标上下界比较及跨区间状态，生成坐标有效标志。
-(* keep_hierarchy = "yes" *)
 module conv_coordinate_range_result (
   input wire logic i_lower_equal, // 当前坐标等于区间下界
   input wire logic i_upper_equal, // 当前坐标等于区间上界

@@ -6,8 +6,8 @@ module kernel_loader_buffer #(
 ) (
     input  wire logic clk, // 权重存储及槽位控制的工作时钟。
     input  wire logic rst_n, // 低有效同步复位。
-    input  wire logic cache_flush = 1'b0, // 同步清空槽位占用和发送状态。
-    input  wire logic discard_head = 1'b0, // 请求释放队首已装载分块。
+    input  wire logic cache_flush, // 同步清空槽位占用和发送状态。
+    input  wire logic discard_head, // 请求释放队首已装载分块。
     input  wire logic load_start, // 请求预留下一逻辑槽位用于装载。
     output logic load_slot_id, // 当前可用于装载的逻辑槽号。
     input  wire logic row_valid, // 输入的一整行权重数据有效。
@@ -88,15 +88,22 @@ module kernel_loader_buffer #(
     for (genvar column = 0; column < SIZE; column++) begin : g_column_address
         assign row_data_vec[column*DATA_WIDTH+:DATA_WIDTH] = row_data[column];
         assign column_i_wr_data[column] = row_data_vec_q[column*DATA_WIDTH+:DATA_WIDTH];
-        assign read_row_ext[column] = (read_column <= p_index_width'(column)) ?
-            ((p_index_width+1)'(column) - {1'b0, read_column}) :
-            ((p_index_width+1)'(column + SIZE) - {1'b0, read_column});
-        assign read_row[column] = read_row_ext[column][p_index_width-1:0];
+        if ((SIZE & (SIZE - 1)) == 0) begin : g_pow2_idx
+            assign read_row_ext[column] = '0;
+            assign read_row[column] = p_index_width'(column) - read_column;
+            assign output_bank_ext[column] = '0;
+            assign output_bank[column] = output_column_q + p_index_width'(column);
+        end else begin : g_gen_idx
+            assign read_row_ext[column] = (read_column <= p_index_width'(column)) ?
+                ((p_index_width+1)'(column) - {1'b0, read_column}) :
+                ((p_index_width+1)'(column + SIZE) - {1'b0, read_column});
+            assign read_row[column] = read_row_ext[column][p_index_width-1:0];
+            assign output_bank_ext[column] = {1'b0, output_column_q} + (p_index_width+1)'(column);
+            assign output_bank[column] = (output_bank_ext[column] >= (p_index_width+1)'(SIZE)) ?
+                p_index_width'(output_bank_ext[column] - (p_index_width+1)'(SIZE)) :
+                p_index_width'(output_bank_ext[column]);
+        end
         assign column_i_rd_addr[column] = p_addr_width'(active_storage * SIZE) + p_addr_width'(read_row[column]);
-        assign output_bank_ext[column] = {1'b0, output_column_q} + (p_index_width+1)'(column);
-        assign output_bank[column] = (output_bank_ext[column] >= (p_index_width+1)'(SIZE)) ?
-            p_index_width'(output_bank_ext[column] - (p_index_width+1)'(SIZE)) :
-            p_index_width'(output_bank_ext[column]);
         assign weight_out[column] = output_lane_valid_q[column] ?
             $signed(output_column_data[column]) : '0;
     end
@@ -124,13 +131,7 @@ module kernel_loader_buffer #(
             end
         end
         for (genvar column = 0; column < SIZE; column++) begin : g_output
-            always_comb begin
-                case (^output_column_q)
-                    1'b0, 1'b1: output_column_data[column] = rotated_data[p_stages][column];
-                    // 未知列号按照数组索引规则传播到所选数据。
-                    default: output_column_data[column] = column_o_rd_data[output_bank[column]];
-                endcase
-            end
+            assign output_column_data[column] = rotated_data[p_stages][column];
         end
     end else begin : g_output_index
         for (genvar column = 0; column < SIZE; column++) begin : g_column

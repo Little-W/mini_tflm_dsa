@@ -3,7 +3,6 @@
 
 // 根据未发送项数量和本周期发送事件，选择预取字段或新接收请求字段。
 // 读取地址已提前确定，本模块仅形成准备寄存器的末级数据选择。
-(* keep_hierarchy = "yes" *)
 module conv_window_data_select #(
   parameter int unsigned p_width = 32
 ) (

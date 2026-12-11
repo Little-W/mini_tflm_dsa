@@ -49,7 +49,7 @@ module vector_engine #(
 
   // DW 请求预留结果缓冲，矩阵量化流水按标签返回全部有效通道。
   output logic quant_req_valid, // 共享量化请求有效
-  input wire logic quant_req_ready = 1'b0, // 共享量化流水允许接收请求
+  input wire logic quant_req_ready, // 共享量化流水允许接收请求
   output logic quant_req_tag, // 共享量化结果存储编号
   output logic signed [31:0] quant_req_accumulator[TILE], // 各通道待量化的累加结果
   output logic signed [31:0] quant_req_multiplier[TILE], // 各通道的量化乘数
@@ -58,8 +58,8 @@ module vector_engine #(
   output logic signed [31:0] quant_req_offset, // 共享量化的输出零点偏移
   output logic signed [31:0] quant_req_minimum, // 共享量化的激活下限
   output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
-  input wire logic quant_rsp_valid = 1'b0, // 共享量化返回数据有效
-  input wire logic quant_rsp_tag = 1'b0, // 共享量化返回结果的存储编号
+  input wire logic quant_rsp_valid, // 共享量化返回数据有效
+  input wire logic quant_rsp_tag, // 共享量化返回结果的存储编号
   input wire logic quant_rsp_cancelled, // 共享量化流水取消当前任务响应标志
   input wire logic [1:0] quant_rsp_cancelled_mask, // 共享量化流水取消响应对应的槽位掩码
   input wire logic signed [7:0] quant_rsp_data[TILE], // 共享量化返回的各通道字节
@@ -67,20 +67,20 @@ module vector_engine #(
   // 权重地址以 16 字节为单位，部分和地址以 64 字节为单位；读取在下一周期返回。
   output logic o_weight_read_en, // 共享权重存储读取使能
   output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_read_addr, // 以十六字节为单位的权重读取地址
-  input wire logic i_weight_read_valid = 1'b0, // 共享权重读取返回有效
-  input wire logic [127:0] i_weight_read_data = '0, // 共享权重读取返回的数据
+  input wire logic i_weight_read_valid, // 共享权重读取返回有效
+  input wire logic [127:0] i_weight_read_data, // 共享权重读取返回的数据
   output logic o_weight_write_en, // 共享权重存储写入使能
   output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_write_addr, // 以十六字节为单位的权重写入地址
   output logic [127:0] o_weight_write_data, // 共享权重存储写入数据
   output logic [15:0] o_weight_write_mask, // 共享权重写入的逐字节有效掩码
   output logic o_ps_read_en, // 共享累加存储读取使能
   output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_ps_read_addr, // 以六十四字节为单位的累加读取地址
-  input wire logic i_ps_read_valid = 1'b0, // 共享累加读取返回有效
-  input wire logic [511:0] i_ps_read_data = '0, // 共享累加读取返回的数据
+  input wire logic i_ps_read_valid, // 共享累加读取返回有效
+  input wire logic [511:0] i_ps_read_data, // 共享累加读取返回的数据
   output logic o_ps_write_en, // 共享累加存储写入使能
   output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_ps_write_addr, // 以六十四字节为单位的累加写入地址
   output logic [511:0] o_ps_write_data, // 共享累加存储写入数据
-  input wire logic i_storage_error = 1'b0, // 共享存储访问错误
+  input wire logic i_storage_error, // 共享存储访问错误
 
   output logic rd_req, // 申请 DMA 读取通道
   output logic rd_start, // 启动已授权的 DMA 读取
@@ -154,19 +154,19 @@ module vector_engine #(
   output logic o_s16_pool_last, // S16 池化当前输出为本像素末通道标志
   output logic o_s16_pool_cancel, // S16 池化写回后端取消脉冲
   // LCV-QZO / ORCA-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update + SR) 复用接口
-  input wire logic [1:0] i_zo_vpu_mode = 2'b00,
-  input wire logic i_zo_seed_load = 1'b0,
-  input wire logic i_zo_rwh_en = 1'b0,
-  input wire logic i_zo_sr_en = 1'b0,
-  input wire logic i_zo_ema_nodecay = 1'b0,
-  input wire logic i_zo_cls_en = 1'b0,
-  input wire logic [3:0] i_zo_target_cls = 4'd0,
-  input wire logic [3:0] i_zo_num_classes = 4'd0,
-  input wire logic [5:0] i_zo_h_idx = 6'd0,
-  input wire logic signed [7:0] i_zo_diff_i8 = 8'sd0,
-  input wire logic signed [15:0] i_zo_neg_lr_q8 = 16'sd0,
-  input wire logic [TILE-1:0] i_zo_lfsr_z = '0,
-  input wire logic [7:0] i_zo_sr_rand8 = 8'd0,
+  input wire logic [1:0] i_zo_vpu_mode,
+  input wire logic i_zo_seed_load,
+  input wire logic i_zo_rwh_en,
+  input wire logic i_zo_sr_en,
+  input wire logic i_zo_ema_nodecay,
+  input wire logic i_zo_cls_en,
+  input wire logic [3:0] i_zo_target_cls,
+  input wire logic [3:0] i_zo_num_classes,
+  input wire logic [5:0] i_zo_h_idx,
+  input wire logic signed [7:0] i_zo_diff_i8,
+  input wire logic signed [15:0] i_zo_neg_lr_q8,
+  input wire logic [TILE-1:0] i_zo_lfsr_z,
+  input wire logic [7:0] i_zo_sr_rand8,
   output logic o_zo_lfsr_step,
   output logic [4:0] o_zo_clz_k,
   output logic [31:0] o_zo_l1_abs_acc
@@ -395,7 +395,7 @@ module vector_engine #(
   logic [1:0] input_bank_mask;
   logic [3:0] input_ready;
   logic [3:0] input_reserved;
-  (* keep = 1 *) logic input_drain_ready;
+  logic input_drain_ready;
   logic [INPUT_INDEX_W-1:0] input_read_base;
   logic [INPUT_INDEX_W-1:0] input_response_base;
   logic [31:0] window_received;
@@ -1037,11 +1037,15 @@ module vector_engine #(
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
     wire [31:0] word_value = word_index==0 && !byte_output && !vector_hadamard ?
         reduce_acc : acc_buf[word_index];
-    wire [31:0] zo_ema_word = (word_index < TILE/2) ?
-        {acc_buf[2*word_index+1][15:0], acc_buf[2*word_index][15:0]} : 32'd0;
-    // 标量字节结果保存在已消费的累加项中，DW 使用独立的双组结果存储，ZO_EMA 打包 16 位动量。
-    assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : {word_value[31:8],
+    wire [31:0] normal_word = {word_value[31:8],
         depthwise ? dw_result_bytes[dw_result_read_slot][word_index] : word_value[7:0]};
+    // ZO_EMA 写回最多 2*TILE 字节（TILE/2 个 32 位字），高半字无需门控清零。
+    if (word_index < TILE/2) begin : g_zo_ema_pack
+      wire [31:0] zo_ema_word = {acc_buf[2*word_index+1][15:0], acc_buf[2*word_index][15:0]};
+      assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : normal_word;
+    end else begin : g_normal_only
+      assign writeback_words[32*word_index+:32] = normal_word;
+    end
   end
   assign writeback_request_valid = depthwise ?
       (dw_result_ready[dw_result_read_slot] && !state_failed) : state==WRITE_PREP;
@@ -1144,7 +1148,9 @@ module vector_engine #(
   assign pe_operand_en = dw_issue_fire || ((state == EXECUTE) && ((!vector_hadamard) || !writeback_busy) &&
       (!s16_pool_active || s16_pool_allow));
   for (genvar lane=0;lane<PE_COUNT;lane++) begin : g_operand_select
-    wire enabled=(TILE_INDEX_W+1)'(compute_index)+(TILE_INDEX_W+1)'(lane)<(TILE_INDEX_W+1)'(active);
+    wire enabled = (TILE == 2*PE_COUNT && (PE_COUNT & (PE_COUNT-1)) == 0) ?
+        (compute_index[$clog2(PE_COUNT)] ? active_lane_mask[PE_COUNT+lane] : active_lane_mask[lane]) :
+        ((TILE_INDEX_W+1)'(compute_index)+(TILE_INDEX_W+1)'(lane)<(TILE_INDEX_W+1)'(active));
     assign pe_a[lane]=enabled ? input_lane[lane] : 16'sd0;
     // 无效通道的 a 和 acc 已为零，各运算结果与 b 的取值无关。
     assign pe_b[lane]=depthwise ? 16'($signed(weight_lane[lane])) : rhs_lane[lane];
@@ -1184,7 +1190,7 @@ module vector_engine #(
     for (genvar lane=0;lane<8;lane++) begin : g_lane
       assign activation_data[16*lane+:16]=pe_a[lane];
       assign weight_data[8*lane+:8]=pe_b[lane][7:0];
-      assign lane_mask[lane]=(32'(compute_index)+lane)<32'(active);
+      assign lane_mask[lane]=g_operand_select[lane].enabled;
     end
     s16_dw_vector_accum_grouped u_accumulator (
       .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
@@ -1217,10 +1223,10 @@ module vector_engine #(
     assign o_s16_activation_min='0;
     assign o_s16_activation_max='0;
   end
+  logic [3:0] s16_pool_acc_read_index;
   if (TILE==16 && PE_COUNT==8) begin : g_s16_spatial_pool
     logic finish_ready, finish_busy, finish_started, result_valid, result_error;
     logic control_fault, fallback;
-    logic [3:0] read_index;
     logic [4:0] result_tag;
     logic signed [15:0] result_data;
     wire request_finish = s16_pool_active && state==QUANT_INIT && valid_taps!=0 &&
@@ -1243,7 +1249,7 @@ module vector_engine #(
       else if(o_s16_pool_start) finish_started<=1'b1;
     end
     s16_spatial_pool_control #(.p_channels(TILE),.p_window_lanes(WINDOW_LANES),
-        .p_max_taps(POOL_MAX_TAPS),.p_count_width(TAP_COUNT_W),.p_dividers(4)) u_pool_control (
+        .p_max_taps(POOL_MAX_TAPS),.p_count_width(TAP_COUNT_W),.p_dividers(1)) u_pool_control (
       .clk(clk),.rst_n(rst_n),.i_enable(1'b1),.i_flush(state==CHECK || state==TILE_INIT || state_failed),
       .i_task_active(s16_pool_active),.i_global_pool(global_pool),.o_software_fallback(fallback),
       .i_request_fire(s16_pool_active && win_req_valid && win_req_ready),.i_request_slot(win_req_tag),
@@ -1255,10 +1261,11 @@ module vector_engine #(
       .o_task_error(control_fault),.i_finish_start_valid(request_finish),.o_finish_start_ready(finish_ready),
       .i_finish_active(active_lane_mask),.i_average(avg_pool),.i_valid_taps(valid_taps),
       .i_activation_min(c.activation_min[15:0]),.i_activation_max(c.activation_max[15:0]),
-      .i_window_tag(1'b0),.o_acc_read_index(read_index),.i_acc_read_data(acc_buf[read_index]),
+      .i_window_tag(1'b0),.o_acc_read_index(s16_pool_acc_read_index),.i_acc_read_data(serial_acc_read_data),
       .o_valid(result_valid),.i_ready(i_s16_pool_data_ready),.o_data(result_data),.o_tag(result_tag),
       .o_last(o_s16_pool_last),.o_error(result_error),.o_busy(finish_busy));
   end else begin : g_s16_pool_unsupported
+    assign s16_pool_acc_read_index=4'd0;
     assign s16_pool_active=1'b0;
     assign s16_pool_allow=1'b0;
     assign s16_pool_fault=1'b0;
@@ -1287,9 +1294,6 @@ module vector_engine #(
   // 加载、舍入和求和周期分别准备下一次乘法操作数。
   // 输出缩放阶段所需的和也保存在同一个寄存器中。
   // LCV-QZO / ORCA-QZO Phase 1 (ZO_EMA: RWH + 无衰减微批累积 + 按类掩码) 与 Phase 2 (SR) 控制
-  // 将 ZO_EMA 饱和更新与 L1 绝对值累加拆分为两拍，并用位级溢出判断替代 17 位进位比较器。
-  logic signed [15:0] zo_m_new_q;
-  logic               zo_abs_valid_q;
   logic [3:0] zo_cls_cnt_q;
   logic [1:0] zo_tile_cnt_q;
   logic [3:0] zo_eff_num_classes;
@@ -1316,8 +1320,9 @@ module vector_engine #(
                             i_zo_lfsr_z[lane];
     end
   end
+
   always_comb begin
-    zo_m_cur   = input_buf[compute_index[$clog2(TILE)-1:0]];
+    zo_m_cur   = p_input_bank_storage ? add_input_saved16 : input_buf[compute_index[$clog2(TILE)-1:0]];
     zo_m_decay = i_zo_ema_nodecay ?
                  $signed({zo_m_cur[15], zo_m_cur}) :
                  ($signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]}));
@@ -1327,14 +1332,14 @@ module vector_engine #(
     zo_m_sum   = zo_m_decay + zo_m_delta;
     if (!zo_chunk_active_q) begin
       zo_m_new = zo_m_cur;
-    end else if (!zo_m_sum[16] && zo_m_sum[15]) begin
+    end else if (zo_m_sum > 17'sd32767) begin
       zo_m_new = 16'sd32767;
-    end else if (zo_m_sum[16] && (!zo_m_sum[15] || (zo_m_sum[14:0] == 15'd0))) begin
+    end else if (zo_m_sum < -17'sd32767) begin
       zo_m_new = -16'sd32767;
     end else begin
       zo_m_new = zo_m_sum[15:0];
     end
-    zo_m_abs   = zo_m_new_q[15] ? $unsigned(-zo_m_new_q) : $unsigned(zo_m_new_q);
+    zo_m_abs   = zo_m_new[15] ? $unsigned(-zo_m_new) : $unsigned(zo_m_new);
     zo_ema_write_en    = zo_ema && (state == EXECUTE_COMMIT);
     zo_ema_write_index = compute_index;
     zo_ema_write_data  = zo_m_new;
@@ -1342,8 +1347,6 @@ module vector_engine #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       zo_z_tile_q       <= '0;
-      zo_m_new_q        <= 16'sd0;
-      zo_abs_valid_q    <= 1'b0;
       zo_l1_abs_acc_q   <= 32'd0;
       zo_cls_cnt_q      <= 4'd0;
       zo_tile_cnt_q     <= 2'd0;
@@ -1364,14 +1367,9 @@ module vector_engine #(
         zo_chunk_active_q <= zo_chunk_active;
         if (zo_ema) zo_z_tile_q <= zo_rwh_z_tile;
       end
-      if (i_zo_seed_load) begin
-        zo_abs_valid_q  <= 1'b0;
-        zo_l1_abs_acc_q <= 32'd0;
-      end else begin
-        zo_abs_valid_q <= zo_ema_write_en && zo_chunk_active_q;
-        if (zo_ema_write_en && zo_chunk_active_q) zo_m_new_q <= zo_m_new;
-        if (zo_abs_valid_q) zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
-      end
+      if (i_zo_seed_load) zo_l1_abs_acc_q <= 32'd0;
+      else if (zo_ema_write_en && zo_chunk_active_q)
+        zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
     end
   end
   zo_clz24 u_zo_clz24 (.i_val(zo_l1_abs_acc_q[29:6]), .o_clz(o_zo_clz_k));
@@ -1394,13 +1392,16 @@ module vector_engine #(
 
   // 标量量化、平均池化和向量归约共用累加数组的串行读取端口。
   always_comb begin
-    serial_acc_read_index = quant_index;
-    if (!spatial) begin
+    if (s16_pool_active) begin
+      serial_acc_read_index = TILE_INDEX_W'(s16_pool_acc_read_index);
+    end else if (!spatial) begin
       serial_acc_read_index = state == VECTOR_REDUCE ?
           reduce_index + TILE_INDEX_W'(1) : '0;
+    end else begin
+      serial_acc_read_index = quant_index;
     end
   end
-  assign serial_acc_read_data = acc_buf[32'(serial_acc_read_index)];
+  assign serial_acc_read_data = acc_buf[serial_acc_read_index[$clog2(TILE)-1:0]];
   // 指数值采用单写入、单读取的普通数组，计算通道保存独立的工作累加值。
   always_ff @(posedge clk) begin
     if (rst_n && soft_exp_write_valid) soft_exp_memory[soft_exp_write_index] <= soft_lut_data;

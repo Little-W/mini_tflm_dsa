@@ -207,7 +207,7 @@ module vector_engine_control #(
   input wire logic [31:0] i_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire logic signed [31:0] i_serial_acc_read_data, // 当前串行归约或量化读取的累加结果。
   input wire logic signed [63:0] i_rounding_result, // 右移舍入模块返回的完整计算结果。
-  input wire logic [1:0] i_zo_vpu_mode = 2'b00,
+  input wire logic [1:0] i_zo_vpu_mode,
   output logic o_zo_ema,
   output logic o_zo_upd
 );
@@ -354,7 +354,7 @@ module vector_engine_control #(
   logic [1:0] input_bank_mask;
   logic [3:0] input_ready;
   logic [3:0] input_reserved;
-  (* keep = 1 *) logic input_drain_ready;
+  logic input_drain_ready;
   logic [31:0] window_received;
   logic [31:0] window_count_o_sum;
   logic window_response_fire;
@@ -599,23 +599,10 @@ module vector_engine_control #(
   logic [p_tap_count_w-1:0] pool_offset;
   logic [p_input_index_w:0] pool_row_columns;
 
-  logic next_position_less, next_position_equal;
-  unsigned_compare #(.p_width(32)) u_next_position_compare (
-    .i_a(position_next), .i_b(32'(position_count)),
-    .o_less(next_position_less), .o_equal(next_position_equal)
-  );
-  // 完成状态在位置更新后至少间隔一个周期到达，提前保存下一位置的边界关系。
+  // 完成状态在位置更新后至少间隔一个周期到达，原生 32 位比较利用 FPGA 进位链。
   always_ff @(posedge clk) begin
-    case (^{position_next,position_count[31:0]})
-      1'b0,1'b1: begin
-        position_has_more <= next_position_less;
-        o_position_is_last <= next_position_equal;
-      end
-      default: begin
-        position_has_more <= position_next < 32'(position_count);
-        o_position_is_last <= position_next == 32'(position_count);
-      end
-    endcase
+    position_has_more <= position_next < 32'(position_count);
+    o_position_is_last <= position_next == 32'(position_count);
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -783,12 +770,12 @@ module vector_engine_control #(
   assign tap_weight_data[1] = tap_last_zero ? '0 : p_tap_count_w'(1);
   assign tap_weight_data[2] = tap_last_increment ? '0 : weight_tap_after_next;
   assign tap_y_data = {18'(next_window_y), 18'($signed(coordinate_step_o_value[3])), input_origin_y};
-  onehot_mux #(.p_choices(3), .p_width(p_tap_count_w)) u_tap_weight (
-    .i_select(tap_weight_select), .i_data(tap_weight_data), .o_data(tap_weight_value)
-  );
-  onehot_mux #(.p_choices(3), .p_width(18)) u_tap_y (
-    .i_select(tap_y_select), .i_data(tap_y_data), .o_data(tap_y_value)
-  );
+  assign tap_weight_value = tap_weight_select[0] ? tap_weight_data[0] :
+                            tap_weight_select[1] ? tap_weight_data[1] :
+                            tap_weight_select[2] ? tap_weight_data[2] : '0;
+  assign tap_y_value = tap_y_select[0] ? tap_y_data[0] :
+                       tap_y_select[1] ? tap_y_data[1] :
+                       tap_y_select[2] ? tap_y_data[2] : '0;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       weight_prefetch_q <= p_tap_count_w'(1);

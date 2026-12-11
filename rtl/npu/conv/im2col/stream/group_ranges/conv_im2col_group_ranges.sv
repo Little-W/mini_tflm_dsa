@@ -29,8 +29,8 @@ module conv_im2col_group_ranges #(
 );
     localparam int p_lane_compare_width = $clog2(p_saved_group_lanes+1);
     logic [p_lane_compare_width:0] configured_remaining;
-    (* keep = "true" *) logic configured_high_equal, configured_high_next_equal, configured_high_last;
-    (* keep = "true" *) logic configured_high_nonzero;
+    logic configured_high_equal, configured_high_next_equal, configured_high_last;
+    logic configured_high_nonzero;
 
     borrow_select_subtract #(.p_width(p_lane_compare_width)) u_configured_remaining (
       .i_a(i_cfg_group_c[p_lane_compare_width-1:0]), .i_b(i_channel[p_lane_compare_width-1:0]),
@@ -57,9 +57,9 @@ module conv_im2col_group_ranges #(
       if (source == 5) begin : g_stream_advance
         localparam int p_range_low_w = $clog2(p_lanes+p_saved_group_lanes+1);
         logic [p_range_low_w:0] remaining;
-        (* keep = "true" *) logic remaining_high_equal, remaining_high_next_equal;
-        (* keep = "true" *) logic remaining_high_nonzero;
-        (* keep = "true" *) logic channel_high_last;
+        logic remaining_high_equal, remaining_high_next_equal;
+        logic remaining_high_nonzero;
+        logic channel_high_last;
         logic [p_lanes:0] channel_wrap;
         logic [p_saved_group_lanes:0][p_lanes:0] selected_range;
         logic [p_lanes:0][p_saved_group_lanes:0] transfer_range_candidate;
@@ -111,8 +111,7 @@ module conv_im2col_group_ranges #(
             assign remaining_before_step = remaining[p_range_low_w-1:0] < p_range_low_w'(step);
           end
           for (genvar lane = 0; lane <= p_saved_group_lanes; lane++) begin : g_lane
-            (* keep = "true" *) logic range_allowed;
-            (* keep_hierarchy = "yes" *)
+            logic range_allowed;
             conv_channel_range_compare #(
               .p_width(p_range_low_w), .p_step(step), .p_lane(lane)
             ) u_range (
@@ -129,7 +128,6 @@ module conv_im2col_group_ranges #(
           end
         end
         // 各步长的完整范围先行计算，传输选择只经过统一的独热归并。
-        (* keep_hierarchy = "yes" *)
         conv_group_range_select #(
           .p_choices(p_lanes+1), .p_width(p_saved_group_lanes+1)
         ) u_transfer_range (
@@ -140,11 +138,11 @@ module conv_im2col_group_ranges #(
           assign o_next_range[source][lane] = |selected_range[lane];
         end
       end else begin : g_direct_range
-        (* keep = "true" *) logic [p_saved_group_lanes:0] direct_range;
+        logic [p_saved_group_lanes:0] direct_range;
         assign o_next_range[source] = direct_range;
         logic [p_lane_compare_width:0] remaining;
-        (* keep = "true" *) logic high_equal, high_next_equal, high_last;
-        (* keep = "true" *) logic high_nonzero;
+        logic high_equal, high_next_equal, high_last;
+        logic high_nonzero;
         borrow_select_subtract #(.p_width(p_lane_compare_width)) u_remaining (
           .i_a(i_group_c[p_lane_compare_width-1:0]),
           .i_b(i_channel_source[source][p_lane_compare_width-1:0]), .o_difference(remaining)

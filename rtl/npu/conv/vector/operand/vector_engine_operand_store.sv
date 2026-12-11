@@ -119,11 +119,11 @@ module vector_engine_operand_store #(
   output logic signed [31:0] o_accum_lane [p_pe_count], // 送入本组计算单元的三十二位累加初值。
   output logic signed [31:0] o_params_o_multiplier, // 当前串行量化通道的有符号乘数。
   output logic [5:0] o_params_o_right_shift, // 当前串行量化通道的右移位数。
-  input wire logic i_zo_ema = 1'b0,
-  input wire logic i_zo_upd = 1'b0,
-  input wire logic i_zo_ema_write_en = 1'b0,
-  input wire logic [p_tile_index_w-1:0] i_zo_ema_write_index = '0,
-  input wire logic signed [15:0] i_zo_ema_write_data = 16'sd0,
+  input wire logic i_zo_ema,
+  input wire logic i_zo_upd,
+  input wire logic i_zo_ema_write_en,
+  input wire logic [p_tile_index_w-1:0] i_zo_ema_write_index,
+  input wire logic signed [15:0] i_zo_ema_write_data,
   output logic signed [15:0] o_add_input_saved16
 );
   logic [31:0] win_rsp_col;
@@ -315,10 +315,10 @@ module vector_engine_operand_store #(
   logic [p_bus_bytes-1:0] pool_bank_valid;
   logic [p_pool_row_w-1:0] pool_bank_row [p_bus_bytes];
   logic [p_weight_dma_groups-1:0] weight_column_match;
-  (* keep = 1 *) logic [p_weight_dma_groups-1:0] weight_group_nonempty;
+  logic [p_weight_dma_groups-1:0] weight_group_nonempty;
   logic [p_tile-1:0] weight_lane_valid;
   logic weight_write_nonempty;
-  (* keep = 1 *) logic window_write_valid [p_window_lanes];
+  logic window_write_valid [p_window_lanes];
   logic [p_window_lanes-1:0] window_lane_valid;
   logic window_write_pending_next;
   logic dma_input_write_valid [p_bus_bytes];
@@ -331,9 +331,9 @@ module vector_engine_operand_store #(
   logic [p_input_index_w-1:0] window_row_next;
   logic [p_bus_shift-1:0] pool_first_bank;
   logic bias_load_fire;
-  logic [31:0] bias_word_index [p_bias_words_per_beat];
+  logic [p_input_index_w-1:0] bias_word_index [p_bias_words_per_beat];
   logic bias_bank_valid [p_bias_words_per_beat];
-  logic [31:0] bias_bank_index [p_bias_words_per_beat];
+  logic [p_input_index_w-1:0] bias_bank_index [p_bias_words_per_beat];
   logic [31:0] bias_bank_data [p_bias_words_per_beat];
   logic params_i_wr_en;
   logic params_i_wr_multiplier;
@@ -344,13 +344,35 @@ module vector_engine_operand_store #(
   logic [p_tile_index_w-1:0] params_i_rd_index;
   logic signed [15:0] rhs_write_data [p_bus_bytes];
   logic rhs_write_valid [p_bus_bytes];
-  logic [31:0] rhs_write_index [p_bus_bytes];
+  logic [p_input_index_w:0] rhs_write_index [p_bus_bytes];
   logic accumulator_compute_fire;
   logic accumulator_init_fire;
   logic accumulator_bias_selected;
   logic signed [31:0] accumulator_init_data;
 
-  generate if (p_tile % p_pe_count == 0) begin : g_compute_lane_banks
+  generate if (p_tile == 2*p_pe_count && (p_pe_count & (p_pe_count-1)) == 0) begin : g_compute_lane_banks
+    localparam int p_group_bit = $clog2(p_pe_count);
+    for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
+      assign rhs_lane[lane] = compute_index[p_group_bit] ?
+          rhs_buf[p_pe_count+lane] : rhs_buf[lane];
+      assign accum_lane[lane] = compute_index[p_group_bit] ?
+          acc_buf[p_pe_count+lane] : acc_buf[lane];
+      if (p_shared_storage_enable) begin : g_shared_weight_select
+        logic [8*p_tile-1:0] saved_weights, returned_weights;
+        logic signed [7:0] saved_value, returned_value;
+        assign saved_weights = (8*p_tile)'(g_shared_weights.saved_data);
+        assign returned_weights = (8*p_tile)'(i_weight_read_data);
+        assign saved_value = compute_index[p_group_bit] ?
+            saved_weights[8*(p_pe_count+lane)+:8] : saved_weights[8*lane+:8];
+        assign returned_value = compute_index[p_group_bit] ?
+            returned_weights[8*(p_pe_count+lane)+:8] : returned_weights[8*lane+:8];
+        assign weight_lane[lane] = g_shared_weights.return_matches ? returned_value : saved_value;
+      end else begin : g_weight_select
+        assign weight_lane[lane] = compute_index[p_group_bit] ?
+            weight_tap_data[p_pe_count+lane] : weight_tap_data[lane];
+      end
+    end
+  end else if (p_tile % p_pe_count == 0) begin : g_compute_lane_banks_multi
     for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
       logic signed [15:0] rhs_value;
       logic signed [7:0] weight_value;
@@ -366,27 +388,7 @@ module vector_engine_operand_store #(
         end
       end
       assign rhs_lane[lane]=rhs_value;
-      if (p_shared_storage_enable && p_tile == 2*p_pe_count &&
-          (p_pe_count & (p_pe_count-1)) == 0) begin : g_shared_weight_select
-        localparam int p_group_bit = $clog2(p_pe_count);
-        logic [8*p_tile-1:0] saved_weights, returned_weights;
-        logic signed [7:0] saved_value, returned_value, selected_value;
-        assign saved_weights = (8*p_tile)'(g_shared_weights.saved_data);
-        assign returned_weights = (8*p_tile)'(i_weight_read_data);
-        // 通道组先选择两份数据中的对应字节，返回资格只选择当前通道组。
-        assign saved_value = compute_index[p_group_bit] ?
-            saved_weights[8*(p_pe_count+lane)+:8] : saved_weights[8*lane+:8];
-        assign returned_value = compute_index[p_group_bit] ?
-            returned_weights[8*(p_pe_count+lane)+:8] : returned_weights[8*lane+:8];
-        assign selected_value = g_shared_weights.return_matches ? returned_value : saved_value;
-        always_comb begin
-          weight_lane[lane] = '0;
-          if (compute_index == p_tile_index_w'(0) || compute_index == p_tile_index_w'(p_pe_count))
-            weight_lane[lane] = selected_value;
-        end
-      end else begin : g_weight_select
-        assign weight_lane[lane] = weight_value;
-      end
+      assign weight_lane[lane]=weight_value;
       assign accum_lane[lane]=accum_value;
     end
   end else begin : g_compute_lane_fallback
@@ -406,15 +408,16 @@ module vector_engine_operand_store #(
   end
   assign input_scalar_index = (add_s8 || i_zo_upd) ?
       (state==vector_engine_control_pkg::ADD_CLAMP || state==vector_engine_control_pkg::ADD_STORE ? p_input_index_w'(compute_index+1'b1) : '0) :
+      i_zo_ema ? p_input_index_w'(compute_index) :
       p_input_index_w'(soft_input_index);
-  assign input_bank_read_row = add_s8 || i_zo_upd || softmax_s8 ?
+  assign input_bank_read_row = add_s8 || i_zo_upd || i_zo_ema || softmax_s8 ?
       p_input_row_width'(input_scalar_index>>$clog2(p_input_banks)) :
       p_input_row_width'(input_vector_base>>$clog2(p_input_banks));
-  // Add/ZO_UPD 在结果限幅周期准备下一项，Softmax 在读取状态等待寄存数据。
+  // Add/ZO_UPD 在结果限幅周期准备下一项，ZO_EMA 在 EXECUTE 周期保存当前项，Softmax 在读取状态等待寄存数据。
   if (p_input_bank_storage) begin : g_add_input_prepare
     always_ff @(posedge clk) begin
       if (add_s8 || softmax_s8) add_input_saved <= input_scalar_data[7:0];
-      if (i_zo_upd) add_input_saved16 <= input_scalar_data;
+      if (i_zo_upd || i_zo_ema) add_input_saved16 <= input_scalar_data;
     end
   end else begin : g_add_input_prepare_general
     assign add_input_saved16 = 16'sd0;
@@ -569,48 +572,22 @@ module vector_engine_operand_store #(
   assign weight_tap_advance = ((state_compute_commit) &&
       compute_group_last_q && !global_pool && spatial &&
       !tap_last_wide) || (dw_tap_advance && !tap_last_modulo);
-  // 递增数据和末项条件并行计算，分别保留扩展比较与窄位回绕比较。
-  parallel_prefix_add #(
-      .p_width(p_tap_count_w), .p_group_width(3), .p_preserve_groups(1'b1)
-  ) u_weight_tap_increment (
-      .i_a(tap), .i_b(p_tap_count_w'(1)), .i_carry(1'b0),
-      .o_sum(weight_tap_nxt), .o_carry(unused_weight_tap_carry)
-  );
-  // 下一读取地址在核位置更新边沿保存，预取端口只保留初始化选择。
-  parallel_prefix_add #(
-      .p_width(p_tap_count_w), .p_group_width(3), .p_preserve_groups(1'b1)
-  ) u_weight_prefetch_increment (
-      .i_a(tap), .i_b(p_tap_count_w'(2)), .i_carry(1'b0),
-      .o_sum(weight_tap_after_next), .o_carry(unused_weight_prefetch_carry)
-  );
-  add_equal #(.p_width(32)) u_tap_last_wide (
-      .i_a(32'(tap)), .i_b(32'd1), .i_target(32'(taps)), .i_carry_in(1'b0),
-      .o_equal(tap_last_wide)
-  );
-  // 末项资格与核位置同时保存，权重预取直接读取该寄存结果。
-  // 三种更新分别对应配置载入、位置归零和核位置递增。
-  add_equal #(.p_width(p_tap_count_w)) u_tap_last_config (
-      .i_a(tap), .i_b(p_tap_count_w'(1)), .i_target(p_tap_count_w'(kernel_count)),
-      .i_carry_in(1'b0), .o_equal(tap_last_config)
-  );
-  add_equal #(.p_width(p_tap_count_w)) u_tap_last_zero (
-      .i_a({p_tap_count_w{1'b0}}), .i_b(p_tap_count_w'(1)), .i_target(taps),
-      .i_carry_in(1'b0), .o_equal(tap_last_zero)
-  );
-  add_equal #(.p_width(p_tap_count_w)) u_tap_last_increment (
-      .i_a(tap), .i_b(p_tap_count_w'(2)), .i_target(taps),
-      .i_carry_in(1'b0), .o_equal(tap_last_increment)
-  );
+  // 原生窄位算术替代定制前缀加与 add_equal，利用 FPGA 进位链节省 LUT。
+  assign unused_weight_tap_carry = 1'b0;
+  assign unused_weight_prefetch_carry = 1'b0;
+  assign weight_tap_nxt = tap + p_tap_count_w'(1);
+  assign weight_tap_after_next = tap + p_tap_count_w'(2);
+  assign tap_last_wide = ({1'b0, tap} + (p_tap_count_w+1)'(1)) == {1'b0, taps};
+  assign tap_last_config = weight_tap_nxt == p_tap_count_w'(kernel_count);
+  assign tap_last_zero = taps == p_tap_count_w'(1);
+  assign tap_last_increment = weight_tap_after_next == taps;
   // 同步读取提前准备当前或下一卷积核位置；加载权重期间不发起共享 RAM 读取。
   assign weights_i_rd_en = !p_shared_storage_enable || (rst_n && depthwise && !i_storage_error &&
       state_weight_read_phase);
   assign weight_write_nonempty = |(weight_column_match & weight_group_nonempty);
   for (genvar group=0;group<p_weight_dma_groups;group++) begin : g_weight_write_group
-    logic [31:0] column_mismatch;
-    assign column_mismatch =32'(rd_col_base)^32'(group*p_bus_bytes);
     logic [p_bus_bytes-1:0] eligible_lanes;
-    // 同一总线字共用列地址比较；零加法保留原三十二位算术的未知值传播。
-    assign weight_column_match[group]=(column_mismatch+32'd0)==32'd0;
+    assign weight_column_match[group] = (rd_col_base == p_input_index_w'(group*p_bus_bytes));
     for (genvar lane=0;lane<p_bus_bytes;lane++) begin : g_lane
       if (group*p_bus_bytes+lane<p_tile) begin : g_present
         assign eligible_lanes[lane]=weight_lane_valid[group*p_bus_bytes+lane];
@@ -637,7 +614,7 @@ module vector_engine_operand_store #(
     logic [127:0] write_data_q;
     logic [15:0] write_mask_q;
     localparam int p_tag_groups = (p_shared_storage_addr_width+2)/3;
-    (* keep = 1 *) logic [p_tag_groups-1:0] return_match_groups, saved_match_groups;
+    logic [p_tag_groups-1:0] return_match_groups, saved_match_groups;
     logic [p_shared_storage_addr_width-1:0] current_tap;
 
     // 每组分别比较三个地址位，再合并有效标志，保留并行的权重标签比较。
@@ -749,32 +726,23 @@ module vector_engine_operand_store #(
     end else begin : g_arithmetic_source
       assign source_lane =p_window_bank_w'(bank)-window_first_bank;
     end
-    if (p_window_lanes == 8) begin : g_grouped_valid
-      // 四路选择分别保存组合分组，最后由高位选择对应分组。
-      (* keep = 1 *) logic [1:0] selected_half;
-      for (genvar half=0;half<2;half++) begin : g_half
-        logic [3:0] half_valid;
-        assign half_valid =window_lane_valid[4*half+:4];
-        vector_window_valid_mux u_select (
-          .i_values(half_valid), .i_index(source_lane[1:0]), .o_value(selected_half[half])
-        );
-      end
-      assign window_bank_valid_next[bank]=selected_half[source_lane[2]];
-    end else begin : g_direct_valid
-      assign window_bank_valid_next[bank]=window_write_valid[source_lane];
-    end
+    assign window_bank_valid_next[bank] = window_lane_valid[source_lane];
     if (p_input_bank_storage) begin : g_registered_write
       logic [p_input_index_w-1:0] selected_index;
       logic [p_input_index_w-p_window_bank_w-1:0] selected_row;
       // 固定目标银行只需要选择当前行或进位后的下一行。
       assign selected_row = p_window_bank_w'(bank) < window_first_bank ?
           (p_input_index_w-p_window_bank_w)'(window_row_next) : window_start_index[p_input_index_w-1:p_window_bank_w];
+`ifdef SYNTHESIS
+      assign selected_index = {selected_row, p_window_bank_w'(bank)};
+`else
       always_comb begin
         selected_index = window_write_index[source_lane];
         case (^{window_start_index, window_first_bank})
           1'b0, 1'b1: selected_index = {selected_row, p_window_bank_w'(bank)};
         endcase
       end
+`endif
       always_ff @(posedge clk) begin
         if (!rst_n) window_bank_valid[bank] <= 1'b0;
         else begin
@@ -914,8 +882,9 @@ module vector_engine_operand_store #(
         if (rst_n && write_valid) mem[write_row] <= input_bank_data[bank];
       end
       assign input_bank_read_data[bank] = mem[input_bank_read_row];
+      // p_input_bank_storage==1 时顶层不再读取并行 o_input_buf，置零以使 mem 综合为分布式 RAM。
       for (genvar row=0;row<p_input_bank_rows;row++) begin : g_row
-        assign input_bank_contents[bank][row] = mem[row];
+        assign input_bank_contents[bank][row] = 16'sd0;
       end
     end
   end
@@ -954,16 +923,16 @@ module vector_engine_operand_store #(
 
   assign bias_load_fire = (state == vector_engine_control_pkg::LOAD_WAIT) && (load_kind == vector_engine_control_pkg::LD_BIAS) && rd_raw_valid;
   for (genvar word = 0; word < p_bias_words_per_beat; word++) begin : g_bias_word_index
-    assign bias_word_index[word] = (32'(rd_col_base) >> 2) + 32'(word);
+    assign bias_word_index[word] = (rd_col_base >> 2) + p_input_index_w'(word);
   end
   for (genvar bank = 0; bank < p_bias_words_per_beat; bank++) begin : g_bias_write_bank
     always_comb begin
       bias_bank_valid[bank] = 1'b0;
-      bias_bank_index[bank] = 32'd0;
+      bias_bank_index[bank] = '0;
       bias_bank_data[bank] = 32'd0;
       for (int word = 0; word < p_bias_words_per_beat; word++) begin
-        if ((bias_word_index[word] % 32'(p_bias_words_per_beat)) == 32'(bank)) begin
-          bias_bank_valid[bank] = bias_load_fire && (bias_word_index[word] < 32'(active));
+        if ((bias_word_index[word] % p_input_index_w'(p_bias_words_per_beat)) == p_input_index_w'(bank)) begin
+          bias_bank_valid[bank] = bias_load_fire && (bias_word_index[word] < p_input_index_w'(active));
           bias_bank_index[bank] = bias_word_index[word];
           bias_bank_data[bank] = rd_raw_data[word*32 +: 32];
         end
@@ -973,42 +942,15 @@ module vector_engine_operand_store #(
       end
     end
   end
-  // 深度为一的存储保留所有偏置的并行读取，初始化周期同时写入零值。
+  // 直接寄存偏置，省去 16 个深度为 1 的 regfile 包装。
   for (genvar entry = 0; entry < p_tile; entry++) begin : g_bias_storage
     localparam int p_bank = entry % p_bias_words_per_beat;
-    logic bias_storage_i_wr_en;
-    logic [0:0] bias_storage_i_wr_addr;
-    logic [31:0] bias_storage_i_wr_data;
-    logic [0:0] bias_storage_i_wr_mask;
-    logic [0:0] bias_storage_i_rd_en;
-    logic [0:0][0:0] bias_storage_i_rd_addr;
-    logic [0:0][31:0] bias_storage_o_rd_data;
-
-    assign bias_storage_i_wr_en = rst_n && ((state == vector_engine_control_pkg::TILE_INIT) ||
-        (bias_bank_valid[p_bank] && (bias_bank_index[p_bank] == 32'(entry))));
-    assign bias_storage_i_wr_addr = '0;
-    assign bias_storage_i_wr_data = bias_bank_data[p_bank];
-    assign bias_storage_i_wr_mask = '1;
-    assign bias_storage_i_rd_en = '1;
-    assign bias_storage_i_rd_addr = '0;
-    assign bias_buf[entry] = $signed(bias_storage_o_rd_data[0]);
-    regfile #(
-        .p_data_width(32),
-        .p_depth(1),
-        .p_addr_width(1),
-        .p_write_unit(32),
-        .p_read_ports(1),
-        .p_sync_read(1'b0)
-    ) u_bias_storage (
-        .clk(clk),
-        .i_wr_en(bias_storage_i_wr_en),
-        .i_wr_addr(bias_storage_i_wr_addr),
-        .i_wr_data(bias_storage_i_wr_data),
-        .i_wr_mask(bias_storage_i_wr_mask),
-        .i_rd_en(bias_storage_i_rd_en),
-        .i_rd_addr(bias_storage_i_rd_addr),
-        .o_rd_data(bias_storage_o_rd_data)
-    );
+    always_ff @(posedge clk) begin
+      if (rst_n && ((state == vector_engine_control_pkg::TILE_INIT) ||
+          (bias_bank_valid[p_bank] && (bias_bank_index[p_bank] == p_input_index_w'(entry))))) begin
+        bias_buf[entry] <= $signed(bias_bank_data[p_bank]);
+      end
+    end
   end
 
   // DMA 参数写入按数据字分组，量化阶段仍在原有时钟边沿接收异步读数据。
@@ -1047,16 +989,16 @@ module vector_engine_operand_store #(
     always_comb begin
       rhs_write_data[bank] = rd_data[bank];
       rhs_write_valid[bank] = rd_valid[bank];
-      rhs_write_index[bank] = 32'(rd_col_base) + 32'(bank);
+      rhs_write_index[bank] = (p_input_index_w+1)'(rd_col_base) + (p_input_index_w+1)'(bank);
       if (ld_b_is_16bits) begin
         rhs_write_data[bank] = rd_data[p_s16_lane];
         rhs_write_valid[bank] = rd_valid[p_s16_lane];
-        rhs_write_index[bank] = 32'(rd_col_base) + 32'(p_s16_lane);
+        rhs_write_index[bank] = (p_input_index_w+1)'(rd_col_base) + (p_input_index_w+1)'(p_s16_lane);
       end
     end
   end
 
-  assign accumulator_compute_fire = (state_compute_commit && (!vector_hadamard || !writeback_busy)) ||
+  assign accumulator_compute_fire = (state_compute_commit && !i_zo_ema && (!vector_hadamard || !writeback_busy)) ||
       (dw_commit_vld && !state_failed && !dw_snapshot_fire);
   assign accumulator_init_fire = state_output_init || state_vector_init || dw_snapshot_fire;
   assign accumulator_bias_selected = depthwise && (state_output_init || dw_snapshot_fire);
@@ -1102,8 +1044,9 @@ module vector_engine_operand_store #(
     end
     always_ff @(posedge clk) begin
       if (rst_n && state==vector_engine_control_pkg::LOAD_WAIT &&
-          load_kind==vector_engine_control_pkg::LD_B && 32'(entry)<active &&
-          rhs_write_valid[entry%p_bus_bytes] && rhs_write_index[entry%p_bus_bytes]==32'(entry))
+          load_kind==vector_engine_control_pkg::LD_B && active_lane_mask[entry] &&
+          rhs_write_valid[entry%p_bus_bytes] &&
+          rhs_write_index[entry%p_bus_bytes]==(p_input_index_w+1)'(entry))
         rhs_buf[entry] <= rhs_write_data[entry%p_bus_bytes];
     end
   end

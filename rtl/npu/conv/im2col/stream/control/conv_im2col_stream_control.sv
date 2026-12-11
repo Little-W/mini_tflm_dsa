@@ -26,9 +26,9 @@ module conv_im2col_stream_control (
   output logic o_tap_selected // 选择下一卷积核读取请求
 );
   import conv_im2col_frontend_pkg::*;
-  (* keep = 1 *) st_t row_state, tap_state, column_state;
+  st_t row_state, tap_state, column_state;
   logic row_request, tap_request, column_request;
-  (* keep = 1 *) logic [3:0] source_select;
+  logic [3:0] source_select;
   logic [3:0][29:0] candidate;
   logic [29:0] selected;
 

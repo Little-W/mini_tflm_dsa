@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 模块作用：并行准备普通核位置和空间窗口的填充结果，下一分块资格只控制末级选择。
-(* keep_hierarchy = "yes" *)
 module conv_descriptor_padding_select (
   input wire logic i_window_context, // 已保存空间窗口适用于输入描述符
   input wire logic [3:0] i_position, // 前一行、后退核列、前进核列和相同核位置的匹配结果
@@ -13,9 +12,9 @@ module conv_descriptor_padding_select (
   input wire logic [8:0] i_padding, // 原位置、前进、换行、跳步、下一分块和四种窗口的填充结果
   output logic o_padding // 当前描述符首位置的填充结果
 );
-  (* keep = "true" *) logic ordinary_padding;
-  (* keep = "true" *) logic window_padding;
-  (* keep = "true" *) logic window_selected;
+  logic ordinary_padding;
+  logic window_padding;
+  logic window_selected;
 
   assign ordinary_padding = i_skip_tap ? i_padding[3] : i_same_q ?
       i_padding[0] : i_tap_wrap ? i_padding[2] : i_padding[1];

@@ -3,7 +3,6 @@
 
 // 空闲许可与正常末次输出并行参与五输入接收函数。
 // 实例边界使下游接收能力在一个组合层内取得完整许可。
-(* keep_hierarchy = "yes" *)
 module conv_descriptor_output_accept (
   input  wire logic i_enabled,     // 当前描述符类别允许接收或提交
   input  wire logic i_idle,        // 空闲阶段允许直接执行

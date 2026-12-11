@@ -2,7 +2,6 @@
 `default_nettype none
 
 // 下一卷积核读取同时检查坐标、填充、数据命中和提前准备资格。
-(* keep_hierarchy = "yes" *)
 module conv_stream_tap_request (
   input wire logic i_selected, // 当前选择下一卷积核位置。
   input wire logic i_address_valid, // 当前坐标及地址上下文有效。
