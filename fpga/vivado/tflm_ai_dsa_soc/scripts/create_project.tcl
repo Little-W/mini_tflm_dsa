@@ -23,6 +23,9 @@ set cpu_mem_dp_value 65536
 set cpu_mem_init_en_value 0
 set cpu_mem_path_value ""
 set core_clk_mhz_value 150.000
+if {![info exists board_clk_mhz_value]} { set board_clk_mhz_value 50.000 }
+if {![info exists board_clk_source_value]} { set board_clk_source_value Single_ended_clock_capable_pin }
+if {![info exists board_clk_jitter_ps_value]} { set board_clk_jitter_ps_value 200.000 }
 set cpu_axi_write_timing_buffer_value 1
 set bypass_ram_pingpong_value 0
 set ram_write_timing_buffer_value 1
@@ -95,7 +98,8 @@ add_files -norecurse -fileset sources_1 $design_sources
 set_common_systemverilog $design_sources
 add_files -norecurse -fileset constrs_1 $constraint_files
 
-create_tflm_soc_clk_wiz $core_clk_mhz_value
+create_tflm_soc_clk_wiz $core_clk_mhz_value $board_clk_mhz_value \
+    $board_clk_source_value $board_clk_jitter_ps_value
 
 set_property include_dirs $include_dirs [get_filesets sources_1]
 set rtl_defines {SYNTHESIS=1 XILINX_CLK_WIZ_IP=1 XILINX_FPGA=1}
@@ -142,7 +146,7 @@ set_property strategy $impl_strategy_value $impl_run
 puts "Created project: [file join $project_dir ${project_name}.xpr]"
 puts "Top: fpga_top"
 puts "Part: $part_name"
-puts "Board clock: 50.000 MHz"
+puts "Board clock: $board_clk_mhz_value MHz"
 puts "Core clock: $core_clk_mhz_value MHz"
 puts "SIZE=$size_value IA_CACHE_BLOCKS=$ia_cache_blocks_value CPU_MEM_DP=$cpu_mem_dp_value CPU_AXI_WRITE_TIMING_BUFFER=$cpu_axi_write_timing_buffer_value BYPASS_RAM_PINGPONG=$bypass_ram_pingpong_value RAM_WRITE_TIMING_BUFFER=$ram_write_timing_buffer_value"
 puts "SYNTH_STRATEGY=$synth_strategy_value SYNTH_DIRECTIVE=$synth_directive_value IMPL_STRATEGY=$impl_strategy_value"
