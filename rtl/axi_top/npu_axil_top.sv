@@ -27,7 +27,7 @@
     parameter int unsigned SHARED_TOTAL_BYTES = SHARED_BANK_COUNT != 0 ? SHARED_BANK_COUNT * SHARED_BANK_BYTES :
         IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + PS_POOL_BYTES,
     parameter bit FRAME_PREFETCH_ENABLE = 1'b1,
-    parameter int unsigned IM2COL_CACHE_BYTES = 4096,
+    parameter int unsigned IM2COL_CACHE_BYTES = 8192,
     parameter int unsigned CONV_CACHE_WAYS = 2,
     parameter int unsigned CONV_LINE_BYTES = 128,
     parameter int unsigned CONV_CACHE_SETS = IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES),
@@ -204,6 +204,8 @@
     wire [3:0]  cfg_zo_target_cls_reg;
     wire [3:0]  cfg_zo_num_classes_reg;
     wire [5:0]  cfg_zo_h_idx_reg;
+    wire        cfg_zo_coord_en_reg;
+    wire        cfg_zo_mu_sel_reg;
     wire [31:0] cfg_zo_seed_reg;
     wire signed [7:0]  cfg_zo_diff_i8_reg;
     wire signed [15:0] cfg_zo_neg_lr_q8_reg;
@@ -511,6 +513,8 @@
         .cfg_zo_target_cls(cfg_zo_target_cls_reg),
         .cfg_zo_num_classes(cfg_zo_num_classes_reg),
         .cfg_zo_h_idx(cfg_zo_h_idx_reg),
+        .cfg_zo_coord_en(cfg_zo_coord_en_reg),
+        .cfg_zo_mu_sel(cfg_zo_mu_sel_reg),
         .cfg_zo_seed(cfg_zo_seed_reg),
         .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
         .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),
@@ -583,6 +587,8 @@
         .cfg_zo_target_cls(cfg_zo_target_cls_reg),
         .cfg_zo_num_classes(cfg_zo_num_classes_reg),
         .cfg_zo_h_idx(cfg_zo_h_idx_reg),
+        .cfg_zo_coord_en(cfg_zo_coord_en_reg),
+        .cfg_zo_mu_sel(cfg_zo_mu_sel_reg),
         .cfg_zo_seed(cfg_zo_seed_reg),
         .cfg_zo_diff_i8(cfg_zo_diff_i8_reg),
         .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),

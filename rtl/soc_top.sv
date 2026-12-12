@@ -10,14 +10,14 @@
     parameter NPU_ADDR_WIDTH  = AXI_ADDR_WIDTH,
     parameter IA_CACHE_BLOCKS = 8,
     parameter int unsigned IA_COMPACT_ENABLE = 0,
-    parameter IM2COL_CACHE_BYTES = 4096,
+    parameter IM2COL_CACHE_BYTES = 8192,
     parameter bit PS_COMPRESS_ENABLE = 1'b0,
     parameter int unsigned PS_POOL_BYTES = 12288,
     parameter bit INT8_PROFILE = 1'b0,
     parameter SHARED_BANK_BYTES = 2048,
     parameter SHARED_BANK_COUNT = 0,
     parameter ENABLE_VECTOR_ENGINE = 1,
-    parameter VECTOR_PE_COUNT = (SIZE < 8) ? SIZE : 8,
+    parameter VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
     parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b0, // 向软件公布十六位空间运算能力。
     parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
     parameter DW_MAX_TAPS = 49,

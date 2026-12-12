@@ -28,7 +28,7 @@ module npu_top #(
         SHARED_BANK_COUNT * SHARED_BANK_BYTES :
         IA_CACHE_BLOCKS * SIZE * SIZE * DATA_WIDTH / 8 + PS_POOL_BYTES,
     parameter bit FRAME_PREFETCH_ENABLE = 1'b1,
-    parameter int unsigned IM2COL_CACHE_BYTES = 4096,
+    parameter int unsigned IM2COL_CACHE_BYTES = 8192,
     parameter int unsigned CONV_CACHE_WAYS = 2,
     parameter int unsigned CONV_LINE_BYTES = 128,
     parameter int unsigned CONV_CACHE_SETS = IM2COL_CACHE_BYTES / (CONV_CACHE_WAYS * CONV_LINE_BYTES),
@@ -85,6 +85,8 @@ module npu_top #(
     input wire logic [3:0]  cfg_zo_target_cls = 4'd0,
     input wire logic [3:0]  cfg_zo_num_classes = 4'd0,
     input wire logic [5:0]  cfg_zo_h_idx = 6'd0,
+    input wire logic        cfg_zo_coord_en = 1'b0,
+    input wire logic        cfg_zo_mu_sel = 1'b0,
     input wire logic [31:0] cfg_zo_seed = 32'h2468_ACE1,
     input wire logic signed [7:0]  cfg_zo_diff_i8 = 8'sd0,
     input wire logic signed [15:0] cfg_zo_neg_lr_q8 = 16'sd0,
@@ -1600,6 +1602,8 @@ module npu_top #(
         .i_zo_rwh_en(cfg_zo_rwh_en),
         .i_zo_num_classes(cfg_zo_num_classes),
         .i_zo_h_idx(cfg_zo_h_idx),
+        .i_zo_coord_en(cfg_zo_coord_en),
+        .i_zo_mu_sel(cfg_zo_mu_sel),
         .i_zo_lfsr_z(zo_lfsr_state[SIZE-1:0]),
         .o_zo_lfsr_step(zo_lfsr_step_kernel)
     );
