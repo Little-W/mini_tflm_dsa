@@ -545,9 +545,13 @@ typedef struct packed {
     assign exec_w = o_frame_mode_q ? 32'd1 : w_reuse_num_eff;
     assign exec_row_groups = o_frame_mode_q ? 32'd1 : i_cfg_row_groups;
     // 帧分块数量通过并行条件加一计算，配置接收周期保持不变。
-    npu_frame_row_tiles #(.p_tile_size(p_size), .p_tile_shift(p_size_shift)) u_frame_row_tiles (
-        .i_rows(frame_exec_rows), .o_tiles(exec_row_tiles)
-    );
+    generate if (p_frame_exec_enabled) begin : g_frame_row_tiles
+        npu_frame_row_tiles #(.p_tile_size(p_size), .p_tile_shift(p_size_shift)) u_frame_row_tiles (
+            .i_rows(frame_exec_rows), .o_tiles(exec_row_tiles)
+        );
+    end else begin : g_no_frame_row_tiles
+        assign exec_row_tiles = 32'd0;
+    end endgenerate
     assign exec_row_tail = o_frame_mode_q ? exec_row_tiles : i_cfg_row_tail_tiles;
     assign exec_col_groups = o_frame_mode_q ? 32'd1 : i_cfg_col_groups;
     assign exec_col_tail = o_frame_mode_q ? 32'd1 : i_cfg_col_tail_tiles;
@@ -574,21 +578,29 @@ typedef struct packed {
         assign frame_address_i_is_mode = o_is_mode;
         assign frame_address_i_output_s16 = run_16x8;
         // 命令接收检查任务中止；配置接收时调度器空闲，没有有效帧命令。
-        frame_address_prepare #(.p_size(p_size), .p_ready_mask_abort(1'b0)) u_frame_address (
-            .clk(clk), .rst_n(rst_n), .i_start(frame_address_i_start), .i_abort(frame_address_i_abort),
-            .o_start_rdy(frame_address_o_start_rdy), .i_result_rdy(frame_address_i_result_rdy),
-            .o_result_vld(frame_address_o_result_vld),
-            .i_p0(frame_address_i_p0), .i_q0(frame_address_i_q0), .i_column(frame_address_i_column),
-            .i_total_depth(frame_address_i_total_depth),
-            .i_ia_base(frame_address_i_ia_base), .i_ia_stride(frame_address_i_ia_stride),
-            .i_ia_packed(frame_address_i_ia_packed), .i_ia_s16(frame_address_i_ia_s16),
-            .i_weight_base(frame_address_i_weight_base), .i_weight_stride(frame_address_i_weight_stride),
-            .i_weight_packed(frame_address_i_weight_packed), .i_weight_s16(frame_address_i_weight_s16),
-            .i_dst_base(frame_address_i_dst_base), .i_dst_stride(frame_address_i_dst_stride),
-            .i_is_mode(frame_address_i_is_mode), .i_output_s16(frame_address_i_output_s16),
-            .o_ia_base(frame_address_o_ia_base), .o_weight_base(frame_address_o_weight_base),
-            .o_dst_base(frame_address_o_dst_base)
-        );
+        generate if (p_frame_exec_enabled) begin : g_frame_address
+            frame_address_prepare #(.p_size(p_size), .p_ready_mask_abort(1'b0)) u_frame_address (
+                .clk(clk), .rst_n(rst_n), .i_start(frame_address_i_start), .i_abort(frame_address_i_abort),
+                .o_start_rdy(frame_address_o_start_rdy), .i_result_rdy(frame_address_i_result_rdy),
+                .o_result_vld(frame_address_o_result_vld),
+                .i_p0(frame_address_i_p0), .i_q0(frame_address_i_q0), .i_column(frame_address_i_column),
+                .i_total_depth(frame_address_i_total_depth),
+                .i_ia_base(frame_address_i_ia_base), .i_ia_stride(frame_address_i_ia_stride),
+                .i_ia_packed(frame_address_i_ia_packed), .i_ia_s16(frame_address_i_ia_s16),
+                .i_weight_base(frame_address_i_weight_base), .i_weight_stride(frame_address_i_weight_stride),
+                .i_weight_packed(frame_address_i_weight_packed), .i_weight_s16(frame_address_i_weight_s16),
+                .i_dst_base(frame_address_i_dst_base), .i_dst_stride(frame_address_i_dst_stride),
+                .i_is_mode(frame_address_i_is_mode), .i_output_s16(frame_address_i_output_s16),
+                .o_ia_base(frame_address_o_ia_base), .o_weight_base(frame_address_o_weight_base),
+                .o_dst_base(frame_address_o_dst_base)
+            );
+        end else begin : g_no_frame_address
+            assign frame_address_o_start_rdy  = 1'b0;
+            assign frame_address_o_result_vld = 1'b0;
+            assign frame_address_o_ia_base    = 32'd0;
+            assign frame_address_o_weight_base = 32'd0;
+            assign frame_address_o_dst_base   = 32'd0;
+        end endgenerate
     assign exec_ia_base = o_frame_mode_q ? frame_address_o_ia_base : ia_base_eff;
     assign exec_weight_base = o_frame_mode_q ? frame_address_o_weight_base : weight_base_eff;
     // 偏置原始地址按六位并行检查，所有使用方复用完整位宽的非零结果。
@@ -663,12 +675,16 @@ typedef struct packed {
     assign frame_complete_i_store_complete = 1'b0;
     assign frame_complete_i_output_complete = i_oa_calc_over;
     assign exec_oa_complete = frame_complete_o_complete;
-    npu_frame_complete_select u_frame_complete (
-        .i_frame_mode(frame_complete_i_mode), .i_frame_active(frame_complete_i_active),
-        .i_frame_eligible(frame_complete_i_eligible),
-        .i_store_seen(frame_complete_i_store_seen), .i_store_complete(frame_complete_i_store_complete),
-        .i_output_complete(frame_complete_i_output_complete), .o_complete(frame_complete_o_complete)
-    );
+    generate if (p_frame_exec_enabled) begin : g_frame_complete
+        npu_frame_complete_select u_frame_complete (
+            .i_frame_mode(frame_complete_i_mode), .i_frame_active(frame_complete_i_active),
+            .i_frame_eligible(frame_complete_i_eligible),
+            .i_store_seen(frame_complete_i_store_seen), .i_store_complete(frame_complete_i_store_complete),
+            .i_output_complete(frame_complete_i_output_complete), .o_complete(frame_complete_o_complete)
+        );
+    end else begin : g_no_frame_complete
+        assign frame_complete_o_complete = frame_complete_i_output_complete;
+    end endgenerate
         assign frame_command_ready = o_frame_mode_q && frame_address_o_start_rdy && ps_frame_ready && o_ctrl_sa_ready && !o_inner_done_valid && !i_abort_pending;
         assign frame_command_start = frame_command_valid && frame_command_ready;
         // 地址准备期间保持执行状态为空，计算完成信息只属于已经启动的当前帧。
@@ -914,7 +930,7 @@ typedef struct packed {
     );
         // 权重预取使用当前任务配置，地址计算逐级寄存后送入加载器。
 
-        generate if (p_frame_prefetch_enable) begin : g_weight_prediction
+        generate if (p_frame_exec_enabled && p_frame_prefetch_enable) begin : g_weight_prediction
             wire packed_weights = o_is_mode ? i_run_lhs_tile_packed : i_run_rhs_tile_packed;
             wire [31:0] depth_tiles = (run_n + 32'(p_size-1)) >> p_size_shift;
             wire [31:0] factor_a = packed_weights ? frame_lookahead_column >> p_size_shift :

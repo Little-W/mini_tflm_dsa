@@ -670,67 +670,9 @@ module conv_cache_request_path #(
   assign request_pop=!i_request_empty && req_fire;
   // 为切断块 RAM 经组合选择直出 o_rsp_data 到后端 DMA 寄存器的跨模块关键路径，
   // DEMAND_DEPTH > 1 时统一经 response_queue 寄存输出（仍保持 1 字/拍流水吞吐）。
-  if (0 && DEMAND_DEPTH > 1 && p_preview_request) begin : g_read_result
-    logic [WAYS-1:0] incoming_hits;
-    logic [WI-1:0] incoming_way;
-    logic read_uses_incoming;
-    logic sequence_ready;
-    logic read_port_ready;
-    logic incoming_fill_match;
-
-    // 正式输入集合的标签提前比较，数据与完整命中资格在同一接收边沿保存。
-    // 该标志描述已经进入请求队列的首项，返回消费和元数据处理使用下一边沿。
-    assign incoming_fill_match = incoming_request.set_index == fill_set;
-    for (genvar hit_way = 0; hit_way < WAYS; hit_way++) begin : g_way
-      logic tag_matches;
-      conv_cache_snapshot_equal #(.p_width(32-LB)) u_tag_match (
-        .i_a(i_request_tag_raw[hit_way]), .i_b(incoming_request.address[31:LB]),
-        .o_equal(tag_matches)
-      );
-      assign incoming_hits[hit_way] = i_request_valid_raw[hit_way] && tag_matches &&
-          !(!i_fill_is_idle && fill_way == WI'(hit_way) && incoming_fill_match);
-    end
-    always_comb begin
-      incoming_way = '0;
-      for (int hit_way = 0; hit_way < WAYS; hit_way++) begin
-        if (incoming_hits[hit_way]) begin
-          incoming_way = WI'(hit_way);
-        end
-      end
-    end
-    assign read_uses_incoming = !preview_source_select &&
-        (request_count == 0 || (request_count == DQ_CW'(1) && queued_read_fire));
-    assign sequence_ready =
-        (response_count == 0 || (response_count == DQ_CW'(1) && response_pop)) &&
-        !response_push && (request_count == 0 || read_result_consumed);
-    assign read_port_ready = !(ram_wen && input_conflict_results[0][0]) &&
-        !(metadata_enable && metadata_fill_good && incoming_fill_match);
-    always_comb begin
-      read_result_capture = 1'b0;
-      case (request_push && fg_state == FG_IDLE && !bypass_q && incoming_range &&
-            read_uses_incoming && sequence_ready && read_port_ready && (|incoming_hits))
-        1'b1: read_result_capture = 1'b1;
-        default: begin end
-      endcase
-    end
-    // 路号与数据共同保存；有效位在下一周期消费或转存，连续读取可同时重装。
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) begin
-        read_result_valid <= 1'b0;
-      end else if (cfg_valid && cfg_ready) begin
-        read_result_valid <= 1'b0;
-      end else begin
-        read_result_valid <= read_result_capture;
-      end
-    end
-    always_ff @(posedge clk) begin
-      read_result_way <= incoming_way;
-    end
-  end else begin : g_no_read_result
-    assign read_result_capture = 1'b0;
-    assign read_result_valid = 1'b0;
-    assign read_result_way = '0;
-  end
+  assign read_result_capture = 1'b0;
+  assign read_result_valid = 1'b0;
+  assign read_result_way = '0;
   // 标签与请求字段共用原查询边沿，返回控制读取保存后的比较结果。
   // 工作地址与缺失地址分别匹配同拍标签，并独立形成命中资格。
   if (DEMAND_DEPTH > 1) begin : g_registered_tag_compare

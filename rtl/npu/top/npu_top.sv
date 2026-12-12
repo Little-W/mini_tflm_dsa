@@ -306,6 +306,9 @@ module npu_top #(
         .o_lfsr       (zo_lfsr_state)
     );
     assign o_zo_lfsr_state = zo_lfsr_state;
+    localparam bit S16_SPATIAL_ALLOWED = ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE &&
+        SHARED_RAM_ENABLED && (SIZE == 16) && (VECTOR_PE_COUNT == 8) &&
+        (BUS_WIDTH == 64) && (WINDOW_LANES == 8) && (SHARED_PHYSICAL_BANKS == 7);
     s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
         .p_shared_capable(SHARED_RAM_ENABLED), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT),
         .p_bus_width(BUS_WIDTH), .p_window_lanes(WINDOW_LANES), .p_shared_banks(SHARED_PHYSICAL_BANKS))
@@ -755,7 +758,8 @@ module npu_top #(
         .p_shared_storage_enable(SHARED_RAM_ENABLED),
         .p_shared_storage_addr_width(SHARED_IA_ADDR_WIDTH),
         .p_max_taps(DW_MAX_TAPS),
-        .p_pool_max_taps(POOL_MAX_TAPS)
+        .p_pool_max_taps(POOL_MAX_TAPS),
+        .p_enable_s16_spatial(S16_SPATIAL_ALLOWED)
     ) u_vector_subsystem (
         .clk(clk),
         .rst_n(rst_n),

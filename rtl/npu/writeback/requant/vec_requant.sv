@@ -230,7 +230,7 @@ module vec_requant #(
 
     assign reuse_group_row_start = REG_WIDTH'(reuse_group_base_row) << VLEN_SHIFT;
     assign reuse_group_capacity  = ia_reuse_num_r << VLEN_SHIFT;
-    requant_group_difference #(.p_keep_carry(1'b0)) u_group_rows_difference (
+    requant_group_difference u_group_rows_difference (
         .i_rows(k_r), .i_inverse_start(~reuse_group_row_start),
         .o_difference(group_rows_difference), .o_carry(unused_group_rows_carry)
     );

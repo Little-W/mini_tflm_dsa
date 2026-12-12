@@ -195,7 +195,6 @@
 ../../rtl/common/arithmetic/parallel_prefix_add.sv
 ../../rtl/common/compare/unsigned_sum_le.sv
 ../../rtl/common/arithmetic/borrow_select_subtract.sv
-../../rtl/common/arithmetic/increment_equal.sv
 ../../rtl/common/logic/all_reduce.sv
 ../../rtl/common/arithmetic/conditional_increment.sv
 ../../rtl/common/logic/onehot_mux.sv
