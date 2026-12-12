@@ -26,11 +26,12 @@ extern "C" {
 #endif
 
 #if DSA_NN_RUNTIME_CONTROL
+extern uint32_t dsa_nn_accelerators;
 void dsa_nn_set_accelerators(uint32_t mask);
 uint32_t dsa_nn_get_accelerators(void);
 static inline int dsa_nn_accelerator_enabled(uint32_t accelerator)
 {
-    return (dsa_nn_get_accelerators() & accelerator) != 0u;
+    return (dsa_nn_accelerators & accelerator) != 0u;
 }
 #else
 static inline int dsa_nn_accelerator_enabled(uint32_t accelerator)

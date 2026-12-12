@@ -876,6 +876,7 @@ TfLiteTensor* MicroAllocator::AllocateTempTfLiteTensor(
   // This value is allocated from temporary arena space. It is guaranteed to be
   // around for at least the scope of the calling function. Since this struct
   // allocation takes place in temp space, no need to own or cleanup.
+  has_temp_allocations_ = true;
   TfLiteTensor* tensor = reinterpret_cast<TfLiteTensor*>(
       non_persistent_buffer_allocator_->AllocateTemp(sizeof(TfLiteTensor),
                                                      alignof(TfLiteTensor)));
@@ -912,6 +913,7 @@ TfLiteTensor* MicroAllocator::AllocateTempTfLiteTensor(
 }
 
 uint8_t* MicroAllocator::AllocateTempBuffer(size_t size, size_t alignment) {
+  has_temp_allocations_ = true;
   return non_persistent_buffer_allocator_->AllocateTemp(size, alignment);
 }
 
@@ -920,6 +922,7 @@ void MicroAllocator::DeallocateTempBuffer(uint8_t* buffer) {
 }
 
 TfLiteStatus MicroAllocator::ResetTempAllocations() {
+  has_temp_allocations_ = false;
   return non_persistent_buffer_allocator_->ResetTempAllocations();
 }
 

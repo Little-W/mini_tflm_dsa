@@ -90,6 +90,7 @@ struct PreparedTensorBindings {
   const TfLiteEvalTensor* filter;
   const TfLiteEvalTensor* bias;
   TfLiteEvalTensor* output;
+  uint8_t types_int8;
 
   void Prepare(TfLiteContext* context, TfLiteNode* node, bool has_weights) {
     input=micro::GetEvalInput(context,node,0);
@@ -97,26 +98,23 @@ struct PreparedTensorBindings {
     bias=has_weights && node->inputs->size>2 ?
         micro::GetEvalInput(context,node,2) : nullptr;
     output=micro::GetEvalOutput(context,node,0);
+    types_int8=(input && output && input->type==kTfLiteInt8 &&
+        output->type==kTfLiteInt8 &&
+        (!filter || filter->type==kTfLiteInt8)) ? 1u : 0u;
   }
 };
+
+TfLiteStatus InvokePreparedCommon(
+    TfLiteContext* context, TfLiteNode* node, const dsa_prepared_t* prepared,
+    const PreparedTensorBindings* tensors, uint32_t accelerator,
+    TfLiteStatus (*fallback)(TfLiteContext*, TfLiteNode*));
 
 template <typename Data, TfLiteStatus (*Fallback)(TfLiteContext*,TfLiteNode*),
           uint32_t Accelerator>
 TfLiteStatus InvokePrepared(TfLiteContext* context,TfLiteNode* node) {
   const auto& data=*static_cast<const Data*>(node->user_data);
-  if (data.prepared && data.prepared->valid==DSA_PREPARED_VALID &&
-      dsa_nn_accelerator_enabled(Accelerator)) {
-    const auto& tensors=data.bindings;
-    if (tensors.input->type==kTfLiteInt8 && tensors.output->type==kTfLiteInt8 &&
-        (!tensors.filter || (tensors.filter->type==kTfLiteInt8 &&
-          PreparedWeightsMatch(data.prepared,tensors.filter,tensors.bias)))) {
-      TF_LITE_ENSURE_EQ(context,riscv_nn_execute_prepared_s8(data.prepared,
-          reinterpret_cast<const int8_t*>(tensors.input->data.raw_const),
-          reinterpret_cast<int8_t*>(tensors.output->data.raw)),RISCV_NMSIS_NN_SUCCESS);
-      return kTfLiteOk;
-    }
-  }
-  return Fallback(context,node);
+  return InvokePreparedCommon(context, node, data.prepared, &data.bindings,
+                              Accelerator, Fallback);
 }
 }  // namespace nmsis_nn
 }  // namespace tflite

@@ -230,6 +230,7 @@ class MicroAllocator {
   // chain of temp allocations (e.g. chain of TfLiteTensor objects via
   // AllocateTfLiteTensor()).
   virtual TfLiteStatus ResetTempAllocations();
+  bool HasTempAllocations() const { return has_temp_allocations_; }
 
   // Returns true if all temporary buffers including temp TfLiteTensor are
   // already deallocated.
@@ -348,6 +349,7 @@ class MicroAllocator {
   MicroMemoryPlanner* memory_planner_;
 
   bool model_is_allocating_;
+  bool has_temp_allocations_ = false;
 
   // Holds the number of ScratchBufferRequest instances stored in the head
   // section when a model is allocating.

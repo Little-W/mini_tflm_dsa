@@ -266,12 +266,14 @@ void AllocationInfoBuilder::CoalesceReshapeAllocations() {
         owner.bytes == 0 || owner.bytes != output.bytes ||
         owner.offline_offset != kOnlinePlannedBuffer ||
         output.offline_offset != kOnlinePlannedBuffer ||
-        input.first_created <= 0 || input.first_created >= output.first_created ||
+        input.first_created < 0 || input.first_created >= output.first_created ||
         output.first_created != static_cast<int>(i + 1)) {
       continue;
     }
 
     // A tensor written by multiple operators must keep its own storage.
+    // Subgraph inputs (first_created == 0) have zero operator producers and
+    // can safely alias a read-only Reshape output.
     int input_producers = 0;
     int output_producers = 0;
     for (uint32_t j = 0; j < operator_count; ++j) {
@@ -281,7 +283,9 @@ void AllocationInfoBuilder::CoalesceReshapeAllocations() {
         output_producers += outputs->Get(k) == output_index;
       }
     }
-    if (input_producers != 1 || output_producers != 1) continue;
+    const int expected_input_producers = (input.first_created == 0) ? 0 : 1;
+    if (input_producers != expected_input_producers || output_producers != 1)
+      continue;
 
     owner.last_used = std::max(owner.last_used, output.last_used);
     output.needs_allocating = false;

@@ -23,10 +23,13 @@ extern "C" {
 /* Layer configurations are constructed during model initialization and stay
  * in persistent arena storage. Execution receives their immutable pointers
  * and the current activation addresses; it does not plan or pack tensors. */
+uint32_t riscv_nn_prepared_execute_fast(const dsa_prepared_t *prepared,
+                                        const void *input, void *output);
+
 static inline riscv_nmsis_nn_status riscv_nn_execute_prepared_s8(
     const dsa_prepared_t *configuration, const int8_t *input, int8_t *output)
 {
-    return dsa_prepared_execute(configuration,input,output)==DSA_SUCCESS ?
+    return riscv_nn_prepared_execute_fast(configuration,input,output)==DSA_SUCCESS ?
         RISCV_NMSIS_NN_SUCCESS : RISCV_NMSIS_NN_FAILURE;
 }
 
