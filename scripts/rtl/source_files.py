@@ -43,7 +43,7 @@ def with_dependencies(sources, root: Path):
     definitions = {}
     code = {}
     candidates = sorted(path for path in (root / "rtl").rglob("*")
-                        if path.suffix in (".v", ".sv") and "GV" not in path.relative_to(root / "rtl").parts)
+                        if path.suffix in (".v", ".sv") and "GV" not in path.relative_to(root / "rtl").parts and "_archive_legacy" not in path.relative_to(root / "rtl").parts)
     for path in candidates + paths:
         if path in code:
             continue
