@@ -42,7 +42,8 @@
     input  wire write_frame_end /* 当前写入行结束该帧的结果流 */,
     input  wire replay_trigger /* 启动当前已保存部分和帧的顺序回放 */,
     output wire [511:0] replay_data /* 解码后返回的完整部分和行 */,
-    output reg  replay_valid /* 当前返回的部分和回放行有效 */
+    output reg  replay_valid /* 当前返回的部分和回放行有效 */,
+    output wire [RAM_ADDR_BITS-1:0] o_accept_start_row /* 当前被接收帧在共享 PS 中的起始行号 */
 );
     wire frame_accept_selected = frame_accept && frame_accept_permit;
     localparam integer BANKS=EXTERNAL_RAM!=0 ? POOL_BYTES/BANK_BYTES : 4;
@@ -388,6 +389,12 @@
         end
     end
     logic [31:0] initial_row, initial_bank;
+    logic [RAM_ADDR_BITS-1:0] command_start_row_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) command_start_row_q <= '0;
+        else if (prepare_start) command_start_row_q <= RAM_ADDR_BITS'(initial_row);
+    end
+    assign o_accept_start_row = prepare_start ? RAM_ADDR_BITS'(initial_row) : command_start_row_q;
     if (EXTERNAL_RAM != 0 && p_fixed_ps_channels) begin : g_fixed_address
         // 固定通道中地址为完整部分和的行号，每次读写同时处理四个数据段。
         assign initial_row = 32'(initial_linear >> 2);

@@ -29,6 +29,7 @@ module npu_task_configuration #(
     parameter int unsigned p_shared_physical_banks_width = 32'd3,
     parameter int unsigned p_shared_ps_directory_rows = 32'd1024,
     parameter bit p_shared_ram_enabled = 1'h1,
+    parameter bit p_fixed_ps_channels = 1'h1,
     parameter int unsigned p_shared_total_bytes = 32'd57344,
     parameter int unsigned p_size = 32'd16,
     parameter int unsigned p_size_shift = 32'd4,
@@ -124,7 +125,8 @@ module npu_task_configuration #(
     localparam int unsigned IA_SHAPE_WIDTH =
     IA_SHAPE_REQUIRED_WIDTH < p_reg_width ? IA_SHAPE_REQUIRED_WIDTH : p_reg_width;
     localparam bit PS_REQUIRE_RAW_CAPACITY = 1'b1;
-    localparam int unsigned p_ps_ring_reserve_words = 32'd88;
+    // 固定 4 通道模式下最终输出直接原地覆写已读完的部分和行，无需预留顶部空间；旋转 bank 模式仅预留 64 字。
+    localparam int unsigned p_ps_ring_reserve_words = p_fixed_ps_channels ? 32'd0 : 32'd64;
     // 矩阵输出先经过阵列结果寄存，再经过偏置求和寄存，输出银行预留覆盖这两个周期。
     localparam int unsigned p_compute_output_stages = 2;
     localparam int unsigned DIRECT_OUTPUT_EXTRA_BANKS =

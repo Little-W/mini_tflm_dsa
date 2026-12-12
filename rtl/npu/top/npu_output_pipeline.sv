@@ -25,6 +25,9 @@ module npu_output_pipeline #(
     // GEMM 最终累加结果输入
     input  wire logic signed [31:0] i_acc_data_out [p_size],
     input  wire logic i_acc_data_valid,
+    input  wire logic i_acc_inplace_valid,
+    input  wire logic [p_ps_addr_width-1:0] i_acc_inplace_addr,
+    output logic o_inplace_busy,
     input  wire logic i_tile_calc_over,
     input  wire logic i_ps_capacity_fault,
 
@@ -177,8 +180,11 @@ module npu_output_pipeline #(
         .i_ring_base_addr  (i_ring_base_addr),
         .i_gemm_valid      (i_acc_data_valid && !requant_in_clear),
         .i_gemm_tile_done  (i_tile_calc_over && i_acc_data_valid && !requant_in_clear),
-        .i_gemm_data       (i_acc_data_out),
-        .i_group_rows      (i_requant_group_rows),
+        .i_gemm_data          (i_acc_data_out),
+        .i_gemm_inplace_valid (i_acc_inplace_valid),
+        .i_gemm_inplace_addr  (i_acc_inplace_addr),
+        .o_inplace_busy       (o_inplace_busy),
+        .i_group_rows         (i_requant_group_rows),
         .o_group_ready     (o_requant_group_ready),
         .i_dw_enable       (i_run_vector),
         .i_dw_valid        (i_dw_quant_req_valid),

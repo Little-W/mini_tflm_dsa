@@ -57,7 +57,10 @@ module compute_core #(
     output logic                         acc_data_valid, // 输出累加结果有效。
     output logic                         partial_sum_calc_over, // 当前部分和计算阶段完成。
     output logic                         tile_calc_over, // 当前矩阵分块的计算结果已全部处理。
-    output logic                         ps_capacity_fault // 部分和存储容量不足或访问越界。
+    output logic                         ps_capacity_fault, // 部分和存储容量不足或访问越界。
+    input  wire logic                    i_out_inplace_busy = 1'b0, // 统一输出池存在未读完的原地覆写行。
+    output logic                         acc_inplace_valid, // 最终累加结果采用原地覆写 PS 行。
+    output logic [PS_RAM_ADDR_BITS-1:0]  acc_inplace_addr // 最终累加结果的原地覆写 PS 行地址。
 );
 
     logic signed [31:0] bias_or_ps_sum [0:SIZE-1];
@@ -65,6 +68,8 @@ module compute_core #(
     logic signed [31:0] ps_data_out [0:SIZE-1];
     logic signed [31:0] ps_acc_out [0:SIZE-1];
     logic ps_acc_data_valid, ps_tile_calc_over;
+    logic ps_acc_inplace_valid;
+    logic [PS_RAM_ADDR_BITS-1:0] ps_acc_inplace_addr;
     logic [SIZE-1:0] row_valid_pipe, row_final_pipe, row_last_pipe;
     logic final_group_complete_q;
     logic final_output_complete;
@@ -166,7 +171,9 @@ module compute_core #(
         .ia_l1_switch(ps_group_switch_d), .send_ia_trigger(ia_tile_start),
         .ia_is_init_data(ps_is_init_data_d), .replay_enable(bias_sleep),
         .data_out(ps_data_out), .acc_data_out(ps_acc_out),
-        .acc_data_valid(ps_acc_data_valid), .tile_calc_over(ps_tile_calc_over)
+        .acc_data_valid(ps_acc_data_valid), .tile_calc_over(ps_tile_calc_over),
+        .i_out_inplace_busy(i_out_inplace_busy),
+        .acc_inplace_valid(ps_acc_inplace_valid), .acc_inplace_addr(ps_acc_inplace_addr)
     );
 
     // 最终结果先寄存再进入重量化流水，隔离累加输出与重量化组合路径。
@@ -175,16 +182,19 @@ module compute_core #(
         for (int lane = 0; lane < SIZE; lane++) begin
             acc_data_out[lane] <= ps_acc_out[lane];
         end
+        acc_inplace_addr <= ps_acc_inplace_addr;
     end
 
     // 最终分组的完成事件随输出延迟一拍，保留重叠模式与参数切换的先后关系。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             acc_data_valid <= 1'b0;
+            acc_inplace_valid <= 1'b0;
             tile_calc_over <= 1'b0;
             final_output_complete <= 1'b0;
         end else begin
             acc_data_valid <= ps_acc_data_valid;
+            acc_inplace_valid <= ps_acc_inplace_valid;
             tile_calc_over <= ps_tile_calc_over;
             final_output_complete <= final_group_complete_q ||
                 (ps_group_switch_d && ps_calc_done_d && final_output_overlap);

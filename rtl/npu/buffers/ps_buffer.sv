@@ -49,7 +49,10 @@
     output logic signed [DATA_WIDTH-1:0] acc_data_out  [0:SIZE-1] /* 送入量化输出通路的最终累加结果行 */,
     output logic                         acc_data_valid /* 当前最终累加结果行有效 */,
     output logic                         tile_calc_over /* 当前最终输出矩阵块已经完成计算 */,
-    output logic                         capacity_fault /* 容量配置或实际存储访问超出限制 */
+    output logic                         capacity_fault /* 容量配置或实际存储访问超出限制 */,
+    input  wire logic                    i_out_inplace_busy = 1'b0 /* 统一输出池仍有未读完的原地覆写行 */,
+    output logic                         acc_inplace_valid /* 当前最终输出行采用原地覆写 PS 槽位 */,
+    output logic [PS_RAM_ADDR_BITS-1:0]  acc_inplace_addr /* 当前最终输出行的原地覆写 PS 行地址 */
 );
     localparam int unsigned MAX_FRAME_LEN = MAX_IA_REUSE * SIZE;
     localparam int unsigned DEPTH = STORAGE_ROWS != 0 ? STORAGE_ROWS :
@@ -83,14 +86,66 @@
     localparam bit COMPRESS_ENABLED = PS_COMPRESS_ENABLE && (SIZE == 16) && (DATA_WIDTH == 32);
 
     generate if (COMPRESS_ENABLED) begin : g_compressed
+        localparam bit INPLACE_MODE = (PS_EXTERNAL_RAM != 0) && p_fixed_ps_channels;
         logic frame_final_q;
         wire store_ready, store_complete;
         wire [FIFO_VEC_WIDTH-1:0] store_replay_data;
+        wire [PS_RAM_ADDR_BITS-1:0] store_accept_start_row;
+        logic [PS_RAM_ADDR_BITS-1:0] final_base_q [4];
+        logic [3:0]                  final_inplace_q;
+        logic [1:0]                  final_wr_ptr_q, final_rd_ptr_q;
+        logic [PS_RAM_ADDR_BITS-1:0] final_row_off_q;
+        logic [2:0]                  final_inflight_cnt_q;
+        logic                        final_last_d1_q;
+        wire final_push = INPLACE_MODE && frame_accept && !direct_final_stream && frame_final;
+        wire final_push_inplace = final_push && !frame_init;
+        wire final_pop = INPLACE_MODE && acc_data_valid && !direct_final_stream && ia_l1_switch;
+        wire final_pop_inplace = final_pop && final_inplace_q[final_rd_ptr_q];
+        wire init_blocked_by_inplace = INPLACE_MODE && frame_init && !direct_final_stream &&
+            (i_out_inplace_busy || (final_inflight_cnt_q != 3'd0) || final_last_d1_q);
         always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) frame_final_q <= 1'b0;
-            else if (frame_accept) frame_final_q <= frame_final;
+            if (!rst_n) begin
+                frame_final_q        <= 1'b0;
+                final_inplace_q      <= 4'b0;
+                final_wr_ptr_q       <= 2'd0;
+                final_rd_ptr_q       <= 2'd0;
+                final_row_off_q      <= '0;
+                final_inflight_cnt_q <= 3'd0;
+                final_last_d1_q      <= 1'b0;
+                for (int i = 0; i < 4; i++) final_base_q[i] <= '0;
+            end else if (ps_store_cfg_valid) begin
+                final_inplace_q      <= 4'b0;
+                final_wr_ptr_q       <= 2'd0;
+                final_rd_ptr_q       <= 2'd0;
+                final_row_off_q      <= '0;
+                final_inflight_cnt_q <= 3'd0;
+                final_last_d1_q      <= 1'b0;
+            end else begin
+                if (frame_accept) frame_final_q <= frame_final;
+                if (final_push) begin
+                    final_base_q[final_wr_ptr_q]    <= store_accept_start_row;
+                    final_inplace_q[final_wr_ptr_q] <= !frame_init;
+                    final_wr_ptr_q                  <= final_wr_ptr_q + 2'd1;
+                end
+                if (INPLACE_MODE && acc_data_valid && !direct_final_stream) begin
+                    if (ia_l1_switch) begin
+                        final_row_off_q <= '0;
+                        final_rd_ptr_q  <= final_rd_ptr_q + 2'd1;
+                    end else begin
+                        final_row_off_q <= final_row_off_q + PS_RAM_ADDR_BITS'(1);
+                    end
+                end
+                case ({final_push_inplace, final_pop_inplace})
+                    2'b10: final_inflight_cnt_q <= final_inflight_cnt_q + 3'd1;
+                    2'b01: final_inflight_cnt_q <= final_inflight_cnt_q - 3'd1;
+                    default: ;
+                endcase
+                final_last_d1_q <= final_pop_inplace;
+            end
         end
-        assign frame_ready = direct_final_stream || store_ready;
+        assign acc_inplace_valid = INPLACE_MODE && !direct_final_stream && final_inplace_q[final_rd_ptr_q];
+        assign acc_inplace_addr  = final_base_q[final_rd_ptr_q] + final_row_off_q;
+        assign frame_ready = direct_final_stream || (store_ready && !init_blocked_by_inplace);
         assign frame_complete = direct_final_stream ? stream_calc_over : store_complete;
         assign replay_data_vec = direct_final_stream ? '0 : store_replay_data;
         ps_frame_store #(
@@ -110,7 +165,7 @@
             .ram_read_en(ps_ram_read_en), .ram_read_addr(ps_ram_read_addr),
             .ram_read_data(ps_ram_read_data), .ram_write_en(ps_ram_write_en),
             .ram_write_addr(ps_ram_write_addr), .ram_write_data(ps_ram_write_data),
-            .frame_request(frame_request && !direct_final_stream),
+            .frame_request(frame_request && !direct_final_stream && !init_blocked_by_inplace),
             .frame_accept(frame_accept), .frame_accept_permit(!direct_final_stream),
             .frame_id(frame_id), .frame_reserve_rows(frame_reserve_rows),
             .frame_rows(frame_rows),
@@ -120,9 +175,12 @@
             .write_valid(ia_row_valid && !frame_final_q && !direct_final_stream), .write_data(matrix_data_vec),
             .write_frame_end(ia_l1_switch && !direct_final_stream),
             .replay_trigger(send_ia_trigger && !direct_final_stream),
-            .replay_data(store_replay_data), .replay_valid()
+            .replay_data(store_replay_data), .replay_valid(),
+            .o_accept_start_row(store_accept_start_row)
         );
     end else begin : g_raw
+        assign acc_inplace_valid = 1'b0;
+        assign acc_inplace_addr  = '0;
         assign ps_ram_read_en = '0;
         assign ps_ram_write_en = '0;
         assign ps_ram_read_addr = '{default:'0};

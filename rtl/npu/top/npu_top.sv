@@ -739,6 +739,9 @@ module npu_top #(
 
     // 输出流水线统一结果池 Shared PS SRAM 仲裁信号
     logic [SHARED_PS_ADDR_WIDTH-1:0] out_ring_base_addr;
+    logic acc_inplace_valid;
+    logic [SHARED_PS_ADDR_WIDTH-1:0] acc_inplace_addr;
+    logic out_inplace_busy;
     logic out_ps_ram_rd_busy;
     logic out_ps_ram_wr_busy;
     logic [3:0] out_ps_ram_wr_en;
@@ -1239,9 +1242,10 @@ module npu_top #(
         localparam int unsigned PS_ROWS_PER_BANK_SHIFT = $clog2(SHARED_BANK_BYTES / 64);
         wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] active_ps_banks_live =
             SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - ram_i_cfg_ia_banks;
-        assign out_ring_base_addr =
-            (SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
-            SHARED_PS_ADDR_WIDTH'(OUT_RING_ROWS);
+        // 固定 4 通道模式下多 K 最终拍原地覆写 PS 行、单 K / VCE 独占 PS SRAM 从 0 地址起循环使用，无需顶部预留。
+        assign out_ring_base_addr = (p_fixed_ps_channels && !run_vector) ? '0 :
+            ((SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
+             SHARED_PS_ADDR_WIDTH'(OUT_RING_ROWS));
 
         wire [3:0] up_ps_read_en  = run_vector ? vector_shared_store_o_ps_read_en  : ps_ram_read_en;
         wire [3:0] up_ps_write_en = run_vector ? vector_shared_store_o_ps_write_en : ps_ram_write_en;
@@ -1481,6 +1485,9 @@ module npu_top #(
         .i_vector_start_fire(vector_start_fire),
         .o_acc_data_out(acc_data_out),
         .o_acc_data_valid(acc_data_valid),
+        .i_out_inplace_busy(out_inplace_busy),
+        .o_acc_inplace_valid(acc_inplace_valid),
+        .o_acc_inplace_addr(acc_inplace_addr),
         .o_bias_dma_base_addr(bias_dma_base_addr),
         .o_bias_dma_burst_len_m1(bias_dma_burst_len_m1),
         .o_bias_dma_rows_to_read(bias_dma_rows_to_read),
@@ -1584,6 +1591,9 @@ module npu_top #(
         .rst_n(core_rst_n),
         .i_acc_data_out(acc_data_out),
         .i_acc_data_valid(acc_data_valid),
+        .i_acc_inplace_valid(acc_inplace_valid),
+        .i_acc_inplace_addr(acc_inplace_addr),
+        .o_inplace_busy(out_inplace_busy),
         .i_tile_calc_over(tile_calc_over),
         .i_ps_capacity_fault(ps_capacity_fault),
         .i_ring_base_addr(out_ring_base_addr),

@@ -115,6 +115,9 @@ module npu_matrix_engine #(
     input wire logic i_vector_start_fire, // 本周期开始向量任务的事件。
     output logic signed [31:0] o_acc_data_out [p_size], // 脉动阵列累加结果向量。
     output logic o_acc_data_valid, // 脉动阵列累加结果有效。
+    input wire logic i_out_inplace_busy, // 统一输出池仍有未读完的原地覆写行。
+    output logic o_acc_inplace_valid, // 当前输出行采用原地覆写 PS 槽位。
+    output logic [p_shared_ps_addr_width-1:0] o_acc_inplace_addr, // 当前输出行的原地覆写 PS 行地址。
     output logic [p_reg_width-1:0] o_bias_dma_base_addr, // 偏置 DMA：传输起始字节地址。
     output logic [7:0] o_bias_dma_burst_len_m1, // 偏置 DMA：每行突发的传输拍数减一。
     output logic [p_reg_width-1:0] o_bias_dma_rows_to_read, // 偏置 DMA：本次传输需要读取的行数。
@@ -262,6 +265,8 @@ typedef struct packed {
         } weight_prediction_t;
     logic signed [31:0] acc_data_out [p_size];
     logic acc_data_valid;
+    logic acc_inplace_valid;
+    logic [p_shared_ps_addr_width-1:0] acc_inplace_addr;
     logic [31:0] active_ia_cache_blocks;
     logic [31:0] active_ps_bank_count;
     logic [31:0] active_ps_bank_depth;
@@ -505,6 +510,8 @@ typedef struct packed {
     assign requant_group_rows    = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
     assign o_acc_data_out        = acc_data_out;
     assign o_acc_data_valid      = acc_data_valid;
+    assign o_acc_inplace_valid   = acc_inplace_valid;
+    assign o_acc_inplace_addr    = acc_inplace_addr;
     assign o_tile_calc_over      = tile_calc_over;
     assign o_exec_dst_base       = exec_dst_base;
     assign o_exec_init_oa        = exec_init_oa;
@@ -1207,7 +1214,10 @@ typedef struct packed {
         .acc_data_out    (acc_data_out),
         .acc_data_valid  (acc_data_valid),
         .partial_sum_calc_over(partial_sum_calc_over),
-        .tile_calc_over  (tile_calc_over)
+        .tile_calc_over  (tile_calc_over),
+        .i_out_inplace_busy(i_out_inplace_busy),
+        .acc_inplace_valid(acc_inplace_valid),
+        .acc_inplace_addr(acc_inplace_addr)
     );
     npu_task_configuration #(
         .p_bus_width(p_bus_width),
@@ -1237,6 +1247,7 @@ typedef struct packed {
         .p_shared_physical_banks_width(p_shared_physical_banks_width),
         .p_shared_ps_directory_rows(p_shared_ps_directory_rows),
         .p_shared_ram_enabled(p_shared_ram_enabled),
+        .p_fixed_ps_channels(p_fixed_ps_channels),
         .p_shared_total_bytes(p_shared_total_bytes),
         .p_size(p_size),
         .p_size_shift(p_size_shift),

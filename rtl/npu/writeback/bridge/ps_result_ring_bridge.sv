@@ -23,6 +23,9 @@ module ps_result_ring_bridge #(
     input  wire logic               i_gemm_valid,
     input  wire logic               i_gemm_tile_done,
     input  wire logic signed [31:0] i_gemm_data [p_size],
+    input  wire logic               i_gemm_inplace_valid = 1'b0,
+    input  wire logic [p_ps_addr_width-1:0] i_gemm_inplace_addr = '0,
+    output logic                    o_inplace_busy,
     input  wire logic [31:0]        i_group_rows,
     output logic                    o_group_ready,
 
@@ -89,12 +92,18 @@ module ps_result_ring_bridge #(
     logic [PTR_W-1:0]       used_rows;
     logic [PTR_W-1:0]       free_rows;
     logic [p_ring_rows-1:0] row_is_dw_q;
+    logic [p_ps_addr_width-1:0] ws_row_addr_q [p_ring_rows];
+    logic [p_ring_rows-1:0] ws_row_inplace_q;
+    logic [PTR_W-1:0]       ws_inplace_cnt_q;
 
     // IS 转置分块槽位状态
     logic [SLOT_W-1:0]      is_wr_slot_q;
     logic [3:0]             is_wr_row_q;
     logic [SLOT_W-1:0]      is_rd_slot_q;
     logic [TILE_SLOTS-1:0]  is_slot_ready_q;
+    logic [TILE_SLOTS-1:0]  is_slot_inplace_q;
+    logic [p_ps_addr_width-1:0] is_slot_base_q [TILE_SLOTS];
+    logic [3:0]             is_slot_last_row_q [TILE_SLOTS];
     logic [SLOT_W:0]        is_free_slots;
 
     // VCE DW_CONV_2D 2 项紧凑元数据队列 + 按 1-bit dw_tag 索引的 2 项写回查表
@@ -148,6 +157,9 @@ module ps_result_ring_bridge #(
 
     assign o_group_ready = i_is_mode ? (is_free_rows_eff >= group_rows_req) :
                                        (32'(free_rows) >= group_rows_req);
+    assign o_inplace_busy = (i_is_mode && !i_dw_enable) ?
+        ((|(is_slot_ready_q & is_slot_inplace_q)) || (is_wr_active_slot && is_slot_inplace_q[is_wr_slot_q])) :
+        (ws_inplace_cnt_q != '0);
 
     // 写使能判定
     wire logic dw_wr_fire   = i_dw_enable && i_dw_valid && o_dw_ready;
@@ -169,8 +181,9 @@ module ps_result_ring_bridge #(
 
     assign o_fetch_grant = i_fetch_req && o_fetch_avail && !i_ram_rd_busy && !i_clear;
 
-    // 写口地址与数据生成（IS 模式循环 bank 交错，WS/VCE 模式线性映射）
+    // 写口地址与数据生成（IS 模式循环 bank 交错，WS/VCE 模式线性映射；多 K 最终拍原地覆写 PS 行）
     logic [p_ps_addr_width-1:0] wr_row_offset;
+    logic [p_ps_addr_width-1:0] wr_addr_eff;
     logic [127:0]               wr_chunks [0:3];
     always_comb begin
         for (int g = 0; g < 4; g++) begin
@@ -185,10 +198,12 @@ module ps_result_ring_bridge #(
         end else begin
             wr_row_offset = p_ps_addr_width'(wr_ptr_q[ROW_W-1:0]);
         end
+        wr_addr_eff = (!i_dw_enable && i_gemm_inplace_valid) ?
+            i_gemm_inplace_addr : (i_ring_base_addr + wr_row_offset);
 
         for (int b = 0; b < 4; b++) begin
             o_ram_wr_en[b]   = (gemm_wr_fire || dw_wr_fire);
-            o_ram_wr_addr[b] = i_ring_base_addr + wr_row_offset;
+            o_ram_wr_addr[b] = wr_addr_eff;
             o_ram_wr_data[b] = (i_is_mode && !i_dw_enable) ?
                 wr_chunks[2'(b) - is_wr_row_q[1:0]] : wr_chunks[b];
         end
@@ -196,6 +211,8 @@ module ps_result_ring_bridge #(
 
     // 读口地址与使能生成（IS 模式 4-bank 并发转置读，WS/VCE 模式单 bank 128-bit 读）
     always_comb begin
+        logic [3:0] is_rd_row_off;
+        is_rd_row_off = 4'd0;
         o_ram_rd_en = 4'b0000;
         for (int b = 0; b < 4; b++) begin
             o_ram_rd_addr[b] = i_ring_base_addr;
@@ -204,13 +221,14 @@ module ps_result_ring_bridge #(
             if (i_is_mode && !i_dw_enable) begin
                 o_ram_rd_en = 4'b1111;
                 for (int b = 0; b < 4; b++) begin
-                    o_ram_rd_addr[b] = i_ring_base_addr +
-                        p_ps_addr_width'({is_rd_slot_q, i_fetch_batch_sel, 2'(2'(b) - i_fetch_row_sel[3:2])});
+                    is_rd_row_off = {i_fetch_batch_sel, 2'(2'(b) - i_fetch_row_sel[3:2])};
+                    o_ram_rd_addr[b] = is_slot_base_q[is_rd_slot_q] +
+                        p_ps_addr_width'((is_rd_row_off <= is_slot_last_row_q[is_rd_slot_q]) ? is_rd_row_off : 4'd0);
                 end
             end else begin
                 o_ram_rd_en = 4'b0001 << i_fetch_batch_sel;
                 for (int b = 0; b < 4; b++) begin
-                    o_ram_rd_addr[b] = i_ring_base_addr + p_ps_addr_width'(rd_ptr_q[ROW_W-1:0]);
+                    o_ram_rd_addr[b] = ws_row_addr_q[rd_ptr_q[ROW_W-1:0]];
                 end
             end
         end
@@ -257,13 +275,21 @@ module ps_result_ring_bridge #(
     // 主状态与指针更新
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            wr_ptr_q         <= '0;
-            rd_ptr_q         <= '0;
-            row_is_dw_q      <= '0;
-            is_wr_slot_q     <= '0;
-            is_wr_row_q      <= '0;
-            is_rd_slot_q     <= '0;
-            is_slot_ready_q  <= '0;
+            wr_ptr_q          <= '0;
+            rd_ptr_q          <= '0;
+            row_is_dw_q       <= '0;
+            ws_row_inplace_q  <= '0;
+            ws_inplace_cnt_q  <= '0;
+            for (int r = 0; r < p_ring_rows; r++) ws_row_addr_q[r] <= '0;
+            is_wr_slot_q      <= '0;
+            is_wr_row_q       <= '0;
+            is_rd_slot_q      <= '0;
+            is_slot_ready_q   <= '0;
+            is_slot_inplace_q <= '0;
+            for (int s = 0; s < TILE_SLOTS; s++) begin
+                is_slot_base_q[s]     <= '0;
+                is_slot_last_row_q[s] <= 4'd0;
+            end
             dw_meta_wr_ptr_q <= 1'b0;
             dw_meta_rd_ptr_q <= 1'b0;
             dw_meta_count_q  <= 2'd0;
@@ -283,14 +309,17 @@ module ps_result_ring_bridge #(
                 rsp_dw_right_q[lane] <= '0;
             end
         end else if (i_clear) begin
-            wr_ptr_q         <= '0;
-            rd_ptr_q         <= '0;
-            row_is_dw_q      <= '0;
-            is_wr_slot_q     <= '0;
-            is_wr_row_q      <= '0;
-            is_rd_slot_q     <= '0;
-            is_slot_ready_q  <= '0;
-            dw_meta_wr_ptr_q <= 1'b0;
+            wr_ptr_q          <= '0;
+            rd_ptr_q          <= '0;
+            row_is_dw_q       <= '0;
+            ws_row_inplace_q  <= '0;
+            ws_inplace_cnt_q  <= '0;
+            is_wr_slot_q      <= '0;
+            is_wr_row_q       <= '0;
+            is_rd_slot_q      <= '0;
+            is_slot_ready_q   <= '0;
+            is_slot_inplace_q <= '0;
+            dw_meta_wr_ptr_q  <= 1'b0;
             dw_meta_rd_ptr_q <= 1'b0;
             dw_meta_count_q  <= 2'd0;
             rsp_valid_q      <= 1'b0;
@@ -299,6 +328,11 @@ module ps_result_ring_bridge #(
             // 写指针更新
             if (gemm_wr_fire) begin
                 if (i_is_mode) begin
+                    if (is_wr_row_q == 4'd0) begin
+                        is_slot_base_q[is_wr_slot_q]    <= wr_addr_eff;
+                        is_slot_inplace_q[is_wr_slot_q] <= i_gemm_inplace_valid;
+                    end
+                    is_slot_last_row_q[is_wr_slot_q] <= is_wr_row_q;
                     if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
                         is_slot_ready_q[is_wr_slot_q] <= 1'b1;
                         is_wr_slot_q                  <= is_wr_slot_q + SLOT_W'(1);
@@ -307,14 +341,26 @@ module ps_result_ring_bridge #(
                         is_wr_row_q <= is_wr_row_q + 4'd1;
                     end
                 end else begin
-                    row_is_dw_q[wr_ptr_q[ROW_W-1:0]] <= 1'b0;
-                    wr_ptr_q                         <= wr_ptr_q + PTR_W'(1);
+                    row_is_dw_q[wr_ptr_q[ROW_W-1:0]]      <= 1'b0;
+                    ws_row_addr_q[wr_ptr_q[ROW_W-1:0]]    <= wr_addr_eff;
+                    ws_row_inplace_q[wr_ptr_q[ROW_W-1:0]] <= i_gemm_inplace_valid;
+                    wr_ptr_q                              <= wr_ptr_q + PTR_W'(1);
                 end
             end else if (dw_wr_fire) begin
-                row_is_dw_q[wr_ptr_q[ROW_W-1:0]] <= 1'b1;
-                wr_ptr_q                         <= wr_ptr_q + PTR_W'(1);
-                dw_meta_wr_ptr_q                 <= !dw_meta_wr_ptr_q;
+                row_is_dw_q[wr_ptr_q[ROW_W-1:0]]      <= 1'b1;
+                ws_row_addr_q[wr_ptr_q[ROW_W-1:0]]    <= wr_addr_eff;
+                ws_row_inplace_q[wr_ptr_q[ROW_W-1:0]] <= 1'b0;
+                wr_ptr_q                              <= wr_ptr_q + PTR_W'(1);
+                dw_meta_wr_ptr_q                      <= !dw_meta_wr_ptr_q;
             end
+
+            // WS 原地覆写未读行计数更新
+            case ({(gemm_wr_fire && !i_is_mode && i_gemm_inplace_valid),
+                   (o_fetch_grant && (!i_is_mode || i_dw_enable) && !o_fetch_is_dw && i_fetch_row_done && ws_row_inplace_q[rd_ptr_q[ROW_W-1:0]])})
+                2'b10: ws_inplace_cnt_q <= ws_inplace_cnt_q + PTR_W'(1);
+                2'b01: ws_inplace_cnt_q <= ws_inplace_cnt_q - PTR_W'(1);
+                default: ;
+            endcase
 
             // 读指针与响应对齐更新
             rsp_valid_q <= o_fetch_grant;
@@ -326,8 +372,9 @@ module ps_result_ring_bridge #(
                 rsp_is_dw_q   <= o_fetch_is_dw;
                 if (i_is_mode && !i_dw_enable) begin
                     if (i_fetch_row_done) begin
-                        is_slot_ready_q[is_rd_slot_q] <= 1'b0;
-                        is_rd_slot_q                  <= is_rd_slot_q + SLOT_W'(1);
+                        is_slot_ready_q[is_rd_slot_q]   <= 1'b0;
+                        is_slot_inplace_q[is_rd_slot_q] <= 1'b0;
+                        is_rd_slot_q                    <= is_rd_slot_q + SLOT_W'(1);
                     end
                 end else begin
                     if (o_fetch_is_dw) begin
