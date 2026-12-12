@@ -266,7 +266,18 @@ module conv_im2col_stream #(
       assign o_chunk_selected[step] = o_chunk_lane_allowed[step-1] && !(|o_chunk_lane_allowed[p_lanes-1:step]);
     end
   end
-  assign next_byte_addr = o_addr + (32'(o_chunk_count) << i_c.input_s16);
+  // Carry-select split: word-upper increment (request_increment_selected) runs in parallel with o_chunk_count.
+  logic [p_word_shift:0] next_byte_low_sum;
+  logic                  cur_word_eq_saved_word;
+  logic                  next_word_eq_saved_word;
+  assign next_byte_low_sum = {1'b0, o_addr[p_word_shift-1:0]} +
+                             ((p_word_shift+1)'(o_chunk_count) << i_c.input_s16);
+  assign next_byte_addr = {
+    next_byte_low_sum[p_word_shift] ? request_increment_selected : o_addr[31:p_word_shift],
+    next_byte_low_sum[p_word_shift-1:0]
+  };
+  assign cur_word_eq_saved_word  = (o_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift]);
+  assign next_word_eq_saved_word = (request_increment_selected == i_saved_word_addr[31:p_word_shift]);
   assign o_next_q_current = i_q_current + 33'(o_chunk_count);
   assign channel_position_sum = {1'b0, o_ch_q} + 17'(o_chunk_count);
   assign {unused_channel_position_carry, next_channel} = channel_position_sum;
@@ -485,8 +496,8 @@ module conv_im2col_stream #(
     !word_boundary :
     (i_word_valid && (i_word_addr[p_word_shift-1:0] == '0) &&
      ((p_register_descriptor && i_descriptor_check && i_committing_saved_word_hit)
-       ? (next_byte_addr[31:p_word_shift] == o_addr[31:p_word_shift])
-       : (next_byte_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift])));
+       ? !next_byte_low_sum[p_word_shift]
+       : (next_byte_low_sum[p_word_shift] ? next_word_eq_saved_word : cur_word_eq_saved_word)));
   assign step_word_boundary = '0;
   assign step_saved_hit = '0;
   // 连续读取只在耗尽当前缓存字时发起，下一请求地址独立于传输数量编码。
