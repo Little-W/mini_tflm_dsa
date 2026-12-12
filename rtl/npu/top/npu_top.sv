@@ -284,6 +284,9 @@ module npu_top #(
     logic vector_start_raw, task_accept_ready_raw;
     logic s16_spatial_request, s16_spatial_allowed, s16_drain_busy, s16_any;
     logic vector_shared_store_o_idle;
+    logic vce_oa_flush;
+    logic vce_oa_idle;
+    assign vce_oa_flush = run_vector && vector_engine_done;
     logic vector_shared_store_o_ps_idle;
     logic vector_shared_store_o_error;
     logic [1:0] vector_engine_error;
@@ -371,7 +374,7 @@ module npu_top #(
             if (done_valid && done_ready) task_completion_pending <= 1'b0;
         end else begin
             task_completion_pending <= run_vector ?
-                (vector_rejected || (vector_engine_done && vector_shared_store_o_idle)) : normal_done_valid;
+                (vector_rejected || (vector_engine_done && vector_shared_store_o_idle && vce_oa_idle)) : normal_done_valid;
         end
     end
     assign done_valid = ((abort_state == AB_DONE) ||
@@ -1674,6 +1677,8 @@ module npu_top #(
         .i_dw_quant_req_count(dw_quant_req_count),
         .o_dw_quant_rsp_valid(dw_quant_rsp_valid),
         .o_dw_quant_rsp_tag(dw_quant_rsp_tag),
+        .i_vce_flush(vce_oa_flush),
+        .o_vce_idle(vce_oa_idle),
         .i_s16_quant_valid(s16_shared_req_valid),
         .o_s16_quant_ready(s16_shared_req_ready),
         .i_s16_quant_tag(s16_shared_req_tag),

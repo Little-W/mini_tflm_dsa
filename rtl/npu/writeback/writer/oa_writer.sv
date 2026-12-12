@@ -34,6 +34,8 @@ module oa_writer #(
     input  wire logic [REG_WIDTH-1:0]   i_vce_addr,       /* VCE 本次写回首字节地址 */
     input  wire logic [4:0]             i_vce_cols,       /* VCE 本次写回有效列数 */
     input  wire logic                   i_vce_tag,        /* VCE 写回事务标签 */
+    input  wire logic                   i_vce_flush = 1'b0, /* VCE 任务结束刷新聚合缓冲 */
+    output logic                        o_vce_idle,       /* VCE 写回与聚合缓冲全部空闲 */
     output logic                        o_vce_wr_done,    /* VCE 本次写回事务完成脉冲 */
     output logic                        o_vce_wr_tag,     /* VCE 已完成写回事务标签 */
 
@@ -111,6 +113,9 @@ module oa_writer #(
     logic                 write_done;
     logic                 oa_calc_over_r;
 
+    localparam int unsigned VCE_COAL_DEPTH = 16;
+    localparam int unsigned VCE_COAL_IDX_W = $clog2(VCE_COAL_DEPTH);
+
     logic                 vce_active_q;
     logic [REG_WIDTH-1:0] vce_base_addr_q;
     logic [7:0]           vce_burst_len_m1_q;
@@ -119,8 +124,55 @@ module oa_writer #(
     logic                 vce_wr_tag_r;
     logic [4:0]           vce_beats_calc;
 
+    logic [BUS_WIDTH-1:0]     vce_coal_data_q [0:VCE_COAL_DEPTH-1];
+    logic [BYTE_PER_BEAT-1:0] vce_coal_mask_q [0:VCE_COAL_DEPTH-1];
+    logic [REG_WIDTH-1:0]     vce_coal_base_q;
+    logic [REG_WIDTH-1:0]     vce_coal_next_q;
+    logic [4:0]               vce_coal_cnt_q;
+    logic [4:0]               vce_coal_rd_idx_q;
+    logic                     vce_coal_draining_q;
+    logic                     vce_pix_beat_q;
+
+    logic [REG_WIDTH-1:0]      vce_cur_addr;
+    logic                      vce_cur_is_last;
+    logic                      vce_beat_eligible;
+    logic                      vce_coal_empty;
+    logic                      vce_coal_full;
+    logic                      vce_same_4k_page;
+    logic                      vce_addr_contig;
+    logic                      vce_can_append;
+    logic                      vce_need_flush;
+    logic                      vce_in_idle_or_done;
+    logic                      vce_absorb_fire;
+    logic                      vce_coal_rd_valid;
+    logic [VCE_COAL_IDX_W-1:0] vce_coal_rd_ptr;
+    logic [VCE_COAL_IDX_W-1:0] vce_coal_wr_ptr;
+
     assign vce_beats_calc = (i_vce_cols == 5'd0) ? 5'd1 :
         5'(({1'b0, i_vce_cols} + 6'(BYTE_PER_BEAT - 1)) >> LOG2_BPB);
+    assign vce_cur_addr = vce_pix_beat_q ? (i_vce_addr + REG_WIDTH'(BYTE_PER_BEAT)) : i_vce_addr;
+    assign vce_cur_is_last = (vce_beats_calc <= 5'd1) || vce_pix_beat_q;
+    assign vce_beat_eligible =
+        ((i_vce_cols == 5'(BYTE_PER_BEAT)) || (i_vce_cols == 5'(2 * BYTE_PER_BEAT))) &&
+        (i_vce_addr[LOG2_BPB-1:0] == '0) &&
+        (output_mask == {BYTE_PER_BEAT{1'b1}});
+    assign vce_coal_empty      = (vce_coal_cnt_q == 5'd0);
+    assign vce_coal_full       = (vce_coal_cnt_q == 5'(VCE_COAL_DEPTH));
+    assign vce_same_4k_page    = (vce_cur_addr[REG_WIDTH-1:12] == vce_coal_base_q[REG_WIDTH-1:12]);
+    assign vce_addr_contig     = (vce_cur_addr == vce_coal_next_q);
+    assign vce_can_append      = vce_beat_eligible && !vce_coal_full &&
+                                 (vce_coal_empty || (vce_addr_contig && vce_same_4k_page));
+    assign vce_need_flush      = !vce_coal_empty &&
+                                 (vce_coal_full || i_vce_flush || !i_vce_mode ||
+                                  (i_vce_beat_valid && !vce_can_append));
+    assign vce_in_idle_or_done = (state == S_IDLE) || (state == S_DONE);
+    assign vce_absorb_fire     = vce_in_idle_or_done && !vce_need_flush &&
+                                 i_vce_mode && i_vce_beat_valid && vce_can_append;
+    assign vce_coal_rd_valid   = vce_coal_draining_q && (vce_coal_rd_idx_q < vce_coal_cnt_q);
+    assign vce_coal_rd_ptr     = vce_coal_rd_idx_q[VCE_COAL_IDX_W-1:0];
+    assign vce_coal_wr_ptr     = vce_coal_cnt_q[VCE_COAL_IDX_W-1:0];
+
+    assign o_vce_idle    = vce_coal_empty && !vce_coal_draining_q && !vce_active_q && vce_in_idle_or_done;
     assign o_vce_wr_done = vce_wr_done_r;
     assign o_vce_wr_tag  = vce_wr_tag_r;
 
@@ -368,10 +420,12 @@ module oa_writer #(
     end
 
     assign write_oa_req      = (state == S_REQ) || (state == S_START);
-    assign output_ready      = (state == S_WRITE) && dma_src_wready;
-    assign dma_src_wvalid    = (state == S_WRITE) && output_valid;
-    assign dma_src_wdata     = output_data;
-    assign dma_src_wmask     = output_mask;
+    assign output_ready      = ((state == S_WRITE) && !vce_coal_draining_q && dma_src_wready) ||
+                               vce_absorb_fire;
+    assign dma_src_wvalid    = (state == S_WRITE) &&
+                               (vce_coal_draining_q ? vce_coal_rd_valid : output_valid);
+    assign dma_src_wdata     = vce_coal_draining_q ? vce_coal_data_q[vce_coal_rd_ptr] : output_data;
+    assign dma_src_wmask     = vce_coal_draining_q ? vce_coal_mask_q[vce_coal_rd_ptr] : output_mask;
     assign dma_start         = (state == S_START) && write_oa_granted;
     assign dma_base_addr     = vce_active_q ? vce_base_addr_q : tile_base_addr_cur;
     assign dma_row_stride    = vce_active_q ? dst_row_stride_b : cfg_dst_row_stride_b;
@@ -457,6 +511,12 @@ module oa_writer #(
             vce_tag_q                 <= 1'b0;
             vce_wr_done_r             <= 1'b0;
             vce_wr_tag_r              <= 1'b0;
+            vce_coal_base_q           <= '0;
+            vce_coal_next_q           <= '0;
+            vce_coal_cnt_q            <= 5'd0;
+            vce_coal_rd_idx_q         <= 5'd0;
+            vce_coal_draining_q       <= 1'b0;
+            vce_pix_beat_q            <= 1'b0;
         end else begin
             dma_done_q     <= dma_done;
             oa_calc_over_r <= 1'b0;
@@ -464,6 +524,12 @@ module oa_writer #(
 
             if (init_cfg) begin
                 vce_active_q              <= 1'b0;
+                vce_coal_base_q           <= '0;
+                vce_coal_next_q           <= '0;
+                vce_coal_cnt_q            <= 5'd0;
+                vce_coal_rd_idx_q         <= 5'd0;
+                vce_coal_draining_q       <= 1'b0;
+                vce_pix_beat_q            <= 1'b0;
                 state                     <= S_IDLE;
                 tile_row_idx              <= '0;
                 tile_col_idx              <= '0;
@@ -494,11 +560,35 @@ module oa_writer #(
                         if (cfg_lat_tick) begin
                             group_row_addr_step_cur <= init_group_row_addr_step;
                         end
-                        if (i_vce_mode && i_vce_beat_valid) begin
+                        if (vce_need_flush) begin
+                            vce_coal_draining_q <= 1'b1;
+                            vce_active_q        <= 1'b1;
+                            vce_base_addr_q     <= vce_coal_base_q;
+                            vce_burst_len_m1_q  <= 8'(vce_coal_cnt_q - 5'd1);
+                            vce_coal_rd_idx_q   <= 5'd0;
+                            state               <= S_REQ;
+                        end else if (vce_absorb_fire) begin
+                            vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
+                            vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
+                            if (vce_coal_empty) begin
+                                vce_coal_base_q <= vce_cur_addr;
+                            end
+                            vce_coal_next_q <= vce_cur_addr + REG_WIDTH'(BYTE_PER_BEAT);
+                            vce_coal_cnt_q  <= vce_coal_cnt_q + 5'd1;
+                            if (vce_cur_is_last) begin
+                                vce_wr_done_r  <= 1'b1;
+                                vce_wr_tag_r   <= i_vce_tag;
+                                vce_pix_beat_q <= 1'b0;
+                            end else begin
+                                vce_pix_beat_q <= 1'b1;
+                            end
+                        end else if (i_vce_mode && i_vce_beat_valid) begin
                             vce_active_q       <= 1'b1;
-                            vce_base_addr_q    <= i_vce_addr;
-                            vce_burst_len_m1_q <= (vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1);
+                            vce_base_addr_q    <= vce_cur_addr;
+                            vce_burst_len_m1_q <= vce_pix_beat_q ? 8'd0 :
+                                ((vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1));
                             vce_tag_q          <= i_vce_tag;
+                            vce_pix_beat_q     <= 1'b0;
                             state              <= S_REQ;
                         end else if (!i_vce_mode && cfg_has_tiles && output_valid) begin
                             vce_active_q <= 1'b0;
@@ -539,12 +629,21 @@ module oa_writer #(
                     end
 
                     S_WRITE: begin
+                        if (vce_coal_draining_q && vce_coal_rd_valid && dma_src_wready) begin
+                            vce_coal_rd_idx_q <= vce_coal_rd_idx_q + 5'd1;
+                        end
                         if (write_done) begin
                             if (vce_active_q) begin
-                                vce_active_q  <= 1'b0;
-                                vce_wr_done_r <= 1'b1;
-                                vce_wr_tag_r  <= vce_tag_q;
-                                state         <= S_IDLE;
+                                vce_active_q <= 1'b0;
+                                if (vce_coal_draining_q) begin
+                                    vce_coal_draining_q <= 1'b0;
+                                    vce_coal_cnt_q      <= 5'd0;
+                                    vce_coal_rd_idx_q   <= 5'd0;
+                                end else begin
+                                    vce_wr_done_r <= 1'b1;
+                                    vce_wr_tag_r  <= vce_tag_q;
+                                end
+                                state <= S_IDLE;
                             end else if (next_tile_wrap_r) begin
                                 oa_calc_over_r          <= 1'b1;
                                 state                   <= S_DONE;
@@ -580,11 +679,36 @@ module oa_writer #(
                     end
 
                     S_DONE: begin
-                        if (i_vce_mode && i_vce_beat_valid) begin
+                        if (vce_need_flush) begin
+                            vce_coal_draining_q <= 1'b1;
+                            vce_active_q        <= 1'b1;
+                            vce_base_addr_q     <= vce_coal_base_q;
+                            vce_burst_len_m1_q  <= 8'(vce_coal_cnt_q - 5'd1);
+                            vce_coal_rd_idx_q   <= 5'd0;
+                            state               <= S_REQ;
+                        end else if (vce_absorb_fire) begin
+                            vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
+                            vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
+                            if (vce_coal_empty) begin
+                                vce_coal_base_q <= vce_cur_addr;
+                            end
+                            vce_coal_next_q <= vce_cur_addr + REG_WIDTH'(BYTE_PER_BEAT);
+                            vce_coal_cnt_q  <= vce_coal_cnt_q + 5'd1;
+                            if (vce_cur_is_last) begin
+                                vce_wr_done_r  <= 1'b1;
+                                vce_wr_tag_r   <= i_vce_tag;
+                                vce_pix_beat_q <= 1'b0;
+                            end else begin
+                                vce_pix_beat_q <= 1'b1;
+                            end
+                            state <= S_IDLE;
+                        end else if (i_vce_mode && i_vce_beat_valid) begin
                             vce_active_q       <= 1'b1;
-                            vce_base_addr_q    <= i_vce_addr;
-                            vce_burst_len_m1_q <= (vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1);
+                            vce_base_addr_q    <= vce_cur_addr;
+                            vce_burst_len_m1_q <= vce_pix_beat_q ? 8'd0 :
+                                ((vce_beats_calc == 5'd0) ? 8'd0 : 8'(vce_beats_calc - 5'd1));
                             vce_tag_q          <= i_vce_tag;
+                            vce_pix_beat_q     <= 1'b0;
                             state              <= S_REQ;
                         end else begin
                             state <= S_DONE;

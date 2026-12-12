@@ -80,6 +80,8 @@ module npu_output_pipeline #(
     input  wire logic [4:0] i_dw_quant_req_count,
     output logic o_dw_quant_rsp_valid,
     output logic o_dw_quant_rsp_tag,
+    input  wire logic i_vce_flush = 1'b0,
+    output logic o_vce_idle,
 
     // 共享 S16 标量量化接口（lane 0 独享）
     input  wire logic i_s16_quant_valid,
@@ -406,6 +408,8 @@ module npu_output_pipeline #(
         .i_vce_addr        (dw_lookup_addr),
         .i_vce_cols        (dw_lookup_count),
         .i_vce_tag         (pk_out_dw_tag),
+        .i_vce_flush       (i_vce_flush),
+        .o_vce_idle        (o_vce_idle),
         .o_vce_wr_done     (o_dw_quant_rsp_valid),
         .o_vce_wr_tag      (o_dw_quant_rsp_tag),
         .dma_start         (o_oa_dma_start),
