@@ -9,7 +9,7 @@ module add_equal_bit #(
     input wire logic [1:0] i_b, // 第二个定宽操作数
     input wire logic [1:0] i_target, // 需要比较的目标值
     input wire logic i_carry_in, // 最低位输入进位
-    output logic o_equal // 定宽运算结果与目标值相等
+    output wire o_equal // 定宽运算结果与目标值相等
 );
     logic required_carry;
     assign required_carry = p_first ? i_carry_in :

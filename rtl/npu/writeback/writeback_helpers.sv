@@ -10,7 +10,7 @@ module oa_writer_compare #(
 ) (
     input  wire logic [p_width-1:0] i_value, // 待检查的索引或字节偏移。
     input  wire logic [p_width-1:0] i_limit, // 当前范围的排他上界。
-    output logic                    o_less   // 输入值严格小于上界。
+    output wire                    o_less   // 输入值严格小于上界。
 );
     assign o_less = (i_value < i_limit);
 endmodule
@@ -20,8 +20,8 @@ endmodule
 module requant_group_difference (
     input  wire logic [31:0] i_rows,          // 需要处理的完整行数
     input  wire logic [31:0] i_inverse_start, // 当前组起始行的按位取反值
-    output logic      [31:0] o_difference,    // 完整行数减去当前组起始行的差值
-    output logic             o_carry          // 最高位输出进位
+    output wire      [31:0] o_difference,    // 完整行数减去当前组起始行的差值
+    output wire             o_carry          // 最高位输出进位
 );
     logic unused_lsb;
     assign {o_carry, o_difference, unused_lsb} =
@@ -36,8 +36,8 @@ module requant_group_last #(
     input  wire logic [p_tile_width-1:0] i_row,        // 当前块的行坐标
     input  wire logic [p_tile_width-1:0] i_last_row,   // 最后一个块的行坐标
     input  wire logic [p_tile_width-1:0] i_mask,       // 当前复用组对应的低位掩码
-    output logic                         o_last_tile,  // 当前块为完整行范围中的最后一个块
-    output logic                         o_last_group  // 当前块位于复用组末端
+    output wire                         o_last_tile,  // 当前块为完整行范围中的最后一个块
+    output wire                         o_last_group  // 当前块位于复用组末端
 );
     assign o_last_tile  = (i_row == i_last_row);
     assign o_last_group = o_last_tile || ((i_row & i_mask) == i_mask);
@@ -58,7 +58,7 @@ module requant_round_add #(
     input  wire logic [p_width-1:0] i_a,         // 量化商的完整有符号扩展位值
     input  wire logic [p_width-1:0] i_b,         // 输出零点偏移的完整有符号扩展位值
     input  wire logic               i_increment, // 当前舍入要求加入的 1 位增量
-    output logic      [p_width-1:0] o_sum        // 包含舍入增量的完整定宽加法结果
+    output wire      [p_width-1:0] o_sum        // 包含舍入增量的完整定宽加法结果
 );
     logic unused_co;
     logic unused_lsb;

@@ -8,7 +8,7 @@ module increment_equal_pair #(
 ) (
     input  wire logic [2:0] i_a, // 第一个定宽操作数
     input  wire logic [2:0] i_target, // 需要比较的目标值
-    output logic o_equal // 定宽运算结果与目标值相等
+    output wire o_equal // 定宽运算结果与目标值相等
 );
     logic first_equal, second_equal;
     assign first_equal = p_first ? i_a[1] ^ i_target[1] :

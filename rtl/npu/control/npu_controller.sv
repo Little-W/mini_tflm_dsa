@@ -42,25 +42,25 @@ module npu_controller #(
 
     //==== Configuration Parameters ====
     // Base pointers
-    input logic [REG_WIDTH-1:0] lhs_base /* 左操作数矩阵的首字节地址 */,  // A base         (MULT_LHS_PTR)
-    input logic [REG_WIDTH-1:0] rhs_base /* 右操作数矩阵的首字节地址 */,  // B base (s8)    (MULT_RHS_PTR)
-    input logic [REG_WIDTH-1:0] dst_base /* 输出矩阵的首字节地址 */,  // C base (s8)    (MULT_DST_PTR)
+    input wire [REG_WIDTH-1:0] lhs_base /* 左操作数矩阵的首字节地址 */,  // A base         (MULT_LHS_PTR)
+    input wire [REG_WIDTH-1:0] rhs_base /* 右操作数矩阵的首字节地址 */,  // B base (s8)    (MULT_RHS_PTR)
+    input wire [REG_WIDTH-1:0] dst_base /* 输出矩阵的首字节地址 */,  // C base (s8)    (MULT_DST_PTR)
     input wire logic            i_bias_present /* 当前执行步骤需要等待偏置数据 */,
 
     // Quantization & zero-points
-    input logic signed [REG_WIDTH-1:0] q_mult_pt /* 逐张量量化乘数或逐通道乘数表首地址 */,  // per-tensor mult     (MULT_DST_MULT)
-    input logic signed [REG_WIDTH-1:0] q_shift_pt /* 逐张量量化移位量或逐通道移位表首地址 */,      // 量化移位配置寄存器 MULT_DST_SHIFT
-    input logic use_per_channel /* 为每个输出通道读取独立量化参数 */,  // 1: per-channel; 0: per-tensor
+    input wire signed [REG_WIDTH-1:0] q_mult_pt /* 逐张量量化乘数或逐通道乘数表首地址 */,  // per-tensor mult     (MULT_DST_MULT)
+    input wire signed [REG_WIDTH-1:0] q_shift_pt /* 逐张量量化移位量或逐通道移位表首地址 */,      // 量化移位配置寄存器 MULT_DST_SHIFT
+    input wire use_per_channel /* 为每个输出通道读取独立量化参数 */,  // 1: per-channel; 0: per-tensor
 
     // Dimensions
-    input logic [REG_WIDTH-1:0] k /* 输出矩阵行数 */,  // (MULT_LHS_ROWS)
-    input logic [REG_WIDTH-1:0] n /* 矩阵乘法的归约长度 */,  // (MULT_RHS_ROWS)
-    input logic [REG_WIDTH-1:0] m /* 输出矩阵列数 */,  // (MULT_RHS_COLS)
+    input wire [REG_WIDTH-1:0] k /* 输出矩阵行数 */,  // (MULT_LHS_ROWS)
+    input wire [REG_WIDTH-1:0] n /* 矩阵乘法的归约长度 */,  // (MULT_RHS_ROWS)
+    input wire [REG_WIDTH-1:0] m /* 输出矩阵列数 */,  // (MULT_RHS_COLS)
 
     // Row strides (all in BYTES)
-    input logic [REG_WIDTH-1:0] lhs_row_stride_b /* 左操作数相邻行的字节步长 */,  // A row stride       (MULT_LHS_COLS_OFFSET)
-    input logic [REG_WIDTH-1:0] dst_row_stride_b /* 输出矩阵相邻行的字节步长 */,  // C row stride       (MULT_ROW_ADDR_OFFSET)
-    input logic [REG_WIDTH-1:0] rhs_col_stride_b /* 右操作数相邻存储行的字节步长 */,  // B row stride       (MULT_RHS_ROW_STRIDE)
+    input wire [REG_WIDTH-1:0] lhs_row_stride_b /* 左操作数相邻行的字节步长 */,  // A row stride       (MULT_LHS_COLS_OFFSET)
+    input wire [REG_WIDTH-1:0] dst_row_stride_b /* 输出矩阵相邻行的字节步长 */,  // C row stride       (MULT_ROW_ADDR_OFFSET)
+    input wire [REG_WIDTH-1:0] rhs_col_stride_b /* 右操作数相邻存储行的字节步长 */,  // B row stride       (MULT_RHS_ROW_STRIDE)
 
     //==== Control Signals ====
     (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_ia,       // IA Loader 配置初始化（单拍）
@@ -73,7 +73,7 @@ module npu_controller #(
     input wire partial_sum_calc_over,  // 部分和计算结束
 
     //==== IA Loader Interface ====
-    output logic send_ia_trigger,  // IA发送触发
+    output wire send_ia_trigger,  // IA发送触发
     input  wire ia_sending_done,  // IA发送完成
     input  wire ia_data_valid,    // IA数据有效
     input  wire ps_frame_ready = 1'b1 /* 部分和存储已准备接收当前帧 */,

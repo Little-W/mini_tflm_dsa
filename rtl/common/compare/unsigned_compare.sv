@@ -9,9 +9,14 @@ module unsigned_compare #(
 ) (
     input  wire logic [p_width-1:0] i_a /* 第一输入操作数。 */,
     input  wire logic [p_width-1:0] i_b /* 第二输入操作数。 */,
-    output logic o_less /* 第一无符号操作数小于第二操作数。 */,
-    output logic o_equal /* 两个输入操作数相等。 */
+    output wire o_less /* 第一无符号操作数小于第二操作数。 */,
+    output wire o_equal /* 两个输入操作数相等。 */
 );
+  logic o_less_int;
+  logic o_equal_int;
+  assign o_less = o_less_int;
+  assign o_equal = o_equal_int;
+
     localparam int unsigned p_groups = (p_width + 7) / 8;
     logic [p_groups-1:0] group_less, group_equal;
     logic [p_groups-1:0] group_greater;
@@ -87,20 +92,20 @@ module unsigned_compare #(
         always_comb begin
             case (^{i_a, i_b})
                 1'b0, 1'b1: begin
-                    o_less = less;
-                    o_equal = high_equal & low_equal;
+                    o_less_int = less;
+                    o_equal_int = high_equal & low_equal;
                 end
                 default: begin
-                    o_less = reference_less;
-                    o_equal = reference_equal;
+                    o_less_int = reference_less;
+                    o_equal_int = reference_equal;
                 end
             endcase
         end
     end else begin : g_group_compare
-        assign {o_less, o_equal} = {reference_less, reference_equal};
+        assign {o_less_int, o_equal_int} = {reference_less, reference_equal};
     end
 `else
-    assign {o_less, o_equal} = {reference_less, reference_equal};
+    assign {o_less_int, o_equal_int} = {reference_less, reference_equal};
 `endif
 endmodule
 

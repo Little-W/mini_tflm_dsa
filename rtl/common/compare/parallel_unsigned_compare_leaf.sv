@@ -7,8 +7,8 @@ module parallel_unsigned_compare_leaf #(
 ) (
     input wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input wire logic [p_width-1:0] i_b, // 第二个定宽操作数
-    output logic o_less, // 第一个操作数小于第二个操作数
-    output logic o_equal // 两个输入操作数相等
+    output wire o_less, // 第一个操作数小于第二个操作数
+    output wire o_equal // 两个输入操作数相等
 );
     logic [p_width-1:0] less_term;
     for (genvar bit_index = 0; bit_index < p_width; bit_index++) begin : g_bit

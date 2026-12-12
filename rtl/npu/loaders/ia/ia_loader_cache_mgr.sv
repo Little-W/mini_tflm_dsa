@@ -23,54 +23,63 @@ module ia_loader_cache_mgr #(
     localparam int unsigned SLOT_BLOCKS =
         ((COMPACT_S8 != 0) && (DATA_WIDTH == 16)) ? 2 * CACHE_BLOCKS : CACHE_BLOCKS
 ) (
-    input  logic clk /* 工作时钟 */,
-    input  logic rst_n /* 低有效复位 */,
-    input  logic compact_mode /* 输入缓存采用8 位紧凑存储 */,
-    input  logic signed [DATA_WIDTH-1:0] compact_offset /* 紧凑8 位数据读出后恢复的有符号偏移 */,
-    input  logic [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
-    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
-    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire compact_mode /* 输入缓存采用8 位紧凑存储 */,
+    input wire signed [DATA_WIDTH-1:0] compact_offset /* 紧凑8 位数据读出后恢复的有符号偏移 */,
+    input wire [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
 
-    output logic [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
-    output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
-    output logic [127:0] ram_port_wr_data [0:1] /* 两个输入存储端口的各128 位写数据 */,
-    output logic [15:0] ram_port_wr_mask [0:1] /* 两个输入存储端口的逐字节写使能 */,
-    output logic [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
-    output logic [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
-    output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
-    input  logic [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
+    output wire [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
+    output wire [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
+    output wire [127:0] ram_port_wr_data [0:1] /* 两个输入存储端口的各128 位写数据 */,
+    output wire [15:0] ram_port_wr_mask [0:1] /* 两个输入存储端口的逐字节写使能 */,
+    output wire [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
+    output wire [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
+    output wire [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
+    input wire [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
 
     // ---- 写入端 ----
-    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]      wr_slot /* DMA 返回数据写入的缓存槽号 */,
-    input  logic [$clog2(SIZE)-1:0]              wr_row /* DMA 返回数据在矩阵块内的行号 */,
-    input  logic [$clog2(SIZE)-1:0]              wr_col_base /* DMA 返回数据首通道在矩阵块内的列号 */,
-    input  logic signed [DATA_WIDTH-1:0]         wr_data  [DMA_LANES] /* DMA 返回的待写入输入元素数组 */,
-    input  logic                                 wr_valid [DMA_LANES] /* DMA 返回各元素通道的写入有效标记 */,
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]      wr_slot /* DMA 返回数据写入的缓存槽号 */,
+    input wire [$clog2(SIZE)-1:0]              wr_row /* DMA 返回数据在矩阵块内的行号 */,
+    input wire [$clog2(SIZE)-1:0]              wr_col_base /* DMA 返回数据首通道在矩阵块内的列号 */,
+    input wire signed [DATA_WIDTH-1:0]         wr_data  [DMA_LANES] /* DMA 返回的待写入输入元素数组 */,
+    input wire                                 wr_valid [DMA_LANES] /* DMA 返回各元素通道的写入有效标记 */,
 
     // ---- L1 group row-stream control ----
     // ctrl 一次性指定 L1 组的起始/终止 slot，cache_mgr 自主完成整组输出
-    input  logic                              l1_start,        // L1组发送启动脉冲
-    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   l1_slot_start,   // 起始 slot
-    input  logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   l1_slot_end,     // 终止 slot（含，支持回绕）
-    input  logic                              l1_is_init,      // L1组 is_init 标记
-    input  logic                              l1_calc_done,    // L1组 calc_done 标记
-    input  logic [$clog2(SIZE + 1)-1:0]       slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
-    output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] row_table_index [3] /* 当前读取与后续预读所需的三个缓存槽号 */,
-    input logic [$clog2(SIZE+1)-1:0] row_table_value [3] /* 三个查询槽号返回的有效行数 */,
-    output logic                              tile_done,       // 单 tile 输出完成
-    output logic                              l1_done,         // L1组全部输出完成
-    output logic                              ia_tile_start,   // 提前两个周期指示单 tile 首行
+    input wire                              l1_start,        // L1组发送启动脉冲
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   l1_slot_start,   // 起始 slot
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   l1_slot_end,     // 终止 slot（含，支持回绕）
+    input wire                              l1_is_init,      // L1组 is_init 标记
+    input wire                              l1_calc_done,    // L1组 calc_done 标记
+    input wire [$clog2(SIZE + 1)-1:0]       slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
+    output wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] row_table_index [3] /* 当前读取与后续预读所需的三个缓存槽号 */,
+    input wire [$clog2(SIZE+1)-1:0] row_table_value [3] /* 三个查询槽号返回的有效行数 */,
+    output wire                              tile_done,       // 单 tile 输出完成
+    output wire                              l1_done,         // L1组全部输出完成
+    output wire                              ia_tile_start,   // 提前两个周期指示单 tile 首行
 
     // ---- Complete row and associated metadata ----
-    output logic signed [DATA_WIDTH-1:0]         ia_out          [SIZE] /* 发送到脉动阵列的完整输入行 */,
-    output logic                                 ia_row_valid /* 当前完整输入行有效 */,
-    output logic                                 ia_is_init_data /* 当前有效行属于部分和初始化阶段 */,
-    output logic                                 ia_calc_done /* 当前有效行完成最终归约累加 */
+    output wire signed [DATA_WIDTH-1:0]         ia_out          [SIZE] /* 发送到脉动阵列的完整输入行 */,
+    output wire                                 ia_row_valid /* 当前完整输入行有效 */,
+    output wire                                 ia_is_init_data /* 当前有效行属于部分和初始化阶段 */,
+    output wire                                 ia_calc_done /* 当前有效行完成最终归约累加 */
 );
 
   // =====================================================================
   // 局部参数
   // =====================================================================
+
+  logic [1:0] ram_port_wr_en_int;
+  logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr_int [0:1];
+  logic [127:0] ram_port_wr_data_int [0:1];
+  logic [15:0] ram_port_wr_mask_int [0:1];
+  assign ram_port_wr_en = ram_port_wr_en_int;
+  assign ram_port_wr_addr = ram_port_wr_addr_int;
+  assign ram_port_wr_data = ram_port_wr_data_int;
+  assign ram_port_wr_mask = ram_port_wr_mask_int;
   localparam int LOG2_SIZE     = $clog2(SIZE);
   localparam int RAM_DEPTH     = SLOT_BLOCKS * SIZE;
   localparam int ADDR_W        = $clog2(RAM_DEPTH);
@@ -190,13 +199,13 @@ module ia_loader_cache_mgr #(
     end
     // 写命令在同一时钟沿保存地址与掩码，未写入的端口保持原命令。
     always_ff @(posedge clk) begin
-      if(!rst_n) ram_port_wr_en<='0;
-      else ram_port_wr_en<=write_en;
+      if(!rst_n) ram_port_wr_en_int<='0;
+      else ram_port_wr_en_int<=write_en;
       for(int port_index=0;port_index<2;port_index++) begin
         if(write_en[port_index]) begin
-          ram_port_wr_addr[port_index]<=write_addr[port_index];
+          ram_port_wr_addr_int[port_index]<=write_addr[port_index];
           if (!(p_shared_write_stage && SIZE == 16 && DATA_WIDTH == 16))
-            ram_port_wr_mask[port_index]<=write_mask[port_index];
+            ram_port_wr_mask_int[port_index]<=write_mask[port_index];
         end
       end
     end
@@ -238,11 +247,11 @@ module ia_loader_cache_mgr #(
         compact_q <= compact_active;
       end
       // 字节掩码与数据共同使用本拍保存的原始通道和列位置。
-      // ram_port_wr_en 指定有效写命令，两个物理端口在同一周期接收掩码和数据。
+      // ram_port_wr_en_int 指定有效写命令，两个物理端口在同一周期接收掩码和数据。
       for (genvar lane = 0; lane < 8; lane++) begin : g_byte_mask
-        assign ram_port_wr_mask[0][lane*2 +: 2] = compact_q ?
+        assign ram_port_wr_mask_int[0][lane*2 +: 2] = compact_q ?
             row_mask[lane*2 +: 2] : {2{row_mask[lane]}};
-        assign ram_port_wr_mask[1][lane*2 +: 2] =
+        assign ram_port_wr_mask_int[1][lane*2 +: 2] =
             {2{row_mask[lane+8] && !compact_q}};
       end
       assign wide_row = wide_source << (int'(column_q) * 16);
@@ -259,23 +268,23 @@ module ia_loader_cache_mgr #(
               rotated_data[16*lane+:16] : 16'd0;
         end
         if (p_compact_supported) begin : g_compact_mux
-          assign ram_port_wr_data[0] = compact_q ? compact_data : first_half_data;
-          assign ram_port_wr_data[1] = rotated_data;
+          assign ram_port_wr_data_int[0] = compact_q ? compact_data : first_half_data;
+          assign ram_port_wr_data_int[1] = rotated_data;
           assign ram_shared_wr_data  = compact_q ? compact_data : rotated_data;
         end else begin : g_wide_only
-          assign ram_port_wr_data[0] = first_half_data;
-          assign ram_port_wr_data[1] = rotated_data;
+          assign ram_port_wr_data_int[0] = first_half_data;
+          assign ram_port_wr_data_int[1] = rotated_data;
           assign ram_shared_wr_data  = rotated_data;
         end
       end else begin : g_zero_masked_data
-        assign ram_port_wr_data[0] = compact_q ? compact_data : wide_row[127:0];
-        assign ram_port_wr_data[1] = wide_row[255:128];
-        assign ram_shared_wr_data = ram_port_wr_en[1] ? ram_port_wr_data[1] : ram_port_wr_data[0];
+        assign ram_port_wr_data_int[0] = compact_q ? compact_data : wide_row[127:0];
+        assign ram_port_wr_data_int[1] = wide_row[255:128];
+        assign ram_shared_wr_data = ram_port_wr_en_int[1] ? ram_port_wr_data_int[1] : ram_port_wr_data_int[0];
       end
     end else begin : g_port_data_register
       for (genvar port_index = 0; port_index < 2; port_index++) begin : g_port
         always_ff @(posedge clk) begin
-          if (write_en[port_index]) ram_port_wr_data[port_index] <= write_data[port_index];
+          if (write_en[port_index]) ram_port_wr_data_int[port_index] <= write_data[port_index];
         end
       end
       assign ram_shared_wr_data = '0;

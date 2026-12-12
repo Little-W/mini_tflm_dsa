@@ -28,9 +28,9 @@
     input  wire [DW/8-1:0]  s_axi_wstrb /* AXI 从接口的写入字节使能。 */,
     input  wire             s_axi_wlast /* AXI 从接口的写突发的最后一拍。 */,
 
-    output logic            s_axi_bvalid /* AXI 从接口的写响应有效。 */,
+    output wire            s_axi_bvalid /* AXI 从接口的写响应有效。 */,
     input  wire             s_axi_bready /* AXI 从接口的可接收写响应。 */,
-    output logic [1:0]      s_axi_bresp /* AXI 从接口的写响应状态。 */,
+    output wire [1:0]      s_axi_bresp /* AXI 从接口的写响应状态。 */,
 
     input  wire             s_axi_arvalid /* AXI 从接口的读地址有效。 */,
     output wire             s_axi_arready /* AXI 从接口的可接收读地址。 */,
@@ -42,14 +42,25 @@
     input  wire [7:0]       s_axi_arlen /* AXI 从接口的读突发拍数减一。 */,
     input  wire [2:0]       s_axi_arsize /* AXI 从接口的读取每拍字节数的以二为底对数。 */,
 
-    output logic            s_axi_rvalid /* AXI 从接口的读响应有效。 */,
+    output wire            s_axi_rvalid /* AXI 从接口的读响应有效。 */,
     input  wire             s_axi_rready /* AXI 从接口的可接收读响应。 */,
-    output logic [DW-1:0]   s_axi_rdata /* AXI 从接口的读取数据。 */,
-    output logic [1:0]      s_axi_rresp /* AXI 从接口的读响应状态。 */,
-    output logic            s_axi_rlast /* AXI 从接口的读突发的最后一拍。 */,
+    output wire [DW-1:0]   s_axi_rdata /* AXI 从接口的读取数据。 */,
+    output wire [1:0]      s_axi_rresp /* AXI 从接口的读响应状态。 */,
+    output wire            s_axi_rlast /* AXI 从接口的读突发的最后一拍。 */,
 
     input  wire             mem_reload_req /* 仿真存储初始化数据的重载请求。 */
 );
+  logic s_axi_bvalid_int;
+  logic [1:0] s_axi_bresp_int;
+  logic s_axi_rvalid_int;
+  logic [1:0] s_axi_rresp_int;
+  logic s_axi_rlast_int;
+  assign s_axi_bvalid = s_axi_bvalid_int;
+  assign s_axi_bresp = s_axi_bresp_int;
+  assign s_axi_rvalid = s_axi_rvalid_int;
+  assign s_axi_rresp = s_axi_rresp_int;
+  assign s_axi_rlast = s_axi_rlast_int;
+
 
     localparam int unsigned BYTEW = DW / 8;
     localparam int unsigned ADDR_LSB = (BYTEW <= 1) ? 0 : $clog2(BYTEW);
@@ -120,10 +131,10 @@
     localparam int ram_read_first_latency = READ_FIRST_LATENCY;
 
     wire ar_fire = s_axi_arvalid && s_axi_arready;
-    wire r_fire  = s_axi_rvalid  && s_axi_rready;
+    wire r_fire  = s_axi_rvalid_int  && s_axi_rready;
     wire aw_fire = s_axi_awvalid && s_axi_awready;
     wire w_fire  = s_axi_wvalid  && s_axi_wready;
-    wire b_fire  = s_axi_bvalid  && s_axi_bready;
+    wire b_fire  = s_axi_bvalid_int  && s_axi_bready;
     wire rd_active_mature = rd_delay_active_q == '0;
     wire rd_queue_mature = rd_delay_q[rd_rd_ptr_q] == '0;
     localparam logic [RD_DELAY_W-1:0] RD_INITIAL_DELAY =
@@ -304,11 +315,11 @@
     wire r_rsp_delay_clear = 1'b1;
     wire aw_ready_delay_clear = 1'b1;
     wire w_ready_delay_clear = 1'b1;
-    wire rd_pipe_beat = s_axi_rvalid && s_axi_rready && !s_axi_rlast;
-    wire rd_pipe_cmd_base = rd_pipe_cmd_mode && s_axi_rvalid && s_axi_rready && s_axi_rlast;
+    wire rd_pipe_beat = s_axi_rvalid_int && s_axi_rready && !s_axi_rlast_int;
+    wire rd_pipe_cmd_base = rd_pipe_cmd_mode && s_axi_rvalid_int && s_axi_rready && s_axi_rlast_int;
     wire rd_pipe_cmd_from_queue = rd_pipe_cmd_base && (rd_count_q != '0) && rd_queue_mature;
     wire rd_pipe_cmd_from_ar = rd_pipe_cmd_base && (rd_count_q == '0) && ar_fire && ram_read_first_latency == 1;
-    wire rd_start_cmd_from_ar = !rd_cmd_valid_q && !s_axi_rvalid &&
+    wire rd_start_cmd_from_ar = !rd_cmd_valid_q && !s_axi_rvalid_int &&
         (rd_count_q == '0) && ar_fire && ram_read_first_latency == 1;
     wire rd_pipe_cmd = rd_pipe_cmd_from_queue || rd_pipe_cmd_from_ar || rd_start_cmd_from_ar;
     wire [AW:0] rd_pipe_cmd_byte_addr =
@@ -378,7 +389,7 @@
     end
     wire rd_issue_fault = rd_issue_oob || (rd_pipe_cmd ? rd_pipe_cmd_bad : rd_cmd_error_q);
     wire rd_can_issue = rd_cmd_valid_q && rd_active_mature &&
-                        (!s_axi_rvalid || rd_pipe_beat || rd_pipe_cmd) && r_rsp_delay_clear;
+                        (!s_axi_rvalid_int || rd_pipe_beat || rd_pipe_cmd) && r_rsp_delay_clear;
     wire rd_issue_any = rd_can_issue || rd_pipe_cmd;
     (* keep = 1 *) logic rd_current_last, rd_following_last, rd_queue_last, rd_ar_last;
     logic rd_issue_last;
@@ -486,9 +497,9 @@
             rd_beat_q         <= 8'd0;
             rd_error_accum_q  <= 1'b0;
             rd_resp_oob_q     <= 1'b0;
-            s_axi_rvalid      <= 1'b0;
-            s_axi_rresp       <= 2'b00;
-            s_axi_rlast       <= 1'b0;
+            s_axi_rvalid_int      <= 1'b0;
+            s_axi_rresp_int       <= 2'b00;
+            s_axi_rlast_int       <= 1'b0;
         end else begin
             logic rd_cmd_finish;
             logic rd_cmd_can_load;
@@ -497,7 +508,7 @@
             logic rd_enqueue;
             logic rd_dequeue;
 
-            rd_cmd_finish = r_fire && s_axi_rlast;
+            rd_cmd_finish = r_fire && s_axi_rlast_int;
             rd_cmd_can_load = !rd_cmd_valid_q || rd_cmd_finish;
             rd_cmd_load_from_queue = rd_cmd_can_load && (rd_count_q != '0);
             rd_cmd_load_from_ar = rd_cmd_can_load && (rd_count_q == '0) && ar_fire;
@@ -526,19 +537,19 @@
             endcase
 
             if (rd_issue_any) begin
-                s_axi_rvalid <= 1'b1;
-                s_axi_rlast  <= rd_issue_last;
-                s_axi_rresp  <= rd_issue_resp;
+                s_axi_rvalid_int <= 1'b1;
+                s_axi_rlast_int  <= rd_issue_last;
+                s_axi_rresp_int  <= rd_issue_resp;
                 rd_resp_oob_q <= rd_issue_fault;
                 if (rd_issue_fault) rd_error_accum_q <= 1'b1;
             end
 
             if (r_fire) begin
                 if (!rd_issue_any) begin
-                    s_axi_rvalid <= 1'b0;
-                    s_axi_rlast  <= 1'b0;
+                    s_axi_rvalid_int <= 1'b0;
+                    s_axi_rlast_int  <= 1'b0;
                 end
-                if (s_axi_rlast) begin
+                if (s_axi_rlast_int) begin
                     rd_cmd_valid_q   <= 1'b0;
                     rd_beat_q        <= 8'd0;
                     rd_error_accum_q <= 1'b0;
@@ -590,8 +601,8 @@
             wr_b_wr_ptr_q     <= '0;
             wr_b_rd_ptr_q     <= '0;
             wr_b_count_q      <= '0;
-            s_axi_bvalid      <= 1'b0;
-            s_axi_bresp       <= 2'b00;
+            s_axi_bvalid_int      <= 1'b0;
+            s_axi_bresp_int       <= 2'b00;
         end else begin
             logic wr_cmd_finish;
             logic wr_cmd_can_load;
@@ -668,13 +679,13 @@
             end
 
             if (b_fire) begin
-                s_axi_bvalid <= 1'b0;
+                s_axi_bvalid_int <= 1'b0;
                 wr_b_rd_ptr_q <= inc_wr_ptr(wr_b_rd_ptr_q);
             end
 
-            if (!s_axi_bvalid && (wr_b_count_q != '0)) begin
-                s_axi_bvalid <= 1'b1;
-                s_axi_bresp  <= wr_b_resp_q[wr_b_rd_ptr_q];
+            if (!s_axi_bvalid_int && (wr_b_count_q != '0)) begin
+                s_axi_bvalid_int <= 1'b1;
+                s_axi_bresp_int  <= wr_b_resp_q[wr_b_rd_ptr_q];
             end
 
             if (wr_b_push) begin

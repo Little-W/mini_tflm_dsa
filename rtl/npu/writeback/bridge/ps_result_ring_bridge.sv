@@ -28,14 +28,14 @@ module ps_result_ring_bridge #(
     input  wire logic signed [31:0] i_gemm_data [p_size],
     input  wire logic               i_gemm_inplace_valid = 1'b0,
     input  wire logic [p_ps_addr_width-1:0] i_gemm_inplace_addr = '0,
-    output logic                    o_inplace_busy,
+    output wire                    o_inplace_busy,
     input  wire logic [31:0]        i_group_rows,
-    output logic                    o_group_ready,
+    output wire                    o_group_ready,
 
     // VCE DW_CONV_2D 待量化写入接口
     input  wire logic               i_dw_enable,
     input  wire logic               i_dw_valid,
-    output logic                    o_dw_ready,
+    output wire                    o_dw_ready,
     input  wire logic               i_dw_tag,
     input  wire logic signed [31:0] i_dw_accumulator [p_size],
     input  wire logic [p_size-1:0]  i_dw_mask,
@@ -44,45 +44,58 @@ module ps_result_ring_bridge #(
     input  wire logic signed [31:0] i_dw_maximum,
     input  wire logic [31:0]        i_dw_address,
     input  wire logic [4:0]         i_dw_count,
-    output logic                    o_dw_param_we,
-    output logic                    o_dw_param_wr_slot,
-    output logic                    o_dw_param_rd_slot,
+    output wire                    o_dw_param_we,
+    output wire                    o_dw_param_wr_slot,
+    output wire                    o_dw_param_rd_slot,
 
     // 下游 vec_requant 主动窄 Fetch 读取接口
-    output logic                    o_fetch_avail,
-    output logic                    o_fetch_is_dw,
-    output logic [4:0]              o_fetch_dw_count,
+    output wire                    o_fetch_avail,
+    output wire                    o_fetch_is_dw,
+    output wire [4:0]              o_fetch_dw_count,
     input  wire logic               i_fetch_req,
     input  wire logic [3:0]         i_fetch_row_sel,
     input  wire logic [1:0]         i_fetch_batch_sel,
     input  wire logic               i_fetch_row_done,
-    output logic                    o_fetch_grant,
-    output logic                    o_fetch_rsp_valid,
-    output logic signed [31:0]      o_fetch_rsp_data [p_compute_lanes],
-    output logic                    o_fetch_rsp_is_dw,
+    output wire                    o_fetch_grant,
+    output wire                    o_fetch_rsp_valid,
+    output wire signed [31:0]      o_fetch_rsp_data [p_compute_lanes],
+    output wire                    o_fetch_rsp_is_dw,
 
     // 与 o_fetch_rsp_valid 同拍对齐的 VCE 元数据
-    output logic                       o_dw_meta_tag,
-    output logic [p_compute_lanes-1:0] o_dw_meta_mask,
-    output logic signed [31:0]         o_dw_meta_offset,
-    output logic signed [31:0]         o_dw_meta_min,
-    output logic signed [31:0]         o_dw_meta_max,
+    output wire                       o_dw_meta_tag,
+    output wire [p_compute_lanes-1:0] o_dw_meta_mask,
+    output wire signed [31:0]         o_dw_meta_offset,
+    output wire signed [31:0]         o_dw_meta_min,
+    output wire signed [31:0]         o_dw_meta_max,
 
     // 下游 oa_writer 按 1-bit dw_tag 组合查表获取目标写回地址与有效列数
     input  wire logic                  i_dw_lookup_tag,
-    output logic [31:0]                o_dw_lookup_addr,
-    output logic [4:0]                 o_dw_lookup_count,
+    output wire [31:0]                o_dw_lookup_addr,
+    output wire [4:0]                 o_dw_lookup_count,
 
     // 共享 PS SRAM 4-bank x 128-bit 仲裁端口（上游 ps_buffer / vector_shared_store 优先）
     input  wire logic                       i_ram_rd_busy,
     input  wire logic                       i_ram_wr_busy,
-    output logic [3:0]                      o_ram_wr_en,
-    output logic [p_ps_addr_width-1:0]      o_ram_wr_addr [0:3],
-    output logic [127:0]                    o_ram_wr_data [0:3],
-    output logic [3:0]                      o_ram_rd_en,
-    output logic [p_ps_addr_width-1:0]      o_ram_rd_addr [0:3],
+    output wire [3:0]                      o_ram_wr_en,
+    output wire [p_ps_addr_width-1:0]      o_ram_wr_addr [0:3],
+    output wire [127:0]                    o_ram_wr_data [0:3],
+    output wire [3:0]                      o_ram_rd_en,
+    output wire [p_ps_addr_width-1:0]      o_ram_rd_addr [0:3],
     input  wire logic [127:0]               i_ram_rd_data [0:3]
 );
+  logic signed [31:0] o_fetch_rsp_data_int [p_compute_lanes];
+  logic [3:0] o_ram_wr_en_int;
+  logic [p_ps_addr_width-1:0] o_ram_wr_addr_int [0:3];
+  logic [127:0] o_ram_wr_data_int [0:3];
+  logic [3:0] o_ram_rd_en_int;
+  logic [p_ps_addr_width-1:0] o_ram_rd_addr_int [0:3];
+  assign o_fetch_rsp_data = o_fetch_rsp_data_int;
+  assign o_ram_wr_en = o_ram_wr_en_int;
+  assign o_ram_wr_addr = o_ram_wr_addr_int;
+  assign o_ram_wr_data = o_ram_wr_data_int;
+  assign o_ram_rd_en = o_ram_rd_en_int;
+  assign o_ram_rd_addr = o_ram_rd_addr_int;
+
     localparam int unsigned ROW_W              = $clog2(p_ring_rows);
     localparam int unsigned PTR_W              = ROW_W + 1;
     localparam int unsigned TILE_SLOTS         = p_ring_rows / p_size;
@@ -237,9 +250,9 @@ module ps_result_ring_bridge #(
             i_gemm_inplace_addr : (i_ring_base_addr + wr_row_offset);
 
         for (int b = 0; b < 4; b++) begin
-            o_ram_wr_en[b]   = gemm_wr_fire;
-            o_ram_wr_addr[b] = wr_addr_eff;
-            o_ram_wr_data[b] = (i_is_mode && !i_dw_enable) ?
+            o_ram_wr_en_int[b]   = gemm_wr_fire;
+            o_ram_wr_addr_int[b] = wr_addr_eff;
+            o_ram_wr_data_int[b] = (i_is_mode && !i_dw_enable) ?
                 wr_chunks[2'(b) - is_wr_row_q[1:0]] : wr_chunks[b];
         end
     end
@@ -265,25 +278,25 @@ module ps_result_ring_bridge #(
     always_comb begin
         logic [3:0] is_rd_row_off;
         is_rd_row_off = 4'd0;
-        o_ram_rd_en = 4'b0000;
+        o_ram_rd_en_int = 4'b0000;
         for (int b = 0; b < 4; b++) begin
-            o_ram_rd_addr[b] = i_ring_base_addr;
+            o_ram_rd_addr_int[b] = i_ring_base_addr;
         end
         for (int b = 0; b < 4; b++) begin
             is_rd_row_off = {is_sram_batch4, 2'(2'(b) - is_sram_g)};
             if (i_is_mode) begin
-                o_ram_rd_addr[b] = is_slot_base_q[is_rd_slot_q] +
+                o_ram_rd_addr_int[b] = is_slot_base_q[is_rd_slot_q] +
                     p_ps_addr_width'((is_rd_row_off <= is_slot_last_row_q[is_rd_slot_q]) ? is_rd_row_off : 4'd0);
             end else begin
-                o_ram_rd_addr[b] = ws_rd_addr;
+                o_ram_rd_addr_int[b] = ws_rd_addr;
             end
         end
         if (i_is_mode && !o_fetch_is_dw) begin
             if (is_sram_rd_fire) begin
-                o_ram_rd_en = 4'b1111;
+                o_ram_rd_en_int = 4'b1111;
             end
         end else if (o_fetch_grant && !o_fetch_is_dw) begin
-            o_ram_rd_en = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
+            o_ram_rd_en_int = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
         end
     end
 
@@ -299,8 +312,8 @@ module ps_result_ring_bridge #(
                 logic [127:0] mem_q [p_ring_rows];
                 logic [127:0] rdata_q;
                 always_ff @(posedge clk) begin
-                    if (o_ram_wr_en[b]) mem_q[o_ram_wr_addr[b][ROW_W-1:0]] <= o_ram_wr_data[b];
-                    if (o_ram_rd_en[b]) rdata_q <= mem_q[o_ram_rd_addr[b][ROW_W-1:0]];
+                    if (o_ram_wr_en_int[b]) mem_q[o_ram_wr_addr_int[b][ROW_W-1:0]] <= o_ram_wr_data_int[b];
+                    if (o_ram_rd_en_int[b]) rdata_q <= mem_q[o_ram_rd_addr_int[b][ROW_W-1:0]];
                 end
                 assign ram_rd_data_eff[b] = rdata_q;
             end
@@ -497,11 +510,11 @@ module ps_result_ring_bridge #(
     always_comb begin
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             if (rsp_is_dw_q) begin
-                o_fetch_rsp_data[lane] = rsp_dw_data_q[lane];
+                o_fetch_rsp_data_int[lane] = rsp_dw_data_q[lane];
             end else if (rsp_is_mode_q) begin
-                o_fetch_rsp_data[lane] = is_rsp_data[lane];
+                o_fetch_rsp_data_int[lane] = is_rsp_data[lane];
             end else begin
-                o_fetch_rsp_data[lane] = $signed(
+                o_fetch_rsp_data_int[lane] = $signed(
                     ram_rd_data_eff[2'((32'(rsp_bank_q) << BANK_BATCH_SHIFT) + (32'(lane) >> 2))][(lane & 3)*32 +: 32]
                 );
             end
@@ -703,8 +716,8 @@ module ps_result_ring_bridge #(
             assert (!(seg_push && !seg_pop && (seg_cnt_q == SEG_CNT_W'(SEG_DEPTH))))
                 else $fatal(1, "ps_result_ring_bridge: WS inplace RLE segment FIFO overflow");
             for (int b = 0; b < 4; b++) begin
-                if (o_ram_wr_en[b] && o_ram_rd_en[b]) begin
-                    assert (o_ram_wr_addr[b] != o_ram_rd_addr[b])
+                if (o_ram_wr_en_int[b] && o_ram_rd_en_int[b]) begin
+                    assert (o_ram_wr_addr_int[b] != o_ram_rd_addr_int[b])
                         else $fatal(1, "ps_result_ring_bridge: same-cycle same-address PS SRAM collision on bank %0d", b);
                 end
             end

@@ -14,7 +14,7 @@ module ps_frame_prepare_branch (
     input wire logic i_commit_next_complete, // 当前提交后本帧的全部行已完成
     input wire logic i_single_row, // 当前帧只包含一行数据
     input wire logic i_branch_enable, // 当前命令状态允许选择此接收分支
-    output logic o_ready // 当前请求可由所选分支接收
+    output wire o_ready // 当前请求可由所选分支接收
 );
     assign o_ready = i_request_qualified && i_branch_enable &&
         (i_initial_or_other || !i_encoder_done || !i_commit_next_complete || !i_single_row);
@@ -29,7 +29,7 @@ module ps_frame_prepare_enable (
     input wire logic i_command_present, // 当前命令槽已保存一个帧命令
     input wire logic i_control_complete, // 当前帧控制状态已满足完成条件
     input wire logic i_data_idle, // 同步读取和解码返回队列均已空闲
-    output logic o_eligible // 当前周期可以准备所保存的新帧
+    output wire o_eligible // 当前周期可以准备所保存的新帧
 );
     assign o_eligible = i_request_qualified &&
         (!i_command_present || (i_control_complete && i_data_idle));
@@ -45,7 +45,7 @@ module ps_frame_ready_select (
     input wire logic i_idle, // 空闲命令槽已满足新帧准备条件。
     input wire logic i_completing, // 当前命令完成后可以立即接收新帧。
     input wire logic i_data_idle, // 返回流水线与解码队列均已清空。
-    output logic o_ready // 当前帧请求可以在本周期被接收。
+    output wire o_ready // 当前帧请求可以在本周期被接收。
 );
     assign o_ready = i_request && !i_fault &&
         (i_existing || i_idle || (i_completing && i_data_idle));
@@ -62,7 +62,7 @@ module ps_frame_read_enable (
     input wire logic i_first_ready, // 首行状态及同地址访问检查允许读取。
     input wire logic i_continue_ready, // 后续行状态和解码缓冲空间允许读取。
     input wire logic i_fault, // 当前存储容量或访问状态存在错误。
-    output logic o_read_enable // 当前周期向部分和存储发出读取请求。
+    output wire o_read_enable // 当前周期向部分和存储发出读取请求。
 );
     (* keep = 1 *) logic requested_read, accepted_read;
     // 请求状态和接受资格分别提前准备，接受脉冲仅参与最后的二路选择。
@@ -79,7 +79,7 @@ module ps_frame_address_increment #(
     parameter int unsigned p_width = 12
 ) (
     input wire logic [p_width-1:0] i_address, // 当前行地址。
-    output logic [p_width-1:0] o_next // 递增一行后的模地址。
+    output wire [p_width-1:0] o_next // 递增一行后的模地址。
 );
     assign o_next = i_address + p_width'(1);
 endmodule

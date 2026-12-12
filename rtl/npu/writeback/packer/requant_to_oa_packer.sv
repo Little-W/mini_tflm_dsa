@@ -18,7 +18,7 @@ module requant_to_oa_packer #(
 
     // 上游 vec_requant 窄流输出接口
     input  wire logic                       i_in_valid,
-    output logic                            o_in_ready,
+    output wire                            o_in_ready,
     input  wire logic signed [7:0]          i_in_s8  [p_compute_lanes],
     input  wire logic signed [15:0]         i_in_s16 [p_compute_lanes],
     input  wire logic [p_compute_lanes-1:0] i_in_mask,
@@ -29,12 +29,12 @@ module requant_to_oa_packer #(
     input  wire logic                       i_in_half_lanes = 1'b0,
 
     // 下游 oa_writer 直连握手接口
-    output logic                            o_out_valid,
+    output wire                            o_out_valid,
     input  wire logic                       i_out_ready,
-    output logic [p_bus_width-1:0]          o_out_data,
-    output logic [p_bus_width/8-1:0]        o_out_mask,
-    output logic                            o_out_is_dw,
-    output logic                            o_out_dw_tag
+    output wire [p_bus_width-1:0]          o_out_data,
+    output wire [p_bus_width/8-1:0]        o_out_mask,
+    output wire                            o_out_is_dw,
+    output wire                            o_out_dw_tag
 );
     localparam int unsigned p_bus_bytes = p_bus_width / 8;
 

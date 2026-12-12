@@ -38,18 +38,18 @@ module npu_operand_cache_bridge #(
     input wire logic i_run_lhs_tile_packed, // 当前任务的左操作数采用分块打包存储。
     input wire logic i_run_rhs_tile_packed, // 当前任务的右操作数采用分块打包存储。
     input wire logic i_sa_ready, // 计算阵列及其控制逻辑允许接收任务。
-    output logic o_cache_axi_arready, // 操作数请求侧的 AXI 接口：能够接收读地址请求。
-    output logic [p_bus_width-1:0] o_cache_axi_rdata, // 操作数请求侧的 AXI 接口：读取响应的数据。
-    output logic o_cache_axi_rlast, // 操作数请求侧的 AXI 接口：当前读突发的最后一拍。
-    output logic [1:0] o_cache_axi_rresp, // 操作数请求侧的 AXI 接口：读取响应的状态编码。
-    output logic o_cache_axi_rvalid, // 操作数请求侧的 AXI 接口：返回的读取数据有效。
-    output logic [p_reg_width-1:0] o_legacy_axi_araddr, // 外部读取侧的 AXI 接口：读事务起始字节地址。
-    output logic [1:0] o_legacy_axi_arburst, // 外部读取侧的 AXI 接口：读事务的突发类型。
-    output logic [7:0] o_legacy_axi_arlen, // 外部读取侧的 AXI 接口：读突发的传输拍数减一。
-    output logic [2:0] o_legacy_axi_arsize, // 外部读取侧的 AXI 接口：每拍读取字节数的二进制对数。
-    output logic o_legacy_axi_arvalid, // 外部读取侧的 AXI 接口：读地址请求有效。
-    output logic o_legacy_axi_rready, // 外部读取侧的 AXI 接口：能够接收读取响应。
-    output logic o_operand_cache_idle // 操作数缓存及其读取事务均已空闲。
+    output wire o_cache_axi_arready, // 操作数请求侧的 AXI 接口：能够接收读地址请求。
+    output wire [p_bus_width-1:0] o_cache_axi_rdata, // 操作数请求侧的 AXI 接口：读取响应的数据。
+    output wire o_cache_axi_rlast, // 操作数请求侧的 AXI 接口：当前读突发的最后一拍。
+    output wire [1:0] o_cache_axi_rresp, // 操作数请求侧的 AXI 接口：读取响应的状态编码。
+    output wire o_cache_axi_rvalid, // 操作数请求侧的 AXI 接口：返回的读取数据有效。
+    output wire [p_reg_width-1:0] o_legacy_axi_araddr, // 外部读取侧的 AXI 接口：读事务起始字节地址。
+    output wire [1:0] o_legacy_axi_arburst, // 外部读取侧的 AXI 接口：读事务的突发类型。
+    output wire [7:0] o_legacy_axi_arlen, // 外部读取侧的 AXI 接口：读突发的传输拍数减一。
+    output wire [2:0] o_legacy_axi_arsize, // 外部读取侧的 AXI 接口：每拍读取字节数的二进制对数。
+    output wire o_legacy_axi_arvalid, // 外部读取侧的 AXI 接口：读地址请求有效。
+    output wire o_legacy_axi_rready, // 外部读取侧的 AXI 接口：能够接收读取响应。
+    output wire o_operand_cache_idle // 操作数缓存及其读取事务均已空闲。
 );
 
     generate if (p_bus_width == 32) begin : g_operand_cache

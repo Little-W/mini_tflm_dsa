@@ -8,8 +8,11 @@ module borrow_select_subtract #(
 ) (
     input  wire logic [p_width-1:0] i_a /* 第一输入操作数。 */,
     input  wire logic [p_width-1:0] i_b /* 第二输入操作数。 */,
-    output logic [p_width:0] o_difference /* 第一操作数减去第二操作数的定宽结果。 */
+    output wire [p_width:0] o_difference /* 第一操作数减去第二操作数的定宽结果。 */
 );
+  logic [p_width:0] o_difference_int;
+  assign o_difference = o_difference_int;
+
     localparam int unsigned p_groups = (p_width+p_group_width-1)/p_group_width;
     logic [p_groups:0] borrow;
     logic [p_width:0] difference_value;
@@ -47,8 +50,8 @@ module borrow_select_subtract #(
     // 未知输入保持 SystemVerilog 定宽减法的四态传播规则。
     always_comb begin
         case (^{i_a, i_b})
-            1'b0, 1'b1: o_difference = difference_value;
-            default: o_difference = 'x;
+            1'b0, 1'b1: o_difference_int = difference_value;
+            default: o_difference_int = 'x;
         endcase
     end
 endmodule

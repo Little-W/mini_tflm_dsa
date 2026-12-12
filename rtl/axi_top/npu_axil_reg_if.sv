@@ -52,77 +52,192 @@
     output wire                         s_axil_rvalid /* AXI-Lite 从接口的读响应有效。 */,
     input  wire                         s_axil_rready /* AXI-Lite 从接口的可接收读响应。 */,
 
-    output logic                        calc_start /* 启动已配置的 NPU 任务。 */,
-    output logic                        cfg_conv_enable /* 启用卷积输入展开。 */,
-    output logic                        cfg_vector_enable /* 选择向量计算任务。 */,
-    output logic [3:0]                  cfg_vector_op /* 向量运算类型编码。 */,
-    output logic                        cfg_vector_s16 /* 选择十六位向量数据格式。 */,
-    output logic [31:0]                 cfg_vector_length /* 向量元素总数。 */,
-    output logic signed [31:0]          cfg_add_input1_multiplier /* ADD 第一输入的量化乘数。 */,
-    output logic signed [31:0]          cfg_add_input1_shift /* ADD 第一输入的量化移位量。 */,
-    output logic signed [31:0]          cfg_add_input2_multiplier /* ADD 第二输入的量化乘数。 */,
-    output logic signed [31:0]          cfg_add_input2_shift /* ADD 第二输入的量化移位量。 */,
-    output logic signed [31:0]          cfg_add_left_shift /* ADD 输入共同使用的左移位数。 */,
+    output wire                        calc_start /* 启动已配置的 NPU 任务。 */,
+    output wire                        cfg_conv_enable /* 启用卷积输入展开。 */,
+    output wire                        cfg_vector_enable /* 选择向量计算任务。 */,
+    output wire [3:0]                  cfg_vector_op /* 向量运算类型编码。 */,
+    output wire                        cfg_vector_s16 /* 选择十六位向量数据格式。 */,
+    output wire [31:0]                 cfg_vector_length /* 向量元素总数。 */,
+    output wire signed [31:0]          cfg_add_input1_multiplier /* ADD 第一输入的量化乘数。 */,
+    output wire signed [31:0]          cfg_add_input1_shift /* ADD 第一输入的量化移位量。 */,
+    output wire signed [31:0]          cfg_add_input2_multiplier /* ADD 第二输入的量化乘数。 */,
+    output wire signed [31:0]          cfg_add_input2_shift /* ADD 第二输入的量化移位量。 */,
+    output wire signed [31:0]          cfg_add_left_shift /* ADD 输入共同使用的左移位数。 */,
     output conv_im2col_pkg::conv_cfg_t    cfg_conv /* 卷积尺寸、填充、步长与地址配置。 */,
-    output logic                        cfg_16bits_ia /* 输入激活采用十六位元素。 */,
-    output logic                        cfg_16x8 /* 选择十六位输入与八位权重的计算格式。 */,
-    output logic                        cfg_dataflow_mode /* 矩阵数据流模式，零为 WS，一为 IS。 */,
-    output logic                        cfg_lhs_tile_packed /* 左操作数按矩阵分块连续存放。 */,
-    output logic                        cfg_rhs_tile_packed /* 右操作数按矩阵分块连续存放。 */,
-    output logic                        use_per_channel /* 启用逐通道量化参数。 */,
-    output logic [REG_WIDTH-1:0]        cfg_ia_reuse_num /* 输入激活分块的复用数量。 */,
-    output logic [REG_WIDTH-1:0]        cfg_w_reuse_num /* 权重分块的复用数量。 */,
-    output logic [REG_WIDTH-1:0] cfg_row_groups /* 流式维度的分块组数，WS 对应输出行，IS 对应输出列。 */,
-    output logic [REG_WIDTH-1:0] cfg_row_tail_tiles /* 最后一个流式维度分组的有效分块数。 */,
-    output logic [REG_WIDTH-1:0] cfg_col_groups /* 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。 */,
-    output logic [REG_WIDTH-1:0] cfg_col_tail_tiles /* 最后一个驻留维度分组的有效分块数。 */,
-    output logic [31:0] cfg_ps_control /* 部分和帧调度控制字。 */,
-    output logic [31:0] cfg_shared_ia_banks /* 分配给输入激活的共享存储块数量。 */,
+    output wire                        cfg_16bits_ia /* 输入激活采用十六位元素。 */,
+    output wire                        cfg_16x8 /* 选择十六位输入与八位权重的计算格式。 */,
+    output wire                        cfg_dataflow_mode /* 矩阵数据流模式，零为 WS，一为 IS。 */,
+    output wire                        cfg_lhs_tile_packed /* 左操作数按矩阵分块连续存放。 */,
+    output wire                        cfg_rhs_tile_packed /* 右操作数按矩阵分块连续存放。 */,
+    output wire                        use_per_channel /* 启用逐通道量化参数。 */,
+    output wire [REG_WIDTH-1:0]        cfg_ia_reuse_num /* 输入激活分块的复用数量。 */,
+    output wire [REG_WIDTH-1:0]        cfg_w_reuse_num /* 权重分块的复用数量。 */,
+    output wire [REG_WIDTH-1:0] cfg_row_groups /* 流式维度的分块组数，WS 对应输出行，IS 对应输出列。 */,
+    output wire [REG_WIDTH-1:0] cfg_row_tail_tiles /* 最后一个流式维度分组的有效分块数。 */,
+    output wire [REG_WIDTH-1:0] cfg_col_groups /* 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。 */,
+    output wire [REG_WIDTH-1:0] cfg_col_tail_tiles /* 最后一个驻留维度分组的有效分块数。 */,
+    output wire [31:0] cfg_ps_control /* 部分和帧调度控制字。 */,
+    output wire [31:0] cfg_shared_ia_banks /* 分配给输入激活的共享存储块数量。 */,
 
-    output logic [REG_WIDTH-1:0]        lhs_base /* 左操作数起始字节地址。 */,
-    output logic [REG_WIDTH-1:0]        rhs_base /* 右操作数起始字节地址。 */,
-    output logic [REG_WIDTH-1:0]        dst_base /* 输出矩阵起始字节地址。 */,
-    output logic [REG_WIDTH-1:0]        bias_base /* 偏置起始字节地址。 */,
-    output logic signed [REG_WIDTH-1:0] lhs_zp /* 左操作数量化零点。 */,
-    output logic signed [REG_WIDTH-1:0] rhs_zp /* 右操作数量化零点。 */,
-    output logic signed [REG_WIDTH-1:0] dst_zp /* 输出量化零点。 */,
-    output logic signed [REG_WIDTH-1:0] q_mult_pt /* 逐张量量化乘数。 */,
-    output logic signed [REG_WIDTH-1:0] q_shift_pt /* 逐张量量化移位量。 */,
-    output logic [REG_WIDTH-1:0]        k /* 输出矩阵行数。 */,
-    output logic [REG_WIDTH-1:0]        n /* 矩阵乘法的归约长度。 */,
-    output logic [REG_WIDTH-1:0]        m /* 输出矩阵列数。 */,
-    output logic [REG_WIDTH-1:0]        lhs_row_stride_b /* 左操作数相邻行的字节步长。 */,
-    output logic [REG_WIDTH-1:0]        rhs_col_stride_b /* 右操作数相邻列的字节步长。 */,
-    output logic [REG_WIDTH-1:0]        dst_row_stride_b /* 输出矩阵相邻行的字节步长。 */,
-    output logic signed [REG_WIDTH-1:0] act_min /* 输出激活裁剪下限。 */,
-    output logic signed [REG_WIDTH-1:0] act_max /* 输出激活裁剪上限。 */,
+    output wire [REG_WIDTH-1:0]        lhs_base /* 左操作数起始字节地址。 */,
+    output wire [REG_WIDTH-1:0]        rhs_base /* 右操作数起始字节地址。 */,
+    output wire [REG_WIDTH-1:0]        dst_base /* 输出矩阵起始字节地址。 */,
+    output wire [REG_WIDTH-1:0]        bias_base /* 偏置起始字节地址。 */,
+    output wire signed [REG_WIDTH-1:0] lhs_zp /* 左操作数量化零点。 */,
+    output wire signed [REG_WIDTH-1:0] rhs_zp /* 右操作数量化零点。 */,
+    output wire signed [REG_WIDTH-1:0] dst_zp /* 输出量化零点。 */,
+    output wire signed [REG_WIDTH-1:0] q_mult_pt /* 逐张量量化乘数。 */,
+    output wire signed [REG_WIDTH-1:0] q_shift_pt /* 逐张量量化移位量。 */,
+    output wire [REG_WIDTH-1:0]        k /* 输出矩阵行数。 */,
+    output wire [REG_WIDTH-1:0]        n /* 矩阵乘法的归约长度。 */,
+    output wire [REG_WIDTH-1:0]        m /* 输出矩阵列数。 */,
+    output wire [REG_WIDTH-1:0]        lhs_row_stride_b /* 左操作数相邻行的字节步长。 */,
+    output wire [REG_WIDTH-1:0]        rhs_col_stride_b /* 右操作数相邻列的字节步长。 */,
+    output wire [REG_WIDTH-1:0]        dst_row_stride_b /* 输出矩阵相邻行的字节步长。 */,
+    output wire signed [REG_WIDTH-1:0] act_min /* 输出激活裁剪下限。 */,
+    output wire signed [REG_WIDTH-1:0] act_max /* 输出激活裁剪上限。 */,
 
     input  wire                         npu_sa_ready /* NPU 可接收新任务。 */,
     input  wire                         npu_done_valid /* 任务完成状态有效。 */,
     output wire                         npu_done_ready /* 可接收任务完成状态。 */,
     input  wire [1:0]                   npu_err_code /* 本次任务错误码。 */,
     input  wire [4:0]                   s16_task_status /* 最近一次十六位空间任务状态。 */,
-    output logic                        cfg_zo_perturb_en /* LCV-QZO Phase 0 权重 ±1 扰动使能。 */,
-    output logic [1:0]                  cfg_zo_vpu_mode /* LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。 */,
-    output logic                        zo_seed_load_pulse /* LCV-QZO LFSR 种子装载与 L1 清零单拍脉冲。 */,
-    output logic                        cfg_zo_rwh_en /* ORCA-QZO 随机化 Walsh-Hadamard 正交扰动使能。 */,
-    output logic                        cfg_zo_sr_en /* ORCA-QZO 8 位 LFSR 硬件随机舍入使能。 */,
-    output logic                        cfg_zo_ema_nodecay /* ORCA-QZO 交错微批无衰减累积使能。 */,
-    output logic                        cfg_zo_cls_en /* ORCA-QZO 按类掩码更新使能。 */,
-    output logic [3:0]                  cfg_zo_target_cls /* ORCA-QZO 目标类别索引。 */,
-    output logic [3:0]                  cfg_zo_num_classes /* ORCA-QZO 类别总数（0 按 1 处理）。 */,
-    output logic [5:0]                  cfg_zo_h_idx /* ORCA-QZO 64 维 Walsh-Hadamard 行索引。 */,
-    output logic                        cfg_zo_coord_en /* ORCA-QZO v3.2 单列坐标扰动使能 (SC-BCGE+)。 */,
-    output logic                        cfg_zo_mu_sel /* ORCA-QZO v3.2 扰动步长选择：0 为 mu=4，1 为 mu=2。 */,
-    output logic [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
-    output logic signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
-    output logic signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
+    output wire                        cfg_zo_perturb_en /* LCV-QZO Phase 0 权重 ±1 扰动使能。 */,
+    output wire [1:0]                  cfg_zo_vpu_mode /* LCV-QZO VPU 模式：00 正常，01 EMA，10 UPD。 */,
+    output wire                        zo_seed_load_pulse /* LCV-QZO LFSR 种子装载与 L1 清零单拍脉冲。 */,
+    output wire                        cfg_zo_rwh_en /* ORCA-QZO 随机化 Walsh-Hadamard 正交扰动使能。 */,
+    output wire                        cfg_zo_sr_en /* ORCA-QZO 8 位 LFSR 硬件随机舍入使能。 */,
+    output wire                        cfg_zo_ema_nodecay /* ORCA-QZO 交错微批无衰减累积使能。 */,
+    output wire                        cfg_zo_cls_en /* ORCA-QZO 按类掩码更新使能。 */,
+    output wire [3:0]                  cfg_zo_target_cls /* ORCA-QZO 目标类别索引。 */,
+    output wire [3:0]                  cfg_zo_num_classes /* ORCA-QZO 类别总数（0 按 1 处理）。 */,
+    output wire [5:0]                  cfg_zo_h_idx /* ORCA-QZO 64 维 Walsh-Hadamard 行索引。 */,
+    output wire                        cfg_zo_coord_en /* ORCA-QZO v3.2 单列坐标扰动使能 (SC-BCGE+)。 */,
+    output wire                        cfg_zo_mu_sel /* ORCA-QZO v3.2 扰动步长选择：0 为 mu=4，1 为 mu=2。 */,
+    output wire [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
+    output wire signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
+    output wire signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
     input  wire [4:0]                   zo_clz_k_out /* LCV-QZO CLZ24 动态移位量。 */,
     input  wire [31:0]                  zo_l1_abs_acc /* LCV-QZO 32 位 L1 累加值。 */,
 
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */
 );
+  logic calc_start_int;
+  logic cfg_conv_enable_int;
+  logic cfg_vector_enable_int;
+  logic [3:0] cfg_vector_op_int;
+  logic cfg_vector_s16_int;
+  logic [31:0] cfg_vector_length_int;
+  logic signed [31:0] cfg_add_input1_multiplier_int;
+  logic signed [31:0] cfg_add_input1_shift_int;
+  logic signed [31:0] cfg_add_input2_multiplier_int;
+  logic signed [31:0] cfg_add_input2_shift_int;
+  logic signed [31:0] cfg_add_left_shift_int;
+  logic cfg_16bits_ia_int;
+  logic cfg_16x8_int;
+  logic cfg_dataflow_mode_int;
+  logic cfg_lhs_tile_packed_int;
+  logic cfg_rhs_tile_packed_int;
+  logic use_per_channel_int;
+  logic [REG_WIDTH-1:0] cfg_ia_reuse_num_int;
+  logic [REG_WIDTH-1:0] cfg_w_reuse_num_int;
+  logic [REG_WIDTH-1:0] cfg_row_groups_int;
+  logic [REG_WIDTH-1:0] cfg_row_tail_tiles_int;
+  logic [REG_WIDTH-1:0] cfg_col_groups_int;
+  logic [REG_WIDTH-1:0] cfg_col_tail_tiles_int;
+  logic [31:0] cfg_ps_control_int;
+  logic [31:0] cfg_shared_ia_banks_int;
+  logic [REG_WIDTH-1:0] lhs_base_int;
+  logic [REG_WIDTH-1:0] rhs_base_int;
+  logic [REG_WIDTH-1:0] dst_base_int;
+  logic [REG_WIDTH-1:0] bias_base_int;
+  logic signed [REG_WIDTH-1:0] lhs_zp_int;
+  logic signed [REG_WIDTH-1:0] rhs_zp_int;
+  logic signed [REG_WIDTH-1:0] dst_zp_int;
+  logic signed [REG_WIDTH-1:0] q_mult_pt_int;
+  logic signed [REG_WIDTH-1:0] q_shift_pt_int;
+  logic [REG_WIDTH-1:0] k_int;
+  logic [REG_WIDTH-1:0] n_int;
+  logic [REG_WIDTH-1:0] m_int;
+  logic [REG_WIDTH-1:0] lhs_row_stride_b_int;
+  logic [REG_WIDTH-1:0] rhs_col_stride_b_int;
+  logic [REG_WIDTH-1:0] dst_row_stride_b_int;
+  logic signed [REG_WIDTH-1:0] act_min_int;
+  logic signed [REG_WIDTH-1:0] act_max_int;
+  logic cfg_zo_perturb_en_int;
+  logic [1:0] cfg_zo_vpu_mode_int;
+  logic zo_seed_load_pulse_int;
+  logic cfg_zo_rwh_en_int;
+  logic cfg_zo_sr_en_int;
+  logic cfg_zo_ema_nodecay_int;
+  logic cfg_zo_cls_en_int;
+  logic [3:0] cfg_zo_target_cls_int;
+  logic [3:0] cfg_zo_num_classes_int;
+  logic [5:0] cfg_zo_h_idx_int;
+  logic cfg_zo_coord_en_int;
+  logic cfg_zo_mu_sel_int;
+  logic [31:0] cfg_zo_seed_int;
+  logic signed [7:0] cfg_zo_diff_i8_int;
+  logic signed [15:0] cfg_zo_neg_lr_q8_int;
+  assign calc_start = calc_start_int;
+  assign cfg_conv_enable = cfg_conv_enable_int;
+  assign cfg_vector_enable = cfg_vector_enable_int;
+  assign cfg_vector_op = cfg_vector_op_int;
+  assign cfg_vector_s16 = cfg_vector_s16_int;
+  assign cfg_vector_length = cfg_vector_length_int;
+  assign cfg_add_input1_multiplier = cfg_add_input1_multiplier_int;
+  assign cfg_add_input1_shift = cfg_add_input1_shift_int;
+  assign cfg_add_input2_multiplier = cfg_add_input2_multiplier_int;
+  assign cfg_add_input2_shift = cfg_add_input2_shift_int;
+  assign cfg_add_left_shift = cfg_add_left_shift_int;
+  assign cfg_16bits_ia = cfg_16bits_ia_int;
+  assign cfg_16x8 = cfg_16x8_int;
+  assign cfg_dataflow_mode = cfg_dataflow_mode_int;
+  assign cfg_lhs_tile_packed = cfg_lhs_tile_packed_int;
+  assign cfg_rhs_tile_packed = cfg_rhs_tile_packed_int;
+  assign use_per_channel = use_per_channel_int;
+  assign cfg_ia_reuse_num = cfg_ia_reuse_num_int;
+  assign cfg_w_reuse_num = cfg_w_reuse_num_int;
+  assign cfg_row_groups = cfg_row_groups_int;
+  assign cfg_row_tail_tiles = cfg_row_tail_tiles_int;
+  assign cfg_col_groups = cfg_col_groups_int;
+  assign cfg_col_tail_tiles = cfg_col_tail_tiles_int;
+  assign cfg_ps_control = cfg_ps_control_int;
+  assign cfg_shared_ia_banks = cfg_shared_ia_banks_int;
+  assign lhs_base = lhs_base_int;
+  assign rhs_base = rhs_base_int;
+  assign dst_base = dst_base_int;
+  assign bias_base = bias_base_int;
+  assign lhs_zp = lhs_zp_int;
+  assign rhs_zp = rhs_zp_int;
+  assign dst_zp = dst_zp_int;
+  assign q_mult_pt = q_mult_pt_int;
+  assign q_shift_pt = q_shift_pt_int;
+  assign k = k_int;
+  assign n = n_int;
+  assign m = m_int;
+  assign lhs_row_stride_b = lhs_row_stride_b_int;
+  assign rhs_col_stride_b = rhs_col_stride_b_int;
+  assign dst_row_stride_b = dst_row_stride_b_int;
+  assign act_min = act_min_int;
+  assign act_max = act_max_int;
+  assign cfg_zo_perturb_en = cfg_zo_perturb_en_int;
+  assign cfg_zo_vpu_mode = cfg_zo_vpu_mode_int;
+  assign zo_seed_load_pulse = zo_seed_load_pulse_int;
+  assign cfg_zo_rwh_en = cfg_zo_rwh_en_int;
+  assign cfg_zo_sr_en = cfg_zo_sr_en_int;
+  assign cfg_zo_ema_nodecay = cfg_zo_ema_nodecay_int;
+  assign cfg_zo_cls_en = cfg_zo_cls_en_int;
+  assign cfg_zo_target_cls = cfg_zo_target_cls_int;
+  assign cfg_zo_num_classes = cfg_zo_num_classes_int;
+  assign cfg_zo_h_idx = cfg_zo_h_idx_int;
+  assign cfg_zo_coord_en = cfg_zo_coord_en_int;
+  assign cfg_zo_mu_sel = cfg_zo_mu_sel_int;
+  assign cfg_zo_seed = cfg_zo_seed_int;
+  assign cfg_zo_diff_i8 = cfg_zo_diff_i8_int;
+  assign cfg_zo_neg_lr_q8 = cfg_zo_neg_lr_q8_int;
+
 
     localparam int unsigned STRB_WIDTH = AXIL_DATA_WIDTH / 8;
 
@@ -239,7 +354,7 @@
     wire [6:0]  rd_idx       = rd_word_addr[6:0];
     wire ctrl_start_commit = write_commit && !npu_busy_q && npu_sa_ready && (wr_word_addr == REG_CTRL) && wr_strb[0] && wr_data[0];
 
-    wire [31:0] shared_ia_banks_next = apply_wstrb(cfg_shared_ia_banks, wr_data, wr_strb);
+    wire [31:0] shared_ia_banks_next = apply_wstrb(cfg_shared_ia_banks_int, wr_data, wr_strb);
     wire shared_allocation_valid = SHARED_CAPABLE && shared_ia_banks_next < 32 &&
         SHARED_IA_BANK_MASK[shared_ia_banks_next[4:0]];
 
@@ -339,7 +454,7 @@
 `endif
 
     wire [31:0] shared_ia_bytes = SHARED_CAPABLE ?
-        (32'(cfg_shared_ia_banks[p_shared_count_width-1:0]) * 32'(SHARED_BANK_BYTES)) : 32'(IA_CACHE_BYTES);
+        (32'(cfg_shared_ia_banks_int[p_shared_count_width-1:0]) * 32'(SHARED_BANK_BYTES)) : 32'(IA_CACHE_BYTES);
     wire [31:0] shared_ps_bytes = SHARED_CAPABLE ?
         (32'(SHARED_TOTAL_BYTES) - shared_ia_bytes) : 32'(PS_POOL_BYTES);
 
@@ -359,29 +474,29 @@
         if (rd_in_range) begin
             case (rd_idx)
 `ifdef ASIC_SYNTHESIS
-                7'h04: read_data_next = lhs_base;
-                7'h05: read_data_next = rhs_base;
-                7'h06: read_data_next = dst_base;
-                7'h07: read_data_next = bias_base;
-                7'h08: read_data_next = k;
-                7'h09: read_data_next = n;
-                7'h0a: read_data_next = m;
-                7'h0b: read_data_next = lhs_row_stride_b;
-                7'h0c: read_data_next = rhs_col_stride_b;
-                7'h0d: read_data_next = dst_row_stride_b;
-                7'h0e: read_data_next = lhs_zp;
-                7'h0f: read_data_next = rhs_zp;
-                7'h10: read_data_next = dst_zp;
-                7'h11: read_data_next = q_mult_pt;
-                7'h12: read_data_next = q_shift_pt;
-                7'h13: read_data_next = act_min;
-                7'h14: read_data_next = act_max;
-                7'h15: read_data_next = cfg_ia_reuse_num;
-                7'h16: read_data_next = cfg_w_reuse_num;
-                7'h18: read_data_next = cfg_row_groups;
-                7'h19: read_data_next = cfg_row_tail_tiles;
-                7'h1a: read_data_next = cfg_col_groups;
-                7'h1b: read_data_next = cfg_col_tail_tiles;
+                7'h04: read_data_next = lhs_base_int;
+                7'h05: read_data_next = rhs_base_int;
+                7'h06: read_data_next = dst_base_int;
+                7'h07: read_data_next = bias_base_int;
+                7'h08: read_data_next = k_int;
+                7'h09: read_data_next = n_int;
+                7'h0a: read_data_next = m_int;
+                7'h0b: read_data_next = lhs_row_stride_b_int;
+                7'h0c: read_data_next = rhs_col_stride_b_int;
+                7'h0d: read_data_next = dst_row_stride_b_int;
+                7'h0e: read_data_next = lhs_zp_int;
+                7'h0f: read_data_next = rhs_zp_int;
+                7'h10: read_data_next = dst_zp_int;
+                7'h11: read_data_next = q_mult_pt_int;
+                7'h12: read_data_next = q_shift_pt_int;
+                7'h13: read_data_next = act_min_int;
+                7'h14: read_data_next = act_max_int;
+                7'h15: read_data_next = cfg_ia_reuse_num_int;
+                7'h16: read_data_next = cfg_w_reuse_num_int;
+                7'h18: read_data_next = cfg_row_groups_int;
+                7'h19: read_data_next = cfg_row_tail_tiles_int;
+                7'h1a: read_data_next = cfg_col_groups_int;
+                7'h1b: read_data_next = cfg_col_tail_tiles_int;
                 7'h1d: read_data_next = cfg_conv.input_base;
                 7'h1e: read_data_next = {cfg_conv.input_w, cfg_conv.input_h};
                 7'h1f: read_data_next = {cfg_conv.group_c, cfg_conv.input_c};
@@ -392,25 +507,25 @@
                 7'h24: read_data_next = {cfg_conv.dilation_w, cfg_conv.dilation_h};
                 7'h25: read_data_next = {cfg_conv.pad_left, cfg_conv.pad_top};
                 7'h26: read_data_next = {{16{cfg_conv.input_offset[15]}}, cfg_conv.input_offset};
-                7'h2d: read_data_next = cfg_vector_length;
-                7'h33: read_data_next = cfg_add_input1_multiplier;
-                7'h34: read_data_next = cfg_add_input1_shift;
-                7'h35: read_data_next = cfg_add_input2_multiplier;
-                7'h36: read_data_next = cfg_add_input2_shift;
-                7'h37: read_data_next = cfg_add_left_shift;
-                7'h48: read_data_next = cfg_ps_control;
+                7'h2d: read_data_next = cfg_vector_length_int;
+                7'h33: read_data_next = cfg_add_input1_multiplier_int;
+                7'h34: read_data_next = cfg_add_input1_shift_int;
+                7'h35: read_data_next = cfg_add_input2_multiplier_int;
+                7'h36: read_data_next = cfg_add_input2_shift_int;
+                7'h37: read_data_next = cfg_add_left_shift_int;
+                7'h48: read_data_next = cfg_ps_control_int;
 `endif
-                7'h00: read_data_next = {21'b0, cfg_rhs_tile_packed, cfg_lhs_tile_packed,
-                                         cfg_vector_enable, cfg_conv.bypass_cache,
-                                         cfg_conv_enable, cfg_16x8, irq_enable,
-                                         cfg_dataflow_mode, use_per_channel, cfg_16bits_ia, 1'b0};
+                7'h00: read_data_next = {21'b0, cfg_rhs_tile_packed_int, cfg_lhs_tile_packed_int,
+                                         cfg_vector_enable_int, cfg_conv.bypass_cache,
+                                         cfg_conv_enable_int, cfg_16x8_int, irq_enable,
+                                         cfg_dataflow_mode_int, use_per_channel_int, cfg_16bits_ia_int, 1'b0};
                 7'h01: read_data_next = {24'b0, status_bits[7:0]};
                 7'h02: read_data_next = {30'b0, last_done_data_q};
-                7'h17: read_data_next = {31'b0, cfg_dataflow_mode};
+                7'h17: read_data_next = {31'b0, cfg_dataflow_mode_int};
                 7'h1c: read_data_next = 32'd2;
                 7'h27: read_data_next = CONV_CAPABLE ?
                                         (32'h0001_0003 | (CONV_IS_CAPABLE ? 32'h0000_0004 : 32'b0)) : 32'b0;
-                7'h2c: read_data_next = {23'b0, cfg_vector_s16, 4'b0, cfg_vector_op};
+                7'h2c: read_data_next = {23'b0, cfg_vector_s16_int, 4'b0, cfg_vector_op_int};
                 7'h2e: read_data_next = VECTOR_ENGINE_CAPABLE ?
                                         {8'd1, 8'(DW_MAX_TAPS), 8'(VECTOR_PE_COUNT), 8'hff} : 32'd0;
                 7'h32: read_data_next = VECTOR_ENGINE_CAPABLE ? 32'(POOL_MAX_TAPS) : 32'd0;
@@ -427,7 +542,7 @@
                 7'h3f: read_data_next = NPU_ID;
                 7'h40: read_data_next = SHARED_CAPABLE ? 32'(SHARED_TOTAL_BYTES) : 32'd0;
                 7'h41: read_data_next = SHARED_CAPABLE ? 32'(SHARED_BANK_BYTES) : 32'd0;
-                7'h42: read_data_next = cfg_shared_ia_banks;
+                7'h42: read_data_next = cfg_shared_ia_banks_int;
                 7'h43: read_data_next = SHARED_CAPABLE ? SHARED_IA_BANK_MASK : 32'd0;
                 7'h44: read_data_next = SHARED_CAPABLE ? 32'(PS_DIRECTORY_ROWS) : 32'd0;
                 7'h45: read_data_next = {27'd0, s16_task_status};
@@ -435,13 +550,13 @@
                 7'h4d: read_data_next = shared_ps_bytes;
                 7'h4e: read_data_next = shared_ia_bytes;
                 7'h4f: read_data_next = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
-                7'h50: read_data_next = {8'd0, cfg_zo_mu_sel, cfg_zo_coord_en, cfg_zo_h_idx,
-                                         cfg_zo_num_classes, cfg_zo_target_cls,
-                                         cfg_zo_cls_en, cfg_zo_ema_nodecay, cfg_zo_sr_en, cfg_zo_rwh_en,
-                                         1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
-                7'h51: read_data_next = cfg_zo_seed;
-                7'h52: read_data_next = {8'd0, cfg_zo_neg_lr_q8, cfg_zo_diff_i8};
-                // Bits [31:5] carry upper 27 bits of L1 abs acc; bits [4:0] carry CLZ24 k.
+                7'h50: read_data_next = {8'd0, cfg_zo_mu_sel_int, cfg_zo_coord_en_int, cfg_zo_h_idx_int,
+                                         cfg_zo_num_classes_int, cfg_zo_target_cls_int,
+                                         cfg_zo_cls_en_int, cfg_zo_ema_nodecay_int, cfg_zo_sr_en_int, cfg_zo_rwh_en_int,
+                                         1'b0, cfg_zo_vpu_mode_int, cfg_zo_perturb_en_int};
+                7'h51: read_data_next = cfg_zo_seed_int;
+                7'h52: read_data_next = {8'd0, cfg_zo_neg_lr_q8_int, cfg_zo_diff_i8_int};
+                // Bits [31:5] carry upper 27 bits of L1 abs acc; bits [4:0] carry CLZ24 k_int.
                 7'h53: read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
                 default: read_data_next = '0;
             endcase
@@ -462,74 +577,74 @@
 `ifndef ASIC_SYNTHESIS
             shadow_written_q    <= 64'd0;
 `endif
-            lhs_base            <= '0;
-            rhs_base            <= '0;
-            dst_base            <= '0;
-            bias_base           <= '0;
-            k                   <= '0;
-            n                   <= '0;
-            m                   <= '0;
-            lhs_row_stride_b    <= '0;
-            rhs_col_stride_b    <= '0;
-            dst_row_stride_b    <= '0;
-            lhs_zp              <= '0;
-            rhs_zp              <= '0;
-            dst_zp              <= '0;
-            q_mult_pt           <= '0;
-            q_shift_pt          <= '0;
-            act_min             <= '0;
-            act_max             <= '0;
-            cfg_16bits_ia       <= 1'b0;
-            cfg_conv_enable     <= 1'b0;
-            cfg_vector_enable   <= 1'b0;
-            cfg_vector_op       <= '0;
-            cfg_vector_s16      <= 1'b0;
-            cfg_vector_length   <= '0;
-            cfg_add_input1_multiplier <= '0;
-            cfg_add_input1_shift <= '0;
-            cfg_add_input2_multiplier <= '0;
-            cfg_add_input2_shift <= '0;
-            cfg_add_left_shift  <= '0;
+            lhs_base_int            <= '0;
+            rhs_base_int            <= '0;
+            dst_base_int            <= '0;
+            bias_base_int           <= '0;
+            k_int                   <= '0;
+            n_int                   <= '0;
+            m_int                   <= '0;
+            lhs_row_stride_b_int    <= '0;
+            rhs_col_stride_b_int    <= '0;
+            dst_row_stride_b_int    <= '0;
+            lhs_zp_int              <= '0;
+            rhs_zp_int              <= '0;
+            dst_zp_int              <= '0;
+            q_mult_pt_int           <= '0;
+            q_shift_pt_int          <= '0;
+            act_min_int             <= '0;
+            act_max_int             <= '0;
+            cfg_16bits_ia_int       <= 1'b0;
+            cfg_conv_enable_int     <= 1'b0;
+            cfg_vector_enable_int   <= 1'b0;
+            cfg_vector_op_int       <= '0;
+            cfg_vector_s16_int      <= 1'b0;
+            cfg_vector_length_int   <= '0;
+            cfg_add_input1_multiplier_int <= '0;
+            cfg_add_input1_shift_int <= '0;
+            cfg_add_input2_multiplier_int <= '0;
+            cfg_add_input2_shift_int <= '0;
+            cfg_add_left_shift_int  <= '0;
             cfg_conv            <= '0;
             cfg_conv.windowed   <= 1'b1;
             cfg_conv.prefetch_enable <= 1'b1;
             last_err_code       <= '0;
-            cfg_16x8            <= 1'b0;
-            cfg_dataflow_mode   <= 1'b0;
-            cfg_lhs_tile_packed <= 1'b0;
-            cfg_rhs_tile_packed <= 1'b0;
-            use_per_channel     <= 1'b0;
+            cfg_16x8_int            <= 1'b0;
+            cfg_dataflow_mode_int   <= 1'b0;
+            cfg_lhs_tile_packed_int <= 1'b0;
+            cfg_rhs_tile_packed_int <= 1'b0;
+            use_per_channel_int     <= 1'b0;
             irq_enable          <= 1'b0;
-            cfg_ia_reuse_num    <= '0;
-            cfg_w_reuse_num     <= '0;
-            cfg_row_groups      <= '0;
-            cfg_row_tail_tiles  <= '0;
-            cfg_col_groups      <= '0;
-            cfg_col_tail_tiles  <= '0;
-            cfg_ps_control      <= '0;
-            cfg_shared_ia_banks <= SHARED_CAPABLE ? 32'd1 : 32'd0;
-            calc_start          <= 1'b0;
-            cfg_zo_perturb_en   <= 1'b0;
-            cfg_zo_vpu_mode     <= 2'b00;
-            zo_seed_load_pulse  <= 1'b0;
-            cfg_zo_rwh_en       <= 1'b0;
-            cfg_zo_sr_en        <= 1'b0;
-            cfg_zo_ema_nodecay  <= 1'b0;
-            cfg_zo_cls_en       <= 1'b0;
-            cfg_zo_target_cls   <= 4'd0;
-            cfg_zo_num_classes  <= 4'd0;
-            cfg_zo_h_idx        <= 6'd0;
-            cfg_zo_coord_en     <= 1'b0;
-            cfg_zo_mu_sel       <= 1'b0;
-            cfg_zo_seed         <= 32'h2468_ACE1;
-            cfg_zo_diff_i8      <= 8'sd0;
-            cfg_zo_neg_lr_q8    <= 16'sd0;
+            cfg_ia_reuse_num_int    <= '0;
+            cfg_w_reuse_num_int     <= '0;
+            cfg_row_groups_int      <= '0;
+            cfg_row_tail_tiles_int  <= '0;
+            cfg_col_groups_int      <= '0;
+            cfg_col_tail_tiles_int  <= '0;
+            cfg_ps_control_int      <= '0;
+            cfg_shared_ia_banks_int <= SHARED_CAPABLE ? 32'd1 : 32'd0;
+            calc_start_int          <= 1'b0;
+            cfg_zo_perturb_en_int   <= 1'b0;
+            cfg_zo_vpu_mode_int     <= 2'b00;
+            zo_seed_load_pulse_int  <= 1'b0;
+            cfg_zo_rwh_en_int       <= 1'b0;
+            cfg_zo_sr_en_int        <= 1'b0;
+            cfg_zo_ema_nodecay_int  <= 1'b0;
+            cfg_zo_cls_en_int       <= 1'b0;
+            cfg_zo_target_cls_int   <= 4'd0;
+            cfg_zo_num_classes_int  <= 4'd0;
+            cfg_zo_h_idx_int        <= 6'd0;
+            cfg_zo_coord_en_int     <= 1'b0;
+            cfg_zo_mu_sel_int       <= 1'b0;
+            cfg_zo_seed_int         <= 32'h2468_ACE1;
+            cfg_zo_diff_i8_int      <= 8'sd0;
+            cfg_zo_neg_lr_q8_int    <= 16'sd0;
             npu_busy_q          <= 1'b0;
             done_sticky         <= 1'b0;
             last_done_data_q    <= 2'b00;
         end else begin
-            calc_start <= 1'b0;
-            zo_seed_load_pulse <= 1'b0;
+            calc_start_int <= 1'b0;
+            zo_seed_load_pulse_int <= 1'b0;
 
             if (s_axil_bready && bvalid_q) begin
                 bvalid_q <= 1'b0;
@@ -568,20 +683,20 @@
                     case (wr_idx)
                         7'h00: begin // REG_CTRL
                             if (wr_strb[1]) begin
-                                cfg_vector_enable   <= wr_data[8];
-                                cfg_lhs_tile_packed <= wr_data[9];
-                                cfg_rhs_tile_packed <= wr_data[10];
+                                cfg_vector_enable_int   <= wr_data[8];
+                                cfg_lhs_tile_packed_int <= wr_data[9];
+                                cfg_rhs_tile_packed_int <= wr_data[10];
                             end
                             if (wr_strb[0]) begin
-                                cfg_16bits_ia         <= wr_data[1];
-                                use_per_channel       <= wr_data[2];
-                                cfg_dataflow_mode     <= wr_data[3];
+                                cfg_16bits_ia_int         <= wr_data[1];
+                                use_per_channel_int       <= wr_data[2];
+                                cfg_dataflow_mode_int     <= wr_data[3];
                                 irq_enable            <= wr_data[4];
-                                cfg_16x8              <= wr_data[5];
-                                cfg_conv_enable       <= wr_data[6];
+                                cfg_16x8_int              <= wr_data[5];
+                                cfg_conv_enable_int       <= wr_data[6];
                                 cfg_conv.bypass_cache <= wr_data[7];
                                 if (wr_data[0]) begin
-                                    calc_start    <= 1'b1;
+                                    calc_start_int    <= 1'b1;
                                     npu_busy_q    <= 1'b1;
                                     done_sticky   <= 1'b0;
                                     last_err_code <= 2'b00;
@@ -589,15 +704,15 @@
                             end
                         end
                         7'h2c: begin // REG_VECTOR_OP
-                            if (wr_strb[0]) cfg_vector_op <= wr_data[3:0];
-                            if (wr_strb[1]) cfg_vector_s16 <= wr_data[8];
+                            if (wr_strb[0]) cfg_vector_op_int <= wr_data[3:0];
+                            if (wr_strb[1]) cfg_vector_s16_int <= wr_data[8];
                         end
-                        7'h2d: cfg_vector_length <= apply_wstrb(cfg_vector_length, wr_data, wr_strb);
-                        7'h33: cfg_add_input1_multiplier <= apply_wstrb(cfg_add_input1_multiplier, wr_data, wr_strb);
-                        7'h34: cfg_add_input1_shift <= apply_wstrb(cfg_add_input1_shift, wr_data, wr_strb);
-                        7'h35: cfg_add_input2_multiplier <= apply_wstrb(cfg_add_input2_multiplier, wr_data, wr_strb);
-                        7'h36: cfg_add_input2_shift <= apply_wstrb(cfg_add_input2_shift, wr_data, wr_strb);
-                        7'h37: cfg_add_left_shift <= apply_wstrb(cfg_add_left_shift, wr_data, wr_strb);
+                        7'h2d: cfg_vector_length_int <= apply_wstrb(cfg_vector_length_int, wr_data, wr_strb);
+                        7'h33: cfg_add_input1_multiplier_int <= apply_wstrb(cfg_add_input1_multiplier_int, wr_data, wr_strb);
+                        7'h34: cfg_add_input1_shift_int <= apply_wstrb(cfg_add_input1_shift_int, wr_data, wr_strb);
+                        7'h35: cfg_add_input2_multiplier_int <= apply_wstrb(cfg_add_input2_multiplier_int, wr_data, wr_strb);
+                        7'h36: cfg_add_input2_shift_int <= apply_wstrb(cfg_add_input2_shift_int, wr_data, wr_strb);
+                        7'h37: cfg_add_left_shift_int <= apply_wstrb(cfg_add_left_shift_int, wr_data, wr_strb);
                         7'h01: begin // REG_STATUS
                             if (wr_strb[0]) begin
                                 if (wr_data[2]) begin
@@ -605,33 +720,33 @@
                                 end
                             end
                         end
-                        7'h04: lhs_base <= apply_wstrb(lhs_base, wr_data, wr_strb);
-                        7'h05: rhs_base <= apply_wstrb(rhs_base, wr_data, wr_strb);
-                        7'h06: dst_base <= apply_wstrb(dst_base, wr_data, wr_strb);
-                        7'h07: bias_base <= apply_wstrb(bias_base, wr_data, wr_strb);
-                        7'h08: k <= apply_wstrb(k, wr_data, wr_strb);
-                        7'h09: n <= apply_wstrb(n, wr_data, wr_strb);
-                        7'h0a: m <= apply_wstrb(m, wr_data, wr_strb);
-                        7'h0b: lhs_row_stride_b <= apply_wstrb(lhs_row_stride_b, wr_data, wr_strb);
-                        7'h0c: rhs_col_stride_b <= apply_wstrb(rhs_col_stride_b, wr_data, wr_strb);
-                        7'h0d: dst_row_stride_b <= apply_wstrb(dst_row_stride_b, wr_data, wr_strb);
-                        7'h0e: lhs_zp <= apply_wstrb(lhs_zp, wr_data, wr_strb);
-                        7'h0f: rhs_zp <= apply_wstrb(rhs_zp, wr_data, wr_strb);
-                        7'h10: dst_zp <= apply_wstrb(dst_zp, wr_data, wr_strb);
-                        7'h11: q_mult_pt <= apply_wstrb(q_mult_pt, wr_data, wr_strb);
-                        7'h12: q_shift_pt <= apply_wstrb(q_shift_pt, wr_data, wr_strb);
-                        7'h13: act_min <= apply_wstrb(act_min, wr_data, wr_strb);
-                        7'h14: act_max <= apply_wstrb(act_max, wr_data, wr_strb);
-                        7'h15: cfg_ia_reuse_num <= apply_wstrb(cfg_ia_reuse_num, wr_data, wr_strb);
-                        7'h16: cfg_w_reuse_num <= apply_wstrb(cfg_w_reuse_num, wr_data, wr_strb);
-                        7'h18: cfg_row_groups <= apply_wstrb(cfg_row_groups, wr_data, wr_strb);
-                        7'h19: cfg_row_tail_tiles <= apply_wstrb(cfg_row_tail_tiles, wr_data, wr_strb);
-                        7'h1a: cfg_col_groups <= apply_wstrb(cfg_col_groups, wr_data, wr_strb);
-                        7'h1b: cfg_col_tail_tiles <= apply_wstrb(cfg_col_tail_tiles, wr_data, wr_strb);
-                        7'h48: cfg_ps_control <= apply_wstrb(cfg_ps_control, wr_data, wr_strb);
+                        7'h04: lhs_base_int <= apply_wstrb(lhs_base_int, wr_data, wr_strb);
+                        7'h05: rhs_base_int <= apply_wstrb(rhs_base_int, wr_data, wr_strb);
+                        7'h06: dst_base_int <= apply_wstrb(dst_base_int, wr_data, wr_strb);
+                        7'h07: bias_base_int <= apply_wstrb(bias_base_int, wr_data, wr_strb);
+                        7'h08: k_int <= apply_wstrb(k_int, wr_data, wr_strb);
+                        7'h09: n_int <= apply_wstrb(n_int, wr_data, wr_strb);
+                        7'h0a: m_int <= apply_wstrb(m_int, wr_data, wr_strb);
+                        7'h0b: lhs_row_stride_b_int <= apply_wstrb(lhs_row_stride_b_int, wr_data, wr_strb);
+                        7'h0c: rhs_col_stride_b_int <= apply_wstrb(rhs_col_stride_b_int, wr_data, wr_strb);
+                        7'h0d: dst_row_stride_b_int <= apply_wstrb(dst_row_stride_b_int, wr_data, wr_strb);
+                        7'h0e: lhs_zp_int <= apply_wstrb(lhs_zp_int, wr_data, wr_strb);
+                        7'h0f: rhs_zp_int <= apply_wstrb(rhs_zp_int, wr_data, wr_strb);
+                        7'h10: dst_zp_int <= apply_wstrb(dst_zp_int, wr_data, wr_strb);
+                        7'h11: q_mult_pt_int <= apply_wstrb(q_mult_pt_int, wr_data, wr_strb);
+                        7'h12: q_shift_pt_int <= apply_wstrb(q_shift_pt_int, wr_data, wr_strb);
+                        7'h13: act_min_int <= apply_wstrb(act_min_int, wr_data, wr_strb);
+                        7'h14: act_max_int <= apply_wstrb(act_max_int, wr_data, wr_strb);
+                        7'h15: cfg_ia_reuse_num_int <= apply_wstrb(cfg_ia_reuse_num_int, wr_data, wr_strb);
+                        7'h16: cfg_w_reuse_num_int <= apply_wstrb(cfg_w_reuse_num_int, wr_data, wr_strb);
+                        7'h18: cfg_row_groups_int <= apply_wstrb(cfg_row_groups_int, wr_data, wr_strb);
+                        7'h19: cfg_row_tail_tiles_int <= apply_wstrb(cfg_row_tail_tiles_int, wr_data, wr_strb);
+                        7'h1a: cfg_col_groups_int <= apply_wstrb(cfg_col_groups_int, wr_data, wr_strb);
+                        7'h1b: cfg_col_tail_tiles_int <= apply_wstrb(cfg_col_tail_tiles_int, wr_data, wr_strb);
+                        7'h48: cfg_ps_control_int <= apply_wstrb(cfg_ps_control_int, wr_data, wr_strb);
                         7'h42: begin // REG_SHARED_IA_BANKS
                             if (shared_allocation_valid) begin
-                                cfg_shared_ia_banks <= 32'(shared_ia_banks_next[p_shared_count_width-1:0]);
+                                cfg_shared_ia_banks_int <= 32'(shared_ia_banks_next[p_shared_count_width-1:0]);
                             end else begin
                                 bresp_q <= 2'b10;
                             end
@@ -648,34 +763,34 @@
                         7'h26: cfg_conv.input_offset <= 16'(apply_wstrb({{16{cfg_conv.input_offset[15]}},cfg_conv.input_offset}, wr_data, wr_strb));
                         7'h17: begin // REG_DATAFLOW
                             if (wr_strb[0]) begin
-                                cfg_dataflow_mode <= wr_data[0];
+                                cfg_dataflow_mode_int <= wr_data[0];
                             end
                         end
                         7'h50: begin // REG_ZO_CTRL
                             if (wr_strb[0]) begin
-                                cfg_zo_perturb_en  <= wr_data[0];
-                                cfg_zo_vpu_mode    <= wr_data[2:1];
-                                if (wr_data[3]) zo_seed_load_pulse <= 1'b1;
-                                cfg_zo_rwh_en      <= wr_data[4];
-                                cfg_zo_sr_en       <= wr_data[5];
-                                cfg_zo_ema_nodecay <= wr_data[6];
-                                cfg_zo_cls_en      <= wr_data[7];
+                                cfg_zo_perturb_en_int  <= wr_data[0];
+                                cfg_zo_vpu_mode_int    <= wr_data[2:1];
+                                if (wr_data[3]) zo_seed_load_pulse_int <= 1'b1;
+                                cfg_zo_rwh_en_int      <= wr_data[4];
+                                cfg_zo_sr_en_int       <= wr_data[5];
+                                cfg_zo_ema_nodecay_int <= wr_data[6];
+                                cfg_zo_cls_en_int      <= wr_data[7];
                             end
                             if (wr_strb[1]) begin
-                                cfg_zo_target_cls  <= wr_data[11:8];
-                                cfg_zo_num_classes <= wr_data[15:12];
+                                cfg_zo_target_cls_int  <= wr_data[11:8];
+                                cfg_zo_num_classes_int <= wr_data[15:12];
                             end
                             if (wr_strb[2]) begin
-                                cfg_zo_h_idx       <= wr_data[21:16];
-                                cfg_zo_coord_en    <= wr_data[22];
-                                cfg_zo_mu_sel      <= wr_data[23];
+                                cfg_zo_h_idx_int       <= wr_data[21:16];
+                                cfg_zo_coord_en_int    <= wr_data[22];
+                                cfg_zo_mu_sel_int      <= wr_data[23];
                             end
                         end
-                        7'h51: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);
+                        7'h51: cfg_zo_seed_int <= apply_wstrb(cfg_zo_seed_int, wr_data, wr_strb);
                         7'h52: begin // REG_ZO_SCALAR
-                            if (wr_strb[0]) cfg_zo_diff_i8 <= wr_data[7:0];
-                            if (wr_strb[1]) cfg_zo_neg_lr_q8[7:0] <= wr_data[15:8];
-                            if (wr_strb[2]) cfg_zo_neg_lr_q8[15:8] <= wr_data[23:16];
+                            if (wr_strb[0]) cfg_zo_diff_i8_int <= wr_data[7:0];
+                            if (wr_strb[1]) cfg_zo_neg_lr_q8_int[7:0] <= wr_data[15:8];
+                            if (wr_strb[2]) cfg_zo_neg_lr_q8_int[15:8] <= wr_data[23:16];
                         end
                         default: begin
                         end
@@ -692,7 +807,7 @@
                 rvalid_q <= 1'b1;
             end
 
-            if (calc_start) begin
+            if (calc_start_int) begin
                 npu_busy_q <= 1'b1;
             end
 

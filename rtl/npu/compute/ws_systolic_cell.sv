@@ -16,9 +16,9 @@ module ws_systolic_cell #(
     input  wire logic signed [ WEIGHT_WIDTH-1:0] weight_in, // 本周期装入的逐列有符号权重。
     input  wire logic signed [DATA_IN_WIDTH-1:0] data_in, // 送入计算单元的有符号输入数据。
     input  wire logic signed [    ACC_WIDTH-1:0] sum_in, // 各计算通道的累加初值。
-    output logic signed [DATA_IN_WIDTH-1:0] data_out, // 经过本单元寄存后传向下一行的输入数据。
-    output logic signed [ WEIGHT_WIDTH-1:0] weight_out, // 传向下一行的预取权重。
-    output logic signed [    ACC_WIDTH-1:0] sum_out // 各计算通道的乘加结果。
+    output wire signed [DATA_IN_WIDTH-1:0] data_out, // 经过本单元寄存后传向下一行的输入数据。
+    output wire signed [ WEIGHT_WIDTH-1:0] weight_out, // 传向下一行的预取权重。
+    output wire signed [    ACC_WIDTH-1:0] sum_out // 各计算通道的乘加结果。
 );
 
     // 工作权重和预取权重分别寄存，数据及部分和按原有周期传递。

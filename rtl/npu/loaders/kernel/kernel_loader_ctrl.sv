@@ -29,26 +29,53 @@ module kernel_loader_ctrl #(
     input  wire logic                        buf_weight_sending_done, // 权重缓冲区完成当前分块发送。
     input  wire logic                        buf_load_ready, // 权重缓冲区可接受下一分块装载。
     input  wire logic                        load_done, // 当前需求分块装载完成。
-    output logic                        load_weight_req, // 当前调度项请求装载权重。
-    output logic                        dma_start, // 当前装载请求被授予并启动 DMA。
-    output logic [REG_WIDTH-1:0]        dma_p0, // 当前分块的列位置或图像输出位置起点。
-    output logic [REG_WIDTH-1:0]        dma_q0, // 当前分块的归约位置起点。
-    output logic [REG_WIDTH-1:0]        dma_group, // 当前 DMA 分块所属的流式维度复用组编号。
-    output logic [REG_WIDTH-1:0]        dma_tile_base_addr, // 当前分块的 DMA 起始字节地址。
-    output logic [REG_WIDTH-1:0]        o_column_group_base, // 当前列复用组的起始元素位置。
-    output logic [REG_WIDTH-1:0]        o_column_group_offset, // 当前分块相对列复用组的元素偏移。
-    output logic [REG_WIDTH-1:0]        o_address_group_base, // 当前列复用组的起始字节地址。
-    output logic [REG_WIDTH-1:0]        o_address_row_offset, // 当前归约行分块的字节地址偏移。
-    output logic [REG_WIDTH-1:0]        o_address_column_offset, // 当前列分块在复用组内的字节地址偏移。
-    output logic                       o_descriptor_update, // 当前边沿需要更新分块描述符。
-    output logic [REG_WIDTH-1:0]        dma_rows_to_read, // 当前 DMA 需要读取的矩阵列数或图像位置数。
-    output logic [REG_WIDTH-1:0]        dma_row_stride_b, // 当前 DMA 相邻行起点之间的字节跨度。
-    output logic signed [REG_WIDTH-1:0] dma_rhs_zp, // 当前 DMA 元素需要扣除的有符号零点。
-    output logic                        buf_load_start, // 通知权重缓冲区预留装载槽位。
-    output logic                        buf_send_start, // 通知权重缓冲区开始发送队首分块。
-    output logic [REG_WIDTH-1:0]        dma_valid_cols, // 当前 DMA 每行的有效归约元素数。
-    output logic                        ctrl_all_done // 当前任务的装载和发送调度全部完成。
+    output wire                        load_weight_req, // 当前调度项请求装载权重。
+    output wire                        dma_start, // 当前装载请求被授予并启动 DMA。
+    output wire [REG_WIDTH-1:0]        dma_p0, // 当前分块的列位置或图像输出位置起点。
+    output wire [REG_WIDTH-1:0]        dma_q0, // 当前分块的归约位置起点。
+    output wire [REG_WIDTH-1:0]        dma_group, // 当前 DMA 分块所属的流式维度复用组编号。
+    output wire [REG_WIDTH-1:0]        dma_tile_base_addr, // 当前分块的 DMA 起始字节地址。
+    output wire [REG_WIDTH-1:0]        o_column_group_base, // 当前列复用组的起始元素位置。
+    output wire [REG_WIDTH-1:0]        o_column_group_offset, // 当前分块相对列复用组的元素偏移。
+    output wire [REG_WIDTH-1:0]        o_address_group_base, // 当前列复用组的起始字节地址。
+    output wire [REG_WIDTH-1:0]        o_address_row_offset, // 当前归约行分块的字节地址偏移。
+    output wire [REG_WIDTH-1:0]        o_address_column_offset, // 当前列分块在复用组内的字节地址偏移。
+    output wire                       o_descriptor_update, // 当前边沿需要更新分块描述符。
+    output wire [REG_WIDTH-1:0]        dma_rows_to_read, // 当前 DMA 需要读取的矩阵列数或图像位置数。
+    output wire [REG_WIDTH-1:0]        dma_row_stride_b, // 当前 DMA 相邻行起点之间的字节跨度。
+    output wire signed [REG_WIDTH-1:0] dma_rhs_zp, // 当前 DMA 元素需要扣除的有符号零点。
+    output wire                        buf_load_start, // 通知权重缓冲区预留装载槽位。
+    output wire                        buf_send_start, // 通知权重缓冲区开始发送队首分块。
+    output wire [REG_WIDTH-1:0]        dma_valid_cols, // 当前 DMA 每行的有效归约元素数。
+    output wire                        ctrl_all_done // 当前任务的装载和发送调度全部完成。
 );
+  logic load_weight_req_int;
+  logic dma_start_int;
+  logic [REG_WIDTH-1:0] dma_p0_int;
+  logic [REG_WIDTH-1:0] dma_q0_int;
+  logic [REG_WIDTH-1:0] dma_group_int;
+  logic [REG_WIDTH-1:0] dma_tile_base_addr_int;
+  logic [REG_WIDTH-1:0] dma_rows_to_read_int;
+  logic [REG_WIDTH-1:0] dma_row_stride_b_int;
+  logic signed [REG_WIDTH-1:0] dma_rhs_zp_int;
+  logic buf_load_start_int;
+  logic buf_send_start_int;
+  logic [REG_WIDTH-1:0] dma_valid_cols_int;
+  logic ctrl_all_done_int;
+  assign load_weight_req = load_weight_req_int;
+  assign dma_start = dma_start_int;
+  assign dma_p0 = dma_p0_int;
+  assign dma_q0 = dma_q0_int;
+  assign dma_group = dma_group_int;
+  assign dma_tile_base_addr = dma_tile_base_addr_int;
+  assign dma_rows_to_read = dma_rows_to_read_int;
+  assign dma_row_stride_b = dma_row_stride_b_int;
+  assign dma_rhs_zp = dma_rhs_zp_int;
+  assign buf_load_start = buf_load_start_int;
+  assign buf_send_start = buf_send_start_int;
+  assign dma_valid_cols = dma_valid_cols_int;
+  assign ctrl_all_done = ctrl_all_done_int;
+
 
   localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
   localparam int unsigned CNT_W = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
@@ -455,23 +482,23 @@ module kernel_loader_ctrl #(
     load_complete = all_loads_done;
 
 
-    load_weight_req = !clear && load_pending_q && buf_load_ready;
-    dma_start       = load_weight_req && load_weight_granted;
-    buf_load_start  = dma_start;
-    buf_send_start  = !clear && (state == S_RUN) && send_weight_trigger && buf_weight_data_valid;
-    ctrl_all_done   = !clear && (state == S_DONE);
+    load_weight_req_int = !clear && load_pending_q && buf_load_ready;
+    dma_start_int       = load_weight_req_int && load_weight_granted;
+    buf_load_start_int  = dma_start_int;
+    buf_send_start_int  = !clear && (state == S_RUN) && send_weight_trigger && buf_weight_data_valid;
+    ctrl_all_done_int   = !clear && (state == S_DONE);
 
     // 权重按列展开，每个 DMA 行对应一个输出列，行内读取连续归约元素。
     // 输入驻留模式复用相同装载顺序，输出位置替代输出通道索引。
-    dma_p0            = REG_WIDTH'(load_tile_col) << SIZE_SHIFT;
-    dma_q0            = REG_WIDTH'(load_tile_row) << SIZE_SHIFT;
-    dma_group         = REG_WIDTH'(load_repeat);
-    dma_tile_base_addr = dma_address_next;
-    dma_rows_to_read   = REG_WIDTH'(valid_m_cols);
-    dma_row_stride_b   = cfg_tile_packed ?
+    dma_p0_int            = REG_WIDTH'(load_tile_col) << SIZE_SHIFT;
+    dma_q0_int            = REG_WIDTH'(load_tile_row) << SIZE_SHIFT;
+    dma_group_int         = REG_WIDTH'(load_repeat);
+    dma_tile_base_addr_int = dma_address_next;
+    dma_rows_to_read_int   = REG_WIDTH'(valid_m_cols);
+    dma_row_stride_b_int   = cfg_tile_packed ?
         (REG_WIDTH'(SIZE) << (cfg_use_16bits ? 1 : 0)) : cfg_rhs_row_stride_b;
-    dma_rhs_zp         = cfg_rhs_zp;
-    dma_valid_cols     = REG_WIDTH'(valid_n_rows);
+    dma_rhs_zp_int         = cfg_rhs_zp;
+    dma_valid_cols_int     = REG_WIDTH'(valid_n_rows);
   end
 
   // 描述符比较使用独立寄存操作数，地址输出继续保留完整和值。
@@ -482,7 +509,7 @@ module kernel_loader_ctrl #(
   assign o_address_column_offset = col_addr_offset;
   // 描述符仅在配置接收、初始化和请求接受边沿更新。
   assign o_descriptor_update = clear || (state == S_IDLE && cfg_valid) ||
-      (state == S_INIT) || dma_start;
+      (state == S_INIT) || dma_start_int;
 
   // 尾部分块直接比较当前列位置与预计算的末列索引。
   assign column_last_equal_o_equal = (column_position_q == tile_cols_total_m1);
@@ -637,12 +664,12 @@ module kernel_loader_ctrl #(
 
         S_RUN: begin
           // 两个逻辑槽位保存加载请求，发送使用第三个物理槽位。
-          case ({dma_start, load_done})
+          case ({dma_start_int, load_done})
             2'b10: pending_loads <= pending_loads + 2'd1;
             2'b01: pending_loads <= pending_loads - 2'd1;
             default: ;
           endcase
-          case ({dma_start, buf_weight_sending_done})
+          case ({dma_start_int, buf_weight_sending_done})
             2'b10: pending_sends <= pending_sends + 2'd1;
             2'b01: pending_sends <= pending_sends - 2'd1;
             default: ;
@@ -652,7 +679,7 @@ module kernel_loader_ctrl #(
               all_loads_done <= 1'b1;
             end
           end
-          if (dma_start) begin
+          if (dma_start_int) begin
             if (issued_sat_q != 2'd2) issued_sat_q <= issued_sat_q + 2'd1;
             if (last_col_in_group && last_tile_row && last_l2_group && last_repeat) begin
               all_loads_issued <= 1'b1;

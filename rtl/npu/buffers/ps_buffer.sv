@@ -42,18 +42,23 @@
     input  wire logic [31:0]                  frame_reserve_rows = 32'd0 /* 本次帧命令需要预留的部分和行数 */,
     input  wire logic                         frame_init = 1'b0 /* 当前帧开始首次归约并初始化部分和 */,
     input  wire logic                         frame_final = 1'b0 /* 当前帧执行最终归约并输出结果 */,
-    output logic                         frame_ready /* 部分和存储可接收当前帧命令 */,
-    output logic                         frame_pressure /* 剩余部分和存储需要提前结束当前切片 */,
-    output logic                         frame_complete /* 当前部分和帧的读写处理完成 */,
-    output logic signed [DATA_WIDTH-1:0] data_out      [0:SIZE-1] /* 回送阵列继续累加的部分和行 */,
-    output logic signed [DATA_WIDTH-1:0] acc_data_out  [0:SIZE-1] /* 送入量化输出通路的最终累加结果行 */,
-    output logic                         acc_data_valid /* 当前最终累加结果行有效 */,
-    output logic                         tile_calc_over /* 当前最终输出矩阵块已经完成计算 */,
-    output logic                         capacity_fault /* 容量配置或实际存储访问超出限制 */,
+    output wire                         frame_ready /* 部分和存储可接收当前帧命令 */,
+    output wire                         frame_pressure /* 剩余部分和存储需要提前结束当前切片 */,
+    output wire                         frame_complete /* 当前部分和帧的读写处理完成 */,
+    output wire signed [DATA_WIDTH-1:0] data_out      [0:SIZE-1] /* 回送阵列继续累加的部分和行 */,
+    output wire signed [DATA_WIDTH-1:0] acc_data_out  [0:SIZE-1] /* 送入量化输出通路的最终累加结果行 */,
+    output wire                         acc_data_valid /* 当前最终累加结果行有效 */,
+    output wire                         tile_calc_over /* 当前最终输出矩阵块已经完成计算 */,
+    output wire                         capacity_fault /* 容量配置或实际存储访问超出限制 */,
     input  wire logic                    i_out_inplace_busy = 1'b0 /* 统一输出池仍有未读完的原地覆写行 */,
-    output logic                         acc_inplace_valid /* 当前最终输出行采用原地覆写 PS 槽位 */,
-    output logic [PS_RAM_ADDR_BITS-1:0]  acc_inplace_addr /* 当前最终输出行的原地覆写 PS 行地址 */
+    output wire                         acc_inplace_valid /* 当前最终输出行采用原地覆写 PS 槽位 */,
+    output wire [PS_RAM_ADDR_BITS-1:0]  acc_inplace_addr /* 当前最终输出行的原地覆写 PS 行地址 */
 );
+  logic signed [DATA_WIDTH-1:0] data_out_int [0:SIZE-1];
+  logic signed [DATA_WIDTH-1:0] acc_data_out_int [0:SIZE-1];
+  assign data_out = data_out_int;
+  assign acc_data_out = acc_data_out_int;
+
     localparam int unsigned MAX_FRAME_LEN = MAX_IA_REUSE * SIZE;
     localparam int unsigned DEPTH = STORAGE_ROWS != 0 ? STORAGE_ROWS :
                                    MAX_FRAME_LEN * (FRAME_COUNT + 1);
@@ -71,8 +76,8 @@
     always_comb begin
         for (int lane=0; lane<SIZE; lane++) begin
             matrix_data_vec[lane*DATA_WIDTH +: DATA_WIDTH] = data_in[lane];
-            acc_data_out[lane] = data_in[lane];
-            data_out[lane] = replay_data_vec[lane*DATA_WIDTH +: DATA_WIDTH];
+            acc_data_out_int[lane] = data_in[lane];
+            data_out_int[lane] = replay_data_vec[lane*DATA_WIDTH +: DATA_WIDTH];
         end
     end
     always_ff @(posedge clk or negedge rst_n) begin

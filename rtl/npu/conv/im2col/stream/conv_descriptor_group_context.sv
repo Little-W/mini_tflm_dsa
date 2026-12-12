@@ -23,9 +23,9 @@ module conv_descriptor_group_context #(
   input wire logic i_decode_write,           // 当前周期完成起始通道解码
   input wire logic [p_decode_choices-1:0][15:0] i_decode_channel, // 解码候选起始通道
   input wire logic [p_decode_choices-1:0] i_decode_select,        // 独热解码候选选择
-  output logic o_high_before,            // 起始通道高段小于组宽高段
-  output logic o_high_equal,             // 起始通道高段等于组宽高段
-  output logic o_high_next_equal         // 起始通道高段加一后等于组宽高段
+  output wire o_high_before,            // 起始通道高段小于组宽高段
+  output wire o_high_equal,             // 起始通道高段等于组宽高段
+  output wire o_high_next_equal         // 起始通道高段加一后等于组宽高段
 );
 
   //! 0. 辅助信号

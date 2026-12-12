@@ -6,7 +6,7 @@ module add_equal_reduce #(
     parameter int unsigned p_width = 6
 ) (
     input wire logic [p_width-1:0] i_equal, // 各比较位或比较组的相等结果
-    output logic o_equal // 全部比较组均相等
+    output wire o_equal // 全部比较组均相等
 );
     assign o_equal = &i_equal;
 endmodule

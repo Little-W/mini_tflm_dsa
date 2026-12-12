@@ -7,11 +7,11 @@ module soc_axi_pingpong_chan #(
     input  wire logic             clk /* 模块工作时钟。 */,
     input  wire logic             rst_n /* 低电平有效复位。 */,
     input  wire logic             s_valid /* 输入数据有效。 */,
-    output logic             s_ready /* 可接收输入数据。 */,
+    output wire             s_ready /* 可接收输入数据。 */,
     input  wire logic [WIDTH-1:0] s_data /* 待缓冲的输入数据。 */,
-    output logic             m_valid /* 缓冲区输出数据有效。 */,
+    output wire             m_valid /* 缓冲区输出数据有效。 */,
     input  wire logic             m_ready /* 下游可接收输出数据。 */,
-    output logic [WIDTH-1:0] m_data /* 缓冲区输出数据。 */
+    output wire [WIDTH-1:0] m_data /* 缓冲区输出数据。 */
 );
 
     //! 0. 内部信号

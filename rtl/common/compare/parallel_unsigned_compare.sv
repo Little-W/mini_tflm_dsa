@@ -12,9 +12,14 @@ module parallel_unsigned_compare #(
 ) (
     input wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input wire logic [p_width-1:0] i_b, // 第二个定宽操作数
-    output logic o_less, // 第一个操作数小于第二个操作数
-    output logic o_equal // 两个输入操作数相等
+    output wire o_less, // 第一个操作数小于第二个操作数
+    output wire o_equal // 两个输入操作数相等
 );
+  logic o_less_int;
+  logic o_equal_int;
+  assign o_less = o_less_int;
+  assign o_equal = o_equal_int;
+
     localparam int unsigned p_groups = (p_width + 2) / 3;
     function automatic integer group_count(input integer level);
         group_count = p_groups;
@@ -39,8 +44,8 @@ module parallel_unsigned_compare #(
         );
         always_comb begin
             case (^{i_a, i_b})
-                1'b0, 1'b1: {o_less, o_equal} = {less_binary, equal_binary};
-                default: {o_less, o_equal} = {i_a < i_b, i_a == i_b};
+                1'b0, 1'b1: {o_less_int, o_equal_int} = {less_binary, equal_binary};
+                default: {o_less_int, o_equal_int} = {i_a < i_b, i_a == i_b};
             endcase
         end
     end else
@@ -85,12 +90,12 @@ module parallel_unsigned_compare #(
         always_comb begin
             case (^{i_a, i_b})
                 1'b0, 1'b1: begin
-                    o_less = stage_less[p_levels][0];
-                    o_equal = stage_equal[p_levels][0];
+                    o_less_int = stage_less[p_levels][0];
+                    o_equal_int = stage_equal[p_levels][0];
                 end
                 default: begin
-                    o_less = i_a < i_b;
-                    o_equal = i_a == i_b;
+                    o_less_int = i_a < i_b;
+                    o_equal_int = i_a == i_b;
                 end
             endcase
         end

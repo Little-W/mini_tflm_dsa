@@ -14,7 +14,7 @@ module add_equal #(
     input  wire logic [p_width-1:0] i_b, // 第二个定宽操作数
     input  wire logic [p_width-1:0] i_target, // 需要比较的目标值
     input  wire logic               i_carry_in, // 最低位输入进位
-    output logic                   o_equal // 定宽运算结果与目标值相等
+    output wire                   o_equal // 定宽运算结果与目标值相等
 );
     (* keep = p_keep_bits *) logic [p_width-1:0] bit_equal;
     logic complete_equal;

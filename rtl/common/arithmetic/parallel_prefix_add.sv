@@ -16,8 +16,8 @@ module parallel_prefix_add #(
     input  wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input  wire logic [p_width-1:0] i_b, // 第二个定宽操作数
     input  wire logic               i_carry, // 低位段传入的进位
-    output logic [p_width-1:0] o_sum, // 本级加法结果
-    output logic               o_carry // 最高位输出进位
+    output wire [p_width-1:0] o_sum, // 本级加法结果
+    output wire               o_carry // 最高位输出进位
 );
     logic [p_width-1:0] prefix_sum;
     logic prefix_carry;

@@ -6,8 +6,11 @@
 module soc_ram_low_carry (
     input wire logic [7:0] i_address, // 当前读取字节地址的低八位。
     input wire logic [2:0] i_size, // 每拍传输字节数的二进制对数。
-    output logic o_carry // 地址按当前步长前进时向第八位产生的进位。
+    output wire o_carry // 地址按当前步长前进时向第八位产生的进位。
 );
+  logic o_carry_int;
+  assign o_carry = o_carry_int;
+
     logic small_suffix;
     (* keep = 1 *) logic [1:0] carry_candidate;
 
@@ -21,11 +24,11 @@ module soc_ram_low_carry (
         (i_address[4] || (|i_size[1:0]));
 
     always_comb begin
-        o_carry = i_size[2] ? carry_candidate[1] : carry_candidate[0];
+        o_carry_int = i_size[2] ? carry_candidate[1] : carry_candidate[0];
         // 未知步长保留完整移位表达式的四态传播结果。
         case (^i_size)
             1'b0, 1'b1: begin end
-            default: o_carry = &(i_address | ~(8'hff << i_size));
+            default: o_carry_int = &(i_address | ~(8'hff << i_size));
         endcase
     end
 endmodule

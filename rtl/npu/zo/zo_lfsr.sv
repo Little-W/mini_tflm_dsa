@@ -10,7 +10,7 @@ module zo_lfsr (
     input  wire logic        i_zo_lfsr_en, // ZO stepping enable (ignored when i_lbist_en=1)
     input  wire logic        i_seed_load,  // Synchronous seed load pulse
     input  wire logic [31:0] i_seed_in,    // 32-bit seed value (0 replaced by 32'h2468_ACE1)
-    output logic      [31:0] o_lfsr        // Current 32-bit LFSR state
+    output wire      [31:0] o_lfsr        // Current 32-bit LFSR state
 );
     localparam logic [31:0] POLY       = 32'h8020_0003;
     localparam logic [31:0] ZERO_GUARD = 32'h2468_ACE1;

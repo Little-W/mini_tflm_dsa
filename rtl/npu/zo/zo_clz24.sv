@@ -6,13 +6,16 @@
 // so Phase 2 right-shift amount = o_clz + 8 increases monotonically with the L1 norm.
 module zo_clz24 (
     input  wire logic [23:0] i_val,
-    output logic      [4:0]  o_clz
+    output wire      [4:0]  o_clz
 );
+  logic [4:0] o_clz_int;
+  assign o_clz = o_clz_int;
+
     always_comb begin
-        o_clz = 5'd0;
+        o_clz_int = 5'd0;
         for (int idx = 0; idx < 24; idx++) begin
             if (i_val[idx]) begin
-                o_clz = 5'(idx);
+                o_clz_int = 5'(idx);
             end
         end
     end

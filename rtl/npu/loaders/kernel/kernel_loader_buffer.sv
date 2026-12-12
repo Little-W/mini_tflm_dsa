@@ -9,7 +9,7 @@ module kernel_loader_buffer #(
     input  wire logic cache_flush, // 同步清空槽位占用和发送状态。
     input  wire logic discard_head, // 请求释放队首已装载分块。
     input  wire logic load_start, // 请求预留下一逻辑槽位用于装载。
-    output logic load_slot_id, // 当前可用于装载的逻辑槽号。
+    output wire load_slot_id, // 当前可用于装载的逻辑槽号。
     input  wire logic row_valid, // 输入的一整行权重数据有效。
     input  wire logic row_slot, // 输入行所属的逻辑槽号。
     input  wire logic [$clog2(SIZE)-1:0] row_idx, // 输入行在分块内的行索引。
@@ -17,17 +17,26 @@ module kernel_loader_buffer #(
     input  wire logic load_done, // 当前装载分块的全部行已经返回。
     input  wire logic done_slot, // 装载完成的逻辑槽号。
     input  wire logic send_start, // 请求发送队首已装载分块。
-    output logic load_ready, // 下一装载槽位空闲，可接受装载请求。
-    output logic load_commit, // 装载完成信息已经写入槽位状态。
-    output logic load_commit_slot, // 本周期完成装载登记的逻辑槽号。
-    output logic discard_ready, // 队首分块已装载且当前可被释放。
-    output logic weight_data_valid, // 队首分块可启动发送。
-    output logic weight_sending_done, // 当前分块的最后一组权重已经输出。
-    output logic store_weight_req, // 本周期输出的权重需要写入计算阵列。
-    output logic signed [DATA_WIDTH-1:0] weight_out [SIZE] // 按阵列对角输入顺序排列的权重向量。
+    output wire load_ready, // 下一装载槽位空闲，可接受装载请求。
+    output wire load_commit, // 装载完成信息已经写入槽位状态。
+    output wire load_commit_slot, // 本周期完成装载登记的逻辑槽号。
+    output wire discard_ready, // 队首分块已装载且当前可被释放。
+    output wire weight_data_valid, // 队首分块可启动发送。
+    output wire weight_sending_done, // 当前分块的最后一组权重已经输出。
+    output wire store_weight_req, // 本周期输出的权重需要写入计算阵列。
+    output wire signed [DATA_WIDTH-1:0] weight_out [SIZE] // 按阵列对角输入顺序排列的权重向量。
 );
     //! 0. 常量与内部信号
     //! --------------------
+
+  logic load_commit_int;
+  logic load_commit_slot_int;
+  logic weight_sending_done_int;
+  logic store_weight_req_int;
+  assign load_commit = load_commit_int;
+  assign load_commit_slot = load_commit_slot_int;
+  assign weight_sending_done = weight_sending_done_int;
+  assign store_weight_req = store_weight_req_int;
 
     localparam int p_slot_count = 2;
     localparam int p_storage_slots = 3;
@@ -176,14 +185,14 @@ module kernel_loader_buffer #(
             slot_storage[0] <= 2'd0;
             slot_storage[1] <= 2'd1;
             active_storage <= 2'd2;
-            load_commit <= 1'b0;
-            load_commit_slot <= 1'b0;
+            load_commit_int <= 1'b0;
+            load_commit_slot_int <= 1'b0;
             for (int slot = 0; slot < p_slot_count; slot++) begin
                 load_valid_cols[slot] <= '0;
                 slot_valid_cols[slot] <= '0;
             end
         end else begin
-            load_commit <= 1'b0;
+            load_commit_int <= 1'b0;
             if (load_fire) begin
                 slot_reserved[wr_slot] <= 1'b1;
                 slot_loaded[wr_slot] <= 1'b0;
@@ -195,8 +204,8 @@ module kernel_loader_buffer #(
             end
             // 完成指示与最后一行可以同时到达，行数使用本周期更新值。
             if (load_done_q) begin
-                load_commit <= 1'b1;
-                load_commit_slot <= done_slot_q;
+                load_commit_int <= 1'b1;
+                load_commit_slot_int <= done_slot_q;
                 slot_loaded[done_slot_q] <= 1'b1;
                 slot_valid_cols[done_slot_q] <= (row_valid_q && row_slot_q == done_slot_q) ?
                     row_count_nxt : load_valid_cols[done_slot_q];
@@ -226,13 +235,13 @@ module kernel_loader_buffer #(
             send_active <= 1'b0;
             send_pending <= 1'b0;
             send_prefetch <= 1'b0;
-            store_weight_req <= 1'b0;
-            weight_sending_done <= 1'b0;
+            store_weight_req_int <= 1'b0;
+            weight_sending_done_int <= 1'b0;
             output_column_q <= '0;
             output_lane_valid_q <= '0;
         end else begin
-            store_weight_req <= 1'b0;
-            weight_sending_done <= 1'b0;
+            store_weight_req_int <= 1'b0;
+            weight_sending_done_int <= 1'b0;
             if (send_fire) begin
                 send_pending <= 1'b1;
                 send_valid_cols <= slot_valid_cols[rd_slot];
@@ -243,8 +252,8 @@ module kernel_loader_buffer #(
             end else if (emit_fire) begin
                 send_prefetch <= 1'b0;
                 send_active <= !send_complete_event;
-                store_weight_req <= 1'b1;
-                weight_sending_done <= send_complete_event;
+                store_weight_req_int <= 1'b1;
+                weight_sending_done_int <= send_complete_event;
                 output_column_q <= read_column;
                 for (int column = 0; column < SIZE; column++) begin
                     output_lane_valid_q[column] <= p_valid_width'(column) < send_valid_cols;

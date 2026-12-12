@@ -11,9 +11,9 @@ module frame_address_prepare #(
     input  wire logic rst_n, // 低有效复位输入。
     input  wire logic i_start, // 提交当前帧的地址计算请求。
     input  wire logic i_abort, // 取消当前地址计算并清除结果有效状态。
-    output logic o_start_rdy, // 能够接收新的帧地址请求。
+    output wire o_start_rdy, // 能够接收新的帧地址请求。
     input  wire logic i_result_rdy, // 调用方接收本帧的三个地址结果。
-    output logic o_result_vld, // 本帧的三个地址结果有效。
+    output wire o_result_vld, // 本帧的三个地址结果有效。
     input  wire logic [31:0] i_p0, // 当前帧在流式矩阵维度上的起始位置。
     input  wire logic [31:0] i_q0, // 当前帧的归约起始位置。
     input  wire logic [31:0] i_column, // 当前帧在驻留矩阵维度上的起始位置。
@@ -30,12 +30,19 @@ module frame_address_prepare #(
     input  wire logic [31:0] i_dst_stride, // 输出矩阵相邻行的字节间隔。
     input  wire logic i_is_mode, // 输入驻留模式下交换输出地址的行列位置。
     input  wire logic i_output_s16, // 每个输出元素占两个字节。
-    output logic [31:0] o_ia_base, // 计算完成的本帧流式输入字节地址。
-    output logic [31:0] o_weight_base, // 计算完成的本帧驻留操作数字节地址。
-    output logic [31:0] o_dst_base // 计算完成的本帧输出字节地址。
+    output wire [31:0] o_ia_base, // 计算完成的本帧流式输入字节地址。
+    output wire [31:0] o_weight_base, // 计算完成的本帧驻留操作数字节地址。
+    output wire [31:0] o_dst_base // 计算完成的本帧输出字节地址。
 );
     //! 0. 地址上下文与运算状态
     //! -----------------------
+
+  logic [31:0] o_ia_base_int;
+  logic [31:0] o_weight_base_int;
+  logic [31:0] o_dst_base_int;
+  assign o_ia_base = o_ia_base_int;
+  assign o_weight_base = o_weight_base_int;
+  assign o_dst_base = o_dst_base_int;
 
     localparam int p_size_shift = $clog2(p_size);
     typedef enum logic [1:0] {IDLE, PRODUCT, FINISH, RESULT} state_t;
@@ -246,14 +253,14 @@ module frame_address_prepare #(
             end
             if (execute_en && (execute_phase == 2'd0)) begin
                 if (execute_operation == 2'd1) begin
-                    o_ia_base <= {accumulated[14:0], result_low};
+                    o_ia_base_int <= {accumulated[14:0], result_low};
                 end
                 if (execute_operation == 2'd2) begin
-                    o_weight_base <= {accumulated[14:0], result_low};
+                    o_weight_base_int <= {accumulated[14:0], result_low};
                 end
             end
             if (finish_capture) begin
-                o_dst_base <= {accumulated[14:0], result_low};
+                o_dst_base_int <= {accumulated[14:0], result_low};
             end
         end
     end

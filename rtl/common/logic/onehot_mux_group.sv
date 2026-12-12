@@ -7,7 +7,7 @@ module onehot_mux_group #(
 ) (
     input  wire logic [p_count-1:0] i_select, // 候选数据选择条件
     input  wire logic [p_count-1:0] i_data, // 各候选数据
-    output logic o_data // 选择后的输出数据
+    output wire o_data // 选择后的输出数据
 );
     assign o_data = |(i_select & i_data);
 endmodule

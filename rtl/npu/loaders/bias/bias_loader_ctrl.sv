@@ -7,40 +7,71 @@ module bias_loader_ctrl #(
     parameter int unsigned COUNT_WIDTH = REG_WIDTH,
     parameter int unsigned GROUP_BLOCKS_MAX = 1
 ) (
-    input  logic clk /* 工作时钟 */,
-    input  logic rst_n /* 低有效复位 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
 
-    input  logic                 init_cfg /* 接收任务参数并初始化当前模块 */,
-    input  logic [REG_WIDTH-1:0] bias_base /* 偏置数组的首字节地址，零表示不使用偏置 */,
-    input  logic [REG_WIDTH-1:0] m /* 输出矩阵列数 */,
-    input  logic [REG_WIDTH-1:0] bias_step_blocks /* 每次偏置切换前进的偏置块数 */,
-    input  logic                 bias_switch /* 切换到下一偏置分组 */,
-    input  logic                 bias_last_loop /* 当前任务已进入最后一个偏置复用循环 */,
+    input wire                 init_cfg /* 接收任务参数并初始化当前模块 */,
+    input wire [REG_WIDTH-1:0] bias_base /* 偏置数组的首字节地址，零表示不使用偏置 */,
+    input wire [REG_WIDTH-1:0] m /* 输出矩阵列数 */,
+    input wire [REG_WIDTH-1:0] bias_step_blocks /* 每次偏置切换前进的偏置块数 */,
+    input wire                 bias_switch /* 切换到下一偏置分组 */,
+    input wire                 bias_last_loop /* 当前任务已进入最后一个偏置复用循环 */,
 
-    output logic                 load_bias_req /* 请求共享 DMA 装载偏置分组 */,
-    input  logic                 load_bias_granted /* 偏置装载请求已获得共享 DMA 授予 */,
+    output wire                 load_bias_req /* 请求共享 DMA 装载偏置分组 */,
+    input wire                 load_bias_granted /* 偏置装载请求已获得共享 DMA 授予 */,
 
-    input  logic                 dma_done /* DMA 接口：本次块传输完成 */,
-    input  logic                 load_block_valid /* 缓冲区确认一个偏置块已经写入完成 */,
-    input  logic                 load_block_bank /* 已写入完成偏置块所属的存储体 */,
+    input wire                 dma_done /* DMA 接口：本次块传输完成 */,
+    input wire                 load_block_valid /* 缓冲区确认一个偏置块已经写入完成 */,
+    input wire                 load_block_bank /* 已写入完成偏置块所属的存储体 */,
 
-    output logic                 dma_start /* DMA 接口：启动本次块传输 */,
-    output logic [REG_WIDTH-1:0] dma_base_addr /* DMA 接口：本次传输的首字节地址 */,
-    output logic [REG_WIDTH-1:0] dma_rows_to_read /* DMA 接口：本次块传输的行数 */,
-    output logic [7:0]           dma_burst_len_m1 /* DMA 接口：每行突发传输拍数减一 */,
-    output logic [COUNT_WIDTH-1:0] dma_row_offset /* 当前 DMA 数据在目标偏置分组内的行偏移 */,
-    output logic                 load_group_done /* 目标偏置分组的全部块装载完成 */,
-    output logic                 load_bank /* 当前 DMA 装载写入的偏置存储体 */,
+    output wire                 dma_start /* DMA 接口：启动本次块传输 */,
+    output wire [REG_WIDTH-1:0] dma_base_addr /* DMA 接口：本次传输的首字节地址 */,
+    output wire [REG_WIDTH-1:0] dma_rows_to_read /* DMA 接口：本次块传输的行数 */,
+    output wire [7:0]           dma_burst_len_m1 /* DMA 接口：每行突发传输拍数减一 */,
+    output wire [COUNT_WIDTH-1:0] dma_row_offset /* 当前 DMA 数据在目标偏置分组内的行偏移 */,
+    output wire                 load_group_done /* 目标偏置分组的全部块装载完成 */,
+    output wire                 load_bank /* 当前 DMA 装载写入的偏置存储体 */,
 
-    output logic [COUNT_WIDTH-1:0] current_block_idx /* 当前正在使用的偏置分组起始块编号 */,
-    output logic [COUNT_WIDTH-1:0] load_block_idx /* 当前正在装载的偏置块编号 */,
-    output logic [COUNT_WIDTH-1:0] group_blocks_needed /* 当前偏置分组实际需要的块数 */,
-    output logic [COUNT_WIDTH-1:0] o_current_block_idx_nxt /* 偏置分组切换后的起始块编号 */,
-    output logic [COUNT_WIDTH-1:0] o_group_blocks_needed_nxt /* 下一偏置分组实际需要的块数 */,
-    output logic [COUNT_WIDTH-1:0] load_blocks_count /* 本次装载已完成的偏置块数 */,
-    output logic                 active_bank /* 当前供阵列读取的偏置存储体 */,
-    output logic                 switch_pending /* 等待目标偏置分组就绪的切换请求 */
+    output wire [COUNT_WIDTH-1:0] current_block_idx /* 当前正在使用的偏置分组起始块编号 */,
+    output wire [COUNT_WIDTH-1:0] load_block_idx /* 当前正在装载的偏置块编号 */,
+    output wire [COUNT_WIDTH-1:0] group_blocks_needed /* 当前偏置分组实际需要的块数 */,
+    output wire [COUNT_WIDTH-1:0] o_current_block_idx_nxt /* 偏置分组切换后的起始块编号 */,
+    output wire [COUNT_WIDTH-1:0] o_group_blocks_needed_nxt /* 下一偏置分组实际需要的块数 */,
+    output wire [COUNT_WIDTH-1:0] load_blocks_count /* 本次装载已完成的偏置块数 */,
+    output wire                 active_bank /* 当前供阵列读取的偏置存储体 */,
+    output wire                 switch_pending /* 等待目标偏置分组就绪的切换请求 */
 );
+  logic load_bias_req_int;
+  logic dma_start_int;
+  logic [REG_WIDTH-1:0] dma_base_addr_int;
+  logic [REG_WIDTH-1:0] dma_rows_to_read_int;
+  logic [7:0] dma_burst_len_m1_int;
+  logic [COUNT_WIDTH-1:0] dma_row_offset_int;
+  logic load_bank_int;
+  logic [COUNT_WIDTH-1:0] current_block_idx_int;
+  logic [COUNT_WIDTH-1:0] load_block_idx_int;
+  logic [COUNT_WIDTH-1:0] group_blocks_needed_int;
+  logic [COUNT_WIDTH-1:0] o_current_block_idx_nxt_int;
+  logic [COUNT_WIDTH-1:0] o_group_blocks_needed_nxt_int;
+  logic [COUNT_WIDTH-1:0] load_blocks_count_int;
+  logic active_bank_int;
+  logic switch_pending_int;
+  assign load_bias_req = load_bias_req_int;
+  assign dma_start = dma_start_int;
+  assign dma_base_addr = dma_base_addr_int;
+  assign dma_rows_to_read = dma_rows_to_read_int;
+  assign dma_burst_len_m1 = dma_burst_len_m1_int;
+  assign dma_row_offset = dma_row_offset_int;
+  assign load_bank = load_bank_int;
+  assign current_block_idx = current_block_idx_int;
+  assign load_block_idx = load_block_idx_int;
+  assign group_blocks_needed = group_blocks_needed_int;
+  assign o_current_block_idx_nxt = o_current_block_idx_nxt_int;
+  assign o_group_blocks_needed_nxt = o_group_blocks_needed_nxt_int;
+  assign load_blocks_count = load_blocks_count_int;
+  assign active_bank = active_bank_int;
+  assign switch_pending = switch_pending_int;
+
 
   localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
   localparam int unsigned BLOCK_ADDR_SHIFT = SIZE_SHIFT + 2;
@@ -107,19 +138,19 @@ module bias_loader_ctrl #(
       end
       S_CMD: begin
         arithmetic_i_a = p_arithmetic_width'(cfg_bias_base);
-        arithmetic_i_b = p_arithmetic_width'(REG_WIDTH'(load_block_idx) << BLOCK_ADDR_SHIFT);
+        arithmetic_i_b = p_arithmetic_width'(REG_WIDTH'(load_block_idx_int) << BLOCK_ADDR_SHIFT);
       end
       S_REQ: begin
-        arithmetic_i_a = p_arithmetic_width'(dma_base_addr);
+        arithmetic_i_a = p_arithmetic_width'(dma_base_addr_int);
         arithmetic_i_b = p_arithmetic_width'(REG_WIDTH'(load_tail_offset) << BLOCK_ADDR_SHIFT);
       end
       S_NEXT_IDX: begin
-        arithmetic_i_a = p_arithmetic_width'(current_block_idx);
+        arithmetic_i_a = p_arithmetic_width'(current_block_idx_int);
         arithmetic_i_b = p_arithmetic_width'(step_blocks);
       end
       S_NEXT_MARK: begin
         arithmetic_i_a = p_arithmetic_width'(geometry_count);
-        arithmetic_i_b = ~p_arithmetic_width'(load_block_idx);
+        arithmetic_i_b = ~p_arithmetic_width'(load_block_idx_int);
         arithmetic_i_carry = 1'b1;
       end
     endcase
@@ -149,25 +180,25 @@ module bias_loader_ctrl #(
   assign bias_switch_rise = bias_switch && !bias_switch_d;
   logic split_tail_group;
   assign split_tail_group = load_window_last &&
-                          (load_blocks_count > count_t'(1)) &&
+                          (load_blocks_count_int > count_t'(1)) &&
                           (last_block_elems != count_t'(SIZE));
   logic [REG_WIDTH-1:0] load_rows_full;
   logic [REG_WIDTH-1:0] load_rows_without_tail;
   count_t final_row_offset;
   // 完整行数和扣除尾块后的行数并行计算，范围判断只选择最终结果。
-  assign load_rows_full = REG_WIDTH'(load_blocks_count);
+  assign load_rows_full = REG_WIDTH'(load_blocks_count_int);
   assign load_rows_without_tail = load_rows_full - REG_WIDTH'(1);
-  assign final_row_offset = load_blocks_count - count_t'(1);
+  assign final_row_offset = load_blocks_count_int - count_t'(1);
   assign load_group_done = dma_done && !tail_pending;
 
   // 控制器和驻留比较共用本边沿的分组位置，命中状态与分组寄存器同时更新。
   always_comb begin
-    o_current_block_idx_nxt = current_block_idx;
-    o_group_blocks_needed_nxt = group_blocks_needed;
+    o_current_block_idx_nxt_int = current_block_idx_int;
+    o_group_blocks_needed_nxt_int = group_blocks_needed_int;
     case (state)
-      S_INIT_MARK: o_current_block_idx_nxt = '0;
-      S_NEXT_MARK: o_current_block_idx_nxt = load_block_idx;
-      S_INIT_GROUP, S_NEXT_GROUP: o_group_blocks_needed_nxt = prepared_group_blocks;
+      S_INIT_MARK: o_current_block_idx_nxt_int = '0;
+      S_NEXT_MARK: o_current_block_idx_nxt_int = load_block_idx_int;
+      S_INIT_GROUP, S_NEXT_GROUP: o_group_blocks_needed_nxt_int = prepared_group_blocks;
       default: begin
       end
     endcase
@@ -182,19 +213,19 @@ module bias_loader_ctrl #(
       step_blocks        <= count_t'(1);
       last_group_start_idx   <= '0;
       current_is_last_group  <= 1'b1;
-      current_block_idx      <= '0;
-      load_block_idx         <= '0;
-      group_blocks_needed    <= '0;
-      load_blocks_count      <= '0;
-      active_bank            <= 1'b0;
-      load_bank              <= 1'b0;
-      switch_pending         <= 1'b0;
-      load_bias_req          <= 1'b0;
-      dma_start              <= 1'b0;
-      dma_base_addr          <= '0;
-      dma_rows_to_read       <= '0;
-      dma_burst_len_m1       <= '0;
-      dma_row_offset        <= '0;
+      current_block_idx_int      <= '0;
+      load_block_idx_int         <= '0;
+      group_blocks_needed_int    <= '0;
+      load_blocks_count_int      <= '0;
+      active_bank_int            <= 1'b0;
+      load_bank_int              <= 1'b0;
+      switch_pending_int         <= 1'b0;
+      load_bias_req_int          <= 1'b0;
+      dma_start_int              <= 1'b0;
+      dma_base_addr_int          <= '0;
+      dma_rows_to_read_int       <= '0;
+      dma_burst_len_m1_int       <= '0;
+      dma_row_offset_int        <= '0;
       tail_pending          <= 1'b0;
       bias_switch_d          <= 1'b0;
       remaining_blocks      <= '0;
@@ -203,7 +234,7 @@ module bias_loader_ctrl #(
       load_window_last      <= 1'b0;
       tail_base_addr        <= '0;
     end else begin
-      dma_start     <= 1'b0;
+      dma_start_int     <= 1'b0;
       bias_switch_d <= bias_switch;
 
       if (init_cfg) begin
@@ -214,18 +245,18 @@ module bias_loader_ctrl #(
                             count_t'(bias_step_blocks);
         last_group_start_idx <= '0;
         current_is_last_group <= 1'b1;
-        current_block_idx    <= '0;
-        load_block_idx       <= '0;
-        group_blocks_needed  <= '0;
-        load_blocks_count    <= '0;
-        active_bank          <= 1'b0;
-        load_bank            <= 1'b0;
-        switch_pending       <= 1'b0;
-        load_bias_req        <= 1'b0;
-        dma_base_addr        <= bias_base;
-        dma_rows_to_read     <= '0;
-        dma_burst_len_m1     <= '0;
-        dma_row_offset      <= '0;
+        current_block_idx_int    <= '0;
+        load_block_idx_int       <= '0;
+        group_blocks_needed_int  <= '0;
+        load_blocks_count_int    <= '0;
+        active_bank_int          <= 1'b0;
+        load_bank_int            <= 1'b0;
+        switch_pending_int       <= 1'b0;
+        load_bias_req_int        <= 1'b0;
+        dma_base_addr_int        <= bias_base;
+        dma_rows_to_read_int     <= '0;
+        dma_burst_len_m1_int     <= '0;
+        dma_row_offset_int      <= '0;
         tail_pending        <= 1'b0;
         remaining_blocks    <= '0;
         prepared_group_blocks <= '0;
@@ -234,12 +265,12 @@ module bias_loader_ctrl #(
         tail_base_addr      <= '0;
         state                <= S_INIT_GEOM;
       end else begin
-        current_block_idx <= o_current_block_idx_nxt;
-        group_blocks_needed <= o_group_blocks_needed_nxt;
+        current_block_idx_int <= o_current_block_idx_nxt_int;
+        group_blocks_needed_int <= o_group_blocks_needed_nxt_int;
         case (state)
           S_IDLE: begin
-            load_bias_req <= 1'b0;
-            switch_pending <= 1'b0;
+            load_bias_req_int <= 1'b0;
+            switch_pending_int <= 1'b0;
           end
 
           S_INIT_GEOM: begin
@@ -265,54 +296,54 @@ module bias_loader_ctrl #(
                 ((last_group_start_idx == '0) ? geometry_count : step_blocks);
             current_is_last_group <= (geometry_count == '0) ||
                                      (last_group_start_idx == '0);
-            load_block_idx        <= '0;
-            active_bank           <= 1'b0;
-            load_bank             <= 1'b0;
+            load_block_idx_int        <= '0;
+            active_bank_int           <= 1'b0;
+            load_bank_int             <= 1'b0;
             remaining_blocks      <= geometry_count;
             state                 <= S_INIT_GROUP;
           end
 
           S_INIT_GROUP: begin
-            load_blocks_count <= bounded_load_count;
+            load_blocks_count_int <= bounded_load_count;
             load_tail_offset <= bounded_load_count - count_t'(1);
             load_window_last <= geometry_count <= count_t'(GROUP_BLOCKS_MAX);
             state               <= S_CMD;
           end
 
           S_CMD: begin
-            dma_base_addr    <= REG_WIDTH'(arithmetic_o_sum);
-            dma_rows_to_read <= split_tail_group ? load_rows_without_tail : load_rows_full;
-            dma_row_offset  <= '0;
+            dma_base_addr_int    <= REG_WIDTH'(arithmetic_o_sum);
+            dma_rows_to_read_int <= split_tail_group ? load_rows_without_tail : load_rows_full;
+            dma_row_offset_int  <= '0;
             tail_pending    <= split_tail_group;
-            if (group_blocks_needed == '0) begin
-              dma_burst_len_m1 <= 8'd0;
-            end else if ((load_blocks_count == count_t'(1)) && load_window_last) begin
-              dma_burst_len_m1 <= 8'((32'(last_block_elems) + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
+            if (group_blocks_needed_int == '0) begin
+              dma_burst_len_m1_int <= 8'd0;
+            end else if ((load_blocks_count_int == count_t'(1)) && load_window_last) begin
+              dma_burst_len_m1_int <= 8'((32'(last_block_elems) + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
             end else begin
-              dma_burst_len_m1 <= 8'((SIZE + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
+              dma_burst_len_m1_int <= 8'((SIZE + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
             end
-            if (group_blocks_needed == '0) begin
-              switch_pending <= 1'b0;
-              load_bias_req  <= 1'b0;
+            if (group_blocks_needed_int == '0) begin
+              switch_pending_int <= 1'b0;
+              load_bias_req_int  <= 1'b0;
               state          <= S_IDLE;
             end else if (load_block_valid) begin
-              active_bank    <= load_block_bank;
-              switch_pending <= 1'b0;
-              load_bias_req  <= 1'b0;
+              active_bank_int    <= load_block_bank;
+              switch_pending_int <= 1'b0;
+              load_bias_req_int  <= 1'b0;
               state          <= S_WAIT;
             end else begin
-              switch_pending <= 1'b1;
-              load_bias_req  <= 1'b1;
+              switch_pending_int <= 1'b1;
+              load_bias_req_int  <= 1'b1;
               state          <= S_REQ;
             end
           end
 
           S_REQ: begin
-            load_bias_req <= 1'b1;
+            load_bias_req_int <= 1'b1;
             if (tail_pending) tail_base_addr <= REG_WIDTH'(arithmetic_o_sum);
             if (load_bias_granted) begin
-              load_bias_req <= 1'b0;
-              dma_start     <= 1'b1;
+              load_bias_req_int <= 1'b0;
+              dma_start_int     <= 1'b1;
               state         <= S_LOAD;
             end
           end
@@ -321,16 +352,16 @@ module bias_loader_ctrl #(
             if (dma_done) begin
               if (tail_pending) begin
                 // 尾部不足一块时单独请求，两次装载完成后才公开该驻留分组。
-                dma_base_addr <= tail_base_addr;
-                dma_rows_to_read <= REG_WIDTH'(1);
-                dma_burst_len_m1 <= 8'((32'(last_block_elems) + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
-                dma_row_offset <= final_row_offset;
+                dma_base_addr_int <= tail_base_addr;
+                dma_rows_to_read_int <= REG_WIDTH'(1);
+                dma_burst_len_m1_int <= 8'((32'(last_block_elems) + BUS_WIDTH/32-1)/(BUS_WIDTH/32) - 1);
+                dma_row_offset_int <= final_row_offset;
                 tail_pending <= 1'b0;
-                load_bias_req <= 1'b1;
+                load_bias_req_int <= 1'b1;
                 state <= S_REQ;
               end else begin
-                active_bank    <= load_bank;
-                switch_pending <= 1'b0;
+                active_bank_int    <= load_bank_int;
+                switch_pending_int <= 1'b0;
                 state          <= S_WAIT;
               end
             end
@@ -339,19 +370,19 @@ module bias_loader_ctrl #(
           S_WAIT: begin
             if (bias_switch_rise) begin
               if (current_is_last_group && bias_last_loop) begin
-                load_bias_req   <= 1'b0;
-                switch_pending  <= 1'b0;
+                load_bias_req_int   <= 1'b0;
+                switch_pending_int  <= 1'b0;
                 state           <= S_IDLE;
               end else begin
-                switch_pending        <= (geometry_count != '0);
-                load_bank             <= ~active_bank;
+                switch_pending_int        <= (geometry_count != '0);
+                load_bank_int             <= ~active_bank_int;
                 state                 <= (geometry_count == '0) ? S_IDLE : S_NEXT_IDX;
               end
             end
           end
 
           S_NEXT_IDX: begin
-            load_block_idx <= current_is_last_group ? '0 :
+            load_block_idx_int <= current_is_last_group ? '0 :
                               count_t'(arithmetic_o_sum);
             state          <= S_NEXT_MARK;
           end
@@ -359,15 +390,15 @@ module bias_loader_ctrl #(
           S_NEXT_MARK: begin
             // 使用本边沿的剩余块数和末组条件准备下一组大小。
             prepared_group_blocks <= (geometry_count == '0) ? '0 :
-                ((load_block_idx >= last_group_start_idx) ? count_t'(arithmetic_o_sum) : step_blocks);
+                ((load_block_idx_int >= last_group_start_idx) ? count_t'(arithmetic_o_sum) : step_blocks);
             current_is_last_group <= (geometry_count == '0) ||
-                                     (load_block_idx >= last_group_start_idx);
+                                     (load_block_idx_int >= last_group_start_idx);
             remaining_blocks      <= count_t'(arithmetic_o_sum);
             state                 <= S_NEXT_GROUP;
           end
 
           S_NEXT_GROUP: begin
-            load_blocks_count <= bounded_load_count;
+            load_blocks_count_int <= bounded_load_count;
             load_tail_offset <= bounded_load_count - count_t'(1);
             load_window_last <= remaining_blocks <= count_t'(GROUP_BLOCKS_MAX);
             state               <= S_CMD;
