@@ -147,16 +147,21 @@ module kernel_loader_buffer #(
             row_valid_q <= 1'b0;
             row_slot_q <= 1'b0;
             row_idx_q <= '0;
-            row_data_vec_q <= '0;
             load_done_q <= 1'b0;
             done_slot_q <= 1'b0;
         end else begin
             row_valid_q <= row_valid;
             row_slot_q <= row_slot;
             row_idx_q <= row_idx;
-            row_data_vec_q <= row_data_vec;
             load_done_q <= load_done;
             done_slot_q <= done_slot;
+        end
+    end
+
+    // 数据寄存仅在 row_valid 有效时采样，避免 256 位数据总线的无效翻转与同步复位开销。
+    always_ff @(posedge clk) begin
+        if (row_valid) begin
+            row_data_vec_q <= row_data_vec;
         end
     end
 
@@ -261,12 +266,15 @@ module kernel_loader_buffer #(
 
     generate if (1) begin : g_column_storage
         for (genvar column = 0; column < SIZE; column++) begin : g_column_ram
+            // 三个物理槽位在读写间严格互斥（slot_storage[0/1] 与 active_storage 互不相同），
+            // 启用 p_no_change_collision 消除每列 1R1W SRAM 外的写缓冲与转发寄存器。
             regfile #(
                 .p_data_width(DATA_WIDTH),
                 .p_depth(p_depth),
                 .p_addr_width(p_addr_width),
                 .p_write_unit(DATA_WIDTH),
                 .p_sync_read(1'b1),
+                .p_no_change_collision(1'b1),
                 .p_asic_force_sram(SIZE == 16 && DATA_WIDTH == 16)
             ) u_column (
                 .clk(clk),
