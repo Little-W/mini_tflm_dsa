@@ -879,14 +879,15 @@ module tb_npu_zo_system;
                 int mu_val = mu_sel ? 2 : 4;
                 logic [31:0] s_ref = v32_seed;
                 logic [31:0] ctrl_word = (32'(mu_sel) << 23) | (32'd1 << 22) |
-                                         (32'(target_col) << 16) | (32'd1 << 4) | 32'd1;
+                                         (32'(target_col) << 16) | (32'd15 << 12) |
+                                         (32'd1 << 4) | 32'd1;
                 load_zo_seed(v32_seed);
                 run_hw_gemm_ctrl(ctrl_word, mu_sel ? "TEST4_COORD_MU2" : "TEST4_COORD_MU4");
 
                 for (int r = 0; r < 16; r++) begin
                     for (int c = 0; c < 16; c++) begin
                         int w_i = int'(W_v32[r][c]);
-                        if (c == target_col) begin
+                        if (r < 15 && c == target_col) begin
                             int add_v = w_i + mu_val;
                             int sub_v = w_i - mu_val;
                             bit eff_plus = s_ref[c] ? !(add_v > 127) : (sub_v < -127);
@@ -901,7 +902,7 @@ module tb_npu_zo_system;
                     for (int c = 0; c < 16; c++) begin
                         longint signed acc = 0;
                         for (int n = 0; n < 16; n++)
-                            acc += longint'(X_mat[r][n]) * longint'(W_pert[n][c]);
+                            acc += longint'(X_mat[r][n]) * longint'(W_pert[c][n]);
                         Y_ref_v32[r][c] = requant_gemm_ref(acc);
                     end
                 end
@@ -935,7 +936,7 @@ module tb_npu_zo_system;
                     for (int c = 0; c < 16; c++) begin
                         longint signed acc = 0;
                         for (int n = 0; n < 16; n++)
-                            acc += longint'(X_mat[r][n]) * longint'(W_pert[n][c]);
+                            acc += longint'(X_mat[r][n]) * longint'(W_pert[c][n]);
                         Y_ref_v32[r][c] = requant_gemm_ref(acc);
                     end
                 end
