@@ -37,6 +37,7 @@
     parameter CPU_MEM_WORD_WIDTH = 32,
     parameter CPU_MEM_INIT_EN = 1,
     parameter CPU_ENABLE_ICACHE = 0,
+    parameter int unsigned CPU_ICACHE_LINES = 256,
     parameter CPU_ENABLE_MUL = 1,
     parameter CPU_ENABLE_FAST_MUL = 0,
     parameter CPU_ENABLE_DIV = 1,
@@ -422,6 +423,7 @@
     pico_native_to_axi #(
         .ADDR_WIDTH(REG_WIDTH),
         .DATA_WIDTH(32),
+        .ICACHE_LINES(CPU_ICACHE_LINES),
         .ENABLE_ICACHE(CPU_ENABLE_ICACHE),
         .REGISTER_RESPONSE(1'b1)
     ) u_pico_axi_bridge (
@@ -614,7 +616,8 @@
     ) u_axi_interconnect (
         .clk(clk),
         .rst_n(rst_n),
-        .npu_bus_lock(npu_busy),
+        .npu_bus_lock(1'b0),
+        .npu_priority(npu_busy),
         .s0_axi_arvalid(cpu_bus_axi_arvalid),
         .s0_axi_arready(cpu_bus_axi_arready),
         .s0_axi_araddr(cpu_bus_axi_araddr),

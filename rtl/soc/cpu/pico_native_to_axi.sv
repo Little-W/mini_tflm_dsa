@@ -1,7 +1,7 @@
 /* 将 PicoRV32 本地存储请求转换为 AXI 事务，并按参数提供取指缓存和响应寄存。 */ module pico_native_to_axi #(
     parameter int unsigned ADDR_WIDTH = 32,
     parameter int unsigned DATA_WIDTH = 32,
-    parameter int unsigned ICACHE_LINES = 64,
+    parameter int unsigned ICACHE_LINES = 256,
     parameter int unsigned ICACHE_LINE_WORDS = 4,
     parameter bit          ENABLE_ICACHE = 1'b1,
     parameter bit          REGISTER_RESPONSE = 1'b0
@@ -162,7 +162,7 @@
     assign m_axi_rready = read_busy_q;
     assign m_axi_bready = write_busy_q || new_write_req;
     assign mem_ready = (!ENABLE_ICACHE && REGISTER_RESPONSE) ? rsp_valid_q :
-        (rsp_valid_q || read_done_fire || b_fire);
+        (rsp_valid_q || icache_hit || read_done_fire || b_fire);
     if (!ENABLE_ICACHE) begin : g_direct_response
         if (REGISTER_RESPONSE) begin : g_registered
             // 响应数据与完成标志同时保存，CPU 在下一周期接收完整结果。
@@ -172,7 +172,8 @@
             assign mem_rdata = m_axi_rdata;
         end
     end else begin : g_cached_response
-        assign mem_rdata = rsp_valid_q ? rsp_data_q :
+        assign mem_rdata = icache_hit ? ic_lookup_data_q :
+                           rsp_valid_q ? rsp_data_q :
                            read_done_fire ? (ic_fill_q ? ic_fill_rsp_data : m_axi_rdata) : '0;
     end
 
@@ -180,7 +181,6 @@
         if (!rst_n) begin
             for (int i = 0; i < ICACHE_LINES; i++) begin
                 ic_valid_q[i] <= 1'b0;
-                ic_tag_q[i]   <= '0;
             end
             addr_q       <= '0;
             wdata_q      <= '0;
@@ -202,7 +202,6 @@
             ic_req_index_q <= '0;
             ic_req_tag_q <= '0;
             ic_req_word_q <= '0;
-            ic_lookup_tag_q <= '0;
             ic_lookup_valid_q <= 1'b0;
             write_busy_q <= 1'b0;
             aw_pending_q <= 1'b0;
@@ -222,7 +221,6 @@
                 ic_req_index_q <= mem_ic_index;
                 ic_req_tag_q <= mem_ic_tag;
                 ic_req_word_q <= mem_ic_word;
-                ic_lookup_tag_q <= ic_tag_q[mem_ic_index];
                 ic_lookup_valid_q <= ic_valid_q[mem_ic_index];
                 read_busy_q  <= 1'b0;
                 ar_pending_q <= 1'b0;
@@ -230,8 +228,6 @@
             end else if (ic_req_q) begin
                 if (icache_hit) begin
                     ic_req_q <= 1'b0;
-                    rsp_valid_q <= 1'b1;
-                    rsp_data_q <= ic_lookup_data_q;
                     read_busy_q  <= 1'b0;
                     ar_pending_q <= 1'b0;
                     ic_fill_q    <= 1'b0;
@@ -270,7 +266,6 @@
                     ic_fill_beat_q <= ic_fill_beat_q + 1'b1;
                     if (m_axi_rlast) begin
                         ic_valid_q[ic_fill_index_q] <= 1'b1;
-                        ic_tag_q[ic_fill_index_q] <= ic_fill_tag_q;
                         ic_fill_q <= 1'b0;
                         ic_fill_beat_q <= '0;
                     end
@@ -312,9 +307,13 @@
     always_ff @(posedge clk) begin
         if (new_ic_read_req) begin
             ic_lookup_data_q <= ic_data_q[mem_ic_data_addr];
+            ic_lookup_tag_q  <= ic_tag_q[mem_ic_index];
         end
         if (r_fire && ic_fill_q) begin
             ic_data_q[fill_ic_data_addr] <= m_axi_rdata;
+            if (m_axi_rlast) begin
+                ic_tag_q[ic_fill_index_q] <= ic_fill_tag_q;
+            end
         end
     end
 
