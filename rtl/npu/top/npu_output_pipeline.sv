@@ -15,7 +15,7 @@ module npu_output_pipeline #(
     parameter int unsigned p_reg_width             = 32'd32,
     parameter int unsigned p_requant_max_ia_reuse  = 32'd32,
     parameter int unsigned p_size                  = 32'd16,
-    parameter int unsigned p_requant_compute_lanes = 32'd4,
+    parameter int unsigned p_requant_compute_lanes = 32'd8,
     parameter bit          p_shared_ram_enabled    = 1'b1,
     parameter int unsigned p_ps_addr_width         = 32'd12,
     parameter int unsigned p_ring_rows             = 32'd64
@@ -144,6 +144,14 @@ module npu_output_pipeline #(
     input  wire logic i_oa_dma_busy,
     input  wire logic i_oa_dma_done
 );
+    // L4: Upgrade default 4-lane integration (from npu_top) to 8 lanes when the bus is >= 64-bit
+    // (8B/beat) and p_size supports 8-wide fetch; keep 4 lanes on 32-bit buses (4B/beat).
+    localparam int unsigned p_bus_lane_cap = (p_bus_width / 32'd8);
+    localparam int unsigned p_eff_compute_lanes =
+        ((p_bus_width >= 32'd64) && (p_size >= 32'd8) && ((p_size % 32'd8) == 32'd0) &&
+         (p_requant_compute_lanes == 32'd4)) ? 32'd8 :
+        ((p_requant_compute_lanes > p_bus_lane_cap) ? p_bus_lane_cap : p_requant_compute_lanes);
+
     wire logic requant_in_clear = i_exec_init_requant || i_ps_capacity_fault;
     wire logic requant_init_cfg = i_exec_init_requant && !i_run_vector;
 
@@ -160,18 +168,18 @@ module npu_output_pipeline #(
     logic [3:0]                 fetch_row_sel;
     logic [1:0]                 fetch_batch_sel;
     logic                       fetch_rsp_valid, fetch_rsp_is_dw;
-    logic signed [31:0]         fetch_rsp_data [p_requant_compute_lanes];
-    logic                       dw_param_we;
+    logic signed [31:0]         fetch_rsp_data [p_eff_compute_lanes];
+    logic                       dw_param_we, dw_param_wr_slot, dw_param_rd_slot;
     logic                       dw_meta_tag;
-    logic [p_requant_compute_lanes-1:0] dw_meta_mask;
+    logic [p_eff_compute_lanes-1:0] dw_meta_mask;
     logic signed [31:0]         dw_meta_offset, dw_meta_min, dw_meta_max;
 
     // vec_requant <-> requant_to_oa_packer 窄流互连
     logic                       rq_out_valid, rq_out_ready;
-    logic signed [7:0]          rq_out_s8  [p_requant_compute_lanes];
-    logic signed [15:0]         rq_out_s16 [p_requant_compute_lanes];
-    logic [p_requant_compute_lanes-1:0] rq_out_mask;
-    logic                       rq_out_s16_mode, rq_out_row_last;
+    logic signed [7:0]          rq_out_s8  [p_eff_compute_lanes];
+    logic signed [15:0]         rq_out_s16 [p_eff_compute_lanes];
+    logic [p_eff_compute_lanes-1:0] rq_out_mask;
+    logic                       rq_out_s16_mode, rq_out_row_last, rq_out_half_lanes;
     logic                       rq_out_is_dw, rq_out_dw_tag;
 
     // requant_to_oa_packer <-> oa_writer 64-bit 直连握手 + 2-entry dw_tag 查表
@@ -185,7 +193,7 @@ module npu_output_pipeline #(
     // 1. Shared PS SRAM 统一结果池与并发水位线桥接
     ps_result_ring_bridge #(
         .p_size               (p_size),
-        .p_compute_lanes      (p_requant_compute_lanes),
+        .p_compute_lanes      (p_eff_compute_lanes),
         .p_ring_rows          (p_ring_rows),
         .p_shared_ram_enabled (p_shared_ram_enabled),
         .p_ps_addr_width      (p_ps_addr_width)
@@ -215,6 +223,8 @@ module npu_output_pipeline #(
         .i_dw_address         (i_dw_quant_req_address),
         .i_dw_count           (i_dw_quant_req_count),
         .o_dw_param_we        (dw_param_we),
+        .o_dw_param_wr_slot   (dw_param_wr_slot),
+        .o_dw_param_rd_slot   (dw_param_rd_slot),
         .o_fetch_avail        (fetch_avail),
         .o_fetch_is_dw        (fetch_is_dw),
         .o_fetch_dw_count     (fetch_dw_count),
@@ -253,7 +263,7 @@ module npu_output_pipeline #(
         .ENABLE_PER_CHANNEL (p_enable_per_channel),
         .ENABLE_IS_MODE     (p_enable_is_mode),
         .ENABLE_S16         (p_enable_s16),
-        .p_compute_lanes    (p_requant_compute_lanes)
+        .p_compute_lanes    (p_eff_compute_lanes)
     ) u_vec_requant (
         .clk                           (clk),
         .rst_n                         (rst_n),
@@ -294,6 +304,8 @@ module npu_output_pipeline #(
         .i_dw_meta_min                 (dw_meta_min),
         .i_dw_meta_max                 (dw_meta_max),
         .i_dw_param_we                 (dw_param_we),
+        .i_dw_param_wr_slot            (dw_param_wr_slot),
+        .i_dw_param_rd_slot            (dw_param_rd_slot),
         .i_dw_param_mul                (i_dw_quant_multiplier),
         .i_dw_param_right              (i_dw_quant_right),
         .i_dw_enable                   (i_run_vector),
@@ -335,13 +347,14 @@ module npu_output_pipeline #(
         .o_out_s16_mode                (rq_out_s16_mode),
         .o_out_row_last                (rq_out_row_last),
         .o_out_is_dw                   (rq_out_is_dw),
-        .o_out_dw_tag                  (rq_out_dw_tag)
+        .o_out_dw_tag                  (rq_out_dw_tag),
+        .o_out_half_lanes              (rq_out_half_lanes)
     );
 
     // 3. 0-BRAM 1-beat 打包与直连握手
     requant_to_oa_packer #(
         .p_bus_width     (p_bus_width),
-        .p_compute_lanes (p_requant_compute_lanes)
+        .p_compute_lanes (p_eff_compute_lanes)
     ) u_requant_to_oa_packer (
         .clk           (clk),
         .rst_n         (rst_n),
@@ -353,8 +366,9 @@ module npu_output_pipeline #(
         .i_in_mask     (rq_out_mask),
         .i_in_s16_mode (rq_out_s16_mode),
         .i_in_row_last (rq_out_row_last),
-        .i_in_is_dw    (rq_out_is_dw),
-        .i_in_dw_tag   (rq_out_dw_tag),
+        .i_in_is_dw      (rq_out_is_dw),
+        .i_in_dw_tag     (rq_out_dw_tag),
+        .i_in_half_lanes (rq_out_half_lanes),
         .o_out_valid   (pk_out_valid),
         .i_out_ready   (pk_out_ready),
         .o_out_data    (pk_out_data),
