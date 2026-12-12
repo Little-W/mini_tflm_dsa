@@ -19,7 +19,9 @@ module requant_compute_lane #(
     // 1: 支持 NMSIS 64 位宽输入模式及范围错误检查; 0: 仅常规 32x32 通道
     parameter bit p_enable_wide        = 1'b1,
     // 1: 外部已按流水级数对齐偏移与激活上下限，省去本通道重复移位寄存器; 0: 通道内移位对齐
-    parameter bit p_external_bounds    = 1'b0
+    parameter bit p_external_bounds    = 1'b0,
+    // 1: 启用 vector_engine 标量旁路（仅 Lane 0：含 64-bit 乘积抽头、8-bit SR 与组合限幅复用）
+    parameter bit p_enable_scalar_bypass = 1'b0
 ) (
     input  wire logic               clk,                 // 工作时钟
     input  wire logic               rst_n,               // 异步低有效复位
@@ -40,7 +42,21 @@ module requant_compute_lane #(
     output logic                    o_valid,             // 当前量化流水输出有效标志
     output logic                    o_wide_error,        // NMSIS 累加值、位移或限幅范围无效错误标志
     output logic signed [7:0]       o_s8,                // 裁剪后的 8 位有符号量化结果
-    output logic signed [15:0]      o_s16                // 裁剪后的 16 位有符号量化结果
+    output logic signed [15:0]      o_s16,               // 裁剪后的 16 位有符号量化结果
+    // 标量旁路接口（p_enable_scalar_bypass=1 时有效，与矩阵/DW/S16 严格互斥）
+    input  wire logic               i_scalar_bypass_en   = 1'b0,
+    input  wire logic               i_scalar_shift_only  = 1'b0,
+    input  wire logic signed [31:0] i_scalar_shift_val   = 32'sd0,
+    input  wire logic               i_scalar_sr_en       = 1'b0,
+    input  wire logic [7:0]         i_scalar_sr_rand8    = 8'd0,
+    input  wire logic signed [31:0] i_scalar_offset      = 32'sd0,
+    input  wire logic signed [31:0] i_scalar_min         = 32'sd0,
+    input  wire logic signed [31:0] i_scalar_max         = 32'sd0,
+    output logic signed [63:0]      o_scalar_product,
+    output logic signed [33:0]      o_scalar_comb_rounded,
+    output logic signed [7:0]       o_scalar_floor_s8,
+    output logic signed [7:0]       o_scalar_shift_rounded_s8,
+    output logic signed [7:0]       o_scalar_clamped_s8
 );
     //! 0. 算术与流水信号
     //! ------------------
@@ -57,9 +73,10 @@ module requant_compute_lane #(
     logic signed [31:0] active_min;
     logic signed [31:0] active_max;
     logic               wide_error_s1_q;
-    logic               wide_mode_s1_q;
-    logic               wide_bounds_err_s1;
     logic [6:0]         amount_q [p_amount_stages];
+    logic signed [33:0] shift_o_comb_quotient;
+    logic               shift_o_comb_increment;
+    logic               shift_i_sr_en;
 
     logic               product_i_en;
     logic signed [31:0] product_i_a;
@@ -93,8 +110,10 @@ module requant_compute_lane #(
     assign product_i_a     = i_value;
     assign product_i_b     = i_multiplier;
     assign shift_i_en      = arithmetic_en;
-    assign shift_i_product = product_o_product;
-    assign shift_i_amount  = amount_q[p_amount_stages-1];
+    assign shift_i_product = (p_enable_scalar_bypass && i_scalar_bypass_en && i_scalar_shift_only) ?
+        {{32{i_scalar_shift_val[31]}}, i_scalar_shift_val} : product_o_product;
+    assign shift_i_amount  = (p_enable_scalar_bypass && i_scalar_bypass_en && i_scalar_shift_only) ?
+        {1'b0, i_amount[5:0]} : amount_q[p_amount_stages-1];
 
     requant_shared_multiplier #(
         .p_delayed_parameters (p_delayed_parameters),
@@ -119,11 +138,29 @@ module requant_compute_lane #(
     end
 
     generate
+        if (p_enable_scalar_bypass) begin : g_scalar_sr_pipe
+            logic [p_amount_stages-1:0] scalar_sr_en_q;
+            always_ff @(posedge clk) begin
+                if (arithmetic_en) begin
+                    scalar_sr_en_q[0] <= i_scalar_bypass_en && i_scalar_sr_en;
+                    for (int stage = 1; stage < p_amount_stages; stage++) begin
+                        scalar_sr_en_q[stage] <= scalar_sr_en_q[stage-1];
+                    end
+                end
+            end
+            assign shift_i_sr_en = (i_scalar_bypass_en && !i_scalar_shift_only) ?
+                scalar_sr_en_q[p_amount_stages-1] : 1'b0;
+        end else begin : g_no_scalar_sr_pipe
+            assign shift_i_sr_en = 1'b0;
+            wire logic _unused_scalar_sr = &{1'b0, i_scalar_sr_en};
+        end
+    endgenerate
+
+    generate
         if (p_external_bounds) begin : g_ext_bounds
             assign active_offset      = i_dst_offset;
             assign active_min         = i_activation_min;
             assign active_max         = i_activation_max;
-            assign wide_bounds_err_s1 = 1'b0;
         end else begin : g_int_bounds
             logic signed [31:0] offset_q  [p_stages-2];
             logic signed [31:0] minimum_q [p_stages-1];
@@ -145,18 +182,22 @@ module requant_compute_lane #(
             assign active_offset      = offset_q[p_stages-3];
             assign active_min         = minimum_q[p_stages-2];
             assign active_max         = maximum_q[p_stages-2];
-            assign wide_bounds_err_s1 = p_enable_wide && wide_mode_s1_q &&
-                ($signed(minimum_q[0]) > $signed(maximum_q[0]));
         end
     endgenerate
 
-    requant_shift_pipeline u_shift (
-        .clk         (clk),
-        .i_en        (shift_i_en),
-        .i_product   (shift_i_product),
-        .i_amount    (shift_i_amount),
-        .o_quotient  (shift_o_quotient),
-        .o_increment (shift_o_increment)
+    requant_shift_pipeline #(
+        .p_enable_scalar_sr (p_enable_scalar_bypass)
+    ) u_shift (
+        .clk              (clk),
+        .i_en             (shift_i_en),
+        .i_product        (shift_i_product),
+        .i_amount         (shift_i_amount),
+        .i_sr_en          (shift_i_sr_en),
+        .i_sr_rand8       (i_scalar_sr_rand8),
+        .o_quotient       (shift_o_quotient),
+        .o_increment      (shift_o_increment),
+        .o_comb_quotient  (shift_o_comb_quotient),
+        .o_comb_increment (shift_o_comb_increment)
     );
 
     //! 2. 舍入并保存偏移结果
@@ -164,8 +205,9 @@ module requant_compute_lane #(
 
     // 34 位商、32 位偏移和舍入增量的完整和使用 35 位有符号数保存。
     // INT16 的输出零点为零，偏移随流水保持与数据对应。
-    assign offset_value = s16_mode_q[p_stages-3] ? 35'sd0 :
-        {{3{active_offset[31]}}, active_offset};
+    assign offset_value = (p_enable_scalar_bypass && i_scalar_bypass_en) ?
+        {{3{i_scalar_offset[31]}}, i_scalar_offset} :
+        (s16_mode_q[p_stages-3] ? 35'sd0 : {{3{active_offset[31]}}, active_offset});
 
     requant_round_add u_round_offset (
         .i_a         ({shift_o_quotient[33], shift_o_quotient}),
@@ -183,9 +225,21 @@ module requant_compute_lane #(
     //! 3. 裁剪输出并传递有效位
     //! ------------------------
 
-    // 原生 35 位有符号比较映射到 Xilinx CARRY4 进位链（约 9 个 CARRY4，~1.8 ns）。
-    assign below_min = $signed(rounded_q) < $signed({{3{active_min[31]}}, active_min});
-    assign above_max = $signed({{3{active_max[31]}}, active_max}) < $signed(rounded_q);
+    wire logic signed [34:0] cmp_value = (p_enable_scalar_bypass && i_scalar_bypass_en) ? round_value : rounded_q;
+    wire logic signed [31:0] cmp_min   = (p_enable_scalar_bypass && i_scalar_bypass_en) ? i_scalar_min : active_min;
+    wire logic signed [31:0] cmp_max   = (p_enable_scalar_bypass && i_scalar_bypass_en) ? i_scalar_max : active_max;
+
+    assign below_min = $signed(cmp_value) < $signed({{3{cmp_min[31]}}, cmp_min});
+    assign above_max = $signed({{3{cmp_max[31]}}, cmp_max}) < $signed(cmp_value);
+
+    assign o_scalar_product          = p_enable_scalar_bypass ? product_o_product : 64'sd0;
+    assign o_scalar_comb_rounded     = p_enable_scalar_bypass ?
+        ($signed(shift_o_comb_quotient) + $signed({33'd0, shift_o_comb_increment})) : 34'sd0;
+    assign o_scalar_floor_s8         = p_enable_scalar_bypass ? shift_o_quotient[7:0] : 8'sd0;
+    assign o_scalar_shift_rounded_s8 = p_enable_scalar_bypass ?
+        (shift_o_quotient[7:0] + 8'(shift_o_increment)) : 8'sd0;
+    assign o_scalar_clamped_s8       = p_enable_scalar_bypass ?
+        (below_min ? cmp_min[7:0] : above_max ? cmp_max[7:0] : cmp_value[7:0]) : 8'sd0;
 
     // 已知值使用符号位与高位一致性快速检测；仿真未知态保留完整关系比较。
     always_comb begin
@@ -212,7 +266,6 @@ module requant_compute_lane #(
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
-            wide_mode_s1_q  <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
             o_s8            <= '0;
@@ -221,7 +274,6 @@ module requant_compute_lane #(
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
-            wide_mode_s1_q  <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
             o_s8            <= '0;
@@ -230,14 +282,12 @@ module requant_compute_lane #(
             valid_q       <= {valid_q[p_stages-2:0], i_valid};
             lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
             if (p_enable_wide) begin
-                wide_mode_s1_q  <= i_valid && i_wide_mode;
                 wide_error_s1_q <= (i_valid && i_wide_mode) &&
                     ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
                      (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7) ||
-                     (p_external_bounds && ($signed(i_activation_min) > $signed(i_activation_max))));
-                wide_error_q <= {wide_error_q[p_stages-2:1], (wide_error_s1_q || wide_bounds_err_s1), 1'b0};
+                     ($signed(i_activation_min) > $signed(i_activation_max)));
+                wide_error_q <= {wide_error_q[p_stages-2:1], wide_error_s1_q, 1'b0};
             end else begin
-                wide_mode_s1_q  <= 1'b0;
                 wide_error_s1_q <= 1'b0;
                 wide_error_q    <= '0;
             end

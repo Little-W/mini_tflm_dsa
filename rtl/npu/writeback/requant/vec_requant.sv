@@ -6,8 +6,8 @@
 // 2. 按 p_compute_lanes (4 路 = 128-bit) 主动从 Shared PS SRAM (ps_result_ring_bridge) 逐拍流水拉取，
 //    将计算阵列尺寸 SIZE (VLEN) 与量化并行度 p_compute_lanes 彻底解耦。
 // 3. GEMM (WS / IS 转置) 与 VCE (DW_CONV_2D) 共用同一条窄 Fetch 流水线与 7 级计算通道；
-//    下游反压 i_out_ready 直接冻结 7 级流水线与 SRAM Fetch（配 1 拍窄 Skid Buffer 吸收 SRAM 同步读延迟）。
-// 4. 保留 lane 0 独享宽模式 (p_enable_wide)、lane 1..3 共享 bounds 移位链 (p_external_bounds) 与紧凑 WS 参数存储。
+//    DW 逐通道 (mul, right) 经 i_dw_param_we 复用空闲的 ws_mul_q/ws_amt_q 存储。
+// 4. 支持 ENABLE_S16 门控 S16 标量宽模式控制与乘法器，并支持 VCE 标量旁路复用 lane 0。
 module vec_requant #(
     parameter int BUS_WIDTH = 64,
     parameter int VLEN         = 16,
@@ -60,16 +60,17 @@ module vec_requant #(
     input  wire logic signed [31:0] i_fetch_rsp_data [p_compute_lanes],
     input  wire logic               i_fetch_rsp_is_dw,
 
-    // 与 i_fetch_rsp_valid 同拍对齐的 VCE 元数据
+    // 与 i_fetch_rsp_valid 同拍对齐的 VCE 元数据 + DW 逐通道参数直装口
     input  wire logic               i_dw_meta_tag,
     input  wire logic [p_compute_lanes-1:0] i_dw_meta_mask,
     input  wire logic signed [31:0] i_dw_meta_offset,
     input  wire logic signed [31:0] i_dw_meta_min,
     input  wire logic signed [31:0] i_dw_meta_max,
-    input  wire logic signed [31:0] i_dw_meta_mul [p_compute_lanes],
-    input  wire logic [5:0]         i_dw_meta_right [p_compute_lanes],
+    input  wire logic               i_dw_param_we    = 1'b0,
+    input  wire logic signed [31:0] i_dw_param_mul [VLEN]   = '{default: '0},
+    input  wire logic [5:0]         i_dw_param_right [VLEN] = '{default: '0},
 
-    // 共享 S16 标量宽模式接口（lane 0 独享）
+    // 共享 S16 标量宽模式接口（lane 0 独享，ENABLE_S16=0 时静态停用）
     input  wire logic               i_dw_enable,
     input  wire logic               i_s16_req_valid,
     input  wire logic               i_s16_flush,
@@ -86,6 +87,23 @@ module vec_requant #(
     output logic [4:0]              o_s16_rsp_tag,
     output logic signed [15:0]      o_s16_rsp_data,
     output logic                    o_s16_rsp_error,
+
+    // VCE 标量旁路接口（与 GEMM/DW/S16 严格互斥，复用 lane 0 乘法/移位/舍入/钳位）
+    input  wire logic               i_vec_scalar_en         = 1'b0,
+    input  wire logic               i_vec_scalar_shift_only = 1'b0,
+    input  wire logic signed [31:0] i_vec_scalar_value      = '0,
+    input  wire logic signed [31:0] i_vec_scalar_multiplier = '0,
+    input  wire logic [5:0]         i_vec_scalar_shift      = '0,
+    input  wire logic               i_vec_scalar_sr_en      = 1'b0,
+    input  wire logic [7:0]         i_vec_scalar_sr_rand8   = '0,
+    input  wire logic signed [31:0] i_vec_scalar_offset     = '0,
+    input  wire logic signed [31:0] i_vec_scalar_min        = '0,
+    input  wire logic signed [31:0] i_vec_scalar_max        = '0,
+    output logic signed [63:0]      o_vec_scalar_product,
+    output logic signed [33:0]      o_vec_scalar_comb_rounded,
+    output logic signed [7:0]       o_vec_scalar_floor_s8,
+    output logic signed [7:0]       o_vec_scalar_shift_rounded_s8,
+    output logic signed [7:0]       o_vec_scalar_clamped_s8,
 
     // 下游窄流直连握手接口（对接 requant_to_oa_packer）
     output logic                    o_out_valid,
@@ -123,7 +141,7 @@ module vec_requant #(
     logic signed [31:0] pt_product_multiplier_r;
     logic [6:0]         pt_product_amount_r;
     logic signed [31:0] activation_min_r, activation_max_r, dst_offset_r;
-    logic [31:0]        k_r, m_r, ia_reuse_num_r;
+    logic [31:0]        k_r, ia_reuse_num_r;
     logic               has_tiles_r;
     tile_idx_t          ia_reuse_mask_tile_r;
     logic               is_mode_r;
@@ -151,7 +169,6 @@ module vec_requant #(
             activation_max_r     <= '0;
             dst_offset_r         <= '0;
             k_r                  <= '0;
-            m_r                  <= '0;
             ia_reuse_num_r       <= 32'd1;
             has_tiles_r          <= 1'b0;
             ia_reuse_mask_tile_r <= '0;
@@ -169,7 +186,6 @@ module vec_requant #(
             activation_max_r     <= activation_max_in;
             dst_offset_r         <= dst_offset_in;
             k_r                  <= k;
-            m_r                  <= m;
             ia_reuse_num_r       <= (ia_reuse_num_in == 32'd0) ? 32'd1 : ia_reuse_num_in;
             has_tiles_r          <= (k != 32'd0) && (m != 32'd0);
             ia_reuse_mask_tile_r <= (ia_reuse_num_in <= 32'd1) ? '0 : tile_idx_t'(ia_reuse_num_in - 32'd1);
@@ -308,7 +324,7 @@ module vec_requant #(
 
     // ----------------------------
     // 逐通道参数存储：
-    // - WS 模式：紧凑 16 项寄存器 (ws_mul_q / ws_amt_q)
+    // - WS / VCE DW 模式：共用紧凑 16 项寄存器 (ws_mul_q / ws_amt_q)
     // - IS 模式：4-bank 同步 regfile，单周期并发读出 4 路 (mul, amt) 与 PS SRAM 1 拍读延迟完美对齐
     // ----------------------------
     wire logic [QBUF_IDX_W-1:0] quant_rsp_idx = QBUF_IDX_W'(load_offset + 32'(rd_beats_cnt));
@@ -323,11 +339,16 @@ module vec_requant #(
         assign parameter_index[word]              = quant_rsp_idx + QBUF_IDX_W'(word);
     end
 
-    // WS 紧凑存储
+    // WS / DW 共享紧凑存储
     logic signed [31:0] ws_mul_q [VLEN];
     logic [6:0]         ws_amt_q [VLEN];
     always_ff @(posedge clk) begin
-        if (rsp_hskd && !is_mode_r) begin
+        if (i_dw_param_we) begin
+            for (int lane = 0; lane < VLEN; lane++) begin
+                ws_mul_q[lane] <= i_dw_param_mul[lane];
+                ws_amt_q[lane] <= {1'b0, i_dw_param_right[lane]};
+            end
+        end else if (rsp_hskd && !is_mode_r) begin
             for (int word = 0; word < PARAM_BANKS; word++) begin
                 if ((32'(rd_beats_cnt) + 32'(word)) < 32'(beats_expect)) begin
                     if (load_phase == PH_MUL) ws_mul_q[VLEN_IDX_W'(parameter_index[word])] <= parameter_product_multiplier[word];
@@ -392,63 +413,86 @@ module vec_requant #(
     end
 
     // ----------------------------
-    // S16 NMSIS 标量宽模式控制（lane 0 独享）
+    // S16 NMSIS 标量宽模式控制（lane 0 独享；ENABLE_S16=0 时完全门控裁剪）
     // ----------------------------
-    logic s16_busy_q, s16_response_q, s16_error_q;
-    logic [4:0] s16_tag_q, s16_tag_pipe [p_stages];
-    logic signed [15:0] s16_result_q;
-    logic [31:0] s16_tags_q;
-    logic [5:0]  s16_count_q;
-    logic s16_accept, s16_step, s16_lane_valid, s16_lane_error, s16_response_fire;
+    logic s16_busy_q, s16_accept, s16_step, s16_lane_valid, s16_lane_error;
     logic signed [15:0] s16_lane_result;
     logic pipe_busy;
 
-    assign s16_step          = !s16_response_q || i_s16_rsp_ready;
-    assign s16_response_fire = o_s16_rsp_valid && i_s16_rsp_ready;
-    assign o_s16_idle        = !s16_busy_q;
-    assign o_s16_rsp_valid   = s16_response_q && !init_cfg;
-    assign o_s16_rsp_tag     = s16_tag_q;
-    assign o_s16_rsp_data    = s16_result_q;
-    assign o_s16_rsp_error   = s16_error_q;
+    generate
+        if (ENABLE_S16) begin : g_s16_ctrl
+            logic s16_response_q, s16_error_q;
+            logic [4:0] s16_tag_q, s16_tag_pipe [p_stages];
+            logic signed [15:0] s16_result_q;
+            logic [31:0] s16_tags_q;
+            logic [5:0]  s16_count_q;
+            logic s16_response_fire;
 
-    assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step &&
-        !(i_fetch_avail && !s16_busy_q) &&
-        (!s16_tags_q[i_s16_req_tag] || (s16_response_fire && o_s16_rsp_tag == i_s16_req_tag)) &&
-        (s16_busy_q || !pipe_busy);
-    assign s16_accept = i_s16_req_valid && o_s16_req_ready;
+            assign s16_step          = !s16_response_q || i_s16_rsp_ready;
+            assign s16_response_fire = o_s16_rsp_valid && i_s16_rsp_ready;
+            assign o_s16_idle        = !s16_busy_q;
+            assign o_s16_rsp_valid   = s16_response_q && !init_cfg;
+            assign o_s16_rsp_tag     = s16_tag_q;
+            assign o_s16_rsp_data    = s16_result_q;
+            assign o_s16_rsp_error   = s16_error_q;
 
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
-            s16_tag_q <= '0; s16_error_q <= 1'b0; s16_result_q <= '0;
-        end else if (init_cfg || (i_s16_flush && s16_busy_q)) begin
-            s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
-        end else begin
-            if (s16_accept) s16_busy_q <= 1'b1;
-            if (s16_busy_q && s16_step) begin
-                s16_response_q <= s16_lane_valid;
-                if (s16_lane_valid) begin
-                    s16_result_q <= s16_lane_result;
-                    s16_error_q  <= s16_lane_error;
-                    s16_tag_q    <= s16_tag_pipe[p_stages-1];
+            assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step &&
+                !(i_fetch_avail && !s16_busy_q) &&
+                (!s16_tags_q[i_s16_req_tag] || (s16_response_fire && o_s16_rsp_tag == i_s16_req_tag)) &&
+                (s16_busy_q || !pipe_busy);
+            assign s16_accept = i_s16_req_valid && o_s16_req_ready;
+
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
+                    s16_tag_q <= '0; s16_error_q <= 1'b0; s16_result_q <= '0;
+                end else if (init_cfg || (i_s16_flush && s16_busy_q)) begin
+                    s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
+                end else begin
+                    if (s16_accept) s16_busy_q <= 1'b1;
+                    if (s16_busy_q && s16_step) begin
+                        s16_response_q <= s16_lane_valid;
+                        if (s16_lane_valid) begin
+                            s16_result_q <= s16_lane_result;
+                            s16_error_q  <= s16_lane_error;
+                            s16_tag_q    <= s16_tag_pipe[p_stages-1];
+                        end
+                    end
+                    if (s16_response_fire) s16_tags_q[o_s16_rsp_tag] <= 1'b0;
+                    if (s16_accept)        s16_tags_q[i_s16_req_tag] <= 1'b1;
+                    case ({s16_accept, s16_response_fire})
+                        2'b10: s16_count_q <= s16_count_q + 6'd1;
+                        2'b01: s16_count_q <= s16_count_q - 6'd1;
+                        default: ;
+                    endcase
+                    if (s16_response_fire && s16_count_q == 6'd1 && !s16_accept) s16_busy_q <= 1'b0;
                 end
             end
-            if (s16_response_fire) s16_tags_q[o_s16_rsp_tag] <= 1'b0;
-            if (s16_accept)        s16_tags_q[i_s16_req_tag] <= 1'b1;
-            case ({s16_accept, s16_response_fire})
-                2'b10: s16_count_q <= s16_count_q + 6'd1;
-                2'b01: s16_count_q <= s16_count_q - 6'd1;
-                default: ;
-            endcase
-            if (s16_response_fire && s16_count_q == 6'd1 && !s16_accept) s16_busy_q <= 1'b0;
+            always_ff @(posedge clk) begin
+                if (s16_step) begin
+                    s16_tag_pipe[0] <= i_s16_req_tag;
+                    for (int st = 1; st < p_stages; st++) s16_tag_pipe[st] <= s16_tag_pipe[st-1];
+                end
+            end
+        end else begin : g_no_s16_ctrl
+            assign s16_busy_q      = 1'b0;
+            assign s16_accept      = 1'b0;
+            assign s16_step        = 1'b0;
+            assign o_s16_idle      = 1'b1;
+            assign o_s16_req_ready = 1'b0;
+            assign o_s16_rsp_valid = 1'b0;
+            assign o_s16_rsp_tag   = '0;
+            assign o_s16_rsp_data  = '0;
+            assign o_s16_rsp_error = 1'b0;
+
+            wire logic _unused_s16 = &{1'b0,
+                i_s16_req_valid, i_s16_flush, i_s16_req_tag, i_s16_req_value,
+                i_s16_req_multiplier, i_s16_req_shift, i_s16_req_minimum,
+                i_s16_req_maximum, i_s16_rsp_ready, s16_lane_valid,
+                s16_lane_error, s16_lane_result, pipe_busy
+            };
         end
-    end
-    always_ff @(posedge clk) begin
-        if (s16_step) begin
-            s16_tag_pipe[0] <= i_s16_req_tag;
-            for (int st = 1; st < p_stages; st++) s16_tag_pipe[st] <= s16_tag_pipe[st-1];
-        end
-    end
+    endgenerate
 
     // ----------------------------
     // 主动 Fetch 调度与 1-Entry Skid Buffer
@@ -703,7 +747,7 @@ module vec_requant #(
                 logic [4:0] col_idx;
                 col_idx = 5'({fetch_batch_q, 2'(lane)});
                 rsp_gemm_mask_q[lane] <= (col_idx < gemm_out_cols);
-                if (cfg_per_channel_eff && !is_mode_r) begin
+                if (can_fetch_dw || (cfg_per_channel_eff && !is_mode_r)) begin
                     rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(col_idx)];
                     rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(col_idx)];
                 end else begin
@@ -726,10 +770,7 @@ module vec_requant #(
         rsp_min_eff    = i_fetch_rsp_is_dw ? i_dw_meta_min    : activation_min_r;
         rsp_max_eff    = i_fetch_rsp_is_dw ? i_dw_meta_max    : activation_max_r;
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
-            if (i_fetch_rsp_is_dw) begin
-                rsp_mul_eff[lane] = i_dw_meta_mul[lane];
-                rsp_amt_eff[lane] = {1'b0, i_dw_meta_right[lane]};
-            end else if (rsp_use_is_bank_q) begin
+            if (rsp_use_is_bank_q) begin
                 rsp_mul_eff[lane] = is_bank_mul_rd[lane];
                 rsp_amt_eff[lane] = is_bank_amt_rd[lane];
             end else begin
@@ -804,8 +845,10 @@ module vec_requant #(
     assign pipe_advance = !o_out_valid || i_out_ready;
     assign pipe_busy    = (|pipe_valid_q) || skid_valid_q || i_fetch_rsp_valid;
 
-    wire logic lane_en    = s16_busy_q ? s16_step : pipe_advance;
-    wire logic lane_clear = init_cfg || (i_s16_flush && s16_busy_q);
+    wire logic lane_en     = s16_busy_q ? s16_step : pipe_advance;
+    wire logic lane_clear  = init_cfg || (i_s16_flush && s16_busy_q);
+    wire logic lane0_en    = i_vec_scalar_en ? 1'b1 : lane_en;
+    wire logic lane0_clear = i_vec_scalar_en ? 1'b0 : lane_clear;
 
     // 共享 bounds 移位链（lane 1..3 复用，省去 3 份冗余 32-bit 移位寄存器）
     logic signed [31:0] ser_offset_pipe_q [p_stages-2];
@@ -865,6 +908,7 @@ module vec_requant #(
         wire logic signed [31:0] lane_mul_eff = skid_valid_q ? skid_mul_q[lane]  : rsp_mul_eff[lane];
         wire logic [6:0]         lane_amt_eff = skid_valid_q ? skid_amt_q[lane]  : rsp_amt_eff[lane];
 
+        logic               lane_i_en, lane_i_clear;
         logic               lane_i_valid, lane_i_lane_enable, lane_i_s16, lane_i_wide_mode;
         logic signed [31:0] lane_i_value, lane_i_multiplier, lane_i_dst_offset;
         logic signed [31:0] lane_i_activation_min, lane_i_activation_max;
@@ -872,25 +916,44 @@ module vec_requant #(
         logic signed [63:0] lane_i_wide_value;
         logic signed [6:0]  lane_i_wide_shift;
 
-        assign lane_i_value = lane_val_eff;
+        logic signed [63:0] lane_scalar_product;
+        logic signed [33:0] lane_scalar_comb_rounded;
+        logic signed [7:0]  lane_scalar_floor_s8;
+        logic signed [7:0]  lane_scalar_shift_rounded_s8;
+        logic signed [7:0]  lane_scalar_clamped_s8;
+
         if (lane == 0) begin : g_lane0
-            wire logic s16_sel = s16_accept;
-            assign lane_i_valid          = s16_sel || (!s16_busy_q && in_beat_valid);
-            assign lane_i_lane_enable    = s16_sel ? 1'b1 : in_beat_mask[0];
-            assign lane_i_s16            = s16_sel ? 1'b1 : in_beat_s16;
-            assign lane_i_multiplier     = s16_sel ? i_s16_req_multiplier : lane_mul_eff;
-            assign lane_i_amount         = s16_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff;
+            wire logic s16_sel = ENABLE_S16 && s16_accept;
+            assign lane_i_en             = lane0_en;
+            assign lane_i_clear          = lane0_clear;
+            assign lane_i_value          = i_vec_scalar_en ? i_vec_scalar_value : lane_val_eff;
+            assign lane_i_valid          = i_vec_scalar_en ? 1'b0 : (s16_sel || (!s16_busy_q && in_beat_valid));
+            assign lane_i_lane_enable    = i_vec_scalar_en ? 1'b1 : (s16_sel ? 1'b1 : in_beat_mask[0]);
+            assign lane_i_s16            = i_vec_scalar_en ? 1'b0 : (s16_sel ? 1'b1 : in_beat_s16);
+            assign lane_i_multiplier     = i_vec_scalar_en ? i_vec_scalar_multiplier :
+                (s16_sel ? i_s16_req_multiplier : lane_mul_eff);
+            assign lane_i_amount         = i_vec_scalar_en ? {1'b0, i_vec_scalar_shift} :
+                (s16_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff);
             assign lane_i_dst_offset     = in_beat_offset;
             assign lane_i_activation_min = s16_sel ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
             assign lane_i_activation_max = s16_sel ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
-            assign lane_i_wide_mode      = s16_sel;
+            assign lane_i_wide_mode      = i_vec_scalar_en ? 1'b0 : s16_sel;
             assign lane_i_wide_value     = i_s16_req_value;
             assign lane_i_wide_shift     = i_s16_req_shift;
 
             assign s16_lane_valid  = lane_o_valid[0];
             assign s16_lane_error  = lane_o_wide_error[0];
             assign s16_lane_result = lane_o_s16[0];
+
+            assign o_vec_scalar_product          = lane_scalar_product;
+            assign o_vec_scalar_comb_rounded     = lane_scalar_comb_rounded;
+            assign o_vec_scalar_floor_s8         = lane_scalar_floor_s8;
+            assign o_vec_scalar_shift_rounded_s8 = lane_scalar_shift_rounded_s8;
+            assign o_vec_scalar_clamped_s8       = lane_scalar_clamped_s8;
         end else begin : g_lane_n
+            assign lane_i_en             = lane_en;
+            assign lane_i_clear          = lane_clear;
+            assign lane_i_value          = lane_val_eff;
             assign lane_i_valid          = !s16_busy_q && in_beat_valid;
             assign lane_i_lane_enable    = in_beat_mask[lane];
             assign lane_i_s16            = in_beat_s16;
@@ -902,33 +965,53 @@ module vec_requant #(
             assign lane_i_wide_mode      = 1'b0;
             assign lane_i_wide_value     = 64'sd0;
             assign lane_i_wide_shift     = 7'sd0;
+
+            wire logic _unused_scalar_n = &{1'b0,
+                lane_scalar_product, lane_scalar_comb_rounded,
+                lane_scalar_floor_s8, lane_scalar_shift_rounded_s8,
+                lane_scalar_clamped_s8
+            };
         end
 
         requant_compute_lane #(
-            .p_delayed_parameters (1'b0),
-            .p_enable_wide        (lane == 0),
-            .p_external_bounds    (lane != 0)
+            .p_delayed_parameters   (1'b0),
+            .p_enable_wide          ((lane == 0) && ENABLE_S16),
+            .p_external_bounds      (lane != 0),
+            .p_enable_scalar_bypass (lane == 0)
         ) u_lane (
-            .clk              (clk),
-            .rst_n            (rst_n),
-            .i_en             (lane_en),
-            .i_clear          (lane_clear),
-            .i_valid          (lane_i_valid),
-            .i_lane_enable    (lane_i_lane_enable),
-            .i_value          (lane_i_value),
-            .i_wide_mode      (lane_i_wide_mode),
-            .i_wide_value     (lane_i_wide_value),
-            .i_wide_shift     (lane_i_wide_shift),
-            .i_multiplier     (lane_i_multiplier),
-            .i_amount         (lane_i_amount),
-            .i_s16            (lane_i_s16),
-            .i_dst_offset     (lane_i_dst_offset),
-            .i_activation_min (lane_i_activation_min),
-            .i_activation_max (lane_i_activation_max),
-            .o_valid          (lane_o_valid[lane]),
-            .o_wide_error     (lane_o_wide_error[lane]),
-            .o_s8             (lane_o_s8[lane]),
-            .o_s16            (lane_o_s16[lane])
+            .clk                       (clk),
+            .rst_n                     (rst_n),
+            .i_en                      (lane_i_en),
+            .i_clear                   (lane_i_clear),
+            .i_valid                   (lane_i_valid),
+            .i_lane_enable             (lane_i_lane_enable),
+            .i_value                   (lane_i_value),
+            .i_wide_mode               (lane_i_wide_mode),
+            .i_wide_value              (lane_i_wide_value),
+            .i_wide_shift              (lane_i_wide_shift),
+            .i_multiplier              (lane_i_multiplier),
+            .i_amount                  (lane_i_amount),
+            .i_s16                     (lane_i_s16),
+            .i_dst_offset              (lane_i_dst_offset),
+            .i_activation_min          (lane_i_activation_min),
+            .i_activation_max          (lane_i_activation_max),
+            .o_valid                   (lane_o_valid[lane]),
+            .o_wide_error              (lane_o_wide_error[lane]),
+            .o_s8                      (lane_o_s8[lane]),
+            .o_s16                     (lane_o_s16[lane]),
+            .i_scalar_bypass_en        ((lane == 0) ? i_vec_scalar_en         : 1'b0),
+            .i_scalar_shift_only       ((lane == 0) ? i_vec_scalar_shift_only : 1'b0),
+            .i_scalar_shift_val        ((lane == 0) ? i_vec_scalar_value      : 32'sd0),
+            .i_scalar_sr_en            ((lane == 0) ? i_vec_scalar_sr_en      : 1'b0),
+            .i_scalar_sr_rand8         ((lane == 0) ? i_vec_scalar_sr_rand8   : 8'd0),
+            .i_scalar_offset           ((lane == 0) ? i_vec_scalar_offset     : 32'sd0),
+            .i_scalar_min              ((lane == 0) ? i_vec_scalar_min        : 32'sd0),
+            .i_scalar_max              ((lane == 0) ? i_vec_scalar_max        : 32'sd0),
+            .o_scalar_product          (lane_scalar_product),
+            .o_scalar_comb_rounded     (lane_scalar_comb_rounded),
+            .o_scalar_floor_s8         (lane_scalar_floor_s8),
+            .o_scalar_shift_rounded_s8 (lane_scalar_shift_rounded_s8),
+            .o_scalar_clamped_s8       (lane_scalar_clamped_s8)
         );
 
         assign o_out_s8[lane]  = lane_o_s8[lane];
