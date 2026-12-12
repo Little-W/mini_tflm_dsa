@@ -7,6 +7,7 @@ module ps_capacity_limits #(
     parameter int p_frames_width = 5,
     parameter int p_total_banks = 7,
     parameter int p_bank_bytes = 2048,
+    parameter int p_reserved_bank_words = 0,
     parameter int p_tile_shift = 4
 ) (
     input  wire logic [p_rows_width-1:0]   i_frame_rows /* 一个待保留部分和帧的有效行数 */,
@@ -21,7 +22,7 @@ module ps_capacity_limits #(
     //! -----------------
 
     localparam int p_frame_codes = 1 << p_frames_width;
-    localparam int p_bank_words = p_bank_bytes / 16;
+    localparam int p_bank_words = (p_bank_bytes / 16 > p_reserved_bank_words) ? (p_bank_bytes / 16 - p_reserved_bank_words) : 0;
     localparam int p_bank_count0 = p_total_banks - 1;
     localparam int p_bank_count1 = p_total_banks - 2;
     localparam int p_bank_count2 = p_total_banks - 4;

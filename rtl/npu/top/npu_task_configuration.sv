@@ -124,6 +124,7 @@ module npu_task_configuration #(
     localparam int unsigned IA_SHAPE_WIDTH =
     IA_SHAPE_REQUIRED_WIDTH < p_reg_width ? IA_SHAPE_REQUIRED_WIDTH : p_reg_width;
     localparam bit PS_REQUIRE_RAW_CAPACITY = 1'b1;
+    localparam int unsigned p_ps_ring_reserve_words = 32'd88;
     // 矩阵输出先经过阵列结果寄存，再经过偏置求和寄存，输出银行预留覆盖这两个周期。
     localparam int unsigned p_compute_output_stages = 2;
     localparam int unsigned DIRECT_OUTPUT_EXTRA_BANKS =
@@ -366,7 +367,7 @@ assign active_ps_pool_bytes = p_shared_ram_enabled ?
 assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_q) : 32'd4;
 // 为统一输出池（ps_result_ring_bridge，64 行）预留 Shared PS SRAM 顶部空间，避免与 ps_frame_store 重叠。
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
-        32'(p_shared_bank_bytes / 16 - 88) : active_ps_pool_bytes >> 6;
+        32'(p_shared_bank_bytes / 16 - p_ps_ring_reserve_words) : active_ps_pool_bytes >> 6;
 assign o_shared_allocation_invalid = shared_allocation_invalid_q;
 assign cfg_16bits_ia_eff = (p_ia_data_width > 8) ? i_cfg_16bits_ia : 1'b0;
 assign cfg_stream_is_mode = i_cfg_16x8 ? 1'b0 : i_cfg_dataflow_mode_eff;
@@ -703,6 +704,7 @@ assign ps_admission_words = ps_config_word_cap == 3'd2 ?
                 .p_frames_width(CAP_FRAMES_W),
                 .p_total_banks(p_shared_physical_banks),
                 .p_bank_bytes(p_shared_bank_bytes),
+                .p_reserved_bank_words(int'(p_ps_ring_reserve_words)),
                 .p_tile_shift(p_size_shift)
             ) u_capacity_limits (
                 .i_frame_rows(capacity_i_frame_rows),
