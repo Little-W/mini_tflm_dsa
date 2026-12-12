@@ -12,7 +12,8 @@ module vector_engine #(
   parameter bit SHARED_STORAGE_ENABLE = 1'b0,
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
   parameter int MAX_TAPS = 49,
-  parameter int POOL_MAX_TAPS = 256
+  parameter int POOL_MAX_TAPS = 256,
+  parameter bit p_use_external_scalar_requant = 1'b0
 ) (
   input wire logic clk, // 向量引擎工作时钟
   input wire logic rst_n, // 低有效异步复位
@@ -160,7 +161,23 @@ module vector_engine #(
   input wire logic [7:0] i_zo_sr_rand8,
   output logic o_zo_lfsr_step,
   output logic [4:0] o_zo_clz_k,
-  output logic [31:0] o_zo_l1_abs_acc
+  output logic [31:0] o_zo_l1_abs_acc,
+  // 共享 vec_requant lane 0 标量旁路接口（p_use_external_scalar_requant=1 时复用）
+  output logic                    o_scalar_req_en,
+  output logic                    o_scalar_req_shift_only,
+  output logic signed [31:0]      o_scalar_req_value,
+  output logic signed [31:0]      o_scalar_req_multiplier,
+  output logic [5:0]              o_scalar_req_shift,
+  output logic                    o_scalar_req_sr_en,
+  output logic [7:0]              o_scalar_req_sr_rand8,
+  output logic signed [31:0]      o_scalar_req_offset,
+  output logic signed [31:0]      o_scalar_req_min,
+  output logic signed [31:0]      o_scalar_req_max,
+  input  wire logic signed [63:0] i_scalar_rsp_product          = '0,
+  input  wire logic signed [33:0] i_scalar_rsp_comb_rounded     = '0,
+  input  wire logic signed [7:0]  i_scalar_rsp_floor_s8         = '0,
+  input  wire logic signed [7:0]  i_scalar_rsp_shift_rounded_s8 = '0,
+  input  wire logic signed [7:0]  i_scalar_rsp_clamped_s8       = '0
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -452,7 +469,6 @@ module vector_engine #(
   logic [TILE_INDEX_W-1:0] serial_acc_read_index;
   logic signed [31:0] serial_acc_read_data;
   logic signed [31:0] softmax_i_exp_rdata;
-  logic signed [31:0] soft_exp_memory [TILE];
   logic signed [31:0] reduce_alu_i_lhs;
   logic signed [31:0] reduce_alu_i_rhs;
   logic signed [31:0] reduce_rhs_q;
@@ -904,6 +920,9 @@ module vector_engine #(
     .i_zo_ema_write_en(zo_ema_write_en),
     .i_zo_ema_write_index(zo_ema_write_index),
     .i_zo_ema_write_data(zo_ema_write_data),
+    .i_soft_exp_write_en(soft_exp_write_valid),
+    .i_soft_exp_write_index(soft_exp_write_index),
+    .i_soft_exp_write_data($signed(soft_lut_data)),
     .o_add_input_saved16(add_input_saved16),
     .o_quant_req_multiplier(quant_req_multiplier),
     .o_quant_req_right(quant_req_right),
@@ -1290,7 +1309,7 @@ module vector_engine #(
   end
 
   always_comb begin
-    zo_m_cur   = p_input_bank_storage ? add_input_saved16 : input_buf[compute_index[$clog2(TILE)-1:0]];
+    zo_m_cur   = p_input_bank_storage ? add_input_saved16 : input_buf[INPUT_INDEX_W'(compute_index[$clog2(TILE)-1:0])];
     zo_m_decay = i_zo_ema_nodecay ?
                  $signed({zo_m_cur[15], zo_m_cur}) :
                  ($signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]}));
@@ -1353,7 +1372,7 @@ module vector_engine #(
     else if(state==ADD_SUM)
       add_operand<=add_input_sum;
     else if(state==ADD_STORE && !writeback_busy && compute_index+1<active && zo_upd)
-      add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[compute_index+1'b1]));
+      add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[INPUT_INDEX_W'(compute_index+1'b1)]));
     else if(state==ADD_STORE && !writeback_busy && compute_index+1<active)
       add_operand<=32'(add_next_lhs_offset);
   end
@@ -1370,11 +1389,8 @@ module vector_engine #(
     end
   end
   assign serial_acc_read_data = acc_buf[serial_acc_read_index[$clog2(TILE)-1:0]];
-  // 指数值采用单写入、单读取的普通数组，计算通道保存独立的工作累加值。
-  always_ff @(posedge clk) begin
-    if (rst_n && soft_exp_write_valid) soft_exp_memory[soft_exp_write_index] <= soft_lut_data;
-  end
-  assign softmax_i_exp_rdata = soft_exp_memory[soft_exp_index];
+  // softmax_s8 期间 acc_buf 处于空闲，直接复用 acc_buf 保存 16 项 32-bit 指数值（省去 512 FFs）。
+  assign softmax_i_exp_rdata = acc_buf[soft_exp_index];
 
   assign reduce_alu_i_lhs = reduce_acc;
   // 归约期间缓冲区保持稳定，提前一拍读取下一项并保存完整 INT32 操作数。
@@ -1401,7 +1417,16 @@ module vector_engine #(
   assign avg_input_magnitude=32'(avg_unsigned_magnitude);
   assign avg_overestimate=avg_residual_q[AVG_SCALE_BITS+1];
   assign avg_twice_remainder={avg_remainder_q,1'b0};
-  assign avg_done=state==AVG_WAIT && avg_phase==4'd10;
+  localparam logic [3:0] AVG_PHASE_EST  = p_use_external_scalar_requant ? 4'd2  : 4'd1;
+  localparam logic [3:0] AVG_PHASE_CHK  = p_use_external_scalar_requant ? 4'd6  : 4'd4;
+  localparam logic [3:0] AVG_PHASE_RES  = p_use_external_scalar_requant ? 4'd7  : 4'd5;
+  localparam logic [3:0] AVG_PHASE_QUO  = p_use_external_scalar_requant ? 4'd8  : 4'd6;
+  localparam logic [3:0] AVG_PHASE_MAG  = p_use_external_scalar_requant ? 4'd9  : 4'd7;
+  localparam logic [3:0] AVG_PHASE_SGN  = p_use_external_scalar_requant ? 4'd10 : 4'd8;
+  localparam logic [3:0] AVG_PHASE_CLMP = p_use_external_scalar_requant ? 4'd11 : 4'd9;
+  localparam logic [3:0] AVG_PHASE_DONE = p_use_external_scalar_requant ? 4'd12 : 4'd10;
+
+  assign avg_done = (state == AVG_WAIT) && (avg_phase == AVG_PHASE_DONE);
   always_ff @(posedge clk) begin
     // 累加项在 QUANT_INIT 保存，下一周期准备绝对值并启动倒数乘法。
     if (state==QUANT_INIT && avg_pool)
@@ -1410,23 +1435,23 @@ module vector_engine #(
       avg_numerator_q<=AVG_SCALE_BITS'(avg_input_magnitude);
       avg_phase<=0;
     end else if (state==AVG_WAIT) begin
-      if (avg_phase==1) avg_estimate_q<=8'(multiplier_product >> AVG_SCALE_BITS);
-      if (avg_phase==4) avg_check_q<=(AVG_SCALE_BITS+1)'(multiplier_product);
-      if (avg_phase==5) avg_residual_q<=avg_residual_next;
+      if (avg_phase==AVG_PHASE_EST) avg_estimate_q<=8'(multiplier_product >> AVG_SCALE_BITS);
+      if (avg_phase==AVG_PHASE_CHK) avg_check_q<=(AVG_SCALE_BITS+1)'(multiplier_product);
+      if (avg_phase==AVG_PHASE_RES) avg_residual_q<=avg_residual_next;
       // 向上取整的倒数可使商增加一；修正后的余数小于 valid_taps，
       // 因而可由 TAP_COUNT_W 位完整保存。
-      if (avg_phase==6) begin
+      if (avg_phase==AVG_PHASE_QUO) begin
         avg_quotient_q<=avg_estimate_q-8'(avg_overestimate);
         avg_remainder_q<=TAP_COUNT_W'(avg_residual_q)+
             (avg_overestimate ? valid_taps : TAP_COUNT_W'(0));
       end
-      if (avg_phase==7) begin
+      if (avg_phase==AVG_PHASE_MAG) begin
         avg_magnitude_q<=avg_quotient_q+8'(
             avg_twice_remainder>{1'b0,valid_taps} ||
             (avg_twice_remainder=={1'b0,valid_taps} && avg_quotient_q[0]));
       end
       // 符号恢复与激活范围比较分处两个寄存阶段，保存完整九位结果。
-      if (avg_phase==8) begin
+      if (avg_phase==AVG_PHASE_SGN) begin
         avg_signed_q <= avg_negative ? -$signed({1'b0,avg_magnitude_q}) :
             $signed({1'b0,avg_magnitude_q});
       end
@@ -1442,11 +1467,10 @@ module vector_engine #(
       (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
       zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
       add_s8 ? add_multiplier : softmax_s8 ? soft_mul_b : 32'sd0;
-  vector_scalar_multiplier u_scalar_multiplier (
-    .clk(clk),.a(multiplier_a),.b(multiplier_b),.product(multiplier_product));
+
   assign soft_lut_req_ready=state==SOFT_LUT_REQ && rd_granted;
   assign soft_lut_rsp_valid=state==SOFT_LUT_WAIT && read_done_q;
-  vector_softmax #(.MAX_DEPTH(TILE),.MULTIPLIER_LATENCY(2),
+  vector_softmax #(.MAX_DEPTH(TILE),.MULTIPLIER_LATENCY(p_use_external_scalar_requant ? 3 : 2),
       .INPUT_REGISTERED(p_input_bank_storage)) u_softmax (
     .clk,.rst_n,.start(state==SOFT_START && !writeback_busy),.depth({16'd0,c.length[15:0]}),.ready(soft_ready),.done(soft_done),.error(soft_error),
     .input_index(soft_input_index),.input_data(p_input_bank_storage ? input_softmax_data : 8'(input_buf[32'(soft_input_index)])),
@@ -1477,43 +1501,105 @@ module vector_engine #(
     end
   end
 
-  // 乘法器已完成的输出直接进入舍入输入寄存器，乘积与移位量同拍保存。
+  // 标量舍入与激活配置（内部独立路径与外部 vec_requant lane 0 旁路共用）
   assign rounding_input = avg_pool ? $signed(64'(serial_acc_read_data)) : multiplier_product;
   assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : add_s8 ? add_right : avg_shift;
-  vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
-    .clk(clk),.value(rounding_input),.amount(rounding_amount),
-    .i_sr_en(zo_upd && i_zo_sr_en && zo_chunk_active_q),.i_sr_rand8(i_zo_sr_rand8),
-    .result(rounding_result),.floor_value(rounding_floor));
-  // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
-  assign activation_i_add_rounding_value = rounding_result;
-  assign activation_i_average_floor = rounding_floor[7:0];
-  assign activation_i_average_rounded = rounding_result[7:0];
-  assign activation_i_average_divided = avg_signed_q;
   assign activation_cfg_output_offset = zo_upd ?
       $signed({{24{rhs_buf[compute_index[$clog2(TILE)-1:0]][7]}}, rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0]}) :
       c.output_offset;
   assign activation_cfg_bounds[0] = zo_upd ? -32'sd127 : c.activation_min;
   assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
-  assign add_clamped = activation_o_result[1];
-  assign avg_power_result = activation_o_result[2];
-  assign avg_div_result = activation_o_result[3];
-  vector_activation_stage u_activation (
-    .clk(clk),
-    .cfg_output_offset(activation_cfg_output_offset),
-    .cfg_minimum(activation_cfg_bounds[0]),
-    .cfg_maximum(activation_cfg_bounds[1]),
-    .i_add_rounding_value(activation_i_add_rounding_value),
-    .i_average_floor(activation_i_average_floor),
-    .i_average_rounded(activation_i_average_rounded),
-    .i_average_divided(activation_i_average_divided),
-    .o_result(activation_o_result)
-  );
+
+  assign o_scalar_req_en         = p_use_external_scalar_requant && !depthwise &&
+      (add_s8 || avg_pool || softmax_s8 || zo_upd) && (state != IDLE);
+  assign o_scalar_req_shift_only = avg_pool && avg_power_two;
+  assign o_scalar_req_value      = o_scalar_req_shift_only ? serial_acc_read_data : multiplier_a;
+  assign o_scalar_req_multiplier = multiplier_b;
+  assign o_scalar_req_shift      = rounding_amount;
+  assign o_scalar_req_sr_en      = zo_upd && i_zo_sr_en && zo_chunk_active_q;
+  assign o_scalar_req_sr_rand8   = i_zo_sr_rand8;
+  assign o_scalar_req_offset     = activation_cfg_output_offset;
+  assign o_scalar_req_min        = activation_cfg_bounds[0];
+  assign o_scalar_req_max        = activation_cfg_bounds[1];
+
+  generate
+    if (!p_use_external_scalar_requant) begin : g_internal_scalar_requant
+      vector_scalar_multiplier u_scalar_multiplier (
+        .clk(clk),.a(multiplier_a),.b(multiplier_b),.product(multiplier_product));
+      vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
+        .clk(clk),.value(rounding_input),.amount(rounding_amount),
+        .i_sr_en(zo_upd && i_zo_sr_en && zo_chunk_active_q),.i_sr_rand8(i_zo_sr_rand8),
+        .result(rounding_result),.floor_value(rounding_floor));
+      // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
+      assign activation_i_add_rounding_value = rounding_result;
+      assign activation_i_average_floor = rounding_floor[7:0];
+      assign activation_i_average_rounded = rounding_result[7:0];
+      assign activation_i_average_divided = avg_signed_q;
+      assign add_clamped = activation_o_result[1];
+      assign avg_power_result = activation_o_result[2];
+      assign avg_div_result = activation_o_result[3];
+      vector_activation_stage u_activation (
+        .clk(clk),
+        .cfg_output_offset(activation_cfg_output_offset),
+        .cfg_minimum(activation_cfg_bounds[0]),
+        .cfg_maximum(activation_cfg_bounds[1]),
+        .i_add_rounding_value(activation_i_add_rounding_value),
+        .i_average_floor(activation_i_average_floor),
+        .i_average_rounded(activation_i_average_rounded),
+        .i_average_divided(activation_i_average_divided),
+        .o_result(activation_o_result)
+      );
+      wire logic _unused_ext_scalar_rsp = &{1'b0,
+          i_scalar_rsp_product, i_scalar_rsp_comb_rounded,
+          i_scalar_rsp_floor_s8, i_scalar_rsp_shift_rounded_s8,
+          i_scalar_rsp_clamped_s8
+      };
+    end else begin : g_external_scalar_requant
+      wire logic [8:0] avg_pwr_lo_diff =
+          {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} -
+          {activation_cfg_bounds[0][7], activation_cfg_bounds[0][7:0]};
+      wire logic [8:0] avg_pwr_hi_diff =
+          {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} -
+          {activation_cfg_bounds[1][7], activation_cfg_bounds[1][7:0]};
+      wire logic signed [7:0] avg_pwr_clamped_s8 = avg_pwr_lo_diff[8] ? activation_cfg_bounds[0][7:0] :
+          !avg_pwr_hi_diff[8] ? activation_cfg_bounds[1][7:0] : i_scalar_rsp_shift_rounded_s8;
+
+      wire logic [9:0] avg_div_lo_diff =
+          {avg_signed_q[8], avg_signed_q} -
+          {{2{activation_cfg_bounds[0][7]}}, activation_cfg_bounds[0][7:0]};
+      wire logic [9:0] avg_div_hi_diff =
+          {{2{activation_cfg_bounds[1][7]}}, activation_cfg_bounds[1][7:0]} -
+          {avg_signed_q[8], avg_signed_q};
+      wire logic signed [7:0] avg_div_clamped_s8 = avg_div_lo_diff[9] ? activation_cfg_bounds[0][7:0] :
+          avg_div_hi_diff[9] ? activation_cfg_bounds[1][7:0] : avg_signed_q[7:0];
+
+      assign multiplier_product              = i_scalar_rsp_product;
+      assign rounding_result                 = {{30{i_scalar_rsp_comb_rounded[33]}}, i_scalar_rsp_comb_rounded};
+      assign rounding_floor                  = {{56{i_scalar_rsp_floor_s8[7]}}, i_scalar_rsp_floor_s8};
+      assign activation_i_add_rounding_value = rounding_result;
+      assign activation_i_average_floor      = i_scalar_rsp_floor_s8;
+      assign activation_i_average_rounded    = i_scalar_rsp_shift_rounded_s8;
+      assign activation_i_average_divided    = avg_signed_q;
+      assign activation_o_result             = '0;
+      assign add_clamped                     = {{24{i_scalar_rsp_clamped_s8[7]}}, i_scalar_rsp_clamped_s8};
+      assign avg_power_result                = {{24{avg_pwr_clamped_s8[7]}}, avg_pwr_clamped_s8};
+      assign avg_div_result                  = {{24{avg_div_clamped_s8[7]}}, avg_div_clamped_s8};
+
+      wire logic _unused_int_scalar = &{1'b0,
+          avg_pwr_lo_diff[7:0], avg_pwr_hi_diff[7:0],
+          avg_div_lo_diff[8:0], avg_div_hi_diff[8:0],
+          rounding_input, rounding_floor,
+          activation_i_add_rounding_value, activation_i_average_floor,
+          activation_i_average_rounded, activation_i_average_divided,
+          activation_o_result};
+    end
+  endgenerate
 
   // 标量限幅先保存字节结果，存储写使能仅选择已经完成的数值。
   always_ff @(posedge clk) begin
     if (state == ADD_CLAMP) serial_clamped_q <= add_clamped[7:0];
     else if (state == AVG_POWER_CLAMP) serial_clamped_q <= avg_power_result[7:0];
-    else if (state == AVG_WAIT && avg_phase == 4'd9) serial_clamped_q <= avg_div_result[7:0];
+    else if (state == AVG_WAIT && avg_phase == AVG_PHASE_CLMP) serial_clamped_q <= avg_div_result[7:0];
   end
 
   // 串行结果共用字节数据选择，每个存储项仅保留地址使能和并行结果选择。

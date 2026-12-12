@@ -12,13 +12,19 @@
 //   - 第 2 级（细移位）: 按寄存后的 fine_amount_q 完成 4/2/1 位算术右移、溢出饱和
 //     与最近偶数进位判断，寄存输出商和舍入加一标志。
 // =============================================================================
-module requant_shift_pipeline (
+module requant_shift_pipeline #(
+    parameter bit p_enable_scalar_sr = 1'b0      // 1: 启用 ORCA-QZO 8-bit 随机舍入钩子 (仅 Lane 0)
+) (
     input  wire logic               clk,         // 工作时钟
     input  wire logic               i_en,        // 流水线推进使能（高有效）
     input  wire logic signed [63:0] i_product,   // 待舍入的 64 位有符号乘积
     input  wire logic [6:0]         i_amount,    // 乘积的总算术右移位数（最高位为清零标志）
+    input  wire logic               i_sr_en = 1'b0,       // 8 位随机舍入使能
+    input  wire logic [7:0]         i_sr_rand8 = 8'd0,    // 8 位 LFSR 均匀随机阈值
     output logic signed      [33:0] o_quotient,  // 右移后保留的 34 位有符号商
-    output logic                    o_increment  // 按最近偶数舍入规则需要加一标志
+    output logic                    o_increment, // 按最近偶数舍入规则需要加一标志
+    output logic signed      [33:0] o_comb_quotient,  // 第 2 级细移位组合商（供标量旁路提早一拍采样）
+    output logic                    o_comb_increment  // 第 2 级细移位组合舍入增量
 );
     //! 0. 移位与舍入信号
     //! ------------------
@@ -120,10 +126,43 @@ module requant_shift_pipeline (
         end
     end
 
+    logic fine_increment;
+    generate
+        if (p_enable_scalar_sr) begin : g_scalar_sr
+            logic [5:0]  sr_shift_m8;
+            logic [31:0] sr_shifted_low;
+            logic [7:0]  sr_frac8_comb;
+            logic [7:0]  sr_frac8_q;
+            logic        sr_en_q;
+
+            assign sr_shift_m8    = (i_amount[5:0] >= 6'd8) ? (i_amount[5:0] - 6'd8) : 6'd0;
+            assign sr_shifted_low = i_product[31:0] >> sr_shift_m8;
+            assign sr_frac8_comb  = (i_amount[5:0] >= 6'd8) ? sr_shifted_low[7:0] : 8'd0;
+
+            always_ff @(posedge clk) begin
+                if (i_en) begin
+                    sr_frac8_q <= sr_frac8_comb;
+                    sr_en_q    <= i_sr_en;
+                end
+            end
+
+            assign fine_increment = sr_en_q ?
+                (sr_frac8_q > i_sr_rand8) :
+                (!zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]));
+            wire logic _unused_sr_hi = &{1'b0, sr_shifted_low[31:8]};
+        end else begin : g_no_scalar_sr
+            assign fine_increment = !zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]);
+            wire logic _unused_sr_inputs = &{1'b0, i_sr_en, i_sr_rand8};
+        end
+    endgenerate
+
+    assign o_comb_quotient  = bounded_quotient;
+    assign o_comb_increment = fine_increment;
+
     always_ff @(posedge clk) begin
         if (i_en) begin
             o_quotient  <= bounded_quotient;
-            o_increment <= !zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]);
+            o_increment <= fine_increment;
         end
     end
 endmodule

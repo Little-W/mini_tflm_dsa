@@ -124,7 +124,10 @@ module vector_engine_operand_store #(
   input wire logic i_zo_ema_write_en,
   input wire logic [p_tile_index_w-1:0] i_zo_ema_write_index,
   input wire logic signed [15:0] i_zo_ema_write_data,
-  output logic signed [15:0] o_add_input_saved16
+  output logic signed [15:0] o_add_input_saved16,
+  input wire logic i_soft_exp_write_en = 1'b0,
+  input wire logic [$clog2(p_tile)-1:0] i_soft_exp_write_index = '0,
+  input wire logic signed [31:0] i_soft_exp_write_data = '0
 );
   logic [$clog2(p_tile)-1:0] win_rsp_col;
   logic signed [15:0] win_rsp_data [p_window_lanes];
@@ -420,6 +423,7 @@ module vector_engine_operand_store #(
       if (i_zo_upd || i_zo_ema) add_input_saved16 <= input_scalar_data;
     end
   end else begin : g_add_input_prepare_general
+    assign add_input_saved = 8'd0;
     assign add_input_saved16 = 16'sd0;
   end
   generate if (p_input_bank_storage) begin : g_input_memory_read
@@ -1031,13 +1035,16 @@ module vector_engine_operand_store #(
         ({32{constant_write}} & accumulator_init_data);
     // 字节输出在当前累加项已完成全部读取后更新低字节。
     wire zo_ema_entry_we = i_zo_ema_write_en && (i_zo_ema_write_index == p_tile_index_w'(entry));
+    wire soft_exp_entry_we = i_soft_exp_write_en && (i_soft_exp_write_index == $clog2(p_tile)'(entry));
     always_ff @(posedge clk) begin
       if (rst_n) begin
         if (zo_ema_entry_we) acc_buf[entry][31:8] <= {16'd0, i_zo_ema_write_data[15:8]};
+        else if (soft_exp_entry_we) acc_buf[entry][31:8] <= i_soft_exp_write_data[31:8];
         else if (write_enable) acc_buf[entry][31:8] <= write_value[31:8];
       end
       if (rst_n) begin
         if (zo_ema_entry_we) acc_buf[entry][7:0] <= i_zo_ema_write_data[7:0];
+        else if (soft_exp_entry_we) acc_buf[entry][7:0] <= i_soft_exp_write_data[7:0];
         else if (result_write_enable[entry]) acc_buf[entry][7:0] <= result_write_data[entry];
         else if (write_enable) acc_buf[entry][7:0] <= write_value[7:0];
       end
