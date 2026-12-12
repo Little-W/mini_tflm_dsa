@@ -3,20 +3,21 @@
 
 // 两个输入寄存阶段分别可选，全部流水阶段共用使能。
 // 完整乘法流水独立综合，部分积合并以本模块的寄存器为边界。
-(* keep_hierarchy = "yes" *)
 module registered_multiplier_s32 #(
     parameter bit p_input_register = 1'b0,
     parameter bit p_b_input_register = p_input_register
 ) (
-    input  wire logic clk, // 模块工作时钟。
-    input  wire logic i_en, // 共同推进输入寄存与乘法流水的使能。
-    input  wire logic signed [31:0] i_a, // 第一个三十二位有符号乘数。
-    input  wire logic signed [31:0] i_b, // 第二个三十二位有符号乘数。
-    output logic signed [63:0] o_product // 寄存后的完整六十四位有符号乘积。
+    input wire clk, // 模块工作时钟。
+    input wire i_en, // 共同推进输入寄存与乘法流水的使能。
+    input wire signed [31:0] i_a, // 第一个三十二位有符号乘数。
+    input wire signed [31:0] i_b, // 第二个三十二位有符号乘数。
+    output wire signed [63:0] o_product // 寄存后的完整六十四位有符号乘积。
 );
     //! 0. 运算数据与进位
     //! -----------------
 
+
+  logic signed [63:0] o_product_int;
     logic signed [31:0] operand_a, operand_b;
     logic [31:0] low_product;
     logic signed [32:0] low_high_product;
@@ -74,9 +75,11 @@ module registered_multiplier_s32 #(
 
     always_ff @(posedge clk) begin
         if (i_en) begin
-            o_product <= {upper_sum, low_product[15:0]};
+            o_product_int <= {upper_sum, low_product[15:0]};
         end
     end
+
+  assign o_product = o_product_int;
 endmodule
 
 `default_nettype wire

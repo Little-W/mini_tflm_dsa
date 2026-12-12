@@ -1,3 +1,296 @@
+`default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/dma/block/axi_write_page_guard.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+// 页内突发保持 AW/W/B 直接传递。跨页突发等待先前响应完成后，
+// 按页拆分物理突发，并向原始 DMA 命令返回一次合并响应。
+module axi_write_page_guard #(
+    parameter int ADDR_W=32, DATA_W=32, WRITE_OUTSTANDING=4
+) (
+    input wire clk /* 工作时钟 */, rst_n /* 低有效复位 */,
+    input wire s_awvalid /* 客户端 AXI：写地址请求有效 */, output wire s_awready /* 客户端 AXI：可接收写地址请求 */,
+    input wire [ADDR_W-1:0] s_awaddr /* 客户端 AXI：写突发首字节地址 */,
+    input wire [7:0] s_awlen /* 客户端 AXI：写突发传输拍数减一 */,
+    input wire [2:0] s_awsize /* 客户端 AXI：每个写数据拍字节数的二进制对数 */,
+    input wire [1:0] s_awburst /* 客户端 AXI：写突发地址递增类型 */,
+    input wire s_wvalid /* 客户端 AXI：写数据有效 */, output wire s_wready /* 客户端 AXI：可接收写数据 */,
+    input wire [DATA_W-1:0] s_wdata /* 客户端 AXI：待写入的总线数据 */,
+    input wire [DATA_W/8-1:0] s_wstrb /* 客户端 AXI：写数据逐字节使能 */,
+    input wire s_wlast /* 客户端 AXI：当前写突发的最后一个数据拍 */,
+    output wire s_bvalid /* 客户端 AXI：写响应有效 */, input wire s_bready /* 客户端 AXI：可接收写响应 */,
+    output wire [1:0] s_bresp /* 客户端 AXI：写响应状态码 */,
+    output wire m_awvalid /* 存储侧 AXI：写地址请求有效 */, input wire m_awready /* 存储侧 AXI：可接收写地址请求 */,
+    output wire [ADDR_W-1:0] m_awaddr /* 存储侧 AXI：写突发首字节地址 */,
+    output wire [7:0] m_awlen /* 存储侧 AXI：写突发传输拍数减一 */,
+    output wire [2:0] m_awsize /* 存储侧 AXI：每个写数据拍字节数的二进制对数 */,
+    output wire [1:0] m_awburst /* 存储侧 AXI：写突发地址递增类型 */,
+    output wire m_wvalid /* 存储侧 AXI：写数据有效 */, input wire m_wready /* 存储侧 AXI：可接收写数据 */,
+    output wire [DATA_W-1:0] m_wdata /* 存储侧 AXI：待写入的总线数据 */,
+    output wire [DATA_W/8-1:0] m_wstrb /* 存储侧 AXI：写数据逐字节使能 */,
+    output wire m_wlast /* 存储侧 AXI：当前写突发的最后一个数据拍 */,
+    input wire m_bvalid /* 存储侧 AXI：写响应有效 */, output wire m_bready /* 存储侧 AXI：可接收写响应 */,
+    input wire [1:0] m_bresp /* 存储侧 AXI：写响应状态码 */,
+    output wire idle /* 当前没有待发送的拆分写请求或待接收写响应 */
+);
+
+  logic [ADDR_W-1:0] m_awaddr_int;
+  logic [1:0] m_awburst_int;
+  logic [7:0] m_awlen_int;
+  logic [2:0] m_awsize_int;
+  logic m_awvalid_int;
+  logic m_bready_int;
+  logic [DATA_W-1:0] m_wdata_int;
+  logic m_wlast_int;
+  logic [DATA_W/8-1:0] m_wstrb_int;
+  logic m_wvalid_int;
+  logic s_awready_int;
+  logic [1:0] s_bresp_int;
+  logic s_bvalid_int;
+  logic s_wready_int;
+    localparam int BYTES=DATA_W/8;
+    localparam int SIZE=$clog2(BYTES);
+    localparam int OUTS_W=WRITE_OUTSTANDING<2 ? 1 : $clog2(WRITE_OUTSTANDING+1);
+    typedef enum logic [2:0] {DIRECT, ADDRESS, DATA, RESPONSE, COMPLETE} state_t;
+    state_t state;
+    logic [OUTS_W-1:0] direct_outstanding;
+    logic [OUTS_W-1:0] direct_data_outstanding;
+    logic [ADDR_W-1:0] address_q;
+    logic [8:0] remaining_q, segment_left_q, segment_beats;
+    logic [12:0] page_beats;
+    logic [1:0] response_q;
+    logic page_local;
+    logic [ADDR_W-1:0] address_nxt;
+    wire direct_aw = state == DIRECT && page_local && s_awvalid && m_awready;
+    wire direct_b = state == DIRECT && m_bvalid && s_bready;
+    wire direct_last = state == DIRECT && direct_data_outstanding != 0 &&
+                       s_wvalid && m_wready && s_wlast;
+
+    // 页内字序号与剩余拍数并行相加，越过页末时直接构造截短后的地址。
+    // 非整字地址保留最低字节位，分页计算仍取完整总线拍数。
+    if (SIZE < 12 && ADDR_W >= 12) begin : g_page_words
+        localparam int p_word_bits = 12 - SIZE;
+        localparam int p_sum_bits = p_word_bits > 9 ? p_word_bits + 1 : 10;
+        logic [p_sum_bits-1:0] word_sum;
+        logic [p_word_bits:0] word_space;
+        logic unaligned, reaches_page;
+        logic [11:0] offset_nxt;
+
+        if (SIZE == 0) begin : g_byte_bus
+            assign unaligned = 1'b0;
+        end else begin : g_word_bus
+            assign unaligned = |address_q[SIZE-1:0];
+            assign offset_nxt[SIZE-1:0] = address_q[SIZE-1:0];
+        end
+        assign word_sum = p_sum_bits'(address_q[11:SIZE]) + p_sum_bits'(remaining_q);
+        assign word_space = {1'b0, ~address_q[11:SIZE]} + (p_word_bits+1)'(!unaligned);
+        assign reaches_page = (|word_sum[p_sum_bits-1:p_word_bits]) ||
+            (unaligned && (&word_sum[p_word_bits-1:0]));
+        assign page_beats = 13'(word_space);
+        assign segment_beats = reaches_page ? 9'(word_space) : remaining_q;
+        assign offset_nxt[11:SIZE] = reaches_page ?
+            {p_word_bits{unaligned}} : word_sum[p_word_bits-1:0];
+        if (ADDR_W > 12) begin : g_page_number
+            logic [ADDR_W-13:0] page_nxt;
+            logic unused_page_carry;
+            assign {unused_page_carry, page_nxt} =
+                {1'b0, address_q[ADDR_W-1:12]} + (ADDR_W-11)'(1);
+            assign address_nxt = {
+                (reaches_page && !unaligned) ? page_nxt : address_q[ADDR_W-1:12],
+                offset_nxt
+            };
+        end else begin : g_page_only
+            assign address_nxt = offset_nxt;
+        end
+    end else begin : g_wide_transfer
+        assign page_beats = (13'd4096 - {1'b0,address_q[11:0]}) >> SIZE;
+        assign segment_beats = 13'(remaining_q) < page_beats ? remaining_q : 9'(page_beats);
+        assign address_nxt = address_q + (ADDR_W'(segment_beats) << SIZE);
+    end
+
+    // 长度字段与页内剩余字数并行比较，最高地址组独立判断是否保留整页余量。
+    if (SIZE <= 4 && ADDR_W >= 12) begin : g_direct_page
+        localparam int p_word_bits = 12 - SIZE;
+        logic [p_word_bits:0] last_word;
+        logic [7:0] remaining_words;
+        logic unaligned, upper_full;
+        logic [2:0] length_less, length_equal;
+        logic lower_allowed;
+        if (SIZE == 0) begin : g_byte_bus
+            assign unaligned = 1'b0;
+        end else begin : g_word_bus
+            assign unaligned = |s_awaddr[SIZE-1:0];
+        end
+        if (SIZE < 4) begin : g_upper_words
+            assign upper_full = &s_awaddr[11:SIZE+8];
+        end else begin : g_full_length
+            assign upper_full = 1'b1;
+        end
+        assign remaining_words = ~s_awaddr[SIZE+:8];
+        for (genvar group_index = 0; group_index < 3; group_index++) begin : g_length
+            localparam int p_low = group_index * 3;
+            localparam int p_bits = group_index == 2 ? 2 : 3;
+            assign length_less[group_index] =
+                s_awlen[p_low+:p_bits] < remaining_words[p_low+:p_bits];
+            assign length_equal[group_index] =
+                s_awlen[p_low+:p_bits] == remaining_words[p_low+:p_bits];
+        end
+        assign lower_allowed = length_less[0] || (length_equal[0] && !unaligned);
+        always_comb begin
+            page_local = !upper_full || length_less[2] ||
+                (length_equal[2] && length_less[1]) ||
+                (length_equal[2] && length_equal[1] && lower_allowed);
+`ifndef SYNTHESIS
+            // 四态输入采用完整模加表达式，保留部分未知地址的传播结果。
+            if ((^{s_awaddr[11:0], s_awlen}) === 1'bx)
+                page_local = !(last_word[p_word_bits] ||
+                    (unaligned && (&last_word[p_word_bits-1:0])));
+`endif
+        end
+        assign last_word = (p_word_bits+1)'(s_awaddr[11:SIZE]) + (p_word_bits+1)'(s_awlen);
+    end else begin : g_direct_wide_transfer
+        assign page_local = ({1'b0,s_awaddr[11:0]} + ((13'(s_awlen)+13'd1)<<SIZE)) <= 13'd4096;
+    end
+
+    always_comb begin
+        s_awready_int = page_local ? m_awready : direct_outstanding == 0;
+        m_awvalid_int = s_awvalid && page_local;
+        m_awaddr_int = s_awaddr; m_awlen_int = s_awlen;
+        m_awsize_int = s_awsize; m_awburst_int = s_awburst;
+        s_wready_int = m_wready && direct_data_outstanding != 0;
+        m_wvalid_int = s_wvalid && direct_data_outstanding != 0;
+        m_wdata_int = s_wdata; m_wstrb_int = s_wstrb; m_wlast_int = s_wlast;
+        s_bvalid_int = m_bvalid; s_bresp_int = m_bresp; m_bready_int = s_bready;
+        if (state != DIRECT) begin
+            s_awready_int = 1'b0;
+            m_awvalid_int = state == ADDRESS;
+            m_awaddr_int = address_q; m_awlen_int = 8'(segment_beats-9'd1);
+            m_awsize_int = 3'(SIZE); m_awburst_int = 2'b01;
+            s_wready_int = state == DATA && m_wready;
+            m_wvalid_int = state == DATA && s_wvalid;
+            m_wlast_int = segment_left_q == 1;
+            s_bvalid_int = state == COMPLETE; s_bresp_int = response_q;
+            m_bready_int = state == RESPONSE;
+        end
+    end
+    assign idle = state == DIRECT && direct_outstanding == 0;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state <= DIRECT; direct_outstanding <= '0; direct_data_outstanding <= '0; address_q <= '0;
+            remaining_q <= '0; segment_left_q <= '0; response_q <= '0;
+        end else begin
+            case ({direct_aw,direct_b})
+                2'b10: direct_outstanding <= direct_outstanding + 1'b1;
+                2'b01: direct_outstanding <= direct_outstanding - 1'b1;
+                default: ;
+            endcase
+            case ({direct_aw,direct_last})
+                2'b10: direct_data_outstanding <= direct_data_outstanding + 1'b1;
+                2'b01: direct_data_outstanding <= direct_data_outstanding - 1'b1;
+                default: ;
+            endcase
+            case (state)
+                DIRECT: if (s_awvalid && s_awready_int && !page_local) begin
+                    address_q <= s_awaddr; remaining_q <= {1'b0,s_awlen}+9'd1;
+                    response_q <= 2'b00; state <= ADDRESS;
+                end
+                ADDRESS: if (m_awready) begin
+                    segment_left_q <= segment_beats;
+                    address_q <= address_nxt;
+                    state <= DATA;
+                end
+                DATA: if (s_wvalid && m_wready) begin
+                    remaining_q <= remaining_q - 9'd1;
+                    segment_left_q <= segment_left_q - 9'd1;
+                    if (segment_left_q == 1) state <= RESPONSE;
+                end
+                RESPONSE: if (m_bvalid) begin
+                    if (m_bresp != 0 && response_q == 0) response_q <= m_bresp;
+                    state <= remaining_q == 0 ? COMPLETE : ADDRESS;
+                end
+                COMPLETE: if (s_bready) state <= DIRECT;
+                default: state <= DIRECT;
+            endcase
+        end
+    end
+
+`ifdef NPU_SIM_ASSERT
+    initial begin : check_m_awvalid_stability
+        logic stalled;
+        logic [$bits({m_awaddr_int,m_awlen_int,m_awsize_int,m_awburst_int})-1:0] held_payload;
+        stalled=1'b0;
+        forever begin
+            @(posedge clk);
+            if (!rst_n) stalled=1'b0;
+            else begin
+                if (stalled) assert(m_awvalid_int && {m_awaddr_int,m_awlen_int,m_awsize_int,m_awburst_int}==held_payload);
+                stalled=m_awvalid_int && !m_awready;
+                held_payload={m_awaddr_int,m_awlen_int,m_awsize_int,m_awburst_int};
+            end
+        end
+    end
+    initial begin : check_m_wvalid_stability
+        logic stalled;
+        logic [$bits({m_wdata_int,m_wstrb_int,m_wlast_int})-1:0] held_payload;
+        stalled=1'b0;
+        forever begin
+            @(posedge clk);
+            if (!rst_n) stalled=1'b0;
+            else begin
+                if (stalled) assert(m_wvalid_int && {m_wdata_int,m_wstrb_int,m_wlast_int}==held_payload);
+                stalled=m_wvalid_int && !m_wready;
+                held_payload={m_wdata_int,m_wstrb_int,m_wlast_int};
+            end
+        end
+    end
+    initial begin : check_s_bvalid_stability
+        logic stalled;
+        logic [$bits(s_bresp_int)-1:0] held_payload;
+        stalled=1'b0;
+        forever begin
+            @(posedge clk);
+            if (!rst_n) stalled=1'b0;
+            else begin
+                if (stalled) assert(s_bvalid_int && s_bresp_int==held_payload);
+                stalled=s_bvalid_int && !s_bready;
+                held_payload=s_bresp_int;
+            end
+        end
+    end
+    initial forever @(posedge clk) if (rst_n) begin
+        assert(direct_outstanding <= OUTS_W'(WRITE_OUTSTANDING));
+        assert(direct_data_outstanding <= direct_outstanding);
+        if (direct_b) assert(direct_outstanding != 0 || direct_aw);
+        if (state != DIRECT) assert(direct_outstanding == 0 && direct_data_outstanding == 0);
+        if (s_awvalid && s_awready_int)
+            assert(s_awsize == 3'(SIZE) && (s_awaddr & ADDR_W'(BYTES-1)) == 0 && s_awburst == 2'b01);
+        if (state == DATA && s_wvalid && s_wready_int)
+            assert(s_wlast == (remaining_q == 1));
+        if (m_awvalid_int && m_awready)
+            assert(({1'b0,m_awaddr_int[11:0]} + ((13'(m_awlen_int)+13'd1)<<SIZE)) <= 13'd4096);
+    end
+`endif
+
+  assign m_awaddr = m_awaddr_int;
+  assign m_awburst = m_awburst_int;
+  assign m_awlen = m_awlen_int;
+  assign m_awsize = m_awsize_int;
+  assign m_awvalid = m_awvalid_int;
+  assign m_bready = m_bready_int;
+  assign m_wdata = m_wdata_int;
+  assign m_wlast = m_wlast_int;
+  assign m_wstrb = m_wstrb_int;
+  assign m_wvalid = m_wvalid_int;
+  assign s_awready = s_awready_int;
+  assign s_bresp = s_bresp_int;
+  assign s_bvalid = s_bvalid_int;
+  assign s_wready = s_wready_int;
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/dma/block/axi_linear_block_dma.sv
+// ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // 模块名称：axi_linear_block_dma
 // 模块功能：AXI4 线性块传输 DMA 引擎，读通道与写通道独立并行工作。
@@ -25,94 +318,99 @@ module axi_linear_block_dma #(
     parameter int unsigned RD_TAG_WIDTH = 3,
     parameter int unsigned WRITE_OUTSTANDING = READ_OUTSTANDING
 ) (
-    input logic clk /* 工作时钟 */,
-    input logic rst_n /* 低有效复位 */,
-    input logic abort /* 中止当前传输并清空未完成命令状态 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire abort /* 中止当前传输并清空未完成命令状态 */,
 
     // 块读取命令
-    input  logic                                   rd_start /* 块读取：启动本次块传输 */,
-    output logic                                   rd_start_ready /* 读命令队列可接收新命令 */,
-    input  logic [RD_TAG_WIDTH-1:0]                 rd_tag /* 读命令携带的客户端标签 */,
-    output logic [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
-    output logic [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
-    input  logic        [           REG_WIDTH-1:0] rd_base_addr /* 块读取：本次传输的首字节地址 */,
-    input  logic        [           REG_WIDTH-1:0] rd_row_stride /* 块读取：相邻传输行的字节步长 */,
-    input  logic        [           REG_WIDTH-1:0] rd_rows_to_read /* 块读取：本次块传输的行数 */,
-    input  logic        [           REG_WIDTH-1:0] rd_valid_cols /* 块读取：每行实际有效的元素数 */,
-    input  logic        [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
-    input  logic        [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
-    input  logic                                   rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
-    input  logic signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
-    output logic                                   rd_busy /* 块读取：块传输正在执行 */,
-    output logic                                   rd_done /* 块读取：本次块传输完成 */,
-    output logic                                   rd_finish_beat /* 当前接收数据拍结束一个读命令 */,
+    input wire rd_start /* 块读取：启动本次块传输 */,
+    output wire rd_start_ready /* 读命令队列可接收新命令 */,
+    input wire [RD_TAG_WIDTH-1:0]                 rd_tag /* 读命令携带的客户端标签 */,
+    output wire [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
+    output wire [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
+    input wire [           REG_WIDTH-1:0] rd_base_addr /* 块读取：本次传输的首字节地址 */,
+    input wire [           REG_WIDTH-1:0] rd_row_stride /* 块读取：相邻传输行的字节步长 */,
+    input wire [           REG_WIDTH-1:0] rd_rows_to_read /* 块读取：本次块传输的行数 */,
+    input wire [           REG_WIDTH-1:0] rd_valid_cols /* 块读取：每行实际有效的元素数 */,
+    input wire [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
+    input wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
+    input wire rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
+    input wire signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
+    output wire rd_busy /* 块读取：块传输正在执行 */,
+    output wire rd_done /* 块读取：本次块传输完成 */,
+    output wire rd_finish_beat /* 当前接收数据拍结束一个读命令 */,
 
     // 块写入命令
-    input  logic                            wr_start /* 块写入：启动本次块传输 */,
-    input  logic [           REG_WIDTH-1:0] wr_base_addr /* 块写入：本次传输的首字节地址 */,
-    input  logic [           REG_WIDTH-1:0] wr_row_stride /* 块写入：相邻传输行的字节步长 */,
-    input  logic [           REG_WIDTH-1:0] wr_rows_to_write /* 块写入：本次写入的行数 */,
-    input  logic [                     7:0] wr_burst_len_m1 /* 块写入：每行突发传输拍数减一 */,
-    output logic                            wr_busy /* 块写入：块传输正在执行 */,
-    output logic                            wr_done /* 块写入：本次块传输完成 */,
+    input wire wr_start /* 块写入：启动本次块传输 */,
+    input wire [           REG_WIDTH-1:0] wr_base_addr /* 块写入：本次传输的首字节地址 */,
+    input wire [           REG_WIDTH-1:0] wr_row_stride /* 块写入：相邻传输行的字节步长 */,
+    input wire [           REG_WIDTH-1:0] wr_rows_to_write /* 块写入：本次写入的行数 */,
+    input wire [                     7:0] wr_burst_len_m1 /* 块写入：每行突发传输拍数减一 */,
+    output wire wr_busy /* 块写入：块传输正在执行 */,
+    output wire wr_done /* 块写入：本次块传输完成 */,
 
     // 写入数据流
-    input  logic [  BUS_WIDTH-1:0] src_wdata /* 来自写回客户端的总线数据 */,
-    input  logic [BUS_WIDTH/8-1:0] src_wmask /* 来自写回客户端的逐字节有效掩码 */,
-    input  logic                   src_wvalid /* 写回客户端提供有效数据拍 */,
-    output logic                   src_wready /* 写引擎可接收当前数据拍 */,
+    input wire [  BUS_WIDTH-1:0] src_wdata /* 来自写回客户端的总线数据 */,
+    input wire [BUS_WIDTH/8-1:0] src_wmask /* 来自写回客户端的逐字节有效掩码 */,
+    input wire src_wvalid /* 写回客户端提供有效数据拍 */,
+    output wire src_wready /* 写引擎可接收当前数据拍 */,
 
     // AXI4 主设备读地址通道
-    output logic                   m_axi_arvalid /* 存储侧 AXI：读地址请求有效 */,
-    input  logic                   m_axi_arready /* 存储侧 AXI：可接收读地址请求 */,
-    output logic [  REG_WIDTH-1:0] m_axi_araddr /* 存储侧 AXI：读突发首字节地址 */,
-    output logic [            7:0] m_axi_arlen /* 存储侧 AXI：读突发传输拍数减一 */,
-    output logic [            2:0] m_axi_arsize /* 存储侧 AXI：每个读数据拍字节数的二进制对数 */,
-    output logic [            1:0] m_axi_arburst /* 存储侧 AXI：读突发地址递增类型 */,
+    output wire m_axi_arvalid /* 存储侧 AXI：读地址请求有效 */,
+    input wire m_axi_arready /* 存储侧 AXI：可接收读地址请求 */,
+    output wire [  REG_WIDTH-1:0] m_axi_araddr /* 存储侧 AXI：读突发首字节地址 */,
+    output wire [            7:0] m_axi_arlen /* 存储侧 AXI：读突发传输拍数减一 */,
+    output wire [            2:0] m_axi_arsize /* 存储侧 AXI：每个读数据拍字节数的二进制对数 */,
+    output wire [            1:0] m_axi_arburst /* 存储侧 AXI：读突发地址递增类型 */,
 
     // AXI4 主设备读数据通道
-    input  logic                   m_axi_rvalid /* 存储侧 AXI：读响应数据有效 */,
-    output logic                   m_axi_rready /* 存储侧 AXI：可接收读响应数据 */,
-    input  logic [  BUS_WIDTH-1:0] m_axi_rdata /* 存储侧 AXI：读响应数据 */,
-    input  logic [            1:0] m_axi_rresp /* 存储侧 AXI：读响应状态码 */,
-    input  logic                   m_axi_rlast /* 存储侧 AXI：当前读突发的最后一个数据拍 */,
+    input wire m_axi_rvalid /* 存储侧 AXI：读响应数据有效 */,
+    output wire m_axi_rready /* 存储侧 AXI：可接收读响应数据 */,
+    input wire [  BUS_WIDTH-1:0] m_axi_rdata /* 存储侧 AXI：读响应数据 */,
+    input wire [            1:0] m_axi_rresp /* 存储侧 AXI：读响应状态码 */,
+    input wire m_axi_rlast /* 存储侧 AXI：当前读突发的最后一个数据拍 */,
 
     // AXI4 主设备写地址通道
-    output logic                   m_axi_awvalid /* 存储侧 AXI：写地址请求有效 */,
-    input  logic                   m_axi_awready /* 存储侧 AXI：可接收写地址请求 */,
-    output logic [  REG_WIDTH-1:0] m_axi_awaddr /* 存储侧 AXI：写突发首字节地址 */,
-    output logic [            7:0] m_axi_awlen /* 存储侧 AXI：写突发传输拍数减一 */,
-    output logic [            2:0] m_axi_awsize /* 存储侧 AXI：每个写数据拍字节数的二进制对数 */,
-    output logic [            1:0] m_axi_awburst /* 存储侧 AXI：写突发地址递增类型 */,
+    output wire m_axi_awvalid /* 存储侧 AXI：写地址请求有效 */,
+    input wire m_axi_awready /* 存储侧 AXI：可接收写地址请求 */,
+    output wire [  REG_WIDTH-1:0] m_axi_awaddr /* 存储侧 AXI：写突发首字节地址 */,
+    output wire [            7:0] m_axi_awlen /* 存储侧 AXI：写突发传输拍数减一 */,
+    output wire [            2:0] m_axi_awsize /* 存储侧 AXI：每个写数据拍字节数的二进制对数 */,
+    output wire [            1:0] m_axi_awburst /* 存储侧 AXI：写突发地址递增类型 */,
 
     // AXI4 主设备写数据通道
-    output logic                   m_axi_wvalid /* 存储侧 AXI：写数据有效 */,
-    input  logic                   m_axi_wready /* 存储侧 AXI：可接收写数据 */,
-    output logic [  BUS_WIDTH-1:0] m_axi_wdata /* 存储侧 AXI：待写入的总线数据 */,
-    output logic [BUS_WIDTH/8-1:0] m_axi_wstrb /* 存储侧 AXI：写数据逐字节使能 */,
-    output logic                   m_axi_wlast /* 存储侧 AXI：当前写突发的最后一个数据拍 */,
+    output wire m_axi_wvalid /* 存储侧 AXI：写数据有效 */,
+    input wire m_axi_wready /* 存储侧 AXI：可接收写数据 */,
+    output wire [  BUS_WIDTH-1:0] m_axi_wdata /* 存储侧 AXI：待写入的总线数据 */,
+    output wire [BUS_WIDTH/8-1:0] m_axi_wstrb /* 存储侧 AXI：写数据逐字节使能 */,
+    output wire m_axi_wlast /* 存储侧 AXI：当前写突发的最后一个数据拍 */,
 
     // AXI4 主设备写响应通道
-    input  logic                   m_axi_bvalid /* 存储侧 AXI：写响应有效 */,
-    output logic                   m_axi_bready /* 存储侧 AXI：可接收写响应 */,
-    input  logic [            1:0] m_axi_bresp /* 存储侧 AXI：写响应状态码 */,
+    input wire m_axi_bvalid /* 存储侧 AXI：写响应有效 */,
+    output wire m_axi_bready /* 存储侧 AXI：可接收写响应 */,
+    input wire [            1:0] m_axi_bresp /* 存储侧 AXI：写响应状态码 */,
 
     // 读取数据解包输出
-    output logic        [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] wr_slot /* 解包结果写入的缓存槽号 */,
-    output logic        [        $clog2(SIZE)-1:0] wr_row /* 解包结果在矩阵块内的行号 */,
-    output logic        [        $clog2(SIZE)-1:0] wr_col_base /* 解包结果首通道在矩阵块内的列号 */,
-    output logic signed [          DATA_WIDTH-1:0] wr_data      [BUS_WIDTH/8] /* 解包后写入缓存的有符号元素数组 */,
-    output logic                                   wr_valid     [BUS_WIDTH/8] /* 解包结果各通道的写入有效标记 */,
-    output logic                                   wr_use_16bits /* 当前解包结果采用16 位格式 */,
+    output wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] wr_slot /* 解包结果写入的缓存槽号 */,
+    output wire [        $clog2(SIZE)-1:0] wr_row /* 解包结果在矩阵块内的行号 */,
+    output wire [        $clog2(SIZE)-1:0] wr_col_base /* 解包结果首通道在矩阵块内的列号 */,
+    output wire signed [          DATA_WIDTH-1:0] wr_data      [BUS_WIDTH/8] /* 解包后写入缓存的有符号元素数组 */,
+    output wire wr_valid     [BUS_WIDTH/8] /* 解包结果各通道的写入有效标记 */,
+    output wire wr_use_16bits /* 当前解包结果采用16 位格式 */,
 
     // 供量化参数和偏置使用的原始读取数据流
-    output logic [   BUS_WIDTH-1:0] rd_raw_data /* 块读取：未经元素解包的总线读取数据 */,
-    output logic                    rd_raw_valid /* 块读取：原始总线读取数据有效 */,
+    output wire [   BUS_WIDTH-1:0] rd_raw_data /* 块读取：未经元素解包的总线读取数据 */,
+    output wire rd_raw_valid /* 块读取：原始总线读取数据有效 */,
 
-    output logic rd_error /* 块读取：本次块传输出现响应或范围错误 */,
-    output logic wr_error /* 块写入：本次块传输出现响应或范围错误 */
+    output wire rd_error /* 块读取：本次块传输出现响应或范围错误 */,
+    output wire wr_error /* 块写入：本次块传输出现响应或范围错误 */
 );
 
+
+  logic [ REG_WIDTH-1:0] m_axi_awaddr_int;
+  logic [ 7:0] m_axi_awlen_int;
+  logic m_axi_awvalid_int;
+  logic [RD_TAG_WIDTH-1:0] rd_response_tag_int;
     localparam int unsigned BYTE_PER_BEAT = BUS_WIDTH / 8;
     localparam int unsigned MAX_BURST_BEATS = DMA_MAX_BYTES / BYTE_PER_BEAT;
 `ifdef NPU_SIM_ASSERT
@@ -150,7 +448,7 @@ module axi_linear_block_dma #(
     wire rd_ar_hs = rd_arvalid_int && m_axi_arready;
     logic rd_r_hs;
     wire rd_r_last_hs = rd_r_hs && m_axi_rlast;
-    wire wr_aw_hs = m_axi_awvalid && m_axi_awready;
+    wire wr_aw_hs = m_axi_awvalid_int && m_axi_awready;
     wire wr_w_hs  = m_axi_wvalid && m_axi_wready;
     wire wr_b_hs  = m_axi_bvalid && m_axi_bready;
 
@@ -425,7 +723,7 @@ module axi_linear_block_dma #(
         RD_ISSUE_COMMIT,
         RD_ISSUE_WAIT
     } read_issue_phase_t;
-    (* fsm_encoding = "none" *) read_issue_phase_t rd_issue_phase;
+    read_issue_phase_t rd_issue_phase;
     logic [REG_WIDTH-1:0] rd_plan_addr;
     beat_count_t rd_plan_remaining, rd_plan_selected;
     logic rd_plan_has_rows;
@@ -721,7 +1019,7 @@ module axi_linear_block_dma #(
         if (!rst_n) begin
             rd_rsp_data_r <= '0; rd_rsp_row_r <= '0; rd_rsp_col_base_r <= '0;
             rd_rsp_valid_r <= 1'b0; rd_rsp_slot <= '0; rd_rsp_use_16bits <= 1'b0;
-            rd_rsp_zp <= '0; rd_response_tag <= '0;
+            rd_rsp_zp <= '0; rd_response_tag_int <= '0;
             rd_rsp_lane_in_data_r <= '0;
         end else begin
             rd_rsp_valid_r <= rd_r_hs && rd_rsp_emit;
@@ -733,7 +1031,7 @@ module axi_linear_block_dma #(
                 rd_rsp_use_16bits <= rd_head.use_16bits;
                 rd_rsp_zp <= rd_head.zp;
                 rd_rsp_lane_in_data_r <= rd_rsp_lane_in_data_comb;
-                rd_response_tag <= rd_head.tag;
+                rd_response_tag_int <= rd_head.tag;
             end
         end
     end
@@ -745,7 +1043,7 @@ module axi_linear_block_dma #(
     for (genvar lane = 0; lane < BYTE_PER_BEAT; lane++) begin : g_unpack_lane
         logic [15:0] lane_data;
         // 独立通道的短加法可由综合工具合并到 SIMD 算术单元。
-        (* use_dsp = "simd" *) logic [DATA_WIDTH-1:0] adjusted_data;
+        logic [DATA_WIDTH-1:0] adjusted_data;
         logic lane_enabled;
         logic lane_in_tile;
         logic lane_in_data;
@@ -826,16 +1124,9 @@ module axi_linear_block_dma #(
             !(|wr_pending_data_cnt[bit_index-1:0]);
     end
     always_comb begin
-        case (^wr_pending_data_cnt)
-            1'b0, 1'b1: begin
-                wr_pending_increment = wr_pending_inc_bits;
-                wr_pending_decrement = wr_pending_dec_bits;
-            end
-            default: begin
-                wr_pending_increment = wr_pending_data_cnt + WR_OUTS_W'(1);
-                wr_pending_decrement = wr_pending_data_cnt - WR_OUTS_W'(1);
-            end
-        endcase
+        wr_pending_increment = wr_pending_inc_bits;
+        wr_pending_decrement = wr_pending_dec_bits;
+
     end
     logic wr_done_r;
     logic wr_error_r;
@@ -848,7 +1139,7 @@ module axi_linear_block_dma #(
     logic [11:0] wr_data_next_addr_12b;
     logic [REG_WIDTH-1:0] wr_cmd_step_addr;
     beat_count_t wr_aw_beats;
-    assign wr_aw_beats = beat_count_t'(m_axi_awlen) + beat_count_t'(1);
+    assign wr_aw_beats = beat_count_t'(m_axi_awlen_int) + beat_count_t'(1);
     // 写数据侧仅需 4 KiB 页内 12 位地址即可确定页偏移与跨字状态（3 级 CARRY4）。
     assign wr_data_next_addr_12b = wr_data_row_addr_cur + wr_cfg_row_stride[11:0];
 
@@ -863,7 +1154,7 @@ module axi_linear_block_dma #(
         logic [16-ADDR_LSB:0] wr_step_lo;
         logic [15:0] wr_step_hi1;
         assign wr_step_lo = {1'b0, wr_cmd_cur_addr[15:ADDR_LSB]} +
-            (17-ADDR_LSB)'(m_axi_awlen) + (17-ADDR_LSB)'(1);
+            (17-ADDR_LSB)'(m_axi_awlen_int) + (17-ADDR_LSB)'(1);
         assign wr_step_hi1 = wr_cmd_cur_addr[31:16] + 16'd1;
         assign wr_cmd_step_addr = {wr_step_lo[16-ADDR_LSB] ? wr_step_hi1 : wr_cmd_cur_addr[31:16],
             wr_step_lo[15-ADDR_LSB:0], {ADDR_LSB{1'b0}}};
@@ -971,16 +1262,9 @@ module axi_linear_block_dma #(
         assign complete_shifted_data = low_shifted_data << {wr_row_offset[ADDR_LSB-1:2], 5'b00000};
         assign complete_shifted_mask = low_shifted_mask << {wr_row_offset[ADDR_LSB-1:2], 2'b00};
         always_comb begin
-            case (^wr_row_offset)
-                1'b0, 1'b1: begin
-                    wr_shifted_data = complete_shifted_data;
-                    wr_shifted_mask = complete_shifted_mask;
-                end
-                default: begin
-                    wr_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset, 3'b000};
-                    wr_shifted_mask = {{BYTE_PER_BEAT{1'b0}}, src_wmask} << wr_row_offset;
-                end
-            endcase
+            wr_shifted_data = complete_shifted_data;
+            wr_shifted_mask = complete_shifted_mask;
+
         end
     end else if (BYTE_PER_BEAT > 1 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_write_rotation
         logic [2*BUS_WIDTH-1:0] repeated_data;
@@ -1003,16 +1287,9 @@ module axi_linear_block_dma #(
             assign selected_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ? rotated_mask[lane] : 1'b0;
         end
         always_comb begin
-            case (^wr_row_offset)
-                1'b0, 1'b1: begin
-                    wr_shifted_data = selected_data;
-                    wr_shifted_mask = selected_mask;
-                end
-                default: begin
-                    wr_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset, 3'b000};
-                    wr_shifted_mask = {{BYTE_PER_BEAT{1'b0}}, src_wmask} << wr_row_offset;
-                end
-            endcase
+            wr_shifted_data = selected_data;
+            wr_shifted_mask = selected_mask;
+
         end
     end else begin : g_write_shift
         assign wr_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset, 3'b000};
@@ -1050,8 +1327,8 @@ module axi_linear_block_dma #(
                            wr_need_src_beat && m_axi_wready;
 
     wire last_wr_b = wr_b_hs && (wr_outstanding_cnt == WR_OUTS_W'(1)) &&
-        (wr_cmd_row_cnt == wr_cfg_rows) && !m_axi_awvalid;
-    wire wr_abort_drained = wr_abort && !m_axi_awvalid &&
+        (wr_cmd_row_cnt == wr_cfg_rows) && !m_axi_awvalid_int;
+    wire wr_abort_drained = wr_abort && !m_axi_awvalid_int &&
         wr_outstanding_cnt == '0 && !wr_data_active && wr_pending_data_cnt == '0;
 
     always_ff @(posedge clk) begin
@@ -1085,9 +1362,9 @@ module axi_linear_block_dma #(
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            m_axi_awvalid <= 1'b0;
-            m_axi_awaddr  <= '0;
-            m_axi_awlen   <= '0;
+            m_axi_awvalid_int <= 1'b0;
+            m_axi_awaddr_int  <= '0;
+            m_axi_awlen_int   <= '0;
             wr_cmd_row_cnt <= '0;
             wr_cmd_row_addr_cur <= '0;
             wr_cmd_cur_addr <= '0;
@@ -1106,9 +1383,9 @@ module axi_linear_block_dma #(
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
         end else if (wr_start && !wr_active && !abort) begin
-            m_axi_awvalid <= 1'b0;
-            m_axi_awaddr  <= wr_base_addr;
-            m_axi_awlen   <= wr_burst_len_m1;
+            m_axi_awvalid_int <= 1'b0;
+            m_axi_awaddr_int  <= wr_base_addr;
+            m_axi_awlen_int   <= wr_burst_len_m1;
             wr_cmd_row_cnt <= '0;
             wr_cmd_row_addr_cur <= wr_base_addr;
             wr_cmd_cur_addr <= {wr_base_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
@@ -1130,14 +1407,14 @@ module axi_linear_block_dma #(
             wr_pending_data_cnt <= '0;
         end else if (wr_active) begin
             if (wr_done_r) begin
-                m_axi_awvalid <= 1'b0;
+                m_axi_awvalid_int <= 1'b0;
                 wr_data_active <= 1'b0;
                 wr_outstanding_cnt <= '0;
                 wr_pending_data_cnt <= '0;
             end else begin
                 if (wr_aw_hs) begin
-                    m_axi_awvalid <= 1'b0;
-                    if (beat_count_t'(m_axi_awlen) == wr_cmd_rem_last_beat) begin
+                    m_axi_awvalid_int <= 1'b0;
+                    if (beat_count_t'(m_axi_awlen_int) == wr_cmd_rem_last_beat) begin
                         wr_cmd_row_cnt <= wr_cmd_row_cnt + write_row_count_t'(1);
                         wr_cmd_row_addr_cur <= wr_cmd_next_addr;
                         wr_cmd_cur_addr <= {wr_cmd_next_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
@@ -1147,10 +1424,10 @@ module axi_linear_block_dma #(
                         wr_cmd_cur_addr <= wr_cmd_step_addr;
                         wr_cmd_rem_last_beat <= wr_cmd_rem_last_beat - wr_aw_beats;
                     end
-                end else if (!m_axi_awvalid && wr_can_issue_aw) begin
-                    m_axi_awvalid <= 1'b1;
-                    m_axi_awaddr  <= wr_cmd_cur_addr;
-                    m_axi_awlen   <= 8'(wr_selected_last_beat[0]);
+                end else if (!m_axi_awvalid_int && wr_can_issue_aw) begin
+                    m_axi_awvalid_int <= 1'b1;
+                    m_axi_awaddr_int  <= wr_cmd_cur_addr;
+                    m_axi_awlen_int   <= 8'(wr_selected_last_beat[0]);
                     if (REG_WIDTH == 32) wr_cmd_next_lo_q <= {1'b0, wr_cmd_row_addr_cur[15:0]} + {1'b0, wr_cfg_row_stride[15:0]};
                 end
 
@@ -1204,7 +1481,7 @@ module axi_linear_block_dma #(
 
             end
         end else begin
-            m_axi_awvalid <= 1'b0;
+            m_axi_awvalid_int <= 1'b0;
             wr_cmd_row_cnt <= '0;
             wr_cmd_row_addr_cur <= '0;
             wr_cmd_cur_addr <= '0;
@@ -1225,4 +1502,11 @@ module axi_linear_block_dma #(
         end
     end
 
+
+  assign m_axi_awaddr = m_axi_awaddr_int;
+  assign m_axi_awlen = m_axi_awlen_int;
+  assign m_axi_awvalid = m_axi_awvalid_int;
+  assign rd_response_tag = rd_response_tag_int;
 endmodule
+
+`default_nettype wire

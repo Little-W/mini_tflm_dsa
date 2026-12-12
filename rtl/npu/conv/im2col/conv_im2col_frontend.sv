@@ -29,65 +29,68 @@ module conv_im2col_frontend #(
   parameter int CW=$clog2(SIZE),
   parameter int RW=$clog2(SIZE+1)
 ) (
-  input wire logic clk, // 前端和缓存接口的工作时钟。
-  input wire logic rst_n, // 低有效异步复位。
-  input wire logic cfg_valid, // 卷积配置有效。
-  output logic cfg_ready, // 前端能够接收卷积配置。
+  input wire clk, // 前端和缓存接口的工作时钟。
+  input wire rst_n, // 低有效异步复位。
+  input wire cfg_valid, // 卷积配置有效。
+  output wire cfg_ready, // 前端能够接收卷积配置。
   input wire conv_im2col_pkg::conv_cfg_t cfg, // 卷积几何、格式和地址配置。
   // IA 调度上下文中的组数为零时关闭几何预测，支持任意描述符顺序。
-  input wire logic [31:0] cfg_sched_r, // 调度上下文中的归约长度。
-  input wire logic [31:0] cfg_sched_groups, // 调度上下文中的通道组数。
-  input wire logic coord_hint_valid, // 提前输出位置和通道位置候选有效。
-  output logic coord_hint_ready, // 可以接收提前坐标候选。
-  output logic coord_hint_ready_early, // 不包含全体取消条件的提前接收资格。
-  input wire logic [15:0] coord_hint_id, // 提前候选事务编号。
-  input wire logic [15:0] coord_hint_config, // 提前候选配置编号。
-  input wire logic [31:0] coord_hint_p0, // 提前候选的输出位置。
-  input wire logic [31:0] coord_hint_q0, // 提前候选的通道位置。
-  input wire logic coord_final_valid, // 候选的完整描述符有效。
-  output logic coord_final_ready, // 可以接收或丢弃完整候选。
-  input wire logic [15:0] coord_final_id, // 完整候选事务编号。
-  input wire logic [15:0] coord_final_config, // 完整候选配置编号。
-  input wire logic [191:0] coord_final_fields, // 候选的完整描述符字段。
-  input wire logic coord_cancel_valid, // 指定候选已撤销。
-  input wire logic [15:0] coord_cancel_id, // 已撤销候选的事务编号。
-  input wire logic [15:0] coord_cancel_config, // 已撤销候选的配置编号。
-  input wire logic coord_cancel_all, // 清除所有尚未使用的候选。
-  input wire logic tile_valid, // 输入分块描述符有效。
-  output logic tile_ready, // 前端能够接收分块描述符。
-  input wire logic [31:0] tile_p0, // 分块首个输出位置索引。
-  input wire logic [31:0] tile_q0, // 分块首个归约位置索引。
-  input wire logic [RW-1:0] tile_rows, // 分块包含的输出行数。
-  input wire logic [RW-1:0] tile_cols, // 零值选择完整的 SIZE 列。
-  input wire logic [SLOT_W-1:0] tile_slot, // 分块写入的目标存储槽。
-  input wire logic [31:0] tile_group, // 分块所属的通道组索引。
-  input wire logic tile_narrow, // 使用窄通道输出格式。
-  output logic wr_valid, // 当前校正数据输出有效。
-  input wire logic wr_ready, // 目标存储能够接收当前输出。
-  output logic [SLOT_W-1:0] wr_slot, // 当前输出的目标存储槽。
-  output logic [CW-1:0] wr_row, // 当前输出的分块行索引。
-  output logic [CW-1:0] wr_col, // 当前输出的首个列索引。
-  output logic signed [15:0] wr_data [LANES], // 各写入通道的有符号校正数据。
-  output logic [LANES-1:0] wr_mask, // 各写入通道的有效位。
-  output logic tile_done, // 分块输出完成脉冲。
-  output logic tile_error, // 当前分块错误脉冲。
-  output logic error, // 配置或运行过程中保存的累计错误。
-  output logic busy, // 前端仍有配置或运行任务。
-  output logic wr_last, // 当前输出为分块最后一次传输。
-  output logic arvalid, // AXI 读地址请求有效。
-  input wire logic arready, // AXI 读地址请求可被接收。
-  output logic [31:0] araddr, // AXI 读突发的起始字节地址。
-  output logic [7:0] arlen, // AXI 读突发拍数减一。
-  output logic [2:0] arsize, // AXI 每拍传输的字节数编码。
-  output logic [1:0] arburst, // AXI 读突发地址递增类型。
-  input wire logic rvalid, // AXI 读返回数据有效。
-  output logic rready, // 前端能够接收 AXI 读返回数据。
-  input wire logic [BUS_WIDTH-1:0] rdata, // AXI 读返回数据。
-  input wire logic [1:0] rresp, // AXI 读返回状态。
-  input wire logic rlast // AXI 读突发的最后一拍。
+  input wire [31:0] cfg_sched_r, // 调度上下文中的归约长度。
+  input wire [31:0] cfg_sched_groups, // 调度上下文中的通道组数。
+  input wire coord_hint_valid, // 提前输出位置和通道位置候选有效。
+  output wire coord_hint_ready, // 可以接收提前坐标候选。
+  output wire coord_hint_ready_early, // 不包含全体取消条件的提前接收资格。
+  input wire [15:0] coord_hint_id, // 提前候选事务编号。
+  input wire [15:0] coord_hint_config, // 提前候选配置编号。
+  input wire [31:0] coord_hint_p0, // 提前候选的输出位置。
+  input wire [31:0] coord_hint_q0, // 提前候选的通道位置。
+  input wire coord_final_valid, // 候选的完整描述符有效。
+  output wire coord_final_ready, // 可以接收或丢弃完整候选。
+  input wire [15:0] coord_final_id, // 完整候选事务编号。
+  input wire [15:0] coord_final_config, // 完整候选配置编号。
+  input wire [191:0] coord_final_fields, // 候选的完整描述符字段。
+  input wire coord_cancel_valid, // 指定候选已撤销。
+  input wire [15:0] coord_cancel_id, // 已撤销候选的事务编号。
+  input wire [15:0] coord_cancel_config, // 已撤销候选的配置编号。
+  input wire coord_cancel_all, // 清除所有尚未使用的候选。
+  input wire tile_valid, // 输入分块描述符有效。
+  output wire tile_ready, // 前端能够接收分块描述符。
+  input wire [31:0] tile_p0, // 分块首个输出位置索引。
+  input wire [31:0] tile_q0, // 分块首个归约位置索引。
+  input wire [RW-1:0] tile_rows, // 分块包含的输出行数。
+  input wire [RW-1:0] tile_cols, // 零值选择完整的 SIZE 列。
+  input wire [SLOT_W-1:0] tile_slot, // 分块写入的目标存储槽。
+  input wire [31:0] tile_group, // 分块所属的通道组索引。
+  input wire tile_narrow, // 使用窄通道输出格式。
+  output wire wr_valid, // 当前校正数据输出有效。
+  input wire wr_ready, // 目标存储能够接收当前输出。
+  output wire [SLOT_W-1:0] wr_slot, // 当前输出的目标存储槽。
+  output wire [CW-1:0] wr_row, // 当前输出的分块行索引。
+  output wire [CW-1:0] wr_col, // 当前输出的首个列索引。
+  output wire signed [15:0] wr_data [LANES], // 各写入通道的有符号校正数据。
+  output wire [LANES-1:0] wr_mask, // 各写入通道的有效位。
+  output wire tile_done, // 分块输出完成脉冲。
+  output wire tile_error, // 当前分块错误脉冲。
+  output wire error, // 配置或运行过程中保存的累计错误。
+  output wire busy, // 前端仍有配置或运行任务。
+  output wire wr_last, // 当前输出为分块最后一次传输。
+  output wire arvalid, // AXI 读地址请求有效。
+  input wire arready, // AXI 读地址请求可被接收。
+  output wire [31:0] araddr, // AXI 读突发的起始字节地址。
+  output wire [7:0] arlen, // AXI 读突发拍数减一。
+  output wire [2:0] arsize, // AXI 每拍传输的字节数编码。
+  output wire [1:0] arburst, // AXI 读突发地址递增类型。
+  input wire rvalid, // AXI 读返回数据有效。
+  output wire rready, // 前端能够接收 AXI 读返回数据。
+  input wire [BUS_WIDTH-1:0] rdata, // AXI 读返回数据。
+  input wire [1:0] rresp, // AXI 读返回状态。
+  input wire rlast // AXI 读突发的最后一拍。
 );
   import conv_im2col_pkg::*;
   import conv_im2col_frontend_pkg::*;
+
+  logic error_int;
+  logic tile_error_int;
   localparam int p_lane_bytes = LANES <= 4 ? 4 : (1 << $clog2(LANES));
   localparam int p_cache_read_bytes = p_lane_bytes < LINE_BYTES ? p_lane_bytes : LINE_BYTES;
   localparam int p_cache_read_width = 8 * p_cache_read_bytes;
@@ -102,7 +105,7 @@ module conv_im2col_frontend #(
   localparam int p_prepared_slot_w = SLOT_W;
   localparam int p_prepared_coord_w = COORD_W;
   `include "conv_im2col_prepared_tile.svh"
-  (* fsm_encoding = "none" *) st_t state;
+  st_t state;
   logic word_output_q;
   st_t descriptor_state;
   st_t selected_state;
@@ -684,7 +687,7 @@ module conv_im2col_frontend #(
   assign coord_cancel = coord_cancel_all || (coord_cancel_valid && coord_active &&
       32'(coord_cancel_id) == coord_active_id && 32'(coord_cancel_config) == coord_config_id);
   coordinate_prepare_transaction #(.p_count_width(RW), .p_slot_width(SLOT_W)) u_coordinate_prepare (
-    .i_clk(clk), .i_rst_n(rst_n), .i_clear((cfg_valid && cfg_ready) || error), .i_cancel(coord_cancel),
+    .i_clk(clk), .i_rst_n(rst_n), .i_clear((cfg_valid && cfg_ready) || error_int), .i_cancel(coord_cancel),
     .i_hint_valid(coord_hint_valid && configured), .o_hint_ready(coord_hint_ready_internal),
     .o_hint_ready_early(coord_hint_ready_early_internal),
     .o_active(coord_active), .o_bound(coord_bound), .o_active_p0(coord_active_p0), .o_active_q0(coord_active_q0),
@@ -704,7 +707,7 @@ module conv_im2col_frontend #(
       active_position_valid <= 1'b0; active_reduction_valid <= 1'b0;
       active_output_y <= '0; active_output_x <= '0; active_tap <= '0;
       active_kernel_y <= '0; active_kernel_x <= '0; active_channel <= '0;
-    end else if ((cfg_valid && cfg_ready) || error) begin
+    end else if ((cfg_valid && cfg_ready) || error_int) begin
       active_position_valid <= 1'b0; active_reduction_valid <= 1'b0;
     end else begin
       if (coord_hint_valid && configured && coord_hint_ready) begin
@@ -735,7 +738,7 @@ module conv_im2col_frontend #(
     .p_word_shift(p_word_shift), .p_lanes(LANES), .p_narrow_lanes(NARROW_LANES),
     .p_enabled(REGISTER_DESCRIPTOR && REGISTER_CACHE_REQUEST)
   ) u_descriptor_read_state (
-    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error),
+    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error_int),
     .i_accept(descriptor_accept_fire), .i_commit(tile_commit), .i_read_fire(descriptor_read_fire),
     .i_read_candidate(descriptor_read_candidate),
     .i_response_consumed(cache_rsp_valid && cache_rsp_ready), .i_prepared_valid(tile_prepared_valid),
@@ -756,7 +759,7 @@ module conv_im2col_frontend #(
     .i_rst_n(rst_n),
     .i_cfg_valid(cfg_valid),
     .i_cfg_ready(cfg_ready),
-    .i_error(error),
+    .i_error(error_int),
     .i_prepared_position_valid(active_position_valid),
     .i_prepared_output_y(active_output_y), .i_prepared_output_x(active_output_x),
     .i_cfg(cfg),
@@ -917,7 +920,7 @@ module conv_im2col_frontend #(
     .i_tile_slot(tile_slot),
     .i_tile_group(tile_group),
     .i_tile_narrow(tile_narrow),
-    .i_error(error),
+    .i_error(error_int),
     .i_state(operation_state),
     .i_c(c),
     .i_reduction_len(reduction_len),
@@ -1239,7 +1242,7 @@ module conv_im2col_frontend #(
     .i_shared_channel_product(shared_channel_product)
   );
   conv_im2col_row_request #(.p_coord_width(COORD_W), .p_enabled(REGISTER_ROW_ADDRESS)) u_row_request (
-    .i_clk(clk), .i_rst_n(rst_n), .i_cfg_fire(cfg_valid && cfg_ready), .i_error(error),
+    .i_clk(clk), .i_rst_n(rst_n), .i_cfg_fire(cfg_valid && cfg_ready), .i_error(error_int),
     .i_configuration(c), .i_step_phase(address_step_phase), .i_base_valid(row_base_valid),
     .i_coordinate_valid(coordinate_address_valid), .i_geometry(geometry_tile), .i_tile_commit(tile_commit),
     .i_commit_next_row(committing_tile.fast && !committing_tile.invalid && !committing_tile.geometry && committing_tile.operation[5]),
@@ -1344,7 +1347,7 @@ module conv_im2col_frontend #(
     .o_tap_coordinate(stream_tap_coordinate_update), .o_tap_data(stream_tap_data_update)
   );
   conv_im2col_error_update u_error_update (
-    .i_state(operation_state), .i_error(error), .i_configuration_complete(cfg_prepare_phase == 4),
+    .i_state(operation_state), .i_error(error_int), .i_configuration_complete(cfg_prepare_phase == 4),
     .i_configuration_ok(cfg_ok), .i_cfg_fire(cfg_valid && cfg_ready),
     .i_basic_valid(cfg_basic_valid), .i_tile_commit(tile_commit),
     .i_tile_invalid(committing_tile.invalid), .i_stream_error(stream_response_error),
@@ -1363,7 +1366,7 @@ module conv_im2col_frontend #(
   assign phase_i_word_source = {committing_live_word_hit, committing_saved_word_hit, descriptor_padding};
   conv_im2col_admission #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_descriptor_admission (
     .i_config_phase(cfg_prepare_phase), .i_address_phase(address_step_phase),
-    .i_configured(configured), .i_error(error),
+    .i_configured(configured), .i_error(error_int),
     .i_pending({pred_busy, pred_cfg_busy, pred_cfg_pending, cache_cfg_pending, cache_hint_pending}),
     .i_current(phase_i_current), .i_check(phase_i_check), .i_read_pending(phase_i_read_pending),
     .i_word_source(phase_i_word_source), .i_write_ready(wr_ready), .i_row_last(row_last_q),
@@ -1481,7 +1484,7 @@ module conv_im2col_frontend #(
   // 请求地址、窗口索引和有效位同时寄存，缓存只接收已保存的完整请求。
   // 输出接收旧请求的同一周期可保存新请求，停顿期间保持全部字段。
   // 错误状态继续接收已经进入缓存的响应，响应数据不产生写输出。
-  assign cache_rsp_ready = stream_cache_rsp_ready || error;
+  assign cache_rsp_ready = stream_cache_rsp_ready || error_int;
   assign incoming_geometry = pred_enabled && !c.windowed &&
       (tile_cols == 0 || 32'(tile_cols) == SIZE) && tile_p0[3:0] == 0 &&
       tile_q0[3:0] == 0 && tile_group < groups_q;
@@ -1489,7 +1492,7 @@ module conv_im2col_frontend #(
     .p_size(SIZE), .p_count_width(TILE_COUNT_W), .p_word_shift(p_word_shift),
     .p_response_depth(CACHE_RESPONSE_DEPTH), .p_registered(REGISTER_CACHE_REQUEST), .p_lookahead(REGISTER_ROW_ADDRESS), .p_future_request(REGISTER_DESCRIPTOR && REGISTER_ROW_ADDRESS)
   ) u_request_pipeline (
-    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error),
+    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error_int),
     .i_response_failure(cache_rsp_failure), .i_tile_commit(tile_commit), .i_configuration(c),
     .i_request_valid(stream_cache_req_valid), .i_cache_ready(rank_stage_ready), .i_cancel(request_cancel),
     .i_address(request_address_value), .i_pixel(request_pixel_value), .i_index_reference(req_index),
@@ -1582,7 +1585,7 @@ module conv_im2col_frontend #(
     end
   end
 
-  assign descriptor_commit_eligible = REGISTER_DESCRIPTOR ? tile_prepared_valid && !error :
+  assign descriptor_commit_eligible = REGISTER_DESCRIPTOR ? tile_prepared_valid && !error_int :
       tile_valid && tile_admission_ready;
   assign descriptor_state_context = descriptor_commit_eligible &&
       (state[$clog2(IDLE)] ||
@@ -1618,11 +1621,11 @@ module conv_im2col_frontend #(
   // 配置与运行错误分别形成候选，接收事件只选择最终错误标志。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      error <= 1'b0;
-      tile_error <= 1'b0;
+      error_int <= 1'b0;
+      tile_error_int <= 1'b0;
     end else begin
-      error <= error_next;
-      tile_error <= tile_error_next;
+      error_int <= error_next;
+      tile_error_int <= tile_error_next;
     end
   end
 
@@ -1740,5 +1743,8 @@ module conv_im2col_frontend #(
   assign kx0 = 32'(kx0_q);
   assign ch0 = 32'(ch0_q);
 
+
+  assign error = error_int;
+  assign tile_error = tile_error_int;
 endmodule
 `default_nettype wire

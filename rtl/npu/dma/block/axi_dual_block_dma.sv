@@ -1,8 +1,66 @@
+`default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/dma/dma_register_buffer.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+
+// 两项寄存队列，输出数据与上下游容量信号均由寄存器直接提供。
+// 连续发送时每拍可接收下一项；下游暂停后可额外保存一项完整数据。
+module dma_register_buffer #(
+    parameter int unsigned p_width = 1
+) (
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire i_valid /* 上游待缓存的传输数据有效 */,
+    output wire o_ready /* 寄存缓冲区可接收上游数据 */,
+    input wire [p_width-1:0] i_data /* 上游提供的完整传输字段 */,
+    output wire o_valid /* 缓冲区向下游提供有效传输 */,
+    input wire i_ready /* 下游可接收当前缓存数据 */,
+    output wire [p_width-1:0] o_data /* 当前向下游提供的完整传输字段 */
+);
+    logic head_valid, tail_valid;
+    logic [p_width-1:0] head_data, tail_data;
+    logic accept_input, accept_output;
+
+    assign o_ready = !tail_valid;
+    assign o_valid = head_valid;
+    assign o_data = head_data;
+    assign accept_input = i_valid && o_ready;
+    assign accept_output = o_valid && i_ready;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            head_valid <= 1'b0;
+            tail_valid <= 1'b0;
+        end else if (accept_output) begin
+            head_valid <= tail_valid || accept_input;
+            tail_valid <= 1'b0;
+        end else if (accept_input) begin
+            head_valid <= 1'b1;
+            tail_valid <= head_valid;
+        end
+    end
+
+    // 数据寄存器随接收事件更新，有效标志控制复位后的可见内容。
+    always_ff @(posedge clk) begin
+        if (accept_output && tail_valid) begin
+            head_data <= tail_data;
+        end else if (accept_input && (!head_valid || accept_output)) begin
+            head_data <= i_data;
+        end
+        if (accept_input && head_valid && !accept_output) begin
+            tail_data <= i_data;
+        end
+    end
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/dma/block/axi_dual_block_dma.sv
+// ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // 统一矩阵块与图像展开读取，保存命令归属并管理输入缓存、访问范围和 AXI 读写。
 // 图像命令使用上游已寄存字段准备描述符，前端暂停接收时保存完整命令；
 // 输出数据、行列位置和返回标签保持同周期，独立写通道支持同时读取与写回。
-`default_nettype none
 
 /* 统一矩阵块与图像展开读取，管理卷积缓存、访问范围及独立 AXI 写回。 */ module axi_dual_block_dma #(
     parameter int unsigned DATA_WIDTH   = 16,
@@ -25,146 +83,153 @@
     parameter bit p_prepared_image_columns = 1'b0,
     parameter bit p_s16_window_coalesce = 1'b0 // 合并十六位窗口的分段响应
 ) (
-    input wire logic clk /* 工作时钟 */,
-    input wire logic rst_n /* 低有效复位 */,
-    input wire logic abort = 1'b0 /* 中止当前传输并清空未完成命令状态 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire abort = 1'b0 /* 中止当前传输并清空未完成命令状态 */,
 
     // ---- Immutable job context; accepted only with all reads drained ----
     // Assert for every job, including GEMM (conv_enable=0). No read command may
     // be submitted on the same cycle. Existing non-Conv users may omit these.
     // Independent ordered window requests use destination tags and credits.
-    input wire logic win_req_valid = 1'b0 /* 有序窗口读取请求有效 */,
-    output logic win_req_ready /* 窗口队列可接收新请求 */,
-    input wire logic [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */,
-    input wire logic [$clog2(IM2COL_SIZE+1)-1:0] win_req_cols = '0 /* 窗口请求的有效列数 */,
-    input wire logic [1:0] win_req_tag = '0 /* 窗口响应目的端标签 */,
-    output logic win_rsp_valid /* 窗口响应数据有效 */,
-    input wire logic win_rsp_ready = 1'b1 /* 目的端可接收窗口响应 */,
-    output logic [1:0] win_rsp_tag /* 窗口响应对应的目的端标签 */,
-    output logic [$clog2(IM2COL_SIZE)-1:0] win_rsp_col /* 当前窗口响应的起始列号 */,
-    output logic signed [15:0] win_rsp_data[WINDOW_LANES] /* 当前窗口响应各通道的有符号元素 */,
-    output logic [WINDOW_LANES-1:0] win_rsp_mask /* 窗口响应各通道的有效标记 */,
-    output logic win_rsp_last /* 当前窗口请求的最后一个响应拍 */,win_rsp_error /* 当前窗口请求发生读取错误 */,win_busy /* 窗口队列或窗口读取仍有未完成请求 */,
+    input wire win_req_valid = 1'b0 /* 有序窗口读取请求有效 */,
+    output wire win_req_ready /* 窗口队列可接收新请求 */,
+    input wire [31:0] win_req_p0 = '0 /* 窗口请求的起始空间位置 */, win_req_q0 = '0 /* 窗口请求的归约起点 */,
+    input wire [$clog2(IM2COL_SIZE+1)-1:0] win_req_cols = '0 /* 窗口请求的有效列数 */,
+    input wire [1:0] win_req_tag = '0 /* 窗口响应目的端标签 */,
+    output wire win_rsp_valid /* 窗口响应数据有效 */,
+    input wire win_rsp_ready = 1'b1 /* 目的端可接收窗口响应 */,
+    output wire [1:0] win_rsp_tag /* 窗口响应对应的目的端标签 */,
+    output wire [$clog2(IM2COL_SIZE)-1:0] win_rsp_col /* 当前窗口响应的起始列号 */,
+    output wire signed [15:0] win_rsp_data[WINDOW_LANES] /* 当前窗口响应各通道的有符号元素 */,
+    output wire [WINDOW_LANES-1:0] win_rsp_mask /* 窗口响应各通道的有效标记 */,
+    output wire win_rsp_last /* 当前窗口请求的最后一个响应拍 */,win_rsp_error /* 当前窗口请求发生读取错误 */,win_busy /* 窗口队列或窗口读取仍有未完成请求 */,
 
-    input  wire logic conv_cfg_valid = 1'b0 /* 卷积任务配置有效 */,
-    output logic conv_cfg_ready /* 所有读请求完成后可接收新任务配置 */,
-    input  wire logic conv_enable = 1'b0 /* 启用当前任务的图像展开读取 */,
-    input  wire logic dma_range_enable = 1'b0 /* 启用 DMA 地址范围检查 */,
-    input  wire conv_im2col_pkg::conv_cfg_t conv_cfg = '0 /* 图像尺寸、卷积核、步长及填充等任务参数 */,
-    input  wire logic [31:0] conv_sched_r = 32'd0 /* 卷积调度的行复用块数 */,
-    input  wire logic [31:0] conv_sched_groups = 32'd0 /* 卷积调度的分组总数 */,
-    input wire logic coord_hint_valid = 1'b0 /* 提前坐标候选有效 */,
-    output logic coord_hint_ready /* 可以接收提前坐标候选 */,
-    output logic coord_hint_ready_early /* 不包含全体取消条件的提前接收资格 */,
-    input wire logic [15:0] coord_hint_id = '0 /* 提前候选事务编号 */,
-    input wire logic [15:0] coord_hint_config = '0 /* 提前候选配置编号 */,
-    input wire logic [31:0] coord_hint_p0 = '0 /* 提前候选输出位置 */,
-    input wire logic [31:0] coord_hint_q0 = '0 /* 提前候选通道位置 */,
-    input wire logic coord_final_valid = 1'b0 /* 完整候选描述符有效 */,
-    output logic coord_final_ready /* 可以接收完整候选 */,
-    input wire logic [15:0] coord_final_id = '0 /* 完整候选事务编号 */,
-    input wire logic [15:0] coord_final_config = '0 /* 完整候选配置编号 */,
-    input wire logic [191:0] coord_final_fields = '0 /* 完整候选描述符字段 */,
-    input wire logic coord_cancel_valid = 1'b0 /* 指定候选已撤销 */,
-    input wire logic [15:0] coord_cancel_id = '0 /* 撤销候选的事务编号 */,
-    input wire logic [15:0] coord_cancel_config = '0 /* 撤销候选的配置编号 */,
-    input wire logic coord_cancel_all = 1'b0 /* 清除全部候选 */,
-    input  wire logic [31:0] conv_range_base [4] = '{default:'0} /* 各允许访问区域的首字节地址 */,
-    input  wire logic [32:0] conv_range_end [4] = '{default:'0} /* 各允许访问区域的不包含末端地址 */,
-    output logic conv_error /* 图像展开读取出现配置或传输错误 */, conv_busy /* 图像展开前端仍有活动请求 */,
+    input wire conv_cfg_valid = 1'b0 /* 卷积任务配置有效 */,
+    output wire conv_cfg_ready /* 所有读请求完成后可接收新任务配置 */,
+    input wire conv_enable = 1'b0 /* 启用当前任务的图像展开读取 */,
+    input wire dma_range_enable = 1'b0 /* 启用 DMA 地址范围检查 */,
+    input wire conv_im2col_pkg::conv_cfg_t conv_cfg = '0 /* 图像尺寸、卷积核、步长及填充等任务参数 */,
+    input wire [31:0] conv_sched_r = 32'd0 /* 卷积调度的行复用块数 */,
+    input wire [31:0] conv_sched_groups = 32'd0 /* 卷积调度的分组总数 */,
+    input wire coord_hint_valid = 1'b0 /* 提前坐标候选有效 */,
+    output wire coord_hint_ready /* 可以接收提前坐标候选 */,
+    output wire coord_hint_ready_early /* 不包含全体取消条件的提前接收资格 */,
+    input wire [15:0] coord_hint_id = '0 /* 提前候选事务编号 */,
+    input wire [15:0] coord_hint_config = '0 /* 提前候选配置编号 */,
+    input wire [31:0] coord_hint_p0 = '0 /* 提前候选输出位置 */,
+    input wire [31:0] coord_hint_q0 = '0 /* 提前候选通道位置 */,
+    input wire coord_final_valid = 1'b0 /* 完整候选描述符有效 */,
+    output wire coord_final_ready /* 可以接收完整候选 */,
+    input wire [15:0] coord_final_id = '0 /* 完整候选事务编号 */,
+    input wire [15:0] coord_final_config = '0 /* 完整候选配置编号 */,
+    input wire [191:0] coord_final_fields = '0 /* 完整候选描述符字段 */,
+    input wire coord_cancel_valid = 1'b0 /* 指定候选已撤销 */,
+    input wire [15:0] coord_cancel_id = '0 /* 撤销候选的事务编号 */,
+    input wire [15:0] coord_cancel_config = '0 /* 撤销候选的配置编号 */,
+    input wire coord_cancel_all = 1'b0 /* 清除全部候选 */,
+    input wire [31:0] conv_range_base [4] = '{default:'0} /* 各允许访问区域的首字节地址 */,
+    input wire [32:0] conv_range_end [4] = '{default:'0} /* 各允许访问区域的不包含末端地址 */,
+    output wire conv_error /* 图像展开读取出现配置或传输错误 */, conv_busy /* 图像展开前端仍有活动请求 */,
 
     // ---- Read block command ----
     // Im2col returns rows_to_read by IM2COL_SIZE signed-16 elements. Padding
     // and reduction tail are explicit zero; no extra transpose is performed.
-    input  wire logic rd_im2col = 1'b0 /* 块读取：选择图像展开读取 */,
-    input  wire logic rd_wide_im2col = 1'b0 /* 块读取：选择宽数据通道的图像展开读取 */,
-    input  wire logic [31:0] rd_p0 = 32'd0 /* 块读取：逻辑矩阵块的起始行坐标 */,
-    input  wire logic [31:0] rd_q0 = 32'd0 /* 块读取：逻辑矩阵块的归约起点 */,
-    input  wire logic [31:0] rd_group = 32'd0 /* 块读取：当前调度分组编号 */,
-    input  wire logic                                   rd_start /* 块读取：启动本次块传输 */,
-    input  wire logic [RD_TAG_WIDTH-1:0]                 rd_tag = '0 /* 读命令携带的客户端标签 */,
-    output logic                                   rd_start_ready /* 读命令队列可接收新命令 */,
-    output logic                                   rd_resource_ready /* 当前读命令所需资源可用，配置握手单独控制 */,
-    output logic [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
-    output logic [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
-    input  wire logic        [           REG_WIDTH-1:0] rd_base_addr /* 块读取：本次传输的首字节地址 */,
-    input  wire logic        [           REG_WIDTH-1:0] rd_row_stride /* 块读取：相邻传输行的字节步长 */,
-    input  wire logic        [           REG_WIDTH-1:0] rd_rows_to_read /* 块读取：本次块传输的行数 */,
-    input  wire logic        [           REG_WIDTH-1:0] rd_valid_cols /* 块读取：每行实际有效的元素数 */,
-    input  wire logic [$clog2(IM2COL_SIZE+1)-1:0] rd_image_columns = '0 /* 图像读取：上游同边沿保存的有效列数 */,
-    input  wire logic        [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
-    input  wire logic        [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
-    input  wire logic                                   rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
-    input  wire logic signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
-    output logic                                   rd_busy /* 块读取：块传输正在执行 */,
-    output logic                                   rd_done /* 块读取：本次块传输完成 */,
-    output logic                                   rd_finish_beat /* 当前接收数据拍结束一个读命令 */,
+    input wire rd_im2col = 1'b0 /* 块读取：选择图像展开读取 */,
+    input wire rd_wide_im2col = 1'b0 /* 块读取：选择宽数据通道的图像展开读取 */,
+    input wire [31:0] rd_p0 = 32'd0 /* 块读取：逻辑矩阵块的起始行坐标 */,
+    input wire [31:0] rd_q0 = 32'd0 /* 块读取：逻辑矩阵块的归约起点 */,
+    input wire [31:0] rd_group = 32'd0 /* 块读取：当前调度分组编号 */,
+    input wire rd_start /* 块读取：启动本次块传输 */,
+    input wire [RD_TAG_WIDTH-1:0]                 rd_tag = '0 /* 读命令携带的客户端标签 */,
+    output wire rd_start_ready /* 读命令队列可接收新命令 */,
+    output wire rd_resource_ready /* 当前读命令所需资源可用，配置握手单独控制 */,
+    output wire [RD_TAG_WIDTH-1:0]                 rd_response_tag /* 当前读取数据对应的客户端标签 */,
+    output wire [RD_TAG_WIDTH-1:0]                 rd_finish_tag /* 当前完成事件对应的客户端标签 */,
+    input wire [           REG_WIDTH-1:0] rd_base_addr /* 块读取：本次传输的首字节地址 */,
+    input wire [           REG_WIDTH-1:0] rd_row_stride /* 块读取：相邻传输行的字节步长 */,
+    input wire [           REG_WIDTH-1:0] rd_rows_to_read /* 块读取：本次块传输的行数 */,
+    input wire [           REG_WIDTH-1:0] rd_valid_cols /* 块读取：每行实际有效的元素数 */,
+    input wire [$clog2(IM2COL_SIZE+1)-1:0] rd_image_columns = '0 /* 图像读取：上游同边沿保存的有效列数 */,
+    input wire [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
+    input wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
+    input wire rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
+    input wire signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
+    output wire rd_busy /* 块读取：块传输正在执行 */,
+    output wire rd_done /* 块读取：本次块传输完成 */,
+    output wire rd_finish_beat /* 当前接收数据拍结束一个读命令 */,
 
     // ---- Write block command ----
-    input  wire logic                            wr_start /* 块写入：启动本次块传输 */,
-    input  wire logic [           REG_WIDTH-1:0] wr_base_addr /* 块写入：本次传输的首字节地址 */,
-    input  wire logic [           REG_WIDTH-1:0] wr_row_stride /* 块写入：相邻传输行的字节步长 */,
-    input  wire logic [           REG_WIDTH-1:0] wr_rows_to_write /* 块写入：本次写入的行数 */,
-    input  wire logic [                     7:0] wr_burst_len_m1 /* 块写入：每行突发传输拍数减一 */,
-    output logic                            wr_busy /* 块写入：块传输正在执行 */,
-    output logic                            wr_done /* 块写入：本次块传输完成 */,
+    input wire wr_start /* 块写入：启动本次块传输 */,
+    input wire [           REG_WIDTH-1:0] wr_base_addr /* 块写入：本次传输的首字节地址 */,
+    input wire [           REG_WIDTH-1:0] wr_row_stride /* 块写入：相邻传输行的字节步长 */,
+    input wire [           REG_WIDTH-1:0] wr_rows_to_write /* 块写入：本次写入的行数 */,
+    input wire [                     7:0] wr_burst_len_m1 /* 块写入：每行突发传输拍数减一 */,
+    output wire wr_busy /* 块写入：块传输正在执行 */,
+    output wire wr_done /* 块写入：本次块传输完成 */,
 
     // ---- Write data stream ----
-    input  wire logic [  BUS_WIDTH-1:0] src_wdata /* 来自写回客户端的总线数据 */,
-    input  wire logic [BUS_WIDTH/8-1:0] src_wmask /* 来自写回客户端的逐字节有效掩码 */,
-    input  wire logic                   src_wvalid /* 写回客户端提供有效数据拍 */,
-    output logic                   src_wready /* 写引擎可接收当前数据拍 */,
+    input wire [  BUS_WIDTH-1:0] src_wdata /* 来自写回客户端的总线数据 */,
+    input wire [BUS_WIDTH/8-1:0] src_wmask /* 来自写回客户端的逐字节有效掩码 */,
+    input wire src_wvalid /* 写回客户端提供有效数据拍 */,
+    output wire src_wready /* 写引擎可接收当前数据拍 */,
 
     // ---- AXI4 master read address channel ----
-    output logic                   m_axi_arvalid /* 存储侧 AXI：读地址请求有效 */,
-    input  wire logic                   m_axi_arready /* 存储侧 AXI：可接收读地址请求 */,
-    output logic [  REG_WIDTH-1:0] m_axi_araddr /* 存储侧 AXI：读突发首字节地址 */,
-    output logic [            7:0] m_axi_arlen /* 存储侧 AXI：读突发传输拍数减一 */,
-    output logic [            2:0] m_axi_arsize /* 存储侧 AXI：每个读数据拍字节数的二进制对数 */,
-    output logic [            1:0] m_axi_arburst /* 存储侧 AXI：读突发地址递增类型 */,
+    output wire m_axi_arvalid /* 存储侧 AXI：读地址请求有效 */,
+    input wire m_axi_arready /* 存储侧 AXI：可接收读地址请求 */,
+    output wire [  REG_WIDTH-1:0] m_axi_araddr /* 存储侧 AXI：读突发首字节地址 */,
+    output wire [            7:0] m_axi_arlen /* 存储侧 AXI：读突发传输拍数减一 */,
+    output wire [            2:0] m_axi_arsize /* 存储侧 AXI：每个读数据拍字节数的二进制对数 */,
+    output wire [            1:0] m_axi_arburst /* 存储侧 AXI：读突发地址递增类型 */,
 
     // ---- AXI4 master read data channel ----
-    input  wire logic                   m_axi_rvalid /* 存储侧 AXI：读响应数据有效 */,
-    output logic                   m_axi_rready /* 存储侧 AXI：可接收读响应数据 */,
-    input  wire logic [  BUS_WIDTH-1:0] m_axi_rdata /* 存储侧 AXI：读响应数据 */,
-    input  wire logic [            1:0] m_axi_rresp /* 存储侧 AXI：读响应状态码 */,
-    input  wire logic                   m_axi_rlast /* 存储侧 AXI：当前读突发的最后一个数据拍 */,
+    input wire m_axi_rvalid /* 存储侧 AXI：读响应数据有效 */,
+    output wire m_axi_rready /* 存储侧 AXI：可接收读响应数据 */,
+    input wire [  BUS_WIDTH-1:0] m_axi_rdata /* 存储侧 AXI：读响应数据 */,
+    input wire [            1:0] m_axi_rresp /* 存储侧 AXI：读响应状态码 */,
+    input wire m_axi_rlast /* 存储侧 AXI：当前读突发的最后一个数据拍 */,
 
     // ---- AXI4 master write address channel ----
-    output logic                   m_axi_awvalid /* 存储侧 AXI：写地址请求有效 */,
-    input  wire logic                   m_axi_awready /* 存储侧 AXI：可接收写地址请求 */,
-    output logic [  REG_WIDTH-1:0] m_axi_awaddr /* 存储侧 AXI：写突发首字节地址 */,
-    output logic [            7:0] m_axi_awlen /* 存储侧 AXI：写突发传输拍数减一 */,
-    output logic [            2:0] m_axi_awsize /* 存储侧 AXI：每个写数据拍字节数的二进制对数 */,
-    output logic [            1:0] m_axi_awburst /* 存储侧 AXI：写突发地址递增类型 */,
+    output wire m_axi_awvalid /* 存储侧 AXI：写地址请求有效 */,
+    input wire m_axi_awready /* 存储侧 AXI：可接收写地址请求 */,
+    output wire [  REG_WIDTH-1:0] m_axi_awaddr /* 存储侧 AXI：写突发首字节地址 */,
+    output wire [            7:0] m_axi_awlen /* 存储侧 AXI：写突发传输拍数减一 */,
+    output wire [            2:0] m_axi_awsize /* 存储侧 AXI：每个写数据拍字节数的二进制对数 */,
+    output wire [            1:0] m_axi_awburst /* 存储侧 AXI：写突发地址递增类型 */,
 
     // ---- AXI4 master write data channel ----
-    output logic                   m_axi_wvalid /* 存储侧 AXI：写数据有效 */,
-    input  wire logic                   m_axi_wready /* 存储侧 AXI：可接收写数据 */,
-    output logic [  BUS_WIDTH-1:0] m_axi_wdata /* 存储侧 AXI：待写入的总线数据 */,
-    output logic [BUS_WIDTH/8-1:0] m_axi_wstrb /* 存储侧 AXI：写数据逐字节使能 */,
-    output logic                   m_axi_wlast /* 存储侧 AXI：当前写突发的最后一个数据拍 */,
+    output wire m_axi_wvalid /* 存储侧 AXI：写数据有效 */,
+    input wire m_axi_wready /* 存储侧 AXI：可接收写数据 */,
+    output wire [  BUS_WIDTH-1:0] m_axi_wdata /* 存储侧 AXI：待写入的总线数据 */,
+    output wire [BUS_WIDTH/8-1:0] m_axi_wstrb /* 存储侧 AXI：写数据逐字节使能 */,
+    output wire m_axi_wlast /* 存储侧 AXI：当前写突发的最后一个数据拍 */,
 
     // ---- AXI4 master write response channel ----
-    input  wire logic                   m_axi_bvalid /* 存储侧 AXI：写响应有效 */,
-    output logic                   m_axi_bready /* 存储侧 AXI：可接收写响应 */,
-    input  wire logic [            1:0] m_axi_bresp /* 存储侧 AXI：写响应状态码 */,
+    input wire m_axi_bvalid /* 存储侧 AXI：写响应有效 */,
+    output wire m_axi_bready /* 存储侧 AXI：可接收写响应 */,
+    input wire [            1:0] m_axi_bresp /* 存储侧 AXI：写响应状态码 */,
 
-    // ---- Read unpack output ----
-    output logic        [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] wr_slot /* 解包结果写入的缓存槽号 */,
-    output logic        [        $clog2(SIZE)-1:0] wr_row /* 解包结果在矩阵块内的行号 */,
-    output logic        [        $clog2(SIZE)-1:0] wr_col_base /* 解包结果首通道在矩阵块内的列号 */,
-    output logic signed [          DATA_WIDTH-1:0] wr_data      [DATA_LANES] /* 解包后写入缓存的有符号元素数组 */,
-    output logic                                   wr_valid     [DATA_LANES] /* 解包结果各通道的写入有效标记 */,
-    output logic                                   wr_use_16bits /* 当前解包结果采用16 位格式 */,
+    // ---- Read unpack output wire ----
+    output wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] wr_slot /* 解包结果写入的缓存槽号 */,
+    output wire [        $clog2(SIZE)-1:0] wr_row /* 解包结果在矩阵块内的行号 */,
+    output wire [        $clog2(SIZE)-1:0] wr_col_base /* 解包结果首通道在矩阵块内的列号 */,
+    output wire signed [          DATA_WIDTH-1:0] wr_data      [DATA_LANES] /* 解包后写入缓存的有符号元素数组 */,
+    output wire wr_valid     [DATA_LANES] /* 解包结果各通道的写入有效标记 */,
+    output wire wr_use_16bits /* 当前解包结果采用16 位格式 */,
 
     // ---- Raw read stream for quant/bias-like users ----
-    output logic [   BUS_WIDTH-1:0] rd_raw_data /* 块读取：未经元素解包的总线读取数据 */,
-    output logic                    rd_raw_valid /* 块读取：原始总线读取数据有效 */,
+    output wire [   BUS_WIDTH-1:0] rd_raw_data /* 块读取：未经元素解包的总线读取数据 */,
+    output wire rd_raw_valid /* 块读取：原始总线读取数据有效 */,
 
-    output logic rd_error /* 块读取：本次块传输出现响应或范围错误 */,
-    output logic wr_error /* 块写入：本次块传输出现响应或范围错误 */
+    output wire rd_error /* 块读取：本次块传输出现响应或范围错误 */,
+    output wire wr_error /* 块写入：本次块传输出现响应或范围错误 */
 );
+
+  logic [ $clog2(SIZE)-1:0] wr_col_base_int;
+  logic signed [ DATA_WIDTH-1:0] wr_data_int [DATA_LANES];
+  logic [ $clog2(SIZE)-1:0] wr_row_int;
+  logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] wr_slot_int;
+  logic wr_use_16bits_int;
+  logic wr_valid_int [DATA_LANES];
     localparam int LANES = BUS_WIDTH / 8;
     localparam int SLOT_W = (CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS);
     localparam int COL_W = $clog2(SIZE);
@@ -487,24 +552,24 @@
 
     // 线性读取的末次输出与图像输出均由各自有效信号选择。
     always_comb begin
-        wr_slot = linear_slot; wr_row = linear_row; wr_col_base = linear_col;
-        if (conv_done_r) wr_slot = slot_q;
-        wr_use_16bits = linear_use_16bits;
+        wr_slot_int = linear_slot; wr_row_int = linear_row; wr_col_base_int = linear_col;
+        if (conv_done_r) wr_slot_int = slot_q;
+        wr_use_16bits_int = linear_use_16bits;
         // 线性 DMA 维持外部总线宽度，窗口命中可向矩阵端返回更多元素。
         for (int i=0; i<DATA_LANES; i++) begin
-            wr_data[i] = '0; wr_valid[i] = 1'b0;
+            wr_data_int[i] = '0; wr_valid_int[i] = 1'b0;
             if (i<LANES) begin
-                wr_data[i] = linear_data[i]; wr_valid[i] = linear_valid[i];
+                wr_data_int[i] = linear_data[i]; wr_valid_int[i] = linear_valid[i];
             end
         end
         if (fe_matrix_output_valid) begin
-            wr_slot = fe_output_slot; wr_row = COL_W'(fe_output_row); wr_col_base = COL_W'(fe_output_col);
-            wr_use_16bits = 1'b1;
+            wr_slot_int = fe_output_slot; wr_row_int = COL_W'(fe_output_row); wr_col_base_int = COL_W'(fe_output_col);
+            wr_use_16bits_int = 1'b1;
             for (int i=0; i<DATA_LANES; i++) begin
-                wr_data[i] = '0; wr_valid[i] = 1'b0;
+                wr_data_int[i] = '0; wr_valid_int[i] = 1'b0;
                 if (i<WINDOW_LANES) begin
-                    wr_data[i] = DATA_WIDTH'($signed(fe_output_data[i]));
-                    wr_valid[i] = fe_output_mask[i];
+                    wr_data_int[i] = DATA_WIDTH'($signed(fe_output_data[i]));
+                    wr_valid_int[i] = fe_output_mask[i];
                 end
             end
         end
@@ -710,6 +775,13 @@
         if (!wr_busy) assert(write_guard_idle);
     end
 `endif
+
+  assign wr_col_base = wr_col_base_int;
+  assign wr_data = wr_data_int;
+  assign wr_row = wr_row_int;
+  assign wr_slot = wr_slot_int;
+  assign wr_use_16bits = wr_use_16bits_int;
+  assign wr_valid = wr_valid_int;
 endmodule
 
 `default_nettype wire

@@ -1,5 +1,92 @@
-// SPDX-License-Identifier: Apache-2.0
 `default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/conv/vector/s16_dw_issue_control.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+// 依据深度卷积状态和后级就绪情况，确认操作数发射与快照接收。
+module s16_dw_issue_control (
+  input wire i_s16_active, i_issue_candidate, i_issue_ready, i_initialized,
+  input wire i_execute, i_tap_in_bounds, i_group_last, i_finish,
+  input wire i_snapshot_pending, i_snapshot_valid, i_backend_ready, i_accum_error,
+  output wire o_issue_fire, o_tap_advance, o_snapshot_fire
+);
+  assign o_issue_fire=i_issue_candidate && (!i_s16_active || (i_initialized && i_issue_ready));
+  assign o_tap_advance=i_execute && (!i_s16_active || i_initialized) &&
+      (!i_tap_in_bounds || (o_issue_fire && i_group_last));
+  assign o_snapshot_fire=i_finish && !i_snapshot_pending &&
+      (!i_s16_active || (i_initialized && i_snapshot_valid && i_backend_ready && !i_accum_error));
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/conv/vector/vector_reduce_alu.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+
+// 串行归约在同一周期完成 INT32 加法或极值选择。
+module vector_reduce_alu (
+  input wire clk, // 保留的时钟接口。
+  input wire signed [31:0] i_lhs, // 当前已累计的三十二位有符号归约值。
+  input wire signed [31:0] i_rhs, // 本周期加入归约的三十二位有符号操作数。
+  input wire i_max, // 选择较大值归约。
+  input wire i_min, // 选择较小值归约，同时有效时优先于较大值选择。
+  output wire signed [31:0] o_result // 按当前模式求和或选择极值得到的归约结果。
+);
+
+  logic signed [31:0] o_result_int;
+  logic [31:0] sum_i_a, sum_i_b;
+  logic sum_i_carry;
+  logic [31:0] sum_o_sum;
+  logic unused_sum_carry;
+  logic [3:0] byte_equal, byte_less, byte_greater;
+  logic [3:0] less_terms, greater_terms;
+  logic lhs_less, lhs_greater;
+
+  assign sum_i_a = $unsigned(i_lhs);
+  assign sum_i_b = $unsigned(i_rhs);
+  assign sum_i_carry = 1'b0;
+
+  // 各字节独立比较，只有更高字节全部相等时才采用当前字节的比较结果。
+  for (genvar part = 0; part < 4; part++) begin : g_compare_byte
+    assign byte_equal[part] = i_lhs[part*8+:8] == i_rhs[part*8+:8];
+    assign byte_less[part] = i_lhs[part*8+:8] < i_rhs[part*8+:8];
+    assign byte_greater[part] = !(byte_less[part] || byte_equal[part]);
+    if (part == 3) begin : g_highest
+      assign less_terms[part] = byte_less[part];
+      assign greater_terms[part] = byte_greater[part];
+    end else begin : g_lower
+      assign less_terms[part] = byte_less[part] && (&byte_equal[3:part+1]);
+      assign greater_terms[part] = byte_greater[part] && (&byte_equal[3:part+1]);
+    end
+  end
+  assign lhs_less = (i_lhs[31] ^ i_rhs[31]) ? i_lhs[31] : (|less_terms);
+  assign lhs_greater = (i_lhs[31] ^ i_rhs[31]) ? i_rhs[31] : (|greater_terms);
+
+  // 采用 16+16 进位选择行为级加法，将 32 位归约加法深度压缩至 6 级以内并节省 LUT。
+  logic [16:0] sum_lo, sum_hi0, sum_hi1;
+  assign sum_lo  = {1'b0, sum_i_a[15:0]}  + {1'b0, sum_i_b[15:0]}  + {16'd0, sum_i_carry};
+  assign sum_hi0 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]};
+  assign sum_hi1 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]} + 17'd1;
+  assign sum_o_sum = {sum_lo[16] ? sum_hi1[15:0] : sum_hi0[15:0], sum_lo[15:0]};
+  assign unused_sum_carry = sum_lo[16] ? sum_hi1[16] : sum_hi0[16];
+
+  // 同时请求极大值与极小值时，极小值操作优先；加法按 INT32 保留低 32 位。
+  always_comb begin
+    o_result_int = sum_o_sum;
+    if (i_max) begin
+      o_result_int = lhs_greater ? i_lhs : i_rhs;
+    end
+    if (i_min) begin
+      o_result_int = lhs_less ? i_lhs : i_rhs;
+    end
+  end
+
+  assign o_result = o_result_int;
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/conv/vector/vector_engine.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
 // 向量引擎顶层：连接任务控制、地址计算、操作数存储、运算单元和结果写回。
 // 支持向量归约、逐元素运算、量化加法、深度卷积、池化及 Softmax。
 // 各子模块保留独立的接收与返回周期，任务完成前接收全部已发出的存储响应。
@@ -15,169 +102,169 @@ module vector_engine #(
   parameter int POOL_MAX_TAPS = 256,
   parameter bit p_use_external_scalar_requant = 1'b0
 ) (
-  input wire logic clk, // 向量引擎工作时钟
-  input wire logic rst_n, // 低有效异步复位
-  input wire logic start, // 提交新的向量任务
+  input wire clk, // 向量引擎工作时钟
+  input wire rst_n, // 低有效异步复位
+  input wire start, // 提交新的向量任务
   input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 提交任务的完整运算配置
-  output logic ready, // 允许接收新任务
-  output logic done_valid, // 任务完成信息有效
-  input wire logic done_ready, // 接收任务完成信息
-  output logic [1:0] error, // 任务完成时的错误分类
+  output wire ready, // 允许接收新任务
+  output wire done_valid, // 任务完成信息有效
+  input wire done_ready, // 接收任务完成信息
+  output wire [1:0] error, // 任务完成时的错误分类
 
-  output logic dma_cfg_valid, // DMA 配置请求有效
-  input wire logic dma_cfg_ready, // DMA 已准备接收配置
-  output logic dma_conv_enable, // 启用卷积窗口读取
-  output logic dma_range_enable, // 启用地址范围检查
-  output conv_im2col_pkg::conv_cfg_t dma_conv_cfg, // 卷积窗口几何和地址配置
-  output logic [31:0] dma_range_base [4], // 四个可访问地址区间的起点
-  output logic [32:0] dma_range_end [4], // 四个可访问地址区间的扩展末端
+  output wire dma_cfg_valid, // DMA 配置请求有效
+  input wire dma_cfg_ready, // DMA 已准备接收配置
+  output wire dma_conv_enable, // 启用卷积窗口读取
+  output wire dma_range_enable, // 启用地址范围检查
+  output wire conv_im2col_pkg::conv_cfg_t dma_conv_cfg, // 卷积窗口几何和地址配置
+  output wire [31:0] dma_range_base [4], // 四个可访问地址区间的起点
+  output wire [32:0] dma_range_end [4], // 四个可访问地址区间的扩展末端
 
-  output logic win_req_valid, // 窗口读取请求有效
-  input wire logic win_req_ready, // 窗口读取请求可接收
-  output logic [31:0] win_req_p0, // 窗口请求的输出空间起点
-  output logic [31:0] win_req_q0, // 窗口请求的归约维起点
-  output logic [$clog2(TILE+1)-1:0] win_req_cols, // 窗口请求的有效通道数量
-  output logic [1:0] win_req_tag, // 窗口请求使用的输入存储编号
-  input wire logic win_rsp_valid, // 窗口响应数据有效
-  output logic win_rsp_ready, // 引擎允许接收窗口响应
-  input wire logic [1:0] win_rsp_tag, // 窗口响应对应的输入存储编号
-  input wire logic [$clog2(TILE)-1:0] win_rsp_col, // 窗口响应的起始列编号
-  input wire logic signed [15:0] win_rsp_data[WINDOW_LANES], // 并行返回的有符号输入元素
-  input wire logic [WINDOW_LANES-1:0] win_rsp_mask, // 各返回通道的数据有效标志
-  input wire logic win_rsp_last, // 当前窗口请求的最后一次响应
-  input wire logic win_rsp_error, // 当前窗口请求发生读取错误
-  input wire logic win_busy, // 窗口读取模块仍有未完成请求
+  output wire win_req_valid, // 窗口读取请求有效
+  input wire win_req_ready, // 窗口读取请求可接收
+  output wire [31:0] win_req_p0, // 窗口请求的输出空间起点
+  output wire [31:0] win_req_q0, // 窗口请求的归约维起点
+  output wire [$clog2(TILE+1)-1:0] win_req_cols, // 窗口请求的有效通道数量
+  output wire [1:0] win_req_tag, // 窗口请求使用的输入存储编号
+  input wire win_rsp_valid, // 窗口响应数据有效
+  output wire win_rsp_ready, // 引擎允许接收窗口响应
+  input wire [1:0] win_rsp_tag, // 窗口响应对应的输入存储编号
+  input wire [$clog2(TILE)-1:0] win_rsp_col, // 窗口响应的起始列编号
+  input wire signed [15:0] win_rsp_data[WINDOW_LANES], // 并行返回的有符号输入元素
+  input wire [WINDOW_LANES-1:0] win_rsp_mask, // 各返回通道的数据有效标志
+  input wire win_rsp_last, // 当前窗口请求的最后一次响应
+  input wire win_rsp_error, // 当前窗口请求发生读取错误
+  input wire win_busy, // 窗口读取模块仍有未完成请求
 
   // DW 请求预留结果缓冲，矩阵量化流水按标签返回全部有效通道。
-  output logic quant_req_valid, // 共享量化请求有效
-  input wire logic quant_req_ready, // 共享量化流水允许接收请求
-  output logic quant_req_tag, // 共享量化结果存储编号
-  output logic signed [31:0] quant_req_accumulator[TILE], // 各通道待量化的累加结果
-  output logic signed [31:0] quant_req_multiplier[TILE], // 各通道的量化乘数
-  output logic [5:0] quant_req_right[TILE], // 各通道的量化右移位数
-  output logic [TILE-1:0] quant_req_mask, // 本次共享量化的有效通道
-  output logic signed [31:0] quant_req_offset, // 共享量化的输出零点偏移
-  output logic signed [31:0] quant_req_minimum, // 共享量化的激活下限
-  output logic signed [31:0] quant_req_maximum, // 共享量化的激活上限
-  output logic [31:0] quant_req_address, // 共享量化写回目标字节地址
-  output logic [4:0] quant_req_count, // 共享量化有效通道数量
-  input wire logic quant_rsp_valid, // 共享量化返回数据有效
-  input wire logic quant_rsp_tag, // 共享量化返回结果的存储编号
+  output wire quant_req_valid, // 共享量化请求有效
+  input wire quant_req_ready, // 共享量化流水允许接收请求
+  output wire quant_req_tag, // 共享量化结果存储编号
+  output wire signed [31:0] quant_req_accumulator[TILE], // 各通道待量化的累加结果
+  output wire signed [31:0] quant_req_multiplier[TILE], // 各通道的量化乘数
+  output wire [5:0] quant_req_right[TILE], // 各通道的量化右移位数
+  output wire [TILE-1:0] quant_req_mask, // 本次共享量化的有效通道
+  output wire signed [31:0] quant_req_offset, // 共享量化的输出零点偏移
+  output wire signed [31:0] quant_req_minimum, // 共享量化的激活下限
+  output wire signed [31:0] quant_req_maximum, // 共享量化的激活上限
+  output wire [31:0] quant_req_address, // 共享量化写回目标字节地址
+  output wire [4:0] quant_req_count, // 共享量化有效通道数量
+  input wire quant_rsp_valid, // 共享量化返回数据有效
+  input wire quant_rsp_tag, // 共享量化返回结果的存储编号
 
   // 权重地址以 16 字节为单位，部分和地址以 64 字节为单位；读取在下一周期返回。
-  output logic o_weight_read_en, // 共享权重存储读取使能
-  output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_read_addr, // 以十六字节为单位的权重读取地址
-  input wire logic i_weight_read_valid, // 共享权重读取返回有效
-  input wire logic [127:0] i_weight_read_data, // 共享权重读取返回的数据
-  output logic o_weight_write_en, // 共享权重存储写入使能
-  output logic [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_write_addr, // 以十六字节为单位的权重写入地址
-  output logic [127:0] o_weight_write_data, // 共享权重存储写入数据
-  output logic [15:0] o_weight_write_mask, // 共享权重写入的逐字节有效掩码
-  output logic o_ps_read_en, // 共享累加存储读取使能
-  input wire logic i_ps_read_valid, // 共享累加读取返回有效
-  input wire logic [511:0] i_ps_read_data, // 共享累加读取返回的数据
-  output logic o_ps_write_en, // 共享累加存储写入使能
-  output logic [511:0] o_ps_write_data, // 共享累加存储写入数据
-  input wire logic i_storage_error, // 共享存储访问错误
+  output wire o_weight_read_en, // 共享权重存储读取使能
+  output wire [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_read_addr, // 以十六字节为单位的权重读取地址
+  input wire i_weight_read_valid, // 共享权重读取返回有效
+  input wire [127:0] i_weight_read_data, // 共享权重读取返回的数据
+  output wire o_weight_write_en, // 共享权重存储写入使能
+  output wire [SHARED_STORAGE_ADDR_WIDTH-1:0] o_weight_write_addr, // 以十六字节为单位的权重写入地址
+  output wire [127:0] o_weight_write_data, // 共享权重存储写入数据
+  output wire [15:0] o_weight_write_mask, // 共享权重写入的逐字节有效掩码
+  output wire o_ps_read_en, // 共享累加存储读取使能
+  input wire i_ps_read_valid, // 共享累加读取返回有效
+  input wire [511:0] i_ps_read_data, // 共享累加读取返回的数据
+  output wire o_ps_write_en, // 共享累加存储写入使能
+  output wire [511:0] o_ps_write_data, // 共享累加存储写入数据
+  input wire i_storage_error, // 共享存储访问错误
 
-  output logic rd_req, // 申请 DMA 读取通道
-  output logic rd_start, // 启动已授权的 DMA 读取
-  input wire logic rd_granted, // DMA 读取通道已授权
-  output logic [31:0] rd_base_addr, // 线性读取的字节起始地址
-  output logic [31:0] rd_row_stride, // 相邻读取行的字节地址步长
-  output logic [31:0] rd_rows_to_read, // 本次读取的行数
-  output logic [31:0] rd_valid_cols, // 每行需要保留的有效列数
-  output logic [7:0] rd_burst_len_m1, // 读取突发长度减一
-  output logic rd_use_16bits, // 输入元素采用十六位格式
-  input wire logic rd_busy, // DMA 读取仍在进行
-  input wire logic rd_done, // DMA 读取事务完成
-  input wire logic rd_error, // DMA 读取事务发生错误
-  input wire logic signed [15:0] rd_data [BUS_WIDTH/8], // DMA 返回的并行有符号元素
-  input wire logic rd_valid [BUS_WIDTH/8], // 各 DMA 返回元素的有效标志
-  input wire logic [$clog2(DMA_SIZE)-1:0] rd_col_base, // DMA 返回数据的起始列位置
-  input wire logic [BUS_WIDTH-1:0] rd_raw_data, // DMA 返回的原始总线数据
-  input wire logic rd_raw_valid, // DMA 原始总线数据有效
+  output wire rd_req, // 申请 DMA 读取通道
+  output wire rd_start, // 启动已授权的 DMA 读取
+  input wire rd_granted, // DMA 读取通道已授权
+  output wire [31:0] rd_base_addr, // 线性读取的字节起始地址
+  output wire [31:0] rd_row_stride, // 相邻读取行的字节地址步长
+  output wire [31:0] rd_rows_to_read, // 本次读取的行数
+  output wire [31:0] rd_valid_cols, // 每行需要保留的有效列数
+  output wire [7:0] rd_burst_len_m1, // 读取突发长度减一
+  output wire rd_use_16bits, // 输入元素采用十六位格式
+  input wire rd_busy, // DMA 读取仍在进行
+  input wire rd_done, // DMA 读取事务完成
+  input wire rd_error, // DMA 读取事务发生错误
+  input wire signed [15:0] rd_data [BUS_WIDTH/8], // DMA 返回的并行有符号元素
+  input wire rd_valid [BUS_WIDTH/8], // 各 DMA 返回元素的有效标志
+  input wire [$clog2(DMA_SIZE)-1:0] rd_col_base, // DMA 返回数据的起始列位置
+  input wire [BUS_WIDTH-1:0] rd_raw_data, // DMA 返回的原始总线数据
+  input wire rd_raw_valid, // DMA 原始总线数据有效
 
-  output logic wr_req, // 申请 DMA 写入通道
-  output logic wr_start, // 启动已授权的 DMA 写入
-  input wire logic wr_granted, // DMA 写入通道已授权
-  output logic [31:0] wr_base_addr, // 结果写入的字节起始地址
-  output logic [31:0] wr_rows_to_write, // 本次结果写入的行数
-  output logic [7:0] wr_burst_len_m1, // 结果写入突发长度减一
-  output logic [BUS_WIDTH-1:0] src_wdata, // 交给 DMA 的结果总线数据
-  output logic [BUS_WIDTH/8-1:0] src_wmask, // 结果总线的逐字节写入掩码
-  output logic src_wvalid, // 结果总线数据有效
-  input wire logic src_wready, // DMA 允许接收结果数据
-  input wire logic wr_busy, // DMA 写入仍在进行
-  input wire logic wr_done, // DMA 写入事务完成
-  input wire logic wr_error, // DMA 写入事务发生错误
-  input wire logic [1023:0] i_s16_bias, // S16 深度卷积十六通道六十四位偏置输入
-  input wire logic i_s16_bias_ready, // S16 偏置缓存数据已就绪
-  input wire logic i_s16_snapshot_ready, // S16 后端可接收深度卷积累加快照
-  input wire logic i_s16_snapshot_retired, // S16 后端已退役当前深度卷积快照
-  input wire logic i_s16_backend_busy, // S16 深度卷积写回后端仍在处理
-  input wire logic [4:0] i_s16_param_index, // S16 后端查询的通道量化参数索引
-  output logic o_s16_snapshot_valid, // S16 深度卷积累加快照输出有效
-  output logic [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据
-  output logic [4:0] o_s16_snapshot_count, // S16 深度卷积快照有效通道数
-  output logic [31:0] o_s16_snapshot_address, // S16 深度卷积快照写回起始字节地址
-  output logic o_s16_accum_error, // S16 深度卷积累加器溢出错误标志
-  output logic o_s16_range_event, // S16 深度卷积溢出或量化参数越界事件
-  output logic o_s16_failed, // S16 任务进入错误失败状态标志
-  output logic o_s16_pool_fault, // S16 空间池化路径故障标志
-  output logic signed [31:0] o_s16_param_multiplier, // S16 后端查询通道的三十二位量化乘数
-  output logic signed [6:0] o_s16_param_shift, // S16 后端查询通道的有符号移位参数
-  output logic signed [15:0] o_s16_activation_min, // S16 路径十六位激活下限
-  output logic signed [15:0] o_s16_activation_max, // S16 路径十六位激活上限
-  output logic o_s16_bias_load_start, // S16 偏置 DMA 读取启动脉冲
-  output logic o_s16_bias_load_valid, // S16 偏置 DMA 原始返回数据有效
-  output logic o_s16_bias_load_done, // S16 偏置 DMA 读取完成脉冲
-  output logic o_s16_bias_load_error, // S16 偏置 DMA 读取错误标志
-  input wire logic i_s16_pool_start_ready, // S16 池化写回后端可接收新像素启动
-  input wire logic i_s16_pool_data_ready, // S16 池化写回后端可接收输出数据
-  input wire logic i_s16_pool_write_done, // S16 池化写回事务完成标志
-  input wire logic i_s16_pool_write_error, // S16 池化写回事务错误标志
-  input wire logic i_s16_pool_write_busy, // S16 池化写回后端仍在处理
-  output logic o_s16_pool_start, // S16 池化输出像素写回启动脉冲
-  output logic [31:0] o_s16_pool_address, // S16 池化当前像素写回起始字节地址
-  output logic [4:0] o_s16_pool_count, // S16 池化当前像素有效通道数
-  output logic o_s16_pool_valid, // S16 池化十六位结果数据有效
-  output logic [4:0] o_s16_pool_channel, // S16 池化当前输出通道编号
-  output logic signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
-  output logic o_s16_pool_cancel, // S16 池化写回后端取消脉冲
+  output wire wr_req, // 申请 DMA 写入通道
+  output wire wr_start, // 启动已授权的 DMA 写入
+  input wire wr_granted, // DMA 写入通道已授权
+  output wire [31:0] wr_base_addr, // 结果写入的字节起始地址
+  output wire [31:0] wr_rows_to_write, // 本次结果写入的行数
+  output wire [7:0] wr_burst_len_m1, // 结果写入突发长度减一
+  output wire [BUS_WIDTH-1:0] src_wdata, // 交给 DMA 的结果总线数据
+  output wire [BUS_WIDTH/8-1:0] src_wmask, // 结果总线的逐字节写入掩码
+  output wire src_wvalid, // 结果总线数据有效
+  input wire src_wready, // DMA 允许接收结果数据
+  input wire wr_busy, // DMA 写入仍在进行
+  input wire wr_done, // DMA 写入事务完成
+  input wire wr_error, // DMA 写入事务发生错误
+  input wire [1023:0] i_s16_bias, // S16 深度卷积十六通道六十四位偏置输入
+  input wire i_s16_bias_ready, // S16 偏置缓存数据已就绪
+  input wire i_s16_snapshot_ready, // S16 后端可接收深度卷积累加快照
+  input wire i_s16_snapshot_retired, // S16 后端已退役当前深度卷积快照
+  input wire i_s16_backend_busy, // S16 深度卷积写回后端仍在处理
+  input wire [4:0] i_s16_param_index, // S16 后端查询的通道量化参数索引
+  output wire o_s16_snapshot_valid, // S16 深度卷积累加快照输出有效
+  output wire [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据
+  output wire [4:0] o_s16_snapshot_count, // S16 深度卷积快照有效通道数
+  output wire [31:0] o_s16_snapshot_address, // S16 深度卷积快照写回起始字节地址
+  output wire o_s16_accum_error, // S16 深度卷积累加器溢出错误标志
+  output wire o_s16_range_event, // S16 深度卷积溢出或量化参数越界事件
+  output wire o_s16_failed, // S16 任务进入错误失败状态标志
+  output wire o_s16_pool_fault, // S16 空间池化路径故障标志
+  output wire signed [31:0] o_s16_param_multiplier, // S16 后端查询通道的三十二位量化乘数
+  output wire signed [6:0] o_s16_param_shift, // S16 后端查询通道的有符号移位参数
+  output wire signed [15:0] o_s16_activation_min, // S16 路径十六位激活下限
+  output wire signed [15:0] o_s16_activation_max, // S16 路径十六位激活上限
+  output wire o_s16_bias_load_start, // S16 偏置 DMA 读取启动脉冲
+  output wire o_s16_bias_load_valid, // S16 偏置 DMA 原始返回数据有效
+  output wire o_s16_bias_load_done, // S16 偏置 DMA 读取完成脉冲
+  output wire o_s16_bias_load_error, // S16 偏置 DMA 读取错误标志
+  input wire i_s16_pool_start_ready, // S16 池化写回后端可接收新像素启动
+  input wire i_s16_pool_data_ready, // S16 池化写回后端可接收输出数据
+  input wire i_s16_pool_write_done, // S16 池化写回事务完成标志
+  input wire i_s16_pool_write_error, // S16 池化写回事务错误标志
+  input wire i_s16_pool_write_busy, // S16 池化写回后端仍在处理
+  output wire o_s16_pool_start, // S16 池化输出像素写回启动脉冲
+  output wire [31:0] o_s16_pool_address, // S16 池化当前像素写回起始字节地址
+  output wire [4:0] o_s16_pool_count, // S16 池化当前像素有效通道数
+  output wire o_s16_pool_valid, // S16 池化十六位结果数据有效
+  output wire [4:0] o_s16_pool_channel, // S16 池化当前输出通道编号
+  output wire signed [15:0] o_s16_pool_data, // S16 池化当前通道十六位有符号结果
+  output wire o_s16_pool_cancel, // S16 池化写回后端取消脉冲
   // LCV-QZO / ORCA-QZO Phase 1 (EMA + CLZ24) & Phase 2 (Weight Update + SR) 复用接口
-  input wire logic [1:0] i_zo_vpu_mode,
-  input wire logic i_zo_seed_load,
-  input wire logic i_zo_rwh_en,
-  input wire logic i_zo_sr_en,
-  input wire logic i_zo_ema_nodecay,
-  input wire logic i_zo_cls_en,
-  input wire logic [3:0] i_zo_target_cls,
-  input wire logic [3:0] i_zo_num_classes,
-  input wire logic [5:0] i_zo_h_idx,
-  input wire logic signed [7:0] i_zo_diff_i8,
-  input wire logic signed [15:0] i_zo_neg_lr_q8,
-  input wire logic [TILE-1:0] i_zo_lfsr_z,
-  input wire logic [7:0] i_zo_sr_rand8,
-  output logic o_zo_lfsr_step,
-  output logic [4:0] o_zo_clz_k,
-  output logic [31:0] o_zo_l1_abs_acc,
+  input wire [1:0] i_zo_vpu_mode,
+  input wire i_zo_seed_load,
+  input wire i_zo_rwh_en,
+  input wire i_zo_sr_en,
+  input wire i_zo_ema_nodecay,
+  input wire i_zo_cls_en,
+  input wire [3:0] i_zo_target_cls,
+  input wire [3:0] i_zo_num_classes,
+  input wire [5:0] i_zo_h_idx,
+  input wire signed [7:0] i_zo_diff_i8,
+  input wire signed [15:0] i_zo_neg_lr_q8,
+  input wire [TILE-1:0] i_zo_lfsr_z,
+  input wire [7:0] i_zo_sr_rand8,
+  output wire o_zo_lfsr_step,
+  output wire [4:0] o_zo_clz_k,
+  output wire [31:0] o_zo_l1_abs_acc,
   // 共享 vec_requant lane 0 标量旁路接口（p_use_external_scalar_requant=1 时复用）
-  output logic                    o_scalar_req_en,
-  output logic                    o_scalar_req_shift_only,
-  output logic signed [31:0]      o_scalar_req_value,
-  output logic signed [31:0]      o_scalar_req_multiplier,
-  output logic [5:0]              o_scalar_req_shift,
-  output logic                    o_scalar_req_sr_en,
-  output logic [7:0]              o_scalar_req_sr_rand8,
-  output logic signed [31:0]      o_scalar_req_offset,
-  output logic signed [31:0]      o_scalar_req_min,
-  output logic signed [31:0]      o_scalar_req_max,
-  input  wire logic signed [63:0] i_scalar_rsp_product          = '0,
-  input  wire logic signed [33:0] i_scalar_rsp_comb_rounded     = '0,
-  input  wire logic signed [7:0]  i_scalar_rsp_floor_s8         = '0,
-  input  wire logic signed [7:0]  i_scalar_rsp_shift_rounded_s8 = '0,
-  input  wire logic signed [7:0]  i_scalar_rsp_clamped_s8       = '0
+  output wire o_scalar_req_en,
+  output wire o_scalar_req_shift_only,
+  output wire signed [31:0]      o_scalar_req_value,
+  output wire signed [31:0]      o_scalar_req_multiplier,
+  output wire [5:0]              o_scalar_req_shift,
+  output wire o_scalar_req_sr_en,
+  output wire [7:0]              o_scalar_req_sr_rand8,
+  output wire signed [31:0]      o_scalar_req_offset,
+  output wire signed [31:0]      o_scalar_req_min,
+  output wire signed [31:0]      o_scalar_req_max,
+  input wire signed [63:0] i_scalar_rsp_product          = '0,
+  input wire signed [33:0] i_scalar_rsp_comb_rounded     = '0,
+  input wire signed [7:0]  i_scalar_rsp_floor_s8         = '0,
+  input wire signed [7:0]  i_scalar_rsp_shift_rounded_s8 = '0,
+  input wire signed [7:0]  i_scalar_rsp_clamped_s8       = '0
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -1523,38 +1610,7 @@ module vector_engine #(
   assign o_scalar_req_max        = activation_cfg_bounds[1];
 
   generate
-    if (!p_use_external_scalar_requant) begin : g_internal_scalar_requant
-      vector_scalar_multiplier u_scalar_multiplier (
-        .clk(clk),.a(multiplier_a),.b(multiplier_b),.product(multiplier_product));
-      vector_round_shift #(.REGISTER_MIDDLE(1'b1),.REGISTER_INPUT(1'b1)) u_rounding (
-        .clk(clk),.value(rounding_input),.amount(rounding_amount),
-        .i_sr_en(zo_upd && i_zo_sr_en && zo_chunk_active_q),.i_sr_rand8(i_zo_sr_rand8),
-        .result(rounding_result),.floor_value(rounding_floor));
-      // 加法限幅在现有舍入保存边沿准备偏移候选，其余限幅保持各自输入周期。
-      assign activation_i_add_rounding_value = rounding_result;
-      assign activation_i_average_floor = rounding_floor[7:0];
-      assign activation_i_average_rounded = rounding_result[7:0];
-      assign activation_i_average_divided = avg_signed_q;
-      assign add_clamped = activation_o_result[1];
-      assign avg_power_result = activation_o_result[2];
-      assign avg_div_result = activation_o_result[3];
-      vector_activation_stage u_activation (
-        .clk(clk),
-        .cfg_output_offset(activation_cfg_output_offset),
-        .cfg_minimum(activation_cfg_bounds[0]),
-        .cfg_maximum(activation_cfg_bounds[1]),
-        .i_add_rounding_value(activation_i_add_rounding_value),
-        .i_average_floor(activation_i_average_floor),
-        .i_average_rounded(activation_i_average_rounded),
-        .i_average_divided(activation_i_average_divided),
-        .o_result(activation_o_result)
-      );
-      wire logic _unused_ext_scalar_rsp = &{1'b0,
-          i_scalar_rsp_product, i_scalar_rsp_comb_rounded,
-          i_scalar_rsp_floor_s8, i_scalar_rsp_shift_rounded_s8,
-          i_scalar_rsp_clamped_s8
-      };
-    end else begin : g_external_scalar_requant
+    begin : g_external_scalar_requant
       wire logic [8:0] avg_pwr_lo_diff =
           {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} -
           {activation_cfg_bounds[0][7], activation_cfg_bounds[0][7:0]};
@@ -1592,7 +1648,7 @@ module vector_engine #(
           activation_i_add_rounding_value, activation_i_average_floor,
           activation_i_average_rounded, activation_i_average_divided,
           activation_o_result};
-    end
+        end
   endgenerate
 
   // 标量限幅先保存字节结果，存储写使能仅选择已经完成的数值。

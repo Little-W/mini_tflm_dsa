@@ -1,6 +1,243 @@
+`default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/dma/window/conv_window_helpers.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+
+// Consolidated single-caller domain helper modules (6 modules).
+
+// --- conv_window_data_enable.sv ---
+// 在接收新请求、发送后预取或错误恢复时更新准备数据，等待期间保持当前字段。
+module conv_window_data_enable (
+  input wire i_available, // 队列中存在未发送描述符
+  input wire i_multiple, // 队列中存在多个未发送描述符
+  input wire i_accept, // 本周期接收新请求
+  input wire i_launch, // 本周期发送当前已准备项
+  input wire i_failed, // 队列处于错误恢复阶段
+  output wire o_enable // 准备字段需要更新
+);
+  logic read_available;
+
+  assign read_available = i_multiple || (!i_launch && i_available);
+  assign o_enable = (read_available && (i_launch || i_failed)) ||
+      (i_accept && !read_available);
+endmodule
+
+// --- conv_window_data_select.sv ---
+// 根据未发送项数量和本周期发送事件，选择预取字段或新接收请求字段。
+// 读取地址已提前确定，本模块仅形成准备寄存器的末级数据选择。
+module conv_window_data_select #(
+  parameter int unsigned p_width = 32
+) (
+  input wire i_available, // 队列中存在未发送描述符
+  input wire i_multiple, // 队列中存在多个未发送描述符
+  input wire i_launch, // 本周期发送当前已准备项
+  input wire [p_width-1:0] i_read, // 预先读取的描述符字段
+  input wire [p_width-1:0] i_request, // 新接收请求的描述符字段
+  output wire [p_width-1:0] o_value // 本周期可保存的准备字段
+);
+  assign o_value = (i_multiple || (!i_launch && i_available)) ? i_read : i_request;
+endmodule
+
+// --- conv_window_cols_candidates.sv ---
+// 为前端保持和接收两种情况分别准备列数有效资格。
+module conv_window_cols_candidates (
+  input wire i_available, // 队列中存在可发送描述符
+  input wire i_multiple, // 队列中有多个可发送描述符
+  input wire i_accept, // 当前周期接收新请求
+  input wire i_request, // 当前输入请求的列数有效资格
+  input wire i_current, // 当前队首描述符的列数有效资格
+  input wire i_next, // 下一个描述符的列数有效资格
+  input wire i_saved, // 前一周期保存的列数有效资格
+  output wire [1:0] o_value // 输出的列数有效资格
+);
+  assign o_value[0] = (i_multiple || i_available) ? i_current : (i_accept ? i_request : i_saved);
+  assign o_value[1] = i_multiple ? i_next : (i_accept ? i_request : i_saved);
+endmodule
+
+// --- conv_window_cols_range.sv ---
+// 检查请求列数是否处于一至配置最大列数的有效区间。
+module conv_window_cols_range #(
+  parameter int p_max_cols = 16
+) (
+  input wire [31:0] i_columns, // 请求中的完整列数
+  output wire o_valid // 当前比较对象有效
+);
+
+  logic o_valid_int;
+  localparam logic [32:0] p_limit = {1'b0, 32'(p_max_cols)};
+  localparam int unsigned p_low_width = p_limit == 0 ? 1 : $clog2(p_limit + 33'd1);
+  logic high_zero, low_valid;
+
+  // 高位归零和低位上限同时比较，保留完整三十二位无符号范围。
+  if (p_low_width < 32) begin : g_high_columns
+    assign high_zero = !(|i_columns[31:p_low_width]);
+  end else begin : g_full_columns
+    assign high_zero = 1'b1;
+  end
+  assign low_valid = (|i_columns[p_low_width-1:0]) &&
+      i_columns[p_low_width-1:0] <= p_low_width'(p_max_cols);
+  always_comb begin
+    o_valid_int = high_zero && low_valid;
+`ifndef SYNTHESIS
+    if ((^i_columns) === 1'bx) o_valid_int = i_columns > 32'd0 && i_columns <= 32'(p_max_cols);
+`endif
+  end
+
+  assign o_valid = o_valid_int;
+endmodule
+
+// --- conv_window_cols_select.sv ---
+// 按当前前端握手选择已准备的列数有效资格。
+module conv_window_cols_select (
+  input wire i_frontend_valid, // 送往前端的描述符有效
+  input wire i_frontend_ready, // 前端允许接收描述符
+  input wire [1:0] i_candidate, // 保持和接收两种情况下的列数有效资格
+  output wire o_value // 输出的列数有效资格
+);
+  assign o_value = (i_frontend_valid && i_frontend_ready) ? i_candidate[1] : i_candidate[0];
+endmodule
+
+// --- conv_window_prepared_flag.sv ---
+// 结合队列数量、描述符接收及前端握手，形成下一周期的准备标志。
+module conv_window_prepared_flag (
+  input wire i_configure, // 当前周期接收新的任务配置
+  input wire i_multiple, // 队列中有多个可发送描述符
+  input wire i_available, // 队列中存在可发送描述符
+  input wire i_frontend_valid, // 送往前端的描述符有效
+  input wire i_frontend_ready, // 前端允许接收描述符
+  input wire i_accept, // 当前周期接收新请求
+  output wire o_prepared // 下一周期存在已准备的描述符
+);
+
+  logic o_prepared_int;
+  always_comb begin
+    if (i_configure) o_prepared_int = 1'b0;
+    else o_prepared_int = i_multiple || i_accept ||
+        (i_available && !(i_frontend_valid && i_frontend_ready));
+  end
+
+  assign o_prepared = o_prepared_int;
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/dma/window/s16_window_coalesce.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+
+// 组合连续的窗口响应；非16位模式直接透传现有接口。
+module s16_window_coalesce #(
+  parameter int LANES=8,
+  parameter int COL_W=4,
+  localparam int COUNT_W=$clog2(2*LANES+1)
+) (
+  input wire clk, // 工作时钟
+  input wire rst_n, // 低有效复位
+  input wire clear, // 清除未完成的窗口数据
+  input wire input_s16, // 当前任务使用十六位输入
+  input wire in_valid, // 输入响应有效
+  output wire in_ready, // 可以接收输入响应
+  input wire [COL_W-1:0] in_col, // 输入响应起始列
+  input wire signed [15:0] in_data[LANES], // 输入响应数据
+  input wire [LANES-1:0] in_mask, // 输入响应有效通道
+  input wire in_last, // 输入响应为当前窗口最后一拍
+  input wire in_error, // 当前窗口发生错误
+  output wire out_valid, // 输出响应有效
+  input wire out_ready, // 下游可以接收输出响应
+  output wire [COL_W-1:0] out_col, // 输出响应起始列
+  output wire signed [15:0] out_data[LANES], // 输出响应数据
+  output wire [LANES-1:0] out_mask, // 输出响应有效通道
+  output wire out_last, // 输出响应为当前窗口最后一拍
+  output wire out_error // 当前窗口错误已可报告
+);
+  logic signed [15:0] data_q[2*LANES];
+  logic [2*LANES-1:0] mask_q;
+  logic [COUNT_W-1:0] count_q, incoming_span;
+  logic [COL_W-1:0] col_q;
+  logic final_q,error_q;
+  logic grouped_valid,grouped_last;
+  logic signed [15:0] rotated_data[LANES];
+  logic [LANES-1:0] rotated_mask;
+  if (LANES==8) begin : g_input_rotation
+    for (genvar lane=0;lane<LANES;lane++) begin : g_lane
+      logic [2:0] source_lane;
+      assign source_lane=3'(lane)-count_q[2:0];
+      assign rotated_data[lane]=in_data[source_lane];
+      assign rotated_mask[lane]=in_mask[source_lane];
+    end
+  end else begin : g_unused_rotation
+    for (genvar lane=0;lane<LANES;lane++) begin : g_lane
+      assign rotated_data[lane]='0;
+      assign rotated_mask[lane]=1'b0;
+    end
+  end
+  always_comb begin
+    incoming_span='0;
+    for (int lane=0;lane<LANES;lane++)
+      if (in_mask[lane]) incoming_span=COUNT_W'(lane+1);
+  end
+  assign grouped_valid=(count_q>=COUNT_W'(LANES)) || final_q || (error_q && count_q!=0);
+  assign grouped_last=final_q && count_q<=COUNT_W'(LANES);
+  assign in_ready=input_s16 ? (!grouped_valid && !in_error && !error_q) : out_ready;
+  assign out_valid=input_s16 ? grouped_valid : in_valid;
+  assign out_col=input_s16 ? col_q : in_col;
+  assign out_mask=input_s16 ? mask_q[LANES-1:0] : in_mask;
+  assign out_last=input_s16 ? grouped_last : in_last;
+  assign out_error=input_s16 ? (error_q && count_q==0) : in_error;
+  for (genvar lane=0;lane<LANES;lane++) begin : g_output
+    assign out_data[lane]=input_s16 ? data_q[lane] : in_data[lane];
+  end
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      count_q<=0;mask_q<='0;col_q<=0;final_q<=0;error_q<=0;
+      for (int lane=0;lane<2*LANES;lane++) data_q[lane]<=0;
+    end else if (clear) begin
+      count_q<=0;mask_q<='0;col_q<=0;final_q<=0;error_q<=0;
+    end else if (input_s16) begin
+      if (in_error) error_q<=1;
+      if (out_valid && out_ready) begin
+        if (out_last) begin count_q<=0;mask_q<='0;col_q<=0;final_q<=0; end
+        else if (error_q && count_q<=COUNT_W'(LANES)) begin
+          count_q<=0;mask_q<='0;col_q<=0;final_q<=0;
+        end
+        else begin
+          count_q<=count_q-COUNT_W'(LANES);col_q<=col_q+COL_W'(LANES);
+          mask_q<=mask_q>>LANES;
+          for (int lane=0;lane<LANES;lane++) begin
+            data_q[lane]<=data_q[lane+LANES];
+            data_q[lane+LANES]<=0;
+          end
+        end
+      end else if (in_valid && in_ready) begin
+        if (count_q==0) col_q<=in_col;
+        if (LANES==8) begin
+          // 两个存储区共享输入旋转，仅对本次覆盖的位置写入。
+          for (int lane=0;lane<2*LANES;lane++) begin
+            if ((lane>=int'(count_q)) && (lane<int'(count_q)+int'(incoming_span))) begin
+              data_q[lane]<=rotated_data[lane%LANES];
+              mask_q[lane]<=rotated_mask[lane%LANES];
+            end
+          end
+        end else begin
+          for (int lane=0;lane<LANES;lane++) begin
+            if (lane<int'(incoming_span)) begin
+              data_q[int'(count_q)+lane]<=in_data[lane];
+              mask_q[int'(count_q)+lane]<=in_mask[lane];
+            end
+          end
+        end
+        count_q<=count_q+incoming_span;
+        if (in_last) final_q<=1;
+      end
+    end
+  end
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/dma/window/conv_window_queue.sv
+// ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // 窗口描述符按接收顺序共用图像前端，标签保持所属目标直至末次响应完成。
-`default_nettype none
 module conv_window_queue #(
   parameter int DEPTH=4,
   parameter int TAG_W=2,
@@ -12,30 +249,34 @@ module conv_window_queue #(
   parameter int p_frontend_outstanding=1,
   localparam int p_active_width=$clog2(p_frontend_outstanding+1)
 ) (
-  input wire logic clk /* 窗口队列工作时钟。 */,rst_n /* 低有效异步复位。 */,configure /* 清空窗口队列、在途计数和错误状态。 */,enable /* 允许接收窗口请求并向前端发送描述符。 */,
-  input wire logic req_valid, // 输入窗口描述符有效。
-  output logic req_ready, // 窗口队列可接收输入描述符。
-  input wire logic [31:0] req_p0 /* 窗口起始输出位置。 */,req_q0 /* 窗口起始归约位置。 */,
-  input wire logic [$clog2(p_max_cols+1)-1:0] req_cols /* 窗口请求的输出列数。 */,
-  input wire logic [TAG_W-1:0] req_tag, // 请求所属目标的标签。
-  output logic rsp_valid, // 队首窗口的返回数据或错误有效。
-  input wire logic rsp_ready, // 下游可接收当前窗口返回。
-  output logic [TAG_W-1:0] rsp_tag, // 当前返回所属请求的标签。
-  output logic [COL_W-1:0] rsp_col, // 当前返回在窗口内的列索引。
-  output logic signed [15:0] rsp_data[WINDOW_LANES], // 当前返回各通道的有符号数据。
-  output logic [WINDOW_LANES-1:0] rsp_mask, // 当前返回各通道的数据有效掩码。
-  output logic rsp_last /* 当前返回为窗口最后一拍。 */,rsp_error /* 当前窗口返回错误。 */,busy /* 队列中仍有尚未完成返回的窗口。 */,
-  output logic frontend_valid /* 已准备的窗口描述符可发送到前端。 */,frontend_active /* 已有窗口在前端执行或等待末拍返回。 */,
-  input wire logic frontend_ready, // 前端可接收当前窗口描述符。
-  output logic [31:0] frontend_p0 /* 发送到前端的起始输出位置。 */,frontend_q0 /* 发送到前端的起始归约位置。 */,
-  output logic [$clog2(p_max_cols+1)-1:0] frontend_cols /* 发送到前端的窗口列数。 */,
-  output logic frontend_cols_valid, // 已准备窗口的列数处于支持范围。
-  input wire logic frontend_rsp_valid, // 前端返回数据有效。
-  output logic frontend_rsp_ready, // 当前在途窗口可接收前端返回。
-  input wire logic [COL_W-1:0] frontend_rsp_col, // 前端返回数据在窗口内的列索引。
-  input wire logic signed [15:0] frontend_rsp_data[WINDOW_LANES], // 前端返回各通道的有符号数据。
-  input wire logic [WINDOW_LANES-1:0] frontend_rsp_mask, // 前端返回各通道的数据有效掩码。
-  input wire logic frontend_rsp_last /* 前端返回当前窗口的最后一拍。 */,frontend_error /* 前端报告窗口处理错误。 */);
+  input wire clk /* 窗口队列工作时钟。 */,rst_n /* 低有效异步复位。 */,configure /* 清空窗口队列、在途计数和错误状态。 */,enable /* 允许接收窗口请求并向前端发送描述符。 */,
+  input wire req_valid, // 输入窗口描述符有效。
+  output wire req_ready, // 窗口队列可接收输入描述符。
+  input wire [31:0] req_p0 /* 窗口起始输出位置。 */,req_q0 /* 窗口起始归约位置。 */,
+  input wire [$clog2(p_max_cols+1)-1:0] req_cols /* 窗口请求的输出列数。 */,
+  input wire [TAG_W-1:0] req_tag, // 请求所属目标的标签。
+  output wire rsp_valid, // 队首窗口的返回数据或错误有效。
+  input wire rsp_ready, // 下游可接收当前窗口返回。
+  output wire [TAG_W-1:0] rsp_tag, // 当前返回所属请求的标签。
+  output wire [COL_W-1:0] rsp_col, // 当前返回在窗口内的列索引。
+  output wire signed [15:0] rsp_data[WINDOW_LANES], // 当前返回各通道的有符号数据。
+  output wire [WINDOW_LANES-1:0] rsp_mask, // 当前返回各通道的数据有效掩码。
+  output wire rsp_last /* 当前返回为窗口最后一拍。 */,rsp_error /* 当前窗口返回错误。 */,busy /* 队列中仍有尚未完成返回的窗口。 */,
+  output wire frontend_valid /* 已准备的窗口描述符可发送到前端。 */,frontend_active /* 已有窗口在前端执行或等待末拍返回。 */,
+  input wire frontend_ready, // 前端可接收当前窗口描述符。
+  output wire [31:0] frontend_p0 /* 发送到前端的起始输出位置。 */,frontend_q0 /* 发送到前端的起始归约位置。 */,
+  output wire [$clog2(p_max_cols+1)-1:0] frontend_cols /* 发送到前端的窗口列数。 */,
+  output wire frontend_cols_valid, // 已准备窗口的列数处于支持范围。
+  input wire frontend_rsp_valid, // 前端返回数据有效。
+  output wire frontend_rsp_ready, // 当前在途窗口可接收前端返回。
+  input wire [COL_W-1:0] frontend_rsp_col, // 前端返回数据在窗口内的列索引。
+  input wire signed [15:0] frontend_rsp_data[WINDOW_LANES], // 前端返回各通道的有符号数据。
+  input wire [WINDOW_LANES-1:0] frontend_rsp_mask, // 前端返回各通道的数据有效掩码。
+  input wire frontend_rsp_last /* 前端返回当前窗口的最后一拍。 */,frontend_error /* 前端报告窗口处理错误。 */);
+
+  logic busy_int;
+  logic frontend_cols_valid_int;
+  logic frontend_valid_int;
   logic descriptor_i_wr_en;
   logic [PTR_W-1:0] descriptor_i_wr_addr;
   logic [2:0][31:0] descriptor_i_wr_data;
@@ -69,18 +310,18 @@ module conv_window_queue #(
   logic [14:0] descriptor_controls;
   assign descriptor_controls = {rst_n,configure,enable,req_valid,rsp_ready,frontend_ready,
       frontend_rsp_valid,frontend_rsp_last,frontend_error,failed,descriptor_available,
-      descriptor_multiple,accept,frontend_valid,launch};
+      descriptor_multiple,accept,frontend_valid_int,launch};
   function automatic logic [PTR_W-1:0] increment(input logic [PTR_W-1:0] value);
     return value==PTR_W'(DEPTH-1) ? '0 : value+1'b1;
   endfunction
   // 占用标志与计数在同一边沿更新，描述符选择直接读取寄存结果。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      busy <= 1'b0;
+      busy_int <= 1'b0;
     end else if (configure) begin
-      busy <= 1'b0;
+      busy_int <= 1'b0;
     end else begin
-      busy <= next_busy;
+      busy_int <= next_busy;
     end
   end
   assign active = |active_count;
@@ -115,18 +356,12 @@ module conv_window_queue #(
   assign frontend_slot_available = active_count < p_active_width'(p_frontend_outstanding);
   assign frontend_tail_accept = (|count) && frontend_rsp_valid && rsp_ready && frontend_rsp_last;
   always_comb begin
-    frontend_valid = enable && !configure && !failed && !frontend_error && busy &&
+    frontend_valid_int = enable && !configure && !failed && !frontend_error && busy_int &&
         (frontend_slot_available || frontend_tail_accept) && descriptor_prepared;
     // 未知状态保留响应有效、末拍与在途资格的逐项传播。
-    case (^{enable, configure, failed, frontend_error, busy, active_count, count,
-             frontend_rsp_valid, rsp_ready, frontend_rsp_last, descriptor_prepared})
-      1'b0, 1'b1: begin end
-      default: frontend_valid = enable && !configure && !failed && !frontend_error && busy &&
-          (frontend_slot_available || active_retire) && descriptor_prepared;
-    endcase
   end
   assign frontend_rsp_ready=active && rsp_ready;
-  assign launch=frontend_valid && frontend_ready;
+  assign launch=frontend_valid_int && frontend_ready;
   // 发送当前准备项的同时读取下一项，连续单拍窗口可以逐周期接收。
   // 同周期接收的新条目与存储读数在准备寄存器之前选择。
   assign descriptor_read_index=launch ? increment(present) : present;
@@ -136,7 +371,7 @@ module conv_window_queue #(
   assign descriptor_forward = accept && !descriptor_read_available;
   conv_window_prepared_flag u_prepared_flag (
     .i_configure(configure), .i_multiple(descriptor_multiple), .i_available(descriptor_available),
-    .i_frontend_valid(frontend_valid), .i_frontend_ready(frontend_ready), .i_accept(accept),
+    .i_frontend_valid(frontend_valid_int), .i_frontend_ready(frontend_ready), .i_accept(accept),
     .o_prepared(descriptor_prepared_nxt)
   );
   always_ff @(posedge clk or negedge rst_n) begin
@@ -152,10 +387,6 @@ module conv_window_queue #(
     if (!rst_n) descriptor_unknown_seen <= 1'b0;
     else if (configure) descriptor_unknown_seen <= 1'b0;
     else begin
-      case (^descriptor_controls)
-        1'b0, 1'b1: begin end
-        default: descriptor_unknown_seen <= 1'b1;
-      endcase
     end
   end
   // 正常等待时准备字段已经对应当前项，发送后读取下一项；错误阶段读取当前项。
@@ -227,25 +458,25 @@ module conv_window_queue #(
   conv_window_cols_candidates u_cols_candidates (
     .i_available(descriptor_available), .i_multiple(descriptor_multiple), .i_accept(accept),
     .i_request(descriptor_request_cols_valid), .i_current(descriptor_current_cols_valid),
-    .i_next(descriptor_next_cols_valid), .i_saved(frontend_cols_valid), .o_value(descriptor_cols_candidates)
+    .i_next(descriptor_next_cols_valid), .i_saved(frontend_cols_valid_int), .o_value(descriptor_cols_candidates)
   );
   conv_window_cols_select u_cols_select (
-    .i_frontend_valid(frontend_valid), .i_frontend_ready(frontend_ready),
+    .i_frontend_valid(frontend_valid_int), .i_frontend_ready(frontend_ready),
     .i_candidate(descriptor_cols_candidates), .o_value(descriptor_cols_selected)
   );
   // 发送与保持两种结果包含原有写入资格，启动事件仅选择最终保存值。
   always_comb begin
     descriptor_cols_value = descriptor_cols_selected;
 `ifndef SYNTHESIS
-    if ((^{descriptor_available, descriptor_multiple, frontend_valid, frontend_ready, accept}) === 1'bx) begin
-      descriptor_cols_value = frontend_cols_valid;
+    if ((^{descriptor_available, descriptor_multiple, frontend_valid_int, frontend_ready, accept}) === 1'bx) begin
+      descriptor_cols_value = frontend_cols_valid_int;
       if (descriptor_forward) descriptor_cols_value = descriptor_request_cols_valid;
       else if (descriptor_read_available)
         descriptor_cols_value = launch ? descriptor_next_cols_valid : descriptor_current_cols_valid;
     end
 `endif
   end
-  always_ff @(posedge clk) frontend_cols_valid <= descriptor_cols_value;
+  always_ff @(posedge clk) frontend_cols_valid_int <= descriptor_cols_value;
   // 加一与减一的传播条件直接取自当前计数，各结果位并行更新。
   assign count_increment = accept && !retire;
   assign count_decrement = retire && !accept;
@@ -302,6 +533,10 @@ module conv_window_queue #(
     if(launch) assert(count>COUNT_W'(active_count));
   end
 `endif
+
+  assign busy = busy_int;
+  assign frontend_cols_valid = frontend_cols_valid_int;
+  assign frontend_valid = frontend_valid_int;
 endmodule
 
 `default_nettype wire
