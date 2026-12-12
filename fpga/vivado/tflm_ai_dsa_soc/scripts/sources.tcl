@@ -47,7 +47,6 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv vector vector_pe.sv] \
         [file join $npu_root conv vector softmax vector_softmax.sv] \
         [file join $npu_root conv vector vector_config_check.sv] \
-        [file join $npu_root conv vector writeback vector_writeback.sv] \
         [file join $npu_root conv vector vector_round_shift.sv] \
         [file join $npu_root conv vector vector_scalar_multiplier.sv] \
         [file join $npu_root conv vector operand vector_quant_params.sv] \
@@ -60,8 +59,6 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv axi_read conv_axi_read_guard.sv] \
         [file join $npu_root conv axi_read conv_axi_read_mux.sv] \
         [file join $npu_root conv axi_read conv_axi_span_reader.sv] \
-        [file join $npu_root conv tile_path conv_ia_tile_path.sv] \
-        [file join $npu_root conv tile_path conv_ia_write_adapter.sv] \
         [file join $npu_root dma window conv_window_queue.sv] \
         [file join $npu_root dma window s16_window_coalesce.sv] \
         [file join $npu_root conv im2col conv_im2col_frontend.sv] \
@@ -118,17 +115,13 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_buffers_root ia_ps_shared_ram.sv] \
         [file join $npu_buffers_root vector_shared_store.sv] \
         [file join $npu_buffers_root ps_buffer.sv] \
-        [file join $common_root memory pseudo_dual_port_ram.v] \
         [file join $common_root memory regfile.v] \
         [file join $common_root compare add_equal.sv] \
-        [file join $common_root arithmetic add3_equal.sv] \
         [file join $common_root logic onehot_check.sv] \
         [file join $common_root arithmetic parallel_prefix_add.sv] \
         [file join $npu_writeback_root requant requant_compute_lane.sv] \
         [file join $npu_writeback_root requant requant_group_buffer.sv] \
         [file join $npu_writeback_root requant vec_requant.sv] \
-        [file join $npu_writeback_root s16 vec_s16_to_fifo.sv] \
-        [file join $npu_writeback_root s8 vec_s8_to_fifo.sv] \
         [file join $npu_compute_root ws_systolic_array.sv] \
         [file join $npu_compute_root ws_systolic_cell.sv] \
         [file join $soc_root soc cpu pico_native_to_axi.sv] \
@@ -187,7 +180,7 @@ proc require_files {files label} {
 # 存储封装和 CPU 模块沿用 .v 文件名，并显式采用 SystemVerilog 解析。
 proc set_common_systemverilog {files} {
     foreach source $files {
-        if {[file tail $source] in {regfile.v pseudo_dual_port_ram.v picorv32_npu.v picorv32_pcpi_div.v}} {
+        if {[file tail $source] in {regfile.v picorv32_npu.v picorv32_pcpi_div.v}} {
             set_property file_type SystemVerilog [get_files $source]
         }
     }

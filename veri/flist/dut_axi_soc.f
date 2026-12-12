@@ -4,13 +4,9 @@
 ../../rtl/soc/cpu/picorv32_frontend.sv
 ../../rtl/soc/cpu/pcpi/pico_result_negation.sv
 ../../rtl/soc/cpu/picorv32_npu.v
-../../rtl/soc/cpu/picorv32_regs.v
 ../../rtl/soc/cpu/pcpi/picorv32_pcpi_mul.v
 ../../rtl/soc/cpu/pcpi/picorv32_pcpi_fast_mul.v
 ../../rtl/soc/cpu/pcpi/picorv32_pcpi_div.v
-../../rtl/soc/cpu/picorv32_axi.v
-../../rtl/soc/cpu/picorv32_axi_adapter.v
-../../rtl/soc/cpu/picorv32_wb.v
 ../../picorv32/picosoc/simpleuart.v
 -f ../flist/dut_axil.f
 ../../rtl/soc/cpu/pico_native_to_axi.sv
