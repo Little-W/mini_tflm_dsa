@@ -749,6 +749,21 @@ module npu_top #(
     logic [3:0] out_ps_ram_rd_en;
     logic [SHARED_PS_ADDR_WIDTH-1:0] out_ps_ram_rd_addr [0:3];
     logic [127:0] out_ps_ram_rd_data [0:3];
+    logic               vec_scalar_en;
+    logic               vec_scalar_shift_only;
+    logic signed [31:0] vec_scalar_value;
+    logic signed [31:0] vec_scalar_multiplier;
+    logic [5:0]         vec_scalar_shift;
+    logic               vec_scalar_sr_en;
+    logic [7:0]         vec_scalar_sr_rand8;
+    logic signed [31:0] vec_scalar_offset;
+    logic signed [31:0] vec_scalar_min;
+    logic signed [31:0] vec_scalar_max;
+    logic signed [63:0] vec_scalar_product;
+    logic signed [33:0] vec_scalar_comb_rounded;
+    logic signed [7:0]  vec_scalar_floor_s8;
+    logic signed [7:0]  vec_scalar_shift_rounded_s8;
+    logic signed [7:0]  vec_scalar_clamped_s8;
 
     vector_subsystem #(
         .p_vector_capable(VECTOR_ENGINE_CAPABLE),
@@ -762,7 +777,8 @@ module npu_top #(
         .p_shared_storage_addr_width(SHARED_IA_ADDR_WIDTH),
         .p_max_taps(DW_MAX_TAPS),
         .p_pool_max_taps(POOL_MAX_TAPS),
-        .p_enable_s16_spatial(S16_SPATIAL_ALLOWED)
+        .p_enable_s16_spatial(S16_SPATIAL_ALLOWED),
+        .p_use_external_scalar_requant(1'b1)
     ) u_vector_subsystem (
         .clk(clk),
         .rst_n(rst_n),
@@ -898,7 +914,22 @@ module npu_top #(
         .i_zo_sr_rand8(zo_lfsr_state[7:0]),
         .o_zo_lfsr_step(zo_lfsr_step_vpu),
         .o_zo_clz_k(zo_clz_k_out),
-        .o_zo_l1_abs_acc(zo_l1_abs_acc)
+        .o_zo_l1_abs_acc(zo_l1_abs_acc),
+        .o_vec_scalar_en(vec_scalar_en),
+        .o_vec_scalar_shift_only(vec_scalar_shift_only),
+        .o_vec_scalar_value(vec_scalar_value),
+        .o_vec_scalar_multiplier(vec_scalar_multiplier),
+        .o_vec_scalar_shift(vec_scalar_shift),
+        .o_vec_scalar_sr_en(vec_scalar_sr_en),
+        .o_vec_scalar_sr_rand8(vec_scalar_sr_rand8),
+        .o_vec_scalar_offset(vec_scalar_offset),
+        .o_vec_scalar_min(vec_scalar_min),
+        .o_vec_scalar_max(vec_scalar_max),
+        .i_vec_scalar_product(vec_scalar_product),
+        .i_vec_scalar_comb_rounded(vec_scalar_comb_rounded),
+        .i_vec_scalar_floor_s8(vec_scalar_floor_s8),
+        .i_vec_scalar_shift_rounded_s8(vec_scalar_shift_rounded_s8),
+        .i_vec_scalar_clamped_s8(vec_scalar_clamped_s8)
     );
 
     logic ps_capacity_fault;
@@ -1584,7 +1615,8 @@ module npu_top #(
         .p_requant_compute_lanes(REQUANT_COMPUTE_LANES),
         .p_shared_ram_enabled(SHARED_RAM_ENABLED),
         .p_ps_addr_width(SHARED_PS_ADDR_WIDTH),
-        .p_ring_rows(OUT_RING_ROWS)
+        .p_ring_rows(OUT_RING_ROWS),
+        .p_enable_s16(S16_SPATIAL_ALLOWED || !INT8_PROFILE)
     ) u_output_pipeline (
         .clk(clk),
         .rst_n(core_rst_n),
@@ -1653,6 +1685,21 @@ module npu_top #(
         .o_s16_quant_error(s16_shared_rsp_error),
         .i_s16_quant_flush(s16_shared_flush),
         .o_s16_quant_idle(s16_shared_idle),
+        .i_vec_scalar_en(vec_scalar_en),
+        .i_vec_scalar_shift_only(vec_scalar_shift_only),
+        .i_vec_scalar_value(vec_scalar_value),
+        .i_vec_scalar_multiplier(vec_scalar_multiplier),
+        .i_vec_scalar_shift(vec_scalar_shift),
+        .i_vec_scalar_sr_en(vec_scalar_sr_en),
+        .i_vec_scalar_sr_rand8(vec_scalar_sr_rand8),
+        .i_vec_scalar_offset(vec_scalar_offset),
+        .i_vec_scalar_min(vec_scalar_min),
+        .i_vec_scalar_max(vec_scalar_max),
+        .o_vec_scalar_product(vec_scalar_product),
+        .o_vec_scalar_comb_rounded(vec_scalar_comb_rounded),
+        .o_vec_scalar_floor_s8(vec_scalar_floor_s8),
+        .o_vec_scalar_shift_rounded_s8(vec_scalar_shift_rounded_s8),
+        .o_vec_scalar_clamped_s8(vec_scalar_clamped_s8),
         .o_load_quant_req(load_quant_req),
         .i_load_quant_granted(load_quant_granted),
         .o_quant_params_valid(quant_params_valid),

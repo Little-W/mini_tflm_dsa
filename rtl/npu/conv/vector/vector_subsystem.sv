@@ -17,7 +17,8 @@ module vector_subsystem #(
   parameter int p_max_taps = 49,
   parameter int p_pool_max_taps = 256,
   parameter bit p_enable_s16_spatial = 1'b1,
-  parameter int p_s16_channels = 16
+  parameter int p_s16_channels = 16,
+  parameter bit p_use_external_scalar_requant = 1'b0
 ) (
   input  wire logic clk,
   input  wire logic rst_n,
@@ -171,7 +172,22 @@ module vector_subsystem #(
   input  wire logic [7:0] i_zo_sr_rand8 = 8'd0,
   output logic o_zo_lfsr_step,
   output logic [4:0] o_zo_clz_k,
-  output logic [31:0] o_zo_l1_abs_acc
+  output logic [31:0] o_zo_l1_abs_acc,
+  output logic                    o_vec_scalar_en,
+  output logic                    o_vec_scalar_shift_only,
+  output logic signed [31:0]      o_vec_scalar_value,
+  output logic signed [31:0]      o_vec_scalar_multiplier,
+  output logic [5:0]              o_vec_scalar_shift,
+  output logic                    o_vec_scalar_sr_en,
+  output logic [7:0]              o_vec_scalar_sr_rand8,
+  output logic signed [31:0]      o_vec_scalar_offset,
+  output logic signed [31:0]      o_vec_scalar_min,
+  output logic signed [31:0]      o_vec_scalar_max,
+  input  wire logic signed [63:0] i_vec_scalar_product          = '0,
+  input  wire logic signed [33:0] i_vec_scalar_comb_rounded     = '0,
+  input  wire logic signed [7:0]  i_vec_scalar_floor_s8         = '0,
+  input  wire logic signed [7:0]  i_vec_scalar_shift_rounded_s8 = '0,
+  input  wire logic signed [7:0]  i_vec_scalar_clamped_s8       = '0
 );
   localparam int p_bus_bytes = p_bus_width / 8;
 
@@ -567,7 +583,8 @@ module vector_subsystem #(
         .SHARED_STORAGE_ADDR_WIDTH (p_shared_storage_addr_width),
         .PE_COUNT                  (p_pe_count),
         .MAX_TAPS                  (p_max_taps),
-        .POOL_MAX_TAPS             (p_pool_max_taps)
+        .POOL_MAX_TAPS             (p_pool_max_taps),
+        .p_use_external_scalar_requant (p_use_external_scalar_requant)
       ) u_engine (
         .clk                      (clk),
         .rst_n                    (core_rst_n),
@@ -706,9 +723,34 @@ module vector_subsystem #(
         .i_zo_sr_rand8            (i_zo_sr_rand8),
         .o_zo_lfsr_step           (o_zo_lfsr_step),
         .o_zo_clz_k               (o_zo_clz_k),
-        .o_zo_l1_abs_acc          (o_zo_l1_abs_acc)
+        .o_zo_l1_abs_acc          (o_zo_l1_abs_acc),
+        .o_scalar_req_en          (o_vec_scalar_en),
+        .o_scalar_req_shift_only  (o_vec_scalar_shift_only),
+        .o_scalar_req_value       (o_vec_scalar_value),
+        .o_scalar_req_multiplier  (o_vec_scalar_multiplier),
+        .o_scalar_req_shift       (o_vec_scalar_shift),
+        .o_scalar_req_sr_en       (o_vec_scalar_sr_en),
+        .o_scalar_req_sr_rand8    (o_vec_scalar_sr_rand8),
+        .o_scalar_req_offset      (o_vec_scalar_offset),
+        .o_scalar_req_min         (o_vec_scalar_min),
+        .o_scalar_req_max         (o_vec_scalar_max),
+        .i_scalar_rsp_product          (i_vec_scalar_product),
+        .i_scalar_rsp_comb_rounded     (i_vec_scalar_comb_rounded),
+        .i_scalar_rsp_floor_s8         (i_vec_scalar_floor_s8),
+        .i_scalar_rsp_shift_rounded_s8 (i_vec_scalar_shift_rounded_s8),
+        .i_scalar_rsp_clamped_s8       (i_vec_scalar_clamped_s8)
       );
     end else begin : g_no_vector_engine
+      assign o_vec_scalar_en         = 1'b0;
+      assign o_vec_scalar_shift_only = 1'b0;
+      assign o_vec_scalar_value      = '0;
+      assign o_vec_scalar_multiplier = '0;
+      assign o_vec_scalar_shift      = '0;
+      assign o_vec_scalar_sr_en      = 1'b0;
+      assign o_vec_scalar_sr_rand8   = '0;
+      assign o_vec_scalar_offset     = '0;
+      assign o_vec_scalar_min        = '0;
+      assign o_vec_scalar_max        = '0;
       assign o_zo_lfsr_step         = 1'b0;
       assign o_zo_clz_k             = 5'd23;
       assign o_zo_l1_abs_acc        = 32'd0;
