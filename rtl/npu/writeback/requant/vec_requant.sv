@@ -954,21 +954,24 @@ module vec_requant #(
         logic signed [7:0]  lane_scalar_clamped_s8;
 
         if (lane == 0) begin : g_lane0
-            wire logic s16_sel = ENABLE_S16 && s16_accept;
+            wire logic s16_sel      = ENABLE_S16 && s16_accept;
+            // Fast datapath select decoupled from o_s16_req_ready (exact whenever lane_i_valid=1):
+            // s16_accept implies s16_busy_q || !in_beat_valid; !s16_busy_q && in_beat_valid forces 0.
+            wire logic s16_data_sel = ENABLE_S16 && (s16_busy_q || (i_s16_req_valid && !in_beat_valid));
             assign lane_i_en             = lane0_en;
             assign lane_i_clear          = lane0_clear;
             assign lane_i_value          = i_vec_scalar_en ? i_vec_scalar_value : lane_val_eff;
             assign lane_i_valid          = i_vec_scalar_en ? 1'b0 : (s16_sel || (!s16_busy_q && in_beat_valid));
-            assign lane_i_lane_enable    = i_vec_scalar_en ? 1'b1 : (s16_sel ? 1'b1 : in_beat_mask[0]);
-            assign lane_i_s16            = i_vec_scalar_en ? 1'b0 : (s16_sel ? 1'b1 : in_beat_s16);
+            assign lane_i_lane_enable    = i_vec_scalar_en ? 1'b1 : (s16_data_sel ? 1'b1 : in_beat_mask[0]);
+            assign lane_i_s16            = i_vec_scalar_en ? 1'b0 : (s16_data_sel ? 1'b1 : in_beat_s16);
             assign lane_i_multiplier     = i_vec_scalar_en ? i_vec_scalar_multiplier :
-                (s16_sel ? i_s16_req_multiplier : lane_mul_eff);
+                (s16_data_sel ? i_s16_req_multiplier : lane_mul_eff);
             assign lane_i_amount         = i_vec_scalar_en ? {1'b0, i_vec_scalar_shift} :
-                (s16_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff);
+                (s16_data_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff);
             assign lane_i_dst_offset     = in_beat_offset;
-            assign lane_i_activation_min = s16_sel ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
-            assign lane_i_activation_max = s16_sel ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
-            assign lane_i_wide_mode      = i_vec_scalar_en ? 1'b0 : s16_sel;
+            assign lane_i_activation_min = s16_data_sel ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
+            assign lane_i_activation_max = s16_data_sel ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
+            assign lane_i_wide_mode      = i_vec_scalar_en ? 1'b0 : s16_data_sel;
             assign lane_i_wide_value     = i_s16_req_value;
             assign lane_i_wide_shift     = i_s16_req_shift;
 

@@ -11,6 +11,8 @@ module conv_im2col_group_ranges #(
 ) (
   input wire logic [15:0] i_cfg_group_c, // 待接收配置的每组通道数
   input wire logic [15:0] i_group_c, // 当前配置的每组通道数
+  input wire logic [15:0] i_group_c_high_m1 = '0, // 预寄存的高段减一值（避免组合 increment_match）
+  input wire logic        i_use_group_m1 = 1'b0,
   input wire logic [15:0] i_channel, // 当前输出的组内通道坐标
   input wire logic [5:0][15:0] i_channel_source, // 六种范围来源对应的通道坐标
   input wire logic [p_saved_group_lanes:0] i_range, // 已保存的当前组剩余范围
@@ -147,11 +149,15 @@ module conv_im2col_group_ranges #(
           .i_a(i_group_c[p_lane_compare_width-1:0]),
           .i_b(i_channel_source[source][p_lane_compare_width-1:0]), .o_difference(remaining)
         );
+        logic high_next_equal_raw;
         conv_group_high_compare #(.p_width(16-p_lane_compare_width)) u_high (
           .i_group(i_group_c[15:p_lane_compare_width]),
           .i_channel(i_channel_source[source][15:p_lane_compare_width]),
-          .o_equal(high_equal), .o_next_equal(high_next_equal), .o_last(high_last)
+          .o_equal(high_equal), .o_next_equal(high_next_equal_raw), .o_last(high_last)
         );
+        assign high_next_equal = i_use_group_m1 ?
+            (i_channel_source[source][15:p_lane_compare_width] == i_group_c_high_m1[15-p_lane_compare_width:0]) :
+            high_next_equal_raw;
         assign high_nonzero = remaining[p_lane_compare_width] ?
             !high_next_equal || high_last : !high_equal;
         for (genvar lane = 0; lane <= p_saved_group_lanes; lane++) begin : g_lane

@@ -170,8 +170,16 @@ module requant_shared_multiplier #(
                         (base_upper[46:0] & high_low_extended[46:0]) |
                         (low_high_extended[46:0] & high_low_extended[46:0]), 1'b0};
 
+    // Split 48-bit final CPA into two parallel 24-bit halves (6 CARRY4 vs 12 CARRY4) for xc7 timing closure.
+    logic [24:0] upper_sum_lo;
+    logic [23:0] upper_sum_hi0;
+    logic [23:0] upper_sum_hi1;
     logic [47:0] upper_sum_fast;
-    assign {unused_upper_carry, upper_sum_fast} = {1'b0, csa_sum} + {1'b0, csa_carry};
+    assign upper_sum_lo   = {1'b0, csa_sum[23:0]} + {1'b0, csa_carry[23:0]};
+    assign upper_sum_hi0  = csa_sum[47:24] + csa_carry[47:24];
+    assign upper_sum_hi1  = csa_sum[47:24] + csa_carry[47:24] + 24'd1;
+    assign upper_sum_fast = {upper_sum_lo[24] ? upper_sum_hi1 : upper_sum_hi0, upper_sum_lo[23:0]};
+    assign unused_upper_carry = 1'b0;
 
     always_comb begin
         upper_sum = upper_sum_fast;

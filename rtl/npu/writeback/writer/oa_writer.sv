@@ -130,6 +130,8 @@ module oa_writer #(
     logic [BYTE_PER_BEAT-1:0] vce_coal_mask_q [0:VCE_COAL_DEPTH-1];
     logic [REG_WIDTH-1:0]     vce_coal_base_q;
     logic [REG_WIDTH-1:0]     vce_coal_next_q;
+    logic [REG_WIDTH-1:0]     vce_coal_prev_q;
+    logic                     vce_coal_next_same_4k_q;
     logic [4:0]               vce_coal_cnt_q;
     logic [4:0]               vce_coal_rd_idx_q;
     logic                     vce_coal_draining_q;
@@ -160,8 +162,10 @@ module oa_writer #(
         (output_mask == {BYTE_PER_BEAT{1'b1}});
     assign vce_coal_empty      = (vce_coal_cnt_q == 5'd0);
     assign vce_coal_full       = (vce_coal_cnt_q == 5'(VCE_COAL_DEPTH));
-    assign vce_same_4k_page    = (vce_cur_addr[REG_WIDTH-1:12] == vce_coal_base_q[REG_WIDTH-1:12]);
-    assign vce_addr_contig     = (vce_cur_addr == vce_coal_next_q);
+    // When vce_addr_contig is true, vce_cur_addr == vce_coal_next_q, and for beat 1
+    // (vce_pix_beat_q==1), (i_vce_addr + BYTE_PER_BEAT == vce_coal_next_q) iff (i_vce_addr == vce_coal_prev_q).
+    assign vce_same_4k_page    = vce_coal_next_same_4k_q;
+    assign vce_addr_contig     = (i_vce_addr == (vce_pix_beat_q ? vce_coal_prev_q : vce_coal_next_q));
     assign vce_can_append      = vce_beat_eligible && !vce_coal_full &&
                                  (vce_coal_empty || (vce_addr_contig && vce_same_4k_page));
     assign vce_need_flush      = !vce_coal_empty &&
@@ -527,6 +531,8 @@ module oa_writer #(
             vce_wr_tag_r              <= 1'b0;
             vce_coal_base_q           <= '0;
             vce_coal_next_q           <= '0;
+            vce_coal_prev_q           <= '0;
+            vce_coal_next_same_4k_q   <= 1'b0;
             vce_coal_cnt_q            <= 5'd0;
             vce_coal_rd_idx_q         <= 5'd0;
             vce_coal_draining_q       <= 1'b0;
@@ -540,6 +546,8 @@ module oa_writer #(
                 vce_active_q              <= 1'b0;
                 vce_coal_base_q           <= '0;
                 vce_coal_next_q           <= '0;
+                vce_coal_prev_q           <= '0;
+                vce_coal_next_same_4k_q   <= 1'b0;
                 vce_coal_cnt_q            <= 5'd0;
                 vce_coal_rd_idx_q         <= 5'd0;
                 vce_coal_draining_q       <= 1'b0;
@@ -584,10 +592,18 @@ module oa_writer #(
                         end else if (vce_absorb_fire) begin
                             vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
                             vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
-                            if (vce_coal_empty) begin
-                                vce_coal_base_q <= vce_cur_addr;
+                            begin
+                                logic [REG_WIDTH-1:0] vce_next_addr_w;
+                                // Single adder: beat 0 adds +BPB, beat 1 adds +2*BPB directly to i_vce_addr.
+                                // Next beat stays in the same 4KB page iff current beat is not the last beat in its 4KB page.
+                                vce_next_addr_w = i_vce_addr + (vce_pix_beat_q ? REG_WIDTH'(2 * BYTE_PER_BEAT) : REG_WIDTH'(BYTE_PER_BEAT));
+                                if (vce_coal_empty) begin
+                                    vce_coal_base_q <= vce_cur_addr;
+                                end
+                                vce_coal_prev_q         <= vce_cur_addr;
+                                vce_coal_next_q         <= vce_next_addr_w;
+                                vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
                             end
-                            vce_coal_next_q <= vce_cur_addr + REG_WIDTH'(BYTE_PER_BEAT);
                             vce_coal_cnt_q  <= vce_coal_cnt_q + 5'd1;
                             if (vce_cur_is_last) begin
                                 vce_wr_done_r  <= 1'b1;

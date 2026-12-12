@@ -34,6 +34,16 @@ module conv_descriptor_group_context #(
   logic [3:0][2:0] compare_flags;
   logic [2:0] range_flags;
   logic [2:0] selected_flags;
+  logic [p_high_width-1:0] group_high_m1_q;
+
+  // 在配置边沿预存 group_high - 1，消除 decode_channel 路径上的加一进位链。
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      group_high_m1_q <= '1;
+    end else if (i_configure) begin
+      group_high_m1_q <= i_config_group[15:p_low_width] - p_high_width'(1);
+    end
+  end
 
   //! 1. 准备高段关系
   //! -----------------
@@ -54,7 +64,11 @@ module conv_descriptor_group_context #(
     assign high_i_b = compare_group[source][15:p_low_width];
     assign high_o_less = high_i_a < high_i_b;
     assign high_o_equal = high_i_a == high_i_b;
-    assign high_next_o_equal = (high_i_a + p_high_width'(1)) == high_i_b;
+    if (source == 1) begin : g_cfg_next_eq
+      assign high_next_o_equal = (high_i_a + p_high_width'(1)) == high_i_b;
+    end else begin : g_reg_next_eq
+      assign high_next_o_equal = high_i_a == group_high_m1_q;
+    end
     assign compare_flags[source] = {high_next_o_equal, high_o_equal, high_o_less};
   end
 

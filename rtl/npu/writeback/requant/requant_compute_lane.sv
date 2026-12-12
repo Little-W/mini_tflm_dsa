@@ -225,21 +225,47 @@ module requant_compute_lane #(
     //! 3. 裁剪输出并传递有效位
     //! ------------------------
 
-    wire logic signed [34:0] cmp_value = (p_enable_scalar_bypass && i_scalar_bypass_en) ? round_value : rounded_q;
-    wire logic signed [31:0] cmp_min   = (p_enable_scalar_bypass && i_scalar_bypass_en) ? i_scalar_min : active_min;
-    wire logic signed [31:0] cmp_max   = (p_enable_scalar_bypass && i_scalar_bypass_en) ? i_scalar_max : active_max;
+    assign below_min = $signed(rounded_q) < $signed({{3{active_min[31]}}, active_min});
+    assign above_max = $signed({{3{active_max[31]}}, active_max}) < $signed(rounded_q);
 
-    assign below_min = $signed(cmp_value) < $signed({{3{cmp_min[31]}}, cmp_min});
-    assign above_max = $signed({{3{cmp_max[31]}}, cmp_max}) < $signed(cmp_value);
+    logic scalar_below_min, scalar_above_max;
+    generate
+        if (p_enable_scalar_bypass) begin : g_scalar_clamp_csa
+            // Parallel 3:2 CSA comparison against i_scalar_min / i_scalar_max:
+            //   (A + B + c) < M  <=>  (A + B + ~M + c + 1)[35] == 1
+            //   (A + B + c) > X  <=>  (A + B + ~X + c)[35]     == 0
+            wire logic [35:0] csa_a   = {{2{shift_o_quotient[33]}}, shift_o_quotient};
+            wire logic [35:0] csa_b   = {{4{i_scalar_offset[31]}}, i_scalar_offset};
+            wire logic [35:0] csa_nm  = ~{{4{i_scalar_min[31]}}, i_scalar_min};
+            wire logic [35:0] csa_nx  = ~{{4{i_scalar_max[31]}}, i_scalar_max};
+            wire logic [35:0] sum_min = csa_a ^ csa_b ^ csa_nm;
+            wire logic [35:0] cry_min = {((csa_a[34:0] & csa_b[34:0]) | (csa_a[34:0] & csa_nm[34:0]) | (csa_b[34:0] & csa_nm[34:0])), shift_o_increment};
+            wire logic [35:0] diff_min = sum_min + cry_min + 36'd1;
+            wire logic [35:0] sum_max = csa_a ^ csa_b ^ csa_nx;
+            wire logic [35:0] cry_max = {((csa_a[34:0] & csa_b[34:0]) | (csa_a[34:0] & csa_nx[34:0]) | (csa_b[34:0] & csa_nx[34:0])), shift_o_increment};
+            wire logic [35:0] diff_max = sum_max + cry_max;
+            assign scalar_below_min = diff_min[35];
+            assign scalar_above_max = !diff_max[35];
+            wire logic _unused_csa_lo = &{1'b0, diff_min[34:0], diff_max[34:0]};
+        end else begin : g_no_scalar_clamp_csa
+            assign scalar_below_min = 1'b0;
+            assign scalar_above_max = 1'b0;
+        end
+    endgenerate
 
     assign o_scalar_product          = p_enable_scalar_bypass ? product_o_product : 64'sd0;
+    // Split 34-bit +1 into two parallel 17-bit halves (5 CARRY4 vs 9 CARRY4) for xc7 timing closure.
+    wire logic [16:0] scalar_comb_lo_p1   = shift_o_comb_quotient[16:0] + 17'd1;
+    wire logic [16:0] scalar_comb_hi_p1   = shift_o_comb_quotient[33:17] + 17'd1;
+    wire logic        scalar_comb_lo_full = &shift_o_comb_quotient[16:0];
     assign o_scalar_comb_rounded     = p_enable_scalar_bypass ?
-        ($signed(shift_o_comb_quotient) + $signed({33'd0, shift_o_comb_increment})) : 34'sd0;
+        $signed({(shift_o_comb_increment && scalar_comb_lo_full) ? scalar_comb_hi_p1 : shift_o_comb_quotient[33:17],
+                 shift_o_comb_increment ? scalar_comb_lo_p1 : shift_o_comb_quotient[16:0]}) : 34'sd0;
     assign o_scalar_floor_s8         = p_enable_scalar_bypass ? shift_o_quotient[7:0] : 8'sd0;
     assign o_scalar_shift_rounded_s8 = p_enable_scalar_bypass ?
         (shift_o_quotient[7:0] + 8'(shift_o_increment)) : 8'sd0;
     assign o_scalar_clamped_s8       = p_enable_scalar_bypass ?
-        (below_min ? cmp_min[7:0] : above_max ? cmp_max[7:0] : cmp_value[7:0]) : 8'sd0;
+        (scalar_below_min ? i_scalar_min[7:0] : scalar_above_max ? i_scalar_max[7:0] : round_value[7:0]) : 8'sd0;
 
     // 已知值使用符号位与高位一致性快速检测；仿真未知态保留完整关系比较。
     always_comb begin

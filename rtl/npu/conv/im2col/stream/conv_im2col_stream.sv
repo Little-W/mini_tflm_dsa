@@ -413,10 +413,19 @@ module conv_im2col_stream #(
   logic                                                    current_word_hit_base;
   logic                                                    next_row_word_hit_base;
 
-  assign l0_enable = !i_c.bypass_cache && (i_c.group_c != 16'd0) &&
-                     (i_c.group_c <= 16'd4) &&
-                     (i_c.group_c < 16'(p_cache_read_bytes));
-  assign l0_fill_fire = l0_enable && i_state[$clog2(WAIT_WORD)] &&
+  logic l0_enable_q;
+  logic [L0_WAYS-1:0] l0_cur_way_hit;
+  always_ff @(posedge i_clk or negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      l0_enable_q <= 1'b0;
+    end else if (i_cfg_valid && i_cfg_ready) begin
+      l0_enable_q <= !i_cfg.bypass_cache && (i_cfg.group_c != 16'd0) &&
+                     (i_cfg.group_c <= 16'd4) &&
+                     (i_cfg.group_c < 16'(p_cache_read_bytes));
+    end
+  end
+  assign l0_enable = l0_enable_q;
+  assign l0_fill_fire = l0_enable_q && i_state[$clog2(WAIT_WORD)] &&
                         i_wr_valid && i_wr_ready && !i_cache_rsp_error;
 
   assign l0_cur_set  = o_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
@@ -428,17 +437,20 @@ module conv_im2col_stream #(
   assign l0_next_set = stream_request_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
   assign l0_next_tag = stream_request_addr[31 : p_word_shift + L0_SET_W];
 
+  logic [L0_WAYS-1:0][p_cache_read_width-1:0] l0_cur_set_data;
   always_comb begin
-    l0_cur_hit     = 1'b0;
+    l0_cur_way_hit = '0;
     l0_cur_hit_way = '0;
     l0_cur_data    = '0;
     for (int unsigned w = 0; w < L0_WAYS; w++) begin
-      if (l0_enable && l0_valid_q[l0_cur_set][w] && (l0_tag_q[l0_cur_set][w] == l0_cur_tag)) begin
-        l0_cur_hit     = 1'b1;
+      l0_cur_set_data[w] = l0_data_q[l0_cur_set][w];
+      l0_cur_way_hit[w] = l0_enable_q && l0_valid_q[l0_cur_set][w] && (l0_tag_q[l0_cur_set][w] == l0_cur_tag);
+      if (l0_cur_way_hit[w]) begin
         l0_cur_hit_way = L0_WAY_W'(w);
-        l0_cur_data    = l0_data_q[l0_cur_set][w];
       end
+      l0_cur_data |= {p_cache_read_width{l0_cur_way_hit[w]}} & l0_cur_set_data[w];
     end
+    l0_cur_hit = |l0_cur_way_hit;
   end
 
   // 若当前 WAIT_WORD 回填将替换某一路，则屏蔽下一拍对该牺牲路的命中，避免下一周期进入 STREAM 读到失效数据。
@@ -503,13 +515,13 @@ module conv_im2col_stream #(
   // 连续读取只在耗尽当前缓存字时发起，下一请求地址独立于传输数量编码。
   assign stream_request_addr[p_word_shift-1:0] = '0;
   assign stream_request_addr[31:p_word_shift] = request_increment_selected;
+  logic [31-p_word_shift:0] o_next_word_q;
   assign request_increment_i_value = o_addr[31:p_word_shift];
   assign request_increment_i_enable = 1'b1;
-  // 字地址递增采用纯行为级 15 位分段进位选择，消除重复前缀网络同时保持组合深度 <= 9。
-  assign {request_increment_reference_carry, request_increment_reference} =
-      {1'b0, request_increment_i_value} + {{(32-p_word_shift){1'b0}}, request_increment_i_enable};
-  assign request_increment_o_result = request_increment_reference;
-  assign request_increment_selected = request_increment_reference;
+  assign request_increment_reference_carry = 1'b0;
+  assign request_increment_reference = o_next_word_q;
+  assign request_increment_o_result = o_next_word_q;
+  assign request_increment_selected = o_next_word_q;
   if (p_tile_count_w >= p_chunk_count_w) begin : g_stream_remaining
     logic [p_lanes-1:0] column_after_lane, active_after_lane;
     for (genvar lane = 0; lane < p_lanes; lane++) begin : g_lane
@@ -637,13 +649,21 @@ module conv_im2col_stream #(
   end
 
   if (p_lanes <= 16) begin : g_short_group_lane
+    localparam int p_short_cmp_w = $clog2(p_saved_group_lanes+1);
+    logic [15:0] group_c_high_m1_q;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+      if (!i_rst_n) group_c_high_m1_q <= '1;
+      else if (i_cfg_valid && i_cfg_ready)
+        group_c_high_m1_q <= 16'(i_cfg.group_c[15:p_short_cmp_w] - (16-p_short_cmp_w)'(1));
+    end
     logic unused_group_after_chunk;
     logic [p_lanes-1:0] static_lane;
     conv_im2col_group_ranges #(
       .p_lanes(p_lanes), .p_narrow_lanes(p_narrow_lanes),
       .p_saved_group_lanes(p_saved_group_lanes), .p_contiguous_chunk(p_contiguous_chunk)
     ) u_ranges (
-      .i_cfg_group_c(i_cfg.group_c), .i_group_c(i_c.group_c), .i_channel(o_ch_q),
+      .i_cfg_group_c(i_cfg.group_c), .i_group_c(i_c.group_c),
+      .i_group_c_high_m1(group_c_high_m1_q), .i_use_group_m1(1'b1), .i_channel(o_ch_q),
       .i_channel_source(o_group_range_channel), .i_range(group_range_q),
       .i_active_lane(active_lane_allowed_q), .i_column_lane(column_lane_allowed_q),
       .i_word_lane(word_lane_allowed), .i_chunk_selected(o_chunk_selected),
@@ -763,6 +783,8 @@ module conv_im2col_stream #(
     assign o_chunk_reaches_end = p_tile_count_w'(o_chunk_count) == col_remaining;
   end
 
+  logic [p_cache_read_width-1:0] base_stream_word;
+  assign base_stream_word = i_state[$clog2(WAIT_WORD)] ? i_cache_rsp_data : i_word_buf;
   assign stream_word = i_state[$clog2(WAIT_WORD)] ? i_cache_rsp_data : (l0_cur_hit ? l0_cur_data : i_word_buf);
 
   always_comb begin
@@ -784,13 +806,39 @@ module conv_im2col_stream #(
       assign o_wr_mask[output_lane] = |o_chunk_lane_allowed[p_lanes-1:output_lane];
     end
   end
+  // 并行格式化 base_stream_word 与 L0 四路数据，将字节移位与输入偏移加法移出 L0 标签比较串行路径。
+  logic signed [15:0] wr_data_base [p_lanes];
+  logic signed [15:0] wr_data_l0 [L0_WAYS][p_lanes];
   conv_stream_formatter #(
     .p_lanes(p_lanes), .p_word_shift(p_word_shift), .p_cache_read_width(p_cache_read_width)
   ) u_formatter (
-    .i_word(stream_word), .i_byte_offset(o_addr[p_word_shift-1:0]),
+    .i_word(base_stream_word), .i_byte_offset(o_addr[p_word_shift-1:0]),
     .i_stream_context(stream_context), .i_input_s16(i_c.input_s16),
-    .i_input_offset(i_c.input_offset[8:0]), .i_mask(o_wr_mask), .o_data(o_wr_data)
+    .i_input_offset(i_c.input_offset[8:0]), .i_mask(o_wr_mask), .o_data(wr_data_base)
   );
+  for (genvar w = 0; w < L0_WAYS; w++) begin : g_formatter_l0
+    conv_stream_formatter #(
+      .p_lanes(p_lanes), .p_word_shift(p_word_shift), .p_cache_read_width(p_cache_read_width)
+    ) u_formatter_l0 (
+      .i_word(l0_cur_set_data[w]), .i_byte_offset(o_addr[p_word_shift-1:0]),
+      .i_stream_context(stream_context), .i_input_s16(i_c.input_s16),
+      .i_input_offset(i_c.input_offset[8:0]), .i_mask(o_wr_mask), .o_data(wr_data_l0[w])
+    );
+  end
+  logic [L0_WAYS-1:0] wr_data_l0_sel;
+  logic               wr_data_base_sel;
+  assign wr_data_l0_sel   = {L0_WAYS{!i_state[$clog2(WAIT_WORD)]}} & l0_cur_way_hit;
+  assign wr_data_base_sel = i_state[$clog2(WAIT_WORD)] || !l0_cur_hit;
+  always_comb begin
+    for (int lane = 0; lane < p_lanes; lane++) begin
+      logic [15:0] lane_val;
+      lane_val = {16{wr_data_base_sel}} & wr_data_base[lane];
+      for (int unsigned w = 0; w < L0_WAYS; w++) begin
+        lane_val |= {16{wr_data_l0_sel[w]}} & wr_data_l0[w][lane];
+      end
+      o_wr_data[lane] = signed'(lane_val);
+    end
+  end
 
   always_comb begin
     channel_update = o_ch_q;
@@ -1152,9 +1200,48 @@ module conv_im2col_stream #(
       ({32{address_update_select[3]}} & next_byte_addr) |
       ({32{address_update_select[4]}} & i_channel_addr);
   end
+  logic [31-p_word_shift:0] next_word_cand_commit;
+  logic [31-p_word_shift:0] next_word_cand_row;
+  logic [31-p_word_shift:0] next_word_cand_tap;
+  logic [31-p_word_shift:0] next_word_cand_byte;
+  logic [31-p_word_shift:0] next_word_cand_chan;
+  logic [31-p_word_shift:0] next_word_p2;
+  logic [31-p_word_shift:0] next_word_update_value;
+  assign next_word_cand_commit = committing_tile.address[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
+  assign next_word_cand_row    = i_next_row_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
+  assign next_word_cand_tap    = i_next_tap_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
+  assign next_word_p2          = o_next_word_q + {{(31-p_word_shift){1'b0}}, 1'b1};
+  assign next_word_cand_byte   = next_byte_low_sum[p_word_shift] ? next_word_p2 : o_next_word_q;
+  assign next_word_cand_chan   = i_channel_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
+  if (!p_register_descriptor) begin : g_early_next_word_data
+    always_comb begin
+      next_word_update_value = next_word_cand_byte;
+      if (active_select_commit) begin
+        next_word_update_value = next_word_cand_commit;
+      end else if (i_state[$clog2(ADDRESS_CHANNEL)]) begin
+        next_word_update_value = next_word_cand_chan;
+      end else if (o_chunk_reaches_end) begin
+        next_word_update_value = next_word_cand_row;
+      end else if (o_group_end_o_equal && i_coordinate_address_valid) begin
+        next_word_update_value = next_word_cand_tap;
+      end
+    end
+  end else begin : g_qualified_next_word_data
+    assign next_word_update_value =
+      ({(32-p_word_shift){address_update_select[0]}} & next_word_cand_commit) |
+      ({(32-p_word_shift){address_update_select[1]}} & next_word_cand_row) |
+      ({(32-p_word_shift){address_update_select[2]}} & next_word_cand_tap) |
+      ({(32-p_word_shift){address_update_select[3]}} & next_word_cand_byte) |
+      ({(32-p_word_shift){address_update_select[4]}} & next_word_cand_chan);
+  end
   always_ff @(posedge i_clk or negedge i_rst_n) begin
-    if (!i_rst_n) o_addr <= 32'd0;
-    else if (|address_update_select) o_addr <= address_update_value;
+    if (!i_rst_n) begin
+      o_addr        <= 32'd0;
+      o_next_word_q <= {{(31-p_word_shift){1'b0}}, 1'b1};
+    end else if (|address_update_select) begin
+      o_addr        <= address_update_value;
+      o_next_word_q <= next_word_update_value;
+    end
   end
 
   if (p_saved_word_range) begin : g_saved_word_range
