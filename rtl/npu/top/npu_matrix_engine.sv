@@ -40,7 +40,8 @@ module npu_matrix_engine #(
     parameter bit p_fixed_ps_channels = 1'h1,
     parameter bit p_ps_compress_enable = 1'b0,
     parameter int unsigned p_ps_pool_bytes = 32'd12288,
-    parameter bit p_int8_profile = 1'b0
+    parameter bit p_int8_profile = 1'b0,
+    parameter int unsigned p_acc_width = 32'd32
 ) (
     input wire logic i_abort_pending, // 当前任务正在等待终止和资源释放。
     input wire logic [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
@@ -1021,7 +1022,8 @@ typedef struct packed {
                 .BUS_WIDTH (p_bus_width),
                 .DMA_LANES (p_matrix_input_lanes),
                 .REG_WIDTH (p_reg_width),
-                .COUNT_WIDTH(DIM_COUNT_WIDTH)
+                .COUNT_WIDTH(DIM_COUNT_WIDTH),
+                .CACHE_BLOCKS(p_ia_cache_blocks)
             ) u_kernel_loader (
         .clk                (clk),
         .rst_n              (rst_n),
@@ -1091,7 +1093,7 @@ typedef struct packed {
         // 偏置加载器
         bias_loader #(
             .SIZE      (p_size),
-            .DATA_WIDTH(32),
+            .DATA_WIDTH(p_acc_width),
                 .BUS_WIDTH (p_bus_width),
                 .REG_WIDTH (p_reg_width),
                 .COUNT_WIDTH(DIM_COUNT_WIDTH),
@@ -1158,6 +1160,7 @@ typedef struct packed {
         .SIZE          (p_size),
         .DATA_WIDTH    (p_ia_data_width),
         .WEIGHT_WIDTH  (p_kernel_data_width),
+        .ACC_WIDTH     (p_acc_width),
         .PS_FRAME_COUNT(p_ps_frame_count),
         .MAX_IA_REUSE  (IA_REUSE_NUM_MAX),
         .PS_STORAGE_ROWS(p_ps_storage_rows),

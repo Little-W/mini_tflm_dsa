@@ -10,6 +10,7 @@
 module bias_loader #(
     parameter int unsigned SIZE       = 8,
     parameter int unsigned DATA_WIDTH = 32,
+    parameter int unsigned DMA_DATA_WIDTH = 8,
     parameter int unsigned BUS_WIDTH  = 32,
     parameter int unsigned REG_WIDTH  = 32,
     parameter int unsigned COUNT_WIDTH = REG_WIDTH,
@@ -45,7 +46,7 @@ module bias_loader #(
     input  wire logic            ext_dma_done /* 共享 DMA 接口：本次块传输完成 */,
     input  wire logic [$clog2(SIZE * (DATA_WIDTH / 8))-1:0] ext_dma_wr_row /* 共享 DMA 接口：返回数据在矩阵块内的行号 */,
     input  wire logic [$clog2(SIZE * (DATA_WIDTH / 8))-1:0] ext_dma_wr_col_base /* 共享 DMA 接口：返回数据首通道在矩阵块内的列号 */,
-    input  wire logic signed [7:0] ext_dma_wr_data  [BUS_WIDTH/8] /* 共享 DMA 接口：写入缓存的解包元素数组 */,
+    input  wire logic signed [DMA_DATA_WIDTH-1:0] ext_dma_wr_data  [BUS_WIDTH/8] /* 共享 DMA 接口：写入缓存的解包元素数组 */,
     input  wire logic              ext_dma_wr_valid [BUS_WIDTH/8] /* 共享 DMA 接口：解包元素各通道的写入有效标记 */
 );
 
@@ -401,7 +402,7 @@ module bias_loader #(
         .BUS_WIDTH(BUS_WIDTH),
         .SIZE           (SIZE),
         .DATA_WIDTH     (DATA_WIDTH),
-        .DMA_DATA_WIDTH (8),
+        .DMA_DATA_WIDTH (DMA_DATA_WIDTH),
         .REG_WIDTH      (REG_WIDTH),
         .COUNT_WIDTH    (COUNT_WIDTH),
         .GROUP_BLOCKS_MAX(GROUP_BLOCKS_MAX),

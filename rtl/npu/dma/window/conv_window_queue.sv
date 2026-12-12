@@ -6,11 +6,11 @@ module conv_window_queue #(
   parameter int TAG_W=2,
   parameter int COL_W=4,
   parameter int WINDOW_LANES=4,
-  parameter int PTR_W=(DEPTH<=1 ? 1 : $clog2(DEPTH)),
-  parameter int COUNT_W=$clog2(DEPTH+1),
+  localparam int PTR_W=(DEPTH<=1 ? 1 : $clog2(DEPTH)),
+  localparam int COUNT_W=$clog2(DEPTH+1),
   parameter int p_max_cols=16,
   parameter int p_frontend_outstanding=1,
-  parameter int p_active_width=$clog2(p_frontend_outstanding+1)
+  localparam int p_active_width=$clog2(p_frontend_outstanding+1)
 ) (
   input wire logic clk /* 窗口队列工作时钟。 */,rst_n /* 低有效异步复位。 */,configure /* 清空窗口队列、在途计数和错误状态。 */,enable /* 允许接收窗口请求并向前端发送描述符。 */,
   input wire logic req_valid, // 输入窗口描述符有效。

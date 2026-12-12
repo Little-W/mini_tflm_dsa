@@ -4,7 +4,7 @@
 `default_nettype none
 module vector_softmax #(
   parameter int MAX_DEPTH = 16,
-  parameter int IW = MAX_DEPTH <= 1 ? 1 : $clog2(MAX_DEPTH),
+  localparam int IW = MAX_DEPTH <= 1 ? 1 : $clog2(MAX_DEPTH),
   parameter int unsigned MULTIPLIER_LATENCY = 0,
   parameter bit INPUT_REGISTERED = 1'b0
 ) (

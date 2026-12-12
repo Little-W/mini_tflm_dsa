@@ -22,11 +22,11 @@ module conv_windowed_cache #(
   parameter int DEMAND_DEPTH=4,
   parameter int SI=$clog2(SETS),
   parameter int LB=$clog2(LINE_BYTES),
-  parameter int WB=$clog2(LINE_BYTES/4),
-  parameter int WI=(WAYS==1 ? 1 : $clog2(WAYS)),
+  localparam int WB=$clog2(LINE_BYTES/4),
+  localparam int WI=(WAYS==1 ? 1 : $clog2(WAYS)),
   parameter int DEPTH=WAYS*SETS*(LINE_BYTES/4),
-  parameter int DA=$clog2(DEPTH),
-  parameter int TAGW=32-LB-SI,
+  localparam int DA=$clog2(DEPTH),
+  localparam int TAGW=32-LB-SI,
   parameter bit p_preview_request=1'b0
 ) (
   input wire logic clk /* 工作时钟 */, rst_n /* 低有效复位 */ , // 工作时钟；低有效复位

@@ -3,7 +3,8 @@
 `default_nettype none
 // 将按通道顺序产生的十六位结果合并为带字节使能的对齐总线数据拍。
 module s16_output_packer #(
-  parameter int p_bus_width=64, p_channels=16, p_count_width=$clog2(p_channels+1)
+  parameter int p_bus_width=64, p_channels=16,
+  localparam int p_count_width=$clog2(p_channels+1)
 ) (
   input wire logic clk, rst_n, i_flush, i_start,
   input wire logic [31:0] i_base,

@@ -7,8 +7,8 @@ module s16_pool_shared_finish #(
   parameter int unsigned p_count_width = $clog2(p_max_taps+1),
   parameter int unsigned p_tag_width = 5,
   parameter int unsigned p_dividers = 4,
-  parameter int unsigned p_pointer_width = p_dividers > 1 ? $clog2(p_dividers) : 1,
-  parameter int unsigned p_pending_width = $clog2(p_dividers+1)
+  localparam int unsigned p_pointer_width = p_dividers > 1 ? $clog2(p_dividers) : 1,
+  localparam int unsigned p_pending_width = $clog2(p_dividers+1)
 ) (
   input wire logic clk, rst_n, i_enable, i_flush, i_valid,
   output logic o_ready,

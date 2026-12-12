@@ -4,7 +4,7 @@
 // 请求字段与完整匹配结果在同一查询边沿保存，后级直接使用保存的资格。
 module conv_cache_snapshot_fields #(
   parameter int p_set_width = 4,
-  parameter int p_request_width = 131+p_set_width,
+  localparam int p_request_width = 131+p_set_width,
   parameter bit p_capture_range = 1'b0
 ) (
   input wire logic clk, // 工作时钟

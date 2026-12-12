@@ -4,8 +4,8 @@
 module conv_ia_write_adapter #( // 将卷积前端的两路十六位结果转换为输入加载器的逐通道写入接口。
   parameter int SIZE=16,
   parameter int CACHE_BLOCKS=4,
-  parameter int SW=(CACHE_BLOCKS<=1 ? 1 : $clog2(CACHE_BLOCKS)),
-  parameter int CW=$clog2(SIZE)
+  localparam int SW=(CACHE_BLOCKS<=1 ? 1 : $clog2(CACHE_BLOCKS)),
+  localparam int CW=$clog2(SIZE)
 ) (
   input logic selected, // 当前输入缓存写入接口由卷积路径使用。
   input logic in_valid, // 卷积前端的本拍数据有效。

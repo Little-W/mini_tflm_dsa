@@ -261,7 +261,9 @@
     logic [4:0] rd_client_accept;
     logic rd_dma_start_q, rd_dma_start_ready, rd_dma_resource_ready;
     wire rd_dma_cancel = local_abort && rd_dma_start_q;
-    logic [2:0] rd_dma_tag_q, rd_dma_response_tag;
+    localparam int unsigned RD_CONTEXT_DEPTH = (READ_OUTSTANDING < 1) ? 1 : READ_OUTSTANDING;
+    localparam int unsigned RD_TAG_WIDTH = ($clog2(READ_OUTSTANDING + 1) > 3) ? $clog2(READ_OUTSTANDING + 1) : 3;
+    logic [RD_TAG_WIDTH-1:0] rd_dma_tag_q, rd_dma_response_tag;
     logic rd_dma_busy;
     logic rd_dma_done;
     logic dma_conv_cfg_ready, dma_conv_cfg_valid;
@@ -687,8 +689,8 @@
         .REG_WIDTH        (REG_WIDTH),
         .CACHE_BLOCKS     (CACHE_BLOCKS),
         .READ_OUTSTANDING (READ_OUTSTANDING),
-        .RD_CONTEXT_DEPTH (4),
-        .RD_TAG_WIDTH     (3),
+        .RD_CONTEXT_DEPTH (RD_CONTEXT_DEPTH),
+        .RD_TAG_WIDTH     (RD_TAG_WIDTH),
         .WRITE_OUTSTANDING(WRITE_OUTSTANDING),
         .CONV_CACHE_SETS(CONV_CACHE_SETS), .CONV_CACHE_WAYS(CONV_CACHE_WAYS),
         .CONV_LINE_BYTES(CONV_LINE_BYTES)
