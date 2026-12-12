@@ -1,3 +1,78 @@
+`default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/conv/axi_read/conv_guard_page_boundary.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+// 以四个二位字段并行检查完整字突发是否位于当前 4 KiB 页内。
+module conv_guard_page_boundary #(parameter int p_width=9)(
+    input wire [p_width-1:0] i_offset, // 当前页内的起始字索引
+    input wire [7:0] i_length, // 突发字数减一
+    output wire o_fits // 最后一个字仍位于当前页内
+);
+        // ARLEN 最多为八位。页内高位未全置一时，整个突发都位于当前页。
+        // 其余情况并行比较两个四位字段，直接得到跨页条件。
+        logic [3:0] page_generate, page_propagate;
+        logic lower_carry, upper_generate, upper_propagate;
+        logic page_high_full;
+        if (p_width > 8) begin : g_page_high
+            assign page_high_full = &i_offset[p_width-1:8];
+        end else begin : g_page_eight
+            assign page_high_full = 1'b1;
+        end
+        // 每两位独立计算进位和传播条件，最高分组同时检查页内高位。
+        for (genvar group_index = 0; group_index < 4; group_index++) begin : g_page_group
+            logic [1:0] address_part, length_part;
+            logic part_enabled;
+            assign address_part = i_offset[2*group_index +: 2];
+            assign length_part = i_length[2*group_index +: 2];
+            assign part_enabled = group_index == 3 ? page_high_full : 1'b1;
+            // 二位加法的进位由生成项和传播项直接组成，组内不串联算术运算。
+            assign page_generate[group_index] = part_enabled &&
+                ((address_part[1] && length_part[1]) ||
+                 ((address_part[1] || length_part[1]) && address_part[0] && length_part[0]));
+            assign page_propagate[group_index] = (&(address_part ^ length_part)) && part_enabled;
+        end
+        // 两对分组独立合并，再组合高、低两部分的进位。
+        assign lower_carry = page_generate[1] || (page_propagate[1] && page_generate[0]);
+        assign upper_generate = page_generate[3] || (page_propagate[3] && page_generate[2]);
+        assign upper_propagate = page_propagate[3] && page_propagate[2];
+        assign o_fits = !(upper_generate || (upper_propagate && lower_carry));
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/conv/axi_read/conv_guard_range_compare.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+module conv_guard_range_compare #(
+    parameter int unsigned p_width = 33,
+    parameter bit p_preserve_equal_output = 1'b1
+) (
+    input wire [p_width-1:0] i_a,
+    input wire [p_width-1:0] i_b,
+    output wire o_less,
+    output wire o_equal
+);
+    assign o_less  = (i_a < i_b);
+    assign o_equal = (i_a == i_b);
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/conv/axi_read/conv_guard_read_valid.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+// 合并保存的读取请求与完成页边界检查的直通请求。
+module conv_guard_read_valid (
+ input wire i_stored, // 保存状态产生的地址请求
+ input wire i_direct, // 直通请求满足模式和格式条件
+ input wire i_page, // 直通突发全部位于当前页
+ output wire o_valid // 外部读取地址请求有效
+);
+ assign o_valid = i_stored || (i_direct && i_page);
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/conv/axi_read/conv_axi_read_guard.sv
+// ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // The native block DMA aligns reads to complete words and may fetch tail
 // padding. During Conv, restrict external reads to the four real allocations
@@ -9,27 +84,38 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     parameter bit SPLIT_GEMM_4K=1'b0,
     parameter int READ_OUTSTANDING=4
 ) (
-    input logic clk /* 模块工作时钟。 */, rst_n /* 低有效复位输入。 */, enable /* 启用卷积有效字节区间保护。 */, cfg_valid /* 接收四个允许读取的地址区间。 */,
-    input logic [31:0] cfg_base[4], // 四个允许读取区间的起始字节地址。
-    input logic [32:0] cfg_end[4], // 四个读取区间的右端地址，不包含该地址。
-    input logic s_arvalid /* 上游 AXI 接口：读地址请求有效。 */, output logic s_arready /* 上游 AXI 接口：能够接收读地址请求。 */,
-    input logic [ADDR_W-1:0] s_araddr, // 上游 AXI 接口：读事务起始字节地址。
-    input logic [7:0] s_arlen, // 上游 AXI 接口：读突发的传输拍数减一。
-    input logic [2:0] s_arsize, // 上游 AXI 接口：每拍读取字节数的二进制对数。
-    input logic [1:0] s_arburst, // 上游 AXI 接口：读事务的突发类型。
-    output logic s_rvalid /* 上游 AXI 接口：返回的读取数据有效。 */, input logic s_rready /* 上游 AXI 接口：能够接收读取响应。 */,
-    output logic [DATA_W-1:0] s_rdata, // 上游 AXI 接口：读取响应的数据。
-    output logic [1:0] s_rresp /* 上游 AXI 接口：读取响应的状态编码。 */, output logic s_rlast /* 上游 AXI 接口：当前读突发的最后一拍。 */,
-    output logic m_arvalid /* 外部 AXI 接口：读地址请求有效。 */, o_arb_arvalid /* 提供给共享读仲裁器的当前地址请求资格。 */, input logic m_arready /* 外部 AXI 接口：能够接收读地址请求。 */,
-    output logic [ADDR_W-1:0] m_araddr, // 外部 AXI 接口：读事务起始字节地址。
-    output logic [7:0] m_arlen, // 外部 AXI 接口：读突发的传输拍数减一。
-    output logic [2:0] m_arsize, // 外部 AXI 接口：每拍读取字节数的二进制对数。
-    output logic [1:0] m_arburst, // 外部 AXI 接口：读事务的突发类型。
-    input logic m_rvalid /* 外部 AXI 接口：返回的读取数据有效。 */, output logic m_rready /* 外部 AXI 接口：能够接收读取响应。 */,
-    input logic [DATA_W-1:0] m_rdata, // 外部 AXI 接口：读取响应的数据。
-    input logic [1:0] m_rresp /* 外部 AXI 接口：读取响应的状态编码。 */, input logic m_rlast /* 外部 AXI 接口：当前读突发的最后一拍。 */,
-    output logic idle // 地址保护逻辑及已接收读取事务均已空闲。
+    input wire clk /* 模块工作时钟。 */, rst_n /* 低有效复位输入。 */, enable /* 启用卷积有效字节区间保护。 */, cfg_valid /* 接收四个允许读取的地址区间。 */,
+    input wire [31:0] cfg_base[4], // 四个允许读取区间的起始字节地址。
+    input wire [32:0] cfg_end[4], // 四个读取区间的右端地址，不包含该地址。
+    input wire s_arvalid /* 上游 AXI 接口：读地址请求有效。 */, output wire s_arready /* 上游 AXI 接口：能够接收读地址请求。 */,
+    input wire [ADDR_W-1:0] s_araddr, // 上游 AXI 接口：读事务起始字节地址。
+    input wire [7:0] s_arlen, // 上游 AXI 接口：读突发的传输拍数减一。
+    input wire [2:0] s_arsize, // 上游 AXI 接口：每拍读取字节数的二进制对数。
+    input wire [1:0] s_arburst, // 上游 AXI 接口：读事务的突发类型。
+    output wire s_rvalid /* 上游 AXI 接口：返回的读取数据有效。 */, input wire s_rready /* 上游 AXI 接口：能够接收读取响应。 */,
+    output wire [DATA_W-1:0] s_rdata, // 上游 AXI 接口：读取响应的数据。
+    output wire [1:0] s_rresp /* 上游 AXI 接口：读取响应的状态编码。 */, output wire s_rlast /* 上游 AXI 接口：当前读突发的最后一拍。 */,
+    output wire m_arvalid /* 外部 AXI 接口：读地址请求有效。 */, o_arb_arvalid /* 提供给共享读仲裁器的当前地址请求资格。 */, input wire m_arready /* 外部 AXI 接口：能够接收读地址请求。 */,
+    output wire [ADDR_W-1:0] m_araddr, // 外部 AXI 接口：读事务起始字节地址。
+    output wire [7:0] m_arlen, // 外部 AXI 接口：读突发的传输拍数减一。
+    output wire [2:0] m_arsize, // 外部 AXI 接口：每拍读取字节数的二进制对数。
+    output wire [1:0] m_arburst, // 外部 AXI 接口：读事务的突发类型。
+    input wire m_rvalid /* 外部 AXI 接口：返回的读取数据有效。 */, output wire m_rready /* 外部 AXI 接口：能够接收读取响应。 */,
+    input wire [DATA_W-1:0] m_rdata, // 外部 AXI 接口：读取响应的数据。
+    input wire [1:0] m_rresp /* 外部 AXI 接口：读取响应的状态编码。 */, input wire m_rlast /* 外部 AXI 接口：当前读突发的最后一拍。 */,
+    output wire idle // 地址保护逻辑及已接收读取事务均已空闲。
 );
+
+  logic [ADDR_W-1:0] m_araddr_int;
+  logic [1:0] m_arburst_int;
+  logic [7:0] m_arlen_int;
+  logic [2:0] m_arsize_int;
+  logic m_arvalid_int;
+  logic s_arready_int;
+  logic [DATA_W-1:0] s_rdata_int;
+  logic s_rlast_int;
+  logic [1:0] s_rresp_int;
+  logic s_rvalid_int;
     localparam int BUS_BYTES=DATA_W/8;
     localparam int BUS_SHIFT=$clog2(BUS_BYTES);
     typedef enum logic [2:0] {IDLE, FAST_AR, FAST_R, PREP, WORD_AR, WORD_R, OUT} state_t;
@@ -204,38 +290,35 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             .i_page(request_page_fits), .o_valid(parallel_read_valid)
         );
         always_comb begin
-            case (^{enable,state,s_arvalid,request_format_legal,request_page_fits})
-                1'b0, 1'b1: m_arvalid = parallel_read_valid;
-                default: m_arvalid = m_arvalid_reference;
-            endcase
+            m_arvalid_int = parallel_read_valid;
         end
     end else begin : g_direct_read_valid
         assign parallel_read_valid = m_arvalid_reference;
-        assign m_arvalid = m_arvalid_reference;
+        assign m_arvalid_int = m_arvalid_reference;
     end
     always_comb begin
-        s_arready = m_arready; s_rvalid = m_rvalid; s_rdata = m_rdata;
-        s_rresp = m_rresp; s_rlast = m_rlast;
-        m_arvalid_reference = s_arvalid; m_araddr = s_araddr; m_arlen = s_arlen;
-        m_arsize = s_arsize; m_arburst = s_arburst;
+        s_arready_int = m_arready; s_rvalid_int = m_rvalid; s_rdata_int = m_rdata;
+        s_rresp_int = m_rresp; s_rlast_int = m_rlast;
+        m_arvalid_reference = s_arvalid; m_araddr_int = s_araddr; m_arlen_int = s_arlen;
+        m_arsize_int = s_arsize; m_arburst_int = s_arburst;
         if (enable || SPLIT_GEMM_4K) begin
-            s_arready = state == IDLE;
-            s_rvalid = (state == FAST_R && m_rvalid) || state == OUT;
-            s_rdata = state == OUT ? word_q : m_rdata;
-            s_rresp = state == OUT ? (error_q ? 2'b10 : 2'b00) : m_rresp;
-            s_rlast = state == OUT ? (beat_q == len_q) : m_rlast;
+            s_arready_int = state == IDLE;
+            s_rvalid_int = (state == FAST_R && m_rvalid) || state == OUT;
+            s_rdata_int = state == OUT ? word_q : m_rdata;
+            s_rresp_int = state == OUT ? (error_q ? 2'b10 : 2'b00) : m_rresp;
+            s_rlast_int = state == OUT ? (beat_q == len_q) : m_rlast;
             m_arvalid_reference = state == FAST_AR || state == WORD_AR;
-            m_araddr = selected_word_addr;
-            m_arlen = state == FAST_AR ? len_q : 8'd0;
-            m_arsize = (state == WORD_AR && !whole_word) ? 3'd0 : 3'(BUS_SHIFT);
-            m_arburst = 2'b01;
+            m_araddr_int = selected_word_addr;
+            m_arlen_int = state == FAST_AR ? len_q : 8'd0;
+            m_arsize_int = (state == WORD_AR && !whole_word) ? 3'd0 : 3'(BUS_SHIFT);
+            m_arburst_int = 2'b01;
             if (direct_mode) begin
-                s_arready = direct_legal ? m_arready : direct_outstanding == 0;
+                s_arready_int = direct_legal ? m_arready : direct_outstanding == 0;
                 m_arvalid_reference = s_arvalid && direct_legal;
-                m_araddr = s_araddr; m_arlen = s_arlen;
-                m_arsize = s_arsize; m_arburst = s_arburst;
-                s_rvalid = m_rvalid; s_rdata = m_rdata;
-                s_rresp = m_rresp; s_rlast = m_rlast;
+                m_araddr_int = s_araddr; m_arlen_int = s_arlen;
+                m_arsize_int = s_arsize; m_arburst_int = s_arburst;
+                s_rvalid_int = m_rvalid; s_rdata_int = m_rdata;
+                s_rresp_int = m_rresp; s_rlast_int = m_rlast;
             end
         end
     end
@@ -255,7 +338,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                 default: ;
             endcase
             if (enable || SPLIT_GEMM_4K) case (state)
-                IDLE: if (s_arvalid && s_arready) begin
+                IDLE: if (s_arvalid && s_arready_int) begin
                     if (!direct_mode || !fast_legal) begin
                         addr_q <= 33'(s_araddr); len_q <= s_arlen; beat_q <= '0;
                         state <= fast_legal ? FAST_AR : PREP;
@@ -290,33 +373,33 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
 `ifdef NPU_SIM_ASSERT
     initial begin : check_m_arvalid_stability
         logic stalled;
-        logic [$bits({m_araddr,m_arlen,m_arsize,m_arburst})-1:0] held_payload;
+        logic [$bits({m_araddr_int,m_arlen_int,m_arsize_int,m_arburst_int})-1:0] held_payload;
         stalled=1'b0;
         forever begin
             @(posedge clk);
             if (!rst_n) stalled=1'b0;
             else begin
-                if (stalled) assert(m_arvalid && {m_araddr,m_arlen,m_arsize,m_arburst}==held_payload);
-                stalled=m_arvalid && !m_arready;
-                held_payload={m_araddr,m_arlen,m_arsize,m_arburst};
+                if (stalled) assert(m_arvalid_int && {m_araddr_int,m_arlen_int,m_arsize_int,m_arburst_int}==held_payload);
+                stalled=m_arvalid_int && !m_arready;
+                held_payload={m_araddr_int,m_arlen_int,m_arsize_int,m_arburst_int};
             end
         end
     end
     initial begin : check_s_rvalid_stability
         logic stalled;
-        logic [$bits({s_rdata,s_rresp,s_rlast})-1:0] held_payload;
+        logic [$bits({s_rdata_int,s_rresp_int,s_rlast_int})-1:0] held_payload;
         stalled=1'b0;
         forever begin
             @(posedge clk);
             if (!rst_n) stalled=1'b0;
             else begin
-                if (stalled) assert(s_rvalid && {s_rdata,s_rresp,s_rlast}==held_payload);
-                stalled=s_rvalid && !s_rready;
-                held_payload={s_rdata,s_rresp,s_rlast};
+                if (stalled) assert(s_rvalid_int && {s_rdata_int,s_rresp_int,s_rlast_int}==held_payload);
+                stalled=s_rvalid_int && !s_rready;
+                held_payload={s_rdata_int,s_rresp_int,s_rlast_int};
             end
         end
     end
-    initial forever @(posedge clk) if (rst_n && (enable || SPLIT_GEMM_4K) && s_arvalid && s_arready)
+    initial forever @(posedge clk) if (rst_n && (enable || SPLIT_GEMM_4K) && s_arvalid && s_arready_int)
         assert(s_arsize == 3'(BUS_SHIFT) && s_araddr[BUS_SHIFT-1:0] == 0 && s_arburst == 2'b01);
     initial forever @(posedge clk) if (rst_n && SPLIT_GEMM_4K) begin
         assert(direct_outstanding <= OUTS_W'(READ_OUTSTANDING));
@@ -324,4 +407,17 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         if (enable || state != IDLE) assert(direct_outstanding == 0);
     end
 `endif
+
+  assign m_araddr = m_araddr_int;
+  assign m_arburst = m_arburst_int;
+  assign m_arlen = m_arlen_int;
+  assign m_arsize = m_arsize_int;
+  assign m_arvalid = m_arvalid_int;
+  assign s_arready = s_arready_int;
+  assign s_rdata = s_rdata_int;
+  assign s_rlast = s_rlast_int;
+  assign s_rresp = s_rresp_int;
+  assign s_rvalid = s_rvalid_int;
 endmodule
+
+`default_nettype wire

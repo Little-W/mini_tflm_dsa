@@ -1,5 +1,171 @@
-// SPDX-License-Identifier: Apache-2.0
 `default_nettype none
+// ============================================================================
+// Consolidated from: rtl/npu/dma/cache/launch/conv_cache_launch_helpers.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
+
+// Consolidated single-caller domain helper modules (6 modules).
+
+// --- conv_cache_select_busy.sv ---
+// 提示占用、请求接收和组号冲突并行计算，候选种类保持各自的阻塞条件。
+module conv_cache_select_busy #(
+  parameter bit p_prefetch = 1'b1
+) (
+  input wire i_hint_busy /* 提示查询占用候选元数据 */, i_fire /* 本周期消费工作请求 */, i_set_match /* 查询组号匹配 */, i_hit /* 当前请求命中 */ , // 提示查询占用候选元数据；本周期消费工作请求；查询组号匹配；当前请求命中
+  output wire o_busy // 候选元数据不可立即使用
+);
+  if (p_prefetch) begin : g_prefetch
+    assign o_busy = i_hint_busy || (i_fire && (i_set_match || !i_hit));
+  end else begin : g_demand
+    assign o_busy = i_hint_busy || (i_fire && i_set_match);
+  end
+endmodule
+
+// --- conv_cache_select_launch.sv ---
+// 需求和预取分别准备填充资格，当前请求的占用条件只参与最后一级发送选择。
+// 预取发送结果独立输出，预取队列的退休控制直接使用对应分支。
+module conv_cache_select_launch (
+  input wire i_capacity_ready, // 填充容量与已保存替换快照均已就绪
+  input wire i_victim_conflict, // 当前需求占用待替换的缓存路
+  input wire i_prefetch, // 当前替换快照属于预取请求
+  input wire i_prefetch_ready, // 预取地址及查询状态满足发送条件
+  input wire i_demand_ready, // 需求地址及查询状态满足发送条件
+  input wire i_hint_busy, // 提示查询占用当前替换组的元数据
+  input wire i_fire, // 本周期消费工作请求
+  input wire i_set_match, // 工作请求与替换快照使用同一组
+  input wire i_hit, // 工作请求命中缓存
+  output wire o_launch, // 当前替换请求可以开始填充
+  output wire o_prefetch_launch // 当前预取请求可以开始填充
+);
+
+  logic o_launch_int;
+  logic o_prefetch_launch_int;
+  logic prefetch_ready, demand_ready;
+  conv_cache_select_launch_ready u_ready (
+    .i_capacity_ready(i_capacity_ready), .i_victim_conflict(i_victim_conflict),
+    .i_prefetch(i_prefetch), .i_prefetch_ready(i_prefetch_ready),
+    .i_demand_ready(i_demand_ready), .i_hint_busy(i_hint_busy), .i_hit(i_hit),
+    .o_prefetch_ready(prefetch_ready), .o_demand_ready(demand_ready)
+  );
+
+  logic launch_parallel;
+  conv_cache_select_launch_merge u_merge (
+    .i_prefetch_ready(prefetch_ready), .i_demand_ready(demand_ready),
+    .i_fire(i_fire), .i_set_match(i_set_match), .i_hit(i_hit), .o_launch(launch_parallel)
+  );
+  always_comb begin
+    o_prefetch_launch_int = prefetch_ready && !(i_fire && (i_set_match || !i_hit));
+    o_launch_int = launch_parallel;
+  end
+
+  assign o_launch = o_launch_int;
+  assign o_prefetch_launch = o_prefetch_launch_int;
+endmodule
+
+// --- conv_cache_select_launch_ready.sv ---
+// 两类替换请求并行合并早到条件，当前工作请求的接收信号保持在本模块之外。
+module conv_cache_select_launch_ready (
+  input wire i_capacity_ready, // 填充容量与替换快照已就绪
+  input wire i_victim_conflict, // 当前需求占用待替换缓存路
+  input wire i_prefetch, // 替换快照属于预取请求
+  input wire i_prefetch_ready, // 预取地址及查询状态允许发送
+  input wire i_demand_ready, // 需求地址及查询状态允许发送
+  input wire i_hint_busy, // 提示查询正在使用当前组元数据
+  input wire i_hit, // 当前需求命中缓存
+  output wire o_prefetch_ready, // 预取早到条件全部满足
+  output wire o_demand_ready // 需求早到条件全部满足
+);
+  assign o_prefetch_ready = i_capacity_ready && !i_victim_conflict && i_prefetch &&
+      i_prefetch_ready && !i_hint_busy;
+  assign o_demand_ready = i_capacity_ready && !i_victim_conflict && !i_prefetch &&
+      i_demand_ready && !i_hit && !i_hint_busy;
+endmodule
+
+// --- conv_cache_select_launch_merge.sv ---
+// 早到资格已经包含请求种类，两个分支在五个输入的末级表达式中同时归并。
+module conv_cache_select_launch_merge (
+  input wire i_prefetch_ready, // 预取早到资格
+  input wire i_demand_ready, // 需求早到资格
+  input wire i_fire, // 本周期消费工作请求
+  input wire i_set_match, // 工作请求使用当前替换组
+  input wire i_hit, // 当前工作请求命中缓存
+  output wire o_launch // 至少一个替换分支允许发送
+);
+  assign o_launch = (i_prefetch_ready && !(i_fire && (i_set_match || !i_hit))) ||
+      (i_demand_ready && !(i_fire && i_set_match));
+endmodule
+
+// --- conv_cache_snapshot_hold.sv ---
+// 计算替换快照的下一周期有效位，分别准备命中与替换冲突的四种候选结果。
+// 两个查询结果共同参与末级选择，配置清除和快照更新保持原有时钟周期。
+module conv_cache_snapshot_hold (
+    input wire i_configure, // 当前周期接收缓存配置
+    input wire i_valid, // 当前替换快照有效
+    input wire i_metadata_busy, // 快照对应的元数据正在更新
+    input wire i_prefetch, // 当前快照属于预取请求
+    input wire i_prefetch_snapshot, // 预取地址与状态允许保留快照
+    input wire i_demand_snapshot, // 普通请求地址与状态允许保留快照
+    input wire i_retire_eligible, // 替换决策和填充资源允许结束快照
+    input wire i_prefetch_ready, // 预取查询已经就绪
+    input wire i_demand_retire, // 普通请求查询就绪且没有并发完成
+    input wire i_fire, // 本周期接收工作请求
+    input wire i_hit, // 当前查询命中缓存
+    input wire i_victim_conflict, // 当前读取命中待替换的缓存路
+    input wire i_launch, // 本周期产生新的替换候选
+    input wire i_candidate_busy, // 新候选的元数据正在更新
+    output wire o_next_valid // 下一周期替换快照有效
+);
+    logic [3:0] hold_outcome;
+    logic selected_hold;
+
+    // 保持和结束条件先按四种固定查询结果计算，共用原有请求资格。
+    for (genvar outcome = 0; outcome < 4; outcome++) begin : g_outcome
+        localparam bit p_hit = (outcome & 1) != 0;
+        localparam bit p_conflict = (outcome & 2) != 0;
+        assign hold_outcome[outcome] =
+            (i_prefetch ? i_prefetch_snapshot : (i_demand_snapshot && !p_hit)) &&
+            !(i_retire_eligible &&
+              (i_prefetch ? (i_prefetch_ready && !(i_fire && !p_hit) && !p_conflict) :
+                            i_demand_retire));
+    end
+
+    // 未知查询结果按完整逻辑关系传播，保留仿真中的四态控制行为。
+    always_comb begin
+        selected_hold = hold_outcome[{i_victim_conflict, i_hit}];
+    end
+    conv_cache_snapshot_valid u_next_valid (
+        .i_configure(i_configure), .i_valid(i_valid), .i_metadata_busy(i_metadata_busy),
+        .i_hold(selected_hold), .i_launch(i_launch), .i_candidate_busy(i_candidate_busy),
+        .o_next_valid(o_next_valid)
+    );
+endmodule
+
+// --- conv_cache_snapshot_valid.sv ---
+// 合并替换快照的保持、启动和配置清除条件，形成单比特寄存器输入。
+module conv_cache_snapshot_valid (
+    input wire i_configure, // 当前周期接收缓存配置
+    input wire i_valid, // 当前快照有效
+    input wire i_metadata_busy, // 当前快照元数据正在更新
+    input wire i_hold, // 查询结果允许保持当前快照
+    input wire i_launch, // 本周期产生新的替换候选
+    input wire i_candidate_busy, // 新候选的元数据正在更新
+    output wire o_next_valid // 下一周期的快照有效位
+);
+
+  logic o_next_valid_int;
+    always_comb begin
+        o_next_valid_int = i_launch && !i_candidate_busy;
+        if (i_valid) o_next_valid_int = !i_metadata_busy && i_hold;
+        if (i_configure) o_next_valid_int = 1'b0;
+    end
+
+  assign o_next_valid = o_next_valid_int;
+endmodule
+
+// ============================================================================
+// Consolidated from: rtl/npu/dma/cache/conv_windowed_cache.sv
+// ============================================================================
+// SPDX-License-Identifier: Apache-2.0
 
 // 模块名称：conv_windowed_cache
 // 模块功能：卷积 im2col 窗口化只读缓存，统一管理正式需求请求、同拍预读、缺失填充与预取队列，
@@ -30,58 +196,58 @@ module conv_windowed_cache #(
   localparam int TAGW=32-LB-SI,
   parameter bit p_preview_request=1'b0
 ) (
-  input wire logic clk /* 工作时钟 */, rst_n /* 低有效复位 */ , // 工作时钟；低有效复位
-  input wire logic cfg_valid, // 配置有效
-  output logic cfg_ready, // 配置可接收
-  input wire logic [31:0] cfg_base /* 输入区域首地址 */, cfg_bytes /* 输入区域字节数 */ , // 输入区域首地址；输入区域字节数
-  input wire logic cfg_bypass, // 启用缓存旁路
-  input wire logic cfg_geometry, // 启用几何布局
-  input wire logic req_valid, // 正式请求有效
-  output logic req_ready, // 正式请求可接收
-  input wire logic preview_valid, // 预读请求有效
-  input wire logic [31:0] preview_addr, // 预读字节地址
-  input wire logic preview_index_valid, // 预读窗口索引有效
-  input wire logic [31:0] preview_index, // 预读窗口索引
-  input wire logic [31:0] req_addr, // 正式请求字节地址
-  input wire logic req_geometry, // 请求采用几何布局
-  input wire logic req_event_first, // 请求为几何事件首拍
-  input wire logic hint_valid, // 下一次使用提示有效
-  input wire logic [31:0] hint_next, // 下一次使用顺序
-  output logic hint_pending, // 等待下一次使用提示
-  output logic rsp_valid, // 响应有效
-  input wire logic rsp_ready, // 下游可接收响应
-  output logic [READ_WIDTH-1:0] rsp_data, // 响应数据
-  output logic rsp_success, // 成功响应事件
-  output logic rsp_failure, // 失败响应事件
-  output logic arvalid, // AXI读取地址有效
-  input wire logic arready, // AXI读取地址可接收
-  output logic [31:0] araddr, // AXI读取首地址
-  output logic [7:0] arlen, // AXI突发长度减一
-  output logic [2:0] arsize, // AXI每拍字节数编码
-  output logic [1:0] arburst, // AXI突发类型
-  input wire logic rvalid, // AXI读取数据有效
-  output logic rready, // AXI读取数据可接收
-  input wire logic [BUS_WIDTH-1:0] rdata, // AXI读取数据
-  input wire logic [1:0] rresp, // AXI读取响应状态
-  input wire logic rlast, // AXI突发最后一拍
-  input wire logic cfg_windowed = 1'b0, // 启用窗口索引
-  input wire logic cfg_prefetch_enable = 1'b0, // 允许预取
-  input wire logic req_window_index_valid = 1'b0, // 正式请求窗口索引有效
-  input wire logic [31:0] req_window_index = 32'd0, // 正式请求窗口索引
-  input wire logic [31:0] req_window_epoch = 32'd0, // 正式请求窗口代次
-  input wire logic [31:0] req_window_rank = 32'hffff_ffff, // 正式请求完整窗口顺序
-  input wire logic [31:0] req_window_progress = 32'd0, // 正式请求进度
-  input wire logic prefetch_valid = 1'b0, // 预取请求有效
-  input wire logic [31:0] prefetch_addr = 32'd0, // 预取字节地址
-  input wire logic prefetch_window_index_valid = 1'b0, // 预取窗口索引有效
-  input wire logic [31:0] prefetch_window_index = 32'd0, // 预取窗口索引
-  input wire logic [31:0] prefetch_window_epoch = 32'd0, // 预取窗口代次
-  input wire logic [31:0] prefetch_window_rank = 32'hffff_ffff, // 预取完整窗口顺序
-  input wire logic prefetch_next_fragment = 1'b0, // 预取的下一片段有效
-  input wire logic [31:0] prefetch_ref_addr = 32'd0, // 预取参考字节地址
-  input wire logic prefetch_ref_index_valid = 1'b0, // 预取参考窗口索引有效
-  input wire logic [31:0] prefetch_ref_index = 32'd0, // 预取参考窗口索引
-  input wire logic [31:0] prefetch_ref_epoch = 32'd0 /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
+  input wire clk /* 工作时钟 */, rst_n /* 低有效复位 */ , // 工作时钟；低有效复位
+  input wire cfg_valid, // 配置有效
+  output wire cfg_ready, // 配置可接收
+  input wire [31:0] cfg_base /* 输入区域首地址 */, cfg_bytes /* 输入区域字节数 */ , // 输入区域首地址；输入区域字节数
+  input wire cfg_bypass, // 启用缓存旁路
+  input wire cfg_geometry, // 启用几何布局
+  input wire req_valid, // 正式请求有效
+  output wire req_ready, // 正式请求可接收
+  input wire preview_valid, // 预读请求有效
+  input wire [31:0] preview_addr, // 预读字节地址
+  input wire preview_index_valid, // 预读窗口索引有效
+  input wire [31:0] preview_index, // 预读窗口索引
+  input wire [31:0] req_addr, // 正式请求字节地址
+  input wire req_geometry, // 请求采用几何布局
+  input wire req_event_first, // 请求为几何事件首拍
+  input wire hint_valid, // 下一次使用提示有效
+  input wire [31:0] hint_next, // 下一次使用顺序
+  output wire hint_pending, // 等待下一次使用提示
+  output wire rsp_valid, // 响应有效
+  input wire rsp_ready, // 下游可接收响应
+  output wire [READ_WIDTH-1:0] rsp_data, // 响应数据
+  output wire rsp_success, // 成功响应事件
+  output wire rsp_failure, // 失败响应事件
+  output wire arvalid, // AXI读取地址有效
+  input wire arready, // AXI读取地址可接收
+  output wire [31:0] araddr, // AXI读取首地址
+  output wire [7:0] arlen, // AXI突发长度减一
+  output wire [2:0] arsize, // AXI每拍字节数编码
+  output wire [1:0] arburst, // AXI突发类型
+  input wire rvalid, // AXI读取数据有效
+  output wire rready, // AXI读取数据可接收
+  input wire [BUS_WIDTH-1:0] rdata, // AXI读取数据
+  input wire [1:0] rresp, // AXI读取响应状态
+  input wire rlast, // AXI突发最后一拍
+  input wire cfg_windowed = 1'b0, // 启用窗口索引
+  input wire cfg_prefetch_enable = 1'b0, // 允许预取
+  input wire req_window_index_valid = 1'b0, // 正式请求窗口索引有效
+  input wire [31:0] req_window_index = 32'd0, // 正式请求窗口索引
+  input wire [31:0] req_window_epoch = 32'd0, // 正式请求窗口代次
+  input wire [31:0] req_window_rank = 32'hffff_ffff, // 正式请求完整窗口顺序
+  input wire [31:0] req_window_progress = 32'd0, // 正式请求进度
+  input wire prefetch_valid = 1'b0, // 预取请求有效
+  input wire [31:0] prefetch_addr = 32'd0, // 预取字节地址
+  input wire prefetch_window_index_valid = 1'b0, // 预取窗口索引有效
+  input wire [31:0] prefetch_window_index = 32'd0, // 预取窗口索引
+  input wire [31:0] prefetch_window_epoch = 32'd0, // 预取窗口代次
+  input wire [31:0] prefetch_window_rank = 32'hffff_ffff, // 预取完整窗口顺序
+  input wire prefetch_next_fragment = 1'b0, // 预取的下一片段有效
+  input wire [31:0] prefetch_ref_addr = 32'd0, // 预取参考字节地址
+  input wire prefetch_ref_index_valid = 1'b0, // 预取参考窗口索引有效
+  input wire [31:0] prefetch_ref_index = 32'd0, // 预取参考窗口索引
+  input wire [31:0] prefetch_ref_epoch = 32'd0 /* 预取参考位置的窗口代次 */); // 预取参考窗口代次
   localparam int p_read_bytes = READ_WIDTH / 8;
   localparam int p_read_shift = $clog2(p_read_bytes);
   localparam logic [31:0] INF=32'hffff_ffff;
@@ -861,18 +1027,6 @@ module conv_windowed_cache #(
   end
   always_comb begin
     fill_candidate_end = bypass_q ? fill_end_candidates[1] : fill_end_candidates[0];
-    case (^{bypass_q, select_addr, demand_addr, end_q})
-      1'b0, 1'b1: begin end
-      default: begin
-        logic [31:0] selected_line_base;
-        logic [32:0] selected_end_wide;
-        // 未知输入保留完整三十三位加法及上界比较的传播。
-        selected_line_base = bypass_q ?
-            {demand_addr[31:p_read_shift], {p_read_shift{1'b0}}} : {select_addr[31:LB], {LB{1'b0}}};
-        selected_end_wide = {1'b0, selected_line_base} + 33'(bypass_q ? p_read_bytes : LINE_BYTES);
-        fill_candidate_end = selected_end_wide > {1'b0, end_q} ? end_q : selected_end_wide[31:0];
-      end
-    endcase
   end
   assign ram_wen=fill_is_data_q && span_rsp_valid;
 `ifdef NPU_SIM_ASSERT
@@ -1092,12 +1246,6 @@ module conv_windowed_cache #(
       // 运行状态在同一边沿清除；未启用期间的读取结果由运行状态统一屏蔽。
       always_comb begin
         source_valid_next = lookup_source_valid;
-        case (^{rst_n, cfg_valid && cfg_ready_int})
-          1'b0, 1'b1: begin end
-          default: begin
-            source_valid_next = {4{lookup_valid_saved}};
-          end
-        endcase
       end
       assign metadata_lookup_valid_next[metadata_way] = lookup_valid_next;
     end else begin : g_queued_lookup
@@ -1118,11 +1266,6 @@ module conv_windowed_cache #(
     );
     always_comb begin
       selected_metadata_ready = metadata_ready_parallel;
-      case (^{fg_state, bypass_q, demand_filled, work_lookup_ready, demand_lookup_ready,
-               req_fire, lookup_range, demand_fill_way, work_tag_hits, demand_tag_hits})
-        1'b0, 1'b1: begin end
-        default: selected_metadata_ready = metadata_hit && lookup_way == WI'(metadata_way);
-      endcase
     end
     conv_cache_metadata_way #(
       .p_sets(SETS), .p_demand_depth(DEMAND_DEPTH), .p_preview_request(p_preview_request), .p_set_width(SI),
