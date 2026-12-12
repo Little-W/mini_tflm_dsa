@@ -17,168 +17,250 @@ module soc_axi_interconnect #(
     parameter logic [31:0] UART_BASE     = 32'h0200_0000,
     parameter logic [31:0] SOC_CTRL_BASE = 32'h2000_0000
 ) (
-    input  wire                         clk /* 模块工作时钟。 */,
-    input  wire                         rst_n /* 低电平有效复位。 */,
-    input  wire                         npu_bus_lock /* NPU 事务对共享存储端口的独占请求。 */,
-    input  wire                         npu_priority /* NPU 忙碌时的共享存储严格优先仲裁请求。 */,
+    input wire                         clk /* 模块工作时钟。 */,
+    input wire                         rst_n /* 低电平有效复位。 */,
+    input wire                         npu_bus_lock /* NPU 事务对共享存储端口的独占请求。 */,
+    input wire                         npu_priority /* NPU 忙碌时的共享存储严格优先仲裁请求。 */,
 
-    input  wire                         s0_axi_arvalid /* 第零个 AXI 输入接口的读地址有效。 */,
-    output logic                        s0_axi_arready /* 第零个 AXI 输入接口的可接收读地址。 */,
-    input  wire [ADDR_WIDTH-1:0]        s0_axi_araddr /* 第零个 AXI 输入接口的读地址。 */,
-    input  wire [3:0]                   s0_axi_arcache /* 第零个 AXI 输入接口的读事务缓存属性。 */,
-    input  wire [2:0]                   s0_axi_arprot /* 第零个 AXI 输入接口的读访问保护属性。 */,
-    input  wire [1:0]                   s0_axi_arlock /* 第零个 AXI 输入接口的读事务锁定属性。 */,
-    input  wire [1:0]                   s0_axi_arburst /* 第零个 AXI 输入接口的读突发地址模式。 */,
-    input  wire [7:0]                   s0_axi_arlen /* 第零个 AXI 输入接口的读突发拍数减一。 */,
-    input  wire [2:0]                   s0_axi_arsize /* 第零个 AXI 输入接口的读取每拍字节数的以二为底对数。 */,
-    output logic                        s0_axi_rvalid /* 第零个 AXI 输入接口的读响应有效。 */,
-    input  wire                         s0_axi_rready /* 第零个 AXI 输入接口的可接收读响应。 */,
-    output logic [31:0]                 s0_axi_rdata /* 第零个 AXI 输入接口的读取数据。 */,
-    output logic [1:0]                  s0_axi_rresp /* 第零个 AXI 输入接口的读响应状态。 */,
-    output logic                        s0_axi_rlast /* 第零个 AXI 输入接口的读突发的最后一拍。 */,
-    input  wire                         s0_axi_awvalid /* 第零个 AXI 输入接口的写地址有效。 */,
-    output logic                        s0_axi_awready /* 第零个 AXI 输入接口的可接收写地址。 */,
-    input  wire [ADDR_WIDTH-1:0]        s0_axi_awaddr /* 第零个 AXI 输入接口的写地址。 */,
+    input wire                         s0_axi_arvalid /* 第零个 AXI 输入接口的读地址有效。 */,
+    output wire                        s0_axi_arready /* 第零个 AXI 输入接口的可接收读地址。 */,
+    input wire [ADDR_WIDTH-1:0]        s0_axi_araddr /* 第零个 AXI 输入接口的读地址。 */,
+    input wire [3:0]                   s0_axi_arcache /* 第零个 AXI 输入接口的读事务缓存属性。 */,
+    input wire [2:0]                   s0_axi_arprot /* 第零个 AXI 输入接口的读访问保护属性。 */,
+    input wire [1:0]                   s0_axi_arlock /* 第零个 AXI 输入接口的读事务锁定属性。 */,
+    input wire [1:0]                   s0_axi_arburst /* 第零个 AXI 输入接口的读突发地址模式。 */,
+    input wire [7:0]                   s0_axi_arlen /* 第零个 AXI 输入接口的读突发拍数减一。 */,
+    input wire [2:0]                   s0_axi_arsize /* 第零个 AXI 输入接口的读取每拍字节数的以二为底对数。 */,
+    output wire                        s0_axi_rvalid /* 第零个 AXI 输入接口的读响应有效。 */,
+    input wire                         s0_axi_rready /* 第零个 AXI 输入接口的可接收读响应。 */,
+    output wire [31:0]                 s0_axi_rdata /* 第零个 AXI 输入接口的读取数据。 */,
+    output wire [1:0]                  s0_axi_rresp /* 第零个 AXI 输入接口的读响应状态。 */,
+    output wire                        s0_axi_rlast /* 第零个 AXI 输入接口的读突发的最后一拍。 */,
+    input wire                         s0_axi_awvalid /* 第零个 AXI 输入接口的写地址有效。 */,
+    output wire                        s0_axi_awready /* 第零个 AXI 输入接口的可接收写地址。 */,
+    input wire [ADDR_WIDTH-1:0]        s0_axi_awaddr /* 第零个 AXI 输入接口的写地址。 */,
     input wire [4:0] i_cpu_aw_dest_flags = 5'b0 /* 已与第零个写地址同步保存的目的端口标志。 */,
-    input  wire [3:0]                   s0_axi_awcache /* 第零个 AXI 输入接口的写事务缓存属性。 */,
-    input  wire [2:0]                   s0_axi_awprot /* 第零个 AXI 输入接口的写访问保护属性。 */,
-    input  wire [1:0]                   s0_axi_awlock /* 第零个 AXI 输入接口的写事务锁定属性。 */,
-    input  wire [1:0]                   s0_axi_awburst /* 第零个 AXI 输入接口的写突发地址模式。 */,
-    input  wire [7:0]                   s0_axi_awlen /* 第零个 AXI 输入接口的写突发拍数减一。 */,
-    input  wire [2:0]                   s0_axi_awsize /* 第零个 AXI 输入接口的写入每拍字节数的以二为底对数。 */,
-    input  wire                         s0_axi_wvalid /* 第零个 AXI 输入接口的写数据有效。 */,
-    output logic                        s0_axi_wready /* 第零个 AXI 输入接口的可接收写数据。 */,
-    input  wire [31:0]                  s0_axi_wdata /* 第零个 AXI 输入接口的写入数据。 */,
-    input  wire [3:0]                   s0_axi_wstrb /* 第零个 AXI 输入接口的写入字节使能。 */,
-    input  wire                         s0_axi_wlast /* 第零个 AXI 输入接口的写突发的最后一拍。 */,
-    output logic                        s0_axi_bvalid /* 第零个 AXI 输入接口的写响应有效。 */,
-    input  wire                         s0_axi_bready /* 第零个 AXI 输入接口的可接收写响应。 */,
-    output logic [1:0]                  s0_axi_bresp /* 第零个 AXI 输入接口的写响应状态。 */,
+    input wire [3:0]                   s0_axi_awcache /* 第零个 AXI 输入接口的写事务缓存属性。 */,
+    input wire [2:0]                   s0_axi_awprot /* 第零个 AXI 输入接口的写访问保护属性。 */,
+    input wire [1:0]                   s0_axi_awlock /* 第零个 AXI 输入接口的写事务锁定属性。 */,
+    input wire [1:0]                   s0_axi_awburst /* 第零个 AXI 输入接口的写突发地址模式。 */,
+    input wire [7:0]                   s0_axi_awlen /* 第零个 AXI 输入接口的写突发拍数减一。 */,
+    input wire [2:0]                   s0_axi_awsize /* 第零个 AXI 输入接口的写入每拍字节数的以二为底对数。 */,
+    input wire                         s0_axi_wvalid /* 第零个 AXI 输入接口的写数据有效。 */,
+    output wire                        s0_axi_wready /* 第零个 AXI 输入接口的可接收写数据。 */,
+    input wire [31:0]                  s0_axi_wdata /* 第零个 AXI 输入接口的写入数据。 */,
+    input wire [3:0]                   s0_axi_wstrb /* 第零个 AXI 输入接口的写入字节使能。 */,
+    input wire                         s0_axi_wlast /* 第零个 AXI 输入接口的写突发的最后一拍。 */,
+    output wire                        s0_axi_bvalid /* 第零个 AXI 输入接口的写响应有效。 */,
+    input wire                         s0_axi_bready /* 第零个 AXI 输入接口的可接收写响应。 */,
+    output wire [1:0]                  s0_axi_bresp /* 第零个 AXI 输入接口的写响应状态。 */,
 
-    input  wire                         s1_axi_arvalid /* 第一个 AXI 输入接口的读地址有效。 */,
-    output logic                        s1_axi_arready /* 第一个 AXI 输入接口的可接收读地址。 */,
-    input  wire [ADDR_WIDTH-1:0]        s1_axi_araddr /* 第一个 AXI 输入接口的读地址。 */,
-    input  wire [3:0]                   s1_axi_arcache /* 第一个 AXI 输入接口的读事务缓存属性。 */,
-    input  wire [2:0]                   s1_axi_arprot /* 第一个 AXI 输入接口的读访问保护属性。 */,
-    input  wire [1:0]                   s1_axi_arlock /* 第一个 AXI 输入接口的读事务锁定属性。 */,
-    input  wire [1:0]                   s1_axi_arburst /* 第一个 AXI 输入接口的读突发地址模式。 */,
-    input  wire [7:0]                   s1_axi_arlen /* 第一个 AXI 输入接口的读突发拍数减一。 */,
-    input  wire [2:0]                   s1_axi_arsize /* 第一个 AXI 输入接口的读取每拍字节数的以二为底对数。 */,
-    output logic                        s1_axi_rvalid /* 第一个 AXI 输入接口的读响应有效。 */,
-    input  wire                         s1_axi_rready /* 第一个 AXI 输入接口的可接收读响应。 */,
-    output logic [DATA_WIDTH-1:0]       s1_axi_rdata /* 第一个 AXI 输入接口的读取数据。 */,
-    output logic [1:0]                  s1_axi_rresp /* 第一个 AXI 输入接口的读响应状态。 */,
-    output logic                        s1_axi_rlast /* 第一个 AXI 输入接口的读突发的最后一拍。 */,
-    input  wire                         s1_axi_awvalid /* 第一个 AXI 输入接口的写地址有效。 */,
-    output logic                        s1_axi_awready /* 第一个 AXI 输入接口的可接收写地址。 */,
-    input  wire [ADDR_WIDTH-1:0]        s1_axi_awaddr /* 第一个 AXI 输入接口的写地址。 */,
-    input  wire [3:0]                   s1_axi_awcache /* 第一个 AXI 输入接口的写事务缓存属性。 */,
-    input  wire [2:0]                   s1_axi_awprot /* 第一个 AXI 输入接口的写访问保护属性。 */,
-    input  wire [1:0]                   s1_axi_awlock /* 第一个 AXI 输入接口的写事务锁定属性。 */,
-    input  wire [1:0]                   s1_axi_awburst /* 第一个 AXI 输入接口的写突发地址模式。 */,
-    input  wire [7:0]                   s1_axi_awlen /* 第一个 AXI 输入接口的写突发拍数减一。 */,
-    input  wire [2:0]                   s1_axi_awsize /* 第一个 AXI 输入接口的写入每拍字节数的以二为底对数。 */,
-    input  wire                         s1_axi_wvalid /* 第一个 AXI 输入接口的写数据有效。 */,
-    output logic                        s1_axi_wready /* 第一个 AXI 输入接口的可接收写数据。 */,
-    input  wire [DATA_WIDTH-1:0]        s1_axi_wdata /* 第一个 AXI 输入接口的写入数据。 */,
-    input  wire [DATA_WIDTH/8-1:0]      s1_axi_wstrb /* 第一个 AXI 输入接口的写入字节使能。 */,
-    input  wire                         s1_axi_wlast /* 第一个 AXI 输入接口的写突发的最后一拍。 */,
-    output logic                        s1_axi_bvalid /* 第一个 AXI 输入接口的写响应有效。 */,
-    input  wire                         s1_axi_bready /* 第一个 AXI 输入接口的可接收写响应。 */,
-    output logic [1:0]                  s1_axi_bresp /* 第一个 AXI 输入接口的写响应状态。 */,
+    input wire                         s1_axi_arvalid /* 第一个 AXI 输入接口的读地址有效。 */,
+    output wire                        s1_axi_arready /* 第一个 AXI 输入接口的可接收读地址。 */,
+    input wire [ADDR_WIDTH-1:0]        s1_axi_araddr /* 第一个 AXI 输入接口的读地址。 */,
+    input wire [3:0]                   s1_axi_arcache /* 第一个 AXI 输入接口的读事务缓存属性。 */,
+    input wire [2:0]                   s1_axi_arprot /* 第一个 AXI 输入接口的读访问保护属性。 */,
+    input wire [1:0]                   s1_axi_arlock /* 第一个 AXI 输入接口的读事务锁定属性。 */,
+    input wire [1:0]                   s1_axi_arburst /* 第一个 AXI 输入接口的读突发地址模式。 */,
+    input wire [7:0]                   s1_axi_arlen /* 第一个 AXI 输入接口的读突发拍数减一。 */,
+    input wire [2:0]                   s1_axi_arsize /* 第一个 AXI 输入接口的读取每拍字节数的以二为底对数。 */,
+    output wire                        s1_axi_rvalid /* 第一个 AXI 输入接口的读响应有效。 */,
+    input wire                         s1_axi_rready /* 第一个 AXI 输入接口的可接收读响应。 */,
+    output wire [DATA_WIDTH-1:0]       s1_axi_rdata /* 第一个 AXI 输入接口的读取数据。 */,
+    output wire [1:0]                  s1_axi_rresp /* 第一个 AXI 输入接口的读响应状态。 */,
+    output wire                        s1_axi_rlast /* 第一个 AXI 输入接口的读突发的最后一拍。 */,
+    input wire                         s1_axi_awvalid /* 第一个 AXI 输入接口的写地址有效。 */,
+    output wire                        s1_axi_awready /* 第一个 AXI 输入接口的可接收写地址。 */,
+    input wire [ADDR_WIDTH-1:0]        s1_axi_awaddr /* 第一个 AXI 输入接口的写地址。 */,
+    input wire [3:0]                   s1_axi_awcache /* 第一个 AXI 输入接口的写事务缓存属性。 */,
+    input wire [2:0]                   s1_axi_awprot /* 第一个 AXI 输入接口的写访问保护属性。 */,
+    input wire [1:0]                   s1_axi_awlock /* 第一个 AXI 输入接口的写事务锁定属性。 */,
+    input wire [1:0]                   s1_axi_awburst /* 第一个 AXI 输入接口的写突发地址模式。 */,
+    input wire [7:0]                   s1_axi_awlen /* 第一个 AXI 输入接口的写突发拍数减一。 */,
+    input wire [2:0]                   s1_axi_awsize /* 第一个 AXI 输入接口的写入每拍字节数的以二为底对数。 */,
+    input wire                         s1_axi_wvalid /* 第一个 AXI 输入接口的写数据有效。 */,
+    output wire                        s1_axi_wready /* 第一个 AXI 输入接口的可接收写数据。 */,
+    input wire [DATA_WIDTH-1:0]        s1_axi_wdata /* 第一个 AXI 输入接口的写入数据。 */,
+    input wire [DATA_WIDTH/8-1:0]      s1_axi_wstrb /* 第一个 AXI 输入接口的写入字节使能。 */,
+    input wire                         s1_axi_wlast /* 第一个 AXI 输入接口的写突发的最后一拍。 */,
+    output wire                        s1_axi_bvalid /* 第一个 AXI 输入接口的写响应有效。 */,
+    input wire                         s1_axi_bready /* 第一个 AXI 输入接口的可接收写响应。 */,
+    output wire [1:0]                  s1_axi_bresp /* 第一个 AXI 输入接口的写响应状态。 */,
 
-    output logic                        m_ram_arvalid /* 共享存储器 AXI 接口的读地址有效。 */,
-    input  wire                         m_ram_arready /* 共享存储器 AXI 接口的可接收读地址。 */,
-    output logic [ADDR_WIDTH-1:0]       m_ram_araddr /* 共享存储器 AXI 接口的读地址。 */,
-    output logic [3:0]                  m_ram_arcache /* 共享存储器 AXI 接口的读事务缓存属性。 */,
-    output logic [2:0]                  m_ram_arprot /* 共享存储器 AXI 接口的读访问保护属性。 */,
-    output logic [1:0]                  m_ram_arlock /* 共享存储器 AXI 接口的读事务锁定属性。 */,
-    output logic [1:0]                  m_ram_arburst /* 共享存储器 AXI 接口的读突发地址模式。 */,
-    output logic [7:0]                  m_ram_arlen /* 共享存储器 AXI 接口的读突发拍数减一。 */,
-    output logic [2:0]                  m_ram_arsize /* 共享存储器 AXI 接口的读取每拍字节数的以二为底对数。 */,
-    input  wire                         m_ram_rvalid /* 共享存储器 AXI 接口的读响应有效。 */,
-    output logic                        m_ram_rready /* 共享存储器 AXI 接口的可接收读响应。 */,
-    input  wire [DATA_WIDTH-1:0]        m_ram_rdata /* 共享存储器 AXI 接口的读取数据。 */,
-    input  wire [1:0]                   m_ram_rresp /* 共享存储器 AXI 接口的读响应状态。 */,
-    input  wire                         m_ram_rlast /* 共享存储器 AXI 接口的读突发的最后一拍。 */,
-    output logic                        m_ram_awvalid /* 共享存储器 AXI 接口的写地址有效。 */,
-    input  wire                         m_ram_awready /* 共享存储器 AXI 接口的可接收写地址。 */,
-    output logic [ADDR_WIDTH-1:0]       m_ram_awaddr /* 共享存储器 AXI 接口的写地址。 */,
-    output logic [3:0]                  m_ram_awcache /* 共享存储器 AXI 接口的写事务缓存属性。 */,
-    output logic [2:0]                  m_ram_awprot /* 共享存储器 AXI 接口的写访问保护属性。 */,
-    output logic [1:0]                  m_ram_awlock /* 共享存储器 AXI 接口的写事务锁定属性。 */,
-    output logic [1:0]                  m_ram_awburst /* 共享存储器 AXI 接口的写突发地址模式。 */,
-    output logic [7:0]                  m_ram_awlen /* 共享存储器 AXI 接口的写突发拍数减一。 */,
-    output logic [2:0]                  m_ram_awsize /* 共享存储器 AXI 接口的写入每拍字节数的以二为底对数。 */,
-    output logic                        m_ram_wvalid /* 共享存储器 AXI 接口的写数据有效。 */,
-    input  wire                         m_ram_wready /* 共享存储器 AXI 接口的可接收写数据。 */,
-    output logic [DATA_WIDTH-1:0]       m_ram_wdata /* 共享存储器 AXI 接口的写入数据。 */,
-    output logic [DATA_WIDTH/8-1:0]     m_ram_wstrb /* 共享存储器 AXI 接口的写入字节使能。 */,
-    output logic                        m_ram_wlast /* 共享存储器 AXI 接口的写突发的最后一拍。 */,
-    input  wire                         m_ram_bvalid /* 共享存储器 AXI 接口的写响应有效。 */,
-    output logic                        m_ram_bready /* 共享存储器 AXI 接口的可接收写响应。 */,
-    input  wire [1:0]                   m_ram_bresp /* 共享存储器 AXI 接口的写响应状态。 */,
+    output wire                        m_ram_arvalid /* 共享存储器 AXI 接口的读地址有效。 */,
+    input wire                         m_ram_arready /* 共享存储器 AXI 接口的可接收读地址。 */,
+    output wire [ADDR_WIDTH-1:0]       m_ram_araddr /* 共享存储器 AXI 接口的读地址。 */,
+    output wire [3:0]                  m_ram_arcache /* 共享存储器 AXI 接口的读事务缓存属性。 */,
+    output wire [2:0]                  m_ram_arprot /* 共享存储器 AXI 接口的读访问保护属性。 */,
+    output wire [1:0]                  m_ram_arlock /* 共享存储器 AXI 接口的读事务锁定属性。 */,
+    output wire [1:0]                  m_ram_arburst /* 共享存储器 AXI 接口的读突发地址模式。 */,
+    output wire [7:0]                  m_ram_arlen /* 共享存储器 AXI 接口的读突发拍数减一。 */,
+    output wire [2:0]                  m_ram_arsize /* 共享存储器 AXI 接口的读取每拍字节数的以二为底对数。 */,
+    input wire                         m_ram_rvalid /* 共享存储器 AXI 接口的读响应有效。 */,
+    output wire                        m_ram_rready /* 共享存储器 AXI 接口的可接收读响应。 */,
+    input wire [DATA_WIDTH-1:0]        m_ram_rdata /* 共享存储器 AXI 接口的读取数据。 */,
+    input wire [1:0]                   m_ram_rresp /* 共享存储器 AXI 接口的读响应状态。 */,
+    input wire                         m_ram_rlast /* 共享存储器 AXI 接口的读突发的最后一拍。 */,
+    output wire                        m_ram_awvalid /* 共享存储器 AXI 接口的写地址有效。 */,
+    input wire                         m_ram_awready /* 共享存储器 AXI 接口的可接收写地址。 */,
+    output wire [ADDR_WIDTH-1:0]       m_ram_awaddr /* 共享存储器 AXI 接口的写地址。 */,
+    output wire [3:0]                  m_ram_awcache /* 共享存储器 AXI 接口的写事务缓存属性。 */,
+    output wire [2:0]                  m_ram_awprot /* 共享存储器 AXI 接口的写访问保护属性。 */,
+    output wire [1:0]                  m_ram_awlock /* 共享存储器 AXI 接口的写事务锁定属性。 */,
+    output wire [1:0]                  m_ram_awburst /* 共享存储器 AXI 接口的写突发地址模式。 */,
+    output wire [7:0]                  m_ram_awlen /* 共享存储器 AXI 接口的写突发拍数减一。 */,
+    output wire [2:0]                  m_ram_awsize /* 共享存储器 AXI 接口的写入每拍字节数的以二为底对数。 */,
+    output wire                        m_ram_wvalid /* 共享存储器 AXI 接口的写数据有效。 */,
+    input wire                         m_ram_wready /* 共享存储器 AXI 接口的可接收写数据。 */,
+    output wire [DATA_WIDTH-1:0]       m_ram_wdata /* 共享存储器 AXI 接口的写入数据。 */,
+    output wire [DATA_WIDTH/8-1:0]     m_ram_wstrb /* 共享存储器 AXI 接口的写入字节使能。 */,
+    output wire                        m_ram_wlast /* 共享存储器 AXI 接口的写突发的最后一拍。 */,
+    input wire                         m_ram_bvalid /* 共享存储器 AXI 接口的写响应有效。 */,
+    output wire                        m_ram_bready /* 共享存储器 AXI 接口的可接收写响应。 */,
+    input wire [1:0]                   m_ram_bresp /* 共享存储器 AXI 接口的写响应状态。 */,
 
     output wire [15:0]                  m_npu_awaddr /* NPU 控制寄存器 AXI-Lite 接口的写地址。 */,
     output wire [2:0]                   m_npu_awprot /* NPU 控制寄存器 AXI-Lite 接口的写访问保护属性。 */,
     output wire                         m_npu_awvalid /* NPU 控制寄存器 AXI-Lite 接口的写地址有效。 */,
-    input  wire                         m_npu_awready /* NPU 控制寄存器 AXI-Lite 接口的可接收写地址。 */,
+    input wire                         m_npu_awready /* NPU 控制寄存器 AXI-Lite 接口的可接收写地址。 */,
     output wire [31:0]                  m_npu_wdata /* NPU 控制寄存器 AXI-Lite 接口的写入数据。 */,
     output wire [3:0]                   m_npu_wstrb /* NPU 控制寄存器 AXI-Lite 接口的写入字节使能。 */,
     output wire                         m_npu_wvalid /* NPU 控制寄存器 AXI-Lite 接口的写数据有效。 */,
-    input  wire                         m_npu_wready /* NPU 控制寄存器 AXI-Lite 接口的可接收写数据。 */,
-    input  wire [1:0]                   m_npu_bresp /* NPU 控制寄存器 AXI-Lite 接口的写响应状态。 */,
-    input  wire                         m_npu_bvalid /* NPU 控制寄存器 AXI-Lite 接口的写响应有效。 */,
+    input wire                         m_npu_wready /* NPU 控制寄存器 AXI-Lite 接口的可接收写数据。 */,
+    input wire [1:0]                   m_npu_bresp /* NPU 控制寄存器 AXI-Lite 接口的写响应状态。 */,
+    input wire                         m_npu_bvalid /* NPU 控制寄存器 AXI-Lite 接口的写响应有效。 */,
     output wire                         m_npu_bready /* NPU 控制寄存器 AXI-Lite 接口的可接收写响应。 */,
     output wire [15:0]                  m_npu_araddr /* NPU 控制寄存器 AXI-Lite 接口的读地址。 */,
     output wire [2:0]                   m_npu_arprot /* NPU 控制寄存器 AXI-Lite 接口的读访问保护属性。 */,
     output wire                         m_npu_arvalid /* NPU 控制寄存器 AXI-Lite 接口的读地址有效。 */,
-    input  wire                         m_npu_arready /* NPU 控制寄存器 AXI-Lite 接口的可接收读地址。 */,
-    input  wire [31:0]                  m_npu_rdata /* NPU 控制寄存器 AXI-Lite 接口的读取数据。 */,
-    input  wire [1:0]                   m_npu_rresp /* NPU 控制寄存器 AXI-Lite 接口的读响应状态。 */,
-    input  wire                         m_npu_rvalid /* NPU 控制寄存器 AXI-Lite 接口的读响应有效。 */,
+    input wire                         m_npu_arready /* NPU 控制寄存器 AXI-Lite 接口的可接收读地址。 */,
+    input wire [31:0]                  m_npu_rdata /* NPU 控制寄存器 AXI-Lite 接口的读取数据。 */,
+    input wire [1:0]                   m_npu_rresp /* NPU 控制寄存器 AXI-Lite 接口的读响应状态。 */,
+    input wire                         m_npu_rvalid /* NPU 控制寄存器 AXI-Lite 接口的读响应有效。 */,
     output wire                         m_npu_rready /* NPU 控制寄存器 AXI-Lite 接口的可接收读响应。 */,
 
     output wire [31:0]                  m_uart_awaddr /* UART 寄存器 AXI-Lite 接口的写地址。 */,
     output wire [2:0]                   m_uart_awprot /* UART 寄存器 AXI-Lite 接口的写访问保护属性。 */,
     output wire                         m_uart_awvalid /* UART 寄存器 AXI-Lite 接口的写地址有效。 */,
-    input  wire                         m_uart_awready /* UART 寄存器 AXI-Lite 接口的可接收写地址。 */,
+    input wire                         m_uart_awready /* UART 寄存器 AXI-Lite 接口的可接收写地址。 */,
     output wire [31:0]                  m_uart_wdata /* UART 寄存器 AXI-Lite 接口的写入数据。 */,
     output wire [3:0]                   m_uart_wstrb /* UART 寄存器 AXI-Lite 接口的写入字节使能。 */,
     output wire                         m_uart_wvalid /* UART 寄存器 AXI-Lite 接口的写数据有效。 */,
-    input  wire                         m_uart_wready /* UART 寄存器 AXI-Lite 接口的可接收写数据。 */,
-    input  wire [1:0]                   m_uart_bresp /* UART 寄存器 AXI-Lite 接口的写响应状态。 */,
-    input  wire                         m_uart_bvalid /* UART 寄存器 AXI-Lite 接口的写响应有效。 */,
+    input wire                         m_uart_wready /* UART 寄存器 AXI-Lite 接口的可接收写数据。 */,
+    input wire [1:0]                   m_uart_bresp /* UART 寄存器 AXI-Lite 接口的写响应状态。 */,
+    input wire                         m_uart_bvalid /* UART 寄存器 AXI-Lite 接口的写响应有效。 */,
     output wire                         m_uart_bready /* UART 寄存器 AXI-Lite 接口的可接收写响应。 */,
     output wire [31:0]                  m_uart_araddr /* UART 寄存器 AXI-Lite 接口的读地址。 */,
     output wire [2:0]                   m_uart_arprot /* UART 寄存器 AXI-Lite 接口的读访问保护属性。 */,
     output wire                         m_uart_arvalid /* UART 寄存器 AXI-Lite 接口的读地址有效。 */,
-    input  wire                         m_uart_arready /* UART 寄存器 AXI-Lite 接口的可接收读地址。 */,
-    input  wire [31:0]                  m_uart_rdata /* UART 寄存器 AXI-Lite 接口的读取数据。 */,
-    input  wire [1:0]                   m_uart_rresp /* UART 寄存器 AXI-Lite 接口的读响应状态。 */,
-    input  wire                         m_uart_rvalid /* UART 寄存器 AXI-Lite 接口的读响应有效。 */,
+    input wire                         m_uart_arready /* UART 寄存器 AXI-Lite 接口的可接收读地址。 */,
+    input wire [31:0]                  m_uart_rdata /* UART 寄存器 AXI-Lite 接口的读取数据。 */,
+    input wire [1:0]                   m_uart_rresp /* UART 寄存器 AXI-Lite 接口的读响应状态。 */,
+    input wire                         m_uart_rvalid /* UART 寄存器 AXI-Lite 接口的读响应有效。 */,
     output wire                         m_uart_rready /* UART 寄存器 AXI-Lite 接口的可接收读响应。 */,
 
     output wire [31:0]                  m_ctrl_awaddr /* SoC 控制寄存器 AXI-Lite 接口的写地址。 */,
     output wire [2:0]                   m_ctrl_awprot /* SoC 控制寄存器 AXI-Lite 接口的写访问保护属性。 */,
     output wire                         m_ctrl_awvalid /* SoC 控制寄存器 AXI-Lite 接口的写地址有效。 */,
-    input  wire                         m_ctrl_awready /* SoC 控制寄存器 AXI-Lite 接口的可接收写地址。 */,
+    input wire                         m_ctrl_awready /* SoC 控制寄存器 AXI-Lite 接口的可接收写地址。 */,
     output wire [31:0]                  m_ctrl_wdata /* SoC 控制寄存器 AXI-Lite 接口的写入数据。 */,
     output wire [3:0]                   m_ctrl_wstrb /* SoC 控制寄存器 AXI-Lite 接口的写入字节使能。 */,
     output wire                         m_ctrl_wvalid /* SoC 控制寄存器 AXI-Lite 接口的写数据有效。 */,
-    input  wire                         m_ctrl_wready /* SoC 控制寄存器 AXI-Lite 接口的可接收写数据。 */,
-    input  wire [1:0]                   m_ctrl_bresp /* SoC 控制寄存器 AXI-Lite 接口的写响应状态。 */,
-    input  wire                         m_ctrl_bvalid /* SoC 控制寄存器 AXI-Lite 接口的写响应有效。 */,
+    input wire                         m_ctrl_wready /* SoC 控制寄存器 AXI-Lite 接口的可接收写数据。 */,
+    input wire [1:0]                   m_ctrl_bresp /* SoC 控制寄存器 AXI-Lite 接口的写响应状态。 */,
+    input wire                         m_ctrl_bvalid /* SoC 控制寄存器 AXI-Lite 接口的写响应有效。 */,
     output wire                         m_ctrl_bready /* SoC 控制寄存器 AXI-Lite 接口的可接收写响应。 */,
     output wire [31:0]                  m_ctrl_araddr /* SoC 控制寄存器 AXI-Lite 接口的读地址。 */,
     output wire [2:0]                   m_ctrl_arprot /* SoC 控制寄存器 AXI-Lite 接口的读访问保护属性。 */,
     output wire                         m_ctrl_arvalid /* SoC 控制寄存器 AXI-Lite 接口的读地址有效。 */,
-    input  wire                         m_ctrl_arready /* SoC 控制寄存器 AXI-Lite 接口的可接收读地址。 */,
-    input  wire [31:0]                  m_ctrl_rdata /* SoC 控制寄存器 AXI-Lite 接口的读取数据。 */,
-    input  wire [1:0]                   m_ctrl_rresp /* SoC 控制寄存器 AXI-Lite 接口的读响应状态。 */,
-    input  wire                         m_ctrl_rvalid /* SoC 控制寄存器 AXI-Lite 接口的读响应有效。 */,
+    input wire                         m_ctrl_arready /* SoC 控制寄存器 AXI-Lite 接口的可接收读地址。 */,
+    input wire [31:0]                  m_ctrl_rdata /* SoC 控制寄存器 AXI-Lite 接口的读取数据。 */,
+    input wire [1:0]                   m_ctrl_rresp /* SoC 控制寄存器 AXI-Lite 接口的读响应状态。 */,
+    input wire                         m_ctrl_rvalid /* SoC 控制寄存器 AXI-Lite 接口的读响应有效。 */,
     output wire                         m_ctrl_rready /* SoC 控制寄存器 AXI-Lite 接口的可接收读响应。 */
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic s0_axi_arready_int;
+    assign s0_axi_arready = s0_axi_arready_int;
+    logic s0_axi_rvalid_int;
+    assign s0_axi_rvalid = s0_axi_rvalid_int;
+    logic [31:0] s0_axi_rdata_int;
+    assign s0_axi_rdata = s0_axi_rdata_int;
+    logic [1:0] s0_axi_rresp_int;
+    assign s0_axi_rresp = s0_axi_rresp_int;
+    logic s0_axi_rlast_int;
+    assign s0_axi_rlast = s0_axi_rlast_int;
+    logic s0_axi_awready_int;
+    assign s0_axi_awready = s0_axi_awready_int;
+    logic s0_axi_wready_int;
+    assign s0_axi_wready = s0_axi_wready_int;
+    logic s0_axi_bvalid_int;
+    assign s0_axi_bvalid = s0_axi_bvalid_int;
+    logic [1:0] s0_axi_bresp_int;
+    assign s0_axi_bresp = s0_axi_bresp_int;
+    logic s1_axi_arready_int;
+    assign s1_axi_arready = s1_axi_arready_int;
+    logic s1_axi_rvalid_int;
+    assign s1_axi_rvalid = s1_axi_rvalid_int;
+    logic [DATA_WIDTH-1:0] s1_axi_rdata_int;
+    assign s1_axi_rdata = s1_axi_rdata_int;
+    logic [1:0] s1_axi_rresp_int;
+    assign s1_axi_rresp = s1_axi_rresp_int;
+    logic s1_axi_rlast_int;
+    assign s1_axi_rlast = s1_axi_rlast_int;
+    logic s1_axi_awready_int;
+    assign s1_axi_awready = s1_axi_awready_int;
+    logic s1_axi_wready_int;
+    assign s1_axi_wready = s1_axi_wready_int;
+    logic s1_axi_bvalid_int;
+    assign s1_axi_bvalid = s1_axi_bvalid_int;
+    logic [1:0] s1_axi_bresp_int;
+    assign s1_axi_bresp = s1_axi_bresp_int;
+    logic m_ram_arvalid_int;
+    assign m_ram_arvalid = m_ram_arvalid_int;
+    logic [ADDR_WIDTH-1:0] m_ram_araddr_int;
+    assign m_ram_araddr = m_ram_araddr_int;
+    logic [3:0] m_ram_arcache_int;
+    assign m_ram_arcache = m_ram_arcache_int;
+    logic [2:0] m_ram_arprot_int;
+    assign m_ram_arprot = m_ram_arprot_int;
+    logic [1:0] m_ram_arlock_int;
+    assign m_ram_arlock = m_ram_arlock_int;
+    logic [1:0] m_ram_arburst_int;
+    assign m_ram_arburst = m_ram_arburst_int;
+    logic [7:0] m_ram_arlen_int;
+    assign m_ram_arlen = m_ram_arlen_int;
+    logic [2:0] m_ram_arsize_int;
+    assign m_ram_arsize = m_ram_arsize_int;
+    logic m_ram_rready_int;
+    assign m_ram_rready = m_ram_rready_int;
+    logic m_ram_awvalid_int;
+    assign m_ram_awvalid = m_ram_awvalid_int;
+    logic [ADDR_WIDTH-1:0] m_ram_awaddr_int;
+    assign m_ram_awaddr = m_ram_awaddr_int;
+    logic [3:0] m_ram_awcache_int;
+    assign m_ram_awcache = m_ram_awcache_int;
+    logic [2:0] m_ram_awprot_int;
+    assign m_ram_awprot = m_ram_awprot_int;
+    logic [1:0] m_ram_awlock_int;
+    assign m_ram_awlock = m_ram_awlock_int;
+    logic [1:0] m_ram_awburst_int;
+    assign m_ram_awburst = m_ram_awburst_int;
+    logic [7:0] m_ram_awlen_int;
+    assign m_ram_awlen = m_ram_awlen_int;
+    logic [2:0] m_ram_awsize_int;
+    assign m_ram_awsize = m_ram_awsize_int;
+    logic m_ram_wvalid_int;
+    assign m_ram_wvalid = m_ram_wvalid_int;
+    logic [DATA_WIDTH-1:0] m_ram_wdata_int;
+    assign m_ram_wdata = m_ram_wdata_int;
+    logic [DATA_WIDTH/8-1:0] m_ram_wstrb_int;
+    assign m_ram_wstrb = m_ram_wstrb_int;
+    logic m_ram_wlast_int;
+    assign m_ram_wlast = m_ram_wlast_int;
+    logic m_ram_bready_int;
+    assign m_ram_bready = m_ram_bready_int;
+
 
     typedef enum logic [2:0] {
         D_RAM  = 3'd0,
@@ -370,7 +452,7 @@ module soc_axi_interconnect #(
     wire cpu_block_new_req = npu_bus_lock;
     wire cpu_arq_full  = cpu_arq_count_q == 2'd2;
     wire cpu_arq_valid = cpu_arq_valid_q;
-    wire cpu_arq_push  = s0_axi_arvalid && s0_axi_arready;
+    wire cpu_arq_push  = s0_axi_arvalid && s0_axi_arready_int;
     wire [ADDR_WIDTH-1:0] cpu_arq_addr = cpu_arq_rd_sel_q ? cpu_arq_addr_q[1] :
                                                              cpu_arq_addr_q[0];
     wire [3:0] cpu_arq_cache = cpu_arq_rd_sel_q ? cpu_arq_cache_q[1] :
@@ -392,7 +474,7 @@ module soc_axi_interconnect #(
                                                                   cpu_arq_dest_flags_q[0];
     wire [31:0] cpu_arq_addr32 = cpu_arq_addr[31:0];
 
-    wire cpu_r_last_hs = s0_axi_rvalid && s0_axi_rready && s0_axi_rlast;
+    wire cpu_r_last_hs = s0_axi_rvalid_int && s0_axi_rready && s0_axi_rlast_int;
     wire cpu_rd_issue_avail = !cpu_rd_active_q || (p_cpu_read_overlap && cpu_r_last_hs);
     wire cpu_issue_ar_allowed = !cpu_block_new_req ||
                                 (ram_ar_hold_q && (ram_ar_hold_owner_q == OWNER_CPU));
@@ -492,10 +574,10 @@ module soc_axi_interconnect #(
     wire ram_rd_yield = ram_rd_active_q && (ram_rd_owner_q == OWNER_CPU) && npu_ram_ar_req;
     wire ram_wr_yield = ram_wr_active_q && (ram_wr_owner_q == OWNER_CPU) && npu_ram_aw_req;
 
-    wire ram_ar_hs = m_ram_arvalid && m_ram_arready;
-    wire ram_r_last_hs = m_ram_rvalid && m_ram_rready && m_ram_rlast;
-    wire ram_aw_hs = m_ram_awvalid && m_ram_awready;
-    wire ram_b_hs = m_ram_bvalid && m_ram_bready;
+    wire ram_ar_hs = m_ram_arvalid_int && m_ram_arready;
+    wire ram_r_last_hs = m_ram_rvalid && m_ram_rready_int && m_ram_rlast;
+    wire ram_aw_hs = m_ram_awvalid_int && m_ram_awready;
+    wire ram_b_hs = m_ram_bvalid && m_ram_bready_int;
     wire ram_rd_slot_avail = !ram_read_full_q || ram_r_last_hs;
     wire ram_wr_slot_avail = !ram_write_full_q || ram_b_hs;
     wire cpu_ram_ar_hs = ram_ar_hs && ram_ar_from_cpu;
@@ -546,14 +628,14 @@ module soc_axi_interconnect #(
                 npu_bus_lock, npu_priority, ram_aw_hold_q, ram_aw_hold_owner_q,
                 s0_axi_awvalid, s1_axi_awvalid, cpu_aw_dest_flags,
                 m_ram_wready, m_npu_wready, m_uart_wready, m_ctrl_wready, err_bvalid_q})
-            1'b0, 1'b1: s0_axi_wready = cpu_w_ready_parallel;
-            default: s0_axi_wready = cpu_w_ready_four_state;
+            1'b0, 1'b1: s0_axi_wready_int = cpu_w_ready_parallel;
+            default: s0_axi_wready_int = cpu_w_ready_four_state;
         endcase
     end
 
-    wire cpu_aw_hs = s0_axi_awvalid && s0_axi_awready;
-    wire cpu_w_hs = s0_axi_wvalid && s0_axi_wready;
-    wire cpu_b_hs = s0_axi_bvalid && s0_axi_bready;
+    wire cpu_aw_hs = s0_axi_awvalid && s0_axi_awready_int;
+    wire cpu_w_hs = s0_axi_wvalid && s0_axi_wready_int;
+    wire cpu_b_hs = s0_axi_bvalid_int && s0_axi_bready;
     logic cpu_err_write_hs;
     // 错误地址同时接收地址与数据，直接使用本地响应容量计算接收条件。
     assign cpu_err_write_hs = cpu_issue_aw_allowed && s0_axi_awvalid &&
@@ -561,87 +643,87 @@ module soc_axi_interconnect #(
         (!cpu_wr_active_q || (cpu_wr_dest_q == D_ERR));
 
     always_comb begin
-        s0_axi_arready = !cpu_block_new_req && !cpu_arq_full;
-        s1_axi_arready = 1'b0;
-        s0_axi_rvalid  = 1'b0;
-        s0_axi_rdata   = '0;
-        s0_axi_rresp   = 2'b00;
-        s0_axi_rlast   = 1'b0;
-        s1_axi_rvalid  = 1'b0;
-        s1_axi_rdata   = '0;
-        s1_axi_rresp   = 2'b00;
-        s1_axi_rlast   = 1'b0;
-        m_ram_arvalid  = 1'b0;
-        m_ram_araddr   = '0;
-        m_ram_arcache  = 4'b0;
-        m_ram_arprot   = 3'b0;
-        m_ram_arlock   = 2'b0;
-        m_ram_arburst  = 2'b01;
-        m_ram_arlen    = 8'd0;
-        m_ram_arsize   = 3'd2;
-        m_ram_rready   = 1'b0;
+        s0_axi_arready_int = !cpu_block_new_req && !cpu_arq_full;
+        s1_axi_arready_int = 1'b0;
+        s0_axi_rvalid_int  = 1'b0;
+        s0_axi_rdata_int   = '0;
+        s0_axi_rresp_int   = 2'b00;
+        s0_axi_rlast_int   = 1'b0;
+        s1_axi_rvalid_int  = 1'b0;
+        s1_axi_rdata_int   = '0;
+        s1_axi_rresp_int   = 2'b00;
+        s1_axi_rlast_int   = 1'b0;
+        m_ram_arvalid_int  = 1'b0;
+        m_ram_araddr_int   = '0;
+        m_ram_arcache_int  = 4'b0;
+        m_ram_arprot_int   = 3'b0;
+        m_ram_arlock_int   = 2'b0;
+        m_ram_arburst_int  = 2'b01;
+        m_ram_arlen_int    = 8'd0;
+        m_ram_arsize_int   = 3'd2;
+        m_ram_rready_int   = 1'b0;
 
         if (ram_ar_from_npu) begin
-            m_ram_arvalid = npu_ram_ar_req && ram_rd_slot_avail && !ram_rd_yield;
-            m_ram_araddr  = s1_axi_araddr;
-            m_ram_arcache = s1_axi_arcache;
-            m_ram_arprot  = s1_axi_arprot;
-            m_ram_arlock  = s1_axi_arlock;
-            m_ram_arburst = s1_axi_arburst;
-            m_ram_arlen   = s1_axi_arlen;
-            m_ram_arsize  = s1_axi_arsize;
-            s1_axi_arready = m_ram_arready && ram_rd_slot_avail && !ram_rd_yield;
+            m_ram_arvalid_int = npu_ram_ar_req && ram_rd_slot_avail && !ram_rd_yield;
+            m_ram_araddr_int  = s1_axi_araddr;
+            m_ram_arcache_int = s1_axi_arcache;
+            m_ram_arprot_int  = s1_axi_arprot;
+            m_ram_arlock_int  = s1_axi_arlock;
+            m_ram_arburst_int = s1_axi_arburst;
+            m_ram_arlen_int   = s1_axi_arlen;
+            m_ram_arsize_int  = s1_axi_arsize;
+            s1_axi_arready_int = m_ram_arready && ram_rd_slot_avail && !ram_rd_yield;
         end else if (ram_ar_from_cpu) begin
-            m_ram_arvalid = cpu_ram_ar_req && ram_rd_slot_avail && !ram_rd_yield;
-            m_ram_araddr  = cpu_arq_addr;
-            m_ram_arcache = cpu_arq_cache;
-            m_ram_arprot  = cpu_arq_prot;
-            m_ram_arlock  = cpu_arq_lock;
-            m_ram_arburst = cpu_arq_burst;
-            m_ram_arlen   = cpu_arq_len;
-            m_ram_arsize  = cpu_arq_size;
+            m_ram_arvalid_int = cpu_ram_ar_req && ram_rd_slot_avail && !ram_rd_yield;
+            m_ram_araddr_int  = cpu_arq_addr;
+            m_ram_arcache_int = cpu_arq_cache;
+            m_ram_arprot_int  = cpu_arq_prot;
+            m_ram_arlock_int  = cpu_arq_lock;
+            m_ram_arburst_int = cpu_arq_burst;
+            m_ram_arlen_int   = cpu_arq_len;
+            m_ram_arsize_int  = cpu_arq_size;
         end
 
         if (ram_rd_active_q && (ram_rd_owner_q == OWNER_NPU)) begin
-            s1_axi_rvalid = m_ram_rvalid;
-            s1_axi_rdata  = m_ram_rdata;
-            s1_axi_rresp  = m_ram_rresp;
-            s1_axi_rlast  = m_ram_rlast;
-            m_ram_rready  = s1_axi_rready;
+            s1_axi_rvalid_int = m_ram_rvalid;
+            s1_axi_rdata_int  = m_ram_rdata;
+            s1_axi_rresp_int  = m_ram_rresp;
+            s1_axi_rlast_int  = m_ram_rlast;
+            m_ram_rready_int  = s1_axi_rready;
         end else if (ram_rd_active_q && (ram_rd_owner_q == OWNER_CPU) &&
                      (cpu_rd_dest_q == D_RAM)) begin
-            s0_axi_rvalid = m_ram_rvalid;
-            s0_axi_rdata  = 32'(m_ram_rdata >> (8*cpu_read_lane));
-            s0_axi_rresp  = m_ram_rresp;
-            s0_axi_rlast  = m_ram_rlast;
-            m_ram_rready  = s0_axi_rready;
+            s0_axi_rvalid_int = m_ram_rvalid;
+            s0_axi_rdata_int  = 32'(m_ram_rdata >> (8*cpu_read_lane));
+            s0_axi_rresp_int  = m_ram_rresp;
+            s0_axi_rlast_int  = m_ram_rlast;
+            m_ram_rready_int  = s0_axi_rready;
         end
 
         if (cpu_rd_active_q) begin
             unique case (cpu_rd_dest_q)
                 D_NPU: begin
-                    s0_axi_rvalid = m_npu_rvalid;
-                    s0_axi_rdata  = m_npu_rdata;
-                    s0_axi_rresp  = m_npu_rresp;
-                    s0_axi_rlast  = 1'b1;
+                    s0_axi_rvalid_int = m_npu_rvalid;
+                    s0_axi_rdata_int  = m_npu_rdata;
+                    s0_axi_rresp_int  = m_npu_rresp;
+                    s0_axi_rlast_int  = 1'b1;
                 end
                 D_UART: begin
-                    s0_axi_rvalid = m_uart_rvalid;
-                    s0_axi_rdata  = m_uart_rdata;
-                    s0_axi_rresp  = m_uart_rresp;
-                    s0_axi_rlast  = 1'b1;
+                    s0_axi_rvalid_int = m_uart_rvalid;
+                    s0_axi_rdata_int  = m_uart_rdata;
+                    s0_axi_rresp_int  = m_uart_rresp;
+                    s0_axi_rlast_int  = 1'b1;
                 end
                 D_CTRL: begin
-                    s0_axi_rvalid = m_ctrl_rvalid;
-                    s0_axi_rdata  = m_ctrl_rdata;
-                    s0_axi_rresp  = m_ctrl_rresp;
-                    s0_axi_rlast  = 1'b1;
+                    s0_axi_rvalid_int = m_ctrl_rvalid;
+                    s0_axi_rdata_int  = m_ctrl_rdata;
+                    s0_axi_rresp_int  = m_ctrl_rresp;
+                    s0_axi_rlast_int  = 1'b1;
                 end
                 D_ERR: begin
-                    s0_axi_rvalid = err_rvalid_q;
-                    s0_axi_rdata  = 32'hDEAD_BEEF;
-                    s0_axi_rresp  = 2'b11;
-                    s0_axi_rlast  = 1'b1;
+                    s0_axi_rvalid_int = err_rvalid_q;
+                    s0_axi_rdata_int  = 32'hDEAD_BEEF;
+                    s0_axi_rresp_int  = 2'b11;
+                    s0_axi_rlast_int  = 1'b1;
                 end
                 default: begin
                 end
@@ -650,81 +732,81 @@ module soc_axi_interconnect #(
     end
 
     always_comb begin
-        s0_axi_awready = 1'b0;
+        s0_axi_awready_int = 1'b0;
         cpu_w_ready_four_state  = 1'b0;
-        s0_axi_bvalid  = 1'b0;
-        s0_axi_bresp   = 2'b00;
-        s1_axi_awready = 1'b0;
-        s1_axi_wready  = 1'b0;
-        s1_axi_bvalid  = 1'b0;
-        s1_axi_bresp   = 2'b00;
-        m_ram_awvalid  = 1'b0;
-        m_ram_awaddr   = '0;
-        m_ram_awcache  = 4'b0;
-        m_ram_awprot   = 3'b0;
-        m_ram_awlock   = 2'b0;
-        m_ram_awburst  = 2'b01;
-        m_ram_awlen    = 8'd0;
-        m_ram_awsize   = 3'd2;
-        m_ram_wvalid   = 1'b0;
-        m_ram_wdata    = '0;
-        m_ram_wstrb    = '0;
-        m_ram_wlast    = 1'b0;
-        m_ram_bready   = 1'b0;
+        s0_axi_bvalid_int  = 1'b0;
+        s0_axi_bresp_int   = 2'b00;
+        s1_axi_awready_int = 1'b0;
+        s1_axi_wready_int  = 1'b0;
+        s1_axi_bvalid_int  = 1'b0;
+        s1_axi_bresp_int   = 2'b00;
+        m_ram_awvalid_int  = 1'b0;
+        m_ram_awaddr_int   = '0;
+        m_ram_awcache_int  = 4'b0;
+        m_ram_awprot_int   = 3'b0;
+        m_ram_awlock_int   = 2'b0;
+        m_ram_awburst_int  = 2'b01;
+        m_ram_awlen_int    = 8'd0;
+        m_ram_awsize_int   = 3'd2;
+        m_ram_wvalid_int   = 1'b0;
+        m_ram_wdata_int    = '0;
+        m_ram_wstrb_int    = '0;
+        m_ram_wlast_int    = 1'b0;
+        m_ram_bready_int   = 1'b0;
 
         if (ram_aw_from_npu) begin
-            m_ram_awvalid = npu_ram_aw_req && ram_wr_slot_avail && !ram_wr_yield;
-            m_ram_awaddr  = s1_axi_awaddr;
-            m_ram_awcache = s1_axi_awcache;
-            m_ram_awprot  = s1_axi_awprot;
-            m_ram_awlock  = s1_axi_awlock;
-            m_ram_awburst = s1_axi_awburst;
-            m_ram_awlen   = s1_axi_awlen;
-            m_ram_awsize  = s1_axi_awsize;
-            s1_axi_awready = m_ram_awready && ram_wr_slot_avail && !ram_wr_yield;
+            m_ram_awvalid_int = npu_ram_aw_req && ram_wr_slot_avail && !ram_wr_yield;
+            m_ram_awaddr_int  = s1_axi_awaddr;
+            m_ram_awcache_int = s1_axi_awcache;
+            m_ram_awprot_int  = s1_axi_awprot;
+            m_ram_awlock_int  = s1_axi_awlock;
+            m_ram_awburst_int = s1_axi_awburst;
+            m_ram_awlen_int   = s1_axi_awlen;
+            m_ram_awsize_int  = s1_axi_awsize;
+            s1_axi_awready_int = m_ram_awready && ram_wr_slot_avail && !ram_wr_yield;
         end else if (ram_aw_from_cpu) begin
-            m_ram_awvalid = cpu_ram_aw_req && ram_wr_slot_avail && !ram_wr_yield;
-            m_ram_awaddr  = s0_axi_awaddr;
-            m_ram_awcache = s0_axi_awcache;
-            m_ram_awprot  = s0_axi_awprot;
-            m_ram_awlock  = s0_axi_awlock;
-            m_ram_awburst = s0_axi_awburst;
-            m_ram_awlen   = s0_axi_awlen;
-            m_ram_awsize  = s0_axi_awsize;
-            s0_axi_awready = cpu_ram_aw_req && m_ram_awready &&
+            m_ram_awvalid_int = cpu_ram_aw_req && ram_wr_slot_avail && !ram_wr_yield;
+            m_ram_awaddr_int  = s0_axi_awaddr;
+            m_ram_awcache_int = s0_axi_awcache;
+            m_ram_awprot_int  = s0_axi_awprot;
+            m_ram_awlock_int  = s0_axi_awlock;
+            m_ram_awburst_int = s0_axi_awburst;
+            m_ram_awlen_int   = s0_axi_awlen;
+            m_ram_awsize_int  = s0_axi_awsize;
+            s0_axi_awready_int = cpu_ram_aw_req && m_ram_awready &&
                               ram_wr_slot_avail && !ram_wr_yield;
         end
 
         if (ram_w_from_npu) begin
-            m_ram_wvalid = s1_axi_wvalid;
-            m_ram_wdata  = s1_axi_wdata;
-            m_ram_wstrb  = s1_axi_wstrb;
-            m_ram_wlast  = s1_axi_wlast;
-            s1_axi_wready = m_ram_wready;
+            m_ram_wvalid_int = s1_axi_wvalid;
+            m_ram_wdata_int  = s1_axi_wdata;
+            m_ram_wstrb_int  = s1_axi_wstrb;
+            m_ram_wlast_int  = s1_axi_wlast;
+            s1_axi_wready_int = m_ram_wready;
         end else if (ram_w_from_cpu && (p_cpu_ram_write_overlap || cpu_wr_active_q)) begin
-            m_ram_wvalid = s0_axi_wvalid && (cpu_w_dest_flags[0]);
-            m_ram_wdata  = DATA_WIDTH'(s0_axi_wdata) << (8*cpu_write_lane);
-            m_ram_wstrb  = (DATA_WIDTH/8)'(s0_axi_wstrb) << cpu_write_lane;
-            m_ram_wlast  = s0_axi_wlast;
+            m_ram_wvalid_int = s0_axi_wvalid && (cpu_w_dest_flags[0]);
+            m_ram_wdata_int  = DATA_WIDTH'(s0_axi_wdata) << (8*cpu_write_lane);
+            m_ram_wstrb_int  = (DATA_WIDTH/8)'(s0_axi_wstrb) << cpu_write_lane;
+            m_ram_wlast_int  = s0_axi_wlast;
             cpu_w_ready_four_state = m_ram_wready;
         end
 
         if (ram_wr_active_q && (ram_wr_owner_q == OWNER_NPU)) begin
-            s1_axi_bvalid = m_ram_bvalid;
-            s1_axi_bresp  = m_ram_bresp;
-            m_ram_bready  = s1_axi_bready;
+            s1_axi_bvalid_int = m_ram_bvalid;
+            s1_axi_bresp_int  = m_ram_bresp;
+            m_ram_bready_int  = s1_axi_bready;
         end else if (ram_wr_active_q && (ram_wr_owner_q == OWNER_CPU) &&
                      (cpu_wr_dest_q == D_RAM)) begin
-            s0_axi_bvalid = m_ram_bvalid;
-            s0_axi_bresp  = m_ram_bresp;
-            m_ram_bready  = s0_axi_bready;
+            s0_axi_bvalid_int = m_ram_bvalid;
+            s0_axi_bresp_int  = m_ram_bresp;
+            m_ram_bready_int  = s0_axi_bready;
         end
 
         if (cpu_issue_aw_allowed) begin
-            if (cpu_aw_dest_flags[1]) s0_axi_awready = m_npu_awready;
-            else if (cpu_aw_dest_flags[2]) s0_axi_awready = m_uart_awready;
-            else if (cpu_aw_dest_flags[3]) s0_axi_awready = m_ctrl_awready;
-            else if (cpu_aw_dest_flags[4]) s0_axi_awready = !err_bvalid_q;
+            if (cpu_aw_dest_flags[1]) s0_axi_awready_int = m_npu_awready;
+            else if (cpu_aw_dest_flags[2]) s0_axi_awready_int = m_uart_awready;
+            else if (cpu_aw_dest_flags[3]) s0_axi_awready_int = m_ctrl_awready;
+            else if (cpu_aw_dest_flags[4]) s0_axi_awready_int = !err_bvalid_q;
         end
 
         if (cpu_issue_w_allowed) begin
@@ -741,20 +823,20 @@ module soc_axi_interconnect #(
         if (cpu_wr_active_q) begin
             unique case (cpu_wr_dest_q)
                 D_NPU: begin
-                    s0_axi_bvalid = m_npu_bvalid;
-                    s0_axi_bresp  = m_npu_bresp;
+                    s0_axi_bvalid_int = m_npu_bvalid;
+                    s0_axi_bresp_int  = m_npu_bresp;
                 end
                 D_UART: begin
-                    s0_axi_bvalid = m_uart_bvalid;
-                    s0_axi_bresp  = m_uart_bresp;
+                    s0_axi_bvalid_int = m_uart_bvalid;
+                    s0_axi_bresp_int  = m_uart_bresp;
                 end
                 D_CTRL: begin
-                    s0_axi_bvalid = m_ctrl_bvalid;
-                    s0_axi_bresp  = m_ctrl_bresp;
+                    s0_axi_bvalid_int = m_ctrl_bvalid;
+                    s0_axi_bresp_int  = m_ctrl_bresp;
                 end
                 D_ERR: begin
-                    s0_axi_bvalid = err_bvalid_q;
-                    s0_axi_bresp  = 2'b11;
+                    s0_axi_bvalid_int = err_bvalid_q;
+                    s0_axi_bresp_int  = 2'b11;
                 end
                 default: begin
                 end
@@ -874,7 +956,7 @@ module soc_axi_interconnect #(
                 cpu_ram_read_addr_q <= cpu_arq_addr;
                 cpu_ram_read_size_q <= cpu_arq_size;
                 cpu_ram_read_burst_q <= cpu_arq_burst;
-            end else if (s0_axi_rvalid && s0_axi_rready && cpu_rd_dest_q == D_RAM) begin
+            end else if (s0_axi_rvalid_int && s0_axi_rready && cpu_rd_dest_q == D_RAM) begin
                 cpu_ram_read_addr_q <= cpu_read_next_addr;
             end
             if (cpu_aw_hs && cpu_aw_dest_flags[0]) begin
@@ -907,14 +989,14 @@ module soc_axi_interconnect #(
 
             if (ram_ar_hs || ram_rd_active_q) begin
                 ram_ar_hold_q <= 1'b0;
-            end else if (m_ram_arvalid && !m_ram_arready) begin
+            end else if (m_ram_arvalid_int && !m_ram_arready) begin
                 ram_ar_hold_q       <= 1'b1;
                 ram_ar_hold_owner_q <= ram_ar_from_npu ? OWNER_NPU : OWNER_CPU;
             end
 
             if (ram_aw_hs || ram_wr_active_q || cpu_block_new_req) begin
                 ram_aw_hold_q <= 1'b0;
-            end else if (m_ram_awvalid && !m_ram_awready) begin
+            end else if (m_ram_awvalid_int && !m_ram_awready) begin
                 ram_aw_hold_q       <= 1'b1;
                 ram_aw_hold_owner_q <= ram_aw_from_npu ? OWNER_NPU : OWNER_CPU;
             end
@@ -985,6 +1067,99 @@ module soc_axi_interconnect #(
         end
     end
 
+endmodule
+
+// ---- Folded from rtl/soc/interconnect/soc_axi_step_address.sv ----
+// 按 AXI 每拍字节数和突发模式计算下一拍地址，固定地址突发保持当前地址。
+module soc_axi_step_address #(
+    parameter int unsigned p_width = 32
+) (
+    input wire [p_width-1:0] i_addr /* 当前传输字节地址。 */,
+    input wire [2:0] i_size /* 单拍字节数的以二为底对数。 */,
+    input wire [1:0] i_burst /* AXI 突发地址模式。 */,
+    output wire [p_width-1:0] o_addr /* 按突发模式计算的下一拍字节地址。 */
+);
+    logic [p_width-1:0] step;
+    logic [p_width-1:0] aligned_addr;
+    logic [p_width-1:0] incremented_addr;
+
+    assign step = p_width'(1) << i_size;
+    assign aligned_addr = i_addr & ({p_width{1'b1}} << i_size);
+    assign incremented_addr = aligned_addr + step;
+    assign o_addr = i_burst == 2'b00 ? i_addr : incremented_addr;
+endmodule
+
+// ---- Folded from rtl/soc/interconnect/soc_cpu_write_address_metadata.sv ----
+// 在 CPU 写地址进入两项缓冲时保存目的端口，发送阶段直接选择对应的译码结果。
+// 接收与发送事件来自同一写地址缓冲，保存位置和读取位置与地址数据同时推进。
+module soc_cpu_write_address_metadata #(
+    parameter int unsigned ADDR_WIDTH = 32,
+    parameter int unsigned CPU_MEM_DP = 65536,
+    parameter logic [31:0] CPU_RAM_BASE = 32'h0000_0000,
+    parameter logic [31:0] NPU_AXIL_BASE = 32'h1000_0000,
+    parameter logic [31:0] UART_BASE = 32'h0200_0000,
+    parameter logic [31:0] SOC_CTRL_BASE = 32'h2000_0000
+) (
+    input wire clk, // 写地址缓冲的工作时钟。
+    input wire rst_n, // 同步低有效复位，与写地址数据使用相同复位。
+    input wire i_push, // 写地址缓冲在本周期接收一个地址。
+    input wire i_pop, // 写地址缓冲在本周期发送一个地址。
+    input wire [ADDR_WIDTH-1:0] i_addr, // 当前待接收的完整 CPU 字节地址。
+    output wire [4:0] o_input_dest_flags, // 当前输入地址的 RAM、NPU、UART、控制和错误目的标志。
+    output wire [4:0] o_dest_flags // 缓冲区当前发送地址的目的标志，顺序与地址数据一致。
+);
+    localparam int unsigned CPU_ADDR_LSB = 2;
+    localparam int unsigned CPU_RANGE_BITS = CPU_ADDR_LSB + ((CPU_MEM_DP <= 1) ? 0 : $clog2(CPU_MEM_DP));
+    logic [4:0] first_flags_q, second_flags_q;
+    logic write_select_q, read_select_q;
+    function automatic logic [4:0] decode_cpu_flags(input logic [ADDR_WIDTH-1:0] addr);
+        logic [31:0] offset;
+        logic ram_selected;
+        begin
+            offset = addr[31:0] - CPU_RAM_BASE;
+            // 二次幂容量且起点按容量排列时，直接比较地址高位。
+            if (CPU_MEM_DP > 0 && (CPU_MEM_DP & (CPU_MEM_DP-1)) == 0 &&
+                CPU_RANGE_BITS <= 32 &&
+                (CPU_RAM_BASE & (32'(CPU_MEM_DP)*32'd4-32'd1)) == 32'd0) begin
+                ram_selected = ((addr[31:0] ^ CPU_RAM_BASE) >>
+                    CPU_RANGE_BITS) == 32'd0;
+            end else begin
+                ram_selected = ((CPU_RAM_BASE == 32'h0) || (addr[31:0] >= CPU_RAM_BASE)) &&
+                    (32'(offset[31:CPU_ADDR_LSB]) < 32'(CPU_MEM_DP));
+            end
+            if (ram_selected) begin
+                decode_cpu_flags = 5'b00001;
+            end else if (addr[31:28] == NPU_AXIL_BASE[31:28]) begin
+                decode_cpu_flags = 5'b00010;
+            end else if (addr[31:12] == UART_BASE[31:12]) begin
+                decode_cpu_flags = 5'b00100;
+            end else if (addr[31:28] == SOC_CTRL_BASE[31:28]) begin
+                decode_cpu_flags = 5'b01000;
+            end else begin
+                decode_cpu_flags = 5'b10000;
+            end
+        end
+    endfunction
+
+    assign o_input_dest_flags = decode_cpu_flags(i_addr);
+    assign o_dest_flags = read_select_q ? second_flags_q : first_flags_q;
+
+    // 地址数据复位为零，因此目的标志复位为零地址的完整译码值。
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            first_flags_q <= decode_cpu_flags('0);
+            second_flags_q <= decode_cpu_flags('0);
+            write_select_q <= 1'b0;
+            read_select_q <= 1'b0;
+        end else begin
+            if (i_push) begin
+                if (write_select_q) second_flags_q <= o_input_dest_flags;
+                else first_flags_q <= o_input_dest_flags;
+                write_select_q <= !write_select_q;
+            end
+            if (i_pop) read_select_q <= !read_select_q;
+        end
+    end
 endmodule
 
 `default_nettype wire

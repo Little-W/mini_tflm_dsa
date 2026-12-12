@@ -45,11 +45,11 @@ module picorv32_frontend #(
     parameter logic ENABLE_IRQ_TIMER = 1'b1,
     parameter logic WITH_PCPI = 1'b0
 ) (
-    input wire logic clk, // 模块工作时钟。
-    input wire logic rst_n, // 低电平有效的同步复位。
+    input wire clk, // 模块工作时钟。
+    input wire rst_n, // 低电平有效的同步复位。
     input wire picorv32_frontend_pkg::request_t i_request, // 主控制器的访存与译码请求。
-    input wire logic i_mem_ready, // 当前外部存储请求完成。
-    input wire logic [31:0] i_mem_rdata, // 当前外部存储读取数据。
+    input wire i_mem_ready, // 当前外部存储请求完成。
+    input wire [31:0] i_mem_rdata, // 当前外部存储读取数据。
     output wire picorv32_frontend_pkg::response_t o_response // 存储接口、译码结果和执行记录。
 );
     //! 0. 参数与局部数据
@@ -979,4 +979,206 @@ endmodule
 
 `undef PICORV32_FRONT_ASSERT
 `undef PICORV32_FRONT_KEEP
+
+// ---- Folded from rtl/soc/cpu/pcpi/pico_result_negation.sv ----
+/*
+ *  PicoRV32 -- A Small RISC-V (RV32I) Processor Core
+ *
+ *  Copyright (C) 2015  Claire Xenia Wolf <claire@yosyshq.com>
+ *
+ *  Permission to use, copy, modify, and/or distribute this software for any
+ *  purpose with or without fee is hereby granted, provided that the above
+ *  copyright notice and this permission notice appear in all copies.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ *  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ *  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ *  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ *  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ *  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ */
+
+
+// 二进制补码由当前位和低位非零条件形成，四位分组控制归并深度。
+(* keep_hierarchy = "yes" *)
+module pico_result_negation (
+    input wire [31:0] i_value, // 需要变换符号的完整结果
+    output wire [31:0] o_value // 输入结果的三十二位二进制补码
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [31:0] o_value_int;
+    assign o_value = o_value_int;
+
+    (* keep = 1 *) logic [6:0] group_nonzero;
+    logic [31:0] negated_value;
+    for (genvar group_index = 0; group_index < 7; group_index++) begin : g_group
+        assign group_nonzero[group_index] = |i_value[group_index*4+:4];
+    end
+    assign negated_value[0] = i_value[0];
+    for (genvar bit_index = 1; bit_index < 32; bit_index++) begin : g_bit
+        localparam int p_groups = bit_index/4;
+        localparam int p_local = bit_index%4;
+        logic lower_nonzero;
+        if (p_groups == 0) begin : g_first
+            assign lower_nonzero = |i_value[bit_index-1:0];
+        end else if (p_local == 0) begin : g_boundary
+            assign lower_nonzero = |group_nonzero[p_groups-1:0];
+        end else begin : g_partial
+            assign lower_nonzero = (|group_nonzero[p_groups-1:0]) ||
+                (|i_value[p_groups*4+:p_local]);
+        end
+        assign negated_value[bit_index] = i_value[bit_index] ^ lower_nonzero;
+    end
+    always_comb begin
+        case (^i_value)
+            1'b0, 1'b1: o_value_int = negated_value;
+            default: o_value_int = 32'd0 - i_value;
+        endcase
+    end
+endmodule
+
+// ---- Folded from rtl/soc/cpu/pico_sequential_address.sv ----
+/*
+ *  PicoRV32 -- A Small RISC-V (RV32I) Processor Core
+ *
+ *  Copyright (C) 2015  Claire Xenia Wolf <claire@yosyshq.com>
+ *
+ *  Permission to use, copy, modify, and/or distribute this software for any
+ *  purpose with or without fee is hereby granted, provided that the above
+ *  copyright notice and this permission notice appear in all copies.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ *  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ *  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ *  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ *  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ *  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ */
+
+
+// 顺序地址增加二或四，地址高位的传播条件按四位分组并行计算。
+(* keep_hierarchy = "yes" *)
+module pico_sequential_address (
+    input wire [31:0] i_address, // 当前指令地址
+    input wire i_compressed, // 当前指令采用十六位压缩编码
+    output wire [31:0] o_address // 按指令长度推进的顺序地址
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [31:0] o_address_int;
+    assign o_address = o_address_int;
+
+    (* keep = 1 *) logic [6:0] group_propagate;
+    logic [31:0] next_address;
+    logic carry_into_two;
+    assign carry_into_two = !i_compressed || i_address[1];
+    assign next_address[0] = i_address[0];
+    assign next_address[1] = i_address[1] ^ i_compressed;
+    assign next_address[2] = i_address[2] ^ carry_into_two;
+    for (genvar group_index = 0; group_index < 7; group_index++) begin : g_group
+        assign group_propagate[group_index] = &i_address[2+group_index*4+:4];
+    end
+    for (genvar bit_index = 3; bit_index < 32; bit_index++) begin : g_bit
+        localparam int p_groups = (bit_index-2)/4;
+        localparam int p_local = (bit_index-2)%4;
+        logic carry_into_bit;
+        if (p_groups == 0) begin : g_first
+            assign carry_into_bit = carry_into_two && (&i_address[bit_index-1:2]);
+        end else if (p_local == 0) begin : g_boundary
+            assign carry_into_bit = carry_into_two && (&group_propagate[p_groups-1:0]);
+        end else begin : g_partial
+            assign carry_into_bit = carry_into_two && (&group_propagate[p_groups-1:0]) &&
+                (&i_address[2+p_groups*4+:p_local]);
+        end
+        assign next_address[bit_index] = i_address[bit_index] ^ carry_into_bit;
+    end
+    always_comb begin
+        case (^{i_address, i_compressed})
+            1'b0, 1'b1: o_address_int = next_address;
+            default: o_address_int = i_address + (i_compressed ? 32'd2 : 32'd4);
+        endcase
+    end
+endmodule
+
+// ---- Folded from rtl/soc/cpu/pico_operand_comparison.sv ----
+/*
+ *  PicoRV32 -- A Small RISC-V (RV32I) Processor Core
+ *
+ *  Copyright (C) 2015  Claire Xenia Wolf <claire@yosyshq.com>
+ *
+ *  Permission to use, copy, modify, and/or distribute this software for any
+ *  purpose with or without fee is hereby granted, provided that the above
+ *  copyright notice and this permission notice appear in all copies.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ *  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ *  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ *  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ *  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ *  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ */
+
+
+// 完整操作数的关系按三层三路归并形成，保持原有四态比较语义。
+(* keep_hierarchy = "yes" *)
+module pico_operand_comparison (
+    input wire [31:0] i_a, // 第一个完整操作数
+    input wire [31:0] i_b, // 第二个完整操作数
+    output wire o_unsigned_less, // 第一个操作数无符号小于第二个操作数
+    output wire o_signed_less // 第一个操作数有符号小于第二个操作数
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_unsigned_less_int;
+    assign o_unsigned_less = o_unsigned_less_int;
+    logic o_signed_less_int;
+    assign o_signed_less = o_signed_less_int;
+
+    (* keep = 1 *) logic [10:0] leaf_less, leaf_equal;
+    (* keep = 1 *) logic [3:0] first_less, first_equal;
+    (* keep = 1 *) logic [1:0] second_less, second_equal;
+    logic unsigned_less, signed_less;
+    for (genvar group_index = 0; group_index < 11; group_index++) begin : g_leaf
+        localparam int p_first = group_index*3;
+        localparam int p_width = group_index == 10 ? 2 : 3;
+        assign leaf_less[group_index] = i_a[p_first+:p_width] < i_b[p_first+:p_width];
+        assign leaf_equal[group_index] = i_a[p_first+:p_width] == i_b[p_first+:p_width];
+    end
+    for (genvar group_index = 0; group_index < 4; group_index++) begin : g_first
+        localparam int p_first = group_index*3;
+        if (group_index == 3) begin : g_two
+            assign first_less[group_index] = leaf_less[10] || (leaf_equal[10] && leaf_less[9]);
+            assign first_equal[group_index] = &leaf_equal[10:9];
+        end else begin : g_three
+            assign first_less[group_index] = leaf_less[p_first+2] ||
+                (leaf_equal[p_first+2] && leaf_less[p_first+1]) ||
+                ((&leaf_equal[p_first+2:p_first+1]) && leaf_less[p_first]);
+            assign first_equal[group_index] = &leaf_equal[p_first+:3];
+        end
+    end
+    assign second_less[0] = first_less[2] || (first_equal[2] && first_less[1]) ||
+        ((&first_equal[2:1]) && first_less[0]);
+    assign second_equal[0] = &first_equal[2:0];
+    assign second_less[1] = first_less[3];
+    assign second_equal[1] = first_equal[3];
+    assign unsigned_less = second_less[1] || (second_equal[1] && second_less[0]);
+    assign signed_less = i_a[31] != i_b[31] ? i_a[31] : unsigned_less;
+    always_comb begin
+        case (^{i_a, i_b})
+            1'b0, 1'b1: begin
+                o_unsigned_less_int = unsigned_less;
+                o_signed_less_int = signed_less;
+            end
+            default: begin
+                o_unsigned_less_int = i_a < i_b;
+                o_signed_less_int = $signed(i_a) < $signed(i_b);
+            end
+        endcase
+    end
+endmodule
+
 `default_nettype wire

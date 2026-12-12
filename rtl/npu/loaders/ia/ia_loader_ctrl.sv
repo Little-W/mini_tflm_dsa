@@ -22,110 +22,126 @@ module ia_loader_ctrl #(
     parameter bit p_indexed_slot_rows = 1'b0,
     parameter bit p_parallel_request_match = 1'b0
 ) (
-    input  logic clk /* 工作时钟 */,
-    input  logic rst_n /* 低有效复位 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
 
     // ---- 来自 top：配置参数（已锁存）----
-    input  logic                        cfg_compact /* 输入缓存采用8 位紧凑存储 */,
-    input  logic [31:0]                  cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
-    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
-    input  logic                        cfg_valid,       // 参数有效（INIT 状态）
-    input  logic [REG_WIDTH-1:0]        cfg_k /* 当前流式矩阵的行数 */,
-    input  logic [REG_WIDTH-1:0]        cfg_n /* 当前流式矩阵的归约长度 */,
-    input  logic                        cfg_use_16bits /* 流式输入元素采用16 位格式 */,
-    input  logic                        cfg_tile_packed /* 输入矩阵采用连续分块布局 */,
-    input  logic [REG_WIDTH-1:0]        cfg_packed_reduction /* 连续分块布局使用的完整归约长度 */,
-    input  logic [REG_WIDTH-1:0]        cfg_packed_k_tiles /* 连续分块布局在归约方向上的矩阵块数 */,
-    input  logic                        cfg_bias_by_row_mode /* 偏置按流式矩阵行号选择 */,
-    input  logic [REG_WIDTH-1:0]        cfg_lhs_base /* 流式输入矩阵的首字节地址 */,
-    input  logic [REG_WIDTH-1:0]        cfg_lhs_row_stride_b /* 流式输入相邻行的字节步长 */,
-    input  logic signed [REG_WIDTH-1:0] cfg_lhs_zp /* 流式输入元素的有符号零点 */,
-    input  logic [REG_WIDTH-1:0]        cfg_ia_reuse_num /* 当前输入分组复用的矩阵块数 */,  // R
-    input  logic [REG_WIDTH-1:0]        cfg_w_reuse_num /* 当前驻留操作数分组复用的矩阵块数 */,   // W
+    input wire                        cfg_compact /* 输入缓存采用8 位紧凑存储 */,
+    input wire [31:0]                  cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cfg_slot_mask /* 预先计算的有效缓存槽号掩码 */,
+    input wire                        cfg_valid,       // 参数有效（INIT 状态）
+    input wire [REG_WIDTH-1:0]        cfg_k /* 当前流式矩阵的行数 */,
+    input wire [REG_WIDTH-1:0]        cfg_n /* 当前流式矩阵的归约长度 */,
+    input wire                        cfg_use_16bits /* 流式输入元素采用16 位格式 */,
+    input wire                        cfg_tile_packed /* 输入矩阵采用连续分块布局 */,
+    input wire [REG_WIDTH-1:0]        cfg_packed_reduction /* 连续分块布局使用的完整归约长度 */,
+    input wire [REG_WIDTH-1:0]        cfg_packed_k_tiles /* 连续分块布局在归约方向上的矩阵块数 */,
+    input wire                        cfg_bias_by_row_mode /* 偏置按流式矩阵行号选择 */,
+    input wire [REG_WIDTH-1:0]        cfg_lhs_base /* 流式输入矩阵的首字节地址 */,
+    input wire [REG_WIDTH-1:0]        cfg_lhs_row_stride_b /* 流式输入相邻行的字节步长 */,
+    input wire signed [REG_WIDTH-1:0] cfg_lhs_zp /* 流式输入元素的有符号零点 */,
+    input wire [REG_WIDTH-1:0]        cfg_ia_reuse_num /* 当前输入分组复用的矩阵块数 */,  // R
+    input wire [REG_WIDTH-1:0]        cfg_w_reuse_num /* 当前驻留操作数分组复用的矩阵块数 */,   // W
 
     // ---- 派生参数（from top）----
-    input  logic [REG_WIDTH-1:0]        horizontal_tile_num /* 归约方向的矩阵块总数 */,
-    input  logic [REG_WIDTH-1:0]        vertical_tile_num /* 流式行方向的矩阵块总数 */,
-    input  logic [REG_WIDTH-1:0]        l2_group_num /* 流式行方向的输入分组总数 */,
-    input  logic [REG_WIDTH-1:0]        l1_per_l2 /* 每个输入分组包含的归约矩阵块数 */,
-    input  logic [REG_WIDTH-1:0]        ia_reuse_num_act /* 经过有效容量限制后的输入复用块数 */,
-    input  logic [REG_WIDTH-1:0]        output_col_tile_num /* 输出列方向的矩阵块总数 */,
-    input  logic [REG_WIDTH-1:0]        w_groups_total /* 驻留操作数的分组总数 */,
-    input  logic [REG_WIDTH-1:0]        w_group_last_width /* 最后一个驻留操作数分组的有效块数 */,
-    input  logic [REG_WIDTH-1:0]        rsp_beats_per_row_normal /* 普通矩阵块每行返回的数据拍数 */,
-    input  logic [REG_WIDTH-1:0]        rsp_beats_per_row_last /* 归约末尾矩阵块每行返回的数据拍数 */,
-    input  logic [REG_WIDTH-1:0]        rsp_rows_last_tile /* 流式行末尾矩阵块的有效行数 */,
-    input  logic [31:0]                 cfg_frame_rows_last /* 最后一个输入帧的有效行数 */,
+    input wire [REG_WIDTH-1:0]        horizontal_tile_num /* 归约方向的矩阵块总数 */,
+    input wire [REG_WIDTH-1:0]        vertical_tile_num /* 流式行方向的矩阵块总数 */,
+    input wire [REG_WIDTH-1:0]        l2_group_num /* 流式行方向的输入分组总数 */,
+    input wire [REG_WIDTH-1:0]        l1_per_l2 /* 每个输入分组包含的归约矩阵块数 */,
+    input wire [REG_WIDTH-1:0]        ia_reuse_num_act /* 经过有效容量限制后的输入复用块数 */,
+    input wire [REG_WIDTH-1:0]        output_col_tile_num /* 输出列方向的矩阵块总数 */,
+    input wire [REG_WIDTH-1:0]        w_groups_total /* 驻留操作数的分组总数 */,
+    input wire [REG_WIDTH-1:0]        w_group_last_width /* 最后一个驻留操作数分组的有效块数 */,
+    input wire [REG_WIDTH-1:0]        rsp_beats_per_row_normal /* 普通矩阵块每行返回的数据拍数 */,
+    input wire [REG_WIDTH-1:0]        rsp_beats_per_row_last /* 归约末尾矩阵块每行返回的数据拍数 */,
+    input wire [REG_WIDTH-1:0]        rsp_rows_last_tile /* 流式行末尾矩阵块的有效行数 */,
+    input wire [31:0]                 cfg_frame_rows_last /* 最后一个输入帧的有效行数 */,
 
     // ---- 顶层握手 ----
-    input  logic                        init_start,     // 从 IDLE→INIT 的触发
-    output logic                        load_ia_req /* 请求输入块 DMA 装载 */,
-    output logic [REG_WIDTH-1:0] o_coord_next_group_p0 /* 下一组输出位置候选 */,
-    output logic [REG_WIDTH-1:0] o_coord_next_l1 /* 下一组通道分块候选 */,
-    input  logic                        load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
-    input  logic                        send_ia_trigger /* 启动已就绪输入分组的行输出 */,
-    output logic                        ia_data_valid /* 当前输入分组已经就绪，可启动发送 */,
-    output logic [31:0]                 ps_frame_rows /* 当前部分和帧的有效行数 */,
-    output logic [31:0]                 ps_frame_id /* 当前部分和帧的槽号 */,
-    output logic                        ps_frame_init /* 当前帧处于首次归约，初始化部分和 */,
-    output logic                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
-    output logic                        ia_sending_done /* 当前输入分组的全部行发送完成 */,
-    output logic                        bias_sleep /* 当前输入组无需读取初始化偏置 */,
-    output logic                        bias_switch /* 切换当前偏置分组 */,
-    output logic                        bias_last_loop /* 当前偏置分组进入最后一次复用 */,
-    output logic                        all_done,       // 全部完成，回 IDLE
+    input wire                        init_start,     // 从 IDLE→INIT 的触发
+    output wire                        load_ia_req /* 请求输入块 DMA 装载 */,
+    output wire [REG_WIDTH-1:0] o_coord_next_group_p0 /* 下一组输出位置候选 */,
+    output wire [REG_WIDTH-1:0] o_coord_next_l1 /* 下一组通道分块候选 */,
+    input wire                        load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
+    input wire                        send_ia_trigger /* 启动已就绪输入分组的行输出 */,
+    output wire                        ia_data_valid /* 当前输入分组已经就绪，可启动发送 */,
+    output wire [31:0]                 ps_frame_rows /* 当前部分和帧的有效行数 */,
+    output wire [31:0]                 ps_frame_id /* 当前部分和帧的槽号 */,
+    output wire                        ps_frame_init /* 当前帧处于首次归约，初始化部分和 */,
+    output wire                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
+    output wire                        ia_sending_done /* 当前输入分组的全部行发送完成 */,
+    output wire                        bias_sleep /* 当前输入组无需读取初始化偏置 */,
+    output wire                        bias_switch /* 切换当前偏置分组 */,
+    output wire                        bias_last_loop /* 当前偏置分组进入最后一次复用 */,
+    output wire                        all_done,       // 全部完成，回 IDLE
 
     // ---- tile_loader 接口 ----
-    output logic                        tl_start /* 启动已获得 DMA 资格的矩阵块装载 */,
-    output logic [REG_WIDTH-1:0]        tl_base_addr /* 待装载矩阵块的首字节地址 */,
+    output wire                        tl_start /* 启动已获得 DMA 资格的矩阵块装载 */,
+    output wire [REG_WIDTH-1:0]        tl_base_addr /* 待装载矩阵块的首字节地址 */,
     // Logical matrix coordinates, captured with tl_start. Shared block DMA
     // uses these for image-derived reads; the loader consumes ordinary blocks.
-    output logic [REG_WIDTH-1:0]        tl_p0 /* 待装载矩阵块的起始逻辑行坐标 */,
-    output logic [REG_WIDTH-1:0]        tl_q0 /* 待装载矩阵块的归约起点 */,
-    output logic [REG_WIDTH-1:0]        tl_group /* 待装载矩阵块所属的调度分组编号 */,
-    output logic [REG_WIDTH-1:0]        tl_row_stride /* 矩阵块相邻输入行的字节步长 */,
-    output logic [REG_WIDTH-1:0]        tl_rows_to_read /* 矩阵块需要读取的有效行数 */,
-    output logic [REG_WIDTH-1:0]        tl_valid_cols /* 矩阵块每行的有效元素数 */,
-    output logic [7:0]                  tl_burst_len_m1 /* 矩阵块每行的 DMA 传输拍数减一 */,
-    output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] tl_slot_id /* 本次装载写入的输入缓存槽号 */,
-    output logic                        tl_use_16bits /* 本次装载元素使用16 位格式 */,
-    output logic signed [REG_WIDTH-1:0] tl_lhs_zp /* 本次装载元素使用的有符号零点 */,
-    input  logic                        tl_busy /* DMA 矩阵块装载正在进行 */,
-    input  logic                        tl_tile_done /* DMA 已完成整个矩阵块的装载 */,
+    output wire [REG_WIDTH-1:0]        tl_p0 /* 待装载矩阵块的起始逻辑行坐标 */,
+    output wire [REG_WIDTH-1:0]        tl_q0 /* 待装载矩阵块的归约起点 */,
+    output wire [REG_WIDTH-1:0]        tl_group /* 待装载矩阵块所属的调度分组编号 */,
+    output wire [REG_WIDTH-1:0]        tl_row_stride /* 矩阵块相邻输入行的字节步长 */,
+    output wire [REG_WIDTH-1:0]        tl_rows_to_read /* 矩阵块需要读取的有效行数 */,
+    output wire [REG_WIDTH-1:0]        tl_valid_cols /* 矩阵块每行的有效元素数 */,
+    output wire [7:0]                  tl_burst_len_m1 /* 矩阵块每行的 DMA 传输拍数减一 */,
+    output wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] tl_slot_id /* 本次装载写入的输入缓存槽号 */,
+    output wire                        tl_use_16bits /* 本次装载元素使用16 位格式 */,
+    output wire signed [REG_WIDTH-1:0] tl_lhs_zp /* 本次装载元素使用的有符号零点 */,
+    input wire                        tl_busy /* DMA 矩阵块装载正在进行 */,
+    input wire                        tl_tile_done /* DMA 已完成整个矩阵块的装载 */,
 
     // Combinational request metadata permits cache lookup before DMA grant.
-    output logic                        request_valid /* 用于提前缓存查询的装载候选有效 */,
-    output logic [REG_WIDTH-1:0]        request_base_addr /* 装载候选的首字节地址 */,
-    output logic [REG_WIDTH-1:0]        request_p0 /* 装载候选的起始逻辑行坐标 */,
-    output logic [REG_WIDTH-1:0]        request_q0 /* 装载候选的归约起点 */,
-    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_base /* 参与候选归约位置比较的基准块索引 */,
-    input  logic [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_target /* 参与候选归约位置比较的目标块索引 */,
-    output logic                        request_q0_matches /* 候选归约位置与目标块索引相同 */,
-    input  logic [$clog2(SIZE+1)-1:0]     request_rows_target /* 缓存候选记录的有效行数 */,
-    output logic                        request_rows_matches /* 本次装载行数与缓存候选记录相同 */,
-    output logic [REG_WIDTH-1:0]        request_group /* 装载候选所属的调度分组编号 */,
-    output logic [REG_WIDTH-1:0]        request_rows /* 装载候选需要读取的有效行数 */,
-    output logic [REG_WIDTH-1:0]        request_cols /* 装载候选每行的有效元素数 */,
-    output logic [7:0]                  request_burst_len_m1 /* 装载候选每行的 DMA 传输拍数减一 */,
-    output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] request_slot /* 装载候选计划使用的缓存槽号 */,
-    output logic coord_next_in_group /* 当前分组中完成本块后仍有下一输入块 */,
-    output logic coord_next_group_valid /* 当前加载组之后存在可准备的下一组 */,
-    output logic coord_context_change /* 预取或分组切换会改变后续候选上下文 */,
+    output wire                        request_valid /* 用于提前缓存查询的装载候选有效 */,
+    output wire [REG_WIDTH-1:0]        request_base_addr /* 装载候选的首字节地址 */,
+    output wire [REG_WIDTH-1:0]        request_p0 /* 装载候选的起始逻辑行坐标 */,
+    output wire [REG_WIDTH-1:0]        request_q0 /* 装载候选的归约起点 */,
+    input wire [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_base /* 参与候选归约位置比较的基准块索引 */,
+    input wire [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_target /* 参与候选归约位置比较的目标块索引 */,
+    output wire                        request_q0_matches /* 候选归约位置与目标块索引相同 */,
+    input wire [$clog2(SIZE+1)-1:0]     request_rows_target /* 缓存候选记录的有效行数 */,
+    output wire                        request_rows_matches /* 本次装载行数与缓存候选记录相同 */,
+    output wire [REG_WIDTH-1:0]        request_group /* 装载候选所属的调度分组编号 */,
+    output wire [REG_WIDTH-1:0]        request_rows /* 装载候选需要读取的有效行数 */,
+    output wire [REG_WIDTH-1:0]        request_cols /* 装载候选每行的有效元素数 */,
+    output wire [7:0]                  request_burst_len_m1 /* 装载候选每行的 DMA 传输拍数减一 */,
+    output wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] request_slot /* 装载候选计划使用的缓存槽号 */,
+    output wire coord_next_in_group /* 当前分组中完成本块后仍有下一输入块 */,
+    output wire coord_next_group_valid /* 当前加载组之后存在可准备的下一组 */,
+    output wire coord_context_change /* 预取或分组切换会改变后续候选上下文 */,
 
     // ---- cache_mgr 发送接口（L1组级别）----
-    output logic                              cache_l1_start,       // L1组发送启动脉冲
-    output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   cache_l1_slot_start,  // 起始 slot
-    output logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   cache_l1_slot_end,    // 终止 slot（含，支持回绕）
-    output logic                              cache_l1_is_init,     // L1 组 is_init 标记
-    output logic                              cache_l1_calc_done,   // L1 组 calc_done 标记
-    output logic [$clog2(SIZE + 1)-1:0]       cache_slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
+    output wire                              cache_l1_start,       // L1组发送启动脉冲
+    output wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   cache_l1_slot_start,  // 起始 slot
+    output wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]   cache_l1_slot_end,    // 终止 slot（含，支持回绕）
+    output wire                              cache_l1_is_init,     // L1 组 is_init 标记
+    output wire                              cache_l1_calc_done,   // L1 组 calc_done 标记
+    output wire [$clog2(SIZE + 1)-1:0]       cache_slot_rows [SLOT_BLOCKS], // 每 slot 有效行数
     // 索引接口保留三个独立读地址，表数据由同一写端口更新。
-    input logic [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]
+    input wire [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0]
         cache_row_index [3] /* 三个独立查询端口的输入缓存槽号 */,
-    output logic [$clog2(SIZE+1)-1:0] cache_row_value [3] /* 三个查询槽号对应的有效行数 */,
-    input  logic                              cache_tile_done,      // 单 tile 输出完成
-    input  logic                              cache_l1_done         // L1 组全部输出完成
+    output wire [$clog2(SIZE+1)-1:0] cache_row_value [3] /* 三个查询槽号对应的有效行数 */,
+    input wire                              cache_tile_done,      // 单 tile 输出完成
+    input wire                              cache_l1_done         // L1 组全部输出完成
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic load_ia_req_int;
+    assign load_ia_req = load_ia_req_int;
+    logic ia_data_valid_int;
+    assign ia_data_valid = ia_data_valid_int;
+    logic bias_switch_int;
+    assign bias_switch = bias_switch_int;
+    logic bias_last_loop_int;
+    assign bias_last_loop = bias_last_loop_int;
+    logic [REG_WIDTH-1:0] tl_p0_int;
+    assign tl_p0 = tl_p0_int;
+    logic [REG_WIDTH-1:0] tl_q0_int;
+    assign tl_q0 = tl_q0_int;
+    logic [REG_WIDTH-1:0] tl_group_int;
+    assign tl_group = tl_group_int;
+
 
   // =====================================================================
   // 局部参数
@@ -593,7 +609,7 @@ module ia_loader_ctrl #(
     in_l1_output_after = in_l1_output;
     if (state == S_IDLE || state == S_INIT) begin
       in_l1_output_after = 1'b0;
-    end else if (send_ia_trigger && ia_data_valid) begin
+    end else if (send_ia_trigger && ia_data_valid_int) begin
       in_l1_output_after = 1'b1;
     end else if (cache_l1_done) begin
       in_l1_output_after = 1'b0;
@@ -623,7 +639,7 @@ module ia_loader_ctrl #(
   assign stream_ready_i_clear_output = state == S_IDLE || state == S_INIT;
   assign stream_ready_i_output_active = in_l1_output;
   assign stream_ready_i_send_trigger = send_ia_trigger;
-  assign stream_ready_i_current_valid = ia_data_valid;
+  assign stream_ready_i_current_valid = ia_data_valid_int;
   assign stream_ready_i_output_done = cache_l1_done;
   ia_data_ready_select u_stream_ready (
       .i_eligible(stream_ready_i_eligible), .i_clear_output(stream_ready_i_clear_output),
@@ -758,11 +774,11 @@ module ia_loader_ctrl #(
     logic send_group_ready_nxt, in_l1_output_nxt;
     if (!rst_n) begin
       state <= S_IDLE;
-      ia_data_valid <= 1'b0;
+      ia_data_valid_int <= 1'b0;
     end else begin
       state <= state_nxt;
       case (rst_n)
-        1'b1: ia_data_valid <= completion_next[1];
+        1'b1: ia_data_valid_int <= completion_next[1];
         default: begin
           // 复位转换为未知值时，资格仍在该异步事件边沿按原有条件顺序采样。
           send_group_ready_nxt = send_group_ready_r;
@@ -777,12 +793,12 @@ module ia_loader_ctrl #(
           in_l1_output_nxt = in_l1_output;
           if (state == S_IDLE || state == S_INIT) begin
             in_l1_output_nxt = 1'b0;
-          end else if (send_ia_trigger && ia_data_valid) begin
+          end else if (send_ia_trigger && ia_data_valid_int) begin
             in_l1_output_nxt = 1'b1;
           end else if (cache_l1_done) begin
             in_l1_output_nxt = 1'b0;
           end
-          ia_data_valid <= (state_nxt == S_SEND || state_nxt == S_LOAD) &&
+          ia_data_valid_int <= (state_nxt == S_SEND || state_nxt == S_LOAD) &&
                             send_group_ready_nxt && !in_l1_output_nxt;
         end
       endcase
@@ -851,11 +867,11 @@ module ia_loader_ctrl #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      bias_switch    <= 1'b0;
-      bias_last_loop <= 1'b0;
+      bias_switch_int    <= 1'b0;
+      bias_last_loop_int <= 1'b0;
     end else begin
-      bias_switch    <= bias_switch_comb;
-      bias_last_loop <= bias_last_loop_comb;
+      bias_switch_int    <= bias_switch_comb;
+      bias_last_loop_int <= bias_last_loop_comb;
     end
   end
 
@@ -874,9 +890,9 @@ module ia_loader_ctrl #(
   logic [SLOT_W-1:0]    tl_slot_id_r;
   logic                 tl_use_16bits_r;
   logic signed [REG_WIDTH-1:0] tl_lhs_zp_r;
-  assign can_issue_load = can_start_load && load_ia_req && load_ia_granted;
+  assign can_issue_load = can_start_load && load_ia_req_int && load_ia_granted;
   assign load_issue = can_issue_load && !tl_start_r;
-  assign request_valid = can_start_load && load_ia_req && !tl_start_r;
+  assign request_valid = can_start_load && load_ia_req_int && !tl_start_r;
   assign request_base_addr = computed_tile_base;
   assign request_p0 = load_cursor_p0;
   assign request_q0 = REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
@@ -906,9 +922,9 @@ module ia_loader_ctrl #(
     if (!rst_n) begin
       tl_start_r        <= 1'b0;
       tl_base_addr_r    <= '0;
-      tl_p0            <= '0;
-      tl_q0            <= '0;
-      tl_group         <= '0;
+      tl_p0_int            <= '0;
+      tl_q0_int            <= '0;
+      tl_group_int         <= '0;
       tl_row_stride_r   <= '0;
       tl_rows_to_read_r <= '0;
       tl_valid_cols_r   <= '0;
@@ -919,9 +935,9 @@ module ia_loader_ctrl #(
     end else begin
       tl_start_r <= load_issue;
       tl_base_addr_r    <= computed_tile_base;
-      tl_p0            <= load_cursor_p0;
-      tl_q0            <= REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
-      tl_group         <= REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
+      tl_p0_int            <= load_cursor_p0;
+      tl_q0_int            <= REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
+      tl_group_int         <= REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
       tl_row_stride_r   <= cfg_tile_packed ?
           (REG_WIDTH'(SIZE) << (cfg_use_16bits ? 1 : 0)) : cfg_lhs_row_stride_b;
       tl_rows_to_read_r <= load_rows_cur;
@@ -1153,7 +1169,7 @@ module ia_loader_ctrl #(
       in_l1_output <= 1'b0;
     else if (state == S_IDLE || state == S_INIT)
       in_l1_output <= 1'b0;
-    else if (send_ia_trigger && ia_data_valid)
+    else if (send_ia_trigger && ia_data_valid_int)
       in_l1_output <= 1'b1;
     else if (cache_l1_done)
       in_l1_output <= 1'b0;
@@ -1161,7 +1177,7 @@ module ia_loader_ctrl #(
 
   // cache_l1_start: 仅在外部 trigger 触发时发出（L1 组整体启动脉冲）
   // The cache emits complete rows for all r_cur tiles in this group.
-  assign cache_l1_start = send_ia_trigger && ia_data_valid;
+  assign cache_l1_start = send_ia_trigger && ia_data_valid_int;
 
   // =====================================================================
   // ia_sending_done — 每个 L1 组全部输出完成时拉高一拍
@@ -1176,15 +1192,89 @@ module ia_loader_ctrl #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      load_ia_req <= 1'b0;
+      load_ia_req_int <= 1'b0;
     end else begin
       if (state == S_IDLE)
-        load_ia_req <= 1'b0;
+        load_ia_req_int <= 1'b0;
       else if (load_need_active)
-        load_ia_req <= 1'b1;
+        load_ia_req_int <= 1'b1;
       else
-        load_ia_req <= 1'b0;
+        load_ia_req_int <= 1'b0;
     end
   end
 
+endmodule
+
+// ---- Folded from rtl/npu/loaders/ia/ia_row_step_register.sv ----
+// 普通行步长与复用组步长共用计算输入，并在同一配置边沿保存。
+module ia_row_step_register #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_size = 16
+) (
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire i_enable /* 接收本次配置并保存两类字节步长 */,
+    input wire i_tile_packed /* 输入矩阵采用连续分块布局 */,
+    input wire i_use_16bits /* 每个输入元素占两个字节 */,
+    input wire [p_width-1:0] i_reuse_num /* 一组输入复用的矩阵块数 */,
+    input wire [p_width-1:0] i_row_stride /* 普通行布局相邻行的字节步长 */,
+    input wire [p_width-1:0] i_packed_tiles /* 连续分块布局在归约方向上的矩阵块数 */,
+    output wire [p_width-1:0] o_tile_step /* 已保存的单个行矩阵块地址步长 */,
+    output wire [p_width-1:0] o_group_step /* 已保存的整个复用组地址步长 */
+);
+    localparam int p_log2_size = $clog2(p_size);
+    logic [p_width-1:0] tile_step_nxt, group_step_nxt;
+    logic [p_width-1:0] tile_step, group_step;
+    logic [6:0] reuse_factor;
+    (* use_dsp = "yes" *) logic [p_width-1:0] row_product;
+
+    assign tile_step_nxt = i_tile_packed ?
+        (i_packed_tiles << (2*p_log2_size + (i_use_16bits ? 1 : 0))) :
+        (i_row_stride << p_log2_size);
+
+    if (p_width >= 7) begin : g_encoded_factor
+        always_comb begin
+            reuse_factor = 7'd1;
+            case (i_reuse_num)
+                p_width'(2):  reuse_factor = 7'd2;
+                p_width'(4):  reuse_factor = 7'd4;
+                p_width'(8):  reuse_factor = 7'd8;
+                p_width'(16): reuse_factor = 7'd16;
+                p_width'(25): reuse_factor = 7'd25;
+                p_width'(32): reuse_factor = 7'd32;
+                p_width'(64): reuse_factor = 7'd64;
+                default: ;
+            endcase
+        end
+        assign row_product = p_width'(tile_step_nxt * reuse_factor);
+        assign group_step_nxt = row_product;
+    end else begin : g_narrow_factor
+        always_comb begin
+            group_step_nxt = tile_step_nxt;
+            case (i_reuse_num)
+                p_width'(1):  group_step_nxt = tile_step_nxt;
+                p_width'(2):  group_step_nxt = tile_step_nxt << 1;
+                p_width'(4):  group_step_nxt = tile_step_nxt << 2;
+                p_width'(8):  group_step_nxt = tile_step_nxt << 3;
+                p_width'(16): group_step_nxt = tile_step_nxt << 4;
+                p_width'(25): group_step_nxt = (tile_step_nxt << 4) + (tile_step_nxt << 3) + tile_step_nxt;
+                p_width'(32): group_step_nxt = tile_step_nxt << 5;
+                p_width'(64): group_step_nxt = tile_step_nxt << 6;
+                default: ;
+            endcase
+        end
+    end
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            tile_step <= '0;
+            group_step <= '0;
+        end else if (i_enable) begin
+            tile_step <= tile_step_nxt;
+            group_step <= group_step_nxt;
+        end
+    end
+
+    assign o_tile_step = tile_step;
+    assign o_group_step = group_step;
 endmodule

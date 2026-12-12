@@ -52,122 +52,122 @@ module npu_top #(
     parameter int unsigned OA_FIFO_BANKS_MAX = 0  // 0 表示按最大输入分组选择容量。
 ) (
     //==== 时钟与复位 ====
-    input wire logic clk,   // 系统时钟
-    input wire logic rst_n, // 异步复位，低有效
+    input wire clk,   // 系统时钟
+    input wire rst_n, // 异步复位，低有效
 
     //==== 外部控制接口 ====
-    input wire logic cfg_operand_fetch64, // 0：16 字节扇区；1：64 字节读取范围。
-    input wire logic cfg_lhs_tile_packed = 1'b0, // 左操作数采用分块打包存储。
-    input wire logic cfg_rhs_tile_packed = 1'b0, // 右操作数采用分块打包存储。
-    input wire logic cfg_conv_enable = 1'b0, // 启用卷积窗口展开。
+    input wire cfg_operand_fetch64, // 0：16 字节扇区；1：64 字节读取范围。
+    input wire cfg_lhs_tile_packed = 1'b0, // 左操作数采用分块打包存储。
+    input wire cfg_rhs_tile_packed = 1'b0, // 右操作数采用分块打包存储。
+    input wire cfg_conv_enable = 1'b0, // 启用卷积窗口展开。
     input wire conv_im2col_pkg::conv_cfg_t cfg_conv = '0, // 卷积的图像、卷积核及步长配置。
-    input wire logic cfg_vector_enable = 1'b0, // 启用向量计算任务。
+    input wire cfg_vector_enable = 1'b0, // 启用向量计算任务。
     input wire vector_engine_pkg::vector_engine_cfg_t cfg_vector = '0, // 向量运算及其地址配置。
-    input wire logic calc_start,  // 计算开始信号
-    input wire logic cfg_16bits_ia,  // 使用16位IA数据
-    input wire logic cfg_16x8,  // TFLM 16 位激活、8 位权重、32 位偏置和 16 位输出。
-    input wire logic cfg_dataflow_mode,  // 0: WS, 1: IS 请求的数据流模式，置位选择输入驻留。
-    input wire logic [REG_WIDTH-1:0] cfg_ia_reuse_num,  // IA L1 组复用深度，ABI 2: 外部写入最终生效值，0 非法
-    input wire logic [REG_WIDTH-1:0] cfg_w_reuse_num,   // W 侧复用窗口，ABI 2: 外部写入最终生效值，0 非法
-    input wire logic [REG_WIDTH-1:0] cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [REG_WIDTH-1:0] cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
-    input wire logic [REG_WIDTH-1:0] cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
-    input wire logic [REG_WIDTH-1:0] cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
-    input wire logic [31:0] cfg_ps_control = 32'd0, // 部分和容量及存储格式控制字段。
-    input wire logic [31:0] cfg_shared_ia_banks = 32'd0, // 为输入激活分配的共享存储分组数。
-    input wire logic        cfg_zo_perturb_en = 1'b0,
-    input wire logic [1:0]  cfg_zo_vpu_mode = 2'b00,
-    input wire logic        zo_seed_load_pulse = 1'b0,
-    input wire logic        cfg_zo_rwh_en = 1'b0,
-    input wire logic        cfg_zo_sr_en = 1'b0,
-    input wire logic        cfg_zo_ema_nodecay = 1'b0,
-    input wire logic        cfg_zo_cls_en = 1'b0,
-    input wire logic [3:0]  cfg_zo_target_cls = 4'd0,
-    input wire logic [3:0]  cfg_zo_num_classes = 4'd0,
-    input wire logic [5:0]  cfg_zo_h_idx = 6'd0,
-    input wire logic        cfg_zo_coord_en = 1'b0,
-    input wire logic        cfg_zo_mu_sel = 1'b0,
-    input wire logic [31:0] cfg_zo_seed = 32'h2468_ACE1,
-    input wire logic signed [7:0]  cfg_zo_diff_i8 = 8'sd0,
-    input wire logic signed [15:0] cfg_zo_neg_lr_q8 = 16'sd0,
-    input wire logic        i_lbist_en = 1'b0,
-    output logic [4:0]      zo_clz_k_out,
-    output logic [31:0]     zo_l1_abs_acc,
-    output logic [31:0]     o_zo_lfsr_state,
-    output logic sa_ready,  // 系统就绪信号
+    input wire calc_start,  // 计算开始信号
+    input wire cfg_16bits_ia,  // 使用16位IA数据
+    input wire cfg_16x8,  // TFLM 16 位激活、8 位权重、32 位偏置和 16 位输出。
+    input wire cfg_dataflow_mode,  // 0: WS, 1: IS 请求的数据流模式，置位选择输入驻留。
+    input wire [REG_WIDTH-1:0] cfg_ia_reuse_num,  // IA L1 组复用深度，ABI 2: 外部写入最终生效值，0 非法
+    input wire [REG_WIDTH-1:0] cfg_w_reuse_num,   // W 侧复用窗口，ABI 2: 外部写入最终生效值，0 非法
+    input wire [REG_WIDTH-1:0] cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
+    input wire [REG_WIDTH-1:0] cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
+    input wire [REG_WIDTH-1:0] cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
+    input wire [REG_WIDTH-1:0] cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
+    input wire [31:0] cfg_ps_control = 32'd0, // 部分和容量及存储格式控制字段。
+    input wire [31:0] cfg_shared_ia_banks = 32'd0, // 为输入激活分配的共享存储分组数。
+    input wire        cfg_zo_perturb_en = 1'b0,
+    input wire [1:0]  cfg_zo_vpu_mode = 2'b00,
+    input wire        zo_seed_load_pulse = 1'b0,
+    input wire        cfg_zo_rwh_en = 1'b0,
+    input wire        cfg_zo_sr_en = 1'b0,
+    input wire        cfg_zo_ema_nodecay = 1'b0,
+    input wire        cfg_zo_cls_en = 1'b0,
+    input wire [3:0]  cfg_zo_target_cls = 4'd0,
+    input wire [3:0]  cfg_zo_num_classes = 4'd0,
+    input wire [5:0]  cfg_zo_h_idx = 6'd0,
+    input wire        cfg_zo_coord_en = 1'b0,
+    input wire        cfg_zo_mu_sel = 1'b0,
+    input wire [31:0] cfg_zo_seed = 32'h2468_ACE1,
+    input wire signed [7:0]  cfg_zo_diff_i8 = 8'sd0,
+    input wire signed [15:0] cfg_zo_neg_lr_q8 = 16'sd0,
+    input wire        i_lbist_en = 1'b0,
+    output wire [4:0]      zo_clz_k_out,
+    output wire [31:0]     zo_l1_abs_acc,
+    output wire [31:0]     o_zo_lfsr_state,
+    output wire sa_ready,  // 系统就绪信号
 
     //==== 完成握手接口 ====
-    output logic       done_valid,  // 任务完成有效信号
-    input wire logic       done_ready,  // 任务完成接收就绪信号
-    output logic [1:0] err_code,  // 完成状态码
-    input wire logic i_s16_start_ready, // 状态寄存器允许开始新任务。
-    input wire logic i_s16_status_valid, // 当前十六位任务的排空状态已发布。
-    output logic o_s16_task_active, // 当前任务使用十六位空间运算。
-    output logic o_s16_terminal, // 当前任务已结束或中止完成。
-    output logic o_s16_range_event, // 当前任务发生数值范围错误。
-    output logic o_s16_bus_event, // 当前任务发生总线或存储错误。
-    output logic o_s16_abort_event, // 当前任务正在中止。
-    output logic o_s16_dma_idle, // 共享DMA及输入缓存均已排空。
-    output logic o_s16_bridge_idle, // 偏置加载与结果写回均已排空。
-    output logic o_s16_internal_idle, // 共享存储、桥接器及量化流水均已排空。
-    output logic o_s16_core_reset_active, // 核心局部复位有效。
+    output wire       done_valid,  // 任务完成有效信号
+    input wire       done_ready,  // 任务完成接收就绪信号
+    output wire [1:0] err_code,  // 完成状态码
+    input wire i_s16_start_ready, // 状态寄存器允许开始新任务。
+    input wire i_s16_status_valid, // 当前十六位任务的排空状态已发布。
+    output wire o_s16_task_active, // 当前任务使用十六位空间运算。
+    output wire o_s16_terminal, // 当前任务已结束或中止完成。
+    output wire o_s16_range_event, // 当前任务发生数值范围错误。
+    output wire o_s16_bus_event, // 当前任务发生总线或存储错误。
+    output wire o_s16_abort_event, // 当前任务正在中止。
+    output wire o_s16_dma_idle, // 共享DMA及输入缓存均已排空。
+    output wire o_s16_bridge_idle, // 偏置加载与结果写回均已排空。
+    output wire o_s16_internal_idle, // 共享存储、桥接器及量化流水均已排空。
+    output wire o_s16_core_reset_active, // 核心局部复位有效。
 
     // 张量起始地址
-    input wire logic [REG_WIDTH-1:0] lhs_base,  // A 起始地址（MULT_LHS_PTR）
-    input wire logic [REG_WIDTH-1:0] rhs_base,  // B 起始地址（MULT_RHS_PTR），8 位数据按 N × K 行优先存储。
-    input wire logic [REG_WIDTH-1:0] dst_base,  // C 起始地址（MULT_DST_PTR）
-    input wire logic [REG_WIDTH-1:0] bias_base, // 32 位偏置起始地址，0 表示不使用偏置（MULT_BIAS_PTR）。
+    input wire [REG_WIDTH-1:0] lhs_base,  // A 起始地址（MULT_LHS_PTR）
+    input wire [REG_WIDTH-1:0] rhs_base,  // B 起始地址（MULT_RHS_PTR），8 位数据按 N × K 行优先存储。
+    input wire [REG_WIDTH-1:0] dst_base,  // C 起始地址（MULT_DST_PTR）
+    input wire [REG_WIDTH-1:0] bias_base, // 32 位偏置起始地址，0 表示不使用偏置（MULT_BIAS_PTR）。
 
     // 量化参数和零点
-    input wire logic signed [REG_WIDTH-1:0] lhs_zp,          // A 零点（MULT_LHS_OFFSET）
-    input wire logic signed [REG_WIDTH-1:0] rhs_zp,          // B 零点（MULT_RHS_OFFSET）
-    input wire logic signed [REG_WIDTH-1:0] dst_zp,          // C 零点（MULT_DST_OFFSET）
-    input wire logic signed [REG_WIDTH-1:0] q_mult_pt,       // 逐张量量化乘数（MULT_DST_MULT）
-    input wire logic signed [REG_WIDTH-1:0] q_shift_pt,      // 逐张量量化移位量
+    input wire signed [REG_WIDTH-1:0] lhs_zp,          // A 零点（MULT_LHS_OFFSET）
+    input wire signed [REG_WIDTH-1:0] rhs_zp,          // B 零点（MULT_RHS_OFFSET）
+    input wire signed [REG_WIDTH-1:0] dst_zp,          // C 零点（MULT_DST_OFFSET）
+    input wire signed [REG_WIDTH-1:0] q_mult_pt,       // 逐张量量化乘数（MULT_DST_MULT）
+    input wire signed [REG_WIDTH-1:0] q_shift_pt,      // 逐张量量化移位量
     // MULT_DST_SHIFT：正值表示右移位数。
-    input wire logic                        use_per_channel, // 1：逐通道量化；0：逐张量量化。
+    input wire                        use_per_channel, // 1：逐通道量化；0：逐张量量化。
 
     // 矩阵尺寸
-    input wire logic [REG_WIDTH-1:0] k,  // IA矩阵行数
-    input wire logic [REG_WIDTH-1:0] n,  // IA矩阵列数 = W矩阵行数
-    input wire logic [REG_WIDTH-1:0] m,  // W矩阵列数
+    input wire [REG_WIDTH-1:0] k,  // IA矩阵行数
+    input wire [REG_WIDTH-1:0] n,  // IA矩阵列数 = W矩阵行数
+    input wire [REG_WIDTH-1:0] m,  // W矩阵列数
 
     // 行列步长，单位均为字节。
-    input wire logic [REG_WIDTH-1:0] lhs_row_stride_b,  // A 行步长（MULT_LHS_COLS_OFFSET）
-    input wire logic [REG_WIDTH-1:0] dst_row_stride_b,  // C 行步长（MULT_ROW_ADDR_OFFSET）
-    input wire logic [REG_WIDTH-1:0] rhs_col_stride_b,  // 转置后 B 的列步长（MULT_RHS_ROW_STRIDE）
+    input wire [REG_WIDTH-1:0] lhs_row_stride_b,  // A 行步长（MULT_LHS_COLS_OFFSET）
+    input wire [REG_WIDTH-1:0] dst_row_stride_b,  // C 行步长（MULT_ROW_ADDR_OFFSET）
+    input wire [REG_WIDTH-1:0] rhs_col_stride_b,  // 转置后 B 的列步长（MULT_RHS_ROW_STRIDE）
 
     // 激活范围
-    input wire logic signed [REG_WIDTH-1:0] act_min,  // (MULT_ACT_MIN) 输出激活值的下限。
-    input wire logic signed [REG_WIDTH-1:0] act_max,  // (MULT_ACT_MAX) 输出激活值的上限。
+    input wire signed [REG_WIDTH-1:0] act_min,  // (MULT_ACT_MIN) 输出激活值的下限。
+    input wire signed [REG_WIDTH-1:0] act_max,  // (MULT_ACT_MAX) 输出激活值的上限。
 
     //==== AXI4 master 接口 ====
-    output logic                   m_axi_arvalid, // AXI 主接口：读地址请求有效。
-    input wire logic                   m_axi_arready, // AXI 主接口：能够接收读地址请求。
-    output logic [  REG_WIDTH-1:0] m_axi_araddr, // AXI 主接口：读事务起始字节地址。
-    output logic [            7:0] m_axi_arlen, // AXI 主接口：读突发的传输拍数减一。
-    output logic [            2:0] m_axi_arsize, // AXI 主接口：每拍读取字节数的二进制对数。
-    output logic [            1:0] m_axi_arburst, // AXI 主接口：读事务的突发类型。
-    input wire logic                   m_axi_rvalid, // AXI 主接口：返回的读取数据有效。
-    output logic                   m_axi_rready, // AXI 主接口：能够接收读取响应。
-    input wire logic [  BUS_WIDTH-1:0] m_axi_rdata, // AXI 主接口：读取响应的数据。
-    input wire logic [            1:0] m_axi_rresp, // AXI 主接口：读取响应的状态编码。
-    input wire logic                   m_axi_rlast, // AXI 主接口：当前读突发的最后一拍。
+    output wire                   m_axi_arvalid, // AXI 主接口：读地址请求有效。
+    input wire                   m_axi_arready, // AXI 主接口：能够接收读地址请求。
+    output wire [  REG_WIDTH-1:0] m_axi_araddr, // AXI 主接口：读事务起始字节地址。
+    output wire [            7:0] m_axi_arlen, // AXI 主接口：读突发的传输拍数减一。
+    output wire [            2:0] m_axi_arsize, // AXI 主接口：每拍读取字节数的二进制对数。
+    output wire [            1:0] m_axi_arburst, // AXI 主接口：读事务的突发类型。
+    input wire                   m_axi_rvalid, // AXI 主接口：返回的读取数据有效。
+    output wire                   m_axi_rready, // AXI 主接口：能够接收读取响应。
+    input wire [  BUS_WIDTH-1:0] m_axi_rdata, // AXI 主接口：读取响应的数据。
+    input wire [            1:0] m_axi_rresp, // AXI 主接口：读取响应的状态编码。
+    input wire                   m_axi_rlast, // AXI 主接口：当前读突发的最后一拍。
 
-    output logic                   m_axi_awvalid, // AXI 主接口：写地址请求有效。
-    input wire logic                   m_axi_awready, // AXI 主接口：能够接收写地址请求。
-    output logic [  REG_WIDTH-1:0] m_axi_awaddr, // AXI 主接口：写事务起始字节地址。
-    output logic [            7:0] m_axi_awlen, // AXI 主接口：写突发的传输拍数减一。
-    output logic [            2:0] m_axi_awsize, // AXI 主接口：每拍写入字节数的二进制对数。
-    output logic [            1:0] m_axi_awburst, // AXI 主接口：写事务的突发类型。
-    output logic                   m_axi_wvalid, // AXI 主接口：写入数据有效。
-    input wire logic                   m_axi_wready, // AXI 主接口：能够接收写入数据。
-    output logic [  BUS_WIDTH-1:0] m_axi_wdata, // AXI 主接口：写入的数据。
-    output logic [BUS_WIDTH/8-1:0] m_axi_wstrb, // AXI 主接口：各字节的写入使能。
-    output logic                   m_axi_wlast, // AXI 主接口：当前写突发的最后一拍。
-    input wire logic                   m_axi_bvalid, // AXI 主接口：写事务的完成响应有效。
-    output logic                   m_axi_bready, // AXI 主接口：能够接收写完成响应。
-    input wire logic [            1:0] m_axi_bresp // AXI 主接口：写事务完成状态编码。
+    output wire                   m_axi_awvalid, // AXI 主接口：写地址请求有效。
+    input wire                   m_axi_awready, // AXI 主接口：能够接收写地址请求。
+    output wire [  REG_WIDTH-1:0] m_axi_awaddr, // AXI 主接口：写事务起始字节地址。
+    output wire [            7:0] m_axi_awlen, // AXI 主接口：写突发的传输拍数减一。
+    output wire [            2:0] m_axi_awsize, // AXI 主接口：每拍写入字节数的二进制对数。
+    output wire [            1:0] m_axi_awburst, // AXI 主接口：写事务的突发类型。
+    output wire                   m_axi_wvalid, // AXI 主接口：写入数据有效。
+    input wire                   m_axi_wready, // AXI 主接口：能够接收写入数据。
+    output wire [  BUS_WIDTH-1:0] m_axi_wdata, // AXI 主接口：写入的数据。
+    output wire [BUS_WIDTH/8-1:0] m_axi_wstrb, // AXI 主接口：各字节的写入使能。
+    output wire                   m_axi_wlast, // AXI 主接口：当前写突发的最后一拍。
+    input wire                   m_axi_bvalid, // AXI 主接口：写事务的完成响应有效。
+    output wire                   m_axi_bready, // AXI 主接口：能够接收写完成响应。
+    input wire [            1:0] m_axi_bresp // AXI 主接口：写事务完成状态编码。
 );
 
     localparam int unsigned IA_DATA_WIDTH = INT8_PROFILE ? DATA_WIDTH :
@@ -940,7 +940,7 @@ module npu_top #(
     logic ps_capacity_fault;
     logic block_dma_arbiter_i_abort;
 
-    npu_task_accept_qualify #(.p_vector_capable(VECTOR_ENGINE_CAPABLE), .p_exclusive_vector(1'b1)) u_task_accept (
+    npu_task_accept_qualify #(.p_vector_capable(VECTOR_ENGINE_CAPABLE)) u_task_accept (
         .i_accept_ready(task_accept_ready), .i_abort_idle(abort_state == AB_IDLE),
         .i_run_conv(run_conv), .i_run_vector(run_vector), .i_conv_error(conv_error),
         .i_fault({ps_capacity_fault, shared_ram_capacity_fault, vector_shared_store_o_error, dma_bus_error,
@@ -1313,8 +1313,7 @@ module npu_top #(
         vector_shared_store #(
             .p_bank_bytes(SHARED_BANK_BYTES), .p_total_bytes(SHARED_TOTAL_BYTES),
             .p_addr_width(SHARED_IA_ADDR_WIDTH), .p_bank_count_width(SHARED_PHYSICAL_BANKS_WIDTH),
-            .p_fixed_ps_channels(p_fixed_ps_channels),
-            .p_weight_nonempty_writes(1'b1)
+            .p_fixed_ps_channels(p_fixed_ps_channels)
         ) u_vector_shared_store (
             .clk(clk), .rst_n(core_rst_n),
             .i_cfg_valid(vector_shared_store_i_cfg_valid), .i_cfg_ia_banks(vector_shared_store_i_cfg_ia_banks),
@@ -1790,12 +1789,74 @@ endmodule
 // --- s16_status_qualification.sv ---
 // 将向量终止与全局DMA排空条件提供给系统状态寄存器。
 module s16_status_qualification (
-  input wire logic i_task_active, i_abort_idle, i_abort_done, i_task_fault, i_engine_done,
-  input wire logic i_dma_idle, i_conv_busy, i_operand_cache_idle,
-  output logic o_terminal, o_dma_idle
+  input wire i_task_active, i_abort_idle, i_abort_done, i_task_fault, i_engine_done,
+  input wire i_dma_idle, i_conv_busy, i_operand_cache_idle,
+  output wire o_terminal, o_dma_idle
 );
   assign o_terminal=i_task_active && ((i_abort_idle && !i_task_fault && i_engine_done) || i_abort_done);
   assign o_dma_idle=i_dma_idle && !i_conv_busy && i_operand_cache_idle;
+endmodule
+
+// ---- Folded from rtl/npu/top/s16_spatial_qualification.sv ----
+// 根据实际计算、窗口与共享存储参数确定十六位空间运算是否可用。
+module s16_spatial_qualification #(
+  parameter bit p_enabled=1'b0,
+  parameter bit p_vector_capable=1'b0,
+  parameter bit p_shared_capable=1'b0,
+  parameter int p_tile=16,
+  parameter int p_pe_count=8,
+  parameter int p_bus_width=64,
+  parameter int p_window_lanes=8,
+  parameter int p_shared_banks=7
+) (
+  output wire o_allowed // 当前完整参数组合允许十六位空间运算。
+);
+  assign o_allowed=p_enabled && p_vector_capable && p_shared_capable && p_tile==16 && p_pe_count==8 &&
+      p_bus_width==64 && p_window_lanes==8 && p_shared_banks==7;
+endmodule
+
+// ---- Folded from rtl/npu/top/npu_task_accept_qualify.sv ----
+// 汇总当前任务故障并形成新任务接收及向量启动资格，全部输出保持组合周期。
+// 默认处理全部输入组合；专用模式用于向量运行状态与接收资格互斥的控制器。
+(* keep_hierarchy = "yes" *)
+module npu_task_accept_qualify #(
+    parameter bit p_vector_capable = 1'b1 // 当前硬件配置具有向量执行能力
+) (
+    input wire i_accept_ready, // 已保存的后台空闲及任务接收资格
+    input wire i_abort_idle, // 当前中止控制器处于空闲状态
+    input wire i_run_conv, // 当前运行任务使用卷积窗口读取
+    input wire i_run_vector, // 当前运行任务使用向量引擎
+    input wire i_conv_error, // 卷积窗口读取模块报告错误
+    input wire [4:0] i_fault, // 容量、共享存储、总线及矩阵完成错误
+    input wire i_calc_start, // 调用方提交新任务
+    input wire i_vector_enable, // 待提交任务选择向量引擎
+    input wire i_conv_enable, // 待提交任务选择矩阵卷积模式
+    output wire o_ready, // 当前周期允许接收新任务
+    output wire o_vector_start, // 当前周期正式提交向量任务
+    output wire o_fault // 当前运行任务的完整故障状态
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_ready_int;
+    assign o_ready = o_ready_int;
+
+    logic other_fault;
+    logic reference_ready;
+    assign other_fault = |i_fault;
+    assign o_fault = other_fault || ((i_run_conv || i_run_vector) && i_conv_error);
+    assign reference_ready = i_accept_ready && i_abort_idle && !o_fault;
+
+    // 接收边沿清除保存资格，向量任务结束前不会重新置位该资格。
+    // 已知互斥状态直接检查其余故障；未知状态保持完整关系表达式的四态结果。
+    always_comb begin
+        o_ready_int = reference_ready;
+        case (^{i_accept_ready, i_run_vector})
+            1'b0, 1'b1: o_ready_int = i_accept_ready && i_abort_idle &&
+                !(other_fault || (i_run_conv && i_conv_error));
+            default: ;
+        endcase
+    end
+    assign o_vector_start = p_vector_capable && i_calc_start && o_ready_int &&
+        i_vector_enable && !i_conv_enable;
 endmodule
 
 `default_nettype wire

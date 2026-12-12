@@ -39,82 +39,126 @@ module npu_task_configuration #(
     localparam int unsigned p_s8_reserve_width = (p_oa_fifo_banks <= 1) ? 1 : $clog2(p_oa_fifo_banks + 1),
     localparam int unsigned p_s16_reserve_width = (p_oa_s16_fifo_banks <= 1) ? 1 : $clog2(p_oa_s16_fifo_banks + 1)
 ) (
-    input wire logic [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
-    input wire logic i_cfg_16bits_ia, // 输入激活采用十六位元素。
-    input wire logic i_cfg_16x8, // 选择十六位输入与八位权重的计算格式。
-    input wire logic [p_reg_width-1:0] i_cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
-    input wire logic [p_reg_width-1:0] i_cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
+    input wire [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
+    input wire i_cfg_16bits_ia, // 输入激活采用十六位元素。
+    input wire i_cfg_16x8, // 选择十六位输入与八位权重的计算格式。
+    input wire [p_reg_width-1:0] i_cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
+    input wire [p_reg_width-1:0] i_cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
     input wire conv_im2col_pkg::conv_cfg_t i_cfg_conv, // 卷积的图像、卷积核及步长配置。
-    input wire logic i_cfg_conv_enable, // 启用卷积窗口展开。
-    input wire logic i_cfg_dataflow_mode, // 请求的数据流模式，置位选择输入驻留。
-    input wire logic i_cfg_dataflow_mode_eff, // 经过能力配置筛选的数据流模式。
-    input wire logic [p_reg_width-1:0] i_cfg_ia_reuse_num, // 流式操作数分块的复用数量。
-    input wire logic i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
-    input wire logic [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
-    input wire logic [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
-    input wire logic i_cfg_start_event, // 本周期接收任务配置的事件。
-    input wire logic [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
-    input wire logic clk, // 模块工作时钟。
+    input wire i_cfg_conv_enable, // 启用卷积窗口展开。
+    input wire i_cfg_dataflow_mode, // 请求的数据流模式，置位选择输入驻留。
+    input wire i_cfg_dataflow_mode_eff, // 经过能力配置筛选的数据流模式。
+    input wire [p_reg_width-1:0] i_cfg_ia_reuse_num, // 流式操作数分块的复用数量。
+    input wire i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
+    input wire [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
+    input wire [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
+    input wire [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
+    input wire i_cfg_start_event, // 本周期接收任务配置的事件。
+    input wire [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
+    input wire clk, // 模块工作时钟。
     input wire conv_im2col_pkg::conv_cfg_t i_conv_cfg_q, // 已保存的卷积配置。
-    input wire logic rst_n, // 低有效复位输入。
-    input wire logic i_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
-    input wire logic [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
-    input wire logic i_frame_mode_q, // 当前任务采用帧调度方式。
-    input wire logic i_frame_scheduler_ready, // 帧调度器允许接收新任务。
-    input wire logic [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
-    input wire logic [p_reg_width-1:0] i_lhs_base, // 左操作数矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_lhs_row_stride_b, // 左操作数相邻行的字节间隔。
-    input wire logic signed [p_reg_width-1:0] i_lhs_zp, // 左操作数的量化零点。
-    input wire logic [p_reg_width-1:0] i_m, // 矩阵计算的输出列数。
-    input wire logic [p_reg_width-1:0] i_n, // 矩阵计算的归约长度。
-    input wire logic [31:0] i_ps_control_q, // 已保存的部分和容量及格式控制字段。
-    input wire logic signed [p_reg_width-1:0] i_q_mult_pt, // 逐张量量化乘数或逐通道乘数数组地址。
-    input wire logic signed [p_reg_width-1:0] i_q_shift_pt, // 逐张量量化移位量或逐通道移位数组地址。
-    input wire logic [p_reg_width-1:0] i_rhs_base, // 右操作数矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_rhs_col_stride_b, // 右操作数相邻列的字节间隔。
-    input wire logic signed [p_reg_width-1:0] i_rhs_zp, // 右操作数的量化零点。
-    input wire logic i_run_conv, // 当前已接收任务采用卷积模式。
-    input wire logic i_run_lhs_tile_packed, // 当前任务的左操作数采用分块打包存储。
-    input wire logic i_run_rhs_tile_packed, // 当前任务的右操作数采用分块打包存储。
-    input wire logic i_use_per_channel, // 请求使用逐通道量化参数。
-    input wire logic i_use_per_channel_eff, // 经过能力配置筛选的逐通道量化使能。
-    input wire logic i_vector_start_fire, // 本周期开始向量任务的事件。
-    output logic [31:0] o_active_ia_cache_blocks, // 当前配置可使用的输入激活缓存块数。
-    output logic [31:0] o_active_ps_bank_count, // 当前配置可使用的部分和存储分组数。
-    output logic [31:0] o_active_ps_bank_depth, // 每个部分和存储分组的可用深度。
-    output logic [p_reg_width-1:0] o_cfg_ia_reuse, // 当前配置阶段的流式操作数分块复用数量。
-    output logic [p_reg_width-1:0] o_cfg_n, // 当前配置阶段的归约长度。
-    output logic o_cfg_stage2_fire, // 配置准备的第三阶段完成事件。
-    output logic [p_reg_width-1:0] o_cfg_stream_k, // 当前配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
-    output logic [p_reg_width-1:0] o_cfg_stream_m, // 当前配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
-    output logic [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
-    output logic [p_reg_width-1:0] o_cfg_w_reuse, // 当前配置阶段的驻留分块复用数量。
-    output logic o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
-    output logic [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
-    output logic [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
-    output logic o_direct_output_cfg, // 当前配置允许将最终结果直接送入输出处理。
-    output logic [1:0] o_frame_config_error, // 帧调度所需的配置或容量检查失败。
-    output logic [31:0] o_frame_slice_tiles_s2, // 已保存的单条帧命令沿流式维度处理的分块数。
-    output logic [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
-    output logic [p_ps_row_count_width-1:0] o_ps_admission_rows, // 单帧在部分和存储中需要预留的行数。
-    output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
-    output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
-    output logic signed [p_reg_width-1:0] o_run_compact_offset, // 紧凑输入存储采用的数值偏移。
-    output logic o_run_is_mode, // 当前任务采用输入驻留数据流。
-    output logic [p_reg_width-1:0] o_run_k, // 已保存的矩阵输出行数。
-    output logic [p_reg_width-1:0] o_run_m, // 已保存的矩阵输出列数。
-    output logic [p_reg_width-1:0] o_run_n, // 已保存的矩阵归约长度。
-    output logic o_run_use_16bits, // 当前任务的输入元素为十六位。
-    output logic o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
-    output logic [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
-    output logic [p_reg_width-1:0] o_stream_k, // 运行时流式维度长度，WS 为输出行数，IS 为输出列数。
-    output logic [p_reg_width-1:0] o_stream_m, // 运行时驻留维度长度，WS 为输出列数，IS 为输出行数。
-    output logic o_tiling_invalid, // 任务的分块数量或边界配置无效。
-    output logic o_use_frame_commands_s2, // 配置第三阶段选择帧命令调度。
-    output logic [p_reg_width-1:0] o_w_reuse_num_eff // 当前容量允许的驻留分块复用数量。
+    input wire rst_n, // 低有效复位输入。
+    input wire i_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
+    input wire [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
+    input wire i_frame_mode_q, // 当前任务采用帧调度方式。
+    input wire i_frame_scheduler_ready, // 帧调度器允许接收新任务。
+    input wire [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
+    input wire [p_reg_width-1:0] i_lhs_base, // 左操作数矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_lhs_row_stride_b, // 左操作数相邻行的字节间隔。
+    input wire signed [p_reg_width-1:0] i_lhs_zp, // 左操作数的量化零点。
+    input wire [p_reg_width-1:0] i_m, // 矩阵计算的输出列数。
+    input wire [p_reg_width-1:0] i_n, // 矩阵计算的归约长度。
+    input wire [31:0] i_ps_control_q, // 已保存的部分和容量及格式控制字段。
+    input wire signed [p_reg_width-1:0] i_q_mult_pt, // 逐张量量化乘数或逐通道乘数数组地址。
+    input wire signed [p_reg_width-1:0] i_q_shift_pt, // 逐张量量化移位量或逐通道移位数组地址。
+    input wire [p_reg_width-1:0] i_rhs_base, // 右操作数矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_rhs_col_stride_b, // 右操作数相邻列的字节间隔。
+    input wire signed [p_reg_width-1:0] i_rhs_zp, // 右操作数的量化零点。
+    input wire i_run_conv, // 当前已接收任务采用卷积模式。
+    input wire i_run_lhs_tile_packed, // 当前任务的左操作数采用分块打包存储。
+    input wire i_run_rhs_tile_packed, // 当前任务的右操作数采用分块打包存储。
+    input wire i_use_per_channel, // 请求使用逐通道量化参数。
+    input wire i_use_per_channel_eff, // 经过能力配置筛选的逐通道量化使能。
+    input wire i_vector_start_fire, // 本周期开始向量任务的事件。
+    output wire [31:0] o_active_ia_cache_blocks, // 当前配置可使用的输入激活缓存块数。
+    output wire [31:0] o_active_ps_bank_count, // 当前配置可使用的部分和存储分组数。
+    output wire [31:0] o_active_ps_bank_depth, // 每个部分和存储分组的可用深度。
+    output wire [p_reg_width-1:0] o_cfg_ia_reuse, // 当前配置阶段的流式操作数分块复用数量。
+    output wire [p_reg_width-1:0] o_cfg_n, // 当前配置阶段的归约长度。
+    output wire o_cfg_stage2_fire, // 配置准备的第三阶段完成事件。
+    output wire [p_reg_width-1:0] o_cfg_stream_k, // 当前配置阶段的流式维度长度，WS 为输出行数，IS 为输出列数。
+    output wire [p_reg_width-1:0] o_cfg_stream_m, // 当前配置阶段的驻留维度长度，WS 为输出列数，IS 为输出行数。
+    output wire [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
+    output wire [p_reg_width-1:0] o_cfg_w_reuse, // 当前配置阶段的驻留分块复用数量。
+    output wire o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
+    output wire [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
+    output wire [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
+    output wire o_direct_output_cfg, // 当前配置允许将最终结果直接送入输出处理。
+    output wire [1:0] o_frame_config_error, // 帧调度所需的配置或容量检查失败。
+    output wire [31:0] o_frame_slice_tiles_s2, // 已保存的单条帧命令沿流式维度处理的分块数。
+    output wire [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
+    output wire [p_ps_row_count_width-1:0] o_ps_admission_rows, // 单帧在部分和存储中需要预留的行数。
+    output wire o_run_16x8, // 当前任务采用十六位乘八位格式。
+    output wire o_run_compact, // 当前任务使用紧凑的八位输入存储。
+    output wire signed [p_reg_width-1:0] o_run_compact_offset, // 紧凑输入存储采用的数值偏移。
+    output wire o_run_is_mode, // 当前任务采用输入驻留数据流。
+    output wire [p_reg_width-1:0] o_run_k, // 已保存的矩阵输出行数。
+    output wire [p_reg_width-1:0] o_run_m, // 已保存的矩阵输出列数。
+    output wire [p_reg_width-1:0] o_run_n, // 已保存的矩阵归约长度。
+    output wire o_run_use_16bits, // 当前任务的输入元素为十六位。
+    output wire o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
+    output wire [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
+    output wire [p_reg_width-1:0] o_stream_k, // 运行时流式维度长度，WS 为输出行数，IS 为输出列数。
+    output wire [p_reg_width-1:0] o_stream_m, // 运行时驻留维度长度，WS 为输出列数，IS 为输出行数。
+    output wire o_tiling_invalid, // 任务的分块数量或边界配置无效。
+    output wire o_use_frame_commands_s2, // 配置第三阶段选择帧命令调度。
+    output wire [p_reg_width-1:0] o_w_reuse_num_eff // 当前容量允许的驻留分块复用数量。
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [2:0] o_cfg_valid_q_int;
+    assign o_cfg_valid_q = o_cfg_valid_q_int;
+    logic [32:0] o_conv_range_end_int [4];
+    assign o_conv_range_end = o_conv_range_end_int;
+    logic o_direct_output_cfg_int;
+    assign o_direct_output_cfg = o_direct_output_cfg_int;
+    logic [1:0] o_frame_config_error_int;
+    assign o_frame_config_error = o_frame_config_error_int;
+    logic [31:0] o_frame_slice_tiles_s2_int;
+    assign o_frame_slice_tiles_s2 = o_frame_slice_tiles_s2_int;
+    logic [p_reg_width-1:0] o_ia_reuse_num_eff_int;
+    assign o_ia_reuse_num_eff = o_ia_reuse_num_eff_int;
+    logic [p_ps_row_count_width-1:0] o_ps_admission_rows_int;
+    assign o_ps_admission_rows = o_ps_admission_rows_int;
+    logic o_run_16x8_int;
+    assign o_run_16x8 = o_run_16x8_int;
+    logic o_run_compact_int;
+    assign o_run_compact = o_run_compact_int;
+    logic signed [p_reg_width-1:0] o_run_compact_offset_int;
+    assign o_run_compact_offset = o_run_compact_offset_int;
+    logic o_run_is_mode_int;
+    assign o_run_is_mode = o_run_is_mode_int;
+    logic [p_reg_width-1:0] o_run_k_int;
+    assign o_run_k = o_run_k_int;
+    logic [p_reg_width-1:0] o_run_m_int;
+    assign o_run_m = o_run_m_int;
+    logic [p_reg_width-1:0] o_run_n_int;
+    assign o_run_n = o_run_n_int;
+    logic o_run_use_16bits_int;
+    assign o_run_use_16bits = o_run_use_16bits_int;
+    logic [31:0] o_shared_ia_banks_q_int;
+    assign o_shared_ia_banks_q = o_shared_ia_banks_q_int;
+    logic [p_reg_width-1:0] o_stream_k_int;
+    assign o_stream_k = o_stream_k_int;
+    logic [p_reg_width-1:0] o_stream_m_int;
+    assign o_stream_m = o_stream_m_int;
+    logic o_tiling_invalid_int;
+    assign o_tiling_invalid = o_tiling_invalid_int;
+    logic o_use_frame_commands_s2_int;
+    assign o_use_frame_commands_s2 = o_use_frame_commands_s2_int;
+    logic [p_reg_width-1:0] o_w_reuse_num_eff_int;
+    assign o_w_reuse_num_eff = o_w_reuse_num_eff_int;
+
 
     localparam int CAP_ROWS_W = $clog2(p_ia_reuse_num_max * p_size + 1);
     localparam int CAP_FRAMES_W = $clog2(p_w_reuse_num_max + 1);
@@ -353,9 +397,9 @@ assign requested_allocation_invalid = p_shared_ram_enabled &&
         (requested_shared_ia_banks == 0 || requested_shared_ia_banks > p_shared_physical_banks - 4 ||
          (requested_shared_ia_banks != 1 && requested_shared_ia_banks != 2 && requested_shared_ia_banks != 4));
 assign o_active_ia_cache_blocks = p_shared_ram_enabled ?
-        o_shared_ia_banks_q * (p_shared_bank_bytes / 512) : 32'(p_ia_cache_blocks);
+        o_shared_ia_banks_q_int * (p_shared_bank_bytes / 512) : 32'(p_ia_cache_blocks);
 assign active_ps_pool_bytes = p_shared_ram_enabled ?
-        32'(p_shared_total_bytes) - o_shared_ia_banks_q * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
+        32'(p_shared_total_bytes) - o_shared_ia_banks_q_int * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
 assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_q) : 32'd4;
 // 为统一输出池（ps_result_ring_bridge，64 行）预留 Shared PS SRAM 顶部空间，避免与 ps_frame_store 重叠。
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
@@ -380,27 +424,27 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
             configuration.w_reuse : cfg_ps_col_tiles_s0;
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
-                o_shared_ia_banks_q <= 32'd1;
+                o_shared_ia_banks_q_int <= 32'd1;
                 active_ps_bank_count_q <= p_shared_physical_banks_width'(
                     p_shared_ram_enabled ? p_shared_physical_banks-1 : 4);
                 shared_allocation_invalid_q <= 1'b0;
             end else if (i_vector_start_fire && p_shared_ram_enabled) begin
-                o_shared_ia_banks_q <= 32'(p_vector_shared_ia_banks);
+                o_shared_ia_banks_q_int <= 32'(p_vector_shared_ia_banks);
                 active_ps_bank_count_q <= p_shared_physical_banks_width'(
                     p_shared_physical_banks - p_vector_shared_ia_banks);
                 shared_allocation_invalid_q <= 1'b0;
             end else if (i_cfg_start_event) begin
                 // 配置接收时并行保存分配结果，后续容量检查直接使用寄存结果。
-                o_shared_ia_banks_q <= requested_shared_ia_banks;
+                o_shared_ia_banks_q_int <= requested_shared_ia_banks;
                 active_ps_bank_count_q <= p_shared_physical_banks_width'(requested_ps_bank_count);
                 shared_allocation_invalid_q <= requested_allocation_invalid;
             end
         end
-        assign o_cfg_stage2_fire = o_cfg_valid_q[2] && cfg_capacity_phase==3'd7 &&
+        assign o_cfg_stage2_fire = o_cfg_valid_q_int[2] && cfg_capacity_phase==3'd7 &&
                                  i_ctrl_sa_ready && i_frame_scheduler_ready;
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) cfg_capacity_phase <= 0;
-            else if (!o_cfg_valid_q[2] || o_cfg_stage2_fire) cfg_capacity_phase <= 0;
+            else if (!o_cfg_valid_q_int[2] || o_cfg_stage2_fire) cfg_capacity_phase <= 0;
             else if (cfg_capacity_phase != 3'd7) cfg_capacity_phase <= cfg_capacity_phase + 1'b1;
         end
         // 两个维度在配置接收前独立取整，分组进位限制输入到乘法寄存器的路径。
@@ -418,7 +462,7 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                 rhs_extent_n <= rhs_extent_n_next;
                 rhs_extent_m <= rhs_extent_m_next;
             end
-            if (o_cfg_valid_q[0]) begin
+            if (o_cfg_valid_q_int[0]) begin
                 rhs_product_ll <= rhs_extent_n[15:0] * rhs_extent_m[15:0];
                 rhs_product_lh <= rhs_extent_n[15:0] * rhs_extent_m[31:16];
                 rhs_product_hl <= rhs_extent_n[31:16] * rhs_extent_m[15:0];
@@ -427,7 +471,7 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                 conv_kernel_area <= i_conv_cfg_q.kernel_h * i_conv_cfg_q.kernel_w;
                 conv_output_area <= i_conv_cfg_q.output_h * i_conv_cfg_q.output_w;
             end
-            if (o_cfg_valid_q[1]) begin
+            if (o_cfg_valid_q_int[1]) begin
                 rhs_product_diagonal <= rhs_product_diagonal_next;
                 rhs_product_cross <= rhs_product_cross_next;
                 conv_input_low <= conv_input_area[15:0] * i_conv_cfg_q.input_c;
@@ -435,7 +479,7 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                 conv_kernel_low <= conv_kernel_area[15:0] * i_conv_cfg_q.group_c;
                 conv_kernel_high <= conv_kernel_area[31:16] * i_conv_cfg_q.group_c;
             end
-            if (o_cfg_valid_q[2]) begin
+            if (o_cfg_valid_q_int[2]) begin
                 case (cfg_capacity_phase)
                     3'd0: begin
                         // 独立寄存器保存各段和，下一相位只归并已保存的进位。
@@ -458,10 +502,10 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                     end
                     3'd2: begin
                         // 范围寄存器按位段分别使能，进位独立保存供下一相位使用。
-                        o_conv_range_end[0][23:0] <= conv_rhs_end_low[23:0];
-                        o_conv_range_end[1][23:0] <= conv_bias_end_low[23:0];
-                        o_conv_range_end[2][23:0] <= conv_mult_end_low[23:0];
-                        o_conv_range_end[3][23:0] <= conv_shift_end_low[23:0];
+                        o_conv_range_end_int[0][23:0] <= conv_rhs_end_low[23:0];
+                        o_conv_range_end_int[1][23:0] <= conv_bias_end_low[23:0];
+                        o_conv_range_end_int[2][23:0] <= conv_mult_end_low[23:0];
+                        o_conv_range_end_int[3][23:0] <= conv_shift_end_low[23:0];
                         conv_range_end_carry <= {conv_shift_end_low[24], conv_mult_end_low[24],
                             conv_bias_end_low[24], conv_rhs_end_low[24]};
                         conv_input_end_carry <= conv_input_end_low[24];
@@ -469,10 +513,10 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                             64'(conv_kernel_elements) != 64'(i_n);
                     end
                     3'd3: begin
-                        o_conv_range_end[0][32:24] <= conv_rhs_end_high ^ {rhs_allocation_bytes[32], 8'd0};
-                        o_conv_range_end[1][32:24] <= conv_bias_end_high ^ {i_m[30], 8'd0};
-                        o_conv_range_end[2][32:24] <= conv_mult_end_high ^ {i_m[30], 8'd0};
-                        o_conv_range_end[3][32:24] <= conv_shift_end_high ^ {i_m[30], 8'd0};
+                        o_conv_range_end_int[0][32:24] <= conv_rhs_end_high ^ {rhs_allocation_bytes[32], 8'd0};
+                        o_conv_range_end_int[1][32:24] <= conv_bias_end_high ^ {i_m[30], 8'd0};
+                        o_conv_range_end_int[2][32:24] <= conv_mult_end_high ^ {i_m[30], 8'd0};
+                        o_conv_range_end_int[3][32:24] <= conv_shift_end_high ^ {i_m[30], 8'd0};
                         conv_input_range_invalid <= (|conv_input_bytes[47:32]) ||
                             conv_input_end_high[8];
                         conv_rhs_range_invalid <= (|rhs_allocation_bytes[63:32]) ||
@@ -507,9 +551,9 @@ assign use_frame_commands_calc = p_frame_exec_enabled &&
         // 容量结果在相位一保存，帧调度资格在相位二保存，供后续配置阶段共同使用。
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n)
-                o_use_frame_commands_s2 <= 1'b0;
-            else if (o_cfg_valid_q[2] && cfg_capacity_phase == 3'd2)
-                o_use_frame_commands_s2 <= use_frame_commands_calc;
+                o_use_frame_commands_s2_int <= 1'b0;
+            else if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd2)
+                o_use_frame_commands_s2_int <= use_frame_commands_calc;
         end
 assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_reuse :
             i_ps_control_q[3:2] == 2'd2 ? ((configuration.ia_reuse < 2) ? configuration.ia_reuse : 32'd2) :
@@ -517,8 +561,8 @@ assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_r
             ps_raw_capacity_fits ? configuration.ia_reuse : 32'd1;
         // 容量比较完成后保存分片大小，后续目录行数计算从该寄存级开始。
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==2)
-                o_frame_slice_tiles_s2 <= frame_slice_tiles_calc;
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==2)
+                o_frame_slice_tiles_s2_int <= frame_slice_tiles_calc;
         end
         // 空闲状态、后台请求和故障状态共同限定新配置的接收。
         // ABI 2 由软件提供有效的输入复用数与权重窗口大小。
@@ -549,7 +593,7 @@ assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0
 assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
             CAP_ROWS_W'(configuration.stream_k) : CAP_ROWS_W'(ps_unchecked_group_rows);
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==0) begin
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==0) begin
                 ps_rows_bounded <= ps_rows_bounded_calc;
                 ps_frames_bounded <= ps_frames_bounded_calc;
             end
@@ -599,20 +643,20 @@ assign ps_long_capacity_fits_calc = !ps_cross_k_required ||
              ps_long_bank_capacity_fits &&
              (!p_shared_ram_enabled || 64'(ps_rows_frames) <= 64'(p_shared_ps_directory_rows)));
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==1) begin
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==1) begin
                 ps_raw_capacity_fits_q <= ps_raw_capacity_fits_calc;
                 ps_long_capacity_fits_q <= ps_long_capacity_fits_calc;
             end
         end
         assign ps_raw_capacity_fits = ps_raw_capacity_fits_q;
         assign ps_long_capacity_fits = ps_long_capacity_fits_q;
-assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
-            ((ps_max_frame_rows < (64'(o_frame_slice_tiles_s2) << p_size_shift)) ?
-                ps_max_frame_rows : (64'(o_frame_slice_tiles_s2) << p_size_shift)) : ps_max_frame_rows;
+assign ps_admission_rows_calc = o_use_frame_commands_s2_int ?
+            ((ps_max_frame_rows < (64'(o_frame_slice_tiles_s2_int) << p_size_shift)) ?
+                ps_max_frame_rows : (64'(o_frame_slice_tiles_s2_int) << p_size_shift)) : ps_max_frame_rows;
         // 目录步长与分片选择分拍保存，配置提交后保持至下一项任务。
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==3)
-                o_ps_admission_rows <= p_ps_row_count_width'(ps_admission_rows_calc);
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==3)
+                o_ps_admission_rows_int <= p_ps_row_count_width'(ps_admission_rows_calc);
         end
         // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。
         // 总字节数与目录行数检查独立保留，存储块容量只比较对应的行数上限。
@@ -627,8 +671,8 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
             assign capacity_i_frame_rows = ps_rows_bounded;
             assign capacity_i_frames = ps_frames_bounded;
             assign capacity_i_bank_count = o_active_ps_bank_count;
-            assign capacity_i_frame_slice_tiles = o_frame_slice_tiles_s2;
-            assign capacity_i_use_frame_commands = o_use_frame_commands_s2;
+            assign capacity_i_frame_slice_tiles = o_frame_slice_tiles_s2_int;
+            assign capacity_i_use_frame_commands = o_use_frame_commands_s2_int;
             ps_capacity_limits #(
                 .p_max_rows(p_ia_reuse_num_max * p_size),
                 .p_rows_width(CAP_ROWS_W),
@@ -661,8 +705,8 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
             (ps_max_frame_rows << 1) : ps_config_word_cap == 3'd3 ?
             (ps_max_frame_rows << 1) + ps_max_frame_rows : (ps_max_frame_rows << 2);
             assign ps_admission_words = ps_config_word_cap == 3'd2 ?
-                (64'(o_ps_admission_rows) << 1) : ps_config_word_cap == 3'd3 ?
-                (64'(o_ps_admission_rows) << 1) + 64'(o_ps_admission_rows) : (64'(o_ps_admission_rows) << 2);
+                (64'(o_ps_admission_rows_int) << 1) : ps_config_word_cap == 3'd3 ?
+                (64'(o_ps_admission_rows_int) << 1) + 64'(o_ps_admission_rows_int) : (64'(o_ps_admission_rows_int) << 2);
             if (p_shared_ram_enabled) begin : g_ps_bank_reservation
             wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
@@ -721,10 +765,10 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
 assign ps_capacity_config_invalid_calc = (p_size == 16) &&
             (o_shared_allocation_invalid || active_ps_pool_bytes < 64 ||
              ((active_ps_pool_bytes % 64) != 0) ||
-             (p_shared_ram_enabled && !configuration.compact && o_shared_ia_banks_q < 2) ||
+             (p_shared_ram_enabled && !configuration.compact && o_shared_ia_banks_q_int < 2) ||
              (ps_cross_k_required && (!ps_admission_bank_capacity_fits ||
                                       32'(ps_config_word_cap) > o_active_ps_bank_count)) ||
-             (!o_use_frame_commands_s2 && !ps_long_capacity_fits));
+             (!o_use_frame_commands_s2_int && !ps_long_capacity_fits));
     end else begin : g_ps_raw
         wire ps_configuration_invalid = p_ps_storage_rows != 0 &&
             configuration.n > p_reg_width'(p_size) && 32'(cfg_ps_required_s2) > p_ps_storage_rows;
@@ -733,10 +777,10 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         assign ps_capacity_config_invalid_calc = ps_configuration_invalid;
         assign ps_config_force_raw = 1'b1;
         assign ps_config_word_cap = 3'd4;
-        assign o_ps_admission_rows = '0;
+        assign o_ps_admission_rows_int = '0;
     end endgenerate
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==4)
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==4)
                 ps_capacity_config_invalid <= ps_capacity_config_invalid_calc;
         end
         // 字段视图共用配置寄存器，使用方在对应有效阶段读取这些字段。
@@ -771,28 +815,28 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         end
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
-                o_cfg_valid_q <= '0;
+                o_cfg_valid_q_int <= '0;
                 cfg_ps_rows_s1 <= '0;
                 cfg_ps_frames_s1 <= '0;
                 cfg_ps_required_s2 <= '0;
             end else begin
                 if (o_cfg_stage2_fire) begin
-                    o_cfg_valid_q[2] <= 1'b0;
+                    o_cfg_valid_q_int[2] <= 1'b0;
                 end
-                if (o_cfg_valid_q[1] && !o_cfg_valid_q[2]) begin
-                    o_cfg_valid_q[2] <= 1'b1;
-                    o_cfg_valid_q[1] <= 1'b0;
+                if (o_cfg_valid_q_int[1] && !o_cfg_valid_q_int[2]) begin
+                    o_cfg_valid_q_int[2] <= 1'b1;
+                    o_cfg_valid_q_int[1] <= 1'b0;
                     cfg_ps_required_s2 <= p_ps_required_width'(cfg_ps_rows_s1) *
                         p_ps_required_width'(cfg_ps_frames_s1);
                 end
-                if (o_cfg_valid_q[0] && !o_cfg_valid_q[1]) begin
-                    o_cfg_valid_q[1] <= 1'b1;
-                    o_cfg_valid_q[0] <= 1'b0;
+                if (o_cfg_valid_q_int[0] && !o_cfg_valid_q_int[1]) begin
+                    o_cfg_valid_q_int[1] <= 1'b1;
+                    o_cfg_valid_q_int[0] <= 1'b0;
                     cfg_ps_rows_s1 <= p_ps_row_count_width'(((cfg_ps_r_s0 + 1) << p_size_shift) - 1);
                     cfg_ps_frames_s1 <= p_ps_frame_count_width'(cfg_ps_w_s0 + 1);
                 end
                 if (i_cfg_start_event) begin
-                    o_cfg_valid_q[0] <= 1'b1;
+                    o_cfg_valid_q_int[0] <= 1'b1;
                 end
             end
         end
@@ -801,31 +845,31 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
 
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
-                o_run_is_mode <= 1'b0;
-                o_run_use_16bits <= 1'b0;
-                o_run_16x8 <= 1'b0;
-                o_run_compact <= 1'b0;
-                o_run_compact_offset <= '0;
-                o_run_k <= '0;
-                o_run_m <= '0;
-                o_run_n <= '0;
-                o_stream_k <= '0;
-                o_stream_m <= '0;
-                o_ia_reuse_num_eff <= p_reg_width'(1);
-                o_w_reuse_num_eff <= p_reg_width'(1);
+                o_run_is_mode_int <= 1'b0;
+                o_run_use_16bits_int <= 1'b0;
+                o_run_16x8_int <= 1'b0;
+                o_run_compact_int <= 1'b0;
+                o_run_compact_offset_int <= '0;
+                o_run_k_int <= '0;
+                o_run_m_int <= '0;
+                o_run_n_int <= '0;
+                o_stream_k_int <= '0;
+                o_stream_m_int <= '0;
+                o_ia_reuse_num_eff_int <= p_reg_width'(1);
+                o_w_reuse_num_eff_int <= p_reg_width'(1);
             end else if (o_cfg_stage2_fire) begin
-                o_run_is_mode <= configuration.is_mode;
-                o_run_use_16bits <= configuration.use16;
-                o_run_16x8 <= configuration.mode_16x8;
-                o_run_compact <= configuration.compact;
-                o_run_compact_offset <= configuration.compact_offset;
-                o_run_k <= configuration.k;
-                o_run_m <= configuration.m;
-                o_run_n <= configuration.n;
-                o_stream_k <= configuration.stream_k;
-                o_stream_m <= configuration.stream_m;
-                o_ia_reuse_num_eff <= configuration.ia_reuse;
-                o_w_reuse_num_eff <= configuration.w_reuse;
+                o_run_is_mode_int <= configuration.is_mode;
+                o_run_use_16bits_int <= configuration.use16;
+                o_run_16x8_int <= configuration.mode_16x8;
+                o_run_compact_int <= configuration.compact;
+                o_run_compact_offset_int <= configuration.compact_offset;
+                o_run_k_int <= configuration.k;
+                o_run_m_int <= configuration.m;
+                o_run_n_int <= configuration.n;
+                o_stream_k_int <= configuration.stream_k;
+                o_stream_m_int <= configuration.stream_m;
+                o_ia_reuse_num_eff_int <= configuration.ia_reuse;
+                o_w_reuse_num_eff_int <= configuration.w_reuse;
             end
         end
 assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal || !ext_w_legal ||
@@ -838,25 +882,164 @@ assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid |
             i_cfg_row_tail_tiles > configuration.ia_reuse || i_cfg_col_tail_tiles > configuration.w_reuse ||
             (i_cfg_row_groups >> p_dim_count_width) != 0 || (i_cfg_col_groups >> p_dim_count_width) != 0;
 assign frame_config_error_calc = (i_lhs_base == 0 || i_rhs_base == 0 || i_dst_base == 0) ? 2'b10 :
-            ((o_tiling_invalid || i_lhs_row_stride_b == 0 || i_rhs_col_stride_b == 0 || i_dst_row_stride_b == 0 ||
+            ((o_tiling_invalid_int || i_lhs_row_stride_b == 0 || i_rhs_col_stride_b == 0 || i_dst_row_stride_b == 0 ||
               (i_use_per_channel_eff && i_q_mult_pt == 0 && i_q_shift_pt == 0)) ? 2'b01 : 2'b00);
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==5)
-                o_tiling_invalid <= tiling_invalid_calc;
-            if (o_cfg_valid_q[2] && cfg_capacity_phase==6)
-                o_frame_config_error <= frame_config_error_calc;
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==5)
+                o_tiling_invalid_int <= tiling_invalid_calc;
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==6)
+                o_frame_config_error_int <= frame_config_error_calc;
         end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            o_direct_output_cfg <= 1'b0;
-        end else if (o_cfg_valid_q[2] && cfg_capacity_phase == 3'd3) begin
-            o_direct_output_cfg <= !configuration.is_mode && !configuration.mode_16x8 &&
+            o_direct_output_cfg_int <= 1'b0;
+        end else if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd3) begin
+            o_direct_output_cfg_int <= !configuration.is_mode && !configuration.mode_16x8 &&
                 !i_use_per_channel_eff && i_bias_base == '0 &&
                 configuration.n <= p_reg_width'(p_size) && configuration.n != 0 &&
                 configuration.ia_reuse <= p_reg_width'(OA_DIRECT_AVAILABLE_BANKS);
         end
     end
 
+endmodule
+
+// ---- Folded from rtl/npu/top/npu_packed_extent.sv ----
+// 计算右操作数的分块维度，在配置接收前并行求出定宽取整结果。
+// 采用六十四位模加和右移，输出保留三十二位，适配矩阵配置的范围乘法。
+module npu_packed_extent #(
+    parameter int unsigned p_dimension_width = 32,
+    parameter int unsigned p_size = 16,
+    parameter int unsigned p_size_shift = 4
+) (
+    input wire [p_dimension_width-1:0] i_dimension, // 原始矩阵维度
+    input wire i_packed, // 选择分块存储的维度换算
+    output wire [31:0] o_extent // 换算后用于范围乘法的维度
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [31:0] o_extent_int;
+    assign o_extent = o_extent_int;
+
+    logic [31:0] packed_extent;
+    if (p_size_shift > 0 && p_size_shift < 32 &&
+        p_size == (32'd1 << p_size_shift)) begin : g_power_of_two
+        logic [31:0] complete_blocks;
+        logic partial_block;
+        localparam int unsigned p_groups = (32+5)/6;
+        logic [p_groups-1:0] group_all;
+        // 完整块数与尾部非零标志并行形成，进位只经过输出需要的高位。
+        assign complete_blocks = 32'(64'(i_dimension) >> p_size_shift);
+        assign partial_block = (64'(i_dimension) & (64'(p_size)-64'd1)) != 0;
+        for (genvar group = 0; group < p_groups; group++) begin : g_increment
+            localparam int unsigned p_first = 6*group;
+            localparam int unsigned p_bits = 32-p_first < 6 ? 32-p_first : 6;
+            (* keep = group < p_groups-1 *) logic all_bits;
+            logic carry_in, unused_carry;
+            assign all_bits = &complete_blocks[p_first+:p_bits];
+            assign group_all[group] = all_bits;
+            if (group == 0) begin : g_first
+                assign carry_in = partial_block;
+            end else begin : g_later
+                assign carry_in = partial_block && (&group_all[group-1:0]);
+            end
+            assign {unused_carry, packed_extent[p_first+:p_bits]} =
+                {1'b0, complete_blocks[p_first+:p_bits]}+(p_bits+1)'(carry_in);
+        end
+    end else begin : g_general_rounding
+        logic [63:0] rounded_dimension;
+        logic unused_round_carry;
+        parallel_prefix_add #(
+            .p_width(64), .p_group_width(4), .p_preserve_groups(1'b1)
+        ) u_round (
+            .i_a(64'(i_dimension)), .i_b(64'(p_size)-64'd1), .i_carry(1'b0),
+            .o_sum(rounded_dimension), .o_carry(unused_round_carry)
+        );
+        assign packed_extent = 32'(rounded_dimension >> p_size_shift);
+    end
+
+    // 完整算术表达式保持未知输入的四态传播；确定输入按分组进位计算。
+    always_comb begin
+        case (^{i_dimension, i_packed})
+            1'b0, 1'b1: o_extent_int = i_packed ? packed_extent : 32'(i_dimension);
+            default: o_extent_int = i_packed ?
+                32'((64'(i_dimension)+64'(p_size)-64'd1) >> p_size_shift) : 32'(i_dimension);
+        endcase
+    end
+endmodule
+
+// ---- Folded from rtl/npu/control/ps_capacity_limits.sv ----
+// 根据固定物理容量选择行数上限，在当前周期完成部分和存储容量检查。
+module ps_capacity_limits #(
+    parameter int p_max_rows = 1024,
+    parameter int p_rows_width = $clog2(p_max_rows + 1),
+    parameter int p_frames_width = 5,
+    parameter int p_total_banks = 7,
+    parameter int p_bank_bytes = 2048,
+    parameter int p_reserved_bank_words = 0,
+    parameter int p_tile_shift = 4
+) (
+    input wire [p_rows_width-1:0]   i_frame_rows /* 一个待保留部分和帧的有效行数 */,
+    input wire [p_frames_width-1:0] i_frames /* 同时保留的部分和帧数 */,
+    input wire [31:0]               i_bank_count /* 当前分配给部分和的物理存储块数 */,
+    input wire [31:0]               i_frame_slice_tiles /* 单条帧命令沿流式行方向处理的矩阵块数 */,
+    input wire                      i_use_frame_commands /* 采用显式帧命令进行部分和调度 */,
+    output wire                      o_frames_fit /* 全部活动帧满足当前物理存储容量 */,
+    output wire                      o_admission_fit /* 单条待接收帧命令满足容量及切片限制 */
+);
+    //! 0. 常量与选择信号
+    //! -----------------
+
+    localparam int p_frame_codes = 1 << p_frames_width;
+    localparam int p_bank_words = (p_bank_bytes / 16 > p_reserved_bank_words) ? (p_bank_bytes / 16 - p_reserved_bank_words) : 0;
+    localparam int p_bank_count0 = p_total_banks - 1;
+    localparam int p_bank_count1 = p_total_banks - 2;
+    localparam int p_bank_count2 = p_total_banks - 4;
+
+    logic [2:0] bank_select;
+    logic bank_valid;
+    logic [p_rows_width-1:0] row_limit_table [0:p_frame_codes-1];
+    logic [p_rows_width-1:0] frame_row_limit;
+    logic [p_rows_width-1:0] admission_row_limit;
+    logic [31:0] admission_tile_limit;
+
+    assign bank_select[0] = (i_bank_count == 32'(p_bank_count0));
+    assign bank_select[1] = (i_bank_count == 32'(p_bank_count1));
+    assign bank_select[2] = (i_bank_count == 32'(p_bank_count2));
+    assign bank_valid = |bank_select;
+
+    //! 1. 每个帧数对应的常量行数上限
+    //! -----------------------------
+
+    // 每行占用四个 128 位存储字，物理存储块轮流接收连续的数据字。
+    // ceil(4*rows/banks)*frames <= depth 等价于
+    // rows <= floor(banks*floor(depth/frames)/4)，除法均在参数展开时求值。
+    assign row_limit_table[0] = '0;
+    for (genvar frame_count = 1; frame_count < p_frame_codes; frame_count++) begin : g_frame_limit
+        localparam int p_limit0 = (p_bank_count0 * (p_bank_words / frame_count)) / 4;
+        localparam int p_limit1 = (p_bank_count1 * (p_bank_words / frame_count)) / 4;
+        localparam int p_limit2 = (p_bank_count2 * (p_bank_words / frame_count)) / 4;
+        localparam int p_rows0 = (p_limit0 < p_max_rows) ? p_limit0 : p_max_rows;
+        localparam int p_rows1 = (p_limit1 < p_max_rows) ? p_limit1 : p_max_rows;
+        localparam int p_rows2 = (p_limit2 < p_max_rows) ? p_limit2 : p_max_rows;
+
+        assign row_limit_table[frame_count] =
+            ({p_rows_width{bank_select[0]}} & p_rows_width'(p_rows0)) |
+            ({p_rows_width{bank_select[1]}} & p_rows_width'(p_rows1)) |
+            ({p_rows_width{bank_select[2]}} & p_rows_width'(p_rows2));
+    end
+    assign frame_row_limit = row_limit_table[i_frames];
+    // 零个活动帧及索引零的空存储项沿用配置检查中的空集合结果。
+    assign o_frames_fit = (i_frames == '0) || (i_bank_count == 32'd0) ||
+        (bank_valid && (i_frame_rows <= frame_row_limit));
+
+    //! 2. 单个命令的存储容量
+    //! ---------------------
+
+    assign admission_row_limit = row_limit_table[p_frames_width'(1)];
+    assign admission_tile_limit = 32'(admission_row_limit) >> p_tile_shift;
+    // 分帧命令使用 min(rows, slice_tiles*SIZE)，直接比较两个候选值的上限。
+    assign o_admission_fit = (i_bank_count == 32'd0) ||
+        (bank_valid && ((i_frame_rows <= admission_row_limit) ||
+         (i_use_frame_commands && (i_frame_slice_tiles <= admission_tile_limit))));
 endmodule
 
 `default_nettype wire
