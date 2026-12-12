@@ -599,7 +599,6 @@ module npu_top #(
     // 量化接口
     logic load_quant_req;
     logic load_quant_granted;
-    logic signed [7:0] requant_out [SIZE];
 
     // 输出写回接口
     logic write_oa_req;

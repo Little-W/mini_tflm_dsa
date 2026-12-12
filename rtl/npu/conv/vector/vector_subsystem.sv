@@ -175,21 +175,19 @@ module vector_subsystem #(
 );
   localparam int p_bus_bytes = p_bus_width / 8;
 
-  // S16 模式与偏置加载状态（rst_n 域）
+  // S16 模式与偏置加载状态（p_enable_s16_spatial 门控）
   logic s16_dw_mode_q;
   logic s16_pool_mode_q;
   logic s16_bias_absent_q;
   logic [31:0] s16_bias_offset_q;
-  logic [31:0] s16_bias_expected_q;
   logic s16_bias_done_q;
   logic s16_bias_length_fault_q;
   logic s16_bias_active_q;
   logic s16_any;
 
-  // S16 后端粘滞错误与部分和排空延迟拍（core_rst_n 域）
+  // S16 后端粘滞错误与部分和排空延迟拍（p_enable_s16_spatial 门控）
   logic s16_backend_error_q;
   logic s16_ps_drain_ready_q;
-  logic s16_ps_ram_recent_q;
 
   // 子模块互联信号
   logic s16_range_error;
@@ -277,15 +275,6 @@ module vector_subsystem #(
       (s16_any && !i_s16_quant_idle) |-> i_run_vector);
 `endif
 
-  // 寄存 s16 后端粘滞错误反馈，切断 abort_pending -> s16_backend -> vec_requant -> engine_storage_error -> shared_storage 组合链。
-  always_ff @(posedge clk or negedge core_rst_n) begin
-    if (!core_rst_n) begin
-      s16_backend_error_q <= 1'b0;
-    end else begin
-      s16_backend_error_q <= s16_any && (s16_range_error || s16_bus_error);
-    end
-  end
-
   assign engine_storage_error = i_raw_storage_error ||
       (s16_any && s16_backend_error_q) ||
       (s16_dw_mode_q && (s16_accum_error || s16_bias_fault || s16_bias_length_fault_q));
@@ -297,75 +286,102 @@ module vector_subsystem #(
       s16_bias_fault || s16_bias_length_fault_q || s16_pool_fault);
   assign o_s16_bridge_idle = !s16_backend_busy && !s16_pool_write_busy && !s16_bias_active_q;
 
-  // 任务类型在启动时保存，偏置字节偏移随 DMA 数据拍推进（rst_n 域）。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      s16_dw_mode_q           <= 1'b0;
-      s16_pool_mode_q         <= 1'b0;
-      s16_bias_absent_q       <= 1'b1;
-      s16_bias_offset_q       <= 32'd0;
-      s16_bias_expected_q     <= 32'd0;
-      s16_bias_done_q         <= 1'b0;
-      s16_bias_length_fault_q <= 1'b0;
-      s16_bias_active_q       <= 1'b0;
-    end else begin
-      if (i_start) begin
-        s16_dw_mode_q <= i_s16_spatial_allowed && i_cfg.vector_s16 &&
-            (i_cfg.op == vector_engine_pkg::DW_S8);
-        s16_pool_mode_q <= i_s16_spatial_allowed && i_cfg.vector_s16 &&
-            ((i_cfg.op == vector_engine_pkg::AVGPOOL_S8) ||
-             (i_cfg.op == vector_engine_pkg::MAXPOOL_S8));
-        s16_bias_absent_q       <= (i_cfg.bias_base == 32'd0);
-        s16_bias_length_fault_q <= 1'b0;
-        s16_bias_active_q       <= 1'b0;
-        s16_bias_done_q         <= 1'b0;
-      end else if (i_task_done_fire) begin
-        s16_dw_mode_q   <= 1'b0;
-        s16_pool_mode_q <= 1'b0;
-      end
+  generate
+    if (p_enable_s16_spatial) begin : g_s16_ctrl_regs
+      logic [31:0] s16_bias_expected_q;
+      logic s16_ps_ram_recent_q;
 
-      if (s16_bias_start) begin
-        s16_bias_offset_q       <= 32'd0;
-        s16_bias_expected_q     <= {24'd0, s16_snapshot_count, 3'b000};
-        s16_bias_done_q         <= 1'b0;
-        s16_bias_length_fault_q <= 1'b0;
-        s16_bias_active_q       <= 1'b1;
-      end else if (s16_bias_valid && s16_bias_active_q) begin
-        s16_bias_offset_q <= s16_bias_offset_q + 32'(p_bus_bytes);
-        if ((s16_bias_offset_q + 32'(p_bus_bytes)) > s16_bias_expected_q) begin
-          s16_bias_length_fault_q <= 1'b1;
-        end
-      end
-
-      if (s16_bias_done_event) begin
-        s16_bias_active_q <= 1'b0;
-        if (s16_bias_error ||
-            ((s16_bias_offset_q + (s16_bias_valid ? 32'(p_bus_bytes) : 32'd0)) != s16_bias_expected_q)) begin
-          s16_bias_length_fault_q <= 1'b1;
+      // 寄存 s16 后端粘滞错误反馈，切断 abort_pending -> s16_backend -> vec_requant -> engine_storage_error -> shared_storage 组合链。
+      always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          s16_backend_error_q <= 1'b0;
         end else begin
-          s16_bias_done_q <= 1'b1;
+          s16_backend_error_q <= s16_any && (s16_range_error || s16_bus_error);
         end
-      end else if (i_abort_pending && i_dma_idle) begin
-        s16_bias_active_q <= 1'b0;
       end
-    end
-  end
 
-  // 对部分和存储的空闲状态寄存，避免形成组合反馈（core_rst_n 域）。
-  always_ff @(posedge clk or negedge core_rst_n) begin
-    if (!core_rst_n) begin
-      s16_ps_drain_ready_q <= 1'b0;
-      s16_ps_ram_recent_q  <= 1'b0;
-    end else begin
-      s16_ps_ram_recent_q  <= i_ps_ram_active;
-      s16_ps_drain_ready_q <= i_ps_store_idle && !s16_ps_ram_recent_q && !i_ps_ram_active &&
-          !o_ps_read_en && !o_ps_write_en;
-    end
-  end
+      // 任务类型在启动时保存，偏置字节偏移随 DMA 数据拍推进（rst_n 域）。
+      always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          s16_dw_mode_q           <= 1'b0;
+          s16_pool_mode_q         <= 1'b0;
+          s16_bias_absent_q       <= 1'b1;
+          s16_bias_offset_q       <= 32'd0;
+          s16_bias_expected_q     <= 32'd0;
+          s16_bias_done_q         <= 1'b0;
+          s16_bias_length_fault_q <= 1'b0;
+          s16_bias_active_q       <= 1'b0;
+        end else begin
+          if (i_start) begin
+            s16_dw_mode_q <= i_s16_spatial_allowed && i_cfg.vector_s16 &&
+                (i_cfg.op == vector_engine_pkg::DW_S8);
+            s16_pool_mode_q <= i_s16_spatial_allowed && i_cfg.vector_s16 &&
+                ((i_cfg.op == vector_engine_pkg::AVGPOOL_S8) ||
+                 (i_cfg.op == vector_engine_pkg::MAXPOOL_S8));
+            s16_bias_absent_q       <= (i_cfg.bias_base == 32'd0);
+            s16_bias_length_fault_q <= 1'b0;
+            s16_bias_active_q       <= 1'b0;
+            s16_bias_done_q         <= 1'b0;
+          end else if (i_task_done_fire) begin
+            s16_dw_mode_q   <= 1'b0;
+            s16_pool_mode_q <= 1'b0;
+          end
 
-  for (genvar s16_lane = 0; s16_lane < 16; s16_lane++) begin : g_s16_bias_data
-    assign s16_bias_data[64*s16_lane +: 64] = s16_bias_absent_q ? 64'd0 : s16_loaded_bias[s16_lane];
-  end
+          if (s16_bias_start) begin
+            s16_bias_offset_q       <= 32'd0;
+            s16_bias_expected_q     <= {24'd0, s16_snapshot_count, 3'b000};
+            s16_bias_done_q         <= 1'b0;
+            s16_bias_length_fault_q <= 1'b0;
+            s16_bias_active_q       <= 1'b1;
+          end else if (s16_bias_valid && s16_bias_active_q) begin
+            s16_bias_offset_q <= s16_bias_offset_q + 32'(p_bus_bytes);
+            if ((s16_bias_offset_q + 32'(p_bus_bytes)) > s16_bias_expected_q) begin
+              s16_bias_length_fault_q <= 1'b1;
+            end
+          end
+
+          if (s16_bias_done_event) begin
+            s16_bias_active_q <= 1'b0;
+            if (s16_bias_error ||
+                ((s16_bias_offset_q + (s16_bias_valid ? 32'(p_bus_bytes) : 32'd0)) != s16_bias_expected_q)) begin
+              s16_bias_length_fault_q <= 1'b1;
+            end else begin
+              s16_bias_done_q <= 1'b1;
+            end
+          end else if (i_abort_pending && i_dma_idle) begin
+            s16_bias_active_q <= 1'b0;
+          end
+        end
+      end
+
+      // 对部分和存储的空闲状态寄存，避免形成组合反馈（core_rst_n 域）。
+      always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          s16_ps_drain_ready_q <= 1'b0;
+          s16_ps_ram_recent_q  <= 1'b0;
+        end else begin
+          s16_ps_ram_recent_q  <= i_ps_ram_active;
+          s16_ps_drain_ready_q <= i_ps_store_idle && !s16_ps_ram_recent_q && !i_ps_ram_active &&
+              !o_ps_read_en && !o_ps_write_en;
+        end
+      end
+
+      for (genvar s16_lane = 0; s16_lane < 16; s16_lane++) begin : g_s16_bias_data
+        assign s16_bias_data[64*s16_lane +: 64] = s16_bias_absent_q ? 64'd0 : s16_loaded_bias[s16_lane];
+      end
+    end else begin : g_no_s16_ctrl_regs
+      assign s16_dw_mode_q           = 1'b0;
+      assign s16_pool_mode_q         = 1'b0;
+      assign s16_bias_absent_q       = 1'b1;
+      assign s16_bias_offset_q       = 32'd0;
+      assign s16_bias_done_q         = 1'b0;
+      assign s16_bias_length_fault_q = 1'b0;
+      assign s16_bias_active_q       = 1'b0;
+      assign s16_backend_error_q     = 1'b0;
+      assign s16_ps_drain_ready_q    = 1'b0;
+      assign s16_bias_data           = '0;
+    end
+  endgenerate
 
   // S8 / S16 PS SRAM 复用
   assign o_ps_read_en    = s16_dw_mode_q ? backend_ps_read_en    : engine_ps_read_en;
@@ -520,6 +536,19 @@ module vector_subsystem #(
       assign s16_backend_busy           = 1'b0;
       assign s16_range_error            = 1'b0;
       assign s16_bus_error              = 1'b0;
+      logic unused_no_s16_sigs;
+      assign unused_no_s16_sigs = &{1'b0,
+        rst_n, i_s16_spatial_allowed, i_task_done_fire, i_abort_pending,
+        i_ps_store_idle, i_ps_ram_active, i_dma_idle,
+        i_s16_quant_req_ready, i_s16_quant_rsp_valid, i_s16_quant_rsp_tag,
+        i_s16_quant_rsp_data, i_s16_quant_rsp_error, i_s16_quant_idle,
+        s16_flush, s16_bias_start, s16_bias_valid, s16_bias_done_event, s16_bias_error,
+        s16_snapshot_data, s16_snapshot_valid, s16_snapshot_count, s16_snapshot_address,
+        s16_param_multiplier, s16_param_shift, s16_activation_min, s16_activation_max,
+        s16_pool_start, s16_pool_valid, s16_pool_cancel, s16_pool_address,
+        s16_pool_count, s16_pool_channel, s16_pool_data, s16_ps_drain_ready_q,
+        s16_bias_offset_q, s16_loaded_bias[0][0]
+      };
     end
   endgenerate
 

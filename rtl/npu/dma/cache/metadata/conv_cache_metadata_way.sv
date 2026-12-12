@@ -259,10 +259,12 @@ module conv_cache_metadata_way #(
       .i_rd_en(valid_i_rd_en), .i_rd_addr(valid_i_rd_addr), .o_rd_data(valid_o_rd_data)
     );
     localparam int p_tag_width = 32-LB;
+`ifndef ASIC_SYNTHESIS
     logic [EPOCH_W-1:0] fill_epoch_q, hit_epoch_q;
     logic [31:0] fill_rank_q, hit_rank_q, hint_rank_q;
     logic [1:0] rank_source_q;
     logic rank_source_i_clear_en, rank_source_i_hit_valid, rank_source_i_read_en;
+`endif
     logic fill_update, hit_update, hint_update, rank_hit_update;
     logic tags_i_wr_en;
     logic [SI-1:0] tags_i_wr_addr;
@@ -276,6 +278,7 @@ module conv_cache_metadata_way #(
     logic [4:0][p_tag_width-1:0] tags_o_rd_data;
     logic metadata_i_rd_en;
     logic [SI-1:0] metadata_i_rd_addr;
+`ifndef ASIC_SYNTHESIS
     logic [0:0] metadata_i_wr_mask;
     logic fill_epoch_i_wr_en, fill_epoch_i_rd_en;
     logic [SI-1:0] fill_epoch_i_rd_addr;
@@ -302,6 +305,7 @@ module conv_cache_metadata_way #(
     logic [0:0] hint_rank_i_wr_mask;
     logic [SI-1:0] hint_rank_i_wr_addr;
     logic [31:0] hint_rank_i_wr_data, hint_rank_o_rd_data;
+`endif
 
     assign fill_update = i_metadata_enable && i_metadata_fill_good && i_fill_selected;
     assign hit_update = i_metadata_enable && i_metadata_hit && i_hit_selected;
@@ -352,10 +356,62 @@ module conv_cache_metadata_way #(
     assign o_tags[4] = tags_o_rd_data[4];
     assign metadata_i_rd_en = !i_select_stage_valid;
     assign metadata_i_rd_addr = i_candidate_set;
+    assign o_lookup_tag_raw = tags_raw_data[0];
+
+`ifdef ASIC_SYNTHESIS
+    // ASIC 单副本 FF 存储：将 FPGA 多端口分布式 RAM 副本折叠为单一数组，
+    // 采用同步优先写入（fill > hint > hit，与 conv_cache_rank_table 严格同义）和多端口组合读取。
+    logic [p_tag_width-1:0] tags_mem [SETS];
+    logic [EPOCH_W-1:0]     epoch_mem [SETS];
+    logic [31:0]            rank_mem [SETS];
+    logic [EPOCH_W-1:0]     epoch_rd_q;
+    logic [31:0]            rank_rd_q;
+
+    always_comb begin
+      for (int p = 0; p < p_tag_read_ports; p++) begin
+        tags_raw_data[p] = tags_mem[tags_i_rd_addr[p]];
+      end
+    end
+
+    always_ff @(posedge clk) begin
+      for (int p = 0; p < 5; p++) begin
+        if (tags_i_rd_en[p]) begin
+          tags_o_rd_data[p] <= tags_mem[tags_i_rd_addr[p]];
+        end
+      end
+      if (tags_i_wr_en && tags_i_wr_mask[0]) begin
+        tags_mem[tags_i_wr_addr] <= tags_i_wr_data;
+      end
+    end
+
+    always_ff @(posedge clk) begin
+      if (metadata_i_rd_en) begin
+        epoch_rd_q <= epoch_mem[metadata_i_rd_addr];
+        rank_rd_q  <= rank_mem[metadata_i_rd_addr];
+      end
+      // 同一周期支持不同组号并行更新；同组号冲突时按 fill > hint > hit 覆盖。
+      if (rank_hit_update) begin
+        rank_mem[i_lookup_set] <= i_hit_rank;
+      end
+      if (hit_update) begin
+        epoch_mem[i_lookup_set] <= EPOCH_W'(i_hit_epoch);
+      end
+      if (hint_update) begin
+        rank_mem[i_read_set[5]] <= i_hint_rank;
+      end
+      if (fill_update) begin
+        epoch_mem[i_fill_set] <= EPOCH_W'(i_fill_epoch);
+        rank_mem[i_fill_set]  <= i_fill_rank;
+      end
+    end
+
+    assign o_epoch = epoch_rd_q;
+    assign o_rank  = rank_rd_q;
+    wire unused_asic_meta_rd_en = |tags_i_rd_en[p_tag_read_ports-1:5];
+`else
     assign metadata_i_wr_mask = 1'b1;
 
     // 同步标签端口直接保存存储器读出，地址与数据在同一时钟边沿采样。
-    assign o_lookup_tag_raw = tags_raw_data[0];
     regfile #(
       .p_data_width(p_tag_width), .p_depth(SETS), .p_addr_width(SI),
       .p_write_unit(p_tag_width), .p_read_ports(5), .p_sync_read(1'b1)
@@ -465,7 +521,9 @@ module conv_cache_metadata_way #(
     assign o_epoch = rank_source_q == 2'd2 ? hit_epoch_q : fill_epoch_q;
     assign o_rank = rank_source_q == 2'd2 ? hit_rank_q :
         rank_source_q == 2'd1 ? hint_rank_q : fill_rank_q;
+`endif
 `ifdef NPU_SIM_ASSERT
+`ifndef ASIC_SYNTHESIS
     // 根据逻辑写端口记录元数据，检查范围覆盖全部有效行。
     // 记录数组不依赖存储器内部层次，寄存器和 SRAM 实现使用相同检查。
     logic observed_valid [SETS];
@@ -526,6 +584,7 @@ module conv_cache_metadata_way #(
       if (i_select_stage_valid && !i_select_metadata_busy && o_valid[4])
         assert (!$isunknown({rank_source_q, o_epoch, o_rank}));
     end
+`endif
 `endif
 endmodule
 

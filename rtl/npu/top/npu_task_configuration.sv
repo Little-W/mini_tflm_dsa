@@ -217,9 +217,7 @@ module npu_task_configuration #(
     logic ia_reuse_shape_o_valid;
     logic legacy_window_shape_s2;
     logic ps_admission_bank_capacity_fits;
-    logic [63:0] ps_admission_bank_words;
     logic [63:0] ps_admission_rows_calc;
-    logic [63:0] ps_admission_words;
     logic ps_capacity_config_invalid;
     logic ps_capacity_config_invalid_calc;
     logic [63:0] ps_capacity_required_bytes;
@@ -227,31 +225,23 @@ module npu_task_configuration #(
     logic ps_column_sum_overflow;
     logic ps_config_force_raw;
     logic [2:0] ps_config_word_cap;
-    logic ps_configuration_invalid;
     logic ps_cross_k_required;
     logic [CAP_FRAMES_W-1:0] ps_frames_bounded;
     logic [CAP_FRAMES_W-1:0] ps_frames_bounded_calc;
-    logic [CAP_ROWS_W-1:0] ps_group_rows_bounded;
     logic [5:0] ps_lhs_exp_s2;
     logic signed [p_reg_width-1:0] ps_lhs_offset_s2;
     logic ps_lhs_source_s16_s2;
-    logic [63:0] ps_live_frames;
     logic ps_long_bank_capacity_fits;
-    logic [CAP_WORDS_W+CAP_FRAMES_W-1:0] ps_long_bank_total;
     logic ps_long_capacity_fits;
     logic ps_long_capacity_fits_calc;
     logic ps_long_capacity_fits_q;
-    logic [63:0] ps_long_frame_bank_words;
-    logic [63:0] ps_long_frame_words;
     logic [63:0] ps_max_frame_rows;
     logic [63:0] ps_output_column_tiles;
     logic [5:0] ps_product_exp_s2;
     logic ps_raw_bank_capacity_fits;
-    logic [CAP_WORDS_W+CAP_FRAMES_W-1:0] ps_raw_bank_total;
     logic ps_raw_capacity_fits;
     logic ps_raw_capacity_fits_calc;
     logic ps_raw_capacity_fits_q;
-    logic [63:0] ps_raw_frame_bank_words;
     logic [31:0] ps_retained_k_s2;
     logic [5:0] ps_rhs_exp_s2;
     logic [CAP_ROWS_W-1:0] ps_rows_bounded;
@@ -380,8 +370,6 @@ assign cfg_stream_offset = cfg_stream_is_mode ? i_rhs_zp :
         assign cfg_stream_compact = (p_ia_compact_enable != 0) && (p_ia_data_width == 16) &&
             cfg_stream_source_s8 && ($signed(cfg_stream_offset) >= -127) &&
             ($signed(cfg_stream_offset) <= 128);
-assign ps_configuration_invalid = p_ps_storage_rows != 0 &&
-            configuration.n > p_reg_width'(p_size) && 32'(cfg_ps_required_s2) > p_ps_storage_rows;
 assign cfg_ps_row_tiles_s0 = (configuration.stream_k >> p_size_shift) +
             p_reg_width'((configuration.stream_k & p_reg_width'(p_size-1)) != 0);
 assign cfg_ps_col_tiles_s0 = (configuration.stream_m >> p_size_shift) +
@@ -541,16 +529,16 @@ assign ext_w_small = configuration.w_reuse[p_w_reuse_w-1:0];
             .i_a(ext_ia_capacity), .i_b(configuration.ia_reuse),
             .o_less(ext_ia_capacity_less), .o_equal(ext_ia_capacity_equal)
         );
+localparam bit p_allow_ia_reuse_25 = (p_ia_reuse_num_max >= 25);
+localparam bit p_allow_w_reuse_25  = (p_w_reuse_num_max >= 25);
 assign ext_r_legal = (configuration.ia_reuse >> p_ia_reuse_w)==0 && ext_r_small!=0 &&
             !ext_ia_capacity_less &&
-            (ia_reuse_shape_o_valid || ext_r_small==25);
+            (ia_reuse_shape_o_valid || (p_allow_ia_reuse_25 && (ext_r_small == p_ia_reuse_w'(25))));
 assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0 &&
             ext_w_small<=p_w_reuse_w'(p_w_reuse_num_max) &&
-            (p_frame_exec_enabled || w_reuse_shape_o_valid || ext_w_small==25);
+            (p_frame_exec_enabled || w_reuse_shape_o_valid || (p_allow_w_reuse_25 && (ext_w_small == p_w_reuse_w'(25))));
     generate if (p_ps_compress_enable) begin : g_ps_compress
 
-assign ps_group_rows_bounded = ext_r_legal ?
-            CAP_ROWS_W'(ext_r_small) << p_size_shift : '0;
         assign ps_unchecked_rows = CAP_ROWS_W'(ext_r_small) << p_size_shift;
         assign ps_unchecked_group_rows = 32'(ps_unchecked_rows);
         unsigned_compare #(.p_width(32)) u_ps_stream_row_bound (
@@ -580,7 +568,6 @@ assign ps_column_sum_overflow = 64'(configuration.stream_m) > (64'hfffffffffffff
         assign ps_frames_bounded_calc = (!ext_w_legal || ps_column_sum_overflow) ? '0 :
             (64'(configuration.stream_m) >= (64'(ext_w_small) << p_size_shift) ?
              CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(ps_output_column_tiles));
-assign ps_live_frames = 64'(ps_frames_bounded);
 assign ps_rows_frames = ps_rows_bounded * ps_frames_bounded;
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
 assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
@@ -607,9 +594,6 @@ assign ps_config_word_cap = ps_config_force_raw ? 3'd4 :
             i_ps_control_q[5:4] == 2'd1 ? 3'd2 :
             (i_ps_control_q[5:4] == 2'd2 || ps_s24_bound_s2) ? 3'd3 : 3'd4;
         // 每帧的数据轮流写入已分配的物理存储银行，各活动帧分别预留银行内的最大用量。
-assign ps_long_frame_words = ps_config_word_cap == 3'd2 ?
-            (ps_max_frame_rows << 1) : ps_config_word_cap == 3'd3 ?
-            (ps_max_frame_rows << 1) + ps_max_frame_rows : (ps_max_frame_rows << 2);
 assign ps_long_capacity_fits_calc = !ps_cross_k_required ||
             (32'(ps_config_word_cap) <= o_active_ps_bank_count &&
              ps_long_bank_capacity_fits &&
@@ -630,17 +614,56 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2 ?
             if (o_cfg_valid_q[2] && cfg_capacity_phase==3)
                 o_ps_admission_rows <= p_ps_row_count_width'(ps_admission_rows_calc);
         end
-assign ps_admission_words = ps_config_word_cap == 3'd2 ?
-            (64'(o_ps_admission_rows) << 1) : ps_config_word_cap == 3'd3 ?
-            (64'(o_ps_admission_rows) << 1) + 64'(o_ps_admission_rows) : (64'(o_ps_admission_rows) << 2);
-        if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_raw_capacity_reservation
-            // 原始定宽容量模式由 u_capacity_limits 直接查表，省略整数除法器与冗余乘积。
-            assign ps_raw_frame_bank_words = '0;
-            assign ps_long_frame_bank_words = '0;
-            assign ps_admission_bank_words = '0;
-            assign ps_raw_bank_total = '0;
-            assign ps_long_bank_total = '0;
-        end else if (p_shared_ram_enabled) begin : g_ps_bank_reservation
+        // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。
+        // 总字节数与目录行数检查独立保留，存储块容量只比较对应的行数上限。
+        if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_capacity_limits
+            logic [CAP_ROWS_W-1:0] capacity_i_frame_rows;
+            logic [CAP_FRAMES_W-1:0] capacity_i_frames;
+            logic [31:0] capacity_i_bank_count;
+            logic [31:0] capacity_i_frame_slice_tiles;
+            logic capacity_i_use_frame_commands;
+            logic capacity_o_frames_fit;
+            logic capacity_o_admission_fit;
+            assign capacity_i_frame_rows = ps_rows_bounded;
+            assign capacity_i_frames = ps_frames_bounded;
+            assign capacity_i_bank_count = o_active_ps_bank_count;
+            assign capacity_i_frame_slice_tiles = o_frame_slice_tiles_s2;
+            assign capacity_i_use_frame_commands = o_use_frame_commands_s2;
+            ps_capacity_limits #(
+                .p_max_rows(p_ia_reuse_num_max * p_size),
+                .p_rows_width(CAP_ROWS_W),
+                .p_frames_width(CAP_FRAMES_W),
+                .p_total_banks(p_shared_physical_banks),
+                .p_bank_bytes(p_shared_bank_bytes),
+                .p_reserved_bank_words(int'(p_ps_ring_reserve_words)),
+                .p_tile_shift(p_size_shift)
+            ) u_capacity_limits (
+                .i_frame_rows(capacity_i_frame_rows),
+                .i_frames(capacity_i_frames),
+                .i_bank_count(capacity_i_bank_count),
+                .i_frame_slice_tiles(capacity_i_frame_slice_tiles),
+                .i_use_frame_commands(capacity_i_use_frame_commands),
+                .o_frames_fit(capacity_o_frames_fit),
+                .o_admission_fit(capacity_o_admission_fit)
+            );
+            assign ps_raw_bank_capacity_fits = capacity_o_frames_fit;
+            assign ps_long_bank_capacity_fits = capacity_o_frames_fit;
+            assign ps_admission_bank_capacity_fits = capacity_o_admission_fit;
+        end else begin : g_ps_capacity_arithmetic
+            logic [63:0] ps_admission_bank_words;
+            logic [63:0] ps_admission_words;
+            logic [CAP_WORDS_W+CAP_FRAMES_W-1:0] ps_long_bank_total;
+            logic [63:0] ps_long_frame_bank_words;
+            logic [63:0] ps_long_frame_words;
+            logic [CAP_WORDS_W+CAP_FRAMES_W-1:0] ps_raw_bank_total;
+            logic [63:0] ps_raw_frame_bank_words;
+            assign ps_long_frame_words = ps_config_word_cap == 3'd2 ?
+            (ps_max_frame_rows << 1) : ps_config_word_cap == 3'd3 ?
+            (ps_max_frame_rows << 1) + ps_max_frame_rows : (ps_max_frame_rows << 2);
+            assign ps_admission_words = ps_config_word_cap == 3'd2 ?
+                (64'(o_ps_admission_rows) << 1) : ps_config_word_cap == 3'd3 ?
+                (64'(o_ps_admission_rows) << 1) + 64'(o_ps_admission_rows) : (64'(o_ps_admission_rows) << 2);
+            if (p_shared_ram_enabled) begin : g_ps_bank_reservation
             wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
             wire [63:0] admission_bank_words [0:p_shared_physical_banks-1];
@@ -685,42 +708,7 @@ assign ps_admission_words = ps_config_word_cap == 3'd2 ?
             assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
             assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
         end
-        // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。
-        // 总字节数与目录行数检查独立保留，存储块容量只比较对应的行数上限。
-        if (p_shared_ram_enabled && PS_REQUIRE_RAW_CAPACITY) begin : g_ps_capacity_limits
-            logic [CAP_ROWS_W-1:0] capacity_i_frame_rows;
-            logic [CAP_FRAMES_W-1:0] capacity_i_frames;
-            logic [31:0] capacity_i_bank_count;
-            logic [31:0] capacity_i_frame_slice_tiles;
-            logic capacity_i_use_frame_commands;
-            logic capacity_o_frames_fit;
-            logic capacity_o_admission_fit;
-            assign capacity_i_frame_rows = ps_rows_bounded;
-            assign capacity_i_frames = ps_frames_bounded;
-            assign capacity_i_bank_count = o_active_ps_bank_count;
-            assign capacity_i_frame_slice_tiles = o_frame_slice_tiles_s2;
-            assign capacity_i_use_frame_commands = o_use_frame_commands_s2;
-            ps_capacity_limits #(
-                .p_max_rows(p_ia_reuse_num_max * p_size),
-                .p_rows_width(CAP_ROWS_W),
-                .p_frames_width(CAP_FRAMES_W),
-                .p_total_banks(p_shared_physical_banks),
-                .p_bank_bytes(p_shared_bank_bytes),
-                .p_reserved_bank_words(int'(p_ps_ring_reserve_words)),
-                .p_tile_shift(p_size_shift)
-            ) u_capacity_limits (
-                .i_frame_rows(capacity_i_frame_rows),
-                .i_frames(capacity_i_frames),
-                .i_bank_count(capacity_i_bank_count),
-                .i_frame_slice_tiles(capacity_i_frame_slice_tiles),
-                .i_use_frame_commands(capacity_i_use_frame_commands),
-                .o_frames_fit(capacity_o_frames_fit),
-                .o_admission_fit(capacity_o_admission_fit)
-            );
-            assign ps_raw_bank_capacity_fits = capacity_o_frames_fit;
-            assign ps_long_bank_capacity_fits = capacity_o_frames_fit;
-            assign ps_admission_bank_capacity_fits = capacity_o_admission_fit;
-        end else begin : g_ps_capacity_arithmetic
+
             assign ps_raw_bank_capacity_fits = ps_frames_bounded == '0 ||
                 (ps_raw_frame_bank_words <= 64'(4 * p_ia_reuse_num_max * p_size) &&
                  64'(ps_raw_bank_total) <= 64'(o_active_ps_bank_depth));
@@ -738,6 +726,8 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                                       32'(ps_config_word_cap) > o_active_ps_bank_count)) ||
              (!o_use_frame_commands_s2 && !ps_long_capacity_fits));
     end else begin : g_ps_raw
+        wire ps_configuration_invalid = p_ps_storage_rows != 0 &&
+            configuration.n > p_reg_width'(p_size) && 32'(cfg_ps_required_s2) > p_ps_storage_rows;
         assign ps_raw_capacity_fits = 1'b1;
         assign ps_long_capacity_fits = 1'b1;
         assign ps_capacity_config_invalid_calc = ps_configuration_invalid;

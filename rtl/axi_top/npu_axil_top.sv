@@ -268,13 +268,12 @@
         (SIZE == 16) && (VECTOR_PE_COUNT == 8) && (BUS_WIDTH == 64) &&
         ((VECTOR_PE_COUNT >= 16 ? 16 : BUS_WIDTH / 8) == 8) &&
         ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) == 7);
-    wire s16_track_start;
-    assign s16_track_start = S16_SPATIAL_ALLOWED && cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
-        (cfg_zo_vpu_mode_reg == 2'b00) &&
-        (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
-         cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
     generate
         if (S16_SPATIAL_ALLOWED) begin : g_s16_status
+            wire s16_track_start = cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
+                (cfg_zo_vpu_mode_reg == 2'b00) &&
+                (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
+                 cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
             s16_status_capture u_s16_status (
                 .clk(clk), .rst_n(rst_n), .i_start_valid(npu_core_calc_start && npu_sa_ready),
                 .i_start_track(s16_track_start), .o_start_ready(s16_start_ready),
@@ -286,6 +285,8 @@
         end else begin : g_no_s16_status
             assign s16_start_ready = !s16_terminal;
             assign s16_status = 5'd0;
+            wire unused_s16_status_sigs = ^{s16_dma_idle, s16_bridge_idle, s16_internal_idle,
+                s16_core_reset, s16_range_event, s16_bus_event, s16_abort_event, s16_task_active};
         end
     endgenerate
 

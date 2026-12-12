@@ -6,7 +6,7 @@
     parameter integer FRAME_COUNT = 16,
     parameter integer POOL_BYTES = 4096,
     parameter integer BANK_BYTES = 2048,
-    parameter integer DECODE_FIFO_ROWS = 8,
+    parameter integer DECODE_FIFO_ROWS = 4,
     parameter integer EXTERNAL_RAM = 0,
     parameter bit p_fixed_ps_channels = 1'b0,
     parameter integer DIRECTORY_ROWS = FRAME_COUNT * MAX_FRAME_ROWS,
@@ -55,7 +55,6 @@
     localparam integer PREFETCH_CREDITS=DECODE_FIFO_ROWS-1;
     localparam integer LENGTH_BITS=$clog2(MAX_FRAME_ROWS+1);
     reg configuration_ready,configuration_pending;
-    reg [BANK_ADDR_BITS:0] pool_bank_words_q;
     reg [ROTATION_BITS:0] pool_bank_count_q;
     reg [LENGTH_BITS-1:0] directory_stride_q;
     reg [FRAME_COUNT-1:0] frame_valid;
@@ -84,14 +83,12 @@
     always @(posedge clk or negedge rst_n) begin
         if(!rst_n) begin
             configuration_ready<=EXTERNAL_RAM==0;configuration_pending<=0;
-            pool_bank_words_q<=(BANK_ADDR_BITS+1)'(EXTERNAL_RAM==0 ? BANK_DEPTH : 0);
             pool_bank_count_q<=(ROTATION_BITS+1)'(EXTERNAL_RAM==0 ? BANKS : 0);
             directory_stride_q<=LENGTH_BITS'(MAX_FRAME_ROWS);
         end else if(configure_start) begin
             configuration_ready<=EXTERNAL_RAM==0;configuration_pending<=EXTERNAL_RAM!=0;
         end else if(configuration_pending) begin
             configuration_pending<=0;configuration_ready<=configuration_valid;
-            pool_bank_words_q<=(BANK_ADDR_BITS+1)'(cfg_pool_bank_words);
             pool_bank_count_q<=(ROTATION_BITS+1)'(cfg_pool_bank_count);
             directory_stride_q<=LENGTH_BITS'(cfg_directory_stride);
         end
@@ -579,7 +576,6 @@
     end
     wire [ROTATION_BITS-1:0] read_next_rotation = (EXTERNAL_RAM != 0 && p_fixed_ps_channels) ? '0 :
         ROTATION_BITS'(32'(read_issue_rotation) + 32'd4 - (read_issue_wrap ? 32'(pool_bank_count_q) : 32'd0));
-    wire [BANKS-1:0] payload_ram_read_en,payload_ram_write_en;
     wire [127:0] payload_read_data [BANKS];
     wire [127:0] incoming_words [4];
     for(genvar word=0;word<4;word++) begin:g_port
@@ -600,15 +596,6 @@
         assign incoming_words[word]=EXTERNAL_RAM!=0 ? ram_read_data[word] : payload_read_data[word];
     end
     for(genvar bank=0;bank<BANKS;bank++) begin:g_payload
-        wire [3:0] rselect,wselect;
-        for(genvar port_index=0;port_index<4;port_index++)begin:g_select
-            assign rselect[port_index]=ram_read_en[port_index] &&
-                (EXTERNAL_RAM!=0 ? (32'(ram_read_addr[port_index])>>BANK_ADDR_BITS)==bank : port_index==bank);
-            assign wselect[port_index]=ram_write_en[port_index] &&
-                (EXTERNAL_RAM!=0 ? (32'(ram_write_addr[port_index])>>BANK_ADDR_BITS)==bank : port_index==bank);
-        end
-        assign payload_ram_read_en[bank]=|rselect;
-        assign payload_ram_write_en[bank]=|wselect;
         if(EXTERNAL_RAM==0) begin:g_internal
             reg [127:0] payload_ram [BANK_DEPTH];
             reg [127:0] data_q;
@@ -644,8 +631,8 @@
     // 接受与重放触发同拍时也保持同步读写顺序。
     (* keep = "true" *) logic complete_data_idle;
     (* keep = "true" *) logic complete_control_eligible;
-    (* keep = "true" *) logic ready_existing, ready_prepare_idle, ready_prepare_complete;
-    logic ready_prepare_context, ready_idle_selected, ready_complete_selected;
+    (* keep = "true" *) logic ready_existing, ready_prepare_idle;
+    logic ready_prepare_context, ready_idle_selected;
     logic ready_selected, ready_result;
 
     // 返回队列的空闲条件与帧控制状态并行形成，完成交接在末级合并。
@@ -684,22 +671,14 @@
         .i_single_row(frame_single_row_q), .i_branch_enable(!command_present),
         .o_ready(ready_idle_selected)
     );
-    ps_frame_prepare_branch u_prepare_complete (
-        .i_request_qualified(request_qualified_q), .i_initial_or_other(request_initial_or_other_q),
-        .i_encoder_done(encoder_done), .i_commit_next_complete(commit_next_complete_q),
-        .i_single_row(frame_single_row_q), .i_branch_enable(complete_control_eligible),
-        .o_ready(ready_complete_selected)
-    );
     always_comb begin
         ready_prepare_idle = ready_prepare_context && !command_present;
-        ready_prepare_complete = ready_prepare_context && complete_control_eligible;
         case (^{configuration_ready, request_pending_q, request_q.legal, request_fits_q,
                 request_q.init, request_q.id, frame_id_q, encoder_done, commit_next_complete_q,
-                frame_single_row_q, command_present, complete_control_eligible,
+                frame_single_row_q, command_present,
                 request_qualified_q, request_initial_or_other_q})
             1'b0, 1'b1: begin
                 ready_prepare_idle = ready_idle_selected;
-                ready_prepare_complete = ready_complete_selected;
             end
             default: begin end
         endcase
@@ -875,10 +854,12 @@
                 input_ended<=1;
             end
             if (decoded_i_wr_en) begin
-                decoded_write_pointer <= decoded_write_pointer + 1'b1;
+                decoded_write_pointer <= (decoded_write_pointer == FIFO_PTR_BITS'(DECODE_FIFO_ROWS - 1)) ?
+                    '0 : (decoded_write_pointer + FIFO_PTR_BITS'(1));
             end
             if (replay_consume) begin
-                decoded_read_pointer <= decoded_read_pointer + 1'b1;
+                decoded_read_pointer <= (decoded_read_pointer == FIFO_PTR_BITS'(DECODE_FIFO_ROWS - 1)) ?
+                    '0 : (decoded_read_pointer + FIFO_PTR_BITS'(1));
             end
             if(replay_trigger && replay_armed && (command_accepted || frame_accept_selected))begin replay_active<=1;replay_armed<=0;end
             if(replay_launch_q)begin replay_active<=1;replay_launch_q<=0;end

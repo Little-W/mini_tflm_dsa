@@ -213,7 +213,8 @@ module axi_linear_block_dma #(
     assign rd_context_increment = rd_context_count + context_count_t'(1);
     assign rd_context_decrement = rd_context_count - context_count_t'(1);
     logic rd_issue_active;
-    logic [REG_WIDTH-1:0] rd_cfg_base_addr, rd_cfg_row_stride;
+    logic [ADDR_LSB-1:0] rd_cfg_base_off;
+    logic [REG_WIDTH-1:0] rd_cfg_row_stride;
     row_count_t rd_cfg_rows;
     logic [7:0] rd_cfg_burst_len_m1;
     row_count_t rd_cmd_row_cnt;
@@ -225,7 +226,6 @@ module axi_linear_block_dma #(
     beat_count_t rd_follow_beats;
     logic [RD_OUTS_W-1:0] rd_outstanding_cnt;
     logic rd_outs_has_space_q;
-    logic rd_pending_cmd_cross;
 
     row_count_t rd_rsp_row_cnt;
     logic [ADDR_LSB-1:0] rd_rsp_offset_q;
@@ -253,7 +253,7 @@ module axi_linear_block_dma #(
     logic rd_accept_issuer;
     wire rd_accept_start = rd_accept_issuer &&
         (rd_context_space_q || rd_finish_beat_int);
-    wire rd_unaligned_mode = rd_cfg_base_addr[ADDR_LSB-1:0] != '0 ||
+    wire rd_unaligned_mode = rd_cfg_base_off != '0 ||
                              rd_cfg_row_stride[ADDR_LSB-1:0] != '0;
     wire [ADDR_LSB-1:0] rd_rsp_offset = rd_rsp_offset_q;
     // 当前行的跨字状态随地址保存，完成判断直接读取寄存化的末拍与末行标志。
@@ -541,7 +541,7 @@ module axi_linear_block_dma #(
             rd_issue_phase <= rd_merge_need_mul ? RD_ISSUE_MERGE_LO : RD_ISSUE_LIMIT;
             rd_arvalid_r <= 1'b0;
             rd_issue_all_rows_q <= 1'b0;
-            rd_cfg_base_addr <= rd_base_addr;
+            rd_cfg_base_off <= rd_base_addr[ADDR_LSB-1:0];
             rd_cfg_row_stride <= rd_row_stride;
             rd_cfg_rows <= row_count_t'(rd_rows_to_read);
             rd_cfg_burst_len_m1 <= rd_burst_len_m1;
@@ -550,7 +550,6 @@ module axi_linear_block_dma #(
             rd_plan_has_rows <= row_count_t'(rd_rows_to_read) != '0;
             rd_cmd_row_cnt <= rd_merge_1beat ? row_count_t'(rd_rows_to_read) : row_count_t'(1);
             rd_cmd_row_addr <= rd_cmd_start_addr_sum[REG_WIDTH-1:0];
-            rd_pending_cmd_cross <= rd_base_addr[ADDR_LSB-1:0] != '0;
         end else if (rd_issue_active) begin
             case (rd_issue_phase)
                 RD_ISSUE_MERGE_LO: begin
@@ -583,7 +582,6 @@ module axi_linear_block_dma #(
                 RD_ISSUE_WAIT: begin
                     if (rd_ar_hs) begin
                         rd_arvalid_r <= 1'b0;
-                        rd_pending_cmd_cross <= 1'b0;
                         rd_issue_all_rows_q <= 1'b0;
                         if (rd_issue_last_ar) begin
                             rd_issue_active <= 1'b0;
@@ -600,8 +598,6 @@ module axi_linear_block_dma #(
                             rd_cmd_row_cnt <= rd_cmd_row_cnt + row_count_t'(1);
                             rd_cmd_row_addr <= rd_cmd_next_addr;
                         end
-                        rd_pending_cmd_cross <= rd_follow_beats == '0 &&
-                            rd_cmd_row_addr[ADDR_LSB-1:0] != '0;
                     end
                 end
                 default: rd_issue_phase <= RD_ISSUE_IDLE;
@@ -797,7 +793,6 @@ module axi_linear_block_dma #(
     // ---------------------------------------------------------------------
     // 写引擎的配置与状态。
     // ---------------------------------------------------------------------
-    logic [REG_WIDTH-1:0] wr_cfg_base_addr;
     logic [REG_WIDTH-1:0] wr_cfg_row_stride;
     write_row_count_t wr_cfg_rows;
     logic [7:0] wr_cfg_burst_len_m1;
@@ -806,7 +801,6 @@ module axi_linear_block_dma #(
     logic [REG_WIDTH-1:0] wr_cmd_row_addr_cur;
     logic [REG_WIDTH-1:0] wr_cmd_cur_addr;
     beat_count_t wr_cmd_rem_last_beat;
-    logic wr_cmd_first_seg;
     logic [16:0] wr_cmd_next_lo_q;
     write_row_count_t wr_data_row_cnt;
     logic [11:0] wr_data_row_addr_cur;
@@ -845,7 +839,6 @@ module axi_linear_block_dma #(
     end
     logic wr_done_r;
     logic wr_error_r;
-    logic wr_pending_cmd_cross;
     logic wr_abort;
     logic wr_abort_hold_valid;
     logic [BUS_WIDTH-1:0] wr_abort_hold_data;
@@ -905,7 +898,6 @@ module axi_linear_block_dma #(
     assign wr_error = wr_error_r;
 
     wire [BEAT_CNT_W-1:0] wr_cfg_burst_len_ext = BEAT_CNT_W'(wr_cfg_burst_len_m1);
-    wire [ADDR_LSB-1:0] wr_cmd_row_offset = wr_cmd_row_addr_cur[ADDR_LSB-1:0];
     wire [ADDR_LSB-1:0] wr_row_offset = wr_data_row_addr_cur[ADDR_LSB-1:0];
     wire wr_row_cross = (wr_row_offset != '0);
     // 剩余末拍计数已包含跨字偏移，归零即为当前行最后一拍。
@@ -1073,7 +1065,6 @@ module axi_linear_block_dma #(
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             wr_active           <= 1'b0;
-            wr_cfg_base_addr    <= '0;
             wr_cfg_row_stride   <= '0;
             wr_cfg_rows         <= '0;
             wr_cfg_burst_len_m1 <= '0;
@@ -1081,7 +1072,6 @@ module axi_linear_block_dma #(
             wr_error_r          <= 1'b0;
         end else if (wr_start && !wr_active && !abort) begin
             wr_active           <= 1'b1;
-            wr_cfg_base_addr    <= wr_base_addr;
             wr_cfg_row_stride   <= wr_row_stride;
             wr_cfg_rows         <= write_row_count_t'(wr_rows_to_write);
             wr_cfg_burst_len_m1 <= wr_burst_len_m1;
@@ -1102,7 +1092,6 @@ module axi_linear_block_dma #(
             wr_cmd_row_addr_cur <= '0;
             wr_cmd_cur_addr <= '0;
             wr_cmd_rem_last_beat <= '0;
-            wr_cmd_first_seg <= 1'b1;
             wr_cmd_next_lo_q <= '0;
             wr_data_row_cnt <= '0;
             wr_data_row_addr_cur <= '0;
@@ -1116,7 +1105,6 @@ module axi_linear_block_dma #(
             wr_data_active <= 1'b0;
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
-            wr_pending_cmd_cross <= 1'b0;
         end else if (wr_start && !wr_active && !abort) begin
             m_axi_awvalid <= 1'b0;
             m_axi_awaddr  <= wr_base_addr;
@@ -1126,7 +1114,6 @@ module axi_linear_block_dma #(
             wr_cmd_cur_addr <= {wr_base_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
             wr_cmd_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
                 beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
-            wr_cmd_first_seg <= 1'b1;
             wr_data_row_cnt <= '0;
             wr_cmd_next_lo_q <= '0;
             wr_data_row_addr_cur <= wr_base_addr[11:0];
@@ -1141,14 +1128,12 @@ module axi_linear_block_dma #(
             wr_data_active <= 1'b0;
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
-            wr_pending_cmd_cross <= 1'b0;
         end else if (wr_active) begin
             if (wr_done_r) begin
                 m_axi_awvalid <= 1'b0;
                 wr_data_active <= 1'b0;
                 wr_outstanding_cnt <= '0;
                 wr_pending_data_cnt <= '0;
-                wr_pending_cmd_cross <= 1'b0;
             end else begin
                 if (wr_aw_hs) begin
                     m_axi_awvalid <= 1'b0;
@@ -1158,19 +1143,15 @@ module axi_linear_block_dma #(
                         wr_cmd_cur_addr <= {wr_cmd_next_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
                         wr_cmd_rem_last_beat <= (wr_cmd_next_addr[ADDR_LSB-1:0] != '0) ?
                             wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
-                        wr_cmd_first_seg <= 1'b1;
                     end else begin
                         wr_cmd_cur_addr <= wr_cmd_step_addr;
                         wr_cmd_rem_last_beat <= wr_cmd_rem_last_beat - wr_aw_beats;
-                        wr_cmd_first_seg <= 1'b0;
                     end
-                    wr_pending_cmd_cross <= 1'b0;
                 end else if (!m_axi_awvalid && wr_can_issue_aw) begin
                     m_axi_awvalid <= 1'b1;
                     m_axi_awaddr  <= wr_cmd_cur_addr;
                     m_axi_awlen   <= 8'(wr_selected_last_beat[0]);
                     if (REG_WIDTH == 32) wr_cmd_next_lo_q <= {1'b0, wr_cmd_row_addr_cur[15:0]} + {1'b0, wr_cfg_row_stride[15:0]};
-                    wr_pending_cmd_cross <= wr_cmd_first_seg && (wr_cmd_row_offset != '0);
                 end
 
                 unique case ({wr_aw_hs, wr_b_hs})
@@ -1228,7 +1209,6 @@ module axi_linear_block_dma #(
             wr_cmd_row_addr_cur <= '0;
             wr_cmd_cur_addr <= '0;
             wr_cmd_rem_last_beat <= '0;
-            wr_cmd_first_seg <= 1'b1;
             wr_cmd_next_lo_q <= '0;
             wr_data_row_cnt <= '0;
             wr_data_row_addr_cur <= '0;
@@ -1242,7 +1222,6 @@ module axi_linear_block_dma #(
             wr_data_active <= 1'b0;
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
-            wr_pending_cmd_cross <= 1'b0;
         end
     end
 

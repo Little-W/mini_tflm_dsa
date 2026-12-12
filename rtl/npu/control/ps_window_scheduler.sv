@@ -569,20 +569,29 @@ module ps_window_scheduler #(
         .o_equal(row_group_eq)
     );
 
-    always_comb begin
-        if (FRAME_COUNT == (1 << (CAP_W - 1))) begin
-            parts_ge_fc  = |prepare_parts[ROW_PART_W : CAP_W - 1];
-            tail_ge_fc   = |remaining_tail[ROW_PART_W : CAP_W - 1];
-            window_ge_fc = cfg_window[CAP_W - 1];
-            rem_gt_fc    = (|prepare_remaining_columns[TILE_W : CAP_W]) ||
-                           (prepare_remaining_columns[CAP_W - 1] && (|prepare_remaining_columns[CAP_W - 2 : 0]));
-        end else begin
-            parts_ge_fc  = (64'(prepare_parts) >= 64'(FRAME_COUNT));
-            tail_ge_fc   = (64'(remaining_tail) >= 64'(FRAME_COUNT));
-            window_ge_fc = (64'(cfg_window) >= 64'(FRAME_COUNT));
-            rem_gt_fc    = (64'(prepare_remaining_columns) > 64'(FRAME_COUNT));
+    generate
+        if (FRAME_COUNT == (1 << (CAP_W - 1))) begin : g_pow2_fc_cmp
+            if (ROW_PART_W >= CAP_W - 1) begin : g_parts_ge_fc
+                assign parts_ge_fc = |prepare_parts[ROW_PART_W : CAP_W - 1];
+                assign tail_ge_fc  = |remaining_tail[ROW_PART_W : CAP_W - 1];
+            end else begin : g_parts_lt_fc
+                assign parts_ge_fc = 1'b0;
+                assign tail_ge_fc  = 1'b0;
+            end
+            assign window_ge_fc = cfg_window[CAP_W - 1];
+            if (TILE_W >= CAP_W) begin : g_rem_gt_fc
+                assign rem_gt_fc = (|prepare_remaining_columns[TILE_W : CAP_W]) ||
+                                   (prepare_remaining_columns[CAP_W - 1] && (|prepare_remaining_columns[CAP_W - 2 : 0]));
+            end else begin : g_rem_gt_fc_fallback
+                assign rem_gt_fc = (64'(prepare_remaining_columns) > 64'(FRAME_COUNT));
+            end
+        end else begin : g_general_fc_cmp
+            assign parts_ge_fc  = (64'(prepare_parts) >= 64'(FRAME_COUNT));
+            assign tail_ge_fc   = (64'(remaining_tail) >= 64'(FRAME_COUNT));
+            assign window_ge_fc = (64'(cfg_window) >= 64'(FRAME_COUNT));
+            assign rem_gt_fc    = (64'(prepare_remaining_columns) > 64'(FRAME_COUNT));
         end
-    end
+    endgenerate
 
     always_ff @(posedge clk) begin
         if (phase == PREPARING) begin

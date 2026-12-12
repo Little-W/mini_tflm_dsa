@@ -47,7 +47,6 @@ module bias_loader_buffer #(
 );
 
   localparam int BYTES_PER_WORD = DATA_WIDTH / 8;
-  localparam int BYTE_SHIFT = $clog2(BYTES_PER_WORD);
   localparam int GROUP_ELEMS = GROUP_BLOCKS_MAX * SIZE;
   localparam int CNT_W = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
   localparam int RAM_WIDTH = 64;
@@ -68,9 +67,8 @@ module bias_loader_buffer #(
   // 接收装载命令时保存扩展一位的末端位置，读取驻留判断直接使用该位置。
   logic [CNT_W:0] bank_end_q [2];
   logic [CNT_W:0] bank_end_i_a, bank_end_i_b, bank_end_o_sum;
-  logic bank_end_i_carry, bank_end_o_carry;
-  logic [GROUP_ADDR_W-1:0] collision_scalar_word;
-  logic [RAM_ADDR_W-1:0] collision_scalar_first, collision_scalar_next;
+  logic bank_end_i_carry;
+  logic [RAM_ADDR_W-1:0] collision_scalar_first;
   logic [RAM_ADDR_W-1:0] collision_ws_first, collision_ws_next;
   // 各读取分支先完成同址比较，晚到的组首资格只选择已经完成的结果。
   logic [3:0] collision_equal;
@@ -86,8 +84,7 @@ module bias_loader_buffer #(
   assign bank_end_i_a = {1'b0, load_block_idx};
   assign bank_end_i_b = {1'b0, load_blocks_count};
   assign bank_end_i_carry = 1'b0;
-  assign {bank_end_o_carry, bank_end_o_sum} =
-      {1'b0, bank_end_i_a} + {1'b0, bank_end_i_b} + {{(CNT_W+1){1'b0}}, bank_end_i_carry};
+  assign bank_end_o_sum = bank_end_i_a + bank_end_i_b + {{CNT_W{1'b0}}, bank_end_i_carry};
 
   logic                         load_bank_q;
   logic                         load_word_valid_q [BUS_WIDTH/8];
@@ -157,7 +154,6 @@ module bias_loader_buffer #(
   logic [1:0][1:0] window_end_valid;
   logic [CNT_W-1:0] load_request_idx;
   logic [1:0] load_window_hit;
-  logic [1:0] current_window_hit;
   logic resident_current;
   logic [1:0] resident_by_bank;
   logic [BLOCK_ADDR_W-1:0] current_block_offset;
@@ -201,19 +197,7 @@ module bias_loader_buffer #(
     assign request_base = {1'b0, request_i == 0 ? load_request_idx : current_block_idx};
     assign request_count = {1'b0, group_blocks_needed};
     for (genvar bank_i = 0; bank_i < 2; bank_i++) begin : g_range_bank
-      logic [RANGE_WIDTH-1:0] sum_bits;
-      logic [RANGE_WIDTH-1:0] carry_bits;
-      logic [RANGE_WIDTH-1:0] shifted_carry;
-      logic [RANGE_WIDTH-1:0] unused_range_sum;
-      logic range_i_carry;
       logic range_overflow;
-      logic unused_high_carry;
-      assign sum_bits = '0;
-      assign carry_bits = '0;
-      assign unused_high_carry = 1'b0;
-      assign shifted_carry = '0;
-      assign range_i_carry = 1'b0;
-      assign unused_range_sum = '0;
       assign range_overflow = ((request_base + request_count) > bank_end_q[bank_i]);
       assign window_end_valid[request_i][bank_i] = ~range_overflow;
     end
@@ -222,8 +206,6 @@ module bias_loader_buffer #(
     // 两个存储体同时比较完整请求范围，起点和末端条件独立计算。
     assign load_window_hit[b] = bank_loaded[b] &&
         (load_request_idx >= bank_block_idx[b]) && window_end_valid[0][b];
-    assign current_window_hit[b] = bank_loaded[b] &&
-        (current_block_idx >= bank_block_idx[b]) && window_end_valid[1][b];
   end
   if (p_register_current_range) begin : g_registered_current
     logic [1:0] resident_bank;
@@ -231,34 +213,16 @@ module bias_loader_buffer #(
     assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
         {1'b0, i_group_blocks_needed_nxt};
     for (genvar b = 0; b < 2; b++) begin : g_bank
-      logic [COUNT_WIDTH-1:0] range_end_i_base, range_end_i_count;
-      logic [RANGE_WIDTH-1:0] range_end_i_end;
-      logic range_end_o_outside, range_end_reference;
-      logic [RANGE_WIDTH-1:0] reference_base, reference_count, reference_sum_bits;
-      logic [RANGE_WIDTH-1:0] reference_carry_bits, reference_shifted_carry, reference_unused_sum;
-      logic reference_unused_carry;
       logic range_overflow;
       logic bank_loaded_nxt;
       logic resident_qualify_i_clear, resident_qualify_i_loaded;
       logic resident_qualify_i_below_start, resident_qualify_i_above_end;
       logic resident_qualify_o_valid;
-      logic range_start_o_less, range_start_o_equal;
+      logic range_start_o_less;
       logic [CNT_W-1:0] range_start_i_a, range_start_i_b;
 
       // 下一分组的范围在本边沿前完成比较，存储体选择在边沿后使用当前控制状态。
-      assign range_end_i_base = i_current_block_idx_nxt;
-      assign range_end_i_count = i_group_blocks_needed_nxt;
-      assign range_end_i_end = bank_end_q[b];
-      assign range_overflow = range_end_o_outside;
-      assign reference_base = '0;
-      assign reference_count = '0;
-      assign reference_sum_bits = '0;
-      assign reference_carry_bits = '0;
-      assign reference_unused_carry = 1'b0;
-      assign reference_shifted_carry = '0;
-      assign reference_unused_sum = '0;
-      assign range_end_reference = 1'b0;
-      assign range_end_o_outside = (shared_request_end > bank_end_q[b]);
+      assign range_overflow = (shared_request_end > bank_end_q[b]);
       // 新装载先撤销对应存储体的有效状态；完成通知仅在没有新装载时生效。
       assign bank_loaded_nxt = load_start ?
           (bank_loaded[b] && load_bank != 1'(b)) :
@@ -266,7 +230,6 @@ module bias_loader_buffer #(
       assign range_start_i_a = i_current_block_idx_nxt;
       assign range_start_i_b = bank_block_idx[b];
       assign range_start_o_less = (range_start_i_a < range_start_i_b);
-      assign range_start_o_equal = (range_start_i_a == range_start_i_b);
       // 初始化和完整范围结果在寄存器输入处共同形成驻留资格。
       assign resident_qualify_i_clear = init_cfg;
       assign resident_qualify_i_loaded = bank_loaded_nxt;
@@ -291,6 +254,11 @@ module bias_loader_buffer #(
     assign load_block_valid = p_share_load_index ? |resident_bank : |load_window_hit;
     assign load_block_bank = p_share_load_index ? !resident_bank[0] : !load_window_hit[0];
   end else begin : g_combinational_current
+    logic [1:0] current_window_hit;
+    for (genvar b = 0; b < 2; b++) begin : g_curr_hit
+      assign current_window_hit[b] = bank_loaded[b] &&
+          (current_block_idx >= bank_block_idx[b]) && window_end_valid[1][b];
+    end
     assign resident_current = current_window_hit[active_bank];
     assign resident_by_bank = current_window_hit;
     assign load_block_valid = |load_window_hit;
@@ -362,11 +330,8 @@ module bias_loader_buffer #(
   assign storage_i_wr_addr = write_address;
   assign storage_i_wr_data = write_data;
   assign storage_i_wr_mask = write_enable;
-  assign collision_scalar_word = scalar_word_base + group_read_idx;
   assign collision_scalar_first = {active_bank,
       BANK_ADDR_W'(current_word_base / WORDS_PER_READ)};
-  assign collision_scalar_next = {scalar_bank,
-      BANK_ADDR_W'(collision_scalar_word / WORDS_PER_READ)};
   assign collision_ws_first = {active_bank,
       BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK)};
   assign collision_ws_next = {ws_cache_bank,
@@ -433,7 +398,7 @@ module bias_loader_buffer #(
   assign read_data = storage_o_rd_data;
   regfile #(
       .p_data_width(RAM_WIDTH), .p_depth(2*(1<<BANK_ADDR_W)),
-      .p_addr_width(RAM_ADDR_W), .p_write_unit(8), .p_no_change_collision(1'b0)
+      .p_addr_width(RAM_ADDR_W), .p_write_unit(8), .p_no_change_collision(1'b1)
   ) u_storage (
       .clk(clk), .i_wr_en(storage_i_wr_en), .i_wr_addr(storage_i_wr_addr),
       .i_wr_data(storage_i_wr_data), .i_wr_mask(storage_i_wr_mask),

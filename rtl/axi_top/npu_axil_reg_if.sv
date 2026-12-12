@@ -273,11 +273,12 @@
         end
     endfunction
 
+`ifndef ASIC_SYNTHESIS
     // -------------------------------------------------------------------------
     // 64x32 distributed shadow RAM for zero-reset pure-RW register readback.
     // Replaces the 40-way x 32-bit readback mux with 4 byte-wide RAM64M banks
     // while keeping reset/wstrb semantics 100% cycle- and bit-exact via
-    // shadow_written_q.
+    // shadow_written_q. Gated off under ASIC_SYNTHESIS to save 2112 FFs.
     // -------------------------------------------------------------------------
     (* ram_style = "distributed" *) logic [7:0] shadow_ram_b0 [0:63];
     (* ram_style = "distributed" *) logic [7:0] shadow_ram_b1 [0:63];
@@ -333,6 +334,7 @@
     wire [31:0] shadow_rd_raw  = {shadow_ram_b3[rd_shadow_idx], shadow_ram_b2[rd_shadow_idx],
                                   shadow_ram_b1[rd_shadow_idx], shadow_ram_b0[rd_shadow_idx]};
     wire [31:0] shadow_rd_word = rd_shadow_valid ? shadow_rd_raw : 32'd0;
+`endif
 
     wire [31:0] shared_ia_bytes = SHARED_CAPABLE ?
         (32'(cfg_shared_ia_banks[p_shared_count_width-1:0]) * 32'(SHARED_BANK_BYTES)) : 32'(IA_CACHE_BYTES);
@@ -342,6 +344,7 @@
     logic [AXIL_DATA_WIDTH-1:0] read_data_next;
     always_comb begin
         read_data_next = '0;
+`ifndef ASIC_SYNTHESIS
         if (rd_shadow_hit) begin
             if (rd_idx == 7'h20)
                 read_data_next = {16'b0, shadow_rd_word[15:0]};
@@ -349,8 +352,52 @@
                 read_data_next = {{16{shadow_rd_word[15]}}, shadow_rd_word[15:0]};
             else
                 read_data_next = shadow_rd_word;
-        end else if (rd_in_range) begin
+        end else
+`endif
+        if (rd_in_range) begin
             case (rd_idx)
+`ifdef ASIC_SYNTHESIS
+                7'h04: read_data_next = lhs_base;
+                7'h05: read_data_next = rhs_base;
+                7'h06: read_data_next = dst_base;
+                7'h07: read_data_next = bias_base;
+                7'h08: read_data_next = k;
+                7'h09: read_data_next = n;
+                7'h0a: read_data_next = m;
+                7'h0b: read_data_next = lhs_row_stride_b;
+                7'h0c: read_data_next = rhs_col_stride_b;
+                7'h0d: read_data_next = dst_row_stride_b;
+                7'h0e: read_data_next = lhs_zp;
+                7'h0f: read_data_next = rhs_zp;
+                7'h10: read_data_next = dst_zp;
+                7'h11: read_data_next = q_mult_pt;
+                7'h12: read_data_next = q_shift_pt;
+                7'h13: read_data_next = act_min;
+                7'h14: read_data_next = act_max;
+                7'h15: read_data_next = cfg_ia_reuse_num;
+                7'h16: read_data_next = cfg_w_reuse_num;
+                7'h18: read_data_next = cfg_row_groups;
+                7'h19: read_data_next = cfg_row_tail_tiles;
+                7'h1a: read_data_next = cfg_col_groups;
+                7'h1b: read_data_next = cfg_col_tail_tiles;
+                7'h1d: read_data_next = cfg_conv.input_base;
+                7'h1e: read_data_next = {cfg_conv.input_w, cfg_conv.input_h};
+                7'h1f: read_data_next = {cfg_conv.group_c, cfg_conv.input_c};
+                7'h20: read_data_next = {16'b0, cfg_conv.group_offset};
+                7'h21: read_data_next = {cfg_conv.kernel_w, cfg_conv.kernel_h};
+                7'h22: read_data_next = {cfg_conv.output_w, cfg_conv.output_h};
+                7'h23: read_data_next = {cfg_conv.stride_w, cfg_conv.stride_h};
+                7'h24: read_data_next = {cfg_conv.dilation_w, cfg_conv.dilation_h};
+                7'h25: read_data_next = {cfg_conv.pad_left, cfg_conv.pad_top};
+                7'h26: read_data_next = {{16{cfg_conv.input_offset[15]}}, cfg_conv.input_offset};
+                7'h2d: read_data_next = cfg_vector_length;
+                7'h33: read_data_next = cfg_add_input1_multiplier;
+                7'h34: read_data_next = cfg_add_input1_shift;
+                7'h35: read_data_next = cfg_add_input2_multiplier;
+                7'h36: read_data_next = cfg_add_input2_shift;
+                7'h37: read_data_next = cfg_add_left_shift;
+                7'h48: read_data_next = cfg_ps_control;
+`endif
                 7'h00: read_data_next = {21'b0, cfg_rhs_tile_packed, cfg_lhs_tile_packed,
                                          cfg_vector_enable, cfg_conv.bypass_cache,
                                          cfg_conv_enable, cfg_16x8, irq_enable,
@@ -409,7 +456,9 @@
             bresp_q             <= 2'b00;
             rdata_q             <= '0;
             rvalid_q            <= 1'b0;
+`ifndef ASIC_SYNTHESIS
             shadow_written_q    <= 64'd0;
+`endif
             lhs_base            <= '0;
             rhs_base            <= '0;
             dst_base            <= '0;
@@ -492,9 +541,11 @@
                 wvalid_q <= 1'b1;
             end
 
+`ifndef ASIC_SYNTHESIS
             if (shadow_wr_fire) begin
                 shadow_written_q[wr_shadow_idx] <= 1'b1;
             end
+`endif
 
             if (write_commit) begin
                 awvalid_q <= 1'b0;

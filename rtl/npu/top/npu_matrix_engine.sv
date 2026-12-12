@@ -457,7 +457,6 @@ typedef struct packed {
     assign o_coord_final_fields = ia_loader_o_coord_final_fields;
     assign matrix_config_invalid = tiling_invalid || matrix_storage_invalid;
     assign matrix_frame_config_error = matrix_storage_invalid ? 2'b01 : frame_config_error;
-    logic use_16bits;
     logic use_frame_commands_s2;
     logic use_per_channel_eff;
     logic [p_reg_width-1:0] w_reuse_num_eff;
@@ -477,29 +476,39 @@ typedef struct packed {
         // 六、七个共享银行配置以两个量化通道处理整行，输入组缓存保留最大复用容量。
         // 更大银行配置保留全并行量化，使可寻址缓冲容量继续满足原有预算。
 
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) frame_cache_slot_base_q <= '0;
-            else if (frame_command_start)
-                frame_cache_slot_base_q <= p_ia_cache_slot_w'(frame_cache_slot_base_calc);
-        end
-        // 接收帧命令时保存尺寸、起始位置和首末帧标志，执行期间使用同一份参数。
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                frame_exec_rows <= '0;
-                frame_exec_cols <= '0;
-                frame_exec_p0 <= '0;
-                frame_exec_column <= '0;
-                frame_exec_init <= 1'b0;
-                frame_exec_final <= 1'b0;
-            end else if (frame_command_start) begin
-                frame_exec_rows <= frame_command_rows;
-                frame_exec_cols <= frame_command_cols;
-                frame_exec_p0 <= frame_command_p0;
-                frame_exec_column <= frame_command_column;
-                frame_exec_init <= frame_command_init;
-                frame_exec_final <= frame_command_final;
+        generate if (p_frame_exec_enabled) begin : g_frame_exec_regs
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) frame_cache_slot_base_q <= '0;
+                else if (frame_command_start)
+                    frame_cache_slot_base_q <= p_ia_cache_slot_w'(frame_cache_slot_base_calc);
             end
-        end
+            // 接收帧命令时保存尺寸、起始位置和首末帧标志，执行期间使用同一份参数。
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    frame_exec_rows <= '0;
+                    frame_exec_cols <= '0;
+                    frame_exec_p0 <= '0;
+                    frame_exec_column <= '0;
+                    frame_exec_init <= 1'b0;
+                    frame_exec_final <= 1'b0;
+                end else if (frame_command_start) begin
+                    frame_exec_rows <= frame_command_rows;
+                    frame_exec_cols <= frame_command_cols;
+                    frame_exec_p0 <= frame_command_p0;
+                    frame_exec_column <= frame_command_column;
+                    frame_exec_init <= frame_command_init;
+                    frame_exec_final <= frame_command_final;
+                end
+            end
+        end else begin : g_no_frame_exec_regs
+            assign frame_cache_slot_base_q = '0;
+            assign frame_exec_rows         = '0;
+            assign frame_exec_cols         = '0;
+            assign frame_exec_p0           = '0;
+            assign frame_exec_column       = '0;
+            assign frame_exec_init         = 1'b0;
+            assign frame_exec_final        = 1'b0;
+        end endgenerate
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) operand_loader_flush_q <= 1'b0;
         else        operand_loader_flush_q <= cfg_stage2_fire;
@@ -707,39 +716,54 @@ typedef struct packed {
                 frame_execution_started <= 1'b0;
             end
         end
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                o_frame_mode_q <= 1'b0;
-                frame_whole_rows_q <= 1'b0;
-                frame_dma_init_q <= 1'b0;
-                stationary_valid <= 1'b0; stationary_q0 <= '0; stationary_column <= '0; frame_stationary_hit <= 1'b0;
-                frame_ps_accepted <= 1'b0; frame_compute_seen <= 1'b0; frame_store_seen <= 1'b0;
-                frame_output_seen <= 1'b0; frame_output_armed <= 1'b0;
-            end else begin
-                frame_dma_init_q <= cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
-                if (cfg_stage2_fire) begin
-                    o_frame_mode_q <= use_frame_commands_s2;
-                    frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
-                    stationary_valid <= 1'b0;
-                end else if (o_frame_mode_q && frame_execution_started && weight_commit) begin
-                    stationary_valid <= 1'b1;
-                    stationary_q0 <= frame_command_q0;
-                    stationary_column <= frame_command_column;
-                end
-                if (frame_command_start) begin
-                    frame_stationary_hit <= stationary_valid && stationary_q0 == frame_command_q0 &&
-                                            stationary_column == frame_command_column;
+        generate if (p_frame_exec_enabled) begin : g_frame_state_regs
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    o_frame_mode_q <= 1'b0;
+                    frame_whole_rows_q <= 1'b0;
+                    frame_dma_init_q <= 1'b0;
+                    stationary_valid <= 1'b0; stationary_q0 <= '0; stationary_column <= '0; frame_stationary_hit <= 1'b0;
                     frame_ps_accepted <= 1'b0; frame_compute_seen <= 1'b0; frame_store_seen <= 1'b0;
                     frame_output_seen <= 1'b0; frame_output_armed <= 1'b0;
-                end else if (frame_command_active && frame_execution_started) begin
-                    if (send_ia_trigger) frame_ps_accepted <= 1'b1;
-                    if (partial_sum_calc_over) frame_compute_seen <= 1'b1;
-                    if (ps_frame_complete) frame_store_seen <= 1'b1;
-                    if (exec_init_oa) frame_output_armed <= 1'b1;
-                    if (frame_output_armed && i_oa_calc_over) frame_output_seen <= 1'b1;
+                end else begin
+                    frame_dma_init_q <= cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
+                    if (cfg_stage2_fire) begin
+                        o_frame_mode_q <= use_frame_commands_s2;
+                        frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
+                        stationary_valid <= 1'b0;
+                    end else if (o_frame_mode_q && frame_execution_started && weight_commit) begin
+                        stationary_valid <= 1'b1;
+                        stationary_q0 <= frame_command_q0;
+                        stationary_column <= frame_command_column;
+                    end
+                    if (frame_command_start) begin
+                        frame_stationary_hit <= stationary_valid && stationary_q0 == frame_command_q0 &&
+                                                stationary_column == frame_command_column;
+                        frame_ps_accepted <= 1'b0; frame_compute_seen <= 1'b0; frame_store_seen <= 1'b0;
+                        frame_output_seen <= 1'b0; frame_output_armed <= 1'b0;
+                    end else if (frame_command_active && frame_execution_started) begin
+                        if (send_ia_trigger) frame_ps_accepted <= 1'b1;
+                        if (partial_sum_calc_over) frame_compute_seen <= 1'b1;
+                        if (ps_frame_complete) frame_store_seen <= 1'b1;
+                        if (exec_init_oa) frame_output_armed <= 1'b1;
+                        if (frame_output_armed && i_oa_calc_over) frame_output_seen <= 1'b1;
+                    end
                 end
             end
-        end
+        end else begin : g_no_frame_state_regs
+            assign o_frame_mode_q       = 1'b0;
+            assign frame_whole_rows_q   = 1'b0;
+            assign frame_dma_init_q     = 1'b0;
+            assign stationary_valid     = 1'b0;
+            assign stationary_q0        = '0;
+            assign stationary_column    = '0;
+            assign frame_stationary_hit = 1'b0;
+            assign frame_ps_accepted    = 1'b0;
+            assign frame_compute_seen   = 1'b0;
+            assign frame_store_seen     = 1'b0;
+            assign frame_output_seen    = 1'b0;
+            assign frame_output_armed   = 1'b0;
+        end endgenerate
         generate if (p_frame_exec_enabled) begin : g_frame_schedule
             ps_window_scheduler #(.SIZE(p_size), .FRAME_COUNT(p_ps_frame_count),
                                   .MAX_REUSE_TILES(IA_REUSE_NUM_MAX)) u_scheduler (
@@ -1020,7 +1044,9 @@ typedef struct packed {
             assign frame_command_sequence = '0;
             assign weight_prefetch_valid = 1'b0;
             assign weight_prefetch_base = '0;
-            for (genvar stage=0; stage<4; stage++) assign weight_prediction[stage] = '0;
+            for (genvar stage=0; stage<4; stage++) begin : g_zero_pred
+                assign weight_prediction[stage] = '0;
+            end
         end endgenerate
         // 权重加载器
             kernel_loader #(
@@ -1332,6 +1358,9 @@ typedef struct packed {
         .o_w_reuse_num_eff(w_reuse_num_eff)
     );
 
+    wire unused_matrix_engine_sigs = ^{bias_valid, exec_frame_bias_phase,
+        kernel_loader_o_admission_request, kernel_loader_o_quiescent,
+        load_bias_done, load_weight_done};
 endmodule
 
 `default_nettype wire
