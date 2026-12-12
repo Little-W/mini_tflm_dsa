@@ -3,8 +3,7 @@
 
 // 并行比较通道高位加一后的目标值，每两位的进位关系先独立形成匹配结果。
 module conv_channel_increment_match #(
-    parameter int unsigned p_width = 16,
-    parameter bit p_keep_pairs = 1'b1
+    parameter int unsigned p_width = 16
 ) (
     input  wire logic [p_width-1:0] i_a, // 第一个定宽操作数
     input  wire logic [p_width-1:0] i_target, // 需要比较的目标值

@@ -15,7 +15,8 @@ module vector_subsystem #(
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
-  parameter int p_pool_max_taps = 256
+  parameter int p_pool_max_taps = 256,
+  parameter bit p_enable_s16_spatial = 1'b1
 ) (
   input  wire logic clk,
   input  wire logic rst_n,
@@ -382,99 +383,142 @@ module vector_subsystem #(
   assign o_dw_src_wmask        = s16_any ? backend_src_wmask        : engine_src_wmask;
   assign o_dw_src_wvalid       = s16_any ? backend_src_wvalid       : engine_src_wvalid;
 
-  s16_bias_loader #(
-    .p_bus_width (p_bus_width)
-  ) u_s16_bias (
-    .clk            (clk),
-    .rst_n          (core_rst_n),
-    .i_flush        (s16_flush),
-    .i_start        (s16_bias_start),
-    .i_bias_present (1'b1),
-    .i_active       (s16_snapshot_count),
-    .i_valid        (s16_bias_valid),
-    .i_byte_offset  (s16_bias_offset_q),
-    .i_data         (i_dw_rd_raw_data),
-    .i_error        (s16_bias_done_event && s16_bias_error),
-    .o_ready        (s16_bias_ready),
-    .o_fault        (s16_bias_fault),
-    .o_bias         (s16_loaded_bias)
-  );
+  generate
+    if (p_enable_s16_spatial) begin : g_s16_spatial
+      s16_bias_loader #(
+        .p_bus_width (p_bus_width)
+      ) u_s16_bias (
+        .clk            (clk),
+        .rst_n          (core_rst_n),
+        .i_flush        (s16_flush),
+        .i_start        (s16_bias_start),
+        .i_bias_present (1'b1),
+        .i_active       (s16_snapshot_count),
+        .i_valid        (s16_bias_valid),
+        .i_byte_offset  (s16_bias_offset_q),
+        .i_data         (i_dw_rd_raw_data),
+        .i_error        (s16_bias_done_event && s16_bias_error),
+        .o_ready        (s16_bias_ready),
+        .o_fault        (s16_bias_fault),
+        .o_bias         (s16_loaded_bias)
+      );
 
-  s16_dw_backend #(
-    .p_bus_width  (p_bus_width),
-    .p_addr_width (p_shared_storage_addr_width)
-  ) u_s16_backend (
-    .clk                    (clk),
-    .rst_n                  (core_rst_n),
-    .i_enable               (s16_dw_mode_q),
-    .i_flush                (s16_flush),
-    .i_dma_abort            (i_abort_pending),
-    .i_storage_error        (i_raw_storage_error),
-    .i_pool_mode            (s16_pool_mode_q),
-    .i_pool_start           (s16_pool_start),
-    .o_pool_start_ready     (s16_pool_start_ready),
-    .i_pool_address         (s16_pool_address),
-    .i_pool_count           (s16_pool_count),
-    .i_pool_data_valid      (s16_pool_valid),
-    .o_pool_data_ready      (s16_pool_data_ready),
-    .i_pool_channel         (s16_pool_channel),
-    .i_pool_data            (s16_pool_data),
-    .i_pool_cancel          (s16_pool_cancel),
-    .o_pool_write_done      (s16_pool_write_done),
-    .o_pool_write_error     (s16_pool_write_error),
-    .o_pool_write_busy      (s16_pool_write_busy),
-    .i_snapshot_valid       (s16_snapshot_valid),
-    .o_snapshot_ready       (s16_snapshot_ready),
-    .i_snapshot_data        (s16_snapshot_data),
-    .i_snapshot_count       (s16_snapshot_count),
-    .i_snapshot_address     (s16_snapshot_address),
-    .o_param_index          (s16_param_index),
-    .i_param_multiplier     (s16_param_multiplier),
-    .i_param_shift          (s16_param_shift),
-    .i_activation_min       (s16_activation_min),
-    .i_activation_max       (s16_activation_max),
-    .o_ps_write_en          (backend_ps_write_en),
-    .o_ps_write_addr        (backend_ps_write_addr),
-    .o_ps_write_data        (backend_ps_write_data),
-    .o_ps_read_en           (backend_ps_read_en),
-    .o_ps_read_addr         (backend_ps_read_addr),
-    .i_ps_read_valid        (i_ps_read_valid),
-    .i_ps_read_data         (i_ps_read_data),
-    .i_ps_drain_ready       (s16_ps_drain_ready_q),
-    .o_quant_req_valid      (o_s16_quant_req_valid),
-    .i_quant_req_ready      (i_s16_quant_req_ready),
-    .o_quant_req_tag        (o_s16_quant_req_tag),
-    .o_quant_req_acc        (o_s16_quant_req_acc),
-    .o_quant_req_multiplier (o_s16_quant_req_multiplier),
-    .o_quant_req_shift      (o_s16_quant_req_shift),
-    .o_quant_req_min        (o_s16_quant_req_min),
-    .o_quant_req_max        (o_s16_quant_req_max),
-    .i_quant_rsp_valid      (i_s16_quant_rsp_valid),
-    .o_quant_rsp_ready      (o_s16_quant_rsp_ready),
-    .i_quant_rsp_tag        (i_s16_quant_rsp_tag),
-    .i_quant_rsp_data       (i_s16_quant_rsp_data),
-    .i_quant_rsp_error      (i_s16_quant_rsp_error),
-    .o_quant_flush          (o_s16_quant_flush),
-    .i_quant_idle           (i_s16_quant_idle),
-    .o_dw_wr_req            (backend_wr_req),
-    .i_dw_wr_granted        (i_dw_wr_granted),
-    .o_dw_wr_start          (backend_wr_start),
-    .o_dw_wr_base           (backend_wr_base_addr),
-    .o_dw_wr_rows           (backend_wr_rows_to_write),
-    .o_dw_wr_burst_len_m1   (backend_wr_burst_len_m1),
-    .o_dw_src_wdata         (backend_src_wdata),
-    .o_dw_src_wmask         (backend_src_wmask),
-    .o_dw_src_wvalid        (backend_src_wvalid),
-    .i_dw_src_wready        (i_dw_src_wready),
-    .i_dw_wr_busy           (i_dw_wr_busy),
-    .i_dw_wr_done           (i_dw_wr_done),
-    .i_dw_wr_error          (i_dw_wr_error),
-    .i_dma_idle             (i_dma_idle),
-    .o_snapshot_retired     (s16_snapshot_retired),
-    .o_busy                 (s16_backend_busy),
-    .o_range_error          (s16_range_error),
-    .o_bus_error            (s16_bus_error)
-  );
+      s16_dw_backend #(
+        .p_bus_width  (p_bus_width),
+        .p_addr_width (p_shared_storage_addr_width)
+      ) u_s16_backend (
+        .clk                    (clk),
+        .rst_n                  (core_rst_n),
+        .i_enable               (s16_dw_mode_q),
+        .i_flush                (s16_flush),
+        .i_dma_abort            (i_abort_pending),
+        .i_storage_error        (i_raw_storage_error),
+        .i_pool_mode            (s16_pool_mode_q),
+        .i_pool_start           (s16_pool_start),
+        .o_pool_start_ready     (s16_pool_start_ready),
+        .i_pool_address         (s16_pool_address),
+        .i_pool_count           (s16_pool_count),
+        .i_pool_data_valid      (s16_pool_valid),
+        .o_pool_data_ready      (s16_pool_data_ready),
+        .i_pool_channel         (s16_pool_channel),
+        .i_pool_data            (s16_pool_data),
+        .i_pool_cancel          (s16_pool_cancel),
+        .o_pool_write_done      (s16_pool_write_done),
+        .o_pool_write_error     (s16_pool_write_error),
+        .o_pool_write_busy      (s16_pool_write_busy),
+        .i_snapshot_valid       (s16_snapshot_valid),
+        .o_snapshot_ready       (s16_snapshot_ready),
+        .i_snapshot_data        (s16_snapshot_data),
+        .i_snapshot_count       (s16_snapshot_count),
+        .i_snapshot_address     (s16_snapshot_address),
+        .o_param_index          (s16_param_index),
+        .i_param_multiplier     (s16_param_multiplier),
+        .i_param_shift          (s16_param_shift),
+        .i_activation_min       (s16_activation_min),
+        .i_activation_max       (s16_activation_max),
+        .o_ps_write_en          (backend_ps_write_en),
+        .o_ps_write_addr        (backend_ps_write_addr),
+        .o_ps_write_data        (backend_ps_write_data),
+        .o_ps_read_en           (backend_ps_read_en),
+        .o_ps_read_addr         (backend_ps_read_addr),
+        .i_ps_read_valid        (i_ps_read_valid),
+        .i_ps_read_data         (i_ps_read_data),
+        .i_ps_drain_ready       (s16_ps_drain_ready_q),
+        .o_quant_req_valid      (o_s16_quant_req_valid),
+        .i_quant_req_ready      (i_s16_quant_req_ready),
+        .o_quant_req_tag        (o_s16_quant_req_tag),
+        .o_quant_req_acc        (o_s16_quant_req_acc),
+        .o_quant_req_multiplier (o_s16_quant_req_multiplier),
+        .o_quant_req_shift      (o_s16_quant_req_shift),
+        .o_quant_req_min        (o_s16_quant_req_min),
+        .o_quant_req_max        (o_s16_quant_req_max),
+        .i_quant_rsp_valid      (i_s16_quant_rsp_valid),
+        .o_quant_rsp_ready      (o_s16_quant_rsp_ready),
+        .i_quant_rsp_tag        (i_s16_quant_rsp_tag),
+        .i_quant_rsp_data       (i_s16_quant_rsp_data),
+        .i_quant_rsp_error      (i_s16_quant_rsp_error),
+        .o_quant_flush          (o_s16_quant_flush),
+        .i_quant_idle           (i_s16_quant_idle),
+        .o_dw_wr_req            (backend_wr_req),
+        .i_dw_wr_granted        (i_dw_wr_granted),
+        .o_dw_wr_start          (backend_wr_start),
+        .o_dw_wr_base           (backend_wr_base_addr),
+        .o_dw_wr_rows           (backend_wr_rows_to_write),
+        .o_dw_wr_burst_len_m1   (backend_wr_burst_len_m1),
+        .o_dw_src_wdata         (backend_src_wdata),
+        .o_dw_src_wmask         (backend_src_wmask),
+        .o_dw_src_wvalid        (backend_src_wvalid),
+        .i_dw_src_wready        (i_dw_src_wready),
+        .i_dw_wr_busy           (i_dw_wr_busy),
+        .i_dw_wr_done           (i_dw_wr_done),
+        .i_dw_wr_error          (i_dw_wr_error),
+        .i_dma_idle             (i_dma_idle),
+        .o_snapshot_retired     (s16_snapshot_retired),
+        .o_busy                 (s16_backend_busy),
+        .o_range_error          (s16_range_error),
+        .o_bus_error            (s16_bus_error)
+      );
+    end else begin : g_no_s16_spatial
+      assign s16_bias_ready             = 1'b0;
+      assign s16_bias_fault             = 1'b0;
+      for (genvar lane = 0; lane < 16; lane++) begin : g_zero_bias
+        assign s16_loaded_bias[lane]    = 64'sd0;
+      end
+      assign s16_pool_start_ready       = 1'b0;
+      assign s16_pool_data_ready        = 1'b0;
+      assign s16_pool_write_done        = 1'b0;
+      assign s16_pool_write_error       = 1'b0;
+      assign s16_pool_write_busy        = 1'b0;
+      assign s16_snapshot_ready         = 1'b0;
+      assign s16_param_index            = 5'd0;
+      assign backend_ps_write_en        = 1'b0;
+      assign backend_ps_write_addr      = '0;
+      assign backend_ps_write_data      = '0;
+      assign backend_ps_read_en         = 1'b0;
+      assign backend_ps_read_addr       = '0;
+      assign o_s16_quant_req_valid      = 1'b0;
+      assign o_s16_quant_req_tag        = 5'd0;
+      assign o_s16_quant_req_acc        = 64'sd0;
+      assign o_s16_quant_req_multiplier = 32'sd0;
+      assign o_s16_quant_req_shift      = 7'sd0;
+      assign o_s16_quant_req_min        = 16'sd0;
+      assign o_s16_quant_req_max        = 16'sd0;
+      assign o_s16_quant_rsp_ready      = 1'b0;
+      assign o_s16_quant_flush          = 1'b0;
+      assign backend_wr_req             = 1'b0;
+      assign backend_wr_start           = 1'b0;
+      assign backend_wr_base_addr       = 32'd0;
+      assign backend_wr_rows_to_write   = 32'd0;
+      assign backend_wr_burst_len_m1    = 8'd0;
+      assign backend_src_wdata          = '0;
+      assign backend_src_wmask          = '0;
+      assign backend_src_wvalid         = 1'b0;
+      assign s16_snapshot_retired       = 1'b0;
+      assign s16_backend_busy           = 1'b0;
+      assign s16_range_error            = 1'b0;
+      assign s16_bus_error              = 1'b0;
+    end
+  endgenerate
 
   generate
     if (p_vector_capable) begin : g_vector_engine

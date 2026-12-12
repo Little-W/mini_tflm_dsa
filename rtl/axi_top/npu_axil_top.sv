@@ -263,14 +263,21 @@
         (cfg_zo_vpu_mode_reg == 2'b00) &&
         (cfg_vector_op_reg==vector_engine_pkg::DW_S8 || cfg_vector_op_reg==vector_engine_pkg::AVGPOOL_S8 ||
          cfg_vector_op_reg==vector_engine_pkg::MAXPOOL_S8);
-    s16_status_capture u_s16_status (
-        .clk(clk), .rst_n(rst_n), .i_start_valid(npu_core_calc_start && npu_sa_ready),
-        .i_start_track(s16_track_start), .o_start_ready(s16_start_ready),
-        .i_completion_accepted(npu_done_fire), .i_terminal(s16_terminal),
-        .i_task_match(s16_task_active),
-        .i_range_error(s16_range_event), .i_bus_error(s16_bus_event), .i_abort(s16_abort_event),
-        .i_dma_idle(s16_dma_idle), .i_axi_idle(npu_axi_idle), .i_bridge_idle(s16_bridge_idle),
-        .i_internal_idle(s16_internal_idle), .i_core_reset_active(s16_core_reset), .o_status(s16_status));
+    generate
+        if (S16_SPATIAL_ALLOWED) begin : g_s16_status
+            s16_status_capture u_s16_status (
+                .clk(clk), .rst_n(rst_n), .i_start_valid(npu_core_calc_start && npu_sa_ready),
+                .i_start_track(s16_track_start), .o_start_ready(s16_start_ready),
+                .i_completion_accepted(npu_done_fire), .i_terminal(s16_terminal),
+                .i_task_match(s16_task_active),
+                .i_range_error(s16_range_event), .i_bus_error(s16_bus_event), .i_abort(s16_abort_event),
+                .i_dma_idle(s16_dma_idle), .i_axi_idle(npu_axi_idle), .i_bridge_idle(s16_bridge_idle),
+                .i_internal_idle(s16_internal_idle), .i_core_reset_active(s16_core_reset), .o_status(s16_status));
+        end else begin : g_no_s16_status
+            assign s16_start_ready = !s16_terminal;
+            assign s16_status = 5'd0;
+        end
+    endgenerate
 
     assign npu_done_fire = npu_done_valid && npu_done_ready;
     assign npu_axi_idle = !m_axi_arvalid && !m_axi_awvalid && !m_axi_wvalid &&
