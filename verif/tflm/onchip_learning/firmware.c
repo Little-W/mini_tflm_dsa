@@ -233,8 +233,84 @@ static const uint16_t kSbl64Lut[256] = {
      10u,  10u,  10u,  10u,  10u,  10u,   9u,   9u,   9u,   9u,   9u,   9u,   9u,   8u,   8u,   8u,
 };
 
+#ifndef OCL_USE_ORCA_V2_LEGACY
+/* Set to 1 to run legacy ORCA-QZO v2.0 (REG_ZO_CTRL[22] == 0, RWH-H64 + IOMB). */
+#define OCL_USE_ORCA_V2_LEGACY 0
+#endif
+
 static uint32_t LfsrInitSw(uint32_t seed) {
   return (seed == 0u) ? 0x2468ACE1u : seed;
+}
+
+static uint32_t LfsrStepSw(uint32_t state) {
+  uint32_t cur = LfsrInitSw(state);
+  return (cur >> 1) ^ ((cur & 1u) ? 0x80200003u : 0u);
+}
+
+static int EvaluateCleanOrca(const ocl_config_t* config, uint32_t class_count,
+                             uint32_t* class_loss_out) {
+  uint32_t offset = 0u;
+  for (uint32_t c = 0; c < class_count; ++c) class_loss_out[c] = 0u;
+  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+  while (offset < config->batch_size) {
+    const uint32_t chunk = (config->batch_size - offset > OCL_NPU_TILE)
+                               ? OCL_NPU_TILE
+                               : (config->batch_size - offset);
+    if (tflm_learning_invoke_batch_logits(batch_features[offset], chunk,
+                                          batch_probabilities)) {
+      return -1;
+    }
+    for (uint32_t i = 0; i < chunk; ++i) {
+      const uint8_t y = batch_labels[offset + i];
+      const int8_t* logits = &batch_probabilities[i * class_count];
+      for (uint32_t c = 0; c < class_count; ++c) {
+        int32_t lv = (int32_t)logits[c];
+        int32_t idx = ((c == y) ? lv : -lv) + 128;
+        if (idx < 0) idx = 0;
+        if (idx > 255) idx = 255;
+        class_loss_out[c] +=
+            ((c == y) ? (class_count - 1u) : 1u) * (uint32_t)kSbl64Lut[idx];
+      }
+    }
+    offset += chunk;
+  }
+  return 0;
+}
+
+static int EvaluateCoordOrca(const ocl_config_t* config, uint32_t seed,
+                             uint32_t coord_idx, uint32_t class_count,
+                             uint32_t mu_sel, uint32_t* class_loss_out) {
+  uint32_t offset = 0u;
+  const uint32_t ctrl =
+      dsa_zo_build_coord_ctrl(coord_idx, class_count, mu_sel, 0u);
+  for (uint32_t c = 0; c < class_count; ++c) class_loss_out[c] = 0u;
+  while (offset < config->batch_size) {
+    const uint32_t chunk = (config->batch_size - offset > OCL_NPU_TILE)
+                               ? OCL_NPU_TILE
+                               : (config->batch_size - offset);
+    SetSeed(seed);
+    dsa_reg_write(NPU_REG_ZO_CTRL, ctrl);
+    if (tflm_learning_invoke_batch_logits(batch_features[offset], chunk,
+                                          batch_probabilities)) {
+      dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+      return -1;
+    }
+    for (uint32_t i = 0; i < chunk; ++i) {
+      const uint8_t y = batch_labels[offset + i];
+      const int8_t* logits = &batch_probabilities[i * class_count];
+      for (uint32_t c = 0; c < class_count; ++c) {
+        int32_t lv = (int32_t)logits[c];
+        int32_t idx = ((c == y) ? lv : -lv) + 128;
+        if (idx < 0) idx = 0;
+        if (idx > 255) idx = 255;
+        class_loss_out[c] +=
+            ((c == y) ? (class_count - 1u) : 1u) * (uint32_t)kSbl64Lut[idx];
+      }
+    }
+    offset += chunk;
+  }
+  dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+  return 0;
 }
 
 static int EvaluateDirectionOrca(const ocl_config_t* config, uint32_t frame_seed,
@@ -461,7 +537,83 @@ int main(void) {
          config.case_id, config.train_count, config.eval_count, config.steps,
          input_bytes, feature_bytes, class_count, backbone_address);
 
-  /* ORCA-QZO: RWH-H64 + CD-SBL64 (zero Softmax) + IOMB (G=2 x K_sub=4) + Hardware SR */
+#if !OCL_USE_ORCA_V2_LEGACY
+  /* ORCA-QZO v3.2 (SC-BCGE+): Pure-integer single-coordinate perturbation
+   * (REG_ZO_CTRL[22]=1, mu=4 -> mu=2 two-phase schedule, [-127, 127] reflection).
+   * Compile with -DOCL_USE_ORCA_V2_LEGACY=1 for bit-exact v2.0 RWH-H64 mode. */
+  {
+    const uint32_t total_steps = (config.steps > 0u) ? config.steps : 1u;
+    const uint32_t phase_split = total_steps / 2u;
+    const uint32_t coords_per_step = 4u;
+    uint32_t coord_seed = LfsrInitSw(config.seed_base);
+    uint32_t coord_cursor = 0u;
+
+    for (uint32_t step = 0; step < total_steps; ++step) {
+      uint32_t base_losses[OCL_MAX_CLASSES];
+      const uint32_t mu_sel = (step >= phase_split) ? 1u : 0u;
+      const int32_t mu = mu_sel ? 2 : 4;
+      const int32_t lr_shift = mu_sel ? 4 : 3;
+
+      if (PrepareStepBatch(&config, step, input_bytes, feature_bytes,
+                           class_count)) {
+        return Fail(8);
+      }
+      if (EvaluateCleanOrca(&config, class_count, base_losses)) {
+        return Fail(8);
+      }
+
+      for (uint32_t q = 0; q < coords_per_step; ++q) {
+        uint32_t pert_losses[OCL_MAX_CLASSES];
+        const uint32_t coord_idx = coord_cursor % feature_bytes;
+        const uint32_t tile_idx = coord_idx >> 4;
+        const uint32_t lane_idx = coord_idx & 15u;
+        uint32_t lfsr_s = LfsrInitSw(coord_seed);
+
+        ++coord_cursor;
+        if (EvaluateCoordOrca(&config, coord_seed, coord_idx, class_count,
+                              mu_sel, pert_losses)) {
+          return Fail(8);
+        }
+
+        /* Advance SW LFSR to match hardware kernel_loader row/tile schedule. */
+        for (uint32_t t = 0; t < tile_idx * class_count; ++t) {
+          lfsr_s = LfsrStepSw(lfsr_s);
+        }
+        for (uint32_t c = 0; c < class_count; ++c) {
+          const uint32_t w_idx = c * feature_bytes + coord_idx;
+          const int32_t w_cur = (int32_t)weights[w_idx];
+          const int32_t z_sign = ((lfsr_s >> lane_idx) & 1u) ? 1 : -1;
+          const int32_t eff_sign = dsa_zo_reflect_sign(w_cur, z_sign, mu);
+          const int32_t delta_l =
+              (int32_t)pert_losses[c] - (int32_t)base_losses[c];
+          const int32_t g_est = eff_sign * delta_l;
+          /* Pure-integer momentum EMA (7/8 decay) + reflected coordinate step. */
+          int32_t m_acc = (int32_t)moment[w_idx];
+          m_acc = m_acc - (m_acc >> 3) + (g_est >> lr_shift);
+          if (m_acc > 32767) m_acc = 32767;
+          if (m_acc < -32767) m_acc = -32767;
+          moment[w_idx] = (int16_t)m_acc;
+
+          int32_t step_dw = (m_acc >= 0) ? ((m_acc + (1 << (lr_shift - 1))) >> lr_shift)
+                                         : -((-m_acc + (1 << (lr_shift - 1))) >> lr_shift);
+          int32_t w_next = w_cur - step_dw;
+          if (w_next > 127) w_next = 127;
+          if (w_next < -127) w_next = -127;
+          weights[w_idx] = (int8_t)w_next;
+          lfsr_s = LfsrStepSw(lfsr_s);
+        }
+        coord_seed = LfsrStepSw(coord_seed ^ 0x9E3779B9u);
+        ++ocl_result.update_commands;
+      }
+
+      PackWeightsTiled(weights, weights_tiled, feature_bytes, class_count);
+      dsa_reg_write(NPU_REG_ZO_CTRL, NPU_ZO_MODE_NORMAL);
+      printf("OCL_STEP step=%u mode=v3.2 mu=%d
+", step, mu);
+    }
+  }
+#else
+  /* ORCA-QZO v2.0 (Legacy): RWH-H64 + CD-SBL64 (zero Softmax) + IOMB (G=2 x K_sub=4) + Hardware SR */
   {
     const uint32_t total_queries = config.steps * 4u;
     const uint32_t g_micro = 2u;
@@ -545,6 +697,7 @@ int main(void) {
       printf("OCL_STEP step=%u lr=%d k=%u\n", u, lr_q8, clz_k);
     }
   }
+#endif
 
   if (EvaluateCached(config.train_count, config.eval_count, input_bytes,
                      feature_bytes, class_count, &after_loss,

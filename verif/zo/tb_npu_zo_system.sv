@@ -195,6 +195,29 @@ module tb_npu_zo_system;
         @(negedge clk);
     endtask
 
+    task automatic axil_write_strb(input logic [15:0] addr, input logic [31:0] data, input logic [3:0] strb);
+        bit aw_done, w_done;
+        @(negedge clk);
+        awaddr  = addr;
+        awvalid = 1'b1;
+        wdata   = data;
+        wstrb   = strb;
+        wvalid  = 1'b1;
+        bready  = 1'b1;
+        aw_done = 0;
+        w_done  = 0;
+        while (!aw_done || !w_done) begin
+            @(posedge clk);
+            if (awvalid && awready) aw_done = 1;
+            if (wvalid && wready)   w_done  = 1;
+            @(negedge clk);
+            if (aw_done) awvalid = 1'b0;
+            if (w_done)  wvalid  = 1'b0;
+        end
+        while (!bvalid) @(posedge clk);
+        @(negedge clk);
+    endtask
+
     task automatic axil_read(input logic [15:0] addr, output logic [31:0] data);
         @(negedge clk);
         araddr  = addr;
@@ -355,6 +378,37 @@ module tb_npu_zo_system;
         axil_write(ADDR_COL_GROUPS, 32'd1);
         axil_write(ADDR_COL_TAIL,   32'd1);
         axil_write(ADDR_ZO_CTRL,    {29'd0, 2'b00, perturb_en});
+        axil_write(ADDR_CTRL,       32'h0000_0001); // calc_start=1, vector_enable=0
+        wait_npu_done(err, tag);
+    endtask
+
+    task automatic run_hw_gemm_ctrl(input logic [31:0] zo_ctrl, input string tag);
+        logic [1:0] err;
+        axil_write(ADDR_LHS_BASE,   MEM_X_BASE);
+        axil_write(ADDR_RHS_BASE,   MEM_W_BASE);
+        axil_write(ADDR_DST_BASE,   MEM_Y_BASE);
+        axil_write(ADDR_BIAS_BASE,  MEM_BIAS_BASE);
+        axil_write(ADDR_K,          32'd16);
+        axil_write(ADDR_N,          32'd16);
+        axil_write(ADDR_M,          32'd16);
+        axil_write(ADDR_LHS_STRIDE, 32'd16);
+        axil_write(ADDR_RHS_STRIDE, 32'd16);
+        axil_write(ADDR_DST_STRIDE, 32'd16);
+        axil_write(ADDR_LHS_ZP,     32'd0);
+        axil_write(ADDR_RHS_ZP,     32'd0);
+        axil_write(ADDR_DST_ZP,     32'd0);
+        axil_write(ADDR_Q_MULT,     TEST_Q_MULT);
+        axil_write(ADDR_Q_SHIFT,    TEST_Q_SHIFT);
+        axil_write(ADDR_ACT_MIN,    -32'sd128);
+        axil_write(ADDR_ACT_MAX,    32'sd127);
+        axil_write(ADDR_IA_REUSE,   32'd1);
+        axil_write(ADDR_W_REUSE,    32'd1);
+        axil_write(ADDR_DATAFLOW,   32'd0); // WS
+        axil_write(ADDR_ROW_GROUPS, 32'd1);
+        axil_write(ADDR_ROW_TAIL,   32'd1);
+        axil_write(ADDR_COL_GROUPS, 32'd1);
+        axil_write(ADDR_COL_TAIL,   32'd1);
+        axil_write(ADDR_ZO_CTRL,    zo_ctrl);
         axil_write(ADDR_CTRL,       32'h0000_0001); // calc_start=1, vector_enable=0
         wait_npu_done(err, tag);
     endtask
@@ -769,6 +823,135 @@ module tb_npu_zo_system;
                  100.0 * real'(loss_init - loss_final) / real'(loss_init));
         if (loss_final >= loss_init)
             $fatal(1, "[TEST 3 FAIL] Expected loss_final (%0d) < loss_init (%0d)", loss_final, loss_init);
+
+        // =====================================================================
+        // TEST 4: ORCA-QZO v3.2 (SC-BCGE+) REG_ZO_CTRL[23:22] R/W,
+        //         single-column perturbation, mu=4/2, [-127,127] reflection,
+        //         and v2.0 backward compatibility
+        // =====================================================================
+        $display("[TEST 4] ORCA-QZO v3.2 SC-BCGE+ register, reflection & v2.0 compat...");
+        begin
+            logic [31:0] v32_rd;
+            logic [31:0] v32_seed;
+            logic signed [7:0] W_v32 [0:15][0:15];
+            logic signed [7:0] W_pert [0:15][0:15];
+            logic signed [7:0] Y_ref_v32 [0:15][0:15];
+            int target_col;
+
+            // 4A) REG_ZO_CTRL[23:22] full-word & wr_strb[2] byte-enable R/W
+            axil_write(ADDR_ZO_CTRL, 32'h00C5_0011); // mu_sel=1, coord_en=1, h_idx=5, rwh=1, perturb=1
+            axil_read(ADDR_ZO_CTRL, v32_rd);
+            if (v32_rd[23:16] !== 8'hC5 || v32_rd[4] !== 1'b1 || v32_rd[0] !== 1'b1)
+                $fatal(1, "[TEST 4 FAIL] Full-word REG_ZO_CTRL R/W mismatch: got=0x%08x", v32_rd);
+
+            // Byte-2 only write: clear mu_sel (bit 23), keep coord_en=1 (bit 22), h_idx=3; lower bytes unchanged
+            axil_write_strb(ADDR_ZO_CTRL, 32'h0043_FFFF, 4'b0100);
+            axil_read(ADDR_ZO_CTRL, v32_rd);
+            if (v32_rd[23:16] !== 8'h43 || v32_rd[7:0] !== 8'h11)
+                $fatal(1, "[TEST 4 FAIL] Byte-enable wr_strb[2] REG_ZO_CTRL mismatch: got=0x%08x", v32_rd);
+
+            // Prepare weights with boundary reflection cases in target_col = 5
+            target_col = 5;
+            for (int r = 0; r < 16; r++) begin
+                for (int c = 0; c < 16; c++) begin
+                    logic signed [7:0] wv;
+                    if (c == target_col) begin
+                        case (r)
+                            0:       wv =  8'sd127; // +4 -> reflect 123; +2 -> reflect 125
+                            1:       wv =  8'sd125; // +4 -> reflect 121; +2 -> 127
+                            2:       wv = -8'sd127; // -4 -> reflect -123; -2 -> reflect -125
+                            3:       wv = -8'sd125; // -4 -> reflect -121; -2 -> -127
+                            4:       wv =  8'sd124; // +4 -> reflect 120; +2 -> 126
+                            5:       wv = -8'sd124; // -4 -> reflect -120; -2 -> -126
+                            default: wv =  8'sd20 - 8'(r * 3);
+                        endcase
+                    end else begin
+                        wv = 8'sd15 - 8'(((r * 5 + c * 3) % 31));
+                    end
+                    W_v32[r][c] = wv;
+                    mem_write_i8(MEM_W_BASE + r * 16 + c, wv);
+                end
+            end
+
+            // 4B) Single-column perturbation with mu=4 (mu_sel=0) & mu=2 (mu_sel=1), RWH masked
+            v32_seed = 32'hA5A5_5A5A;
+            for (int mu_sel = 0; mu_sel < 2; mu_sel++) begin
+                int mu_val = mu_sel ? 2 : 4;
+                logic [31:0] s_ref = v32_seed;
+                logic [31:0] ctrl_word = (32'(mu_sel) << 23) | (32'd1 << 22) |
+                                         (32'(target_col) << 16) | (32'd1 << 4) | 32'd1;
+                load_zo_seed(v32_seed);
+                run_hw_gemm_ctrl(ctrl_word, mu_sel ? "TEST4_COORD_MU2" : "TEST4_COORD_MU4");
+
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        int w_i = int'(W_v32[r][c]);
+                        if (c == target_col) begin
+                            int add_v = w_i + mu_val;
+                            int sub_v = w_i - mu_val;
+                            bit eff_plus = s_ref[c] ? !(add_v > 127) : (sub_v < -127);
+                            W_pert[r][c] = eff_plus ? 8'(add_v) : 8'(sub_v);
+                        end else begin
+                            W_pert[r][c] = W_v32[r][c];
+                        end
+                    end
+                    s_ref = galois_step(s_ref);
+                end
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        longint signed acc = 0;
+                        for (int n = 0; n < 16; n++)
+                            acc += longint'(X_mat[r][n]) * longint'(W_pert[n][c]);
+                        Y_ref_v32[r][c] = requant_gemm_ref(acc);
+                    end
+                end
+                mismatches = 0;
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        logic signed [7:0] hw_y = mem_read_i8(MEM_Y_BASE + r * 16 + c);
+                        if (hw_y !== Y_ref_v32[r][c]) mismatches++;
+                    end
+                end
+                if (mismatches != 0)
+                    $fatal(1, "[TEST 4 FAIL] SC-BCGE+ mu=%0d mismatch count=%0d", mu_val, mismatches);
+            end
+
+            // 4C) v2.0 backward compatibility (REG_ZO_CTRL[22] == 0)
+            begin
+                logic [31:0] s_ref = v32_seed;
+                load_zo_seed(v32_seed);
+                run_hw_gemm_ctrl(32'h0000_0001, "TEST4_V2_COMPAT");
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        int w_i = int'(W_v32[r][c]);
+                        int step_v = w_i + (s_ref[c] ? 1 : -1);
+                        if (step_v > 127) step_v = 127;
+                        if (step_v < -127) step_v = -127;
+                        W_pert[r][c] = 8'(step_v);
+                    end
+                    s_ref = galois_step(s_ref);
+                end
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        longint signed acc = 0;
+                        for (int n = 0; n < 16; n++)
+                            acc += longint'(X_mat[r][n]) * longint'(W_pert[n][c]);
+                        Y_ref_v32[r][c] = requant_gemm_ref(acc);
+                    end
+                end
+                mismatches = 0;
+                for (int r = 0; r < 16; r++) begin
+                    for (int c = 0; c < 16; c++) begin
+                        logic signed [7:0] hw_y = mem_read_i8(MEM_Y_BASE + r * 16 + c);
+                        if (hw_y !== Y_ref_v32[r][c]) mismatches++;
+                    end
+                end
+                if (mismatches != 0)
+                    $fatal(1, "[TEST 4 FAIL] v2.0 backward compat mismatch count=%0d", mismatches);
+            end
+            axil_write(ADDR_ZO_CTRL, 32'h0000_0000);
+            $display("[PASS] TEST 4 : ORCA-QZO v3.2 SC-BCGE+ (mu=4/2, reflection, v2.0 compat) 0-LSB!");
+        end
 
         $display("======================================================================");
         $display(" ALL SYSTEM-LEVEL TESTS PASSED WITH 0-LSB MISMATCHES!                 ");

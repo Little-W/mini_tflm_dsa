@@ -86,6 +86,10 @@ extern "C" {
 #define NPU_ZO_TARGET_CLS(c)  (((uint32_t)(c) & 0xFu) << 8)
 #define NPU_ZO_NUM_CLASSES(n) (((uint32_t)(n) & 0xFu) << 12)
 #define NPU_ZO_H_IDX(h)       (((uint32_t)(h) & 0x3Fu) << 16)
+#define NPU_ZO_COORD_ENABLE   (1u << 22)
+#define NPU_ZO_MU_SEL_SHIFT   23u
+#define NPU_ZO_MU_SEL_4       (0u << NPU_ZO_MU_SEL_SHIFT)
+#define NPU_ZO_MU_SEL_2       (1u << NPU_ZO_MU_SEL_SHIFT)
 
 #ifndef DSA_TILE_SIZE
 #define DSA_TILE_SIZE 16u
@@ -266,6 +270,30 @@ static inline void dsa_matmul_set_strides(dsa_matmul_config_t *cfg,
     cfg->lhs_row_stride = cfg->N * lhs_elem_size;
     cfg->rhs_row_stride = rhs_row_elems * (uint32_t)sizeof(int8_t);
     cfg->dst_row_stride = dst_row_elems * (uint32_t)sizeof(int8_t);
+}
+
+
+/* ORCA-QZO v3.2 (SC-BCGE+) single-coordinate perturbation helpers. */
+static inline uint32_t dsa_zo_build_coord_ctrl(
+    uint32_t coord_idx,
+    uint32_t num_classes,
+    uint32_t mu_sel,
+    uint32_t extra_flags)
+{
+    return NPU_ZO_PERTURB_ENABLE |
+           NPU_ZO_COORD_ENABLE |
+           (mu_sel ? NPU_ZO_MU_SEL_2 : NPU_ZO_MU_SEL_4) |
+           NPU_ZO_H_IDX(coord_idx) |
+           NPU_ZO_NUM_CLASSES(num_classes) |
+           extra_flags;
+}
+
+static inline int32_t dsa_zo_reflect_sign(int32_t w, int32_t z_sign, int32_t mu)
+{
+    if (z_sign >= 0) {
+        return ((w + mu) > 127) ? -1 : 1;
+    }
+    return ((w - mu) < -127) ? 1 : -1;
 }
 
 #ifdef __cplusplus
