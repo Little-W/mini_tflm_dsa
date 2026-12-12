@@ -20,7 +20,7 @@ module vector_activation_clamp (
     localparam int p_average_power = 2;
     localparam int p_average_divide = 3;
 
-    (* use_dsp = "simd" *) logic signed [9:0] add_adjusted;
+    logic signed [9:0] add_adjusted;
     logic add_below_minimum;
     logic add_above_maximum;
     logic [1:0] bound_high_zero;
@@ -28,9 +28,9 @@ module vector_activation_clamp (
     logic signed [8:0] average_minimum;
     logic signed [8:0] average_maximum;
 
-    (* use_dsp = "simd" *) wire [10:0] add_low_difference, add_high_difference;
-    (* use_dsp = "simd" *) wire [8:0] floor_low_difference, floor_high_difference;
-    (* use_dsp = "simd" *) wire [9:0] divided_low_difference, divided_high_difference;
+    wire [10:0] add_low_difference, add_high_difference;
+    wire [8:0] floor_low_difference, floor_high_difference;
+    wire [9:0] divided_low_difference, divided_high_difference;
 
     //! 1. 数值范围与偏移计算
     //! ------------------------

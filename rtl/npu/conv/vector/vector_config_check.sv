@@ -2,7 +2,7 @@
 // 按阶段检查描述符；调用方在 done 有效前保持 cfg 稳定。
 module vector_config_check #(
   parameter int TILE=16,
-  parameter int PE_COUNT=(TILE<8 ? TILE : 8),
+  parameter int PE_COUNT=(TILE<16 ? TILE : 16),
   parameter int MAX_TAPS=49,
   parameter int POOL_MAX_TAPS=256
 ) (

@@ -5,8 +5,8 @@ module vector_engine_operand_store #(
   parameter int p_tile = 16,
   parameter int p_bus_width = 32,
   parameter int p_dma_size = 4*p_tile,
-  parameter int p_pe_count = (p_tile < 8) ? p_tile : 8,
-  parameter int p_window_lanes = 4,
+  parameter int p_pe_count = (p_tile < 16) ? p_tile : 16,
+  parameter int p_window_lanes = (p_pe_count >= 16) ? 16 : (p_bus_width / 8),
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
@@ -795,8 +795,14 @@ module vector_engine_operand_store #(
     assign bank_receive =pool_response_fire && (p_bus_shift+1)'(source_lane)<pool_beat_count &&
         destination_index<pool_elements;
     logic [p_pool_row_w-1:0] destination_row;
-    assign destination_row =p_pool_row_w'(pool_received>>p_bus_shift)+
-        p_pool_row_w'(p_bus_shift'(bank)<pool_first_bank);
+    logic pool_row_wrap;
+    if (bank < p_bus_bytes - 1) begin : g_pool_row_wrap
+      assign pool_row_wrap = p_bus_shift'(bank) < pool_first_bank;
+    end else begin : g_pool_row_no_wrap
+      assign pool_row_wrap = 1'b0;
+    end
+    assign destination_row = p_pool_row_w'(pool_received >> p_bus_shift) +
+        p_pool_row_w'(pool_row_wrap);
     always_ff @(posedge clk) begin
       if (!rst_n) pool_bank_valid[bank]<=1'b0;
       else begin
