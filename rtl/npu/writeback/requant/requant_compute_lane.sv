@@ -39,10 +39,10 @@ module requant_compute_lane #(
     input  wire logic signed [31:0] i_dst_offset,        // 舍入后加入的输出零点偏移
     input  wire logic signed [31:0] i_activation_min,    // 当前输出激活的最小允许值
     input  wire logic signed [31:0] i_activation_max,    // 当前输出激活的最大允许值
-    output logic                    o_valid,             // 当前量化流水输出有效标志
-    output logic                    o_wide_error,        // NMSIS 累加值、位移或限幅范围无效错误标志
-    output logic signed [7:0]       o_s8,                // 裁剪后的 8 位有符号量化结果
-    output logic signed [15:0]      o_s16,               // 裁剪后的 16 位有符号量化结果
+    output wire logic                    o_valid,             // 当前量化流水输出有效标志
+    output wire logic                    o_wide_error,        // NMSIS 累加值、位移或限幅范围无效错误标志
+    output wire logic signed [7:0]       o_s8,                // 裁剪后的 8 位有符号量化结果
+    output wire logic signed [15:0]      o_s16,               // 裁剪后的 16 位有符号量化结果
     // 标量旁路接口（p_enable_scalar_bypass=1 时有效，与矩阵/DW/S16 严格互斥）
     input  wire logic               i_scalar_bypass_en   = 1'b0,
     input  wire logic               i_scalar_shift_only  = 1'b0,
@@ -52,11 +52,11 @@ module requant_compute_lane #(
     input  wire logic signed [31:0] i_scalar_offset      = 32'sd0,
     input  wire logic signed [31:0] i_scalar_min         = 32'sd0,
     input  wire logic signed [31:0] i_scalar_max         = 32'sd0,
-    output logic signed [63:0]      o_scalar_product,
-    output logic signed [33:0]      o_scalar_comb_rounded,
-    output logic signed [7:0]       o_scalar_floor_s8,
-    output logic signed [7:0]       o_scalar_shift_rounded_s8,
-    output logic signed [7:0]       o_scalar_clamped_s8
+    output wire logic signed [63:0]      o_scalar_product,
+    output wire logic signed [33:0]      o_scalar_comb_rounded,
+    output wire logic signed [7:0]       o_scalar_floor_s8,
+    output wire logic signed [7:0]       o_scalar_shift_rounded_s8,
+    output wire logic signed [7:0]       o_scalar_clamped_s8
 );
     //! 0. 算术与流水信号
     //! ------------------
@@ -98,6 +98,8 @@ module requant_compute_lane #(
     logic               s16_above;
     logic               s8_below;
     logic               s8_above;
+    logic signed [7:0]  s8_q;
+    logic signed [15:0] s16_q;
 
     //! 1. 接收数据与参数
     //! ------------------
@@ -167,7 +169,7 @@ module requant_compute_lane #(
             logic signed [31:0] maximum_q [p_stages-1];
             always_ff @(posedge clk) begin
                 if (arithmetic_en) begin
-                    offset_q[0]  <= i_dst_offset;
+                    offset_q[0]  <= i_s16 ? 32'sd0 : i_dst_offset;
                     minimum_q[0] <= i_activation_min;
                     maximum_q[0] <= i_activation_max;
                     for (int stage = 1; stage < p_stages-2; stage++) begin
@@ -207,7 +209,7 @@ module requant_compute_lane #(
     // INT16 的输出零点为零，偏移随流水保持与数据对应。
     assign offset_value = (p_enable_scalar_bypass && i_scalar_bypass_en) ?
         {{3{i_scalar_offset[31]}}, i_scalar_offset} :
-        (s16_mode_q[p_stages-3] ? 35'sd0 : {{3{active_offset[31]}}, active_offset});
+        {{3{active_offset[31]}}, active_offset};
 
     requant_round_add u_round_offset (
         .i_a         ({shift_o_quotient[33], shift_o_quotient}),
@@ -241,18 +243,24 @@ module requant_compute_lane #(
             wire logic [34:0] csa_nx  = ~{{3{i_scalar_max[31]}}, i_scalar_max};
             wire logic [34:0] sum_min = csa_a ^ csa_b ^ csa_nm;
             wire logic [34:0] cry_min = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nm[33:0]) | (csa_b[33:0] & csa_nm[33:0])), shift_o_increment};
-            wire logic [16:0] min_lo  = {1'b0, sum_min[15:0]} + {1'b0, cry_min[15:0]} + 17'd1;
-            wire logic [18:0] min_hi0 = sum_min[34:16] + cry_min[34:16];
-            wire logic [18:0] min_hi1 = sum_min[34:16] + cry_min[34:16] + 19'd1;
-            wire logic [34:0] sum_max = csa_a ^ csa_b ^ csa_nx;
-            wire logic [34:0] cry_max = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nx[33:0]) | (csa_b[33:0] & csa_nx[33:0])), shift_o_increment};
-            wire logic [16:0] max_lo  = {1'b0, sum_max[15:0]} + {1'b0, cry_max[15:0]};
-            wire logic [18:0] max_hi0 = sum_max[34:16] + cry_max[34:16];
-            wire logic [18:0] max_hi1 = sum_max[34:16] + cry_max[34:16] + 19'd1;
-            assign scalar_below_min = min_lo[16] ? min_hi1[18] : min_hi0[18];
-            assign scalar_above_max = !(max_lo[16] ? max_hi1[18] : max_hi0[18]);
-            wire logic _unused_csa_lo = &{1'b0, min_lo[15:0], min_hi0[17:0], min_hi1[17:0],
-                                                max_lo[15:0], max_hi0[17:0], max_hi1[17:0]};
+            wire logic [12:0] min_s0   = {1'b0, sum_min[11:0]}  + {1'b0, cry_min[11:0]} + 13'd1;
+            wire logic [12:0] min_s1_0 = {1'b0, sum_min[23:12]} + {1'b0, cry_min[23:12]};
+            wire logic [12:0] min_s1_1 = {1'b0, sum_min[23:12]} + {1'b0, cry_min[23:12]} + 13'd1;
+            wire logic [10:0] min_s2_0 = sum_min[34:24] + cry_min[34:24];
+            wire logic [10:0] min_s2_1 = sum_min[34:24] + cry_min[34:24] + 11'd1;
+            wire logic        min_c1   = min_s0[12] ? min_s1_1[12] : min_s1_0[12];
+            wire logic [34:0] sum_max  = csa_a ^ csa_b ^ csa_nx;
+            wire logic [34:0] cry_max  = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nx[33:0]) | (csa_b[33:0] & csa_nx[33:0])), shift_o_increment};
+            wire logic [12:0] max_s0   = {1'b0, sum_max[11:0]}  + {1'b0, cry_max[11:0]};
+            wire logic [12:0] max_s1_0 = {1'b0, sum_max[23:12]} + {1'b0, cry_max[23:12]};
+            wire logic [12:0] max_s1_1 = {1'b0, sum_max[23:12]} + {1'b0, cry_max[23:12]} + 13'd1;
+            wire logic [10:0] max_s2_0 = sum_max[34:24] + cry_max[34:24];
+            wire logic [10:0] max_s2_1 = sum_max[34:24] + cry_max[34:24] + 11'd1;
+            wire logic        max_c1   = max_s0[12] ? max_s1_1[12] : max_s1_0[12];
+            assign scalar_below_min = min_c1 ? min_s2_1[10] : min_s2_0[10];
+            assign scalar_above_max = !(max_c1 ? max_s2_1[10] : max_s2_0[10]);
+            wire logic _unused_csa_lo = &{1'b0, min_s0[11:0], min_s1_0[11:0], min_s1_1[11:0], min_s2_0[9:0], min_s2_1[9:0],
+                                                max_s0[11:0], max_s1_0[11:0], max_s1_1[11:0], max_s2_0[9:0], max_s2_1[9:0]};
         end else begin : g_no_scalar_clamp_csa
             assign scalar_below_min = 1'b0;
             assign scalar_above_max = 1'b0;
@@ -260,13 +268,16 @@ module requant_compute_lane #(
     endgenerate
 
     assign o_scalar_product          = p_enable_scalar_bypass ? product_o_product : 64'sd0;
-    // Split 34-bit +1 into two parallel 17-bit halves (5 CARRY4 vs 9 CARRY4) for xc7 timing closure.
-    wire logic [16:0] scalar_comb_lo_p1   = shift_o_comb_quotient[16:0] + 17'd1;
-    wire logic [16:0] scalar_comb_hi_p1   = shift_o_comb_quotient[33:17] + 17'd1;
-    wire logic        scalar_comb_lo_full = &shift_o_comb_quotient[16:0];
+    // Split 34-bit +1 into three parallel segments (12/11/11 = 3 CARRY4s) for xc7 depth <= 10.
+    wire logic [11:0] scalar_comb_s0_p1   = shift_o_comb_quotient[11:0]  + 12'd1;
+    wire logic [10:0] scalar_comb_s1_p1   = shift_o_comb_quotient[22:12] + 11'd1;
+    wire logic [10:0] scalar_comb_s2_p1   = shift_o_comb_quotient[33:23] + 11'd1;
+    wire logic        scalar_comb_s0_full = &shift_o_comb_quotient[11:0];
+    wire logic        scalar_comb_s1_full = &shift_o_comb_quotient[22:12];
     assign o_scalar_comb_rounded     = p_enable_scalar_bypass ?
-        $signed({(shift_o_comb_increment && scalar_comb_lo_full) ? scalar_comb_hi_p1 : shift_o_comb_quotient[33:17],
-                 shift_o_comb_increment ? scalar_comb_lo_p1 : shift_o_comb_quotient[16:0]}) : 34'sd0;
+        $signed({(shift_o_comb_increment && scalar_comb_s0_full && scalar_comb_s1_full) ? scalar_comb_s2_p1 : shift_o_comb_quotient[33:23],
+                 (shift_o_comb_increment && scalar_comb_s0_full) ? scalar_comb_s1_p1 : shift_o_comb_quotient[22:12],
+                 shift_o_comb_increment ? scalar_comb_s0_p1 : shift_o_comb_quotient[11:0]}) : 34'sd0;
     assign o_scalar_floor_s8         = p_enable_scalar_bypass ? shift_o_quotient[7:0] : 8'sd0;
     assign o_scalar_shift_rounded_s8 = p_enable_scalar_bypass ?
         (shift_o_quotient[7:0] + 8'(shift_o_increment)) : 8'sd0;
@@ -300,16 +311,16 @@ module requant_compute_lane #(
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
-            o_s8            <= '0;
-            o_s16           <= '0;
+            s8_q            <= '0;
+            s16_q           <= '0;
         end else if (i_clear) begin
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
             s16_mode_q      <= '0;
-            o_s8            <= '0;
-            o_s16           <= '0;
+            s8_q            <= '0;
+            s16_q           <= '0;
         end else if (i_en) begin
             valid_q       <= {valid_q[p_stages-2:0], i_valid};
             lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
@@ -325,23 +336,25 @@ module requant_compute_lane #(
             end
             s16_mode_q <= {s16_mode_q[p_stages-2:0], i_s16};
             if (!lane_enable_q[p_stages-2] || (p_enable_wide && wide_error_q[p_stages-2])) begin
-                o_s8  <= '0;
-                o_s16 <= '0;
+                s8_q  <= '0;
+                s16_q <= '0;
             end else begin
-                if (below_min)          o_s16 <= active_min[15:0];
-                else if (above_max)     o_s16 <= active_max[15:0];
-                else if (s16_below)     o_s16 <= -16'sd32768;
-                else if (s16_above)     o_s16 <= 16'sd32767;
-                else                    o_s16 <= rounded_q[15:0];
+                if (below_min)          s16_q <= active_min[15:0];
+                else if (above_max)     s16_q <= active_max[15:0];
+                else if (s16_below)     s16_q <= -16'sd32768;
+                else if (s16_above)     s16_q <= 16'sd32767;
+                else                    s16_q <= rounded_q[15:0];
 
-                if (below_min)          o_s8  <= active_min[7:0];
-                else if (above_max)     o_s8  <= active_max[7:0];
-                else if (s8_above)      o_s8  <= 8'sd127;
-                else if (s8_below)      o_s8  <= -8'sd128;
-                else                    o_s8  <= rounded_q[7:0];
+                if (below_min)          s8_q  <= active_min[7:0];
+                else if (above_max)     s8_q  <= active_max[7:0];
+                else if (s8_above)      s8_q  <= 8'sd127;
+                else if (s8_below)      s8_q  <= -8'sd128;
+                else                    s8_q  <= rounded_q[7:0];
             end
         end
     end
+    assign o_s8  = s8_q;
+    assign o_s16 = s16_q;
 endmodule
 
 `default_nettype wire

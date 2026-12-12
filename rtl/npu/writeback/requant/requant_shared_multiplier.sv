@@ -22,7 +22,7 @@ module requant_shared_multiplier #(
     input  wire logic signed [31:0] i_value,             // 常规 Q31 模式的 32 位有符号累加值
     input  wire logic signed [63:0] i_wide_value,        // 宽模式下的 64 位有符号累加值
     input  wire logic signed [31:0] i_multiplier,        // 32 位有符号量化乘数（宽模式下同时用于生成 Q15 系数）
-    output logic signed      [63:0] o_product            // 已寄存的 64 位有符号完整乘积输出
+    output wire logic signed [63:0] o_product            // 已寄存的 64 位有符号完整乘积输出
 );
     logic [47:0]        value_q;
     logic               wide_q;
@@ -55,6 +55,7 @@ module requant_shared_multiplier #(
     logic [47:0]        csa_carry;
     logic [47:0]        upper_sum;
     logic               unused_upper_carry;
+    logic signed [63:0] product_q;
 
     // -------------------------------------------------------------------------
     // 第 1 级: 寄存累加值与乘数/系数
@@ -69,9 +70,13 @@ module requant_shared_multiplier #(
                 end
             end
             // 乘数按最近偶数规则舍入为有符号 Q15 系数，并对正向饱和限幅。
+            wire logic       factor_inc    = i_multiplier[15] && ((|i_multiplier[14:0]) || i_multiplier[16]);
+            wire logic [7:0] factor_lo_p1  = i_multiplier[23:16] + 8'd1;
+            wire logic [7:0] factor_hi_p1  = i_multiplier[31:24] + 8'd1;
+            wire logic       factor_lo_all = &i_multiplier[23:16];
             assign factor_input = (i_multiplier[31:16] == 16'h7fff) ? 16'h7fff :
-                (i_multiplier[31:16] +
-                 16'(i_multiplier[15] && ((|i_multiplier[14:0]) || i_multiplier[16])));
+                {(factor_inc && factor_lo_all) ? factor_hi_p1 : i_multiplier[31:24],
+                 factor_inc ? factor_lo_p1 : i_multiplier[23:16]};
         end else begin : g_std_input
             logic [31:0] std_value_q;
             always_ff @(posedge clk) begin
@@ -170,15 +175,31 @@ module requant_shared_multiplier #(
                         (base_upper[46:0] & high_low_extended[46:0]) |
                         (low_high_extended[46:0] & high_low_extended[46:0]), 1'b0};
 
-    // Split 48-bit final CPA into two parallel 24-bit halves (6 CARRY4 vs 12 CARRY4) for xc7 timing closure.
-    logic [24:0] upper_sum_lo;
-    logic [23:0] upper_sum_hi0;
-    logic [23:0] upper_sum_hi1;
     logic [47:0] upper_sum_fast;
-    assign upper_sum_lo   = {1'b0, csa_sum[23:0]} + {1'b0, csa_carry[23:0]};
-    assign upper_sum_hi0  = csa_sum[47:24] + csa_carry[47:24];
-    assign upper_sum_hi1  = csa_sum[47:24] + csa_carry[47:24] + 24'd1;
-    assign upper_sum_fast = {upper_sum_lo[24] ? upper_sum_hi1 : upper_sum_hi0, upper_sum_lo[23:0]};
+    generate
+        if (p_enable_wide) begin : g_cpa_16x3
+            // 16/16/16 carry-select (4 CARRY4s) to absorb wide-mode mux before CSA within depth 10.
+            wire logic [16:0] cpa_s0   = {1'b0, csa_sum[15:0]}  + {1'b0, csa_carry[15:0]};
+            wire logic [16:0] cpa_s1_0 = {1'b0, csa_sum[31:16]} + {1'b0, csa_carry[31:16]};
+            wire logic [17:0] cpa_s1_1_ext = {1'b0, csa_sum[31:16], 1'b1} + {1'b0, csa_carry[31:16], 1'b1};
+            wire logic [15:0] cpa_s2_0     = csa_sum[47:32] + csa_carry[47:32];
+            wire logic [16:0] cpa_s2_1_ext = {csa_sum[47:32], 1'b1} + {csa_carry[47:32], 1'b1};
+            wire logic        cpa_c1       = cpa_s0[16] ? cpa_s1_1_ext[17] : cpa_s1_0[16];
+            wire logic        _unused_cpa_lsb = cpa_s1_1_ext[0] & cpa_s2_1_ext[0];
+            assign upper_sum_fast = {
+                cpa_c1     ? cpa_s2_1_ext[16:1] : cpa_s2_0,
+                cpa_s0[16] ? cpa_s1_1_ext[16:1] : cpa_s1_0[15:0],
+                cpa_s0[15:0]
+            };
+        end else begin : g_cpa_28_20
+            // 28/20 carry-select (7 CARRY4s, depth <= 10) saves 4 bits of duplicated adder/mux per standard lane vs 24/24.
+            wire logic [28:0] cpa_lo  = {1'b0, csa_sum[27:0]} + {1'b0, csa_carry[27:0]};
+            wire logic [19:0] cpa_hi0 = csa_sum[47:28] + csa_carry[47:28];
+            wire logic [20:0] cpa_hi1_ext = {csa_sum[47:28], 1'b1} + {csa_carry[47:28], 1'b1};
+            wire logic        _unused_cpa_hi1_lsb = cpa_hi1_ext[0];
+            assign upper_sum_fast = {cpa_lo[28] ? cpa_hi1_ext[20:1] : cpa_hi0, cpa_lo[27:0]};
+        end
+    endgenerate
     assign unused_upper_carry = 1'b0;
 
     always_comb begin
@@ -193,9 +214,10 @@ module requant_shared_multiplier #(
 
     always_ff @(posedge clk) begin
         if (i_en) begin
-            o_product <= $signed({upper_sum, partial_low[15:0]});
+            product_q <= $signed({upper_sum, partial_low[15:0]});
         end
     end
+    assign o_product = product_q;
 endmodule
 
 `default_nettype wire

@@ -10,12 +10,12 @@ module unsigned_sum_le #(
     input  wire logic [p_width-1:0] i_a, // 第一个非负加数
     input  wire logic [p_width-1:0] i_b, // 第二个非负加数
     input  wire logic [p_width-1:0] i_limit, // 和值允许达到的最大值
-    output logic o_within // 完整和值不超过上限时为一
+    output wire logic o_within // 完整和值不超过上限时为一
 );
     localparam int unsigned p_groups = (p_width + p_group_width - 1) / p_group_width;
     logic [p_width-1:0] sum_bits, carry_bits, shifted_carry;
     logic [p_width-1:0] bit_generate, bit_propagate;
-    (* keep = 1 *) logic [p_groups-1:0] group_generate;
+    logic [p_groups-1:0] group_generate;
     logic [p_groups-1:0] group_propagate;
     logic [p_groups-1:0] carry_terms;
     logic within_binary;
@@ -32,7 +32,7 @@ module unsigned_sum_le #(
         localparam int unsigned p_bits = p_width-p_first < p_group_width ?
             p_width-p_first : p_group_width;
         logic [p_bits-1:0] generate_terms;
-        (* keep = group > 0 *) logic local_propagate;
+        logic local_propagate;
         for (genvar bit_index = 0; bit_index < p_bits; bit_index++) begin : g_bit
             if (bit_index == p_bits-1) begin : g_last
                 assign generate_terms[bit_index] = bit_generate[p_first+bit_index];
@@ -53,13 +53,7 @@ module unsigned_sum_le #(
     end
     assign within_binary = !(carry_bits[p_width-1] | (|carry_terms));
 
-    // 含未知位时保留完整加法和关系比较的四态传播。
-    always_comb begin
-        case (^{i_a, i_b, i_limit})
-            1'b0, 1'b1: o_within = within_binary;
-            default: o_within = ({1'b0, i_a} + {1'b0, i_b}) <= {1'b0, i_limit};
-        endcase
-    end
+    assign o_within = within_binary;
 endmodule
 
 `default_nettype wire

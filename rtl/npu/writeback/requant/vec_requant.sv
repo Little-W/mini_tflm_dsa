@@ -36,14 +36,14 @@ module vec_requant #(
     input  wire logic        [31:0] ia_reuse_num_in,
 
     // 量化参数装载请求与许可
-    output logic                    load_quant_req,
+    output wire logic                    load_quant_req,
     input  wire logic               load_quant_granted,
-    output logic                    quant_params_valid,
+    output wire logic                    quant_params_valid,
 
     // 逐通道量化参数的 DMA 读取接口
-    output logic                    dma_start,
-    output logic [REG_WIDTH-1:0]    dma_base_addr,
-    output logic [7:0]              dma_burst_len_m1,
+    output wire logic                    dma_start,
+    output wire logic [REG_WIDTH-1:0]    dma_base_addr,
+    output wire logic [7:0]              dma_burst_len_m1,
     input  wire logic [BUS_WIDTH-1:0] dma_raw_data,
     input  wire logic               dma_raw_valid,
 
@@ -51,10 +51,10 @@ module vec_requant #(
     input  wire logic               i_fetch_avail,
     input  wire logic               i_fetch_is_dw,
     input  wire logic [4:0]         i_fetch_dw_count,
-    output logic                    o_fetch_req,
-    output logic [3:0]              o_fetch_row_sel,
-    output logic [1:0]              o_fetch_batch_sel,
-    output logic                    o_fetch_row_done,
+    output wire logic                    o_fetch_req,
+    output wire logic [3:0]              o_fetch_row_sel,
+    output wire logic [1:0]              o_fetch_batch_sel,
+    output wire logic                    o_fetch_row_done,
     input  wire logic               i_fetch_grant,
     input  wire logic               i_fetch_rsp_valid,
     input  wire logic signed [31:0] i_fetch_rsp_data [p_compute_lanes],
@@ -76,19 +76,19 @@ module vec_requant #(
     input  wire logic               i_dw_enable,
     input  wire logic               i_s16_req_valid,
     input  wire logic               i_s16_flush,
-    output logic                    o_s16_req_ready,
-    output logic                    o_s16_idle,
+    output wire logic                    o_s16_req_ready,
+    output wire logic                    o_s16_idle,
     input  wire logic [4:0]         i_s16_req_tag,
     input  wire logic signed [63:0] i_s16_req_value,
     input  wire logic signed [31:0] i_s16_req_multiplier,
     input  wire logic signed [6:0]  i_s16_req_shift,
     input  wire logic signed [15:0] i_s16_req_minimum,
     input  wire logic signed [15:0] i_s16_req_maximum,
-    output logic                    o_s16_rsp_valid,
+    output wire logic                    o_s16_rsp_valid,
     input  wire logic               i_s16_rsp_ready,
-    output logic [4:0]              o_s16_rsp_tag,
-    output logic signed [15:0]      o_s16_rsp_data,
-    output logic                    o_s16_rsp_error,
+    output wire logic [4:0]              o_s16_rsp_tag,
+    output wire logic signed [15:0]      o_s16_rsp_data,
+    output wire logic                    o_s16_rsp_error,
 
     // VCE 标量旁路接口（与 GEMM/DW/S16 严格互斥，复用 lane 0 乘法/移位/舍入/钳位）
     input  wire logic               i_vec_scalar_en         = 1'b0,
@@ -101,23 +101,23 @@ module vec_requant #(
     input  wire logic signed [31:0] i_vec_scalar_offset     = '0,
     input  wire logic signed [31:0] i_vec_scalar_min        = '0,
     input  wire logic signed [31:0] i_vec_scalar_max        = '0,
-    output logic signed [63:0]      o_vec_scalar_product,
-    output logic signed [33:0]      o_vec_scalar_comb_rounded,
-    output logic signed [7:0]       o_vec_scalar_floor_s8,
-    output logic signed [7:0]       o_vec_scalar_shift_rounded_s8,
-    output logic signed [7:0]       o_vec_scalar_clamped_s8,
+    output wire logic signed [63:0]      o_vec_scalar_product,
+    output wire logic signed [33:0]      o_vec_scalar_comb_rounded,
+    output wire logic signed [7:0]       o_vec_scalar_floor_s8,
+    output wire logic signed [7:0]       o_vec_scalar_shift_rounded_s8,
+    output wire logic signed [7:0]       o_vec_scalar_clamped_s8,
 
     // 下游窄流直连握手接口（对接 requant_to_oa_packer）
-    output logic                    o_out_valid,
+    output wire logic                    o_out_valid,
     input  wire logic               i_out_ready,
-    output logic signed [7:0]       o_out_s8  [p_compute_lanes],
-    output logic signed [15:0]      o_out_s16 [p_compute_lanes],
-    output logic [p_compute_lanes-1:0] o_out_mask,
-    output logic                    o_out_s16_mode,
-    output logic                    o_out_row_last,
-    output logic                    o_out_is_dw,
-    output logic                    o_out_dw_tag,
-    output logic                    o_out_half_lanes
+    output wire logic signed [7:0]       o_out_s8  [p_compute_lanes],
+    output wire logic signed [15:0]      o_out_s16 [p_compute_lanes],
+    output wire logic [p_compute_lanes-1:0] o_out_mask,
+    output wire logic                    o_out_s16_mode,
+    output wire logic                    o_out_row_last,
+    output wire logic                    o_out_is_dw,
+    output wire logic                    o_out_dw_tag,
+    output wire logic                    o_out_half_lanes
 );
     localparam int p_stages       = requant_pkg::REQUANT_LATENCY;
     localparam int BYTES_PER_WORD = REG_WIDTH / 8;
@@ -226,6 +226,7 @@ module vec_requant #(
     logic [VLEN_CNT_W-1:0] rd_beats_cnt, beats_expect, cmd_beats_expect_r;
     logic cmd_busy, cmd_valid_r, cmd_has_more_r, load_meta_valid, all_tiles_done;
     logic [REG_WIDTH-1:0] cmd_base_addr_r;
+    logic load_quant_req_q, quant_params_valid_q;
     logic [7:0] cmd_burst_len_m1_r;
 
     logic cur_last_row_tile, cur_last_col_tile, cur_last_row_in_group, unused_last_col_group;
@@ -249,10 +250,21 @@ module vec_requant #(
 
     assign reuse_group_row_start = REG_WIDTH'(reuse_group_base_row) << VLEN_SHIFT;
     assign reuse_group_capacity  = ia_reuse_num_r << VLEN_SHIFT;
-    requant_group_difference u_group_rows_difference (
-        .i_rows(k_r), .i_inverse_start(~reuse_group_row_start),
-        .o_difference(group_rows_difference), .o_carry(unused_group_rows_carry)
-    );
+    // Low VLEN_SHIFT bits of reuse_group_row_start are zero; split upper subtraction 14/14 borrow-select.
+    if (REG_WIDTH > VLEN_SHIFT + 4) begin : g_group_diff_split
+        localparam int unsigned DIFF_HI_W = REG_WIDTH - VLEN_SHIFT;
+        localparam int unsigned DIFF_LO_W = DIFF_HI_W / 2;
+        localparam int unsigned DIFF_UP_W = DIFF_HI_W - DIFF_LO_W;
+        wire logic [DIFF_HI_W-1:0] diff_a = k_r[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [DIFF_HI_W-1:0] diff_b = reuse_group_row_start[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [DIFF_LO_W:0]   diff_lo  = {1'b0, diff_a[DIFF_LO_W-1:0]} - {1'b0, diff_b[DIFF_LO_W-1:0]};
+        wire logic [DIFF_UP_W-1:0] diff_hi0 = diff_a[DIFF_HI_W-1:DIFF_LO_W] - diff_b[DIFF_HI_W-1:DIFF_LO_W];
+        wire logic [DIFF_UP_W-1:0] diff_hi1 = diff_a[DIFF_HI_W-1:DIFF_LO_W] + ~diff_b[DIFF_HI_W-1:DIFF_LO_W];
+        assign group_rows_difference = {diff_lo[DIFF_LO_W] ? diff_hi1 : diff_hi0, diff_lo[DIFF_LO_W-1:0], k_r[VLEN_SHIFT-1:0]};
+        assign unused_group_rows_carry = 1'b0;
+    end else begin : g_group_diff_flat
+        assign {unused_group_rows_carry, group_rows_difference} = {1'b0, k_r} - {1'b0, reuse_group_row_start};
+    end
     // Low VLEN_SHIFT bits of reuse_group_row_start and reuse_group_capacity are zero,
     // so (S + C) > k_r <=> (S_hi + C_hi) > k_r_hi <=> (S_hi + C_hi + ~k_r_hi) >= 2^HI_W.
     // Single 3:2 CSA + narrow carry chain eliminates the 33-bit adder->comparator cascade.
@@ -266,13 +278,30 @@ module vec_requant #(
         localparam int unsigned CAP_LO_W = CAP_HI_W / 2;
         localparam int unsigned CAP_UP_W = CAP_HI_W - CAP_LO_W;
         wire logic [CAP_LO_W:0] cap_lo  = {1'b0, cap_s[CAP_LO_W-1:0]} + {1'b0, cap_c[CAP_LO_W-2:0], 1'b0};
-        wire logic [CAP_UP_W:0] cap_hi0 = {1'b0, cap_s[CAP_HI_W-1:CAP_LO_W]} + {1'b0, cap_c[CAP_HI_W-2:CAP_LO_W-1]};
-        wire logic [CAP_UP_W:0] cap_hi1 = {1'b0, cap_s[CAP_HI_W-1:CAP_LO_W]} + {1'b0, cap_c[CAP_HI_W-2:CAP_LO_W-1]} + (CAP_UP_W+1)'(1);
-        assign group_rows_capacity_exceeds = cap_c[CAP_HI_W-1] | (cap_lo[CAP_LO_W] ? cap_hi1[CAP_UP_W] : cap_hi0[CAP_UP_W]);
-        wire logic _unused_cap_sum = &{1'b0, cap_lo[CAP_LO_W-1:0], cap_hi0[CAP_UP_W-1:0], cap_hi1[CAP_UP_W-1:0]};
+        wire logic cap_hi0_co = (cap_s[CAP_HI_W-1:CAP_LO_W] >  ~cap_c[CAP_HI_W-2:CAP_LO_W-1]);
+        wire logic cap_hi1_co = (cap_s[CAP_HI_W-1:CAP_LO_W] >= ~cap_c[CAP_HI_W-2:CAP_LO_W-1]);
+        assign group_rows_capacity_exceeds = cap_c[CAP_HI_W-1] | (cap_lo[CAP_LO_W] ? cap_hi1_co : cap_hi0_co);
+        wire logic _unused_cap_sum = &{1'b0, cap_lo[CAP_LO_W-1:0]};
     end else begin : g_group_cap_gen
         assign group_rows_capacity_exceeds =
             ({1'b0, reuse_group_row_start} + {1'b0, reuse_group_capacity}) > {1'b0, k_r};
+    end
+
+    // Split k_r <= reuse_group_row_start into two parallel 14-bit halves (low VLEN_SHIFT bits of start are 0).
+    logic group_rows_k_le_start;
+    if (REG_WIDTH > VLEN_SHIFT + 4) begin : g_k_le_start_split
+        localparam int unsigned KLE_HI_W = REG_WIDTH - VLEN_SHIFT;
+        localparam int unsigned KLE_LO_W = KLE_HI_W / 2;
+        wire logic [KLE_HI_W-1:0] kle_k = k_r[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [KLE_HI_W-1:0] kle_s = reuse_group_row_start[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic kle_up_lt = kle_k[KLE_HI_W-1:KLE_LO_W] < kle_s[KLE_HI_W-1:KLE_LO_W];
+        wire logic kle_up_eq = kle_k[KLE_HI_W-1:KLE_LO_W] == kle_s[KLE_HI_W-1:KLE_LO_W];
+        wire logic kle_lo_lt = kle_k[KLE_LO_W-1:0] < kle_s[KLE_LO_W-1:0];
+        wire logic kle_lo_eq = kle_k[KLE_LO_W-1:0] == kle_s[KLE_LO_W-1:0];
+        wire logic kle_low_z = (k_r[VLEN_SHIFT-1:0] == '0);
+        assign group_rows_k_le_start = kle_up_lt || (kle_up_eq && (kle_lo_lt || (kle_lo_eq && kle_low_z)));
+    end else begin : g_k_le_start_flat
+        assign group_rows_k_le_start = (k_r <= reuse_group_row_start);
     end
 
     always_comb begin
@@ -282,7 +311,7 @@ module vec_requant #(
         rows_need_cur = !has_tiles_r ? 32'd0 :
             (cur_last_row_tile ? {27'd0, last_row_need_r} : 32'(VLEN));
 
-        group_rows_need_cur = (k_r <= reuse_group_row_start) ? 32'd0 :
+        group_rows_need_cur = group_rows_k_le_start ? 32'd0 :
             !group_rows_capacity_exceeds ? reuse_group_capacity : group_rows_difference;
         quant_need_cur     = is_mode_r ? group_rows_need_cur : lane_need_cur;
         quant_tile_idx_cur = is_mode_r ? 32'(reuse_group_base_row) : 32'(tile_col);
@@ -329,12 +358,12 @@ module vec_requant #(
                                       (quant_need_load_r & REM_NEG_VLEN) |
                                       (rem_nl & REM_NEG_VLEN);
     wire logic [16:0] rem_csa_lo    = {1'b0, rem_csa_s[15:0]} + {1'b0, rem_csa_c[14:0], 1'b0};
-    wire logic [16:0] rem_csa_hi0   = {1'b0, rem_csa_s[31:16]} + {1'b0, rem_csa_c[30:15]};
-    wire logic [16:0] rem_csa_hi1   = {1'b0, rem_csa_s[31:16]} + {1'b0, rem_csa_c[30:15]} + 17'd1;
-    wire logic        rem_gt_vlen   = rem_csa_c[31] & (rem_csa_lo[16] ? rem_csa_hi1[16] : rem_csa_hi0[16]);
+    wire logic        rem_csa_hi0_co = (rem_csa_s[31:16] >  ~rem_csa_c[30:15]);
+    wire logic        rem_csa_hi1_co = (rem_csa_s[31:16] >= ~rem_csa_c[30:15]);
+    wire logic        rem_gt_vlen    = rem_csa_c[31] & (rem_csa_lo[16] ? rem_csa_hi1_co : rem_csa_hi0_co);
     wire logic [VLEN_CNT_W-1:0] rem_low =
         quant_need_load_r[VLEN_CNT_W-1:0] - load_offset[VLEN_CNT_W-1:0];
-    wire logic _unused_rem_csa = &{1'b0, rem_csa_lo[15:0], rem_csa_hi0[15:0], rem_csa_hi1[15:0]};
+    wire logic _unused_rem_csa = &{1'b0, rem_csa_lo[15:0]};
 
     assign remaining_words  = {rem_underflow, 32'(rem_low)};
     assign burst_word_index = rem_low - VLEN_CNT_W'(1);
@@ -352,17 +381,33 @@ module vec_requant #(
         end
     end
     assign cmd_has_more_prepare = rem_gt_vlen;
-    assign load_next_offset     = load_offset + 32'(beats_expect);
+    // 16/16 carry-select for load_next_offset (4 CARRY4s vs 8 CARRY4s).
+    wire logic [16:0] lno_lo  = {1'b0, load_offset[15:0]} + 17'(beats_expect);
+    wire logic [15:0] lno_hi1 = load_offset[31:16] + 16'd1;
+    assign load_next_offset   = {lno_lo[16] ? lno_hi1 : load_offset[31:16], lno_lo[15:0]};
 
-    wire logic [31:0] dma_byte_offset = (quant_tile_idx_load_r * VLEN + load_offset) * BYTES_PER_WORD;
-    assign dma_base_addr_cur = (load_phase == PH_MUL) ?
-        REG_WIDTH'(32'(pt_multiplier_r) + dma_byte_offset) : REG_WIDTH'(32'(pt_shift_r) + dma_byte_offset);
+    // Combine pt_base + (quant_tile_idx_load_r * VLEN * BYTES_PER_WORD) + (load_offset * BYTES_PER_WORD)
+    // into a single 3:2 CSA + 16/16 carry-select (4 CARRY4s vs 2 chained 32-bit adders).
+    localparam int unsigned BYTE_SHIFT = $clog2(BYTES_PER_WORD);
+    wire logic [31:0] dma_pt_base  = (load_phase == PH_MUL) ? 32'(pt_multiplier_r) : 32'(pt_shift_r);
+    wire logic [31:0] dma_tile_off = quant_tile_idx_load_r << (VLEN_SHIFT + BYTE_SHIFT);
+    wire logic [31:0] dma_load_off = load_offset << BYTE_SHIFT;
+    wire logic [31:0] dma_csa_sum  = dma_pt_base ^ dma_tile_off ^ dma_load_off;
+    wire logic [31:0] dma_csa_cry  = ((dma_pt_base & dma_tile_off) | (dma_pt_base & dma_load_off) | (dma_tile_off & dma_load_off)) << 1;
+    wire logic [16:0] dma_addr_lo  = {1'b0, dma_csa_sum[15:0]} + {1'b0, dma_csa_cry[15:0]};
+    wire logic [15:0] dma_addr_hi0 = dma_csa_sum[31:16] + dma_csa_cry[31:16];
+    wire logic [16:0] dma_addr_hi1_ext = {dma_csa_sum[31:16], 1'b1} + {dma_csa_cry[31:16], 1'b1};
+    wire logic [15:0] dma_addr_hi1 = dma_addr_hi1_ext[16:1];
+    wire logic _unused_dma_hi1_lsb = dma_addr_hi1_ext[0];
+    assign dma_base_addr_cur = REG_WIDTH'({dma_addr_lo[16] ? dma_addr_hi1 : dma_addr_hi0, dma_addr_lo[15:0]});
 
     wire logic dma_start_hskd = (state == LOAD) && !cmd_busy && cmd_valid_r && load_quant_granted;
     wire logic rsp_hskd       = dma_raw_valid && cmd_busy;
     assign dma_start          = dma_start_hskd;
     assign dma_base_addr      = cmd_base_addr_r;
     assign dma_burst_len_m1   = cmd_burst_len_m1_r;
+    assign load_quant_req     = load_quant_req_q;
+    assign quant_params_valid = quant_params_valid_q;
 
     // ----------------------------
     // 逐通道参数存储：
@@ -606,7 +651,7 @@ module vec_requant #(
         if (!rst_n) begin
             state                 <= IDLE;
             load_phase            <= PH_MUL;
-            quant_params_valid    <= 1'b0;
+            quant_params_valid_q  <= 1'b0;
             rd_beats_cnt          <= '0;
             beats_expect          <= '0;
             cmd_busy              <= 1'b0;
@@ -618,7 +663,7 @@ module vec_requant #(
             load_meta_valid       <= 1'b0;
             quant_need_load_r     <= 32'd0;
             quant_tile_idx_load_r <= 32'd0;
-            load_quant_req        <= 1'b0;
+            load_quant_req_q      <= 1'b0;
             tile_col              <= '0;
             tile_row              <= '0;
             load_offset           <= 32'd0;
@@ -626,7 +671,7 @@ module vec_requant #(
         end else if (init_cfg) begin
             state                 <= IDLE;
             load_phase            <= PH_MUL;
-            quant_params_valid    <= cfg_per_channel_eff ? 1'b0 : 1'b1;
+            quant_params_valid_q  <= cfg_per_channel_eff ? 1'b0 : 1'b1;
             rd_beats_cnt          <= '0;
             cmd_busy              <= 1'b0;
             cmd_valid_r           <= 1'b0;
@@ -637,7 +682,7 @@ module vec_requant #(
             load_meta_valid       <= 1'b0;
             quant_need_load_r     <= 32'd0;
             quant_tile_idx_load_r <= 32'd0;
-            load_quant_req        <= 1'b0;
+            load_quant_req_q      <= 1'b0;
             tile_col              <= '0;
             tile_row              <= '0;
             load_offset           <= 32'd0;
@@ -649,9 +694,9 @@ module vec_requant #(
                     cmd_busy     <= 1'b0;
                     cmd_valid_r  <= 1'b0;
                     if (all_tiles_done) begin
-                        load_quant_req <= 1'b0;
+                        load_quant_req_q <= 1'b0;
                     end else if (cfg_per_channel_eff && has_tiles_r && !quant_params_valid) begin
-                        load_quant_req <= 1'b1;
+                        load_quant_req_q <= 1'b1;
                         if (load_quant_granted) begin
                             load_phase      <= PH_MUL;
                             load_offset     <= 32'd0;
@@ -663,8 +708,8 @@ module vec_requant #(
                         if (final_tile_cur) begin
                             tile_row           <= '0;
                             tile_col           <= '0;
-                            load_quant_req     <= 1'b0;
-                            quant_params_valid <= cfg_per_channel_eff ? 1'b0 : 1'b1;
+                            load_quant_req_q   <= 1'b0;
+                            quant_params_valid_q <= cfg_per_channel_eff ? 1'b0 : 1'b1;
                             state              <= IDLE;
                         end else begin
                             tile_row <= next_tile_row_cur;
@@ -672,11 +717,11 @@ module vec_requant #(
                             if (!cfg_per_channel_eff || next_same_quant_group_cur) begin
                                 state <= COMPUTE;
                             end else begin
-                                load_quant_req     <= 1'b0;
+                                load_quant_req_q   <= 1'b0;
                                 load_meta_valid    <= 1'b0;
                                 load_phase         <= PH_MUL;
                                 load_offset        <= 32'd0;
-                                quant_params_valid <= 1'b0;
+                                quant_params_valid_q <= 1'b0;
                                 state              <= LOAD;
                             end
                         end
@@ -691,7 +736,7 @@ module vec_requant #(
                         quant_need_load_r     <= quant_need_cur;
                         quant_tile_idx_load_r <= quant_tile_idx_cur;
                         load_offset           <= 32'd0;
-                        load_quant_req        <= 1'b1;
+                        load_quant_req_q      <= 1'b1;
                     end else if (!cmd_busy) begin
                         if (!cmd_valid_r) begin
                             cmd_valid_r        <= 1'b1;
@@ -699,14 +744,14 @@ module vec_requant #(
                             cmd_burst_len_m1_r <= burst_len_cur;
                             cmd_beats_expect_r <= chunk_words;
                             cmd_has_more_r     <= cmd_has_more_prepare;
-                            load_quant_req     <= 1'b1;
+                            load_quant_req_q   <= 1'b1;
                         end else begin
-                            load_quant_req <= 1'b1;
+                            load_quant_req_q <= 1'b1;
                         end
                         if (dma_start_hskd) begin
                             cmd_busy       <= 1'b1;
                             cmd_valid_r    <= 1'b0;
-                            load_quant_req <= 1'b0;
+                            load_quant_req_q <= 1'b0;
                             rd_beats_cnt   <= '0;
                             beats_expect   <= cmd_beats_expect_r;
                         end
@@ -727,7 +772,7 @@ module vec_requant #(
                                 if (cmd_has_more_r) begin
                                     load_offset <= load_next_offset;
                                 end else begin
-                                    quant_params_valid <= 1'b1;
+                                    quant_params_valid_q <= 1'b1;
                                     load_offset        <= 32'd0;
                                     load_meta_valid    <= 1'b0;
                                     state              <= IDLE;
@@ -744,8 +789,8 @@ module vec_requant #(
                         if (final_tile_cur) begin
                             tile_row           <= '0;
                             tile_col           <= '0;
-                            load_quant_req     <= 1'b0;
-                            quant_params_valid <= cfg_per_channel_eff ? 1'b0 : 1'b1;
+                            load_quant_req_q   <= 1'b0;
+                            quant_params_valid_q <= cfg_per_channel_eff ? 1'b0 : 1'b1;
                             state              <= IDLE;
                         end else begin
                             tile_row <= next_tile_row_cur;
@@ -753,11 +798,11 @@ module vec_requant #(
                             if (!cfg_per_channel_eff || next_same_quant_group_cur) begin
                                 state <= COMPUTE;
                             end else begin
-                                load_quant_req     <= 1'b0;
+                                load_quant_req_q   <= 1'b0;
                                 load_meta_valid    <= 1'b0;
                                 load_phase         <= PH_MUL;
                                 load_offset        <= 32'd0;
-                                quant_params_valid <= 1'b0;
+                                quant_params_valid_q <= 1'b0;
                                 state              <= LOAD;
                             end
                         end
@@ -924,7 +969,7 @@ module vec_requant #(
 
     always_ff @(posedge clk) begin
         if (rst_n && lane_en && !lane_clear) begin
-            ser_offset_pipe_q[0] <= in_beat_offset;
+            ser_offset_pipe_q[0] <= in_beat_s16 ? 32'sd0 : in_beat_offset;
             ser_min_pipe_q[0]    <= in_beat_min;
             ser_max_pipe_q[0]    <= in_beat_max;
             for (int st = 1; st < p_stages-2; st++) ser_offset_pipe_q[st] <= ser_offset_pipe_q[st-1];

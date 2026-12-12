@@ -9,7 +9,7 @@ module onehot_mux #(
 ) (
     input  wire logic [p_choices-1:0] i_select, // 候选数据选择条件
     input  wire logic [p_choices-1:0][p_width-1:0] i_data, // 各候选数据
-    output logic [p_width-1:0] o_data // 选择后的输出数据
+    output wire logic [p_width-1:0] o_data // 选择后的输出数据
 );
     localparam int unsigned p_groups = (p_choices+2)/3;
     for (genvar bit_index = 0; bit_index < p_width; bit_index++) begin : g_bit

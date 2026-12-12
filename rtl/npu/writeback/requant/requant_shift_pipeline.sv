@@ -21,10 +21,10 @@ module requant_shift_pipeline #(
     input  wire logic [6:0]         i_amount,    // 乘积的总算术右移位数（最高位为清零标志）
     input  wire logic               i_sr_en = 1'b0,       // 8 位随机舍入使能
     input  wire logic [7:0]         i_sr_rand8 = 8'd0,    // 8 位 LFSR 均匀随机阈值
-    output logic signed      [33:0] o_quotient,  // 右移后保留的 34 位有符号商
-    output logic                    o_increment, // 按最近偶数舍入规则需要加一标志
-    output logic signed      [33:0] o_comb_quotient,  // 第 2 级细移位组合商（供标量旁路提早一拍采样）
-    output logic                    o_comb_increment  // 第 2 级细移位组合舍入增量
+    output wire logic signed      [33:0] o_quotient,  // 右移后保留的 34 位有符号商
+    output wire logic                    o_increment, // 按最近偶数舍入规则需要加一标志
+    output wire logic signed      [33:0] o_comb_quotient,  // 第 2 级细移位组合商（供标量旁路提早一拍采样）
+    output wire logic                    o_comb_increment  // 第 2 级细移位组合舍入增量
 );
     //! 0. 移位与舍入信号
     //! ------------------
@@ -49,6 +49,8 @@ module requant_shift_pipeline #(
     logic [6:0]         fine_difference;
     logic [6:0]         fine_overflow_terms;
     logic signed [33:0] bounded_quotient;
+    logic signed [33:0] quotient_q;
+    logic               increment_q;
 
     //! 1. 保存粗移位结果
     //! ------------------
@@ -129,27 +131,35 @@ module requant_shift_pipeline #(
     logic fine_increment;
     generate
         if (p_enable_scalar_sr) begin : g_scalar_sr
-            logic [5:0]  sr_shift_m8;
             logic [31:0] sr_shifted_low;
             logic [7:0]  sr_frac8_comb;
             logic [7:0]  sr_frac8_q;
             logic        sr_en_q;
 
-            assign sr_shift_m8    = (i_amount[5:0] >= 6'd8) ? (i_amount[5:0] - 6'd8) : 6'd0;
-            assign sr_shifted_low = i_product[31:0] >> sr_shift_m8;
-            assign sr_frac8_comb  = (i_amount[5:0] >= 6'd8) ? sr_shifted_low[7:0] : 8'd0;
+            assign sr_shifted_low = i_product[31:0] >> i_amount[2:0];
+            always_comb begin
+                unique case (i_amount[5:3])
+                    3'd1:    sr_frac8_comb = sr_shifted_low[7:0];
+                    3'd2:    sr_frac8_comb = sr_shifted_low[15:8];
+                    3'd3:    sr_frac8_comb = sr_shifted_low[23:16];
+                    3'd4:    sr_frac8_comb = sr_shifted_low[31:24];
+                    default: sr_frac8_comb = 8'd0;
+                endcase
+            end
 
             always_ff @(posedge clk) begin
                 if (i_en) begin
-                    sr_frac8_q <= sr_frac8_comb;
-                    sr_en_q    <= i_sr_en;
+                    sr_en_q <= i_sr_en;
+                    if (i_sr_en) begin
+                        sr_frac8_q <= sr_frac8_comb;
+                    end
                 end
             end
 
             assign fine_increment = sr_en_q ?
                 (sr_frac8_q > i_sr_rand8) :
                 (!zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]));
-            wire logic _unused_sr_hi = &{1'b0, sr_shifted_low[31:8]};
+            
         end else begin : g_no_scalar_sr
             assign fine_increment = !zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]);
             wire logic _unused_sr_inputs = &{1'b0, i_sr_en, i_sr_rand8};
@@ -161,10 +171,12 @@ module requant_shift_pipeline #(
 
     always_ff @(posedge clk) begin
         if (i_en) begin
-            o_quotient  <= bounded_quotient;
-            o_increment <= fine_increment;
+            quotient_q  <= bounded_quotient;
+            increment_q <= fine_increment;
         end
     end
+    assign o_quotient  = quotient_q;
+    assign o_increment = increment_q;
 endmodule
 
 `default_nettype wire

@@ -23,11 +23,11 @@ module conv_im2col_group_ranges #(
   input wire logic [p_lanes-1:0] i_chunk_lane, // 当前传输的逐通道资格
   input wire logic i_narrow_output, // 当前输出受总线窄通道数限制
   input wire logic i_word_output_q, // 当前输出使用缓存数据字
-  output logic [p_saved_group_lanes:0] o_cfg_range, // 配置接收时需要保存的通道范围
-  output logic [5:0][p_saved_group_lanes:0] o_next_range, // 六种起点对应的通道范围
-  output logic [p_saved_group_lanes:0] o_transfer_range, // 当前传输完成后的通道范围
-  output logic [p_lanes-1:0] o_lane_allowed, // 当前组允许输出的通道
-  output logic o_after_chunk // 当前传输后组内仍有剩余通道
+  output wire logic [p_saved_group_lanes:0] o_cfg_range, // 配置接收时需要保存的通道范围
+  output wire logic [5:0][p_saved_group_lanes:0] o_next_range, // 六种起点对应的通道范围
+  output wire logic [p_saved_group_lanes:0] o_transfer_range, // 当前传输完成后的通道范围
+  output wire logic [p_lanes-1:0] o_lane_allowed, // 当前组允许输出的通道
+  output wire logic o_after_chunk // 当前传输后组内仍有剩余通道
 );
     localparam int p_lane_compare_width = $clog2(p_saved_group_lanes+1);
     logic [p_lane_compare_width:0] configured_remaining;
