@@ -369,7 +369,118 @@ module conv_im2col_stream #(
   end
   assign o_incoming_tap_wrap = i_incoming_tap_wrap_q;
 
+  // A1: 小通道 (C_in <= 4) 本地 16 项 (4 组 x 4 路) L0 字缓冲，消除跨 kh 行与相邻输出像素的重复缓存查找气泡。
+  localparam int unsigned L0_SETS  = 4;
+  localparam int unsigned L0_SET_W = 2;
+  localparam int unsigned L0_WAYS  = 4;
+  localparam int unsigned L0_WAY_W = 2;
+  localparam int unsigned L0_TAG_W = 32 - p_word_shift - L0_SET_W;
+
+  logic [L0_SETS-1:0][L0_WAYS-1:0]                         l0_valid_q;
+  logic [L0_SETS-1:0][L0_WAYS-1:0][L0_TAG_W-1:0]           l0_tag_q;
+  logic [L0_SETS-1:0][L0_WAYS-1:0][p_cache_read_width-1:0] l0_data_q;
+  logic [L0_SETS-1:0][L0_WAY_W-1:0]                        l0_rr_ptr_q;
+  logic                                                    l0_enable;
+  logic                                                    l0_fill_fire;
+  logic                                                    l0_fill_evicting;
+  logic [L0_WAY_W-1:0]                                     l0_fill_victim_way;
+  logic [L0_SET_W-1:0]                                     l0_cur_set;
+  logic [L0_TAG_W-1:0]                                     l0_cur_tag;
+  logic                                                    l0_cur_hit;
+  logic [L0_WAY_W-1:0]                                     l0_cur_hit_way;
+  logic [p_cache_read_width-1:0]                           l0_cur_data;
+  logic [L0_SET_W-1:0]                                     l0_tap_set;
+  logic [L0_TAG_W-1:0]                                     l0_tap_tag;
+  logic                                                    l0_tap_hit;
+  logic [L0_SET_W-1:0]                                     l0_row_set;
+  logic [L0_TAG_W-1:0]                                     l0_row_tag;
+  logic                                                    l0_row_hit;
+  logic [L0_SET_W-1:0]                                     l0_next_set;
+  logic [L0_TAG_W-1:0]                                     l0_next_tag;
+  logic                                                    l0_next_word_hit;
+  logic                                                    effective_word_boundary;
+  logic                                                    current_word_hit_base;
+  logic                                                    next_row_word_hit_base;
+
+  assign l0_enable = !i_c.bypass_cache && (i_c.group_c != 16'd0) &&
+                     (i_c.group_c <= 16'd4) &&
+                     (i_c.group_c < 16'(p_cache_read_bytes));
+  assign l0_fill_fire = l0_enable && i_state[$clog2(WAIT_WORD)] &&
+                        i_wr_valid && i_wr_ready && !i_cache_rsp_error;
+
+  assign l0_cur_set  = o_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
+  assign l0_cur_tag  = o_addr[31 : p_word_shift + L0_SET_W];
+  assign l0_tap_set  = i_next_tap_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
+  assign l0_tap_tag  = i_next_tap_addr[31 : p_word_shift + L0_SET_W];
+  assign l0_row_set  = i_next_row_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
+  assign l0_row_tag  = i_next_row_addr[31 : p_word_shift + L0_SET_W];
+  assign l0_next_set = stream_request_addr[p_word_shift + L0_SET_W - 1 : p_word_shift];
+  assign l0_next_tag = stream_request_addr[31 : p_word_shift + L0_SET_W];
+
+  always_comb begin
+    l0_cur_hit     = 1'b0;
+    l0_cur_hit_way = '0;
+    l0_cur_data    = '0;
+    for (int unsigned w = 0; w < L0_WAYS; w++) begin
+      if (l0_enable && l0_valid_q[l0_cur_set][w] && (l0_tag_q[l0_cur_set][w] == l0_cur_tag)) begin
+        l0_cur_hit     = 1'b1;
+        l0_cur_hit_way = L0_WAY_W'(w);
+        l0_cur_data    = l0_data_q[l0_cur_set][w];
+      end
+    end
+  end
+
+  // 若当前 WAIT_WORD 回填将替换某一路，则屏蔽下一拍对该牺牲路的命中，避免下一周期进入 STREAM 读到失效数据。
+  assign l0_fill_evicting   = i_state[$clog2(WAIT_WORD)] && !l0_cur_hit;
+  assign l0_fill_victim_way = l0_rr_ptr_q[l0_cur_set];
+
+  always_comb begin
+    l0_tap_hit       = 1'b0;
+    l0_row_hit       = 1'b0;
+    l0_next_word_hit = 1'b0;
+    for (int unsigned w = 0; w < L0_WAYS; w++) begin
+      if (l0_enable && l0_valid_q[l0_tap_set][w] && (l0_tag_q[l0_tap_set][w] == l0_tap_tag) &&
+          !(l0_fill_evicting && (l0_tap_set == l0_cur_set) && (L0_WAY_W'(w) == l0_fill_victim_way))) begin
+        l0_tap_hit = 1'b1;
+      end
+      if (l0_enable && l0_valid_q[l0_row_set][w] && (l0_tag_q[l0_row_set][w] == l0_row_tag) &&
+          !(l0_fill_evicting && (l0_row_set == l0_cur_set) && (L0_WAY_W'(w) == l0_fill_victim_way))) begin
+        l0_row_hit = 1'b1;
+      end
+      if (l0_enable && l0_valid_q[l0_next_set][w] && (l0_tag_q[l0_next_set][w] == l0_next_tag) &&
+          !(l0_fill_evicting && (l0_next_set == l0_cur_set) && (L0_WAY_W'(w) == l0_fill_victim_way))) begin
+        l0_next_word_hit = 1'b1;
+      end
+    end
+  end
+
+  always_ff @(posedge i_clk or negedge i_rst_n) begin
+    if (!i_rst_n) begin
+      l0_valid_q  <= '0;
+      l0_rr_ptr_q <= '0;
+      for (int unsigned s = 0; s < L0_SETS; s++) begin
+        for (int unsigned w = 0; w < L0_WAYS; w++) begin
+          l0_tag_q[s][w]  <= '0;
+          l0_data_q[s][w] <= '0;
+        end
+      end
+    end else if (i_cfg_valid && i_cfg_ready) begin
+      l0_valid_q  <= '0;
+      l0_rr_ptr_q <= '0;
+    end else if (l0_fill_fire) begin
+      if (l0_cur_hit) begin
+        l0_data_q[l0_cur_set][l0_cur_hit_way] <= i_cache_rsp_data;
+      end else begin
+        l0_valid_q[l0_cur_set][l0_rr_ptr_q[l0_cur_set]] <= 1'b1;
+        l0_tag_q[l0_cur_set][l0_rr_ptr_q[l0_cur_set]]   <= l0_cur_tag;
+        l0_data_q[l0_cur_set][l0_rr_ptr_q[l0_cur_set]]  <= i_cache_rsp_data;
+        l0_rr_ptr_q[l0_cur_set] <= l0_rr_ptr_q[l0_cur_set] + L0_WAY_W'(1);
+      end
+    end
+  end
+
   assign word_boundary = i_byte_offset_sum >= (p_word_shift+2)'(p_cache_read_bytes);
+  assign effective_word_boundary = word_boundary && !l0_next_word_hit;
   assign next_byte_saved_hit = i_state[$clog2(WAIT_WORD)] ?
     !word_boundary :
     (i_word_valid && (i_word_addr[p_word_shift-1:0] == '0) &&
@@ -418,7 +529,7 @@ module conv_im2col_stream #(
   conv_stream_request_context u_request_context (
     .i_zero_stream(i_state[$clog2(ZERO_STREAM)]), .i_column_after(column_after_chunk),
     .i_active_after(o_active_after_chunk), .i_group_after(group_after_chunk),
-    .i_word_boundary(word_boundary), .i_row_condition(row_request_condition),
+    .i_word_boundary(effective_word_boundary), .i_row_condition(row_request_condition),
     .i_row_phase(row_request_phase), .i_row_word_hit(next_row_word_hit),
     .o_stream_eligible(stream_request_eligible), .o_row_eligible(row_request_eligible),
     .o_row_context(o_request_row_context)
@@ -430,9 +541,10 @@ module conv_im2col_stream #(
       (stream_context || i_state[$clog2(ZERO_STREAM)]) &&
       !o_chunk_reaches_end && o_group_end_o_equal;
   // 字命中标志与当前地址同时保存，请求有效条件只读取一位状态。
-  assign o_current_word_hit = p_register_descriptor ?
+  assign current_word_hit_base = p_register_descriptor ?
     (i_descriptor_check ? i_committing_saved_word_hit || i_committing_live_word_hit : addr_word_hit_q) :
     i_word_valid && i_word_addr == {o_addr[31:p_word_shift], {p_word_shift{1'b0}}};
+  assign o_current_word_hit = current_word_hit_base || (!i_descriptor_check && l0_cur_hit);
   assign next_tap_word_equal = i_word_addr == {i_next_tap_addr[31:p_word_shift], {p_word_shift{1'b0}}};
   // 字地址先保存，再在检查周期比较标签与有效位。
 
@@ -464,8 +576,9 @@ module conv_im2col_stream #(
     .i_incoming_saved_valid(i_word_valid && i_word_addr[p_word_shift-1:0] == '0),
     .i_incoming_word_forward(i_descriptor_check && i_committing_saved_word_hit),
     .i_incoming_reference(incoming_word_hit_reference),
-    .o_tap_hit(next_tap_saved_hit), .o_row_hit(next_row_word_hit), .o_incoming_hit(o_incoming_word_hit)
+    .o_tap_hit(next_tap_saved_hit), .o_row_hit(next_row_word_hit_base), .o_incoming_hit(o_incoming_word_hit)
   );
+  assign next_row_word_hit = next_row_word_hit_base || l0_row_hit;
   // 三类请求分别形成资格，地址和命中比较不接收最终传输条件。
   conv_im2col_request_control #(
     .p_size(p_size), .p_rw(p_rw), .p_register_descriptor(p_register_descriptor),
@@ -639,7 +752,7 @@ module conv_im2col_stream #(
     assign o_chunk_reaches_end = p_tile_count_w'(o_chunk_count) == col_remaining;
   end
 
-  assign stream_word = i_state[$clog2(WAIT_WORD)] ? i_cache_rsp_data : i_word_buf;
+  assign stream_word = i_state[$clog2(WAIT_WORD)] ? i_cache_rsp_data : (l0_cur_hit ? l0_cur_data : i_word_buf);
 
   always_comb begin
     group_remaining={1'b0,i_c.group_c}-{1'b0,o_ch_q};
@@ -1120,8 +1233,8 @@ module conv_im2col_stream #(
       i_tile_commit && !committing_tile.invalid && committing_tile.fast;
   assign word_hit_update_select[3:1] = address_update_select[3:1];
   assign word_hit_update_select[4] = i_state[$clog2(ADDRESS_MATCH)];
-  assign word_hit_candidate = {channel_saved_hit, next_byte_saved_hit,
-      next_tap_saved_hit, next_row_word_hit,
+  assign word_hit_candidate = {channel_saved_hit || l0_cur_hit, next_byte_saved_hit || l0_next_word_hit,
+      next_tap_saved_hit || l0_tap_hit, next_row_word_hit,
       p_register_descriptor ? i_committing_saved_word_hit || i_committing_live_word_hit : committing_tile.word_hit};
   // 各来源的命中值分两组归并，完整写入资格和回传命中在末级合并。
   assign word_hit_group[0] = |(word_hit_update_select[2:0] & word_hit_candidate[2:0]);
@@ -1191,8 +1304,9 @@ module conv_im2col_stream #(
     .i_past_active(i_past_active_q), .i_active_after(o_active_after_chunk),
     .i_group_end(o_group_end_o_equal), .i_coordinate_address_valid(i_coordinate_address_valid),
     .i_next_tap_padding(i_next_tap_padding), .i_next_word_equal(i_next_word_o_equal),
+    .i_next_tap_l0_hit(l0_tap_hit),
     .i_padding(i_pad_q), .i_tap_context(o_request_tap_context),
-    .i_word_boundary(word_boundary), .i_stream_eligible(stream_request_eligible),
+    .i_word_boundary(effective_word_boundary), .i_stream_eligible(stream_request_eligible),
     .o_state(stream_static_state), .o_request_selected(stream_request_selected),
     .o_row_selected(stream_row_selected), .o_tap_selected(stream_tap_selected)
   );

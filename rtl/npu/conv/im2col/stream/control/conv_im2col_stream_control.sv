@@ -16,6 +16,7 @@ module conv_im2col_stream_control (
   input wire logic i_coordinate_address_valid, // 当前输入坐标和地址上下文有效
   input wire logic i_next_tap_padding, // 下一卷积核位置需要填充
   input wire logic i_next_word_equal, // 下一位置命中保存的数据字
+  input wire logic i_next_tap_l0_hit, // 下一卷积核位置命中本地 L0 字缓冲
   input wire logic i_padding, // 当前输入位置需要填充
   input wire logic i_tap_context, // 下一卷积核位置可直接发起读取
   input wire logic i_word_boundary, // 当前推进越过数据字边界
@@ -47,7 +48,7 @@ module conv_im2col_stream_control (
     tap_request = 1'b0;
     if (i_coordinate_address_valid) begin
       if (i_next_tap_padding) tap_state = ZERO_STREAM;
-      else if (i_next_word_equal && !i_padding) tap_state = STREAM;
+      else if (i_next_tap_l0_hit || (i_next_word_equal && !i_padding)) tap_state = STREAM;
       else tap_request = i_tap_context;
     end else tap_state = ADDRESS;
 
@@ -70,7 +71,8 @@ module conv_im2col_stream_control (
   conv_stream_tap_request u_tap_request (
     .i_selected(source_select[2]), .i_address_valid(i_coordinate_address_valid),
     .i_next_padding(i_next_tap_padding), .i_word_equal(i_next_word_equal),
-    .i_padding(i_padding), .i_context(i_tap_context), .o_request(tap_selected)
+    .i_padding(i_padding), .i_context(i_tap_context), .i_l0_hit(i_next_tap_l0_hit),
+    .o_request(tap_selected)
   );
   conv_stream_column_request u_column_request (
     .i_selected(source_select[3]), .i_padding(i_padding), .i_boundary(i_word_boundary),
@@ -115,7 +117,7 @@ module conv_im2col_stream_control (
     case (^{i_chunk_end, i_row_last, i_row_base_valid, i_geometry_tile,
         i_next_row_padding, i_next_row_word_hit, i_row_coordinate_valid,
         i_past_active, i_active_after, i_group_end, i_coordinate_address_valid,
-        i_next_tap_padding, i_next_word_equal, i_padding, i_tap_context,
+        i_next_tap_padding, i_next_word_equal, i_next_tap_l0_hit, i_padding, i_tap_context,
         i_word_boundary, i_stream_eligible})
       1'b0, 1'b1: {o_tap_selected, o_row_selected, o_request_selected} = request_selected;
       default: ;
