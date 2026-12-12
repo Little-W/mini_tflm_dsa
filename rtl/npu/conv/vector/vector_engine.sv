@@ -7,8 +7,8 @@ module vector_engine #(
   parameter int TILE = 16,
   parameter int BUS_WIDTH = 32,
   parameter int DMA_SIZE = 4*TILE,
-  parameter int PE_COUNT = (TILE < 8) ? TILE : 8,
-  parameter int WINDOW_LANES = 4,
+  parameter int PE_COUNT = (TILE < 16) ? TILE : 16,
+  parameter int WINDOW_LANES = (PE_COUNT >= 16) ? 16 : (BUS_WIDTH / 8),
   parameter bit SHARED_STORAGE_ENABLE = 1'b0,
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
   parameter int MAX_TAPS = 49,
@@ -1646,7 +1646,7 @@ module vector_engine #(
   // 每个通道保留一个八位限幅器，当前组全部字节在同一边沿写入。
   for (genvar lane=0;lane<PE_COUNT;lane++) begin : g_pool_lane_clamp
     wire [7:0] value = accum_lane[lane][7:0];
-    (* use_dsp = "simd" *) wire [8:0] minimum_difference, maximum_difference;
+    wire [8:0] minimum_difference, maximum_difference;
     // 九位补码差值包含八位输入的完整数值范围，符号位直接给出次序。
     assign minimum_difference = {value[7],value} - {c.activation_min[7],c.activation_min[7:0]};
     assign maximum_difference = {c.activation_max[7],c.activation_max[7:0]} - {value[7],value};

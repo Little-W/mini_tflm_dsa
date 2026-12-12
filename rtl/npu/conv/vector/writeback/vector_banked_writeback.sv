@@ -144,12 +144,20 @@ module vector_banked_writeback #(
     logic [7:0] read_data;
     logic [7:0] memory [0:BANK_DEPTH-1];
 
+    logic write_row_wrap, first_read_wrap;
+    if (bank < BUS_BYTES - 1) begin : g_bank_wrap
+      assign write_row_wrap  = BUS_SHIFT'(bank) < destination_offset;
+      assign first_read_wrap = BUS_SHIFT'(bank) < first_bank;
+    end else begin : g_bank_no_wrap
+      assign write_row_wrap  = 1'b0;
+      assign first_read_wrap = 1'b0;
+    end
     assign source_lane = BUS_SHIFT'(bank) - destination_offset;
-    assign write_row = destination_row + ROW_WIDTH'(BUS_SHIFT'(bank)<destination_offset);
+    assign write_row = destination_row + ROW_WIDTH'(write_row_wrap);
     assign write_address = {pending_slot, write_row};
     assign write_enable = copy_word_fire && {1'b0, source_lane}<copy_count;
     assign next_read_row = written_bytes==0 && first_bank!=0 ?
-        ROW_WIDTH'(BUS_SHIFT'(bank)<first_bank) : read_row[bank]+ROW_WIDTH'(1);
+        ROW_WIDTH'(first_read_wrap) : read_row[bank]+ROW_WIDTH'(1);
     assign read_address = publish_fire ? {pending_slot, {ROW_WIDTH{1'b0}}} :
         {payload_slot, next_read_row};
     always_ff @(posedge clk) begin
@@ -263,9 +271,17 @@ module vector_banked_writeback #(
   for (genvar lane=0; lane<BUS_BYTES; lane++) begin : g_byte_mask
     logic [BUS_SHIFT-1:0] distance;
     assign distance = BUS_SHIFT'(lane)-pending_address[BUS_SHIFT-1:0];
-    assign first_mask[lane] = BUS_SHIFT'(lane)>=pending_address[BUS_SHIFT-1:0] &&
+    logic lane_ge_start, lane_lt_final;
+    if (lane < BUS_BYTES - 1) begin : g_lane_cmp
+      assign lane_ge_start = BUS_SHIFT'(lane) >= pending_address[BUS_SHIFT-1:0];
+      assign lane_lt_final = BUS_SHIFT'(lane) < final_count;
+    end else begin : g_lane_last_cmp
+      assign lane_ge_start = 1'b1;
+      assign lane_lt_final = 1'b0;
+    end
+    assign first_mask[lane] = lane_ge_start &&
         ARITH_WIDTH'(pending_bytes)>ARITH_WIDTH'(distance);
-    assign final_mask[lane] = final_count==0 || BUS_SHIFT'(lane)<final_count;
+    assign final_mask[lane] = final_count==0 || lane_lt_final;
   end
   assign busy = c_st!=IDLE || pending_bytes!=0 || copy_active || request_prepared;
   assign done = c_st==RESPONSE && wr_done;

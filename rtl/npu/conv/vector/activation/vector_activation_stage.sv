@@ -18,7 +18,7 @@ module vector_activation_stage (
     //! 0. 内部数值与范围条件
     //! ------------------------
 
-    (* use_dsp = "simd" *) logic signed [9:0] adjusted_candidate;
+    logic signed [9:0] adjusted_candidate;
     logic signed [9:0] adjusted_value;
     logic signed [31:0] minimum_value;
     logic signed [31:0] maximum_value;
@@ -28,8 +28,8 @@ module vector_activation_stage (
     logic maximum_high_zero;
     logic minimum_high_ones;
     logic maximum_high_ones;
-    (* use_dsp = "simd" *) logic [10:0] minimum_difference;
-    (* use_dsp = "simd" *) logic [10:0] maximum_difference;
+    logic [10:0] minimum_difference;
+    logic [10:0] maximum_difference;
     logic below_minimum;
     logic above_maximum;
     logic signed [31:0] base_cfg_output_offset;

@@ -13,9 +13,10 @@
 //   4. 填充发射与空闲状态解耦（统一要求 `fill_is_idle_q`），并以 `fill_is_data_q` 保守判定快照读冲突；
 //   5. 配合请求通路在 `DEMAND_DEPTH > 1` 时切断 BRAM 到 `rsp_data` 的组合直通路径，消除 Vivado 150 MHz 最差路径。
 module conv_windowed_cache #(
+  // 默认容量升级至 8 KB（32 组 × 2 路 × 128 B = 8192 B），兼顾 16-lane 读宽与 SMIC40 SRAM 满利用率映射。
   parameter int SETS=32,
   parameter int WAYS=2,
-  parameter int LINE_BYTES=16,
+  parameter int LINE_BYTES=128,
   parameter int BUS_WIDTH=32,
   parameter int READ_WIDTH=32,
   parameter int DMA_MAX_BYTES=256*(BUS_WIDTH/8),
@@ -1438,7 +1439,8 @@ module conv_windowed_cache #(
 `ifdef NPU_SIM_ASSERT
   initial begin
     if (SETS<2 || (SETS&(SETS-1))!=0) $fatal(1,"SETS must be a power of two >=2");
-    if (WAYS!=1 && WAYS!=2) $fatal(1,"WAYS must be 1 or 2");
+    // 支持 1/2/4 等正二次幂路数（如 2-way 8 KB 或 4-way 8 KB 参数化配置）。
+    if (WAYS<1 || (WAYS&(WAYS-1))!=0) $fatal(1,"WAYS must be a positive power of two");
     if (LINE_BYTES<8 || LINE_BYTES>256 || (LINE_BYTES&(LINE_BYTES-1))!=0)
       $fatal(1,"LINE_BYTES must be a power of two in [8,256]");
     if (DEMAND_DEPTH<1 || (DEMAND_DEPTH&(DEMAND_DEPTH-1))!=0)

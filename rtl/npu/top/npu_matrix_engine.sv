@@ -216,6 +216,8 @@ module npu_matrix_engine #(
     input wire logic i_zo_rwh_en = 1'b0,
     input wire logic [3:0] i_zo_num_classes = 4'd0,
     input wire logic [5:0] i_zo_h_idx = 6'd0,
+    input wire logic i_zo_coord_en = 1'b0,
+    input wire logic i_zo_mu_sel = 1'b0,
     input wire logic [p_size-1:0] i_zo_lfsr_z = '0,
     output logic o_zo_lfsr_step
 );
@@ -1120,6 +1122,8 @@ typedef struct packed {
         .i_zo_rwh_en        (i_zo_rwh_en),
         .i_zo_num_classes   (i_zo_num_classes),
         .i_zo_h_idx         (i_zo_h_idx),
+        .i_zo_coord_en      (i_zo_coord_en),
+        .i_zo_mu_sel        (i_zo_mu_sel),
         .i_zo_lfsr_z        (i_zo_lfsr_z),
         .o_zo_lfsr_step     (o_zo_lfsr_step)
     );

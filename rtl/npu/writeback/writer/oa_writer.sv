@@ -55,6 +55,7 @@ module oa_writer #(
     localparam int unsigned BYTE_PER_BEAT = BUS_WIDTH / 8;
     localparam int unsigned VCOL_W        = $clog2(VLEN);
     localparam int unsigned LOG2_BPB      = $clog2(BYTE_PER_BEAT);
+    localparam int unsigned TOTAL_BEATS_W = ((2 * (VCOL_W + 1)) < 9) ? 9 : (2 * (VCOL_W + 1));
     localparam logic [VCOL_W:0] VLEN_COUNT = (VCOL_W + 1)'(VLEN);
     localparam int unsigned CNT_W         = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
     localparam int unsigned ADDR_LOW_W    = (REG_WIDTH < 8) ? REG_WIDTH : 8;
@@ -90,6 +91,8 @@ module oa_writer #(
     count_t               row_group_next_base_idx;
     logic [VCOL_W:0]      rows_valid_cur_tile;
     logic [VCOL_W:0]      beats_per_row_cur_tile;
+    logic                 coalesced_tile_q;
+    logic [7:0]           coalesced_burst_len_m1_q;
     logic [REG_WIDTH-1:0] tile_base_addr_cur;
     logic [REG_WIDTH-1:0] row_addr_step_cur;
     logic [REG_WIDTH-1:0] col_addr_step_cur;
@@ -196,7 +199,11 @@ module oa_writer #(
     logic   next_tile_group_advance_r;
     logic [VCOL_W:0]      rows_valid_calc;
     logic [VCOL_W:0]      cols_valid_calc;
-    logic [VCOL_W:0]      beats_per_row_calc;
+    logic [VCOL_W:0]          beats_per_row_calc;
+    logic [REG_WIDTH-1:0]     row_bytes_calc;
+    logic [TOTAL_BEATS_W-1:0] total_beats_calc;
+    logic                     rows_contiguous_calc;
+    logic                     coalesce_tile_calc;
     count_t               init_reuse_num_eff;
     logic [REG_WIDTH-1:0] init_tile_linear_step;
     logic [REG_WIDTH-1:0] init_tile_stride_step;
@@ -275,6 +282,21 @@ module oa_writer #(
         end else begin
             beats_per_row_calc = (cols_valid_calc + (VCOL_W + 1)'(BYTE_PER_BEAT - 1)) >> LOG2_BPB;
         end
+
+        // 连续行写突发合并：行步长等于每行总线字节数且总拍数 <= 256 时合并为单次 1D 突发（无 DSP 乘法器）。
+        row_bytes_calc = REG_WIDTH'(beats_per_row_calc) << LOG2_BPB;
+        total_beats_calc = '0;
+        for (int unsigned b = 0; b <= VCOL_W; b++) begin
+            if (beats_per_row_calc[b]) begin
+                total_beats_calc = total_beats_calc + (TOTAL_BEATS_W'(rows_valid_calc) << b);
+            end
+        end
+        rows_contiguous_calc = (cfg_dst_row_stride_b == row_bytes_calc) &&
+                               (rows_valid_calc > (VCOL_W + 1)'(1)) &&
+                               (beats_per_row_calc != '0);
+        coalesce_tile_calc   = rows_contiguous_calc &&
+                               (total_beats_calc != '0) &&
+                               (total_beats_calc <= TOTAL_BEATS_W'(256));
     end
 
     oa_writer_compare #(.p_width(CNT_W)) u_row_total (
@@ -353,9 +375,11 @@ module oa_writer #(
     assign dma_start         = (state == S_START) && write_oa_granted;
     assign dma_base_addr     = vce_active_q ? vce_base_addr_q : tile_base_addr_cur;
     assign dma_row_stride    = vce_active_q ? dst_row_stride_b : cfg_dst_row_stride_b;
-    assign dma_rows_to_write = vce_active_q ? REG_WIDTH'(1) : REG_WIDTH'(rows_valid_cur_tile);
+    assign dma_rows_to_write = (vce_active_q || coalesced_tile_q)
+        ? REG_WIDTH'(1) : REG_WIDTH'(rows_valid_cur_tile);
     assign dma_burst_len_m1  = vce_active_q ? vce_burst_len_m1_q :
-        ((beats_per_row_cur_tile == '0) ? 8'd0 : 8'(beats_per_row_cur_tile - 1'b1));
+        (coalesced_tile_q ? coalesced_burst_len_m1_q :
+         ((beats_per_row_cur_tile == '0) ? 8'd0 : 8'(beats_per_row_cur_tile - 1'b1)));
 
     assign write_done   = (state == S_WRITE) && dma_done && !dma_done_q;
     assign oa_calc_over = oa_calc_over_r;
@@ -409,6 +433,8 @@ module oa_writer #(
             row_group_next_base_idx   <= count_t'(1);
             rows_valid_cur_tile       <= '0;
             beats_per_row_cur_tile    <= '0;
+            coalesced_tile_q          <= 1'b0;
+            coalesced_burst_len_m1_q  <= 8'd0;
             tile_base_addr_cur        <= '0;
             row_addr_step_cur         <= '0;
             col_addr_step_cur         <= '0;
@@ -445,6 +471,8 @@ module oa_writer #(
                 row_group_next_base_idx   <= init_reuse_num_eff;
                 rows_valid_cur_tile       <= '0;
                 beats_per_row_cur_tile    <= '0;
+                coalesced_tile_q          <= 1'b0;
+                coalesced_burst_len_m1_q  <= 8'd0;
                 tile_base_addr_cur        <= dst_base;
                 row_addr_step_cur         <= init_row_addr_step;
                 col_addr_step_cur         <= init_col_addr_step;
@@ -481,11 +509,16 @@ module oa_writer #(
                     S_REQ: begin
                         if (write_oa_granted) begin
                             if (vce_active_q) begin
-                                rows_valid_cur_tile    <= (VCOL_W + 1)'(1);
-                                beats_per_row_cur_tile <= (VCOL_W + 1)'(vce_burst_len_m1_q) + (VCOL_W + 1)'(1);
+                                rows_valid_cur_tile      <= (VCOL_W + 1)'(1);
+                                beats_per_row_cur_tile   <= (VCOL_W + 1)'(vce_burst_len_m1_q) + (VCOL_W + 1)'(1);
+                                coalesced_tile_q         <= 1'b0;
+                                coalesced_burst_len_m1_q <= 8'd0;
                             end else begin
-                                rows_valid_cur_tile    <= rows_valid_calc;
-                                beats_per_row_cur_tile <= beats_per_row_calc;
+                                rows_valid_cur_tile      <= rows_valid_calc;
+                                beats_per_row_cur_tile   <= beats_per_row_calc;
+                                coalesced_tile_q         <= coalesce_tile_calc;
+                                coalesced_burst_len_m1_q <= coalesce_tile_calc
+                                    ? 8'(total_beats_calc - TOTAL_BEATS_W'(1)) : 8'd0;
                             end
                             state <= S_START;
                         end

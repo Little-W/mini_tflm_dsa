@@ -656,10 +656,11 @@ module conv_stream_tap_request (
   input wire logic i_word_equal, // 下一位置与已保存数据字相同。
   input wire logic i_padding, // 当前输入位置需要填充。
   input wire logic i_context, // 下一位置已有有效读取上下文。
+  input wire logic i_l0_hit, // 下一卷积核位置命中本地 L0 字缓冲。
   output logic o_request // 下一卷积核位置需要请求缓存读取。
 );
   assign o_request = i_selected && i_address_valid && !i_next_padding &&
-      (!i_word_equal || i_padding) && i_context;
+      !i_l0_hit && (!i_word_equal || i_padding) && i_context;
 endmodule
 
 // --- conv_stream_column_request.sv ---

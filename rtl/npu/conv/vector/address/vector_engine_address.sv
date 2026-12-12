@@ -6,8 +6,8 @@ module vector_engine_address #(
   parameter bit p_registered_read_phase = 1'b0,
   parameter int p_bus_width = 32,
   parameter int p_dma_size = 4*p_tile,
-  parameter int p_pe_count = (p_tile < 8) ? p_tile : 8,
-  parameter int p_window_lanes = 4,
+  parameter int p_pe_count = (p_tile < 16) ? p_tile : 16,
+  parameter int p_window_lanes = (p_pe_count >= 16) ? 16 : (p_bus_width / 8),
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
@@ -639,7 +639,7 @@ module vector_engine_address #(
   end
   for (genvar coordinate = 0; coordinate < 8; coordinate++) begin : g_coordinate_step
     logic signed [18:0] coordinate_extended, increment_extended;
-    (* use_dsp = "simd" *) logic signed [18:0] coordinate_sum;
+    logic signed [18:0] coordinate_sum;
     logic signed [17:0] coordinate_next;
     // 步长非负，越界坐标只会继续增大；行切换时重新装载对应起点。
     // 完整十九位和保留符号与进位，多路相同宽度算术共同推断 SIMD 加法。

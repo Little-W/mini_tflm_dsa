@@ -112,6 +112,8 @@
     output logic [3:0]                  cfg_zo_target_cls /* ORCA-QZO 目标类别索引。 */,
     output logic [3:0]                  cfg_zo_num_classes /* ORCA-QZO 类别总数（0 按 1 处理）。 */,
     output logic [5:0]                  cfg_zo_h_idx /* ORCA-QZO 64 维 Walsh-Hadamard 行索引。 */,
+    output logic                        cfg_zo_coord_en /* ORCA-QZO v3.2 单列坐标扰动使能 (SC-BCGE+)。 */,
+    output logic                        cfg_zo_mu_sel /* ORCA-QZO v3.2 扰动步长选择：0 为 mu=4，1 为 mu=2。 */,
     output logic [31:0]                 cfg_zo_seed /* LCV-QZO 32 位 LFSR 种子。 */,
     output logic signed [7:0]           cfg_zo_diff_i8 /* LCV-QZO 满量程 INT8 差分标量。 */,
     output logic signed [15:0]          cfg_zo_neg_lr_q8 /* LCV-QZO 负学习率 -eta_Q8。 */,
@@ -433,7 +435,8 @@
                 7'h4d: read_data_next = shared_ps_bytes;
                 7'h4e: read_data_next = shared_ia_bytes;
                 7'h4f: read_data_next = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
-                7'h50: read_data_next = {10'd0, cfg_zo_h_idx, cfg_zo_num_classes, cfg_zo_target_cls,
+                7'h50: read_data_next = {8'd0, cfg_zo_mu_sel, cfg_zo_coord_en, cfg_zo_h_idx,
+                                         cfg_zo_num_classes, cfg_zo_target_cls,
                                          cfg_zo_cls_en, cfg_zo_ema_nodecay, cfg_zo_sr_en, cfg_zo_rwh_en,
                                          1'b0, cfg_zo_vpu_mode, cfg_zo_perturb_en};
                 7'h51: read_data_next = cfg_zo_seed;
@@ -516,6 +519,8 @@
             cfg_zo_target_cls   <= 4'd0;
             cfg_zo_num_classes  <= 4'd0;
             cfg_zo_h_idx        <= 6'd0;
+            cfg_zo_coord_en     <= 1'b0;
+            cfg_zo_mu_sel       <= 1'b0;
             cfg_zo_seed         <= 32'h2468_ACE1;
             cfg_zo_diff_i8      <= 8'sd0;
             cfg_zo_neg_lr_q8    <= 16'sd0;
@@ -662,6 +667,8 @@
                             end
                             if (wr_strb[2]) begin
                                 cfg_zo_h_idx       <= wr_data[21:16];
+                                cfg_zo_coord_en    <= wr_data[22];
+                                cfg_zo_mu_sel      <= wr_data[23];
                             end
                         end
                         7'h51: cfg_zo_seed <= apply_wstrb(cfg_zo_seed, wr_data, wr_strb);

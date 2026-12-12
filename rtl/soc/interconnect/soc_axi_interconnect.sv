@@ -20,6 +20,7 @@ module soc_axi_interconnect #(
     input  wire                         clk /* 模块工作时钟。 */,
     input  wire                         rst_n /* 低电平有效复位。 */,
     input  wire                         npu_bus_lock /* NPU 事务对共享存储端口的独占请求。 */,
+    input  wire                         npu_priority /* NPU 忙碌时的共享存储严格优先仲裁请求。 */,
 
     input  wire                         s0_axi_arvalid /* 第零个 AXI 输入接口的读地址有效。 */,
     output logic                        s0_axi_arready /* 第零个 AXI 输入接口的可接收读地址。 */,
@@ -204,6 +205,10 @@ module soc_axi_interconnect #(
     owner_e ram_wr_owner_q;
     logic ram_rd_active_q;
     logic ram_wr_active_q;
+    logic ram_ar_hold_q;
+    owner_e ram_ar_hold_owner_q;
+    logic ram_aw_hold_q;
+    owner_e ram_aw_hold_owner_q;
     logic [RD_OUTS_W-1:0] ram_rd_outs_q;
     logic [WR_OUTS_W-1:0] ram_wr_outs_q;
     dest_e cpu_rd_dest_q;
@@ -389,7 +394,8 @@ module soc_axi_interconnect #(
 
     wire cpu_r_last_hs = s0_axi_rvalid && s0_axi_rready && s0_axi_rlast;
     wire cpu_rd_issue_avail = !cpu_rd_active_q || (p_cpu_read_overlap && cpu_r_last_hs);
-    wire cpu_issue_ar_allowed = !cpu_block_new_req;
+    wire cpu_issue_ar_allowed = !cpu_block_new_req ||
+                                (ram_ar_hold_q && (ram_ar_hold_owner_q == OWNER_CPU));
     wire cpu_ram_ar_req = cpu_issue_ar_allowed && cpu_arq_valid && cpu_rd_issue_avail &&
                           cpu_arq_dest_flags[0];
     wire cpu_npu_ar_req = cpu_issue_ar_allowed && cpu_arq_valid && cpu_rd_issue_avail &&
@@ -414,14 +420,22 @@ module soc_axi_interconnect #(
     wire ram_wr_other_waiting = ram_wr_active_q &&
                                 (ram_wr_owner_q == OWNER_NPU ? cpu_ram_aw_req :
                                                                npu_ram_aw_req);
-    wire ram_rd_select_cpu = !ram_rd_active_q && cpu_ram_ar_req &&
-                             (!npu_ram_ar_req || (ram_rd_owner_q == OWNER_NPU));
-    wire ram_rd_select_npu = !ram_rd_active_q && npu_ram_ar_req &&
-                             (!cpu_ram_ar_req || (ram_rd_owner_q == OWNER_CPU));
-    wire ram_wr_select_cpu = !ram_wr_active_q && cpu_ram_aw_req &&
-                             (!npu_ram_aw_req || (ram_wr_owner_q == OWNER_NPU));
-    wire ram_wr_select_npu = !ram_wr_active_q && npu_ram_aw_req &&
-                             (!cpu_ram_aw_req || (ram_wr_owner_q == OWNER_CPU));
+    wire ram_rd_select_cpu = !ram_rd_active_q &&
+                             (ram_ar_hold_q ? (ram_ar_hold_owner_q == OWNER_CPU) :
+                              (cpu_ram_ar_req &&
+                               (!npu_ram_ar_req || (!npu_priority && (ram_rd_owner_q == OWNER_NPU)))));
+    wire ram_rd_select_npu = !ram_rd_active_q &&
+                             (ram_ar_hold_q ? (ram_ar_hold_owner_q == OWNER_NPU) :
+                              (npu_ram_ar_req &&
+                               (!cpu_ram_ar_req || npu_priority || (ram_rd_owner_q == OWNER_CPU))));
+    wire ram_wr_select_cpu = !ram_wr_active_q &&
+                             ((ram_aw_hold_q && !cpu_block_new_req) ? (ram_aw_hold_owner_q == OWNER_CPU) :
+                              (cpu_ram_aw_req &&
+                               (!npu_ram_aw_req || (!npu_priority && (ram_wr_owner_q == OWNER_NPU)))));
+    wire ram_wr_select_npu = !ram_wr_active_q &&
+                             ((ram_aw_hold_q && !cpu_block_new_req) ? (ram_aw_hold_owner_q == OWNER_NPU) :
+                              (npu_ram_aw_req &&
+                               (!cpu_ram_aw_req || npu_priority || (ram_wr_owner_q == OWNER_CPU))));
 
     wire ram_ar_from_npu = ram_rd_active_q ? (ram_rd_owner_q == OWNER_NPU) : ram_rd_select_npu;
     wire ram_ar_from_cpu = ram_rd_active_q ? (ram_rd_owner_q == OWNER_CPU) : ram_rd_select_cpu;
@@ -438,10 +452,12 @@ module soc_axi_interconnect #(
     wire cpu_ram_new_owner_req = cpu_ram_pending &&
         (!cpu_rd_active_q || (p_cpu_read_overlap && cpu_rd_active_q &&
                              s0_axi_rready && cpu_mmio_last_valid));
-    wire ram_rd_start_cpu = cpu_ram_new_owner_req &&
-        (!npu_ram_ar_req || (ram_rd_owner_q == OWNER_NPU));
-    wire ram_rd_start_npu = npu_ram_ar_req &&
-        (!cpu_ram_new_owner_req || (ram_rd_owner_q == OWNER_CPU));
+    wire ram_rd_start_cpu = ram_ar_hold_q ? (ram_ar_hold_owner_q == OWNER_CPU) :
+        (cpu_ram_new_owner_req &&
+         (!npu_ram_ar_req || (!npu_priority && (ram_rd_owner_q == OWNER_NPU))));
+    wire ram_rd_start_npu = ram_ar_hold_q ? (ram_ar_hold_owner_q == OWNER_NPU) :
+        (npu_ram_ar_req &&
+         (!cpu_ram_new_owner_req || npu_priority || (ram_rd_owner_q == OWNER_CPU)));
     wire ram_rd_start_accept = ram_rd_start_valid && m_ram_arready;
 
     // 空闲仲裁和 NPU 持有期间，CPU 完成事件来自独立外设返回通道。
@@ -527,7 +543,8 @@ module soc_axi_interconnect #(
     end
     always_comb begin
         case (^{cpu_wr_active_q, cpu_wr_dest_q, ram_wr_active_q, ram_wr_owner_q,
-                npu_bus_lock, s0_axi_awvalid, s1_axi_awvalid, cpu_aw_dest_flags,
+                npu_bus_lock, npu_priority, ram_aw_hold_q, ram_aw_hold_owner_q,
+                s0_axi_awvalid, s1_axi_awvalid, cpu_aw_dest_flags,
                 m_ram_wready, m_npu_wready, m_uart_wready, m_ctrl_wready, err_bvalid_q})
             1'b0, 1'b1: s0_axi_wready = cpu_w_ready_parallel;
             default: s0_axi_wready = cpu_w_ready_four_state;
@@ -817,12 +834,16 @@ module soc_axi_interconnect #(
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            ram_rd_active_q <= 1'b0;
-            ram_rd_owner_q  <= OWNER_CPU;
-            ram_rd_outs_q   <= '0;
-            ram_wr_active_q <= 1'b0;
-            ram_wr_owner_q  <= OWNER_CPU;
-            ram_wr_outs_q   <= '0;
+            ram_rd_active_q     <= 1'b0;
+            ram_rd_owner_q      <= OWNER_CPU;
+            ram_rd_outs_q       <= '0;
+            ram_wr_active_q     <= 1'b0;
+            ram_wr_owner_q      <= OWNER_CPU;
+            ram_wr_outs_q       <= '0;
+            ram_ar_hold_q       <= 1'b0;
+            ram_ar_hold_owner_q <= OWNER_CPU;
+            ram_aw_hold_q       <= 1'b0;
+            ram_aw_hold_owner_q <= OWNER_CPU;
             cpu_rd_dest_q   <= D_ERR;
             cpu_wr_dest_q   <= D_ERR;
             cpu_rd_active_q <= 1'b0;
@@ -883,6 +904,20 @@ module soc_axi_interconnect #(
                 2'b01: cpu_arq_count_q <= cpu_arq_count_q - 2'd1;
                 default: cpu_arq_count_q <= cpu_arq_count_q;
             endcase
+
+            if (ram_ar_hs || ram_rd_active_q) begin
+                ram_ar_hold_q <= 1'b0;
+            end else if (m_ram_arvalid && !m_ram_arready) begin
+                ram_ar_hold_q       <= 1'b1;
+                ram_ar_hold_owner_q <= ram_ar_from_npu ? OWNER_NPU : OWNER_CPU;
+            end
+
+            if (ram_aw_hs || ram_wr_active_q || cpu_block_new_req) begin
+                ram_aw_hold_q <= 1'b0;
+            end else if (m_ram_awvalid && !m_ram_awready) begin
+                ram_aw_hold_q       <= 1'b1;
+                ram_aw_hold_owner_q <= ram_aw_from_npu ? OWNER_NPU : OWNER_CPU;
+            end
 
             if (!ram_rd_active_q) begin
                 if (ram_rd_start_accept) begin

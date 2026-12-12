@@ -76,6 +76,8 @@ module kernel_loader #(
     input  wire logic                   i_zo_rwh_en,
     input  wire logic [3:0]             i_zo_num_classes,
     input  wire logic [5:0]             i_zo_h_idx,
+    input  wire logic                   i_zo_coord_en = 1'b0,
+    input  wire logic                   i_zo_mu_sel = 1'b0,
     input  wire logic [SIZE-1:0]        i_zo_lfsr_z,
     output logic                        o_zo_lfsr_step
 );
@@ -656,12 +658,16 @@ module kernel_loader #(
 
       always_comb begin
         for (int c = 0; c < SIZE; c++) begin
-          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val;
+          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val, coord_val;
+          logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
           logic ge_127, le_m127, is_sat;
+          logic coord_hit, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
           x_val = row_emit_n[c];
-          zo_z_eff[c] = i_zo_rwh_en ?
+          // ORCA-QZO v3.2: i_zo_coord_en automatically masks v2.0 RWH perturbation.
+          zo_z_eff[c] = (i_zo_rwh_en && !i_zo_coord_en) ?
                         (i_zo_lfsr_z[c] ^ (^(i_zo_h_idx[3:0] & 4'(c))) ^ zo_h_tile_flip) :
                         i_zo_lfsr_z[c];
+          // v2.0 ±1 perturbation with [-127, 127] saturation.
           step_val = x_val + (zo_z_eff[c] ? $signed(DATA_WIDTH'(1)) : -$signed(DATA_WIDTH'(1)));
           if (DATA_WIDTH > 8) begin
             localparam int p_hi_msb = (DATA_WIDTH > 8) ? (DATA_WIDTH - 2) : 7;
@@ -673,8 +679,22 @@ module kernel_loader #(
           end
           is_sat  = zo_z_eff[c] ? ge_127 : le_m127;
           sat_val = zo_z_eff[c] ? $signed(DATA_WIDTH'(127)) : -$signed(DATA_WIDTH'(127));
+          // v3.2 SC-BCGE+ single-column ±mu (4 or 2) perturbation with [-127, 127] boundary reflection.
+          coord_hit = ({zo_tile_cnt_q, 4'(c)} == i_zo_h_idx);
+          x_ext     = {x_val[DATA_WIDTH-1], x_val};
+          mu_ext    = i_zo_mu_sel ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
+          coord_add = x_ext + mu_ext;
+          coord_sub = x_ext - mu_ext;
+          coord_hi_ovf   = (coord_add > $signed((DATA_WIDTH+1)'(127)));
+          coord_lo_ovf   = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
+          coord_eff_plus = zo_z_eff[c] ? !coord_hi_ovf : coord_lo_ovf;
+          coord_val      = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
           if (i_zo_perturb_en && (p_dimension_width'(c) < ext_dma_logical_cols_r[ext_dma_wr_slot])) begin
-            dma_row_data[c] = is_sat ? sat_val : step_val;
+            if (i_zo_coord_en) begin
+              dma_row_data[c] = coord_hit ? coord_val : x_val;
+            end else begin
+              dma_row_data[c] = is_sat ? sat_val : step_val;
+            end
           end else begin
             dma_row_data[c] = x_val;
           end

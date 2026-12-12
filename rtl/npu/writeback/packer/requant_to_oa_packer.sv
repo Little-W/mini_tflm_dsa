@@ -2,11 +2,15 @@
 `default_nettype none
 
 // 0-BRAM 1-beat 打包与直连握手模块：
-// 将 vec_requant 的 p_compute_lanes (4 路) 窄输出实时打包/拆分为 BUS_WIDTH (32-bit/64-bit) 总线拍，
+// 将 vec_requant 的 p_compute_lanes (4/8 路) 窄输出实时打包/拆分为 BUS_WIDTH (32-bit/64-bit) 总线拍，
 // 直接与 oa_writer 进行 valid/ready 握手，下游背压直接回传暂停 7 级量化流水线。
+// 当 p_compute_lanes == p_bus_bytes（如 8 路 @ 64-bit 总线）时：
+//   - WS/DW S8 全宽输入单拍直发（零拼接延迟，100% 跑满 64-bit 总线带宽）；
+//   - IS S8 半宽输入（i_in_half_lanes=1，低 4 路有效）按 2 拍拼 1 拍 64-bit 输出；
+//   - S16 输入按低/高半拍拆分为 1~2 拍（IS S16 仅低 4 路有效时单拍直发）。
 module requant_to_oa_packer #(
     parameter int unsigned p_bus_width     = 64,
-    parameter int unsigned p_compute_lanes = 4
+    parameter int unsigned p_compute_lanes = 8
 ) (
     input  wire logic clk,
     input  wire logic rst_n,
@@ -22,6 +26,7 @@ module requant_to_oa_packer #(
     input  wire logic                       i_in_row_last,
     input  wire logic                       i_in_is_dw,
     input  wire logic                       i_in_dw_tag,
+    input  wire logic                       i_in_half_lanes = 1'b0,
 
     // 下游 oa_writer 直连握手接口
     output logic                            o_out_valid,
@@ -62,10 +67,12 @@ module requant_to_oa_packer #(
 
     generate
         if (p_bus_bytes >= p_compute_lanes * 2) begin : g_wide_bus
-            // 64-bit 总线（8B/beat）：S8 两拍拼一拍，S16 单拍直发
+            // 64-bit 总线 + 4 路（8B/beat）：S8 两拍拼一拍，S16 单拍直发
             logic                         half_valid_q;
             logic [p_compute_lanes*8-1:0] half_data_q;
             logic [p_compute_lanes-1:0]   half_mask_q;
+
+            wire logic unused_half_lanes = i_in_half_lanes;
 
             wire logic will_emit = i_in_s16_mode || half_valid_q || i_in_row_last;
             assign o_in_ready = !will_emit || out_can_load;
@@ -122,17 +129,26 @@ module requant_to_oa_packer #(
                 end
             end
         end else begin : g_narrow_bus
-            // 32-bit 总线（4B/beat）：S8 单拍直发，S16 按低/高半拍拆分为最多两拍
+            // p_bus_bytes == p_compute_lanes（如 64-bit 总线 + 8 路，或 32-bit 总线 + 4 路）：
+            // - WS/DW S8 单拍直发；
+            // - IS S8 半宽（i_in_half_lanes=1）两拍拼一拍；
+            // - S16 按低/高半拍拆分为最多两拍（IS S16 仅低半有效时单拍直发）。
+            localparam int unsigned HALF_BYTES = (p_bus_bytes >= 2) ? (p_bus_bytes / 2) : 1;
+            localparam int unsigned HALF_BITS  = HALF_BYTES * 8;
+
             logic                   s16_hi_valid_q;
             logic [p_bus_width-1:0] s16_hi_data_q;
             logic [p_bus_bytes-1:0] s16_hi_mask_q;
             logic                   s16_hi_is_dw_q;
             logic                   s16_hi_dw_tag_q;
 
-            wire logic unused_row_last = i_in_row_last;
+            logic                   half_valid_q;
+            logic [HALF_BITS-1:0]   half_data_q;
+            logic [HALF_BYTES-1:0]  half_mask_q;
 
-            assign o_in_ready = !s16_hi_valid_q && out_can_load;
-            wire logic in_fire = i_in_valid && o_in_ready;
+            wire logic will_emit   = i_in_s16_mode || !i_in_half_lanes || half_valid_q || i_in_row_last;
+            assign o_in_ready      = !s16_hi_valid_q && (!will_emit || out_can_load);
+            wire logic in_fire     = i_in_valid && o_in_ready;
             wire logic s16_need_hi = |in_s16_mask[p_compute_lanes*2-1:p_bus_bytes];
 
             always_ff @(posedge clk or negedge rst_n) begin
@@ -147,9 +163,13 @@ module requant_to_oa_packer #(
                     s16_hi_mask_q   <= '0;
                     s16_hi_is_dw_q  <= 1'b0;
                     s16_hi_dw_tag_q <= 1'b0;
+                    half_valid_q    <= 1'b0;
+                    half_data_q     <= '0;
+                    half_mask_q     <= '0;
                 end else if (i_clear) begin
                     out_valid_q    <= 1'b0;
                     s16_hi_valid_q <= 1'b0;
+                    half_valid_q   <= 1'b0;
                     out_is_dw_q    <= 1'b0;
                 end else begin
                     if (s16_hi_valid_q && out_can_load) begin
@@ -160,8 +180,9 @@ module requant_to_oa_packer #(
                         out_is_dw_q    <= s16_hi_is_dw_q;
                         out_dw_tag_q   <= s16_hi_dw_tag_q;
                     end else if (in_fire) begin
-                        out_valid_q <= 1'b1;
                         if (i_in_s16_mode) begin
+                            half_valid_q <= 1'b0;
+                            out_valid_q  <= 1'b1;
                             out_data_q   <= in_s16_packed[p_bus_width-1:0];
                             out_mask_q   <= in_s16_mask[p_bus_bytes-1:0];
                             out_is_dw_q  <= i_in_is_dw;
@@ -173,9 +194,33 @@ module requant_to_oa_packer #(
                                 s16_hi_is_dw_q  <= i_in_is_dw;
                                 s16_hi_dw_tag_q <= i_in_dw_tag;
                             end
-                        end else begin
+                        end else if (!i_in_half_lanes) begin
+                            half_valid_q <= 1'b0;
+                            out_valid_q  <= 1'b1;
                             out_data_q   <= in_s8_packed[p_bus_width-1:0];
                             out_mask_q   <= i_in_mask[p_bus_bytes-1:0];
+                            out_is_dw_q  <= i_in_is_dw;
+                            out_dw_tag_q <= i_in_dw_tag;
+                        end else if (!half_valid_q) begin
+                            if (i_in_row_last) begin
+                                out_valid_q  <= 1'b1;
+                                out_data_q   <= {{(p_bus_width-HALF_BITS){1'b0}}, in_s8_packed[HALF_BITS-1:0]};
+                                out_mask_q   <= {{(p_bus_bytes-HALF_BYTES){1'b0}}, i_in_mask[HALF_BYTES-1:0]};
+                                out_is_dw_q  <= i_in_is_dw;
+                                out_dw_tag_q <= i_in_dw_tag;
+                            end else begin
+                                if (out_fire) begin
+                                    out_valid_q <= 1'b0;
+                                end
+                                half_valid_q <= 1'b1;
+                                half_data_q  <= in_s8_packed[HALF_BITS-1:0];
+                                half_mask_q  <= i_in_mask[HALF_BYTES-1:0];
+                            end
+                        end else begin
+                            half_valid_q <= 1'b0;
+                            out_valid_q  <= 1'b1;
+                            out_data_q   <= p_bus_width'({in_s8_packed[HALF_BITS-1:0], half_data_q});
+                            out_mask_q   <= p_bus_bytes'({i_in_mask[HALF_BYTES-1:0], half_mask_q});
                             out_is_dw_q  <= i_in_is_dw;
                             out_dw_tag_q <= i_in_dw_tag;
                         end

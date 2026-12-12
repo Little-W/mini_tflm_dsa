@@ -16,7 +16,7 @@ module vec_requant #(
     parameter int unsigned ENABLE_PER_CHANNEL = 1,
     parameter int unsigned ENABLE_IS_MODE = 1,
     parameter bit ENABLE_S16 = 1'b1,
-    parameter int unsigned p_compute_lanes = 4
+    parameter int unsigned p_compute_lanes = 8
 ) (
     input  wire logic clk,
     input  wire logic rst_n,
@@ -66,7 +66,9 @@ module vec_requant #(
     input  wire logic signed [31:0] i_dw_meta_offset,
     input  wire logic signed [31:0] i_dw_meta_min,
     input  wire logic signed [31:0] i_dw_meta_max,
-    input  wire logic               i_dw_param_we    = 1'b0,
+    input  wire logic               i_dw_param_we      = 1'b0,
+    input  wire logic               i_dw_param_wr_slot = 1'b0,
+    input  wire logic               i_dw_param_rd_slot = 1'b0,
     input  wire logic signed [31:0] i_dw_param_mul [VLEN]   = '{default: '0},
     input  wire logic [5:0]         i_dw_param_right [VLEN] = '{default: '0},
 
@@ -114,7 +116,8 @@ module vec_requant #(
     output logic                    o_out_s16_mode,
     output logic                    o_out_row_last,
     output logic                    o_out_is_dw,
-    output logic                    o_out_dw_tag
+    output logic                    o_out_dw_tag,
+    output logic                    o_out_half_lanes
 );
     localparam int p_stages       = requant_pkg::REQUANT_LATENCY;
     localparam int BYTES_PER_WORD = REG_WIDTH / 8;
@@ -125,10 +128,10 @@ module vec_requant #(
     localparam int VLEN_IDX_W     = (VLEN <= 1) ? 1 : $clog2(VLEN);
     localparam int TILE_CNT_W     = (REG_WIDTH < 16) ? REG_WIDTH : 16;
     localparam int PARAM_BANKS    = BUS_WIDTH / 32;
-    localparam int IS_BANKS       = p_compute_lanes;
+    localparam int LANE_SHIFT     = (p_compute_lanes <= 1) ? 0 : $clog2(p_compute_lanes);
+    localparam int IS_BANKS       = (p_compute_lanes >= 4) ? 4 : p_compute_lanes;
     localparam int IS_BANK_DEPTH  = (QBUF_DEPTH + IS_BANKS - 1) / IS_BANKS;
     localparam int IS_BANK_ADDR_W = (IS_BANK_DEPTH <= 1) ? 1 : $clog2(IS_BANK_DEPTH);
-    localparam int p_ws_batches   = (VLEN + p_compute_lanes - 1) / p_compute_lanes;
 
     typedef logic [TILE_CNT_W-1:0] tile_idx_t;
 
@@ -339,14 +342,23 @@ module vec_requant #(
         assign parameter_index[word]              = quant_rsp_idx + QBUF_IDX_W'(word);
     end
 
-    // WS / DW 共享紧凑存储
-    logic signed [31:0] ws_mul_q [VLEN];
-    logic [6:0]         ws_amt_q [VLEN];
+    // WS / DW 共享紧凑存储（DW 槽 0 复用 ws_mul_q/ws_amt_q，槽 1 独立缓存以支持 2-entry DW 队列）
+    logic signed [31:0] ws_mul_q       [VLEN];
+    logic [6:0]         ws_amt_q       [VLEN];
+    logic signed [31:0] dw_mul_slot1_q [VLEN];
+    logic [5:0]         dw_amt_slot1_q [VLEN];
     always_ff @(posedge clk) begin
         if (i_dw_param_we) begin
-            for (int lane = 0; lane < VLEN; lane++) begin
-                ws_mul_q[lane] <= i_dw_param_mul[lane];
-                ws_amt_q[lane] <= {1'b0, i_dw_param_right[lane]};
+            if (!i_dw_param_wr_slot) begin
+                for (int lane = 0; lane < VLEN; lane++) begin
+                    ws_mul_q[lane] <= i_dw_param_mul[lane];
+                    ws_amt_q[lane] <= {1'b0, i_dw_param_right[lane]};
+                end
+            end else begin
+                for (int lane = 0; lane < VLEN; lane++) begin
+                    dw_mul_slot1_q[lane] <= i_dw_param_mul[lane];
+                    dw_amt_slot1_q[lane] <= i_dw_param_right[lane];
+                end
             end
         end else if (rsp_hskd && !is_mode_r) begin
             for (int word = 0; word < PARAM_BANKS; word++) begin
@@ -504,9 +516,11 @@ module vec_requant #(
     // 当前分块的有效输出行数与列数（IS 模式下已由 bridge 转置：行=lane_need_cur，列=rows_need_cur）
     wire logic [4:0] gemm_out_rows = is_mode_r ? 5'(lane_need_cur) : 5'(rows_need_cur);
     wire logic [4:0] gemm_out_cols = is_mode_r ? 5'(rows_need_cur) : 5'(lane_need_cur);
-    wire logic [1:0] gemm_last_batch = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> 2);
-    wire logic [3:0] gemm_last_row   = (gemm_out_rows == 5'd0) ? 4'd0 : 4'(gemm_out_rows - 5'd1);
-    wire logic [1:0] dw_last_batch   = (i_fetch_dw_count == 5'd0) ? 2'd0 : 2'((i_fetch_dw_count - 5'd1) >> 2);
+    wire logic [1:0] gemm_ws_last_batch = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> LANE_SHIFT);
+    wire logic [1:0] gemm_is_last_batch = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> 2);
+    wire logic [1:0] gemm_last_batch    = is_mode_r ? gemm_is_last_batch : gemm_ws_last_batch;
+    wire logic [3:0] gemm_last_row      = (gemm_out_rows == 5'd0) ? 4'd0 : 4'(gemm_out_rows - 5'd1);
+    wire logic [1:0] dw_last_batch      = (i_fetch_dw_count == 5'd0) ? 2'd0 : 2'((i_fetch_dw_count - 5'd1) >> LANE_SHIFT);
 
     wire logic gemm_params_ready = !cfg_per_channel_eff || quant_params_valid;
     wire logic can_fetch_dw      = i_fetch_avail && i_fetch_is_dw && i_dw_enable;
@@ -721,9 +735,18 @@ module vec_requant #(
     // 与 SRAM 读响应同拍对齐的元数据寄存（在 i_fetch_grant 边沿采样）
     logic [p_compute_lanes-1:0] rsp_gemm_mask_q;
     logic                       rsp_row_last_q, rsp_s16_q;
-    logic                       rsp_use_is_bank_q;
+    logic                       rsp_use_is_bank_q, rsp_half_lanes_q;
     logic signed [31:0]         rsp_ws_mul_q [p_compute_lanes];
     logic [6:0]                 rsp_ws_amt_q [p_compute_lanes];
+    logic [4:0]                 ws_col_idx   [p_compute_lanes];
+    logic [4:0]                 is_col_idx   [p_compute_lanes];
+
+    always_comb begin
+        for (int lane = 0; lane < p_compute_lanes; lane++) begin
+            ws_col_idx[lane] = 5'((32'(fetch_batch_q) << LANE_SHIFT) + 32'(lane));
+            is_col_idx[lane] = 5'({fetch_batch_q, 2'(lane)});
+        end
+    end
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -731,6 +754,7 @@ module vec_requant #(
             rsp_row_last_q    <= 1'b0;
             rsp_s16_q         <= 1'b0;
             rsp_use_is_bank_q <= 1'b0;
+            rsp_half_lanes_q  <= 1'b0;
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
                 rsp_ws_mul_q[lane] <= '0;
                 rsp_ws_amt_q[lane] <= '0;
@@ -739,20 +763,31 @@ module vec_requant #(
             rsp_gemm_mask_q   <= '0;
             rsp_row_last_q    <= 1'b0;
             rsp_use_is_bank_q <= 1'b0;
+            rsp_half_lanes_q  <= 1'b0;
         end else if (i_fetch_grant) begin
             rsp_row_last_q    <= fetch_is_row_last;
             rsp_s16_q         <= can_fetch_dw ? 1'b0 : s16_mode;
             rsp_use_is_bank_q <= (!can_fetch_dw) && cfg_per_channel_eff && is_mode_r;
+            rsp_half_lanes_q  <= (!can_fetch_dw) && is_mode_r && (p_compute_lanes == 8);
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                logic [4:0] col_idx;
-                col_idx = 5'({fetch_batch_q, 2'(lane)});
-                rsp_gemm_mask_q[lane] <= (col_idx < gemm_out_cols);
-                if (can_fetch_dw || (cfg_per_channel_eff && !is_mode_r)) begin
-                    rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(col_idx)];
-                    rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(col_idx)];
+                if (!can_fetch_dw && is_mode_r) begin
+                    rsp_gemm_mask_q[lane] <= (lane < IS_BANKS) ? (is_col_idx[lane] < gemm_out_cols) : 1'b0;
+                    rsp_ws_mul_q[lane]    <= pt_product_multiplier_r;
+                    rsp_ws_amt_q[lane]    <= pt_product_amount_r;
                 end else begin
-                    rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
-                    rsp_ws_amt_q[lane] <= pt_product_amount_r;
+                    rsp_gemm_mask_q[lane] <= (ws_col_idx[lane] < gemm_out_cols);
+                    if (can_fetch_dw) begin
+                        rsp_ws_mul_q[lane] <= i_dw_param_rd_slot ?
+                            dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])] : ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                        rsp_ws_amt_q[lane] <= i_dw_param_rd_slot ?
+                            {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]} : ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    end else if (cfg_per_channel_eff) begin
+                        rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                        rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    end else begin
+                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
+                    end
                 end
             end
         end
@@ -771,8 +806,13 @@ module vec_requant #(
         rsp_max_eff    = i_fetch_rsp_is_dw ? i_dw_meta_max    : activation_max_r;
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             if (rsp_use_is_bank_q) begin
-                rsp_mul_eff[lane] = is_bank_mul_rd[lane];
-                rsp_amt_eff[lane] = is_bank_amt_rd[lane];
+                if (lane < IS_BANKS) begin
+                    rsp_mul_eff[lane] = is_bank_mul_rd[lane];
+                    rsp_amt_eff[lane] = is_bank_amt_rd[lane];
+                end else begin
+                    rsp_mul_eff[lane] = 32'sd0;
+                    rsp_amt_eff[lane] = 7'd0;
+                end
             end else begin
                 rsp_mul_eff[lane] = rsp_ws_mul_q[lane];
                 rsp_amt_eff[lane] = rsp_ws_amt_q[lane];
@@ -786,7 +826,7 @@ module vec_requant #(
     logic [6:0]                 skid_amt_q    [p_compute_lanes];
     logic [p_compute_lanes-1:0] skid_mask_q;
     logic signed [31:0]         skid_offset_q, skid_min_q, skid_max_q;
-    logic                       skid_s16_q, skid_row_last_q;
+    logic                       skid_s16_q, skid_row_last_q, skid_half_lanes_q;
     logic                       skid_is_dw_q, skid_dw_tag_q;
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -814,9 +854,10 @@ module vec_requant #(
             skid_min_q       <= rsp_min_eff;
             skid_max_q       <= rsp_max_eff;
             skid_s16_q       <= rsp_s16_q;
-            skid_row_last_q <= rsp_row_last_q;
-            skid_is_dw_q    <= i_fetch_rsp_is_dw;
-            skid_dw_tag_q   <= i_dw_meta_tag;
+            skid_row_last_q   <= rsp_row_last_q;
+            skid_half_lanes_q <= rsp_half_lanes_q;
+            skid_is_dw_q      <= i_fetch_rsp_is_dw;
+            skid_dw_tag_q     <= i_dw_meta_tag;
         end
     end
 
@@ -827,9 +868,10 @@ module vec_requant #(
     wire logic signed [31:0]    in_beat_min      = skid_valid_q ? skid_min_q       : rsp_min_eff;
     wire logic signed [31:0]    in_beat_max      = skid_valid_q ? skid_max_q       : rsp_max_eff;
     wire logic                  in_beat_s16      = skid_valid_q ? skid_s16_q       : rsp_s16_q;
-    wire logic                  in_beat_row_last = skid_valid_q ? skid_row_last_q  : rsp_row_last_q;
-    wire logic                  in_beat_is_dw    = skid_valid_q ? skid_is_dw_q     : i_fetch_rsp_is_dw;
-    wire logic                  in_beat_dw_tag   = skid_valid_q ? skid_dw_tag_q    : i_dw_meta_tag;
+    wire logic                  in_beat_row_last   = skid_valid_q ? skid_row_last_q   : rsp_row_last_q;
+    wire logic                  in_beat_half_lanes = skid_valid_q ? skid_half_lanes_q : rsp_half_lanes_q;
+    wire logic                  in_beat_is_dw      = skid_valid_q ? skid_is_dw_q      : i_fetch_rsp_is_dw;
+    wire logic                  in_beat_dw_tag     = skid_valid_q ? skid_dw_tag_q     : i_dw_meta_tag;
 
     // ----------------------------
     // 7 级共享计算流水线与边带元数据对齐
@@ -838,6 +880,7 @@ module vec_requant #(
     logic [p_compute_lanes-1:0]     pipe_mask_q     [p_stages];
     logic [p_stages-1:0]            pipe_s16_q;
     logic [p_stages-1:0]            pipe_row_last_q;
+    logic [p_stages-1:0]            pipe_half_lanes_q;
     logic [p_stages-1:0]            pipe_is_dw_q;
     logic [p_stages-1:0]            pipe_dw_tag_q;
 
@@ -873,23 +916,26 @@ module vec_requant #(
         if (!rst_n) begin
             pipe_valid_q     <= '0;
             pipe_s16_q       <= '0;
-            pipe_row_last_q <= '0;
-            pipe_is_dw_q    <= '0;
-            pipe_dw_tag_q   <= '0;
+            pipe_row_last_q   <= '0;
+            pipe_half_lanes_q <= '0;
+            pipe_is_dw_q      <= '0;
+            pipe_dw_tag_q     <= '0;
             for (int st = 0; st < p_stages; st++) begin
                 pipe_mask_q[st] <= '0;
             end
         end else if (lane_clear) begin
             pipe_valid_q    <= '0;
             pipe_s16_q      <= '0;
-            pipe_row_last_q <= '0;
-            pipe_is_dw_q    <= '0;
+            pipe_row_last_q   <= '0;
+            pipe_half_lanes_q <= '0;
+            pipe_is_dw_q      <= '0;
         end else if (pipe_advance && !s16_busy_q) begin
-            pipe_valid_q    <= {pipe_valid_q[p_stages-2:0],    in_beat_valid};
-            pipe_s16_q      <= {pipe_s16_q[p_stages-2:0],      in_beat_s16};
-            pipe_row_last_q <= {pipe_row_last_q[p_stages-2:0], in_beat_row_last};
-            pipe_is_dw_q    <= {pipe_is_dw_q[p_stages-2:0],    in_beat_is_dw};
-            pipe_dw_tag_q   <= {pipe_dw_tag_q[p_stages-2:0],   in_beat_dw_tag};
+            pipe_valid_q      <= {pipe_valid_q[p_stages-2:0],      in_beat_valid};
+            pipe_s16_q        <= {pipe_s16_q[p_stages-2:0],        in_beat_s16};
+            pipe_row_last_q   <= {pipe_row_last_q[p_stages-2:0],   in_beat_row_last};
+            pipe_half_lanes_q <= {pipe_half_lanes_q[p_stages-2:0], in_beat_half_lanes};
+            pipe_is_dw_q      <= {pipe_is_dw_q[p_stages-2:0],      in_beat_is_dw};
+            pipe_dw_tag_q     <= {pipe_dw_tag_q[p_stages-2:0],     in_beat_dw_tag};
             pipe_mask_q[0]  <= in_beat_mask;
             for (int st = 1; st < p_stages; st++) begin
                 pipe_mask_q[st] <= pipe_mask_q[st-1];
@@ -1023,8 +1069,9 @@ module vec_requant #(
     assign o_out_mask      = pipe_mask_q[p_stages-1];
     assign o_out_s16_mode  = pipe_s16_q[p_stages-1];
     assign o_out_row_last = pipe_row_last_q[p_stages-1];
-    assign o_out_is_dw    = pipe_is_dw_q[p_stages-1];
-    assign o_out_dw_tag   = pipe_dw_tag_q[p_stages-1];
+    assign o_out_is_dw      = pipe_is_dw_q[p_stages-1];
+    assign o_out_dw_tag     = pipe_dw_tag_q[p_stages-1];
+    assign o_out_half_lanes = pipe_half_lanes_q[p_stages-1];
 
 endmodule
 
