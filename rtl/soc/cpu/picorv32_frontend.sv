@@ -1002,7 +1002,6 @@ endmodule
 
 
 // 二进制补码由当前位和低位非零条件形成，四位分组控制归并深度。
-(* keep_hierarchy = "yes" *)
 module pico_result_negation (
     input wire [31:0] i_value, // 需要变换符号的完整结果
     output wire [31:0] o_value // 输入结果的三十二位二进制补码
@@ -1061,7 +1060,6 @@ endmodule
 
 
 // 顺序地址增加二或四，地址高位的传播条件按四位分组并行计算。
-(* keep_hierarchy = "yes" *)
 module pico_sequential_address (
     input wire [31:0] i_address, // 当前指令地址
     input wire i_compressed, // 当前指令采用十六位压缩编码
@@ -1125,7 +1123,6 @@ endmodule
 
 
 // 完整操作数的关系按三层三路归并形成，保持原有四态比较语义。
-(* keep_hierarchy = "yes" *)
 module pico_operand_comparison (
     input wire [31:0] i_a, // 第一个完整操作数
     input wire [31:0] i_b, // 第二个完整操作数

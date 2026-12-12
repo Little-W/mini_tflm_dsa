@@ -1,9 +1,6 @@
 `default_nettype none
 
 // 计算单元保留独立综合边界，逐行权重寄存与本单元乘加共同实现。
-`ifdef XILINX_FPGA
-(* KEEP_HIERARCHY = "yes" *)
-`endif
 module ws_systolic_cell #(
     parameter int unsigned DATA_IN_WIDTH = 16,  // s16 输入数据
     parameter int unsigned WEIGHT_WIDTH  = 8,   // s8  权重
@@ -25,9 +22,6 @@ module ws_systolic_cell #(
     logic signed [DATA_IN_WIDTH-1:0] data_reg;
     logic signed [WEIGHT_WIDTH-1:0] weight_active;
     // 权重输出保留寄存节点，各行只在装载边沿接收上一行的权重。
-`ifdef XILINX_FPGA
-    (* KEEP = "true" *)
-`endif
     logic signed [WEIGHT_WIDTH-1:0] weight_prefetch;
     logic signed [ACC_WIDTH-1:0] sum_reg;
     logic [WEIGHT_WIDTH-1:0] weight_prefetch_data;

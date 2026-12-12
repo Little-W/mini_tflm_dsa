@@ -125,7 +125,7 @@ module ia_loader_cache_mgr #(
     for (genvar lane = 0; lane < SIZE; lane++) begin : g_lane
       logic signed [DATA_WIDTH-1:0] data_q;
       logic [p_restore_width-1:0] restore_lhs, restore_rhs, restore_sum;
-      (* use_dsp = "simd" *) logic [p_restore_width-1:0] restore_native_sum;
+      logic [p_restore_width-1:0] restore_native_sum;
 
       always_ff @(posedge clk) begin
         if (read_metadata_q[1].valid) data_q <= ram_rd_raw_data[lane];
@@ -221,7 +221,7 @@ module ia_loader_cache_mgr #(
       // 两个写端口共用同一拍输入，原始数据与格式每拍保存。
       // 端口写使能、地址和字节掩码共同决定本拍实际写入的内容。
       for (genvar lane = 0; lane < 16; lane++) begin : g_lane
-        (* use_dsp = "simd" *) logic [7:0] shifted_compact_byte;
+        logic [7:0] shifted_compact_byte;
 
         if (lane < DMA_LANES) begin : g_input
           assign input_data[lane*16 +: 16] = wr_data[lane];

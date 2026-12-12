@@ -68,6 +68,11 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12) (
   assign o_result_tag = i_quant_rsp_tag;
   assign o_result = i_quant_rsp_data;
   assign o_busy = snapshot_busy || !i_quant_idle || (|slot_reserved);
+  always_ff @(posedge clk) begin
+    if (rst_n && !cancel && i_snapshot_valid && o_snapshot_ready) begin
+      slot_count[i_snapshot_slot] <= i_snapshot_count;
+    end
+  end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin slot_saved <= 0; slot_reserved <= 0; end
     else if (cancel) slot_reserved <= 0;
@@ -75,7 +80,6 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12) (
       if (i_snapshot_valid && o_snapshot_ready) begin
         slot_saved <= i_snapshot_slot;
         slot_reserved[i_snapshot_slot] <= 1'b1;
-        slot_count[i_snapshot_slot] <= i_snapshot_count;
       end
       if (o_result_valid && i_result_ready && {1'b0,o_result_tag[3:0]}+5'd1==slot_count[o_result_tag[4]])
         slot_reserved[o_result_tag[4]] <= 1'b0;

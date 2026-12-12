@@ -495,6 +495,13 @@ module conv_window_queue #(
       default: ;
     endcase
   end
+  always_ff @(posedge clk) begin
+    if (rst_n && !configure && accept) begin
+      tags[tail] <= req_tag;
+      cols_valid[tail] <= descriptor_request_cols_valid;
+    end
+  end
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       head<=0;tail<=0;count<=0;active_count<=0;failed<=0;
@@ -506,9 +513,6 @@ module conv_window_queue #(
       count<=next_count;
 
       if (accept) begin
-        tags[tail]<=req_tag;
-        // 列范围在请求接收时计算，与对应描述符占用同一个队列位置。
-        cols_valid[tail]<=descriptor_request_cols_valid;
         tail<=increment(tail);
       end
       if (retire) head<=increment(head);

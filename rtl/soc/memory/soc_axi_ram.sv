@@ -347,7 +347,7 @@
 
         // 容量边界以下的进位与边界以上的地址独立归约，直接预测下一拍越界状态。
         // 低字节的组合模块保留步长选择与后续容量判断之间的逻辑边界。
-        (* keep_hierarchy = "yes" *) soc_ram_low_carry u_lower_carry (
+        soc_ram_low_carry u_lower_carry (
             .i_address(rd_byte_addr_q[7:0]), .i_size(rd_size_active_q),
             .o_carry(lower_carry)
         );

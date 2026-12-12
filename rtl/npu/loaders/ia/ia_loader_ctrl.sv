@@ -1226,7 +1226,7 @@ module ia_row_step_register #(
     logic [p_width-1:0] tile_step_nxt, group_step_nxt;
     logic [p_width-1:0] tile_step, group_step;
     logic [6:0] reuse_factor;
-    (* use_dsp = "yes" *) logic [p_width-1:0] row_product;
+    logic [p_width-1:0] row_product;
 
     assign tile_step_nxt = i_tile_packed ?
         (i_packed_tiles << (2*p_log2_size + (i_use_16bits ? 1 : 0))) :

@@ -1057,6 +1057,16 @@ module conv_windowed_cache #(
     .rsp_last(span_last),.rsp_error(span_error),
     .arvalid,.arready,.araddr,.arlen,.arsize,.arburst,.rvalid,.rready,.rdata,.rresp,.rlast);
 
+  always_ff @(posedge clk) begin
+    if (rst_n && !(cfg_valid && cfg_ready_int)) begin
+      if (request_push) request_queue[request_tail] <= incoming_request;
+      if (response_push) begin
+        response_queue_data[response_tail] <= core_rsp_data;
+        response_queue_error[response_tail] <= core_rsp_error;
+      end
+    end
+  end
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       request_head<=0;request_tail<=0;request_count<=0;
@@ -1102,7 +1112,6 @@ module conv_windowed_cache #(
         default: ;
       endcase
       if (request_push) begin
-        request_queue[request_tail]<=incoming_request;
         request_tail<=DEMAND_DEPTH==1 ? DQ_AW'(0) : request_tail+1'b1;
       end
       if (request_pop) request_head<=DEMAND_DEPTH==1 ? DQ_AW'(0) : request_head+1'b1;
@@ -1120,8 +1129,6 @@ module conv_windowed_cache #(
         default: ;
       endcase
       if (response_push) begin
-        response_queue_data[response_tail]<=core_rsp_data;
-        response_queue_error[response_tail]<=core_rsp_error;
         response_tail<=DEMAND_DEPTH==1 ? DQ_AW'(0) : response_tail+1'b1;
       end
       if (response_pop) response_head<=DEMAND_DEPTH==1 ? DQ_AW'(0) : response_head+1'b1;

@@ -548,7 +548,6 @@ endmodule
 // ---- Folded from rtl/npu/buffers/shared/ia_ps_role_ram.sv ----
 // 共享存储段采用两个独立地址端口，端口 A 写入 IA 或读取部分和，端口 B 执行相反职责。
 // 写入会更新未拥有该段的通路输出；当前拥有者的读输出在相邻读取之间持续保持。
-(* keep_hierarchy = "yes" *)
 module ia_ps_role_ram #(
     parameter int p_depth = 128,
     parameter int p_addr_width = $clog2(p_depth)

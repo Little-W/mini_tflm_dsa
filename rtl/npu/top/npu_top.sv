@@ -1818,7 +1818,6 @@ endmodule
 // ---- Folded from rtl/npu/top/npu_task_accept_qualify.sv ----
 // 汇总当前任务故障并形成新任务接收及向量启动资格，全部输出保持组合周期。
 // 默认处理全部输入组合；专用模式用于向量运行状态与接收资格互斥的控制器。
-(* keep_hierarchy = "yes" *)
 module npu_task_accept_qualify #(
     parameter bit p_vector_capable = 1'b1 // 当前硬件配置具有向量执行能力
 ) (

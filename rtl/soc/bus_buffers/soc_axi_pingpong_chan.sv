@@ -96,15 +96,14 @@ module soc_axi_pingpong_chan #(
                 else initialized0_q <= 1'b1;
             end
         end
-        // 每次接收只写入一个槽，写地址由已保存的位置直接给出。
+        // 每次接收只写入一个槽，写地址由已保存的位置直接给出（单读口以允许推断 Distributed RAM）。
         always_ff @(posedge clk) begin
-            if (!rst_n) begin
-            end else if (push) begin
+            if (rst_n && push) begin
                 data_memory[{1'b0, wr_sel_q}] <= s_data;
             end
         end
-        assign data0_q = initialized0_q ? data_memory[0] : '0;
-        assign data1_q = initialized1_q ? data_memory[1] : '0;
+        assign data0_q = '0;
+        assign data1_q = '0;
         assign read_address = (rd_sel_q ? initialized1_q : initialized0_q)
                             ? {1'b0, rd_sel_q} : 2'd2;
         assign m_data = data_memory[read_address];

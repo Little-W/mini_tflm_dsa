@@ -6,7 +6,6 @@
 // --- ps_frame_prepare_branch.sv ---
 // 以保存的请求资格和帧关系选择空闲接收或完成交接的部分和帧分支。
 // 同址单行提交仍优先于新帧读取，分支条件在最终组合层统一合并。
-(* keep_hierarchy = "yes" *)
 module ps_frame_prepare_branch (
     input wire logic i_request_qualified, // 已保存的合法且容量足够的待处理请求
     input wire logic i_initial_or_other, // 新请求初始化数据或访问不同的帧编号
@@ -23,7 +22,6 @@ endmodule
 // --- ps_frame_prepare_enable.sv ---
 // 依据保存的请求资格与当前帧完成状态形成新帧准备使能。
 // 帧控制和返回队列的完成条件并行准备，在本模块中直接选择当前命令槽。
-(* keep_hierarchy = "yes" *)
 module ps_frame_prepare_enable (
     input wire logic i_request_qualified, // 已保存的合法且容量足够的待处理请求
     input wire logic i_command_present, // 当前命令槽已保存一个帧命令
@@ -37,7 +35,6 @@ endmodule
 
 // --- ps_frame_ready_select.sv ---
 // 合并已保存帧、空闲槽和当前帧完成后的接收资格，直接产生请求就绪信号。
-(* keep_hierarchy = "yes" *)
 module ps_frame_ready_select (
     input wire logic i_request, // 当前周期存在待接收的帧请求。
     input wire logic i_fault, // 部分和存储处于容量故障状态。
@@ -53,7 +50,6 @@ endmodule
 
 // --- ps_frame_read_enable.sv ---
 // 合并首行与后续行读取资格，帧接受脉冲只经过一次末级选择。
-(* keep_hierarchy = "yes" *)
 module ps_frame_read_enable (
     input wire logic i_request, // 当前帧请求仍然有效。
     input wire logic i_accept, // 当前周期接受帧命令。
@@ -74,7 +70,6 @@ endmodule
 
 // --- ps_frame_address_increment.sv ---
 // 计算部分和帧的下一行地址，结果按地址位宽自然回绕。
-(* keep_hierarchy = "yes" *)
 module ps_frame_address_increment #(
     parameter int unsigned p_width = 12
 ) (

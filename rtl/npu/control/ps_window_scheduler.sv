@@ -467,7 +467,7 @@ module ps_window_scheduler #(
                     .o_zero(high_zero_groups[group_index])
                 );
             end
-            (* keep_hierarchy = "yes" *) onehot_check #(
+            onehot_check #(
                 .p_width(p_slice_bits), .p_allow_zero(1'b1)
             ) u_low_shape (
                 .i_value(slice_tiles[p_slice_bits-1:0]),

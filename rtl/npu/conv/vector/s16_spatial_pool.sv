@@ -252,6 +252,12 @@ module s16_pool_shared_finish #(
     .o_busy(divider_busy), .o_data(divider_data), .o_error(divider_error)
   );
 
+  always_ff @(posedge clk) begin
+    if (rst_n && !i_flush && request_fire && i_average) begin
+      tags[tail] <= i_tag;
+    end
+  end
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       mode_average <= 1'b0;
@@ -276,7 +282,6 @@ module s16_pool_shared_finish #(
       if (request_fire) begin
         if (pending == '0) mode_average <= i_average;
         if (i_average) begin
-          tags[tail] <= i_tag;
           tail <= tail == p_pointer_width'(p_dividers-1) ? '0 : tail + 1'b1;
         end else begin
           max_valid <= 1'b1;

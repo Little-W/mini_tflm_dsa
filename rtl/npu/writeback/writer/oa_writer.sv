@@ -126,8 +126,8 @@ module oa_writer #(
     logic                 vce_wr_tag_r;
     logic [4:0]           vce_beats_calc;
 
-    logic [BUS_WIDTH-1:0]     vce_coal_data_q [0:VCE_COAL_DEPTH-1];
-    logic [BYTE_PER_BEAT-1:0] vce_coal_mask_q [0:VCE_COAL_DEPTH-1];
+    (* ram_style = "distributed" *) logic [BUS_WIDTH-1:0]     vce_coal_data_q [0:VCE_COAL_DEPTH-1];
+    (* ram_style = "distributed" *) logic [BYTE_PER_BEAT-1:0] vce_coal_mask_q [0:VCE_COAL_DEPTH-1];
     logic [REG_WIDTH-1:0]     vce_coal_base_q;
     logic [REG_WIDTH-1:0]     vce_coal_next_q;
     logic [REG_WIDTH-1:0]     vce_coal_prev_q;
@@ -492,6 +492,13 @@ module oa_writer #(
                                vce_absorb_fire;
     assign dma_src_wvalid    = (state == S_WRITE) &&
                                (vce_coal_draining_q ? vce_coal_rd_valid : output_valid);
+    always_ff @(posedge clk) begin
+        if (rst_n && !init_cfg && ((state == S_IDLE) || (state == S_DONE)) && !vce_need_flush && vce_absorb_fire) begin
+            vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
+            vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
+        end
+    end
+
     assign dma_src_wdata     = vce_coal_draining_q ? vce_coal_data_q[vce_coal_rd_ptr] : output_data;
     assign dma_src_wmask     = vce_coal_draining_q ? vce_coal_mask_q[vce_coal_rd_ptr] : output_mask;
     assign dma_start         = (state == S_START) && write_oa_granted;
@@ -640,8 +647,6 @@ module oa_writer #(
                             vce_coal_rd_idx_q   <= 5'd0;
                             state               <= S_REQ;
                         end else if (vce_absorb_fire) begin
-                            vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
-                            vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
                             begin
                                 logic [REG_WIDTH-1:0] vce_next_addr_w;
                                 // Single adder: beat 0 adds +BPB, beat 1 adds +2*BPB directly to i_vce_addr.
@@ -767,8 +772,6 @@ module oa_writer #(
                             vce_coal_rd_idx_q   <= 5'd0;
                             state               <= S_REQ;
                         end else if (vce_absorb_fire) begin
-                            vce_coal_data_q[vce_coal_wr_ptr] <= output_data;
-                            vce_coal_mask_q[vce_coal_wr_ptr] <= output_mask;
                             if (vce_coal_empty) begin
                                 vce_coal_base_q <= vce_cur_addr;
                             end

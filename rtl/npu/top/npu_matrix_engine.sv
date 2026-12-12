@@ -1373,7 +1373,6 @@ endmodule
 
 // ---- Folded from rtl/npu/top/npu_frame_complete_select.sv ----
 // 并行归并当前帧的计算、部分和与输出完成条件，命令活动状态参与末级选择。
-(* keep_hierarchy = "yes" *)
 module npu_frame_complete_select (
     input wire i_frame_mode, // 当前任务使用部分和帧调度
     input wire i_frame_active = 1'b1, // 当前帧命令已经接收且尚未完成
