@@ -124,45 +124,56 @@ module conv_im2col_stream #(
   input wire logic i_next_row_saved_match, // 下一行与原保存字标签的独立匹配结果
   input wire logic [1:0] i_incoming_advanced_word_match, // 窗口分块及跳核候选的数据字匹配
   input wire logic i_group_shape_o_valid, // 通道组形状支持直接位选择解码
-  output logic signed [15:0] o_wr_data [p_lanes], // 各输出通道的有符号样本
-  output logic [p_lanes-1:0] o_wr_mask, // 各输出通道的有效掩码
-  output logic [5:0][15:0] o_group_range_channel, // 六种通道范围候选的起始通道
-  output logic [16:0] o_initial_group_remaining, // 当前分块起点的完整剩余通道数
-  output logic [2:0] o_initial_group_relation, // 当前起始通道高段的加一相等、相等、小于标志
-  output logic [5:0][p_saved_group_lanes:0] o_group_range_next, // 六种起始通道对应的组末范围标志
-  output logic [32:0] o_cfg_next_group, // 配置对应的下一组地址增量
-  output logic [32:0] o_cfg_skip_group, // 配置对应的跳核地址增量
-  output logic [p_lanes-1:0] o_chunk_lane_allowed, // 本次输出的逐通道范围许可
-  output logic [p_lanes:0] o_chunk_selected, // 本次输出长度的独热选择
-  output logic o_chunk_reaches_end, // 本次输出到达分块末列
-  output logic [15:0] o_ch_q, // 保存的运行通道位置
-  output logic [31:0] o_addr, // 保存的运行字节地址
-  output logic o_current_word_hit, // 当前运行地址命中保存的数据字
-  output logic [p_chunk_count_w-1:0] o_chunk_count, // 本次输出的有效通道数
-  output logic o_cache_req_valid, // 当前缓存读取请求有效
-  output logic o_cache_rsp_ready, // 当前周期允许接收缓存返回
-  output logic o_stream_next_request, // 流式推进发起下一读取
-  output logic o_next_row_request, // 跨行推进发起下一读取
-  output logic o_request_stream_context, // 当前请求采用流式上下文
-  output logic o_future_request, // 当前输出推进后需要读取下一个完整数据字
-  output logic o_request_row_context, // 当前请求采用下一行上下文
-  output logic o_request_tap_context, // 当前请求采用下一卷积核上下文
-  output logic o_active_after_chunk, // 本次推进后仍处于有效归约范围
-  output logic o_incoming_context, // 当前输入描述符的快速读取上下文有效
-  output logic o_incoming_word_hit, // 输入描述符命中可直接使用的数据字
-  output logic [1:0] o_incoming_tile_group_fits, // 窗口及当前起点的输入分块均未越过通道组
-  output logic [31:0] o_cache_req_addr, // 当前缓存读取请求的字节地址
-  output logic [31:0] o_stream_request_addr, // 流式推进所需的下一读取地址
-  output logic o_cache_config_valid, // 缓存配置当前可以提交
-  output logic o_incoming_tap_wrap, // 输入描述符推进后卷积核列回绕
-  output logic [32:0] o_next_q_current, // 本次输出后的完整归约位置
-  output logic o_group_end_o_equal, // 本次输出到达通道组末尾
-  output conv_im2col_frontend_pkg::st_t o_stream_advance_state // 本次输出后采用的前端运行状态
+  output wire logic signed [15:0] o_wr_data [p_lanes], // 各输出通道的有符号样本
+  output wire logic [p_lanes-1:0] o_wr_mask, // 各输出通道的有效掩码
+  output wire logic [5:0][15:0] o_group_range_channel, // 六种通道范围候选的起始通道
+  output wire logic [16:0] o_initial_group_remaining, // 当前分块起点的完整剩余通道数
+  output wire logic [2:0] o_initial_group_relation, // 当前起始通道高段的加一相等、相等、小于标志
+  output wire logic [5:0][p_saved_group_lanes:0] o_group_range_next, // 六种起始通道对应的组末范围标志
+  output wire logic [32:0] o_cfg_next_group, // 配置对应的下一组地址增量
+  output wire logic [32:0] o_cfg_skip_group, // 配置对应的跳核地址增量
+  output wire logic [p_lanes-1:0] o_chunk_lane_allowed, // 本次输出的逐通道范围许可
+  output wire logic [p_lanes:0] o_chunk_selected, // 本次输出长度的独热选择
+  output wire logic o_chunk_reaches_end, // 本次输出到达分块末列
+  output wire logic [15:0] o_ch_q, // 保存的运行通道位置
+  output wire logic [31:0] o_addr, // 保存的运行字节地址
+  output wire logic o_current_word_hit, // 当前运行地址命中保存的数据字
+  output wire logic [p_chunk_count_w-1:0] o_chunk_count, // 本次输出的有效通道数
+  output wire logic o_cache_req_valid, // 当前缓存读取请求有效
+  output wire logic o_cache_rsp_ready, // 当前周期允许接收缓存返回
+  output wire logic o_stream_next_request, // 流式推进发起下一读取
+  output wire logic o_next_row_request, // 跨行推进发起下一读取
+  output wire logic o_request_stream_context, // 当前请求采用流式上下文
+  output wire logic o_future_request, // 当前输出推进后需要读取下一个完整数据字
+  output wire logic o_request_row_context, // 当前请求采用下一行上下文
+  output wire logic o_request_tap_context, // 当前请求采用下一卷积核上下文
+  output wire logic o_active_after_chunk, // 本次推进后仍处于有效归约范围
+  output wire logic o_incoming_context, // 当前输入描述符的快速读取上下文有效
+  output wire logic o_incoming_word_hit, // 输入描述符命中可直接使用的数据字
+  output wire logic [1:0] o_incoming_tile_group_fits, // 窗口及当前起点的输入分块均未越过通道组
+  output wire logic [31:0] o_cache_req_addr, // 当前缓存读取请求的字节地址
+  output wire logic [31:0] o_stream_request_addr, // 流式推进所需的下一读取地址
+  output wire logic o_cache_config_valid, // 缓存配置当前可以提交
+  output wire logic o_incoming_tap_wrap, // 输入描述符推进后卷积核列回绕
+  output wire logic [32:0] o_next_q_current, // 本次输出后的完整归约位置
+  output wire logic o_group_end_o_equal, // 本次输出到达通道组末尾
+  output wire conv_im2col_frontend_pkg::st_t o_stream_advance_state // 本次输出后采用的前端运行状态
 );
   import conv_im2col_pkg::*;
   import conv_im2col_frontend_pkg::*;
   localparam int p_prepared_count_w = p_tile_count_w;
   localparam int p_prepared_slot_w = p_slot_w;
+  logic signed [15:0] wr_data_comb [p_lanes];
+  logic [p_lanes-1:0] chunk_lane_allowed_comb;
+  logic [p_chunk_count_w-1:0] chunk_count_comb;
+  logic [15:0] ch_q_reg;
+  logic [31:0] addr_reg;
+  conv_im2col_frontend_pkg::st_t stream_advance_state_comb;
+  assign o_wr_data = wr_data_comb;
+  assign o_chunk_lane_allowed = chunk_lane_allowed_comb;
+  assign o_chunk_count = chunk_count_comb;
+  assign o_ch_q = ch_q_reg;
+  assign o_addr = addr_reg;
   localparam int p_prepared_coord_w = p_coord_w;
   `include "conv_im2col_prepared_tile.svh"
   logic [p_cache_read_bytes-1:0] word_available_q;
@@ -685,6 +696,7 @@ module conv_im2col_stream #(
     end
     logic unused_group_after_chunk;
     logic [p_lanes-1:0] static_lane;
+    logic [5:0][p_saved_group_lanes:0] ranges_next_raw;
     conv_im2col_group_ranges #(
       .p_lanes(p_lanes), .p_narrow_lanes(p_narrow_lanes),
       .p_saved_group_lanes(p_saved_group_lanes), .p_contiguous_chunk(p_contiguous_chunk)
@@ -696,9 +708,42 @@ module conv_im2col_stream #(
       .i_word_lane(word_lane_allowed), .i_chunk_selected(o_chunk_selected),
       .i_chunk_lane(o_chunk_lane_allowed), .i_narrow_output(i_narrow_output),
       .i_word_output_q(i_word_output_q), .o_cfg_range(group_range_cfg),
-      .o_next_range(o_group_range_next), .o_transfer_range(group_transfer_range),
+      .o_next_range(ranges_next_raw), .o_transfer_range(group_transfer_range),
       .o_lane_allowed(group_lane_allowed), .o_after_chunk(unused_group_after_chunk)
     );
+    // Compute source 4 range for both i_decode_inner and i_prepared_channel in parallel,
+    // then mux after range computation to remove the pre-range mux from the critical path.
+    wire logic [1:0][15:0] src4_ch_pair = {i_prepared_channel, 16'(i_decode_inner)};
+    logic [1:0][p_saved_group_lanes:0] src4_range_pair;
+    for (genvar s4 = 0; s4 < 2; s4++) begin : g_src4_split
+      logic [p_short_cmp_w:0] s4_rem;
+      logic s4_hi_eq, s4_hi_next_eq_raw, s4_hi_last, s4_hi_next_eq, s4_hi_nz;
+      borrow_select_subtract #(.p_width(p_short_cmp_w)) u_s4_rem (
+        .i_a(i_c.group_c[p_short_cmp_w-1:0]),
+        .i_b(src4_ch_pair[s4][p_short_cmp_w-1:0]),
+        .o_difference(s4_rem)
+      );
+      conv_group_high_compare #(.p_width(16-p_short_cmp_w)) u_s4_hi (
+        .i_group(i_c.group_c[15:p_short_cmp_w]),
+        .i_channel(src4_ch_pair[s4][15:p_short_cmp_w]),
+        .o_equal(s4_hi_eq), .o_next_equal(s4_hi_next_eq_raw), .o_last(s4_hi_last)
+      );
+      assign s4_hi_next_eq = (src4_ch_pair[s4][15:p_short_cmp_w] == group_c_high_m1_q[15-p_short_cmp_w:0]);
+      assign s4_hi_nz = s4_rem[p_short_cmp_w] ? !s4_hi_next_eq || s4_hi_last : !s4_hi_eq;
+      for (genvar lane = 0; lane <= p_saved_group_lanes; lane++) begin : g_s4_lane
+        conv_group_lane_range #(.p_width(p_short_cmp_w), .p_lane(lane)) u_s4_lane (
+          .i_high_nonzero(s4_hi_nz), .i_remaining(s4_rem[p_short_cmp_w-1:0]),
+          .o_allowed(src4_range_pair[s4][lane])
+        );
+      end
+    end
+    assign o_group_range_next[0] = ranges_next_raw[0];
+    assign o_group_range_next[1] = ranges_next_raw[1];
+    assign o_group_range_next[2] = ranges_next_raw[2];
+    assign o_group_range_next[3] = ranges_next_raw[3];
+    assign o_group_range_next[4] = (i_state[$clog2(Q_DECODE)] && i_prepared_reduction_valid) ?
+        src4_range_pair[1] : src4_range_pair[0];
+    assign o_group_range_next[5] = ranges_next_raw[5];
     // 数据字格式只选择预先准备的组末资格，范围归并与通道掩码同时计算。
     assign static_lane = lane_context_allowed & column_lane_allowed_q[p_lanes-1:0];
     conv_stream_group_progress #(
@@ -816,11 +861,11 @@ module conv_im2col_stream #(
 
   always_comb begin
     group_remaining={1'b0,i_c.group_c}-{1'b0,o_ch_q};
-    o_chunk_count = '0;
+    chunk_count_comb = '0;
     for (int lane=0;lane<p_lanes;lane++) begin
       // 描述符选择写入宽度；缓存字仍保留完整读取宽度供后续拍使用。
-      o_chunk_lane_allowed[lane] = chunk_data_allowed[lane] && column_lane_allowed_q[lane];
-      if (o_chunk_lane_allowed[lane]) o_chunk_count=p_chunk_count_w'(lane+1);
+      chunk_lane_allowed_comb[lane] = chunk_data_allowed[lane] && column_lane_allowed_q[lane];
+      if (o_chunk_lane_allowed[lane]) chunk_count_comb =p_chunk_count_w'(lane+1);
     end
   end
 
@@ -863,7 +908,7 @@ module conv_im2col_stream #(
       for (int unsigned w = 0; w < L0_WAYS; w++) begin
         lane_val |= {16{wr_data_l0_sel[w]}} & wr_data_l0[w][lane];
       end
-      o_wr_data[lane] = signed'(lane_val);
+      wr_data_comb[lane] = signed'(lane_val);
     end
   end
 
@@ -963,7 +1008,7 @@ module conv_im2col_stream #(
       default: ;
     endcase
   end
-  conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b1)) u_decode_index_match (
+  conv_descriptor_match #(.p_width(32), .p_preserve_groups(1'b0)) u_decode_index_match (
     .i_a(i_decode_index), .i_b(i_q0), .o_equal(decode_index_matches)
   );
   // 译码选择保持状态优先次序，其数据准备与配置及输出握手独立。
@@ -1051,8 +1096,37 @@ module conv_im2col_stream #(
     assign range_candidate[1] = group_range_cfg;
     assign range_candidate[2] = committing_tile.channel_range;
     assign range_candidate[3] = o_group_range_next[0];
-    assign range_candidate[4] = o_group_range_next[2];
-    assign range_candidate[5] = o_group_range_next[3];
+    // When i_group_shape_o_valid=1 (group_c = 2^k, i_last_group_channel_q = group_c - 1),
+    // remaining = group_c - (i_q0 & (group_c-1)) = ((~i_q0) & i_last_group_channel_q) + 1.
+    // Hence (lane < remaining) <=> (lane <= ((~i_q0) & i_last_group_channel_q)), carry-free.
+    localparam int p_pow2_cmp_w = $clog2(p_saved_group_lanes + 1);
+    wire logic [15:0] pow2_inv_masked = (~i_q0[15:0]) & i_last_group_channel_q;
+    wire logic        pow2_hi_nonzero = |pow2_inv_masked[15:p_pow2_cmp_w];
+    logic [p_saved_group_lanes:0] pow2_group_range;
+    for (genvar lane = 0; lane <= p_saved_group_lanes; lane++) begin : g_pow2_range
+      if (lane == 0) begin : g_l0
+        assign pow2_group_range[lane] = 1'b1;
+      end else begin : g_ln
+        assign pow2_group_range[lane] = pow2_hi_nonzero ||
+            (pow2_inv_masked[p_pow2_cmp_w-1:0] >= p_pow2_cmp_w'(lane));
+      end
+    end
+    assign range_candidate[4] = pow2_group_range;
+    // range_candidate[5] is only selected when i_c.group_c == 16'd3 && range_q_before_limit
+    // (where i_current_q_remainder in {0, 1, 2}). Remaining = 3 - rem[1:0], carry-free.
+    logic [p_saved_group_lanes:0] g3_group_range;
+    for (genvar lane = 0; lane <= p_saved_group_lanes; lane++) begin : g_g3_range
+      if (lane == 0) begin : g_g3_l0
+        assign g3_group_range[lane] = !(i_current_q_remainder[1] && i_current_q_remainder[0]);
+      end else if (lane == 1) begin : g_g3_l1
+        assign g3_group_range[lane] = !i_current_q_remainder[1];
+      end else if (lane == 2) begin : g_g3_l2
+        assign g3_group_range[lane] = !(i_current_q_remainder[1] || i_current_q_remainder[0]);
+      end else begin : g_g3_lhi
+        assign g3_group_range[lane] = 1'b0;
+      end
+    end
+    assign range_candidate[5] = g3_group_range;
     assign range_candidate[6] = o_group_range_next[4];
     assign range_candidate[7] = o_group_range_next[1];
     always_comb begin
@@ -1157,9 +1231,9 @@ module conv_im2col_stream #(
   end
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
-      o_ch_q <= 16'd0;
+      ch_q_reg <= 16'd0;
     end else if (channel_write_enable) begin
-      o_ch_q <= channel_store_value;
+      ch_q_reg <= channel_store_value;
     end
   end
 
@@ -1274,10 +1348,10 @@ module conv_im2col_stream #(
   end
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin
-      o_addr        <= 32'd0;
+      addr_reg <= 32'd0;
       o_next_word_q <= {{(31-p_word_shift){1'b0}}, 1'b1};
     end else if (|address_update_select) begin
-      o_addr        <= address_update_value;
+      addr_reg <= address_update_value;
       o_next_word_q <= next_word_update_value;
     end
   end
@@ -1463,16 +1537,17 @@ module conv_im2col_stream #(
   assign o_stream_advance_state = stream_accepted_state;
 `else
   always_comb begin
-    o_stream_advance_state = stream_static_state;
-    if (stream_request_selected && i_cache_req_ready) o_stream_advance_state = WAIT_WORD;
+    stream_advance_state_comb = stream_static_state;
+    if (stream_request_selected && i_cache_req_ready) stream_advance_state_comb = WAIT_WORD;
     if (stream_row_selected)
-      o_stream_advance_state = row_request_eligible && i_cache_req_ready ? WAIT_WORD : FETCH;
+      stream_advance_state_comb = row_request_eligible && i_cache_req_ready ? WAIT_WORD : FETCH;
     case (^{stream_static_state, stream_request_selected, stream_row_selected,
             row_request_eligible, i_cache_req_ready})
-      1'b0, 1'b1: o_stream_advance_state = stream_accepted_state;
+      1'b0, 1'b1: stream_advance_state_comb = stream_accepted_state;
       default: ;
     endcase
   end
+  assign o_stream_advance_state = stream_advance_state_comb;
 `endif
 endmodule
 

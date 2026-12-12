@@ -13,7 +13,7 @@ module oa_writer #(
     input  wire logic rst_n, /* 低有效异步复位 */
 
     input  wire logic init_cfg,        /* 接收任务参数并初始化当前模块 */
-    output logic      write_oa_req,    /* 请求共享 DMA 执行输出结果写回 */
+    output wire logic      write_oa_req,    /* 请求共享 DMA 执行输出结果写回 */
     input  wire logic write_oa_granted, /* 输出写回请求已获得共享 DMA 授予 */
 
     input  wire logic [REG_WIDTH-1:0] dst_base,         /* 输出矩阵的首字节地址 */
@@ -25,7 +25,7 @@ module oa_writer #(
     input  wire logic                 output_16bits,    /* 写回结果采用 16 位有符号格式 */
 
     input  wire logic                   output_valid, /* 当前输出数据拍有效 */
-    output logic                        output_ready, /* 下游可接收当前输出数据拍 */
+    output wire logic                        output_ready, /* 下游可接收当前输出数据拍 */
     input  wire logic [BUS_WIDTH/8-1:0] output_mask,  /* 当前输出拍的有效字节掩码 */
     input  wire logic [BUS_WIDTH-1:0]   output_data,  /* 当前输出拍的总线数据 */
 
@@ -35,23 +35,23 @@ module oa_writer #(
     input  wire logic [4:0]             i_vce_cols,       /* VCE 本次写回有效列数 */
     input  wire logic                   i_vce_tag,        /* VCE 写回事务标签 */
     input  wire logic                   i_vce_flush = 1'b0, /* VCE 任务结束刷新聚合缓冲 */
-    output logic                        o_vce_idle,       /* VCE 写回与聚合缓冲全部空闲 */
-    output logic                        o_vce_wr_done,    /* VCE 本次写回事务完成脉冲 */
-    output logic                        o_vce_wr_tag,     /* VCE 已完成写回事务标签 */
+    output wire logic                        o_vce_idle,       /* VCE 写回与聚合缓冲全部空闲 */
+    output wire logic                        o_vce_wr_done,    /* VCE 本次写回事务完成脉冲 */
+    output wire logic                        o_vce_wr_tag,     /* VCE 已完成写回事务标签 */
 
-    output logic                        dma_start,         /* DMA 接口：启动本次块传输 */
-    output logic [REG_WIDTH-1:0]        dma_base_addr,     /* 本次输出写回的首字节地址 */
-    output logic [REG_WIDTH-1:0]        dma_row_stride,    /* DMA 接口：相邻传输行的字节步长 */
-    output logic [REG_WIDTH-1:0]        dma_rows_to_write, /* 本次输出写回命令的行数 */
-    output logic [7:0]                  dma_burst_len_m1,  /* DMA 接口：每行突发传输拍数减一 */
-    output logic [BUS_WIDTH-1:0]        dma_src_wdata,     /* DMA 接口：发送到写引擎的总线数据 */
-    output logic [BUS_WIDTH/8-1:0]      dma_src_wmask,     /* DMA 接口：发送到写引擎的逐字节使能 */
-    output logic                        dma_src_wvalid,    /* DMA 接口：待发送写数据有效 */
+    output wire logic                        dma_start,         /* DMA 接口：启动本次块传输 */
+    output wire logic [REG_WIDTH-1:0]        dma_base_addr,     /* 本次输出写回的首字节地址 */
+    output wire logic [REG_WIDTH-1:0]        dma_row_stride,    /* DMA 接口：相邻传输行的字节步长 */
+    output wire logic [REG_WIDTH-1:0]        dma_rows_to_write, /* 本次输出写回命令的行数 */
+    output wire logic [7:0]                  dma_burst_len_m1,  /* DMA 接口：每行突发传输拍数减一 */
+    output wire logic [BUS_WIDTH-1:0]        dma_src_wdata,     /* DMA 接口：发送到写引擎的总线数据 */
+    output wire logic [BUS_WIDTH/8-1:0]      dma_src_wmask,     /* DMA 接口：发送到写引擎的逐字节使能 */
+    output wire logic                        dma_src_wvalid,    /* DMA 接口：待发送写数据有效 */
     input  wire logic                   dma_src_wready,    /* DMA 接口：写引擎可接收当前数据拍 */
     input  wire logic                   dma_busy,          /* DMA 接口：块传输正在执行 */
     input  wire logic                   dma_done,          /* DMA 接口：本次块传输完成 */
 
-    output logic oa_calc_over /* 当前任务的全部输出结果已经写回 */
+    output wire logic oa_calc_over /* 当前任务的全部输出结果已经写回 */
 );
 
     localparam int unsigned BYTE_PER_BEAT = BUS_WIDTH / 8;
@@ -277,7 +277,20 @@ module oa_writer #(
     logic [REG_WIDTH-1:0] init_group_row_addr_step;
     count_t               row_tiles_decrement, col_tiles_decrement;
 
-    assign row_group_next_sum  = row_group_next_base_idx + cfg_ia_reuse_num;
+    // Carry-select split for row_group_next_sum to halve carry chain depth.
+    if (CNT_W > 8) begin : g_split_group_next_sum
+        localparam int unsigned SUM_LO_W = CNT_W / 2;
+        localparam int unsigned SUM_HI_W = CNT_W - SUM_LO_W;
+        wire logic [SUM_LO_W:0]   grp_sum_lo  = {1'b0, row_group_next_base_idx[SUM_LO_W-1:0]} +
+                                                {1'b0, cfg_ia_reuse_num[SUM_LO_W-1:0]};
+        wire logic [SUM_HI_W-1:0] grp_sum_hi0 = row_group_next_base_idx[CNT_W-1:SUM_LO_W] +
+                                                cfg_ia_reuse_num[CNT_W-1:SUM_LO_W];
+        wire logic [SUM_HI_W-1:0] grp_sum_hi1 = row_group_next_base_idx[CNT_W-1:SUM_LO_W] +
+                                                cfg_ia_reuse_num[CNT_W-1:SUM_LO_W] + SUM_HI_W'(1);
+        assign row_group_next_sum = {grp_sum_lo[SUM_LO_W] ? grp_sum_hi1 : grp_sum_hi0, grp_sum_lo[SUM_LO_W-1:0]};
+    end else begin : g_flat_group_next_sum
+        assign row_group_next_sum = row_group_next_base_idx + cfg_ia_reuse_num;
+    end
     // Split wide -1 into two parallel halves (borrow-select) to halve carry chain depth.
     if (CNT_W > 8) begin : g_split_tile_dec
         localparam int unsigned DEC_LO_W = CNT_W / 2;
@@ -295,6 +308,24 @@ module oa_writer #(
         assign col_tiles_decrement = col_tiles_total - count_t'(1);
     end
 
+    // 3:2 CSA + carry-select split for 25x = (x << 4) + (x << 3) + x to break 32-bit MACC carry chain.
+    logic [REG_WIDTH-1:0] row_addr_step_25x;
+    if (REG_WIDTH > 8) begin : g_step_25x_csa
+        localparam int unsigned S25_LO_W = REG_WIDTH / 2;
+        localparam int unsigned S25_HI_W = REG_WIDTH - S25_LO_W;
+        wire logic [REG_WIDTH-1:0] s25_a   = row_addr_step_cur << 4;
+        wire logic [REG_WIDTH-1:0] s25_b   = row_addr_step_cur << 3;
+        wire logic [REG_WIDTH-1:0] s25_c   = row_addr_step_cur;
+        wire logic [REG_WIDTH-1:0] s25_sum = s25_a ^ s25_b ^ s25_c;
+        wire logic [REG_WIDTH-1:0] s25_cry = ((s25_a & s25_b) | (s25_a & s25_c) | (s25_b & s25_c)) << 1;
+        wire logic [S25_LO_W:0]    s25_lo  = {1'b0, s25_sum[S25_LO_W-1:0]} + {1'b0, s25_cry[S25_LO_W-1:0]};
+        wire logic [S25_HI_W-1:0]  s25_hi0 = s25_sum[REG_WIDTH-1:S25_LO_W] + s25_cry[REG_WIDTH-1:S25_LO_W];
+        wire logic [S25_HI_W-1:0]  s25_hi1 = s25_sum[REG_WIDTH-1:S25_LO_W] + s25_cry[REG_WIDTH-1:S25_LO_W] + S25_HI_W'(1);
+        assign row_addr_step_25x = {s25_lo[S25_LO_W] ? s25_hi1 : s25_hi0, s25_lo[S25_LO_W-1:0]};
+    end else begin : g_step_25x_flat
+        assign row_addr_step_25x = (row_addr_step_cur << 4) + (row_addr_step_cur << 3) + row_addr_step_cur;
+    end
+
     always_comb begin
         init_reuse_num_eff    = (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);
         init_tile_linear_step = REG_WIDTH'(VLEN) << (output_16bits ? 1 : 0);
@@ -308,9 +339,7 @@ module oa_writer #(
             count_t'(4):  init_group_row_addr_step = row_addr_step_cur << 2;
             count_t'(8):  init_group_row_addr_step = row_addr_step_cur << 3;
             count_t'(16): init_group_row_addr_step = row_addr_step_cur << 4;
-            count_t'(25): init_group_row_addr_step = (row_addr_step_cur << 4) +
-                                                     (row_addr_step_cur << 3) +
-                                                     row_addr_step_cur;
+            count_t'(25): init_group_row_addr_step = row_addr_step_25x;
             count_t'(32): init_group_row_addr_step = row_addr_step_cur << 5;
             count_t'(64): init_group_row_addr_step = row_addr_step_cur << 6;
             default:      init_group_row_addr_step = row_addr_step_cur;
