@@ -200,10 +200,22 @@ module ps_result_ring_bridge #(
     assign o_dw_lookup_addr  = dw_tag_addr_q[i_dw_lookup_tag];
     assign o_dw_lookup_count = dw_tag_cnt_q[i_dw_lookup_tag];
 
-    assign o_fetch_grant = i_fetch_req && o_fetch_avail && !i_clear &&
-        (o_fetch_is_dw || !i_ram_rd_busy);
+    // IS 转置读取仲裁与 2-line 4x8 缓存（仅 p_compute_lanes == 8 启用，4-lane 保持原样）
+    wire logic       dw_fetch_grant      = i_fetch_req && dw_avail && !i_clear;
+    wire logic       ws_fetch_grant      = i_fetch_req && linear_non_empty && !i_clear && !i_dw_enable && !i_is_mode && !i_ram_rd_busy;
+    wire logic       is_fetch_req_active = i_fetch_req && is_slot_ready_q[is_rd_slot_q] && !i_clear && !i_dw_enable && i_is_mode;
+    wire logic [1:0] is_req_g            = i_fetch_row_sel[3:2];
+    wire logic       is_req_b8           = i_fetch_batch_sel[0];
 
-    wire logic dw_rd_done = o_fetch_grant && o_fetch_is_dw && i_fetch_row_done;
+    logic                 is_fetch_grant_int;
+    logic                 is_sram_rd_fire;
+    logic [1:0]           is_sram_batch4;
+    logic [1:0]           is_sram_g;
+    logic signed [31:0]   is_rsp_data [p_compute_lanes];
+
+    assign o_fetch_grant = i_dw_enable ? dw_fetch_grant : (i_is_mode ? is_fetch_grant_int : ws_fetch_grant);
+
+    wire logic dw_rd_done = dw_fetch_grant && i_fetch_row_done;
 
     // 写口地址与数据生成（仅 GEMM 写 Shared PS SRAM；IS 模式循环 bank 交错，WS 模式线性映射）
     logic [p_ps_addr_width-1:0] wr_row_offset;
@@ -236,7 +248,7 @@ module ps_result_ring_bridge #(
     wire logic [SEG_PTR_W-1:0]       seg_tail_idx       = seg_wr_ptr_q - SEG_PTR_W'(1);
     wire logic                       ws_inplace_wr      = gemm_wr_fire && !i_is_mode && i_gemm_inplace_valid;
     wire logic                       ws_non_inplace_wr  = gemm_wr_fire && !i_is_mode && !i_gemm_inplace_valid;
-    wire logic                       ws_inplace_rd_done = o_fetch_grant && !i_dw_enable && !i_is_mode &&
+    wire logic                       ws_inplace_rd_done = ws_fetch_grant &&
         i_fetch_row_done && ws_row_inplace_q[ws_rd_idx];
     wire logic                       seg_pop            = ws_inplace_rd_done && (ws_rd_idx == seg_end_ptr_q[seg_rd_ptr_q]);
     wire logic                       seg_can_extend     = seg_wr_open_q && (seg_cnt_q != '0) &&
@@ -257,20 +269,21 @@ module ps_result_ring_bridge #(
         for (int b = 0; b < 4; b++) begin
             o_ram_rd_addr[b] = i_ring_base_addr;
         end
-        if (o_fetch_grant && !o_fetch_is_dw) begin
+        for (int b = 0; b < 4; b++) begin
+            is_rd_row_off = {is_sram_batch4, 2'(2'(b) - is_sram_g)};
             if (i_is_mode) begin
-                o_ram_rd_en = 4'b1111;
-                for (int b = 0; b < 4; b++) begin
-                    is_rd_row_off = {i_fetch_batch_sel, 2'(2'(b) - i_fetch_row_sel[3:2])};
-                    o_ram_rd_addr[b] = is_slot_base_q[is_rd_slot_q] +
-                        p_ps_addr_width'((is_rd_row_off <= is_slot_last_row_q[is_rd_slot_q]) ? is_rd_row_off : 4'd0);
-                end
+                o_ram_rd_addr[b] = is_slot_base_q[is_rd_slot_q] +
+                    p_ps_addr_width'((is_rd_row_off <= is_slot_last_row_q[is_rd_slot_q]) ? is_rd_row_off : 4'd0);
             end else begin
-                o_ram_rd_en = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
-                for (int b = 0; b < 4; b++) begin
-                    o_ram_rd_addr[b] = ws_rd_addr;
-                end
+                o_ram_rd_addr[b] = ws_rd_addr;
             end
+        end
+        if (i_is_mode && !o_fetch_is_dw) begin
+            if (is_sram_rd_fire) begin
+                o_ram_rd_en = 4'b1111;
+            end
+        end else if (o_fetch_grant && !o_fetch_is_dw) begin
+            o_ram_rd_en = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
         end
     end
 
@@ -294,6 +307,185 @@ module ps_result_ring_bridge #(
         end
     endgenerate
 
+    // IS 2-line 4x8 转置缓存（p_compute_lanes == 8）或直通 4-bank 读取（p_compute_lanes != 8）
+    generate
+        if (p_compute_lanes == 8) begin : g_is_cache
+            typedef enum logic [1:0] {
+                IS_RSP_CACHE         = 2'd0,
+                IS_RSP_HALF0_ONLY    = 2'd1,
+                IS_RSP_HALF1_COMBINE = 2'd2
+            } is_rsp_src_e;
+
+            logic signed [31:0] is_c_data_q [0:1][0:3][0:7];
+            logic [1:0]         is_c_valid_q;
+            logic [SLOT_W-1:0]  is_c_slot_q;
+            logic [1:0]         is_c_g_q;
+
+            logic               is_half1_pending_q;
+            logic               is_half1_b8_q;
+            logic [1:0]         is_half1_g_q;
+
+            logic               is_fill_valid_q;
+            logic               is_fill_half_q;
+            logic               is_fill_single_q;
+            logic               is_fill_b8_q;
+            logic [1:0]         is_fill_g_q;
+            logic [SLOT_W-1:0]  is_fill_slot_q;
+            logic               is_fill_drop_q;
+
+            is_rsp_src_e        rsp_is_src_q;
+            logic               rsp_is_b8_q;
+
+            wire logic is_cache_hit = is_c_valid_q[is_req_b8] &&
+                (is_c_slot_q == is_rd_slot_q) && (is_c_g_q == is_req_g);
+            wire logic is_fill_bypass_hit = is_fill_valid_q && (is_fill_half_q || is_fill_single_q) &&
+                !is_fill_drop_q && (is_fill_slot_q == is_rd_slot_q) &&
+                (is_fill_g_q == is_req_g) && (is_fill_b8_q == is_req_b8);
+            wire logic is_hit_eff     = !is_half1_pending_q && (is_cache_hit || is_fill_bypass_hit);
+            wire logic is_need_half1  = (is_slot_last_row_q[is_rd_slot_q] >= {is_req_b8, 3'b100});
+            wire logic is_issue_half1 = is_fetch_req_active && is_half1_pending_q && !i_ram_rd_busy;
+            wire logic is_issue_single = is_fetch_req_active && !is_half1_pending_q && !is_hit_eff && !is_need_half1 && !i_ram_rd_busy;
+            wire logic is_issue_half0 = is_fetch_req_active && !is_half1_pending_q && !is_hit_eff && is_need_half1 && !i_ram_rd_busy;
+
+            assign is_fetch_grant_int = is_fetch_req_active && (is_hit_eff || is_issue_single || is_issue_half1);
+            assign is_sram_rd_fire    = is_issue_half0 || is_issue_single || is_issue_half1;
+            assign is_sram_batch4     = is_half1_pending_q ? {is_half1_b8_q, 1'b1} : {is_req_b8, 1'b0};
+            assign is_sram_g          = is_half1_pending_q ? is_half1_g_q : is_req_g;
+
+            always_comb begin
+                for (int lane = 0; lane < 4; lane++) begin
+                    if (rsp_is_src_q == IS_RSP_HALF0_ONLY) begin
+                        is_rsp_data[lane] = $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]);
+                    end else begin
+                        is_rsp_data[lane] = is_c_data_q[rsp_is_b8_q][rsp_is_sub_q][lane];
+                    end
+                end
+                for (int lane = 0; lane < 4; lane++) begin
+                    if (rsp_is_src_q == IS_RSP_HALF0_ONLY) begin
+                        is_rsp_data[4 + lane] = 32'sd0;
+                    end else if (rsp_is_src_q == IS_RSP_HALF1_COMBINE) begin
+                        is_rsp_data[4 + lane] = $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]);
+                    end else begin
+                        is_rsp_data[4 + lane] = is_c_data_q[rsp_is_b8_q][rsp_is_sub_q][4 + lane];
+                    end
+                end
+            end
+
+            always_ff @(posedge clk) begin
+                if (is_fill_valid_q) begin
+                    for (int sub = 0; sub < 4; sub++) begin
+                        for (int k = 0; k < 4; k++) begin
+                            if (!is_fill_half_q) begin
+                                is_c_data_q[is_fill_b8_q][sub][k] <=
+                                    $signed(ram_rd_data_eff[2'(is_fill_g_q + 2'(k))][sub*32 +: 32]);
+                                if (is_fill_single_q) begin
+                                    is_c_data_q[is_fill_b8_q][sub][4 + k] <= 32'sd0;
+                                end
+                            end else begin
+                                is_c_data_q[is_fill_b8_q][sub][4 + k] <=
+                                    $signed(ram_rd_data_eff[2'(is_fill_g_q + 2'(k))][sub*32 +: 32]);
+                            end
+                        end
+                    end
+                end
+            end
+
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    is_c_valid_q       <= 2'b00;
+                    is_c_slot_q        <= '0;
+                    is_c_g_q           <= 2'd0;
+                    is_half1_pending_q <= 1'b0;
+                    is_half1_b8_q      <= 1'b0;
+                    is_half1_g_q       <= 2'd0;
+                    is_fill_valid_q    <= 1'b0;
+                    is_fill_half_q     <= 1'b0;
+                    is_fill_single_q   <= 1'b0;
+                    is_fill_b8_q       <= 1'b0;
+                    is_fill_g_q        <= 2'd0;
+                    is_fill_slot_q     <= '0;
+                    is_fill_drop_q     <= 1'b0;
+                    rsp_is_src_q       <= IS_RSP_CACHE;
+                    rsp_is_b8_q        <= 1'b0;
+                end else if (i_clear || !i_is_mode || i_dw_enable) begin
+                    is_c_valid_q       <= 2'b00;
+                    is_half1_pending_q <= 1'b0;
+                    is_fill_valid_q    <= 1'b0;
+                    is_fill_drop_q     <= 1'b0;
+                end else begin
+                    if (is_fill_valid_q && !is_fill_drop_q) begin
+                        if ((is_fill_slot_q != is_c_slot_q) || (is_fill_g_q != is_c_g_q)) begin
+                            is_c_slot_q <= is_fill_slot_q;
+                            is_c_g_q    <= is_fill_g_q;
+                            if (is_fill_half_q || is_fill_single_q) begin
+                                is_c_valid_q <= is_fill_b8_q ? 2'b10 : 2'b01;
+                            end else begin
+                                is_c_valid_q <= 2'b00;
+                            end
+                        end else if (is_fill_half_q || is_fill_single_q) begin
+                            is_c_valid_q[is_fill_b8_q] <= 1'b1;
+                        end
+                    end
+
+                    is_fill_valid_q <= is_sram_rd_fire;
+                    if (is_issue_half0) begin
+                        is_fill_half_q     <= 1'b0;
+                        is_fill_single_q   <= 1'b0;
+                        is_fill_b8_q       <= is_req_b8;
+                        is_fill_g_q        <= is_req_g;
+                        is_fill_slot_q     <= is_rd_slot_q;
+                        is_fill_drop_q     <= 1'b0;
+                        is_half1_pending_q <= 1'b1;
+                        is_half1_b8_q      <= is_req_b8;
+                        is_half1_g_q       <= is_req_g;
+                    end else if (is_issue_single) begin
+                        is_fill_half_q     <= 1'b0;
+                        is_fill_single_q   <= 1'b1;
+                        is_fill_b8_q       <= is_req_b8;
+                        is_fill_g_q        <= is_req_g;
+                        is_fill_slot_q     <= is_rd_slot_q;
+                        is_fill_drop_q     <= i_fetch_row_done;
+                    end else if (is_issue_half1) begin
+                        is_half1_pending_q <= 1'b0;
+                        is_fill_half_q     <= 1'b1;
+                        is_fill_single_q   <= 1'b0;
+                        is_fill_b8_q       <= is_half1_b8_q;
+                        is_fill_g_q        <= is_half1_g_q;
+                        is_fill_slot_q     <= is_rd_slot_q;
+                        is_fill_drop_q     <= i_fetch_row_done;
+                    end
+
+                    if (is_fetch_grant_int) begin
+                        rsp_is_b8_q <= is_issue_half1 ? is_half1_b8_q : is_req_b8;
+                        if (is_issue_single) begin
+                            rsp_is_src_q <= IS_RSP_HALF0_ONLY;
+                        end else if (is_issue_half1) begin
+                            rsp_is_src_q <= IS_RSP_HALF1_COMBINE;
+                        end else begin
+                            rsp_is_src_q <= IS_RSP_CACHE;
+                        end
+                        if (i_fetch_row_done) begin
+                            is_c_valid_q <= 2'b00;
+                        end
+                    end
+                end
+            end
+        end else begin : g_no_is_cache
+            wire logic _unused_is_req_b8 = is_req_b8;
+            assign is_fetch_grant_int = is_fetch_req_active && !i_ram_rd_busy;
+            assign is_sram_rd_fire    = is_fetch_grant_int;
+            assign is_sram_batch4     = i_fetch_batch_sel;
+            assign is_sram_g          = is_req_g;
+            always_comb begin
+                for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                    is_rsp_data[lane] = (lane < 4) ?
+                        $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]) :
+                        32'sd0;
+                end
+            end
+        end
+    endgenerate
+
     // 读响应解交错输出
     assign o_fetch_rsp_valid = rsp_valid_q;
     assign o_fetch_rsp_is_dw = rsp_is_dw_q;
@@ -307,9 +499,7 @@ module ps_result_ring_bridge #(
             if (rsp_is_dw_q) begin
                 o_fetch_rsp_data[lane] = rsp_dw_data_q[lane];
             end else if (rsp_is_mode_q) begin
-                o_fetch_rsp_data[lane] = (lane < 4) ?
-                    $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]) :
-                    32'sd0;
+                o_fetch_rsp_data[lane] = is_rsp_data[lane];
             end else begin
                 o_fetch_rsp_data[lane] = $signed(
                     ram_rd_data_eff[2'((32'(rsp_bank_q) << BANK_BATCH_SHIFT) + (32'(lane) >> 2))][(lane & 3)*32 +: 32]

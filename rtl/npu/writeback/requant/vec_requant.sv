@@ -129,7 +129,7 @@ module vec_requant #(
     localparam int TILE_CNT_W     = (REG_WIDTH < 16) ? REG_WIDTH : 16;
     localparam int PARAM_BANKS    = BUS_WIDTH / 32;
     localparam int LANE_SHIFT     = (p_compute_lanes <= 1) ? 0 : $clog2(p_compute_lanes);
-    localparam int IS_BANKS       = (p_compute_lanes >= 4) ? 4 : p_compute_lanes;
+    localparam int IS_BANKS       = p_compute_lanes;
     localparam int IS_BANK_DEPTH  = (QBUF_DEPTH + IS_BANKS - 1) / IS_BANKS;
     localparam int IS_BANK_ADDR_W = (IS_BANK_DEPTH <= 1) ? 1 : $clog2(IS_BANK_DEPTH);
 
@@ -370,10 +370,10 @@ module vec_requant #(
         end
     end
 
-    // IS 4-bank 同步参数表（每拍按 row_offset_in_group * 4 + fetch_batch_q 并发读 4 路）
+    // IS p_compute_lanes-bank 同步参数表（按 row_offset_in_group 与 fetch_batch_q 并发读 p_compute_lanes 路）
     logic [1:0] fetch_batch_q;
     logic [IS_BANK_ADDR_W-1:0] is_param_rd_addr;
-    assign is_param_rd_addr = IS_BANK_ADDR_W'((32'(row_offset_in_group) << 2) + 32'(fetch_batch_q));
+    assign is_param_rd_addr = IS_BANK_ADDR_W'((32'(row_offset_in_group) << (VLEN_IDX_W - LANE_SHIFT)) + 32'(fetch_batch_q));
     logic signed [31:0] is_bank_mul_rd [IS_BANKS];
     logic [6:0]         is_bank_amt_rd [IS_BANKS];
 
@@ -516,9 +516,7 @@ module vec_requant #(
     // 当前分块的有效输出行数与列数（IS 模式下已由 bridge 转置：行=lane_need_cur，列=rows_need_cur）
     wire logic [4:0] gemm_out_rows = is_mode_r ? 5'(lane_need_cur) : 5'(rows_need_cur);
     wire logic [4:0] gemm_out_cols = is_mode_r ? 5'(rows_need_cur) : 5'(lane_need_cur);
-    wire logic [1:0] gemm_ws_last_batch = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> LANE_SHIFT);
-    wire logic [1:0] gemm_is_last_batch = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> 2);
-    wire logic [1:0] gemm_last_batch    = is_mode_r ? gemm_is_last_batch : gemm_ws_last_batch;
+    wire logic [1:0] gemm_last_batch    = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> LANE_SHIFT);
     wire logic [3:0] gemm_last_row      = (gemm_out_rows == 5'd0) ? 4'd0 : 4'(gemm_out_rows - 5'd1);
     wire logic [1:0] dw_last_batch      = (i_fetch_dw_count == 5'd0) ? 2'd0 : 2'((i_fetch_dw_count - 5'd1) >> LANE_SHIFT);
 
@@ -739,12 +737,10 @@ module vec_requant #(
     logic signed [31:0]         rsp_ws_mul_q [p_compute_lanes];
     logic [6:0]                 rsp_ws_amt_q [p_compute_lanes];
     logic [4:0]                 ws_col_idx   [p_compute_lanes];
-    logic [4:0]                 is_col_idx   [p_compute_lanes];
 
     always_comb begin
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             ws_col_idx[lane] = 5'((32'(fetch_batch_q) << LANE_SHIFT) + 32'(lane));
-            is_col_idx[lane] = 5'({fetch_batch_q, 2'(lane)});
         end
     end
 
@@ -768,26 +764,20 @@ module vec_requant #(
             rsp_row_last_q    <= fetch_is_row_last;
             rsp_s16_q         <= can_fetch_dw ? 1'b0 : s16_mode;
             rsp_use_is_bank_q <= (!can_fetch_dw) && cfg_per_channel_eff && is_mode_r;
-            rsp_half_lanes_q  <= (!can_fetch_dw) && is_mode_r && (p_compute_lanes == 8);
+            rsp_half_lanes_q  <= 1'b0;
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                if (!can_fetch_dw && is_mode_r) begin
-                    rsp_gemm_mask_q[lane] <= (lane < IS_BANKS) ? (is_col_idx[lane] < gemm_out_cols) : 1'b0;
-                    rsp_ws_mul_q[lane]    <= pt_product_multiplier_r;
-                    rsp_ws_amt_q[lane]    <= pt_product_amount_r;
+                rsp_gemm_mask_q[lane] <= (ws_col_idx[lane] < gemm_out_cols);
+                if (can_fetch_dw) begin
+                    rsp_ws_mul_q[lane] <= i_dw_param_rd_slot ?
+                        dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])] : ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    rsp_ws_amt_q[lane] <= i_dw_param_rd_slot ?
+                        {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]} : ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                end else if (!is_mode_r && cfg_per_channel_eff) begin
+                    rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
                 end else begin
-                    rsp_gemm_mask_q[lane] <= (ws_col_idx[lane] < gemm_out_cols);
-                    if (can_fetch_dw) begin
-                        rsp_ws_mul_q[lane] <= i_dw_param_rd_slot ?
-                            dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])] : ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                        rsp_ws_amt_q[lane] <= i_dw_param_rd_slot ?
-                            {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]} : ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                    end else if (cfg_per_channel_eff) begin
-                        rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                        rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                    end else begin
-                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
-                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
-                    end
+                    rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                    rsp_ws_amt_q[lane] <= pt_product_amount_r;
                 end
             end
         end
@@ -806,13 +796,8 @@ module vec_requant #(
         rsp_max_eff    = i_fetch_rsp_is_dw ? i_dw_meta_max    : activation_max_r;
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             if (rsp_use_is_bank_q) begin
-                if (lane < IS_BANKS) begin
-                    rsp_mul_eff[lane] = is_bank_mul_rd[lane];
-                    rsp_amt_eff[lane] = is_bank_amt_rd[lane];
-                end else begin
-                    rsp_mul_eff[lane] = 32'sd0;
-                    rsp_amt_eff[lane] = 7'd0;
-                end
+                rsp_mul_eff[lane] = is_bank_mul_rd[lane];
+                rsp_amt_eff[lane] = is_bank_amt_rd[lane];
             end else begin
                 rsp_mul_eff[lane] = rsp_ws_mul_q[lane];
                 rsp_amt_eff[lane] = rsp_ws_amt_q[lane];
