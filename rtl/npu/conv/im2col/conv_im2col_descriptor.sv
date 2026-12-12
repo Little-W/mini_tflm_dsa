@@ -495,7 +495,7 @@ module conv_im2col_descriptor #(
     assign addresses_o_next_row_word_match = {next_row_word_live, i_word_forward ? next_row_word_live : next_row_word_saved};
     assign addresses_o_incoming_advanced_word_match = {sel_word_live, i_word_forward ? sel_word_live : sel_word_saved};
     for (genvar c = 0; c < 10; c++) begin : g_broadcast_word_cand
-      assign o_incoming_word_candidates[c] = {sel_word_live, sel_word_saved};
+      assign o_incoming_word_candidates[c] = {cand_word_live[c], cand_word_saved[c]};
     end
   end
   // 普通核步进和换行分别完成像素加法，换行条件只选择结果。
@@ -795,71 +795,105 @@ module conv_im2col_descriptor #(
   assign win_kx_minus1 = {16'd0, window_next_kx} - 32'd1;
   assign win_ky_minus1 = {16'd0, window_next_ky} - 32'd1;
 
-  begin : g_registered_incoming_select
-    logic sel_next_row, sel_win, sel_sub_pix, sel_sub_ix, sel_sub_iy;
-    logic [31:0] sel_pix_base, sel_pix_delta;
-    logic signed [p_coord_w-1:0] sel_ix_base, sel_ix_delta, sel_iy_base, sel_iy_delta;
-    logic [31:0] sel_kx_base, sel_ky_base, sel_kx_step, sel_ky_step;
+  if (1'b1) begin : g_registered_incoming_select
+    logic sel_win, sel_any_valid;
+    logic [9:0][31:0]          cand_pix;
+    logic [9:0][p_coord_w-1:0] cand_ix;
+    logic [9:0][p_coord_w-1:0] cand_iy;
+    logic [9:0][31:0]          cand_kx;
+    logic [9:0][31:0]          cand_ky;
+    logic [31:0]               sel_pix_oh;
+    logic [p_coord_w-1:0]      sel_ix_oh;
+    logic [p_coord_w-1:0]      sel_iy_oh;
+    logic [31:0]               sel_kx_oh;
+    logic [31:0]               sel_ky_oh;
+    logic signed [p_coord_w-1:0] dil_w_s, dil_h_s, wrap_dx_s;
 
-    assign sel_next_row = prepared_word_select[5];
-    assign sel_win      = |prepared_word_select[9:6];
-    assign sel_sub_pix  = prepared_word_select[8] || prepared_word_select[9];
-    assign sel_sub_ix   = prepared_word_select[8];
-    assign sel_sub_iy   = prepared_word_select[9];
+    assign sel_win       = |prepared_word_select[9:6];
+    assign sel_any_valid = |prepared_word_select;
+    assign dil_w_s       = $signed(p_coord_w'(i_c.dilation_w));
+    assign dil_h_s       = $signed(p_coord_w'(i_c.dilation_h));
+    assign wrap_dx_s     = $signed({{(p_coord_w-33){i_tap_wrap_dx[32]}}, i_tap_wrap_dx});
 
-    assign sel_pix_base = sel_win ? window_next_pixel : sel_next_row ? i_next_row_pixel : i_row_base_pixel;
-    assign sel_ix_base  = sel_win ? window_next_ix    : sel_next_row ? i_next_row_ix    : i_row_base_ix;
-    assign sel_iy_base  = sel_win ? window_next_iy    : sel_next_row ? i_next_row_iy    : i_row_base_iy;
+    // 10 路像素、输入坐标与核索引由寄存基准并行预计算，与晚到达的 prepared_word_select 解耦
+    assign cand_pix[0] = i_row_base_pixel;
+    assign cand_pix[1] = i_row_base_pixel + 32'(i_c.dilation_w);
+    assign cand_pix[2] = i_row_base_pixel + 32'($unsigned(i_tap_wrap_pixels));
+    assign cand_pix[3] = i_row_base_pixel + (32'(i_c.dilation_w) << 1);
+    assign cand_pix[4] = i_row_base_pixel + i_tap_pair_pixels;
+    assign cand_pix[5] = i_next_row_pixel;
+    assign cand_pix[6] = window_next_pixel;
+    assign cand_pix[7] = window_next_pixel + 32'(i_c.dilation_w);
+    assign cand_pix[8] = window_next_pixel - 32'(i_c.dilation_w);
+    assign cand_pix[9] = window_next_pixel - i_tap_pair_pixels;
 
-    always_comb begin
-      if (prepared_word_select[1] || prepared_word_select[7] || prepared_word_select[8])
-        sel_pix_delta = 32'(i_c.dilation_w);
-      else if (prepared_word_select[2])
-        sel_pix_delta = 32'($unsigned(i_tap_wrap_pixels));
-      else if (prepared_word_select[3])
-        sel_pix_delta = 32'(i_c.dilation_w) << 1;
-      else if (prepared_word_select[4] || prepared_word_select[9])
-        sel_pix_delta = i_tap_pair_pixels;
-      else
-        sel_pix_delta = 32'd0;
-    end
+    assign cand_ix[0] = i_row_base_ix;
+    assign cand_ix[1] = i_row_base_ix + dil_w_s;
+    assign cand_ix[2] = i_row_base_ix + wrap_dx_s;
+    assign cand_ix[3] = i_row_base_ix + (dil_w_s << 1);
+    assign cand_ix[4] = i_row_base_ix + i_tap_pair_dx;
+    assign cand_ix[5] = i_next_row_ix;
+    assign cand_ix[6] = window_next_ix;
+    assign cand_ix[7] = window_next_ix + dil_w_s;
+    assign cand_ix[8] = window_next_ix - dil_w_s;
+    assign cand_ix[9] = window_next_ix + dil_w_s;
 
-    always_comb begin
-      if (prepared_word_select[1] || prepared_word_select[7] || prepared_word_select[8] || prepared_word_select[9])
-        sel_ix_delta = $signed(p_coord_w'(i_c.dilation_w));
-      else if (prepared_word_select[2])
-        sel_ix_delta = $signed({{(p_coord_w-33){i_tap_wrap_dx[32]}}, i_tap_wrap_dx});
-      else if (prepared_word_select[3])
-        sel_ix_delta = $signed(p_coord_w'(i_c.dilation_w) << 1);
-      else if (prepared_word_select[4])
-        sel_ix_delta = i_tap_pair_dx;
-      else
-        sel_ix_delta = '0;
-    end
+    assign cand_iy[0] = i_row_base_iy;
+    assign cand_iy[1] = i_row_base_iy;
+    assign cand_iy[2] = i_row_base_iy + dil_h_s;
+    assign cand_iy[3] = i_row_base_iy;
+    assign cand_iy[4] = i_row_base_iy + dil_h_s;
+    assign cand_iy[5] = i_next_row_iy;
+    assign cand_iy[6] = window_next_iy;
+    assign cand_iy[7] = window_next_iy;
+    assign cand_iy[8] = window_next_iy;
+    assign cand_iy[9] = window_next_iy - dil_h_s;
 
-    always_comb begin
-      if (prepared_word_select[2] || prepared_word_select[4] || prepared_word_select[9])
-        sel_iy_delta = $signed(p_coord_w'(i_c.dilation_h));
-      else
-        sel_iy_delta = '0;
-    end
+    assign cand_kx[0] = i_kx0;
+    assign cand_kx[1] = kx0_plus1;
+    assign cand_kx[2] = 32'd0;
+    assign cand_kx[3] = 32'd2;
+    assign cand_kx[4] = kx0_minus1;
+    assign cand_kx[5] = i_kx0;
+    assign cand_kx[6] = {16'd0, window_next_kx};
+    assign cand_kx[7] = win_kx_plus1;
+    assign cand_kx[8] = win_kx_minus1;
+    assign cand_kx[9] = 32'd1;
 
-    assign sel_kx_base = sel_win ? {16'd0, window_next_kx} : i_kx0;
-    assign sel_ky_base = sel_win ? {16'd0, window_next_ky} : i_ky0;
-    assign sel_kx_step = (prepared_word_select[1] || prepared_word_select[7]) ? 32'd1 :
-                         (prepared_word_select[4] || prepared_word_select[8]) ? 32'hffff_ffff : 32'd0;
-    assign sel_ky_step = (prepared_word_select[2] || prepared_word_select[4]) ? 32'd1 :
-                         prepared_word_select[9]                              ? 32'hffff_ffff : 32'd0;
+    assign cand_ky[0] = i_ky0;
+    assign cand_ky[1] = i_ky0;
+    assign cand_ky[2] = ky0_plus1;
+    assign cand_ky[3] = i_ky0;
+    assign cand_ky[4] = ky0_plus1;
+    assign cand_ky[5] = i_ky0;
+    assign cand_ky[6] = {16'd0, window_next_ky};
+    assign cand_ky[7] = {16'd0, window_next_ky};
+    assign cand_ky[8] = {16'd0, window_next_ky};
+    assign cand_ky[9] = win_ky_minus1;
+
+    onehot_mux #(.p_choices(10), .p_width(32), .p_preserve_groups(1'b1)) u_sel_pix_mux (
+      .i_select(prepared_word_select), .i_data(cand_pix), .o_data(sel_pix_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(p_coord_w), .p_preserve_groups(1'b1)) u_sel_ix_mux (
+      .i_select(prepared_word_select), .i_data(cand_ix), .o_data(sel_ix_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(p_coord_w), .p_preserve_groups(1'b1)) u_sel_iy_mux (
+      .i_select(prepared_word_select), .i_data(cand_iy), .o_data(sel_iy_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(32), .p_preserve_groups(1'b1)) u_sel_kx_mux (
+      .i_select(prepared_word_select), .i_data(cand_kx), .o_data(sel_kx_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(32), .p_preserve_groups(1'b1)) u_sel_ky_mux (
+      .i_select(prepared_word_select), .i_data(cand_ky), .o_data(sel_ky_oh)
+    );
 
     assign o_incoming_addr  = g_registered_addresses.sel_addr_result;
-    assign o_incoming_pixel = sel_sub_pix ? (sel_pix_base - sel_pix_delta) : (sel_pix_base + sel_pix_delta);
-    assign o_incoming_ix    = sel_sub_ix  ? (sel_ix_base  - sel_ix_delta)  : (sel_ix_base  + sel_ix_delta);
-    assign o_incoming_iy    = sel_sub_iy  ? (sel_iy_base  - sel_iy_delta)  : (sel_iy_base  + sel_iy_delta);
+    assign o_incoming_pixel = sel_any_valid ? sel_pix_oh : cand_pix[0];
+    assign o_incoming_ix    = sel_any_valid ? $signed(sel_ix_oh) : $signed(cand_ix[0]);
+    assign o_incoming_iy    = sel_any_valid ? $signed(sel_iy_oh) : $signed(cand_iy[0]);
     assign o_incoming_ch    = sel_win ? {16'd0, o_window_next_ch_int} : i_ch0;
-    assign o_incoming_kx    = prepared_word_select[2] ? 32'd0 :
-                              prepared_word_select[3] ? 32'd2 :
-                              prepared_word_select[9] ? 32'd1 : (sel_kx_base + sel_kx_step);
-    assign o_incoming_ky    = sel_ky_base + sel_ky_step;
+    assign o_incoming_kx    = sel_any_valid ? sel_kx_oh : cand_kx[0];
+    assign o_incoming_ky    = sel_any_valid ? sel_ky_oh : cand_ky[0];
     assign incoming_tap     = 32'd0;
     assign incoming_group_base = 32'd0;
 
@@ -1022,7 +1056,7 @@ module conv_im2col_descriptor #(
 `endif
   end
   assign o_incoming_pixel_select = prepared_word_select;
-  begin : g_registered_candidate_broadcast
+  if (1'b1) begin : g_registered_candidate_broadcast
     assign incoming_data_candidate = '0;
     assign incoming_tap_values = '0;
     assign incoming_kernel_values = '0;
@@ -1033,12 +1067,12 @@ module conv_im2col_descriptor #(
     assign incoming_address_selected = o_incoming_addr;
     for (genvar candidate = 0; candidate < 10; candidate++) begin : g_broadcast_cand
       assign o_incoming_group_candidates[candidate]    = 32'd0;
-      assign o_incoming_kernel_x_candidates[candidate] = o_incoming_kx[15:0];
-      assign o_incoming_pixel_candidates[candidate]    = o_incoming_pixel;
-      assign o_incoming_address_candidates[candidate]  = o_incoming_addr;
-      assign o_incoming_y_candidates[candidate]        = o_incoming_iy;
+      assign o_incoming_kernel_x_candidates[candidate] = g_registered_incoming_select.cand_kx[candidate][15:0];
+      assign o_incoming_pixel_candidates[candidate]    = g_registered_incoming_select.cand_pix[candidate];
+      assign o_incoming_address_candidates[candidate]  = g_registered_addresses.cand_addr[candidate];
+      assign o_incoming_y_candidates[candidate]        = g_registered_incoming_select.cand_iy[candidate];
     end
-    end
+  end
 
   // 窗口和普通核位置的填充结果并行准备，空间分块资格只参与最后选择。
   conv_descriptor_padding_select u_incoming_padding (
