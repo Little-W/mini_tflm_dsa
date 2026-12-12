@@ -22,7 +22,7 @@
 module vector_writeback #(
   parameter int TILE                  = 16,
   parameter int BUS_WIDTH             = 64,
-  parameter int COUNT_WIDTH           = $clog2(4 * TILE + 1),
+  localparam int COUNT_WIDTH           = $clog2(4 * TILE + 1),
   parameter bit p_coalesce_bytes_only = 1'b0
 ) (
   input  wire logic                     clk,                 // 模块工作时钟

@@ -5,7 +5,7 @@
 module s16_bias_loader #(
   parameter int p_channels=16,
   parameter int p_bus_width=64,
-  parameter int p_count_width=$clog2(p_channels+1)
+  localparam int p_count_width=$clog2(p_channels+1)
 ) (
   input wire logic clk, rst_n, i_flush, i_start, i_bias_present,
   input wire logic [p_count_width-1:0] i_active,

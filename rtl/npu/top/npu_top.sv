@@ -46,6 +46,7 @@ module npu_top #(
     parameter int unsigned DMA_MAX_BYTES = 256*(BUS_WIDTH/8),
     parameter int unsigned AXI_READ_OUTSTANDING = 4,  // AXI 读通道最多提前排队的 burst 数
     parameter int unsigned AXI_WRITE_OUTSTANDING = AXI_READ_OUTSTANDING,  // AXI 写通道最多提前排队的 burst 数
+    parameter int unsigned WINDOW_OUTSTANDING = 4,
     parameter int unsigned ENABLE_IS_MODE = 1,  // 置 0 时综合裁剪 IS 转置/分组 bias 支持
     parameter int unsigned ENABLE_PER_CHANNEL = 1,  // 置 0 时综合裁剪 per-channel 量化装载路径
     parameter int unsigned OA_FIFO_BANKS_MAX = 0  // 0 表示按最大输入分组选择容量。
@@ -973,6 +974,7 @@ module npu_top #(
         .ENABLE_QUANT_CLIENT(ENABLE_PER_CHANNEL),
         .READ_OUTSTANDING(AXI_READ_OUTSTANDING),
         .WRITE_OUTSTANDING(AXI_WRITE_OUTSTANDING),
+        .WINDOW_OUTSTANDING(WINDOW_OUTSTANDING),
         .WINDOW_LANES(WINDOW_LANES),
         .DATA_LANES(MATRIX_INPUT_LANES),
         .CONV_CACHE_SETS(CONV_CACHE_SETS),

@@ -8,7 +8,7 @@ module s16_spatial_pool_control #(
   parameter int unsigned p_window_lanes=8,
   parameter int unsigned p_slots=4,
   parameter int unsigned p_slot_width=p_slots>1 ? $clog2(p_slots) : 1,
-  parameter int unsigned p_index_width=p_channels>1 ? $clog2(p_channels) : 1,
+  localparam int unsigned p_index_width=p_channels>1 ? $clog2(p_channels) : 1,
   parameter int unsigned p_position_width=32,
   parameter int unsigned p_window_tag_width=1,
   parameter int unsigned p_max_taps=256,

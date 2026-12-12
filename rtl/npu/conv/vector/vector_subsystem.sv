@@ -15,7 +15,8 @@ module vector_subsystem #(
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
   parameter int p_max_taps = 49,
-  parameter int p_pool_max_taps = 256
+  parameter int p_pool_max_taps = 256,
+  parameter int p_s16_channels = 16
 ) (
   input  wire logic clk,
   input  wire logic rst_n,
@@ -383,6 +384,7 @@ module vector_subsystem #(
   assign o_dw_src_wvalid       = s16_any ? backend_src_wvalid       : engine_src_wvalid;
 
   s16_bias_loader #(
+    .p_channels  (p_s16_channels),
     .p_bus_width (p_bus_width)
   ) u_s16_bias (
     .clk            (clk),
@@ -402,7 +404,8 @@ module vector_subsystem #(
 
   s16_dw_backend #(
     .p_bus_width  (p_bus_width),
-    .p_addr_width (p_shared_storage_addr_width)
+    .p_addr_width (p_shared_storage_addr_width),
+    .p_channels   (p_s16_channels)
   ) u_s16_backend (
     .clk                    (clk),
     .rst_n                  (core_rst_n),

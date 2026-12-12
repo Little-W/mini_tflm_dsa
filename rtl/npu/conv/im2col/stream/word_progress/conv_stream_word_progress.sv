@@ -5,7 +5,7 @@
 module conv_stream_word_progress #(
   parameter int p_lanes = 8,
   parameter int p_tags = 3,
-  parameter int p_tag_width = $clog2(p_tags)
+  localparam int p_tag_width = $clog2(p_tags)
 ) (
   input wire logic [p_lanes-1:0] i_static_lane, i_word_s8, i_word_s16,
   input wire logic [p_lanes-1:0] i_boundary_s8, i_boundary_s16,

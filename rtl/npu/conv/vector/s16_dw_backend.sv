@@ -2,7 +2,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 // 使用共享部分和存储、公共量化流水和DMA写回处理空间结果。
-module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12) (
+module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channels=16) (
   input wire logic clk, rst_n, i_enable, i_flush, i_dma_abort, i_storage_error,
   input wire logic i_pool_mode, i_pool_start,
   output logic o_pool_start_ready,
@@ -111,7 +111,7 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12) (
     .i_quant_rsp_data(i_quant_rsp_data),.i_quant_rsp_error(i_quant_rsp_error),.o_quant_flush(o_quant_flush),.i_quant_idle(i_quant_idle),
     .o_result_valid(quant_valid),.i_result_ready(quant_ready),.o_result_tag(quant_tag),.o_result(quant_result),
     .o_busy(quant_busy),.o_fault(quant_fault),.o_range_fault(quant_range_fault),.o_storage_fault(quant_storage_fault));
-  s16_output_dma_bridge #(.p_bus_width(p_bus_width)) u_write (
+  s16_output_dma_bridge #(.p_bus_width(p_bus_width), .p_channels(p_channels)) u_write (
     .clk(clk),.rst_n(rst_n),.i_flush(i_flush || i_storage_error || (bridge_owner_pool ? i_pool_cancel : quant_fault)),.i_dma_abort(i_dma_abort),
     .i_start(dw_start_fire || pool_start_fire),.o_start_ready(bridge_ready),
     .i_base(i_pool_mode ? i_pool_address : i_snapshot_address),.i_count(i_pool_mode ? i_pool_count : i_snapshot_count),

@@ -38,7 +38,7 @@ module ia_ps_shared_ram #(
     parameter int TOTAL_BYTES     = 14336,
     parameter int IA_ADDR_BITS    = $clog2(TOTAL_BYTES / 16),
     parameter int PS_ADDR_BITS    = $clog2(TOTAL_BYTES / 16),
-    parameter int BANK_COUNT_BITS = $clog2(TOTAL_BYTES / BANK_BYTES + 1)
+    localparam int BANK_COUNT_BITS = $clog2(TOTAL_BYTES / BANK_BYTES + 1)
 ) (
     input  wire logic                       clk,                  // 模块工作时钟
     input  wire logic                       rst_n,                // 低有效异步复位

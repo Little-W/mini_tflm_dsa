@@ -4,7 +4,7 @@
 // 权重采用异步读取，计算单元在发射周期接收当前卷积核位置的数据。
 module vector_weight_bank #(
   parameter integer DEPTH=49,
-  parameter integer ADDRESS_BITS=$clog2(DEPTH)>0 ? $clog2(DEPTH) : 1
+  localparam integer ADDRESS_BITS=$clog2(DEPTH)>0 ? $clog2(DEPTH) : 1
 ) (
   input wire clk /* 模块工作时钟。 */, write_enable /* 允许写入当前卷积核位置的权重。 */,
   input wire [31:0] write_address /* 待写权重的卷积核位置索引。 */, read_address /* 当前计算所需的卷积核位置索引。 */,

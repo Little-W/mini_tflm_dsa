@@ -5,7 +5,7 @@
 module vector_weight_store #(
     parameter int p_channels = 16,
     parameter int p_depth = 49,
-    parameter int p_address_width = (p_depth < 2) ? 1 : $clog2(p_depth)
+    localparam int p_address_width = (p_depth < 2) ? 1 : $clog2(p_depth)
 ) (
     input wire logic clk, // 模块工作时钟。
     input wire logic i_wr_en, // 允许接收本周期的权重写入。

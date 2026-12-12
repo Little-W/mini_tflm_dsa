@@ -7,7 +7,7 @@ module s16_avg_pool_parallel #(
   parameter int unsigned p_count_width = $clog2(p_max_taps+1),
   parameter int unsigned p_lanes = 4,
   parameter bit p_pipeline = 1'b1,
-  parameter int unsigned p_lane_width = p_lanes > 1 ? $clog2(p_lanes) : 1
+  localparam int unsigned p_lane_width = p_lanes > 1 ? $clog2(p_lanes) : 1
 ) (
   input wire logic clk, rst_n, i_enable, i_abort, i_valid,
   output logic o_ready,

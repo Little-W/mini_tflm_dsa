@@ -5,7 +5,7 @@
 module conv_stream_step_hit #(
   parameter int unsigned p_steps = 9,
   parameter int unsigned p_tags = 3,
-  parameter int unsigned p_tag_width = $clog2(p_tags)
+  localparam int unsigned p_tag_width = $clog2(p_tags)
 ) (
   input wire logic [p_steps-1:0] i_select, // 当前传输长度的独热选择
   input wire logic [p_steps-1:0][p_tag_width-1:0] i_tag, // 各固定步长对应的数据字编号

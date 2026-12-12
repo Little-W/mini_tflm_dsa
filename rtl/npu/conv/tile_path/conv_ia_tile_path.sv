@@ -13,9 +13,9 @@ module conv_ia_tile_path #( // 将虚拟矩阵分块地址转换为卷积窗口�
   parameter int BUS_WIDTH=32,
   parameter int DMA_MAX_BYTES=256*(BUS_WIDTH/8),
   parameter int CACHE_SETS=128, CACHE_WAYS=2, LINE_BYTES=16,
-  parameter int SW=(CACHE_BLOCKS<=1 ? 1 : $clog2(CACHE_BLOCKS)),
-  parameter int CW=$clog2(SIZE),
-  parameter int RW=$clog2(SIZE+1)
+  localparam int SW=(CACHE_BLOCKS<=1 ? 1 : $clog2(CACHE_BLOCKS)),
+  localparam int CW=$clog2(SIZE),
+  localparam int RW=$clog2(SIZE+1)
 ) (
   input logic clk /* 模块工作时钟。 */,rst_n /* 低有效复位输入。 */,
   input logic init_cfg, // 接收卷积配置并初始化虚拟矩阵地址范围。

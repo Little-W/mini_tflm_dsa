@@ -3,6 +3,7 @@ module compute_core #(
     parameter int unsigned SIZE       = 16,
     parameter int unsigned DATA_WIDTH = 16,
     parameter int unsigned WEIGHT_WIDTH = 16,
+    parameter int unsigned ACC_WIDTH = 32,
     parameter int unsigned PS_FRAME_COUNT = SIZE,
     parameter int unsigned MAX_IA_REUSE = 2,
     parameter int unsigned PS_STORAGE_ROWS = 0,
@@ -115,7 +116,7 @@ module compute_core #(
     localparam int unsigned PS_EFFECTIVE_FRAME_COUNT =
         (PS_FRAME_COUNT < 1) ? MAX_IA_REUSE : PS_FRAME_COUNT;
 
-    bias_mux #(.SIZE(SIZE), .DATA_WIDTH(32)) u_bias_mux (
+    bias_mux #(.SIZE(SIZE), .DATA_WIDTH(ACC_WIDTH)) u_bias_mux (
         .bias_sleep(bias_sleep), .bias_in(bias_in), .ps_in(ps_data_out),
         .sum_in(bias_or_ps_sum)
     );
@@ -123,7 +124,7 @@ module compute_core #(
     // 每块权重在提交前完成 SIZE 次装载，预取寄存器采用覆盖写入。
     ws_systolic_array #(
         .SIZE(SIZE), .DATA_IN_WIDTH(DATA_WIDTH), .WEIGHT_WIDTH(WEIGHT_WIDTH),
-        .ACC_WIDTH(32), .p_exchange_weights(1'b0)
+        .ACC_WIDTH(ACC_WIDTH), .p_exchange_weights(1'b0)
     ) u_systolic_array (
         .clk(clk), .rst_n(rst_n),
         .store_weight_req(store_weight_req), .weight_commit(weight_commit),
@@ -133,7 +134,7 @@ module compute_core #(
 
     ps_buffer #(
         .SIZE      (SIZE),
-        .DATA_WIDTH(32),
+        .DATA_WIDTH(ACC_WIDTH),
         .FRAME_COUNT(PS_EFFECTIVE_FRAME_COUNT),
         .MAX_IA_REUSE(MAX_IA_REUSE),
         .STORAGE_ROWS(PS_STORAGE_ROWS),
