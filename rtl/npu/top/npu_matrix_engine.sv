@@ -43,184 +43,188 @@ module npu_matrix_engine #(
     parameter bit p_int8_profile = 1'b0,
     parameter int unsigned p_acc_width = 32'd32
 ) (
-    input wire logic i_abort_pending, // 当前任务正在等待终止和资源释放。
-    input wire logic [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
-    input wire logic i_bias_dma_done, // 偏置 DMA：当前传输完成。
-    input wire logic [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_col_base, // 偏置 DMA：返回数据的首个写入列号。
-    input wire logic signed [7:0] i_bias_dma_wr_data [p_bus_width/8], // 偏置 DMA：返回的逐通道写入数据。
-    input wire logic [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_row, // 偏置 DMA：返回数据的写入行号。
-    input wire logic i_bias_dma_wr_valid [p_bus_width/8], // 偏置 DMA：返回数据各通道的写入有效标志。
-    input wire logic i_calc_start, // 开始接收新的计算任务。
-    input wire logic i_cfg_16bits_ia, // 输入激活采用十六位元素。
-    input wire logic i_cfg_16x8, // 选择十六位输入与八位权重的计算格式。
-    input wire logic [p_reg_width-1:0] i_cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
-    input wire logic [p_reg_width-1:0] i_cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
+    input wire i_abort_pending, // 当前任务正在等待终止和资源释放。
+    input wire [p_reg_width-1:0] i_bias_base, // 偏置数组的字节基址。
+    input wire i_bias_dma_done, // 偏置 DMA：当前传输完成。
+    input wire [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_col_base, // 偏置 DMA：返回数据的首个写入列号。
+    input wire signed [7:0] i_bias_dma_wr_data [p_bus_width/8], // 偏置 DMA：返回的逐通道写入数据。
+    input wire [$clog2(p_bias_dma_size)-1:0] i_bias_dma_wr_row, // 偏置 DMA：返回数据的写入行号。
+    input wire i_bias_dma_wr_valid [p_bus_width/8], // 偏置 DMA：返回数据各通道的写入有效标志。
+    input wire i_calc_start, // 开始接收新的计算任务。
+    input wire i_cfg_16bits_ia, // 输入激活采用十六位元素。
+    input wire i_cfg_16x8, // 选择十六位输入与八位权重的计算格式。
+    input wire [p_reg_width-1:0] i_cfg_col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
+    input wire [p_reg_width-1:0] i_cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
     input wire conv_im2col_pkg::conv_cfg_t i_cfg_conv, // 卷积的图像、卷积核及步长配置。
-    input wire logic i_cfg_conv_enable, // 启用卷积窗口展开。
-    input wire logic i_cfg_dataflow_mode, // 请求的数据流模式，置位选择输入驻留。
-    input wire logic i_cfg_dataflow_mode_eff, // 经过能力配置筛选的数据流模式。
-    input wire logic [p_reg_width-1:0] i_cfg_ia_reuse_num, // 流式操作数分块的复用数量。
-    input wire logic i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
-    input wire logic [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
-    input wire logic [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
-    input wire logic i_cfg_vector_enable, // 启用向量计算任务。
-    input wire logic [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
-    input wire logic clk, // 模块工作时钟。
+    input wire i_cfg_conv_enable, // 启用卷积窗口展开。
+    input wire i_cfg_dataflow_mode, // 请求的数据流模式，置位选择输入驻留。
+    input wire i_cfg_dataflow_mode_eff, // 经过能力配置筛选的数据流模式。
+    input wire [p_reg_width-1:0] i_cfg_ia_reuse_num, // 流式操作数分块的复用数量。
+    input wire i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
+    input wire [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
+    input wire [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
+    input wire [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
+    input wire i_cfg_vector_enable, // 启用向量计算任务。
+    input wire [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
+    input wire clk, // 模块工作时钟。
     input wire conv_im2col_pkg::conv_cfg_t i_conv_cfg_q, // 已保存的卷积配置。
-    input wire logic rst_n, // 低有效复位输入。
-    input wire logic [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
-    input wire logic i_ia_dma_busy, // 输入激活 DMA：正在执行传输。
-    input wire logic i_ia_dma_done, // 输入激活 DMA：当前传输完成。
-    input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_col_base, // 输入激活 DMA：返回数据的首个写入列号。
-    input wire logic signed [p_ia_data_width-1:0] i_ia_dma_wr_data [p_matrix_input_lanes], // 输入激活 DMA：返回的逐通道写入数据。
-    input wire logic [$clog2(p_size)-1:0] i_ia_dma_wr_row, // 输入激活 DMA：返回数据的写入行号。
-    input wire logic [p_ia_cache_slot_w-1:0] i_ia_dma_wr_slot, // 输入激活 DMA：返回数据的缓存槽号。
-    input wire logic i_ia_dma_wr_valid [p_matrix_input_lanes], // 输入激活 DMA：返回数据各通道的写入有效标志。
-    input wire logic [127:0] i_ia_ram_read_data [0:1], // 输入激活共享存储：各端口返回的读取数据。
-    input wire logic [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
-    input wire logic i_kernel_dma_busy, // 卷积核 DMA：正在执行传输。
-    input wire logic i_kernel_dma_done, // 卷积核 DMA：当前传输完成。
-    input wire logic [$clog2(p_size)-1:0] i_kernel_dma_wr_col_base, // 卷积核 DMA：返回数据的首个写入列号。
-    input wire logic signed [p_kernel_data_width-1:0] i_kernel_dma_wr_data [p_matrix_input_lanes], // 卷积核 DMA：返回的逐通道写入数据。
-    input wire logic [$clog2(p_size)-1:0] i_kernel_dma_wr_row, // 卷积核 DMA：返回数据的写入行号。
-    input wire logic i_kernel_dma_wr_slot, // 卷积核 DMA：返回数据的缓存槽号。
-    input wire logic i_kernel_dma_wr_valid [p_matrix_input_lanes], // 卷积核 DMA：返回数据各通道的写入有效标志。
-    input wire logic [p_reg_width-1:0] i_lhs_base, // 左操作数矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_lhs_row_stride_b, // 左操作数相邻行的字节间隔。
-    input wire logic signed [p_reg_width-1:0] i_lhs_zp, // 左操作数的量化零点。
-    input wire logic i_load_bias_granted, // 偏置读取已获得共享 DMA 资源授权。
-    input wire logic i_load_ia_granted, // 输入激活读取已获得共享 DMA 资源授权。
-    input wire logic i_load_weight_granted, // 卷积核读取已获得共享 DMA 资源授权。
-    input wire logic [p_reg_width-1:0] i_m, // 矩阵计算的输出列数。
-    input wire logic [p_reg_width-1:0] i_n, // 矩阵计算的归约长度。
-    input wire logic i_oa_calc_over, // 输出流水线全部写回完成。
-    input wire logic [31:0] i_ps_control_q, // 已保存的部分和容量及格式控制字段。
-    input wire logic [127:0] i_ps_ram_read_data [0:3], // 部分和共享存储：各端口返回的读取数据。
-    input wire logic signed [p_reg_width-1:0] i_q_mult_pt, // 逐张量量化乘数或逐通道乘数数组地址。
-    input wire logic signed [p_reg_width-1:0] i_q_shift_pt, // 逐张量量化移位量或逐通道移位数组地址。
-    input wire logic i_quant_params_valid, // 输出流水线量化参数已准备完成。
-    input wire logic i_requant_group_ready, // 输出流水线量化器可接收下一组输入。
-    input wire logic [p_reg_width-1:0] i_rhs_base, // 右操作数矩阵的字节基址。
-    input wire logic [p_reg_width-1:0] i_rhs_col_stride_b, // 右操作数相邻列的字节间隔。
-    input wire logic signed [p_reg_width-1:0] i_rhs_zp, // 右操作数的量化零点。
-    input wire logic i_run_conv, // 当前已接收任务采用卷积模式。
-    input wire logic i_run_lhs_tile_packed, // 当前任务的左操作数采用分块打包存储。
-    input wire logic i_run_rhs_tile_packed, // 当前任务的右操作数采用分块打包存储。
-    input wire logic i_run_vector, // 当前已接收任务采用向量模式。
-    input wire logic i_sa_ready, // 计算阵列及其控制逻辑允许接收任务。
-    input wire logic i_task_completion_accept, // 本周期接收任务完成响应的事件。
-    input wire logic i_use_per_channel, // 请求使用逐通道量化参数。
-    input wire logic i_vector_start_fire, // 本周期开始向量任务的事件。
-    output logic signed [31:0] o_acc_data_out [p_size], // 脉动阵列累加结果向量。
-    output logic o_acc_data_valid, // 脉动阵列累加结果有效。
-    input wire logic i_out_inplace_busy, // 统一输出池仍有未读完的原地覆写行。
-    output logic o_acc_inplace_valid, // 当前输出行采用原地覆写 PS 槽位。
-    output logic [p_shared_ps_addr_width-1:0] o_acc_inplace_addr, // 当前输出行的原地覆写 PS 行地址。
-    output logic [p_reg_width-1:0] o_bias_dma_base_addr, // 偏置 DMA：传输起始字节地址。
-    output logic [7:0] o_bias_dma_burst_len_m1, // 偏置 DMA：每行突发的传输拍数减一。
-    output logic [p_reg_width-1:0] o_bias_dma_rows_to_read, // 偏置 DMA：本次传输需要读取的行数。
-    output logic o_bias_dma_start, // 偏置 DMA：启动已获授权的传输。
-    output logic o_cfg_commit, // 配置准备完成提交脉冲（供共享存储配置与操作数缓存桥采样）。
-    output logic [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
-    output logic o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
-    output logic o_controller_done_valid, // 矩阵调度控制器的完成响应有效。
-    output logic [1:0] o_controller_err_code, // 矩阵调度控制器的完成错误码。
-    output logic o_coord_hint_valid, // 候选坐标有效，未经接收不得改变任务。
-    input wire logic i_coord_hint_ready = 1'b0, // 坐标准备模块能够接收候选。
-    input wire logic i_coord_hint_ready_early = 1'b0, // 不含全体取消条件的提前接收资格。
-    input wire logic i_coord_final_ready = 1'b0, // 坐标准备模块能够接收完整描述。
-    output logic [15:0] o_coord_hint_id, // 候选坐标事务编号。
-    output logic [15:0] o_coord_hint_config, // 候选坐标配置编号。
-    output logic [31:0] o_coord_hint_p0, // 候选行坐标，未经接收不得改变任务。
-    output logic [31:0] o_coord_hint_q0, // 候选归约坐标，未经接收不得改变任务。
-    output logic o_coord_final_valid, // 请求字段候选有效，未经接收不得改变任务。
-    output logic [15:0] o_coord_final_id, // 完整描述对应的事务编号。
-    output logic [15:0] o_coord_final_config, // 完整描述对应的配置编号。
-    output logic [191:0] o_coord_final_fields, // 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务。
-    output logic o_coord_cancel_valid, // 指定候选需要撤销。
-    output logic [15:0] o_coord_cancel_id, // 被撤销候选的事务编号。
-    output logic [15:0] o_coord_cancel_config, // 被撤销候选的配置编号。
-    output logic o_coord_cancel_all, // 清除全部候选及其准备结果。
-    output logic [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
-    output logic [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
-    output logic o_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
-    output logic o_exec_dma_job_init, // 初始化本任务的 DMA 执行状态。
-    output logic [31:0] o_exec_dst_base, // 当前执行任务的输出起始字节地址。
-    output logic o_exec_init_oa, // 初始化输出流水线写回控制。
-    output logic o_exec_init_requant, // 初始化输出流水线量化配置。
-    output logic [31:0] o_exec_k, // 当前执行任务的输出行数。
-    output logic [31:0] o_exec_m, // 当前执行任务的输出列数。
-    output logic signed [31:0] o_exec_q_mult, // 当前执行任务的量化乘数或乘数表地址。
-    output logic signed [31:0] o_exec_q_shift, // 当前执行任务的量化移位或移位表地址。
-    output logic [31:0] o_exec_stream_k, // 当前执行任务的量化流式行数。
-    output logic [31:0] o_exec_stream_m, // 当前执行任务的量化流式列数。
-    output logic o_frame_mode_q, // 当前任务采用帧调度方式。
-    output logic o_frame_scheduler_ready, // 帧调度器允许接收新任务。
-    output logic [p_reg_width-1:0] o_ia_dma_base_addr, // 输入激活 DMA：传输起始字节地址。
-    output logic [7:0] o_ia_dma_burst_len_m1, // 输入激活 DMA：每行突发的传输拍数减一。
-    output logic [p_reg_width-1:0] o_ia_dma_group, // 输入激活 DMA：卷积请求所属的通道组号。
-    output logic o_ia_dma_im2col, // 输入激活 DMA：启用卷积窗口展开读取。
-    output logic signed [p_reg_width-1:0] o_ia_dma_lhs_zp, // 输入激活 DMA：读取数据使用的量化零点。
-    output logic [p_reg_width-1:0] o_ia_dma_p0, // 输入激活 DMA：卷积展开矩阵的输出位置起点。
-    output logic [p_reg_width-1:0] o_ia_dma_q0, // 输入激活 DMA：卷积展开矩阵的归约位置起点。
-    output logic [p_reg_width-1:0] o_ia_dma_row_stride, // 输入激活 DMA：相邻数据行的字节间隔。
-    output logic [p_reg_width-1:0] o_ia_dma_rows_to_read, // 输入激活 DMA：本次传输需要读取的行数。
-    output logic [p_ia_cache_slot_w-1:0] o_ia_dma_slot_id, // 输入激活 DMA：读取结果写入的缓存槽号。
-    output logic o_ia_dma_start, // 输入激活 DMA：启动已获授权的传输。
-    output logic o_ia_dma_use_16bits, // 输入激活 DMA：按十六位元素组织读取结果。
-    output logic o_ia_prefetch_idle, // 输入激活预取逻辑已空闲。
-    output logic [p_shared_ia_addr_width-1:0] o_ia_ram_read_addr [0:1], // 输入激活共享存储：各端口读取地址。
-    output logic [1:0] o_ia_ram_read_en, // 输入激活共享存储：各端口读取使能。
-    output logic [127:0] o_ia_ram_shared_write_data, // 输入激活共享存储：各写入端口共用的数据。
-    output logic [p_shared_ia_addr_width-1:0] o_ia_ram_write_addr [0:1], // 输入激活共享存储：各端口写入地址。
-    output logic [127:0] o_ia_ram_write_data [0:1], // 输入激活共享存储：各端口写入数据。
-    output logic [1:0] o_ia_ram_write_en, // 输入激活共享存储：各端口写入使能。
-    output logic [15:0] o_ia_ram_write_mask [0:1], // 输入激活共享存储：各端口的字节写入掩码。
-    output logic [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
-    output logic o_inner_done_valid, // 内部执行控制器的完成响应有效。
-    output logic [1:0] o_inner_err_code, // 内部执行控制器的完成错误码。
-    output logic o_is_mode, // 当前矩阵任务采用输入驻留模式。
-    output logic [p_reg_width-1:0] o_kernel_dma_base_addr, // 卷积核 DMA：传输起始字节地址。
-    output logic [7:0] o_kernel_dma_burst_len_m1, // 卷积核 DMA：每行突发的传输拍数减一。
-    output logic [p_reg_width-1:0] o_kernel_dma_group, // 卷积核 DMA：卷积请求所属的通道组号。
-    output logic o_kernel_dma_im2col, // 卷积核 DMA：启用卷积窗口展开读取。
-    output logic signed [p_reg_width-1:0] o_kernel_dma_lhs_zp, // 卷积核 DMA：读取数据使用的量化零点。
-    output logic [p_reg_width-1:0] o_kernel_dma_p0, // 卷积核 DMA：卷积展开矩阵的输出位置起点。
-    output logic [p_reg_width-1:0] o_kernel_dma_q0, // 卷积核 DMA：卷积展开矩阵的归约位置起点。
-    output logic [p_reg_width-1:0] o_kernel_dma_row_stride, // 卷积核 DMA：相邻数据行的字节间隔。
-    output logic [p_reg_width-1:0] o_kernel_dma_rows_to_read, // 卷积核 DMA：本次传输需要读取的行数。
-    output logic o_kernel_dma_slot_id, // 卷积核 DMA：读取结果写入的缓存槽号。
-    output logic o_kernel_dma_start, // 卷积核 DMA：启动已获授权的传输。
-    output logic o_kernel_dma_use_16bits, // 卷积核 DMA：按十六位元素组织读取结果。
-    output logic o_kernel_prefetch_idle, // 卷积核预取逻辑已空闲。
-    output logic o_load_bias_req, // 偏置读取的 DMA 资源请求。
-    output logic o_load_ia_req, // 输入激活读取的 DMA 资源请求。
-    output logic o_load_weight_req, // 卷积核读取的 DMA 资源请求。
-    output logic o_ps_capacity_fault, // 部分和存储容量不足或访问越界。
-    output logic [p_shared_ps_addr_width-1:0] o_ps_ram_read_addr [0:3], // 部分和共享存储：各端口读取地址。
-    output logic [3:0] o_ps_ram_read_en, // 部分和共享存储：各端口读取使能。
-    output logic [p_shared_ps_addr_width-1:0] o_ps_ram_write_addr [0:3], // 部分和共享存储：各端口写入地址。
-    output logic [127:0] o_ps_ram_write_data [0:3], // 部分和共享存储：各端口写入数据。
-    output logic [3:0] o_ps_ram_write_en, // 部分和共享存储：各端口写入使能。
-    output logic [31:0] o_requant_group_rows, // 送往输出流水线的量化分组行数。
-    output logic o_run_16x8, // 当前任务采用十六位乘八位格式。
-    output logic o_run_compact, // 当前任务使用紧凑的八位输入存储。
-    output logic o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
-    output logic [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
-    output logic o_tile_calc_over, // 当前累加结果为分块最后一行。
-    output logic o_use_per_channel_eff, // 当前任务启用逐通道量化参数。
-    input wire logic i_zo_perturb_en = 1'b0,
-    input wire logic i_zo_seed_load = 1'b0,
-    input wire logic i_zo_rwh_en = 1'b0,
-    input wire logic [3:0] i_zo_num_classes = 4'd0,
-    input wire logic [5:0] i_zo_h_idx = 6'd0,
-    input wire logic i_zo_coord_en = 1'b0,
-    input wire logic i_zo_mu_sel = 1'b0,
-    input wire logic [p_size-1:0] i_zo_lfsr_z = '0,
-    output logic o_zo_lfsr_step
+    input wire rst_n, // 低有效复位输入。
+    input wire [p_reg_width-1:0] i_dst_base, // 输出矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_dst_row_stride_b, // 输出矩阵相邻行的字节间隔。
+    input wire i_ia_dma_busy, // 输入激活 DMA：正在执行传输。
+    input wire i_ia_dma_done, // 输入激活 DMA：当前传输完成。
+    input wire [$clog2(p_size)-1:0] i_ia_dma_wr_col_base, // 输入激活 DMA：返回数据的首个写入列号。
+    input wire signed [p_ia_data_width-1:0] i_ia_dma_wr_data [p_matrix_input_lanes], // 输入激活 DMA：返回的逐通道写入数据。
+    input wire [$clog2(p_size)-1:0] i_ia_dma_wr_row, // 输入激活 DMA：返回数据的写入行号。
+    input wire [p_ia_cache_slot_w-1:0] i_ia_dma_wr_slot, // 输入激活 DMA：返回数据的缓存槽号。
+    input wire i_ia_dma_wr_valid [p_matrix_input_lanes], // 输入激活 DMA：返回数据各通道的写入有效标志。
+    input wire [127:0] i_ia_ram_read_data [0:1], // 输入激活共享存储：各端口返回的读取数据。
+    input wire [p_reg_width-1:0] i_k, // 矩阵计算的输出行数。
+    input wire i_kernel_dma_busy, // 卷积核 DMA：正在执行传输。
+    input wire i_kernel_dma_done, // 卷积核 DMA：当前传输完成。
+    input wire [$clog2(p_size)-1:0] i_kernel_dma_wr_col_base, // 卷积核 DMA：返回数据的首个写入列号。
+    input wire signed [p_kernel_data_width-1:0] i_kernel_dma_wr_data [p_matrix_input_lanes], // 卷积核 DMA：返回的逐通道写入数据。
+    input wire [$clog2(p_size)-1:0] i_kernel_dma_wr_row, // 卷积核 DMA：返回数据的写入行号。
+    input wire i_kernel_dma_wr_slot, // 卷积核 DMA：返回数据的缓存槽号。
+    input wire i_kernel_dma_wr_valid [p_matrix_input_lanes], // 卷积核 DMA：返回数据各通道的写入有效标志。
+    input wire [p_reg_width-1:0] i_lhs_base, // 左操作数矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_lhs_row_stride_b, // 左操作数相邻行的字节间隔。
+    input wire signed [p_reg_width-1:0] i_lhs_zp, // 左操作数的量化零点。
+    input wire i_load_bias_granted, // 偏置读取已获得共享 DMA 资源授权。
+    input wire i_load_ia_granted, // 输入激活读取已获得共享 DMA 资源授权。
+    input wire i_load_weight_granted, // 卷积核读取已获得共享 DMA 资源授权。
+    input wire [p_reg_width-1:0] i_m, // 矩阵计算的输出列数。
+    input wire [p_reg_width-1:0] i_n, // 矩阵计算的归约长度。
+    input wire i_oa_calc_over, // 输出流水线全部写回完成。
+    input wire [31:0] i_ps_control_q, // 已保存的部分和容量及格式控制字段。
+    input wire [127:0] i_ps_ram_read_data [0:3], // 部分和共享存储：各端口返回的读取数据。
+    input wire signed [p_reg_width-1:0] i_q_mult_pt, // 逐张量量化乘数或逐通道乘数数组地址。
+    input wire signed [p_reg_width-1:0] i_q_shift_pt, // 逐张量量化移位量或逐通道移位数组地址。
+    input wire i_quant_params_valid, // 输出流水线量化参数已准备完成。
+    input wire i_requant_group_ready, // 输出流水线量化器可接收下一组输入。
+    input wire [p_reg_width-1:0] i_rhs_base, // 右操作数矩阵的字节基址。
+    input wire [p_reg_width-1:0] i_rhs_col_stride_b, // 右操作数相邻列的字节间隔。
+    input wire signed [p_reg_width-1:0] i_rhs_zp, // 右操作数的量化零点。
+    input wire i_run_conv, // 当前已接收任务采用卷积模式。
+    input wire i_run_lhs_tile_packed, // 当前任务的左操作数采用分块打包存储。
+    input wire i_run_rhs_tile_packed, // 当前任务的右操作数采用分块打包存储。
+    input wire i_run_vector, // 当前已接收任务采用向量模式。
+    input wire i_sa_ready, // 计算阵列及其控制逻辑允许接收任务。
+    input wire i_task_completion_accept, // 本周期接收任务完成响应的事件。
+    input wire i_use_per_channel, // 请求使用逐通道量化参数。
+    input wire i_vector_start_fire, // 本周期开始向量任务的事件。
+    output wire signed [31:0] o_acc_data_out [p_size], // 脉动阵列累加结果向量。
+    output wire o_acc_data_valid, // 脉动阵列累加结果有效。
+    input wire i_out_inplace_busy, // 统一输出池仍有未读完的原地覆写行。
+    output wire o_acc_inplace_valid, // 当前输出行采用原地覆写 PS 槽位。
+    output wire [p_shared_ps_addr_width-1:0] o_acc_inplace_addr, // 当前输出行的原地覆写 PS 行地址。
+    output wire [p_reg_width-1:0] o_bias_dma_base_addr, // 偏置 DMA：传输起始字节地址。
+    output wire [7:0] o_bias_dma_burst_len_m1, // 偏置 DMA：每行突发的传输拍数减一。
+    output wire [p_reg_width-1:0] o_bias_dma_rows_to_read, // 偏置 DMA：本次传输需要读取的行数。
+    output wire o_bias_dma_start, // 偏置 DMA：启动已获授权的传输。
+    output wire o_cfg_commit, // 配置准备完成提交脉冲（供共享存储配置与操作数缓存桥采样）。
+    output wire [2:0] o_cfg_valid_q, // 三个配置准备阶段的有效标志。
+    output wire o_single_group_bypass, // 单分组直通判定标志（供操作数读取缓存桥使用）。
+    output wire o_controller_done_valid, // 矩阵调度控制器的完成响应有效。
+    output wire [1:0] o_controller_err_code, // 矩阵调度控制器的完成错误码。
+    output wire o_coord_hint_valid, // 候选坐标有效，未经接收不得改变任务。
+    input wire i_coord_hint_ready = 1'b0, // 坐标准备模块能够接收候选。
+    input wire i_coord_hint_ready_early = 1'b0, // 不含全体取消条件的提前接收资格。
+    input wire i_coord_final_ready = 1'b0, // 坐标准备模块能够接收完整描述。
+    output wire [15:0] o_coord_hint_id, // 候选坐标事务编号。
+    output wire [15:0] o_coord_hint_config, // 候选坐标配置编号。
+    output wire [31:0] o_coord_hint_p0, // 候选行坐标，未经接收不得改变任务。
+    output wire [31:0] o_coord_hint_q0, // 候选归约坐标，未经接收不得改变任务。
+    output wire o_coord_final_valid, // 请求字段候选有效，未经接收不得改变任务。
+    output wire [15:0] o_coord_final_id, // 完整描述对应的事务编号。
+    output wire [15:0] o_coord_final_config, // 完整描述对应的配置编号。
+    output wire [191:0] o_coord_final_fields, // 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务。
+    output wire o_coord_cancel_valid, // 指定候选需要撤销。
+    output wire [15:0] o_coord_cancel_id, // 被撤销候选的事务编号。
+    output wire [15:0] o_coord_cancel_config, // 被撤销候选的配置编号。
+    output wire o_coord_cancel_all, // 清除全部候选及其准备结果。
+    output wire [31:0] o_conv_range_base [4], // 权重、偏置、乘数和移位数组的四个读取起始地址。
+    output wire [32:0] o_conv_range_end [4], // 四个允许读取区间的右端地址，不包含该地址。
+    output wire o_ctrl_sa_ready, // 矩阵调度控制器允许接收任务。
+    output wire o_exec_dma_job_init, // 初始化本任务的 DMA 执行状态。
+    output wire [31:0] o_exec_dst_base, // 当前执行任务的输出起始字节地址。
+    output wire o_exec_init_oa, // 初始化输出流水线写回控制。
+    output wire o_exec_init_requant, // 初始化输出流水线量化配置。
+    output wire [31:0] o_exec_k, // 当前执行任务的输出行数。
+    output wire [31:0] o_exec_m, // 当前执行任务的输出列数。
+    output wire signed [31:0] o_exec_q_mult, // 当前执行任务的量化乘数或乘数表地址。
+    output wire signed [31:0] o_exec_q_shift, // 当前执行任务的量化移位或移位表地址。
+    output wire [31:0] o_exec_stream_k, // 当前执行任务的量化流式行数。
+    output wire [31:0] o_exec_stream_m, // 当前执行任务的量化流式列数。
+    output wire o_frame_mode_q, // 当前任务采用帧调度方式。
+    output wire o_frame_scheduler_ready, // 帧调度器允许接收新任务。
+    output wire [p_reg_width-1:0] o_ia_dma_base_addr, // 输入激活 DMA：传输起始字节地址。
+    output wire [7:0] o_ia_dma_burst_len_m1, // 输入激活 DMA：每行突发的传输拍数减一。
+    output wire [p_reg_width-1:0] o_ia_dma_group, // 输入激活 DMA：卷积请求所属的通道组号。
+    output wire o_ia_dma_im2col, // 输入激活 DMA：启用卷积窗口展开读取。
+    output wire signed [p_reg_width-1:0] o_ia_dma_lhs_zp, // 输入激活 DMA：读取数据使用的量化零点。
+    output wire [p_reg_width-1:0] o_ia_dma_p0, // 输入激活 DMA：卷积展开矩阵的输出位置起点。
+    output wire [p_reg_width-1:0] o_ia_dma_q0, // 输入激活 DMA：卷积展开矩阵的归约位置起点。
+    output wire [p_reg_width-1:0] o_ia_dma_row_stride, // 输入激活 DMA：相邻数据行的字节间隔。
+    output wire [p_reg_width-1:0] o_ia_dma_rows_to_read, // 输入激活 DMA：本次传输需要读取的行数。
+    output wire [p_ia_cache_slot_w-1:0] o_ia_dma_slot_id, // 输入激活 DMA：读取结果写入的缓存槽号。
+    output wire o_ia_dma_start, // 输入激活 DMA：启动已获授权的传输。
+    output wire o_ia_dma_use_16bits, // 输入激活 DMA：按十六位元素组织读取结果。
+    output wire o_ia_prefetch_idle, // 输入激活预取逻辑已空闲。
+    output wire [p_shared_ia_addr_width-1:0] o_ia_ram_read_addr [0:1], // 输入激活共享存储：各端口读取地址。
+    output wire [1:0] o_ia_ram_read_en, // 输入激活共享存储：各端口读取使能。
+    output wire [127:0] o_ia_ram_shared_write_data, // 输入激活共享存储：各写入端口共用的数据。
+    output wire [p_shared_ia_addr_width-1:0] o_ia_ram_write_addr [0:1], // 输入激活共享存储：各端口写入地址。
+    output wire [127:0] o_ia_ram_write_data [0:1], // 输入激活共享存储：各端口写入数据。
+    output wire [1:0] o_ia_ram_write_en, // 输入激活共享存储：各端口写入使能。
+    output wire [15:0] o_ia_ram_write_mask [0:1], // 输入激活共享存储：各端口的字节写入掩码。
+    output wire [p_reg_width-1:0] o_ia_reuse_num_eff, // 当前容量允许的流式操作数分块复用数量。
+    output wire o_inner_done_valid, // 内部执行控制器的完成响应有效。
+    output wire [1:0] o_inner_err_code, // 内部执行控制器的完成错误码。
+    output wire o_is_mode, // 当前矩阵任务采用输入驻留模式。
+    output wire [p_reg_width-1:0] o_kernel_dma_base_addr, // 卷积核 DMA：传输起始字节地址。
+    output wire [7:0] o_kernel_dma_burst_len_m1, // 卷积核 DMA：每行突发的传输拍数减一。
+    output wire [p_reg_width-1:0] o_kernel_dma_group, // 卷积核 DMA：卷积请求所属的通道组号。
+    output wire o_kernel_dma_im2col, // 卷积核 DMA：启用卷积窗口展开读取。
+    output wire signed [p_reg_width-1:0] o_kernel_dma_lhs_zp, // 卷积核 DMA：读取数据使用的量化零点。
+    output wire [p_reg_width-1:0] o_kernel_dma_p0, // 卷积核 DMA：卷积展开矩阵的输出位置起点。
+    output wire [p_reg_width-1:0] o_kernel_dma_q0, // 卷积核 DMA：卷积展开矩阵的归约位置起点。
+    output wire [p_reg_width-1:0] o_kernel_dma_row_stride, // 卷积核 DMA：相邻数据行的字节间隔。
+    output wire [p_reg_width-1:0] o_kernel_dma_rows_to_read, // 卷积核 DMA：本次传输需要读取的行数。
+    output wire o_kernel_dma_slot_id, // 卷积核 DMA：读取结果写入的缓存槽号。
+    output wire o_kernel_dma_start, // 卷积核 DMA：启动已获授权的传输。
+    output wire o_kernel_dma_use_16bits, // 卷积核 DMA：按十六位元素组织读取结果。
+    output wire o_kernel_prefetch_idle, // 卷积核预取逻辑已空闲。
+    output wire o_load_bias_req, // 偏置读取的 DMA 资源请求。
+    output wire o_load_ia_req, // 输入激活读取的 DMA 资源请求。
+    output wire o_load_weight_req, // 卷积核读取的 DMA 资源请求。
+    output wire o_ps_capacity_fault, // 部分和存储容量不足或访问越界。
+    output wire [p_shared_ps_addr_width-1:0] o_ps_ram_read_addr [0:3], // 部分和共享存储：各端口读取地址。
+    output wire [3:0] o_ps_ram_read_en, // 部分和共享存储：各端口读取使能。
+    output wire [p_shared_ps_addr_width-1:0] o_ps_ram_write_addr [0:3], // 部分和共享存储：各端口写入地址。
+    output wire [127:0] o_ps_ram_write_data [0:3], // 部分和共享存储：各端口写入数据。
+    output wire [3:0] o_ps_ram_write_en, // 部分和共享存储：各端口写入使能。
+    output wire [31:0] o_requant_group_rows, // 送往输出流水线的量化分组行数。
+    output wire o_run_16x8, // 当前任务采用十六位乘八位格式。
+    output wire o_run_compact, // 当前任务使用紧凑的八位输入存储。
+    output wire o_shared_allocation_invalid, // 输入激活与部分和的共享容量分配无效。
+    output wire [31:0] o_shared_ia_banks_q, // 当前任务分配给输入激活的共享存储分组数。
+    output wire o_tile_calc_over, // 当前累加结果为分块最后一行。
+    output wire o_use_per_channel_eff, // 当前任务启用逐通道量化参数。
+    input wire i_zo_perturb_en = 1'b0,
+    input wire i_zo_seed_load = 1'b0,
+    input wire i_zo_rwh_en = 1'b0,
+    input wire [3:0] i_zo_num_classes = 4'd0,
+    input wire [5:0] i_zo_h_idx = 6'd0,
+    input wire i_zo_coord_en = 1'b0,
+    input wire i_zo_mu_sel = 1'b0,
+    input wire [p_size-1:0] i_zo_lfsr_z = '0,
+    output wire o_zo_lfsr_step
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_frame_mode_q_int;
+    assign o_frame_mode_q = o_frame_mode_q_int;
+
 
     localparam int unsigned IA_REUSE_NUM_MAX =
     (p_ia_slot_blocks < 2) ? 1 : (p_ia_slot_blocks / 2);
@@ -516,9 +520,9 @@ typedef struct packed {
         else        operand_loader_flush_q <= cfg_stage2_fire;
     end
     assign o_cfg_commit          = cfg_stage2_fire;
-    assign direct_final_stream   = !o_frame_mode_q && direct_output_cfg;
-    assign requant_output_group  = o_frame_mode_q ? frame_exec_final : ia_output_pending;
-    assign requant_group_rows    = o_frame_mode_q ? frame_exec_rows : ps_frame_rows;
+    assign direct_final_stream   = !o_frame_mode_q_int && direct_output_cfg;
+    assign requant_output_group  = o_frame_mode_q_int ? frame_exec_final : ia_output_pending;
+    assign requant_group_rows    = o_frame_mode_q_int ? frame_exec_rows : ps_frame_rows;
     assign o_acc_data_out        = acc_data_out;
     assign o_acc_data_valid      = acc_data_valid;
     assign o_acc_inplace_valid   = acc_inplace_valid;
@@ -555,14 +559,14 @@ typedef struct packed {
     assign weight_stride_eff = o_is_mode ? i_lhs_row_stride_b : i_rhs_col_stride_b;
     assign weight_zp_eff = o_is_mode ? i_lhs_zp : i_rhs_zp;
     assign weight_use_16bits_eff = ((p_kernel_data_width > 8) && o_is_mode) ? run_use_16bits : 1'b0;
-    assign compute_bias_sleep = o_frame_mode_q ? !frame_exec_init : bias_sleep;
-    assign exec_stream_k = o_frame_mode_q ? frame_exec_rows : stream_k;
-    assign exec_stream_m = o_frame_mode_q ? frame_exec_cols : stream_m;
-    assign exec_n = o_frame_mode_q ? frame_command_k : run_n;
-    assign exec_k = o_frame_mode_q ? (o_is_mode ? frame_exec_cols : frame_exec_rows) : run_k;
-    assign exec_m = o_frame_mode_q ? (o_is_mode ? frame_exec_rows : frame_exec_cols) : run_m;
-    assign exec_w = o_frame_mode_q ? 32'd1 : w_reuse_num_eff;
-    assign exec_row_groups = o_frame_mode_q ? 32'd1 : i_cfg_row_groups;
+    assign compute_bias_sleep = o_frame_mode_q_int ? !frame_exec_init : bias_sleep;
+    assign exec_stream_k = o_frame_mode_q_int ? frame_exec_rows : stream_k;
+    assign exec_stream_m = o_frame_mode_q_int ? frame_exec_cols : stream_m;
+    assign exec_n = o_frame_mode_q_int ? frame_command_k : run_n;
+    assign exec_k = o_frame_mode_q_int ? (o_is_mode ? frame_exec_cols : frame_exec_rows) : run_k;
+    assign exec_m = o_frame_mode_q_int ? (o_is_mode ? frame_exec_rows : frame_exec_cols) : run_m;
+    assign exec_w = o_frame_mode_q_int ? 32'd1 : w_reuse_num_eff;
+    assign exec_row_groups = o_frame_mode_q_int ? 32'd1 : i_cfg_row_groups;
     // 帧分块数量通过并行条件加一计算，配置接收周期保持不变。
     generate if (p_frame_exec_enabled) begin : g_frame_row_tiles
         npu_frame_row_tiles #(.p_tile_size(p_size), .p_tile_shift(p_size_shift)) u_frame_row_tiles (
@@ -571,9 +575,9 @@ typedef struct packed {
     end else begin : g_no_frame_row_tiles
         assign exec_row_tiles = 32'd0;
     end endgenerate
-    assign exec_row_tail = o_frame_mode_q ? exec_row_tiles : i_cfg_row_tail_tiles;
-    assign exec_col_groups = o_frame_mode_q ? 32'd1 : i_cfg_col_groups;
-    assign exec_col_tail = o_frame_mode_q ? 32'd1 : i_cfg_col_tail_tiles;
+    assign exec_row_tail = o_frame_mode_q_int ? exec_row_tiles : i_cfg_row_tail_tiles;
+    assign exec_col_groups = o_frame_mode_q_int ? 32'd1 : i_cfg_col_groups;
+    assign exec_col_tail = o_frame_mode_q_int ? 32'd1 : i_cfg_col_tail_tiles;
     assign exec_channel = o_is_mode ? frame_exec_p0 : frame_exec_column;
         // 接收帧命令时保存三个地址的上下文，准备结果接收后启动计算控制器。
         assign frame_address_i_start = frame_command_start;
@@ -620,8 +624,8 @@ typedef struct packed {
             assign frame_address_o_weight_base = 32'd0;
             assign frame_address_o_dst_base   = 32'd0;
         end endgenerate
-    assign exec_ia_base = o_frame_mode_q ? frame_address_o_ia_base : ia_base_eff;
-    assign exec_weight_base = o_frame_mode_q ? frame_address_o_weight_base : weight_base_eff;
+    assign exec_ia_base = o_frame_mode_q_int ? frame_address_o_ia_base : ia_base_eff;
+    assign exec_weight_base = o_frame_mode_q_int ? frame_address_o_weight_base : weight_base_eff;
     // 偏置原始地址按六位并行检查，所有使用方复用完整位宽的非零结果。
     localparam int unsigned p_bias_zero_groups = (p_reg_width + 5) / 6;
     (* keep = 1 *) logic [p_bias_zero_groups-1:0] bias_zero_groups;
@@ -659,7 +663,7 @@ typedef struct packed {
         .i_base(bias_execution_address_i_base), .i_channel(bias_execution_address_i_channel),
         .o_address(bias_execution_address_o_address)
     );
-    assign exec_bias_base = o_frame_mode_q ?
+    assign exec_bias_base = o_frame_mode_q_int ?
             ((bias_base_nonzero && frame_exec_init) ?
                 exec_bias_address : 32'd0) : i_bias_base;
     // 两种数据流的地址条件并行计算，模式选择在完整零值检查之后完成。
@@ -670,22 +674,22 @@ typedef struct packed {
         .o_issue()
     );
     npu_bias_presence u_bias_presence (
-        .i_frame_mode(o_frame_mode_q), .i_base_nonzero(bias_base_nonzero),
+        .i_frame_mode(o_frame_mode_q_int), .i_base_nonzero(bias_base_nonzero),
         .i_frame_init(frame_exec_init),
         .i_address_zero(bias_zero_o_equal),
         .i_visible_base_nonzero(controller_bias_base_nonzero), .o_present(exec_bias_present),
         .o_frame_phase(exec_frame_bias_phase)
     );
-    assign exec_dst_base = o_frame_mode_q ? frame_address_o_dst_base : i_dst_base;
+    assign exec_dst_base = o_frame_mode_q_int ? frame_address_o_dst_base : i_dst_base;
     assign exec_q_mult = i_q_mult_pt +
-            ((o_frame_mode_q && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
+            ((o_frame_mode_q_int && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
     assign exec_q_shift = i_q_shift_pt +
-            ((o_frame_mode_q && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
-    assign exec_init_requant = init_cfg_requant && (!o_frame_mode_q || frame_exec_final);
-    assign exec_init_oa = init_cfg_oa && (!o_frame_mode_q || frame_exec_final);
-    assign o_exec_dma_job_init = frame_dma_init_q || (init_cfg_ia && !o_frame_mode_q);
+            ((o_frame_mode_q_int && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
+    assign exec_init_requant = init_cfg_requant && (!o_frame_mode_q_int || frame_exec_final);
+    assign exec_init_oa = init_cfg_oa && (!o_frame_mode_q_int || frame_exec_final);
+    assign o_exec_dma_job_init = frame_dma_init_q || (init_cfg_ia && !o_frame_mode_q_int);
     // 计算、部分和与输出资格提前形成，命令活动状态只参与最后的完成选择。
-    assign frame_complete_i_mode = o_frame_mode_q;
+    assign frame_complete_i_mode = o_frame_mode_q_int;
     assign frame_complete_i_active = frame_command_active;
     assign frame_complete_i_eligible = frame_execution_started &&
         (frame_compute_seen || partial_sum_calc_over) &&
@@ -704,7 +708,7 @@ typedef struct packed {
     end else begin : g_no_frame_complete
         assign frame_complete_o_complete = frame_complete_i_output_complete;
     end endgenerate
-        assign frame_command_ready = o_frame_mode_q && frame_address_o_start_rdy && ps_frame_ready && o_ctrl_sa_ready && !o_inner_done_valid && !i_abort_pending;
+        assign frame_command_ready = o_frame_mode_q_int && frame_address_o_start_rdy && ps_frame_ready && o_ctrl_sa_ready && !o_inner_done_valid && !i_abort_pending;
         assign frame_command_start = frame_command_valid && frame_command_ready;
         // 地址准备期间保持执行状态为空，计算完成信息只属于已经启动的当前帧。
         always_ff @(posedge clk or negedge rst_n) begin
@@ -721,7 +725,7 @@ typedef struct packed {
         generate if (p_frame_exec_enabled) begin : g_frame_state_regs
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    o_frame_mode_q <= 1'b0;
+                    o_frame_mode_q_int <= 1'b0;
                     frame_whole_rows_q <= 1'b0;
                     frame_dma_init_q <= 1'b0;
                     stationary_valid <= 1'b0; stationary_q0 <= '0; stationary_column <= '0; frame_stationary_hit <= 1'b0;
@@ -730,10 +734,10 @@ typedef struct packed {
                 end else begin
                     frame_dma_init_q <= cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
                     if (cfg_stage2_fire) begin
-                        o_frame_mode_q <= use_frame_commands_s2;
+                        o_frame_mode_q_int <= use_frame_commands_s2;
                         frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
                         stationary_valid <= 1'b0;
-                    end else if (o_frame_mode_q && frame_execution_started && weight_commit) begin
+                    end else if (o_frame_mode_q_int && frame_execution_started && weight_commit) begin
                         stationary_valid <= 1'b1;
                         stationary_q0 <= frame_command_q0;
                         stationary_column <= frame_command_column;
@@ -753,7 +757,7 @@ typedef struct packed {
                 end
             end
         end else begin : g_no_frame_state_regs
-            assign o_frame_mode_q       = 1'b0;
+            assign o_frame_mode_q_int       = 1'b0;
             assign frame_whole_rows_q   = 1'b0;
             assign frame_dma_init_q     = 1'b0;
             assign stationary_valid     = 1'b0;
@@ -776,8 +780,8 @@ typedef struct packed {
                 .ready(o_frame_scheduler_ready), .done_valid(frame_scheduler_done),
                 .done_ready(i_task_completion_accept && !i_run_vector), .err_code(frame_scheduler_error),
                 .command_valid(frame_command_valid), .command_ready(frame_command_ready),
-                .command_pressure(o_frame_mode_q && ps_frame_pressure),
-                .command_complete(o_frame_mode_q && frame_command_active && o_inner_done_valid && o_inner_err_code == 0),
+                .command_pressure(o_frame_mode_q_int && ps_frame_pressure),
+                .command_complete(o_frame_mode_q_int && frame_command_active && o_inner_done_valid && o_inner_err_code == 0),
                 .frame_id(frame_command_id), .p0(frame_command_p0), .q0(frame_command_q0),
                 .column0(frame_command_column), .rows(frame_command_rows), .cols(frame_command_cols),
                 .count_k(frame_command_k), .reserve_rows(frame_command_reserve),
@@ -798,8 +802,8 @@ typedef struct packed {
             assign frame_lookahead_q0 = 0; assign frame_lookahead_column = 0;
             assign frame_lookahead_cols = 0; assign frame_lookahead_k = 0;
         end endgenerate
-        assign o_controller_done_valid = o_frame_mode_q ? frame_scheduler_done : o_inner_done_valid;
-        assign o_controller_err_code = o_frame_mode_q ? frame_scheduler_error : o_inner_err_code;
+        assign o_controller_done_valid = o_frame_mode_q_int ? frame_scheduler_done : o_inner_done_valid;
+        assign o_controller_err_code = o_frame_mode_q_int ? frame_scheduler_error : o_inner_err_code;
     npu_controller #(
         .WEIGHT_WIDTH(p_kernel_data_width),
         .DATA_WIDTH  (p_ia_data_width),
@@ -841,12 +845,12 @@ typedef struct packed {
             .weight_commit(weight_commit),
         .weight_sending_done  (weight_sending_done),
         .weight_data_valid    (weight_data_valid),
-        .weight_resident      (o_frame_mode_q && frame_stationary_hit),
+        .weight_resident      (o_frame_mode_q_int && frame_stationary_hit),
             // 偏置加载器接口
             .bias_valid           (bias_group_valid),
             .bias_sleep           (bias_sleep),
             // 量化参数接口
-            .quant_params_valid   ((i_quant_params_valid || (o_frame_mode_q && !frame_exec_final)) &&
+            .quant_params_valid   ((i_quant_params_valid || (o_frame_mode_q_int && !frame_exec_final)) &&
                                    (!requant_output_group || i_requant_group_ready)),
         // 输出缓冲接口
         .fifo_full_flag       (fifo_issue_full_flag),
@@ -854,7 +858,7 @@ typedef struct packed {
             .oa_calc_over         (exec_oa_complete),
         // 任务完成握手接口
         .done_valid             (o_inner_done_valid),
-        .done_ready             (o_frame_mode_q || (i_task_completion_accept && !i_run_vector)),
+        .done_ready             (o_frame_mode_q_int || (i_task_completion_accept && !i_run_vector)),
         .err_code             (o_inner_err_code)
     );
         // 输入加载器
@@ -885,8 +889,8 @@ typedef struct packed {
         .cfg_compact(o_run_compact),
         .cfg_compact_offset(run_compact_offset),
         .cfg_cache_blocks(active_ia_cache_blocks),
-        .cfg_preserve_cache(o_frame_mode_q),
-        .cfg_prefetch_enable(p_frame_prefetch_enable && o_frame_mode_q && frame_whole_rows_q),
+        .cfg_preserve_cache(o_frame_mode_q_int),
+        .cfg_prefetch_enable(p_frame_prefetch_enable && o_frame_mode_q_int && frame_whole_rows_q),
         .cfg_global_reduction(run_n),
         .prefetch_idle(o_ia_prefetch_idle),
         .o_coord_hint_valid(ia_loader_o_coord_hint_valid),
@@ -902,9 +906,9 @@ typedef struct packed {
         .o_coord_cancel_valid(o_coord_cancel_valid), .o_coord_cancel_id(o_coord_cancel_id),
         .o_coord_cancel_config(o_coord_cancel_config), .o_coord_cancel_all(o_coord_cancel_all),
         .cache_flush(operand_loader_flush_q),
-        .cfg_p0_base(o_frame_mode_q ? frame_command_p0 : 32'd0),
-        .cfg_q0_base(o_frame_mode_q ? frame_command_q0 : 32'd0),
-        .cfg_cache_slot_base(o_frame_mode_q ? 32'(frame_cache_slot_base_q) : 32'd0),
+        .cfg_p0_base(o_frame_mode_q_int ? frame_command_p0 : 32'd0),
+        .cfg_q0_base(o_frame_mode_q_int ? frame_command_q0 : 32'd0),
+        .cfg_cache_slot_base(o_frame_mode_q_int ? 32'(frame_cache_slot_base_q) : 32'd0),
         .load_ia_req     (o_load_ia_req),
         .load_ia_granted (i_load_ia_granted),
             .send_ia_trigger (send_ia_trigger),
@@ -979,7 +983,7 @@ typedef struct packed {
                 .i_a({frame_lookahead_column, frame_lookahead_q0}),
                 .i_b({frame_command_column, frame_command_q0}), .o_equal(same_prediction)
             );
-            wire prediction_start = o_frame_mode_q && frame_command_active && frame_execution_started &&
+            wire prediction_start = o_frame_mode_q_int && frame_command_active && frame_execution_started &&
                 frame_lookahead_valid && !same_prediction;
             logic [31:0] product_low;
             logic [15:0] product_lh, product_hl;
@@ -1062,8 +1066,8 @@ typedef struct packed {
             ) u_kernel_loader (
         .clk                (clk),
         .rst_n              (rst_n),
-        .init_cfg           (init_cfg_weight && !(o_frame_mode_q && frame_stationary_hit)),
-        .cfg_command_mode   (p_frame_prefetch_enable && o_frame_mode_q),
+        .init_cfg           (init_cfg_weight && !(o_frame_mode_q_int && frame_stationary_hit)),
+        .cfg_command_mode   (p_frame_prefetch_enable && o_frame_mode_q_int),
         .cache_flush        (operand_loader_flush_q),
         .prefetch_valid     (weight_prefetch_valid),
         .prefetch_base_addr (weight_prefetch_base),
@@ -1076,8 +1080,8 @@ typedef struct packed {
         .o_admission_request(kernel_loader_o_admission_request),
         .cfg_im2col          (i_run_conv && o_is_mode),
         .cfg_tile_packed     (o_is_mode ? i_run_lhs_tile_packed : i_run_rhs_tile_packed),
-        .cfg_p0_base         (o_frame_mode_q ? frame_command_column : 32'd0),
-        .cfg_q0_base         (o_frame_mode_q ? frame_command_q0 : 32'd0),
+        .cfg_p0_base         (o_frame_mode_q_int ? frame_command_column : 32'd0),
+        .cfg_q0_base         (o_frame_mode_q_int ? frame_command_q0 : 32'd0),
         .load_weight_req    (o_load_weight_req),
         .load_weight_granted(i_load_weight_granted),
             .send_weight_trigger(send_weight_trigger),
@@ -1216,14 +1220,14 @@ typedef struct packed {
         .ps_ram_read_en(o_ps_ram_read_en), .ps_ram_read_addr(o_ps_ram_read_addr), .ps_ram_read_data(i_ps_ram_read_data),
         .ps_ram_write_en(o_ps_ram_write_en), .ps_ram_write_addr(o_ps_ram_write_addr), .ps_ram_write_data(o_ps_ram_write_data),
         .ps_capacity_fault(o_ps_capacity_fault),
-        .ps_frame_request((o_frame_mode_q ? (frame_command_valid || (frame_command_active && !frame_ps_accepted)) : ia_data_valid) && !i_abort_pending),
-        .ps_frame_id(o_frame_mode_q ? frame_command_id : p_ps_frame_id_w'(loader_frame_id)),
-        .ps_frame_reserve_rows(o_frame_mode_q ? frame_command_reserve : 32'd0),
+        .ps_frame_request((o_frame_mode_q_int ? (frame_command_valid || (frame_command_active && !frame_ps_accepted)) : ia_data_valid) && !i_abort_pending),
+        .ps_frame_id(o_frame_mode_q_int ? frame_command_id : p_ps_frame_id_w'(loader_frame_id)),
+        .ps_frame_reserve_rows(o_frame_mode_q_int ? frame_command_reserve : 32'd0),
         .ps_frame_pressure(ps_frame_pressure),
         .ps_frame_complete(ps_frame_complete),
-        .ps_frame_rows   (o_frame_mode_q ? frame_command_rows : ps_frame_rows),
-        .ps_frame_init   (o_frame_mode_q ? frame_command_init : ps_frame_init),
-        .ps_frame_final  (o_frame_mode_q ? frame_command_final : ps_frame_final),
+        .ps_frame_rows   (o_frame_mode_q_int ? frame_command_rows : ps_frame_rows),
+        .ps_frame_init   (o_frame_mode_q_int ? frame_command_init : ps_frame_init),
+        .ps_frame_final  (o_frame_mode_q_int ? frame_command_final : ps_frame_final),
         .ps_frame_ready  (ps_frame_ready),
         .clk             (clk),
         .rst_n           (rst_n),
@@ -1235,8 +1239,8 @@ typedef struct packed {
         .final_output_overlap(!o_is_mode && !use_per_channel_eff),
         .direct_final_stream(direct_final_stream),
         .ia_tile_start   (ia_tile_start),
-        .ia_calc_done    (o_frame_mode_q ? frame_command_final : ia_calc_done),
-        .ia_is_init_data (o_frame_mode_q ? frame_command_init : ia_is_init_data),
+        .ia_calc_done    (o_frame_mode_q_int ? frame_command_final : ia_calc_done),
+        .ia_is_init_data (o_frame_mode_q_int ? frame_command_init : ia_is_init_data),
         .ia_sending_done (ia_sending_done),
         .send_ia_trigger (send_ia_trigger),
         .bias_sleep      (compute_bias_sleep),
@@ -1307,7 +1311,7 @@ typedef struct packed {
         .i_ctrl_sa_ready(o_ctrl_sa_ready),
         .i_dst_base(i_dst_base),
         .i_dst_row_stride_b(i_dst_row_stride_b),
-        .i_frame_mode_q(o_frame_mode_q),
+        .i_frame_mode_q(o_frame_mode_q_int),
         .i_frame_scheduler_ready(o_frame_scheduler_ready),
         .i_k(i_k),
         .i_lhs_base(i_lhs_base),
@@ -1365,6 +1369,365 @@ typedef struct packed {
     wire unused_matrix_engine_sigs = ^{bias_valid, exec_frame_bias_phase,
         kernel_loader_o_admission_request, kernel_loader_o_quiescent,
         load_bias_done, load_weight_done};
+endmodule
+
+// ---- Folded from rtl/npu/top/npu_frame_complete_select.sv ----
+// 并行归并当前帧的计算、部分和与输出完成条件，命令活动状态参与末级选择。
+(* keep_hierarchy = "yes" *)
+module npu_frame_complete_select (
+    input wire i_frame_mode, // 当前任务使用部分和帧调度
+    input wire i_frame_active = 1'b1, // 当前帧命令已经接收且尚未完成
+    input wire i_frame_eligible, // 当前帧已启动且计算、输出条件均满足
+    input wire i_store_seen, // 已保存当前帧的部分和完成状态
+    input wire i_store_complete, // 当前周期收到部分和完成通知
+    input wire i_output_complete, // 普通任务的输出完成状态
+    output wire o_complete // 当前执行任务满足完成条件
+);
+    (* keep = 1 *) logic frame_result_ready;
+    assign frame_result_ready = i_frame_eligible && (i_store_seen || i_store_complete);
+    assign o_complete = i_frame_mode ?
+        (i_frame_active && frame_result_ready) : i_output_complete;
+endmodule
+
+// ---- Folded from rtl/npu/top/npu_frame_row_tiles.sv ----
+// 根据帧行数计算尾组分块数，保留三十二位加法回绕和配置移位量。
+// 二的幂分块尺寸通过高位条件加一形成结果，低位余数直接产生加一使能。
+module npu_frame_row_tiles #(
+    parameter int unsigned p_tile_size = 16,
+    parameter int unsigned p_tile_shift = 4
+) (
+    input wire [31:0] i_rows, // 当前帧的完整行数
+    output wire [31:0] o_tiles // 加入分块余量并移位后的分块数
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [31:0] o_tiles_int;
+    assign o_tiles = o_tiles_int;
+
+    logic [31:0] reference_tiles;
+    assign reference_tiles = (i_rows+32'(p_tile_size-1)) >> p_tile_shift;
+    if (p_tile_size > 1 && (p_tile_size & (p_tile_size-1)) == 0 &&
+        p_tile_shift == $clog2(p_tile_size) && p_tile_shift < 32) begin : g_power_two
+        localparam int unsigned p_high_width = 32-p_tile_shift;
+        logic [p_high_width-1:0] high_tiles;
+        conditional_increment #(.p_width(p_high_width)) u_high (
+            .i_value(i_rows[31:p_tile_shift]),
+            .i_enable(|i_rows[p_tile_shift-1:0]), .o_result(high_tiles)
+        );
+        // 未知输入采用完整算术表达式，保持原有四态传播。
+        always_comb begin
+            case (^i_rows)
+                1'b0, 1'b1: o_tiles_int = {{p_tile_shift{1'b0}}, high_tiles};
+                default: o_tiles_int = reference_tiles;
+            endcase
+        end
+    end else begin : g_general
+        assign o_tiles_int = reference_tiles;
+    end
+endmodule
+
+// ---- Folded from rtl/npu/top/bias/npu_bias_presence.sv ----
+// 并行准备帧模式和直接执行模式的偏置需求，地址零值结果在末级参与选择。
+// 权重驻留与输入驻留均在首帧从脉动阵列顶部注入偏置，所有条件均为组合逻辑。
+module npu_bias_presence (
+    input wire i_frame_mode, // 当前任务采用帧执行模式
+    input wire i_base_nonzero, // 完整偏置基址非零
+    input wire i_frame_init, // 当前帧为归约维度的第一帧
+    input wire i_address_zero, // 当前通道偏置地址按控制器位宽回绕为零
+    input wire i_visible_base_nonzero, // 控制器可见位宽内的直接执行偏置基址非零
+    output wire o_present, // 当前执行步骤需要等待偏置数据
+    output wire o_frame_phase // 当前帧位置要求读取偏置
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_present_int;
+    assign o_present = o_present_int;
+
+    (* keep = 1 *) logic frame_eligible, direct_required;
+    assign o_frame_phase = i_frame_init;
+    assign frame_eligible = i_frame_mode && i_base_nonzero && o_frame_phase;
+    assign direct_required = !i_frame_mode && i_visible_base_nonzero;
+    always_comb begin
+        case (^{i_frame_mode, i_base_nonzero, i_frame_init,
+                i_address_zero, i_visible_base_nonzero})
+            1'b0, 1'b1: o_present_int = (frame_eligible && !i_address_zero) || direct_required;
+            default: o_present_int = i_frame_mode ?
+                (i_base_nonzero && i_frame_init && !i_address_zero) : i_visible_base_nonzero;
+        endcase
+    end
+endmodule
+
+// ---- Folded from rtl/npu/top/bias/npu_bias_execution_address.sv ----
+// 根据执行通道编号计算四字节偏置元素的字节地址，输出保留地址低三十二位。
+// 两段和值与进位并行形成，完整输入位宽及未知值传播由接口表达式保持。
+module npu_bias_execution_address #(
+    parameter int unsigned p_base_width = 32
+) (
+    input wire [p_base_width-1:0] i_base, // 当前偏置张量的首字节地址
+    input wire [31:0] i_channel, // 当前执行的输出通道编号
+    output wire [31:0] o_address // 当前通道偏置元素的字节地址低三十二位
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [31:0] o_address_int;
+    assign o_address = o_address_int;
+
+    //! 0. 辅助声明
+    //! ------------
+
+    localparam int unsigned p_sum_width = p_base_width > 32 ? p_base_width : 32;
+    logic [p_sum_width-1:0] address_sum_i_a;
+    logic [p_sum_width-1:0] address_sum_i_b;
+    logic [p_sum_width-1:0] address_sum_o_sum;
+    logic unused_carry;
+
+    //! 1. 地址计算
+    //! ------------
+
+    assign address_sum_i_a = p_sum_width'(i_base);
+    assign address_sum_i_b = p_sum_width'(i_channel) << 2;
+
+    parallel_prefix_add #(
+        .p_width(p_sum_width), .p_group_width(8), .p_preserve_groups(1'b1),
+        .p_dsp_split_width((p_sum_width+1)/2), .p_parallel_high_prefix(1'b1),
+        .p_keep_carry(1'b0)
+    ) u_address_sum (
+        .i_a(address_sum_i_a), .i_b(address_sum_i_b),
+        .i_carry(1'b0), .o_sum(address_sum_o_sum), .o_carry(unused_carry)
+    );
+
+    //! 2. 输出生成
+    //! ------------
+
+    // 完整表达式保留窄基址扩展、宽基址截断以及被移出位段的四态语义。
+    always_comb begin
+        case (^{i_base, i_channel})
+            1'b0, 1'b1: o_address_int = 32'(address_sum_o_sum);
+            default: o_address_int = i_base + (i_channel << 2);
+        endcase
+    end
+endmodule
+
+// ---- Folded from rtl/npu/top/bias/npu_bias_address_zero.sv ----
+// 并行检查两种数据流的偏置地址，并在比较归并时形成输入发送候选。
+// 地址按四字节元素计算，保留控制器可见位宽的完整模加与四态选择语义。
+module npu_bias_address_zero #(
+    parameter int unsigned p_width = 32,
+    parameter bit p_late_output_capacity = 1'b0,
+    parameter bit p_enable_fused_issue = 1'b0
+) (
+    input wire [p_width-1:0] i_base, // 控制器可见的偏置字节基址
+    input wire [31:0] i_ws_channel, // 权重驻留模式的输出列序号
+    input wire [31:0] i_is_channel, // 输入驻留模式的输出行序号
+    input wire i_is_mode, // 选择输入驻留模式对应的通道序号
+    input wire i_issue_eligible = 1'b0, // 输入发送的基本资格，容量可由末级独立检查
+    input wire i_frame_mode = 1'b0, // 当前任务采用帧执行模式
+    input wire i_base_nonzero = 1'b0, // 原始偏置基址在完整配置位宽内非零
+    input wire i_frame_phase = 1'b0, // 当前帧位置要求读取偏置
+    input wire i_visible_base_nonzero = 1'b0, // 直接执行偏置基址在控制器位宽内非零
+    input wire i_bias_available = 1'b0, // 偏置数据有效或当前计算通过部分和回放继续
+    input wire i_frame_incomplete = 1'b1, // 帧执行的计算、存储或输出尚未全部完成
+    input wire i_output_complete = 1'b0, // 直接执行模式的输出已经完成
+    input wire [1:0] i_output_blocked = 2'b0, // 两种输出格式在末级分别阻止新的计算组
+    output wire o_zero, // 基址加通道字节偏移后的地址为零
+    output wire o_issue // 本周期满足全部输入发送条件
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_zero_int;
+    assign o_zero = o_zero_int;
+    logic o_issue_int;
+    assign o_issue = o_issue_int;
+
+    logic [31:0] selected_offset;
+    logic reference_zero, binary_zero;
+    logic [2:0] issue_candidates;
+    logic issue_without_address;
+
+    assign selected_offset = (i_is_mode ? i_is_channel : i_ws_channel) << 2;
+    add_equal #(.p_width(p_width), .p_preserve_bits(1'b1), .p_keep_bits(1'b0)) u_reference (
+        .i_a(i_base), .i_b(p_width'(selected_offset)), .i_target(p_width'(0)),
+        .i_carry_in(1'b0), .o_equal(reference_zero)
+    );
+
+    if (p_enable_fused_issue) begin : g_fused_optional
+        npu_bias_issue_optional u_optional (
+            .i_eligible(i_issue_eligible), .i_frame_mode(i_frame_mode),
+            .i_base_nonzero(i_base_nonzero), .i_frame_phase(i_frame_phase),
+            .i_visible_base_nonzero(i_visible_base_nonzero), .i_bias_available(i_bias_available),
+            .o_qualified(issue_without_address)
+        );
+    end else begin : g_no_fused_optional
+        assign issue_without_address = 1'b0;
+    end
+
+    if (p_width > 2 && p_width <= 32) begin : g_channel
+        localparam int unsigned p_channel_width = p_width-2;
+        logic ws_equal, is_equal;
+        logic ws_eligible, is_eligible;
+        logic ws_qualified, is_qualified;
+        // 数据流和发送条件先独立完成，通道比较的末级归并仅增加一个资格输入。
+        assign ws_eligible = p_enable_fused_issue && i_frame_mode && !i_is_mode && i_base[1:0] == 2'b0;
+        assign is_eligible = p_enable_fused_issue && i_frame_mode && i_is_mode && i_base[1:0] == 2'b0;
+        // 地址低两位必须为零，其余位检查通道序号是否等于基址字序号的补码。
+        npu_bias_channel_match #(.p_width(p_channel_width)) u_ws (
+            .i_a(~i_base[p_width-1:2]), .i_target(i_ws_channel[p_channel_width-1:0]),
+            .i_eligible(p_enable_fused_issue ? i_issue_eligible : 1'b0),
+            .i_mode_eligible(ws_eligible),
+            .o_equal(ws_equal), .o_qualified(ws_qualified)
+        );
+        npu_bias_channel_match #(.p_width(p_channel_width)) u_is (
+            .i_a(~i_base[p_width-1:2]), .i_target(i_is_channel[p_channel_width-1:0]),
+            .i_eligible(p_enable_fused_issue ? i_issue_eligible : 1'b0),
+            .i_mode_eligible(is_eligible),
+            .o_equal(is_equal), .o_qualified(is_qualified)
+        );
+        assign binary_zero = (i_base[1:0] == 2'b0) && (i_is_mode ? is_equal : ws_equal);
+        assign issue_candidates = p_enable_fused_issue ?
+            {issue_without_address, ws_qualified, is_qualified} : 3'b0;
+    end else if (p_width <= 2) begin : g_low_address
+        assign binary_zero = i_base == '0;
+        assign issue_candidates = p_enable_fused_issue ?
+            {issue_without_address, (i_issue_eligible && i_frame_mode && binary_zero), 1'b0} : 3'b0;
+    end else begin : g_wide_address
+        assign binary_zero = reference_zero;
+        assign issue_candidates = 3'b0;
+    end
+
+    // 未知输入沿逐位进位比较传播，已知输入采用并行的通道检查结果。
+    always_comb begin
+        case (^{i_base, i_ws_channel, i_is_channel, i_is_mode})
+            1'b0, 1'b1: o_zero_int = binary_zero;
+            default: o_zero_int = reference_zero;
+        endcase
+    end
+
+    if (p_enable_fused_issue) begin : g_fused_issue
+        logic reference_issue, binary_issue;
+        assign reference_issue = i_issue_eligible &&
+            (i_bias_available || !(i_frame_mode ?
+                (i_base_nonzero && i_frame_phase && !reference_zero) : i_visible_base_nonzero)) &&
+            (i_frame_mode ? i_frame_incomplete : !i_output_complete) &&
+            (!p_late_output_capacity || !(|i_output_blocked));
+
+        npu_bias_issue_select #(.p_late_output_capacity(p_late_output_capacity)) u_issue_select (
+            .i_candidates((p_width > 32) ? {reference_issue, 2'b0} : issue_candidates),
+            .i_frame_mode(i_frame_mode),
+            .i_frame_incomplete(i_frame_incomplete), .i_output_complete(i_output_complete),
+            .i_output_blocked(i_output_blocked),
+            .o_issue(binary_issue)
+        );
+
+        always_comb begin
+            case (^{i_base, i_ws_channel, i_is_channel, i_is_mode, i_issue_eligible,
+                    i_frame_mode, i_base_nonzero, i_frame_phase, i_visible_base_nonzero, i_bias_available,
+                    i_frame_incomplete, i_output_complete, i_output_blocked})
+                1'b0, 1'b1: o_issue_int = binary_issue;
+                default: o_issue_int = reference_issue;
+            endcase
+        end
+    end else begin : g_no_fused_issue
+        assign o_issue_int = 1'b0;
+    end
+endmodule
+
+// ---- Folded from rtl/npu/top/bias/npu_top_bias_helpers.sv ----
+// Consolidated single-caller domain helper modules (4 modules).
+
+// --- npu_bias_channel_match.sv ---
+// 按相邻位进位关系检查偏置通道，并在最终分组归并时形成带发送资格的结果。
+// 普通比较与限定比较共用各组结果，保持定宽加一的完整模运算语义。
+module npu_bias_channel_match #(
+    parameter int unsigned p_width = 30
+) (
+    input wire [p_width-1:0] i_a, // 偏置基址字序号的按位反码
+    input wire [p_width-1:0] i_target, // 当前数据流对应的通道序号
+    input wire i_eligible, // 数据、部分和、控制状态和输出空间满足发送条件
+    input wire i_mode_eligible, // 当前数据流及地址低位允许采用本通道比较
+    output wire o_equal, // 通道序号等于输入值加一的定宽结果
+    output wire o_qualified // 通道比较相等且发送资格有效
+);
+    localparam int unsigned p_pairs = (p_width + 1) / 2;
+    localparam int unsigned p_groups = (p_pairs + 5) / 6;
+    (* keep = 1 *) logic [p_pairs-1:0] pair_equal;
+    (* keep = 1 *) logic [p_groups-1:0] group_equal;
+
+    for (genvar pair = 0; pair < p_pairs; pair++) begin : g_pair
+        localparam int unsigned p_count = p_width - 2 * pair < 2 ? 1 : 2;
+        logic [2:0] a_pair, target_pair;
+        for (genvar item = 0; item < 3; item++) begin : g_item
+            localparam int p_bit = 2 * pair + item - 1;
+            if (p_bit >= 0 && p_bit < p_width) begin : g_present
+                assign a_pair[item] = i_a[p_bit];
+                assign target_pair[item] = i_target[p_bit];
+            end else begin : g_unused
+                assign a_pair[item] = 1'b0;
+                assign target_pair[item] = 1'b0;
+            end
+        end
+        increment_equal_pair #(.p_first(pair == 0), .p_count(p_count)) u_pair (
+            .i_a(a_pair), .i_target(target_pair), .o_equal(pair_equal[pair])
+        );
+    end
+    for (genvar group = 0; group < p_groups; group++) begin : g_group
+        localparam int unsigned p_first = 6 * group;
+        localparam int unsigned p_count = p_pairs - p_first < 6 ? p_pairs - p_first : 6;
+        assign group_equal[group] = &pair_equal[p_first +: p_count];
+    end
+    assign o_equal = &group_equal;
+    npu_bias_issue_reduce #(.p_groups(p_groups)) u_issue (
+        .i_group_equal(group_equal), .i_eligible(i_eligible),
+        .i_mode_eligible(i_mode_eligible), .o_qualified(o_qualified)
+    );
+endmodule
+
+// --- npu_bias_issue_optional.sv ---
+// 直接归并六项输入条件，在当前步骤不需要读取偏置时形成完整发送候选。
+// 帧位置和基址零值分别输入，允许各自与数据、控制准备过程并行完成。
+module npu_bias_issue_optional (
+    input wire i_eligible, // 数据、部分和、状态和输出空间允许发送
+    input wire i_frame_mode, // 当前采用帧执行模式
+    input wire i_base_nonzero, // 完整配置位宽内的偏置基址非零
+    input wire i_frame_phase, // 当前数据流和帧位置要求读取偏置
+    input wire i_visible_base_nonzero, // 直接执行时控制器可见的偏置基址非零
+    input wire i_bias_available, // 已有偏置数据或当前计算无需重新读取偏置
+    output wire o_qualified // 当前输入发送不需要等待通道地址检查
+);
+    assign o_qualified = i_eligible && (i_bias_available ||
+        (i_frame_mode ? !(i_base_nonzero && i_frame_phase) : !i_visible_base_nonzero));
+endmodule
+
+// --- npu_bias_issue_reduce.sv ---
+// 在比较分组的末级同时合并输入发送和数据流资格，保持各条件的并行路径。
+module npu_bias_issue_reduce #(
+    parameter int unsigned p_groups = 3
+) (
+    input wire [p_groups-1:0] i_group_equal, // 各相邻位比较分组均满足定宽加一关系
+    input wire i_eligible, // 输入数据和计算控制已经允许发送
+    input wire i_mode_eligible, // 本数据流与地址低位检查通过
+    output wire o_qualified // 本通道地址为零且全部发送资格有效
+);
+    assign o_qualified = (&i_group_equal) && i_eligible && i_mode_eligible;
+endmodule
+
+// --- npu_bias_issue_select.sv ---
+// 在一个末级选择中合并三个偏置候选和当前任务的完成状态。
+// 帧模式使用提前准备的帧内状态，直接执行模式使用输出完成信号。
+module npu_bias_issue_select #(
+    parameter bit p_late_output_capacity = 1'b0
+) (
+    input wire [2:0] i_candidates, // 可直接发送及两种数据流的零地址发送候选
+    input wire i_frame_mode, // 当前任务采用帧执行模式
+    input wire i_frame_incomplete, // 当前帧尚未完成计算、部分和或输出处理
+    input wire i_output_complete, // 直接执行任务的输出已经结束
+    input wire [1:0] i_output_blocked = 2'b0, // 两种输出格式各自的容量阻塞条件
+    output wire o_issue // 本周期触发输入数据发送
+);
+    if (p_late_output_capacity) begin : g_late_capacity
+        logic task_pending;
+        // 完成条件与容量判断并行准备，三个候选及两种格式的阻塞在末级合并。
+        assign task_pending = i_frame_mode ? i_frame_incomplete : !i_output_complete;
+        assign o_issue = (|i_candidates) && task_pending &&
+            !i_output_blocked[0] && !i_output_blocked[1];
+    end else begin : g_complete
+        assign o_issue = (|i_candidates) && (i_frame_mode ? i_frame_incomplete : !i_output_complete);
+    end
 endmodule
 
 `default_nettype wire

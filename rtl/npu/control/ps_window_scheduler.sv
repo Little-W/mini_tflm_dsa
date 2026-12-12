@@ -21,41 +21,75 @@ module ps_window_scheduler #(
     parameter int unsigned FRAME_COUNT     = 16, // 物理部分和帧槽总数
     parameter int unsigned MAX_REUSE_TILES = 0   // 最大复用块数上限（0 表示无界）
 ) (
-    input  wire logic clk,                                                        // 工作时钟
-    input  wire logic rst_n,                                                      // 低有效异步复位
-    input  wire logic start,                                                      // 接收当前矩阵任务并启动帧调度
-    input  wire logic [31:0] stream_rows,                                         // 流式操作数方向的总行数
-    input  wire logic [31:0] stationary_rows,                                     // 驻留操作数方向的总行数
-    input  wire logic [31:0] reduction,                                           // 矩阵任务的完整归约长度
-    input  wire logic [31:0] reuse_rows,                                          // 每个帧沿流式方向保留的矩阵块数
-    input  wire logic [31:0] window_frames,                                       // 窗口内允许同时保留的部分和帧数
-    input  wire logic [31:0] slice_tiles = 32'd0,                                 // 单条帧命令沿流式行方向处理的矩阵块数
-    input  wire logic [1:0]  config_error,                                        // 上层任务配置检查产生的错误码
-    output logic             ready,                                               // 调度器空闲并可接收新任务
-    output logic             done_valid,                                          // 任务完成状态有效
-    input  wire logic        done_ready,                                          // 上层可接收任务完成状态
-    output logic [1:0]       err_code,                                            // 任务正常完成或配置/背压错误的状态码
-    output logic             command_valid,                                       // 当前帧命令及其参数有效
-    input  wire logic        command_ready,                                       // 执行通路可接收当前帧命令
-    input  wire logic        command_pressure,                                    // 部分和存储背压信号，要求提前结束当前帧命令
-    input  wire logic        command_complete,                                    // 当前帧命令已完成数据处理
-    output logic [((FRAME_COUNT > 1) ? $clog2(FRAME_COUNT) : 1)-1:0] frame_id,   // 当前帧命令使用的物理部分和槽号
-    output logic [31:0]      p0,                                                  // 当前帧沿流式方向的起始行位置
-    output logic [31:0]      q0,                                                  // 当前帧命令的归约起点
-    output logic [31:0]      column0,                                             // 当前帧沿驻留方向的起始位置
-    output logic [31:0]      rows,                                                // 当前帧沿流式方向的有效行数
-    output logic [31:0]      cols,                                                // 当前帧沿驻留方向的有效行数
-    output logic [31:0]      count_k,                                             // 当前帧命令处理的归约元素数
-    output logic [31:0]      reserve_rows,                                        // 当前帧命令需要预留的部分和行数
-    output logic             frame_init,                                          // 当前命令开始该帧的首次归约
-    output logic             frame_final,                                         // 当前命令完成该帧的最终归约
-    output logic             command_active,                                      // 当前帧命令已经接收且尚未完成
-    output logic             lookahead_valid,                                     // 下一帧预读参数有效
-    output logic [31:0]      lookahead_q0,                                        // 下一帧预读的归约起点
-    output logic [31:0]      lookahead_column,                                    // 下一帧预读的驻留方向起始位置
-    output logic [31:0]      lookahead_cols,                                      // 下一帧预读的驻留方向有效行数
-    output logic [31:0]      lookahead_count_k                                    // 下一帧预读需要处理的归约元素数
+    input wire clk,                                                        // 工作时钟
+    input wire rst_n,                                                      // 低有效异步复位
+    input wire start,                                                      // 接收当前矩阵任务并启动帧调度
+    input wire [31:0] stream_rows,                                         // 流式操作数方向的总行数
+    input wire [31:0] stationary_rows,                                     // 驻留操作数方向的总行数
+    input wire [31:0] reduction,                                           // 矩阵任务的完整归约长度
+    input wire [31:0] reuse_rows,                                          // 每个帧沿流式方向保留的矩阵块数
+    input wire [31:0] window_frames,                                       // 窗口内允许同时保留的部分和帧数
+    input wire [31:0] slice_tiles = 32'd0,                                 // 单条帧命令沿流式行方向处理的矩阵块数
+    input wire [1:0]  config_error,                                        // 上层任务配置检查产生的错误码
+    output wire             ready,                                               // 调度器空闲并可接收新任务
+    output wire             done_valid,                                          // 任务完成状态有效
+    input wire        done_ready,                                          // 上层可接收任务完成状态
+    output wire [1:0]       err_code,                                            // 任务正常完成或配置/背压错误的状态码
+    output wire             command_valid,                                       // 当前帧命令及其参数有效
+    input wire        command_ready,                                       // 执行通路可接收当前帧命令
+    input wire        command_pressure,                                    // 部分和存储背压信号，要求提前结束当前帧命令
+    input wire        command_complete,                                    // 当前帧命令已完成数据处理
+    output wire [((FRAME_COUNT > 1) ? $clog2(FRAME_COUNT) : 1)-1:0] frame_id,   // 当前帧命令使用的物理部分和槽号
+    output wire [31:0]      p0,                                                  // 当前帧沿流式方向的起始行位置
+    output wire [31:0]      q0,                                                  // 当前帧命令的归约起点
+    output wire [31:0]      column0,                                             // 当前帧沿驻留方向的起始位置
+    output wire [31:0]      rows,                                                // 当前帧沿流式方向的有效行数
+    output wire [31:0]      cols,                                                // 当前帧沿驻留方向的有效行数
+    output wire [31:0]      count_k,                                             // 当前帧命令处理的归约元素数
+    output wire [31:0]      reserve_rows,                                        // 当前帧命令需要预留的部分和行数
+    output wire             frame_init,                                          // 当前命令开始该帧的首次归约
+    output wire             frame_final,                                         // 当前命令完成该帧的最终归约
+    output wire             command_active,                                      // 当前帧命令已经接收且尚未完成
+    output wire             lookahead_valid,                                     // 下一帧预读参数有效
+    output wire [31:0]      lookahead_q0,                                        // 下一帧预读的归约起点
+    output wire [31:0]      lookahead_column,                                    // 下一帧预读的驻留方向起始位置
+    output wire [31:0]      lookahead_cols,                                      // 下一帧预读的驻留方向有效行数
+    output wire [31:0]      lookahead_count_k                                    // 下一帧预读需要处理的归约元素数
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [1:0] err_code_int;
+    assign err_code = err_code_int;
+    logic command_valid_int;
+    assign command_valid = command_valid_int;
+    logic [((FRAME_COUNT > 1) ? $clog2(FRAME_COUNT) : 1)-1:0] frame_id_int;
+    assign frame_id = frame_id_int;
+    logic [31:0] p0_int;
+    assign p0 = p0_int;
+    logic [31:0] q0_int;
+    assign q0 = q0_int;
+    logic [31:0] column0_int;
+    assign column0 = column0_int;
+    logic [31:0] rows_int;
+    assign rows = rows_int;
+    logic [31:0] cols_int;
+    assign cols = cols_int;
+    logic [31:0] count_k_int;
+    assign count_k = count_k_int;
+    logic frame_init_int;
+    assign frame_init = frame_init_int;
+    logic frame_final_int;
+    assign frame_final = frame_final_int;
+    logic command_active_int;
+    assign command_active = command_active_int;
+    logic [31:0] lookahead_q0_int;
+    assign lookahead_q0 = lookahead_q0_int;
+    logic [31:0] lookahead_column_int;
+    assign lookahead_column = lookahead_column_int;
+    logic [31:0] lookahead_cols_int;
+    assign lookahead_cols = lookahead_cols_int;
+    logic [31:0] lookahead_count_k_int;
+    assign lookahead_count_k = lookahead_count_k_int;
+
     localparam int unsigned ID_W          = (FRAME_COUNT > 1) ? $clog2(FRAME_COUNT) : 1;
     localparam int unsigned SHIFT         = $clog2(SIZE);
     localparam int unsigned TILE_W        = 32 - SHIFT;
@@ -738,24 +772,24 @@ module ps_window_scheduler #(
         candidate_cols   = (candidate_column == final_column0) ? final_column_count : (SHIFT + 1)'(SIZE);
         candidate_k      = candidate_final ? final_k_count : (SHIFT + 1)'(SIZE);
 
-        command_valid = command_buffer_valid && !command_active;
-        frame_id      = command_buffer_id;
-        frame_init    = command_buffer_init;
-        p0            = command_buffer_row;
-        rows          = 32'(command_buffer_rows);
-        q0            = command_buffer_q;
-        column0       = command_active ? active_column : command_buffer_column;
-        cols          = 32'(command_buffer_cols);
-        count_k       = 32'(command_buffer_k);
-        frame_final   = command_buffer_final;
+        command_valid_int = command_buffer_valid && !command_active_int;
+        frame_id_int      = command_buffer_id;
+        frame_init_int    = command_buffer_init;
+        p0_int            = command_buffer_row;
+        rows_int          = 32'(command_buffer_rows);
+        q0_int            = command_buffer_q;
+        column0_int       = command_active_int ? active_column : command_buffer_column;
+        cols_int          = 32'(command_buffer_cols);
+        count_k_int       = 32'(command_buffer_k);
+        frame_final_int   = command_buffer_final;
 `ifndef SYNTHESIS
-        if ((^command_active) === 1'bx) begin
-            frame_id    = command_active ? active_id    : command_buffer_id;
-            frame_init  = command_active ? active_init  : command_buffer_init;
-            p0          = command_active ? active_row   : command_buffer_row;
-            rows        = command_active ? active_rows  : 32'(command_buffer_rows);
-            q0          = command_active ? active_q0    : command_buffer_q;
-            frame_final = command_active ? active_final : command_buffer_final;
+        if ((^command_active_int) === 1'bx) begin
+            frame_id_int    = command_active_int ? active_id    : command_buffer_id;
+            frame_init_int  = command_active_int ? active_init  : command_buffer_init;
+            p0_int          = command_active_int ? active_row   : command_buffer_row;
+            rows_int        = command_active_int ? active_rows  : 32'(command_buffer_rows);
+            q0_int          = command_active_int ? active_q0    : command_buffer_q;
+            frame_final_int = command_active_int ? active_final : command_buffer_final;
         end
 `endif
     end
@@ -763,15 +797,15 @@ module ps_window_scheduler #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             command_buffer_valid <= 1'b0;
-        end else if (command_valid && (command_ready || command_pressure)) begin
+        end else if (command_valid_int && (command_ready || command_pressure)) begin
             command_buffer_valid <= 1'b0;
-        end else if (!command_active && !command_buffer_valid && candidate_ready) begin
+        end else if (!command_active_int && !command_buffer_valid && candidate_ready) begin
             command_buffer_valid <= 1'b1;
         end
     end
 
     always_ff @(posedge clk) begin
-        if (!command_active && !command_buffer_valid && candidate_ready) begin
+        if (!command_active_int && !command_buffer_valid && candidate_ready) begin
             command_buffer_recoverable <= !candidate_final && protected_valid && live[protected_id] &&
                 (protected_id != candidate_id) && ((phase == OPENING) || (phase == SWEEPING));
             command_buffer_opening <= (phase == OPENING);
@@ -820,7 +854,7 @@ module ps_window_scheduler #(
         prediction_after_start   = '0;
         prediction_direct_q      = '0;
         prediction_direct_column = '0;
-        if (command_active) begin
+        if (command_active_int) begin
             if (phase == OPENING && (opened_after_init < target)) begin
                 prediction_request       = 1'b1;
                 prediction_direct_column = 32'(next_part_is_last ? column_after_part : next_column_tile) << SHIFT;
@@ -890,13 +924,13 @@ module ps_window_scheduler #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             prediction_valid <= '0;
-        end else if (!command_active || command_complete) begin
+        end else if (!command_active_int || command_complete) begin
             prediction_valid <= '0;
         end else begin
             prediction_valid <= {prediction_valid[2:0], prediction_request};
         end
     end
-    assign lookahead_valid = prediction_valid[3] && command_active;
+    assign lookahead_valid = prediction_valid[3] && command_active_int;
 
     always_ff @(posedge clk) begin
         if (prediction_request) begin
@@ -922,10 +956,10 @@ module ps_window_scheduler #(
                 prediction_column_q[1];
         end
         if (prediction_valid[2]) begin
-            lookahead_q0      <= prediction_depth_q[2];
-            lookahead_column  <= prediction_column_q[2];
-            lookahead_cols    <= (prediction_column_q[2] == final_column0) ? 32'(final_column_count) : 32'(SIZE);
-            lookahead_count_k <= (prediction_depth_q[2]  == final_q0)      ? 32'(final_k_count)      : 32'(SIZE);
+            lookahead_q0_int      <= prediction_depth_q[2];
+            lookahead_column_int  <= prediction_column_q[2];
+            lookahead_cols_int    <= (prediction_column_q[2] == final_column0) ? 32'(final_column_count) : 32'(SIZE);
+            lookahead_count_k_int <= (prediction_depth_q[2]  == final_q0)      ? 32'(final_k_count)      : 32'(SIZE);
         end
     end
 
@@ -935,8 +969,8 @@ module ps_window_scheduler #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             selected_id_valid <= 1'b0;
-        end else if (!candidate_found || command_active ||
-                     (command_valid && (command_ready || command_pressure))) begin
+        end else if (!candidate_found || command_active_int ||
+                     (command_valid_int && (command_ready || command_pressure))) begin
             selected_id_valid <= 1'b0;
         end else if (!selected_id_valid && candidate_found) begin
             selected_id_valid <= 1'b1;
@@ -944,7 +978,7 @@ module ps_window_scheduler #(
     end
 
     always_ff @(posedge clk) begin
-        if (!command_active && !selected_id_valid && candidate_found) begin
+        if (!command_active_int && !selected_id_valid && candidate_found) begin
             selected_id_q            <= scanned_id;
             selected_init_q          <= (phase == OPENING);
             selected_initial_offset  <= next_slice_offset;
@@ -952,7 +986,7 @@ module ps_window_scheduler #(
         end
     end
 
-    assign frame_metadata_i_wr_en   = command_active && command_complete && active_init;
+    assign frame_metadata_i_wr_en   = command_active_int && command_complete && active_init;
     assign frame_metadata_i_wr_addr = active_id;
     assign frame_metadata_i_wr_mask = 1'b1;
     assign frame_metadata_i_wr_data = {
@@ -960,7 +994,7 @@ module ps_window_scheduler #(
         ROW_PART_W'((active_row - row_base) >> SHIFT),
         ROW_COUNT_W'(active_rows)
     };
-    assign frame_metadata_i_rd_en[0]   = !command_active && !selected_id_valid && candidate_found;
+    assign frame_metadata_i_rd_en[0]   = !command_active_int && !selected_id_valid && candidate_found;
     assign frame_metadata_i_rd_en[1]   = prediction_valid[0];
     assign frame_metadata_i_rd_addr[0] = scanned_id;
     assign frame_metadata_i_rd_addr[1] = prediction_frame;
@@ -1022,7 +1056,7 @@ module ps_window_scheduler #(
             candidate_exists      <= 1'b0;
             protected_id          <= '0;
             resume_id             <= '0;
-            command_active        <= 1'b0;
+            command_active_int        <= 1'b0;
             active_id             <= '0;
             active_init           <= 1'b0;
             active_final          <= 1'b0;
@@ -1030,7 +1064,7 @@ module ps_window_scheduler #(
             active_column         <= '0;
             active_row            <= '0;
             active_rows           <= '0;
-            err_code              <= '0;
+            err_code_int              <= '0;
         end else begin
             if (phase == IDLE && start) begin
                 column_tiles          <= incoming_column_tiles;
@@ -1051,22 +1085,22 @@ module ps_window_scheduler #(
                 protected_valid       <= 1'b0;
                 resume_valid          <= 1'b0;
                 candidate_exists      <= 1'b0;
-                command_active        <= 1'b0;
+                command_active_int        <= 1'b0;
 
                 if (config_error != 2'b00 || incoming_dimensions_invalid || incoming_reuse_invalid ||
                     incoming_window_invalid || incoming_slice_invalid) begin
-                    err_code <= (config_error != 2'b00) ? config_error : 2'b01;
+                    err_code_int <= (config_error != 2'b00) ? config_error : 2'b01;
                     phase    <= COMPLETE;
                 end else begin
-                    err_code <= '0;
+                    err_code_int <= '0;
                     phase    <= PREPARING;
                 end
             end else if (phase == COMPLETE) begin
                 if (done_ready) begin
                     phase <= IDLE;
                 end
-            end else if (command_active && command_complete) begin
-                command_active <= 1'b0;
+            end else if (command_active_int && command_complete) begin
+                command_active_int <= 1'b0;
 
                 if (active_init) begin
                     opened <= opened_after_init;
@@ -1117,7 +1151,7 @@ module ps_window_scheduler #(
             end else if (phase == PREPARE_TARGET) begin
                 target <= next_target;
                 phase  <= OPENING;
-            end else if (phase == SWEEPING && !command_active && !candidate_exists) begin
+            end else if (phase == SWEEPING && !command_active_int && !candidate_exists) begin
                 opened           <= '0;
                 cursor_mask      <= '1;
                 frame_open       <= '0;
@@ -1136,7 +1170,7 @@ module ps_window_scheduler #(
                     target <= '0;
                     phase  <= PREPARING;
                 end
-            end else if (command_valid && command_pressure) begin
+            end else if (command_valid_int && command_pressure) begin
                 if (command_buffer_recoverable) begin
                     if (command_buffer_opening) begin
                         target       <= opened;
@@ -1149,24 +1183,24 @@ module ps_window_scheduler #(
                         phase        <= DRAINING;
                     end
                 end else begin
-                    err_code <= 2'b10;
+                    err_code_int <= 2'b10;
                     phase    <= COMPLETE;
                 end
-            end else if (command_valid && command_ready) begin
-                command_active <= 1'b1;
+            end else if (command_valid_int && command_ready) begin
+                command_active_int <= 1'b1;
                 active_id      <= command_buffer_id;
                 active_init    <= command_buffer_init;
-                active_final   <= frame_final;
-                active_q0      <= q0;
-                active_column  <= column0;
-                active_row     <= p0;
-                active_rows    <= rows;
+                active_final   <= frame_final_int;
+                active_q0      <= q0_int;
+                active_column  <= column0_int;
+                active_row     <= p0_int;
+                active_rows    <= rows_int;
             end
         end
     end
 
     always_ff @(posedge clk) begin
-        if (command_active && command_complete) begin
+        if (command_active_int && command_complete) begin
             frame_k[active_id] <= active_init ? TILE_W'(1) : frame_k_after_command;
         end
     end
@@ -1183,13 +1217,95 @@ module ps_window_scheduler #(
         end
     end
     initial forever @(posedge clk) if (rst_n) begin
-        if (command_complete) assert(command_active);
-        if (command_valid && command_ready) begin
-            assert(rows != 0 && cols != 0 && count_k != 0);
-            assert(q0 < cfg_reduction && column0 < (final_column0 + 32'(final_column_count)) && p0 < cfg_stream);
+        if (command_complete) assert(command_active_int);
+        if (command_valid_int && command_ready) begin
+            assert(rows_int != 0 && cols_int != 0 && count_k_int != 0);
+            assert(q0_int < cfg_reduction && column0_int < (final_column0 + 32'(final_column_count)) && p0_int < cfg_stream);
         end
     end
 `endif
+endmodule
+
+// ---- Folded from rtl/npu/control/ps_scheduler_priority.sv ----
+// =============================================================================
+// 模块名: ps_scheduler_priority
+// 功能说明:
+//   从候选帧有效位向量 i_eligible 中按低位优先（最低有效索引优先）原则
+//   编码输出首个可调度帧的编号 o_id；若全零则输出 0。
+// 关键结构与时序优化:
+//   - 采用 4 位分组并行优先级编码树，取代原有的 2 位分组加 keep 串行链：
+//     第 1 级每 4 位在单级 LUT4 内并行生成组存在标志与 2 位组内索引；
+//     第 2 级针对常见 16 帧配置（4 组）在 1~2 级 LUT 内直接合并输出，
+//     将原 8 级串行 LUT2 链（深度 11）压缩至 2~3 级并大幅减少 LUT 占用。
+// =============================================================================
+module ps_scheduler_priority #(
+    parameter int p_frames   = 16,                             // 候选帧总数
+    parameter int p_id_width = (p_frames <= 1) ? 1 : $clog2(p_frames) // 帧编号位宽
+) (
+    input wire [p_frames-1:0]   i_eligible, // 各候选帧的可调度标记（低位优先）
+    output wire      [p_id_width-1:0] o_id        // 按低位优先顺序选中的候选帧编号
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [p_id_width-1:0] o_id_int;
+    assign o_id = o_id_int;
+
+    localparam int p_group_width = 4;
+    localparam int p_groups      = (p_frames + p_group_width - 1) / p_group_width;
+
+    logic [p_groups-1:0]   group_any;
+    logic [p_id_width-1:0] group_id [p_groups];
+    logic [p_id_width-1:0] tree_id;
+    logic [p_id_width-1:0] flat_id;
+
+    // 第 1 级: 每 4 位并行计算组有效标志和组内最低有效索引（单级 LUT4）
+    generate
+        for (genvar g = 0; g < p_groups; g++) begin : g_group
+            localparam int p_first = g * p_group_width;
+            localparam int p_bits  = (p_frames - p_first < p_group_width) ?
+                                     (p_frames - p_first) : p_group_width;
+            logic [p_bits-1:0] g_vec;
+            assign g_vec        = i_eligible[p_first +: p_bits];
+            assign group_any[g] = |g_vec;
+
+            always_comb begin
+                group_id[g] = p_id_width'(p_first);
+                for (int b = p_bits - 1; b >= 0; b--) begin
+                    if (g_vec[b]) begin
+                        group_id[g] = p_id_width'(p_first + b);
+                    end
+                end
+            end
+        end
+    endgenerate
+
+    // 第 2 级: 在分组结果间并行选择最低有效组（常见 <=16 帧仅 4 组，2 级 LUT 完成）
+    always_comb begin
+        tree_id = '0;
+        for (int g = p_groups - 1; g >= 0; g--) begin
+            if (group_any[g]) begin
+                tree_id = group_id[g];
+            end
+        end
+    end
+
+    // 仿真下含未知位时保留按位优先传播语义
+    always_comb begin
+        flat_id = '0;
+`ifndef SYNTHESIS
+        for (int f = p_frames - 1; f >= 0; f--) begin
+            if (i_eligible[f]) begin
+                flat_id = p_id_width'(f);
+            end
+        end
+`endif
+        o_id_int = tree_id;
+`ifndef SYNTHESIS
+        case (^i_eligible)
+            1'b0, 1'b1: o_id_int = tree_id;
+            default:    o_id_int = flat_id;
+        endcase
+`endif
+    end
 endmodule
 
 `default_nettype wire

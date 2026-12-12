@@ -7,7 +7,8 @@
  */
 `default_nettype none
 
-/* 装载输入矩阵块，管理分组复用和缓存槽，并连续向阵列发送完整输入行。 */ module ia_loader #(
+/* 装载输入矩阵块，管理分组复用和缓存槽，并连续向阵列发送完整输入行。 */
+module ia_loader #(
     parameter int unsigned DATA_WIDTH   = 16,
     parameter int unsigned SIZE         = 16,
     parameter int unsigned BUS_WIDTH    = 32,
@@ -31,112 +32,116 @@
     // DMA 仲裁预留经过寄存级，控制器只使用当前预留对应的外部授予。
     parameter bit p_register_dma_request = 1'b0
 ) (
-    input wire logic clk /* 工作时钟 */,
-    input wire logic rst_n /* 低有效复位 */,
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
 
     // ---- 配置与控制 ----
-    input  wire logic init_cfg /* 接收任务参数并初始化当前模块 */,
+    input wire init_cfg /* 接收任务参数并初始化当前模块 */,
     // Select a matrix-block request generated from the original image by DMA.
     // This loader does not own image geometry, an input cache or an AXI path.
-    input  wire logic cfg_im2col /* 由共享 DMA 从原图像生成输入矩阵块 */,
-    input  wire logic cfg_tile_packed /* 输入矩阵使用连续分块布局 */,
-    input  wire logic cfg_compact /* 在输入存储中紧凑保存8 位元素 */,
-    input  wire logic signed [REG_WIDTH-1:0] cfg_compact_offset /* 紧凑8 位数据恢复为阵列元素时加入的有符号偏移 */,
-    input  wire logic [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
-    input  wire logic cfg_preserve_cache /* 保留可供当前配置复用的已完成缓存内容 */,
-    input  wire logic cache_flush /* 清除已保存输入块的有效状态 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_p0_base /* 当前帧在完整逻辑矩阵中的起始行坐标 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_q0_base /* 当前帧在完整归约维度中的起始坐标 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_cache_slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
-    input  wire logic cfg_prefetch_enable /* 允许提前装载下一输入分组 */,
-    input  wire logic [REG_WIDTH-1:0] cfg_global_reduction /* 完整任务的归约长度，用于分块地址和末段限制 */,
-    output logic prefetch_idle /* 输入预取状态已空闲，可接收后续任务配置 */,
-    output logic o_coord_hint_valid /* 候选坐标有效，未经接收不得改变任务 */,
-    input wire logic i_coord_hint_ready /* 坐标准备模块能够接收候选 */,
-    input wire logic i_coord_hint_ready_early /* 不含全体取消条件的提前接收资格 */,
-    input wire logic i_coord_final_ready /* 坐标准备模块能够接收完整描述 */,
-    input wire logic i_coord_abort /* 任务中止时清除候选 */,
-    output logic [15:0] o_coord_hint_id /* 候选坐标的事务编号 */,
-    output logic [15:0] o_coord_hint_config /* 候选坐标对应的配置编号 */,
-    output logic [31:0] o_coord_hint_p0 /* 候选行坐标，未经接收不得改变任务 */,
-    output logic [31:0] o_coord_hint_q0 /* 候选归约坐标，未经接收不得改变任务 */,
-    output logic o_coord_final_valid /* 请求字段候选有效，未经接收不得改变任务 */,
-    output logic [15:0] o_coord_final_id /* 完整描述对应的事务编号 */,
-    output logic [15:0] o_coord_final_config /* 完整描述对应的配置编号 */,
-    output logic [191:0] o_coord_final_fields /* 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务 */,
-    output logic o_coord_cancel_valid /* 指定候选需要撤销 */,
-    output logic [15:0] o_coord_cancel_id /* 被撤销候选的事务编号 */,
-    output logic [15:0] o_coord_cancel_config /* 被撤销候选的配置编号 */,
-    output logic o_coord_cancel_all /* 清除全部候选及其准备结果 */,
-    output logic load_ia_req /* 请求输入块 DMA 装载 */,
-    input  wire logic load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
-    input  wire logic send_ia_trigger /* 启动已就绪输入分组的行输出 */,
+    input wire cfg_im2col /* 由共享 DMA 从原图像生成输入矩阵块 */,
+    input wire cfg_tile_packed /* 输入矩阵使用连续分块布局 */,
+    input wire cfg_compact /* 在输入存储中紧凑保存8 位元素 */,
+    input wire signed [REG_WIDTH-1:0] cfg_compact_offset /* 紧凑8 位数据恢复为阵列元素时加入的有符号偏移 */,
+    input wire [31:0] cfg_cache_blocks /* 当前任务可使用的物理输入缓存块数 */,
+    input wire cfg_preserve_cache /* 保留可供当前配置复用的已完成缓存内容 */,
+    input wire cache_flush /* 清除已保存输入块的有效状态 */,
+    input wire [REG_WIDTH-1:0] cfg_p0_base /* 当前帧在完整逻辑矩阵中的起始行坐标 */,
+    input wire [REG_WIDTH-1:0] cfg_q0_base /* 当前帧在完整归约维度中的起始坐标 */,
+    input wire [REG_WIDTH-1:0] cfg_cache_slot_base /* 当前帧对应的物理输入缓存起始槽号 */,
+    input wire cfg_prefetch_enable /* 允许提前装载下一输入分组 */,
+    input wire [REG_WIDTH-1:0] cfg_global_reduction /* 完整任务的归约长度，用于分块地址和末段限制 */,
+    output wire prefetch_idle /* 输入预取状态已空闲，可接收后续任务配置 */,
+    output wire o_coord_hint_valid /* 候选坐标有效，未经接收不得改变任务 */,
+    input wire i_coord_hint_ready /* 坐标准备模块能够接收候选 */,
+    input wire i_coord_hint_ready_early /* 不含全体取消条件的提前接收资格 */,
+    input wire i_coord_final_ready /* 坐标准备模块能够接收完整描述 */,
+    input wire i_coord_abort /* 任务中止时清除候选 */,
+    output wire [15:0] o_coord_hint_id /* 候选坐标的事务编号 */,
+    output wire [15:0] o_coord_hint_config /* 候选坐标对应的配置编号 */,
+    output wire [31:0] o_coord_hint_p0 /* 候选行坐标，未经接收不得改变任务 */,
+    output wire [31:0] o_coord_hint_q0 /* 候选归约坐标，未经接收不得改变任务 */,
+    output wire o_coord_final_valid /* 请求字段候选有效，未经接收不得改变任务 */,
+    output wire [15:0] o_coord_final_id /* 完整描述对应的事务编号 */,
+    output wire [15:0] o_coord_final_config /* 完整描述对应的配置编号 */,
+    output wire [191:0] o_coord_final_fields /* 请求字段候选，依次为 p0、q0、rows、SIZE、group、slot，未经接收不得改变任务 */,
+    output wire o_coord_cancel_valid /* 指定候选需要撤销 */,
+    output wire [15:0] o_coord_cancel_id /* 被撤销候选的事务编号 */,
+    output wire [15:0] o_coord_cancel_config /* 被撤销候选的配置编号 */,
+    output wire o_coord_cancel_all /* 清除全部候选及其准备结果 */,
+    output wire load_ia_req /* 请求输入块 DMA 装载 */,
+    input wire load_ia_granted /* 输入块 DMA 装载请求已获授予 */,
+    input wire send_ia_trigger /* 启动已就绪输入分组的行输出 */,
 
     // ---- 矩阵尺寸（init_cfg 高时须稳定）----
-    input wire logic        [REG_WIDTH-1:0] k /* 流式维度长度，WS 对应输出行数，IS 对应输出列数。 */,
-    input wire logic        [REG_WIDTH-1:0] n /* 矩阵乘法的归约长度 */,
-    input wire logic        [REG_WIDTH-1:0] m /* 驻留维度长度，WS 对应输出列数，IS 对应输出行数。 */,
-    input wire logic        [REG_WIDTH-1:0] lhs_base /* 左操作数矩阵的首字节地址 */,
-    input wire logic        [REG_WIDTH-1:0] lhs_row_stride_b /* 左操作数相邻行的字节步长 */,
-    input wire logic signed [REG_WIDTH-1:0] lhs_zp /* 左操作数的有符号量化零点 */,
-    input wire logic                        use_16bits /* 左操作数采用16 位有符号格式 */,
-    input wire logic                        bias_by_row_mode /* 偏置按当前流式矩阵的行号选择 */,
+    input wire        [REG_WIDTH-1:0] k /* 流式维度长度，WS 对应输出行数，IS 对应输出列数。 */,
+    input wire        [REG_WIDTH-1:0] n /* 矩阵乘法的归约长度 */,
+    input wire        [REG_WIDTH-1:0] m /* 驻留维度长度，WS 对应输出列数，IS 对应输出行数。 */,
+    input wire        [REG_WIDTH-1:0] lhs_base /* 左操作数矩阵的首字节地址 */,
+    input wire        [REG_WIDTH-1:0] lhs_row_stride_b /* 左操作数相邻行的字节步长 */,
+    input wire signed [REG_WIDTH-1:0] lhs_zp /* 左操作数的有符号量化零点 */,
+    input wire                        use_16bits /* 左操作数采用16 位有符号格式 */,
+    input wire                        bias_by_row_mode /* 偏置按当前流式矩阵的行号选择 */,
 
     // ---- 复用控制（init_cfg 高时须稳定）----
-    input wire logic [REG_WIDTH-1:0] ia_reuse_num /* 一个流式操作数复用组包含的分块数。 */,  // R
-    input wire logic [REG_WIDTH-1:0] w_reuse_num /* 一个驻留操作数复用组包含的分块数。 */,   // W
-    input wire logic [REG_WIDTH-1:0] row_groups /* 流式维度的分块组数，WS 对应输出行，IS 对应输出列。 */,
-    input wire logic [REG_WIDTH-1:0] row_tail_tiles /* 最后一个流式维度分组的有效分块数。 */,
-    input wire logic [REG_WIDTH-1:0] col_groups /* 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。 */,
-    input wire logic [REG_WIDTH-1:0] col_tail_tiles /* 最后一个驻留维度分组的有效分块数。 */,
+    input wire [REG_WIDTH-1:0] ia_reuse_num /* 一个流式操作数复用组包含的分块数。 */,  // R
+    input wire [REG_WIDTH-1:0] w_reuse_num /* 一个驻留操作数复用组包含的分块数。 */,   // W
+    input wire [REG_WIDTH-1:0] row_groups /* 流式维度的分块组数，WS 对应输出行，IS 对应输出列。 */,
+    input wire [REG_WIDTH-1:0] row_tail_tiles /* 最后一个流式维度分组的有效分块数。 */,
+    input wire [REG_WIDTH-1:0] col_groups /* 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。 */,
+    input wire [REG_WIDTH-1:0] col_tail_tiles /* 最后一个驻留维度分组的有效分块数。 */,
 
     // ---- 共享 AXI block_dma 客户端接口 ----
-    output logic                                   ext_dma_start /* 共享 DMA 接口：启动本次块传输 */,
-    output logic                                   ext_dma_im2col /* 共享 DMA 接口：选择图像展开读取 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_p0 /* 共享 DMA 接口：逻辑矩阵块的起始行坐标 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_q0 /* 共享 DMA 接口：逻辑矩阵块的归约起点 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_group /* 当前 DMA 分块所属的流式维度复用组编号。 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_base_addr /* 共享 DMA 接口：本次传输的首字节地址 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_row_stride /* 共享 DMA 接口：相邻传输行的字节步长 */,
-    output logic        [           REG_WIDTH-1:0] ext_dma_rows_to_read /* 共享 DMA 接口：本次块传输的行数 */,
-    output logic        [                     7:0] ext_dma_burst_len_m1 /* 共享 DMA 接口：每行突发传输拍数减一 */,
-    output logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] ext_dma_slot_id /* 共享 DMA 接口：读取结果写入的缓存槽号 */,
-    output logic                                   ext_dma_use_16bits /* 共享 DMA 接口：输入元素采用16 位格式 */,
-    output logic signed [           REG_WIDTH-1:0] ext_dma_lhs_zp /* 共享 DMA 接口：输入元素的有符号零点 */,
-    input  wire logic                                   ext_dma_busy /* 共享 DMA 接口：块传输正在执行 */,
-    input  wire logic                                   ext_dma_done /* 共享 DMA 接口：本次块传输完成 */,
-    input  wire logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] ext_dma_wr_slot /* 共享 DMA 接口：返回数据所属的缓存槽号 */,
-    input  wire logic        [        $clog2(SIZE)-1:0] ext_dma_wr_row /* 共享 DMA 接口：返回数据在矩阵块内的行号 */,
-    input  wire logic        [        $clog2(SIZE)-1:0] ext_dma_wr_col_base /* 共享 DMA 接口：返回数据首通道在矩阵块内的列号 */,
-    input  wire logic signed [          DATA_WIDTH-1:0] ext_dma_wr_data         [DMA_LANES] /* 共享 DMA 接口：写入缓存的解包元素数组 */,
-    input  wire logic                                   ext_dma_wr_valid        [DMA_LANES] /* 共享 DMA 接口：解包元素各通道的写入有效标记 */,
+    output wire                                   ext_dma_start /* 共享 DMA 接口：启动本次块传输 */,
+    output wire                                   ext_dma_im2col /* 共享 DMA 接口：选择图像展开读取 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_p0 /* 共享 DMA 接口：逻辑矩阵块的起始行坐标 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_q0 /* 共享 DMA 接口：逻辑矩阵块的归约起点 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_group /* 当前 DMA 分块所属的流式维度复用组编号。 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_base_addr /* 共享 DMA 接口：本次传输的首字节地址 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_row_stride /* 共享 DMA 接口：相邻传输行的字节步长 */,
+    output wire        [           REG_WIDTH-1:0] ext_dma_rows_to_read /* 共享 DMA 接口：本次块传输的行数 */,
+    output wire        [                     7:0] ext_dma_burst_len_m1 /* 共享 DMA 接口：每行突发传输拍数减一 */,
+    output wire        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] ext_dma_slot_id /* 共享 DMA 接口：读取结果写入的缓存槽号 */,
+    output wire                                   ext_dma_use_16bits /* 共享 DMA 接口：输入元素采用16 位格式 */,
+    output wire signed [           REG_WIDTH-1:0] ext_dma_lhs_zp /* 共享 DMA 接口：输入元素的有符号零点 */,
+    input wire                                   ext_dma_busy /* 共享 DMA 接口：块传输正在执行 */,
+    input wire                                   ext_dma_done /* 共享 DMA 接口：本次块传输完成 */,
+    input wire        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] ext_dma_wr_slot /* 共享 DMA 接口：返回数据所属的缓存槽号 */,
+    input wire        [        $clog2(SIZE)-1:0] ext_dma_wr_row /* 共享 DMA 接口：返回数据在矩阵块内的行号 */,
+    input wire        [        $clog2(SIZE)-1:0] ext_dma_wr_col_base /* 共享 DMA 接口：返回数据首通道在矩阵块内的列号 */,
+    input wire signed [          DATA_WIDTH-1:0] ext_dma_wr_data         [DMA_LANES] /* 共享 DMA 接口：写入缓存的解包元素数组 */,
+    input wire                                   ext_dma_wr_valid        [DMA_LANES] /* 共享 DMA 接口：解包元素各通道的写入有效标记 */,
 
-    output logic [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
-    output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
-    output logic [127:0] ram_port_wr_data [0:1] /* 两个输入存储端口的各128 位写数据 */,
-    output logic [15:0] ram_port_wr_mask [0:1] /* 两个输入存储端口的逐字节写使能 */,
-    output logic [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
-    output logic [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
-    output logic [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
-    input  wire logic [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
+    output wire [1:0] ram_port_wr_en /* 两个输入存储端口的写使能 */,
+    output wire [RAM_WORD_ADDR_WIDTH-1:0] ram_port_wr_addr [0:1] /* 两个输入存储端口的写字地址 */,
+    output wire [127:0] ram_port_wr_data [0:1] /* 两个输入存储端口的各128 位写数据 */,
+    output wire [15:0] ram_port_wr_mask [0:1] /* 两个输入存储端口的逐字节写使能 */,
+    output wire [127:0] ram_shared_wr_data /* 共享物理存储块预选的128 位写数据 */,
+    output wire [1:0] ram_port_rd_en /* 两个输入存储端口的读使能 */,
+    output wire [RAM_WORD_ADDR_WIDTH-1:0] ram_port_rd_addr [0:1] /* 两个输入存储端口的读字地址 */,
+    input wire [127:0] ram_port_rd_data [0:1] /* 两个输入存储端口同步返回的128 位数据 */,
 
     // ---- 输出到脉动阵列（SIZE 维数据 + 最后一列指示信号）----
-    output logic signed [DATA_WIDTH-1:0] ia_out         [SIZE] /* 发送到脉动阵列的完整输入行 */,
-    output logic                         ia_row_valid /* 当前完整输入行有效 */,           // Complete input row is valid.
-    output logic                         ia_is_init_data,        // 当前有效行属于部分和初始化阶段
-    output logic                         ia_calc_done,           // 当前有效行完成最终归约累加
-    output logic                         ia_tile_start,          // 提前两个周期指示单 tile 首行
-    output logic                         ia_sending_done /* 当前输入分组的全部行发送完成 */,
-    output logic                         ia_data_valid /* 当前输入分组已经就绪，可启动发送 */,
-    output logic [31:0]                 ps_frame_rows /* 当前部分和帧的有效行数 */,
-    output logic [31:0]                 ps_frame_id /* 当前部分和帧的槽号 */,
-    output logic                        ps_frame_init /* 当前帧处于首次归约，初始化部分和 */,
-    output logic                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
-    output logic                         ia_output_pending /* 输入行发送或其读出流水仍有待完成数据 */,
-    output logic                         bias_sleep /* 当前输入组无需读取初始化偏置 */,
-    output logic                         bias_switch /* 切换当前偏置分组 */,
-    output logic                         bias_last_loop /* 当前偏置分组进入最后一次复用 */
+    output wire signed [DATA_WIDTH-1:0] ia_out         [SIZE] /* 发送到脉动阵列的完整输入行 */,
+    output wire                         ia_row_valid /* 当前完整输入行有效 */,           // Complete input row is valid.
+    output wire                         ia_is_init_data,        // 当前有效行属于部分和初始化阶段
+    output wire                         ia_calc_done,           // 当前有效行完成最终归约累加
+    output wire                         ia_tile_start,          // 提前两个周期指示单 tile 首行
+    output wire                         ia_sending_done /* 当前输入分组的全部行发送完成 */,
+    output wire                         ia_data_valid /* 当前输入分组已经就绪，可启动发送 */,
+    output wire [31:0]                 ps_frame_rows /* 当前部分和帧的有效行数 */,
+    output wire [31:0]                 ps_frame_id /* 当前部分和帧的槽号 */,
+    output wire                        ps_frame_init /* 当前帧处于首次归约，初始化部分和 */,
+    output wire                        ps_frame_final /* 当前帧处于最终归约，生成输出 */,
+    output wire                         ia_output_pending /* 输入行发送或其读出流水仍有待完成数据 */,
+    output wire                         bias_sleep /* 当前输入组无需读取初始化偏置 */,
+    output wire                         bias_switch /* 切换当前偏置分组 */,
+    output wire                         bias_last_loop /* 当前偏置分组进入最后一次复用 */
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic load_ia_req_int;
+    assign load_ia_req = load_ia_req_int;
+
     // =======================================================================
     // 局部参数
     // =======================================================================
@@ -794,13 +799,13 @@
     if (p_register_dma_request) begin : g_registered_dma_request
         // 预留有效位跨越仲裁边界；配置切换和缓存清除撤销尚未提交的预留。
         always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) load_ia_req <= 1'b0;
-            else if (init_cfg || cache_flush) load_ia_req <= 1'b0;
-            else load_ia_req <= request_offer;
+            if (!rst_n) load_ia_req_int <= 1'b0;
+            else if (init_cfg || cache_flush) load_ia_req_int <= 1'b0;
+            else load_ia_req_int <= request_offer;
         end
-        assign request_permission = load_ia_granted && load_ia_req;
+        assign request_permission = load_ia_granted && load_ia_req_int;
     end else begin : g_direct_dma_request
-        assign load_ia_req = request_offer;
+        assign load_ia_req_int = request_offer;
         assign request_permission = load_ia_granted;
     end
     assign ctrl_load_granted = grant_without_lookup || (request_lookup_ready && grant_with_lookup);
@@ -1280,6 +1285,315 @@
         .ia_calc_done   (ia_calc_done)
     );
 
+endmodule
+
+// ---- Folded from rtl/npu/loaders/ia/ia_loader_helpers.sv ----
+// Consolidated single-caller domain helper modules (8 modules).
+
+// --- ia_ordered_coordinate_equal.sv ---
+// 比较坐标加法结果的高位，结果保留 p_width 位。
+module ia_ordered_coordinate_equal #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_low_width = 4
+) (
+    input wire [p_width-1:0] i_a /* 待比较坐标加法的第一个操作数 */,
+    input wire [p_width-1:0] i_b /* 待比较坐标加法的第二个操作数 */,
+    input wire [p_width-p_low_width-1:0] i_target /* 坐标和去掉低位后的目标值 */,
+    output wire o_equal /* 坐标和的高位与目标值相同 */
+);
+    logic [p_width-1:0] coord_sum;
+    assign coord_sum = i_a + i_b;
+    assign o_equal = (coord_sum[p_width-1:p_low_width] == i_target);
+endmodule
+
+// --- ia_ordered_coordinate_same.sv ---
+// 比较两个共用偏移量的坐标和去掉低位后是否相同。
+module ia_ordered_coordinate_same #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_low_width = 4,
+    parameter bit p_preserve_increment_groups = 1'b1 // 保留参数接口兼容
+) (
+    input wire [p_width-1:0] i_base_a /* 第一组坐标的基值 */,
+    input wire [p_width-1:0] i_base_b /* 第二组坐标的基值 */,
+    input wire [p_width-1:0] i_offset /* 两组坐标共用的偏移量 */,
+    output wire o_equal /* 两个坐标和去掉低位后相同 */
+);
+    logic [p_width-1:0] sum_a, sum_b;
+    assign sum_a = i_base_a + i_offset;
+    assign sum_b = i_base_b + i_offset;
+    assign o_equal = (sum_a[p_width-1:p_low_width] == sum_b[p_width-1:p_low_width]);
+endmodule
+
+// --- ia_ordered_coordinate_update.sv ---
+// 比较配置接收前后的分块坐标。
+module ia_ordered_coordinate_update #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_low_width = 4,
+    parameter bit p_preserve_increment_groups = 1'b1 // 保留参数接口兼容
+) (
+    input wire i_update, // 本周期接收新的坐标基值。
+    input wire [p_width-1:0] i_base, // 当前保存的坐标基值。
+    input wire [p_width-1:0] i_next_base, // 配置提供的新坐标基值。
+    input wire [p_width-1:0] i_offset, // 两个坐标共同使用的请求偏移量。
+    output wire o_equal // 接收配置前后的坐标属于同一个分块。
+);
+    logic update_equal;
+
+    ia_ordered_coordinate_same #(
+        .p_width(p_width), .p_low_width(p_low_width),
+        .p_preserve_increment_groups(p_preserve_increment_groups)
+    ) u_updated_coordinate (
+        .i_base_a(i_base), .i_base_b(i_next_base), .i_offset(i_offset),
+        .o_equal(update_equal)
+    );
+
+    assign o_equal = !i_update || update_equal;
+endmodule
+
+// --- ia_burst_decrement.sv ---
+// 将矩阵块每行拍数转换为八位突发长度减一字段。
+module ia_burst_decrement #(
+    parameter int unsigned p_width = 32
+) (
+    input wire [p_width-1:0] i_beats, // 当前行需要传输的数据拍数。
+    output wire [7:0] o_length // 八位突发拍数减一字段。
+);
+    assign o_length = 8'(i_beats - p_width'(1));
+endmodule
+
+// --- ia_data_ready_select.sv ---
+// 并行合并控制状态与发送活动，输出当周期可接受分组就绪条件的发送许可。
+module ia_data_ready_select (
+    input wire i_eligible, // 下一控制状态允许输入分组发送
+    input wire i_clear_output, // 空闲或初始化状态清除输入发送状态
+    input wire i_output_active, // 当前输入分组正在输出
+    input wire i_send_trigger, // 本周期启动输入分组发送
+    input wire i_current_valid, // 当前保存的输入数据有效标志
+    input wire i_output_done, // 当前输入分组输出完成
+    output wire o_data_valid // 下一周期控制状态及输出活动允许提供输入数据
+);
+    logic output_active_after;
+
+    always_comb begin
+        output_active_after = i_output_active;
+        if (i_clear_output) begin
+            output_active_after = 1'b0;
+        end else if (i_send_trigger && i_current_valid) begin
+            output_active_after = 1'b1;
+        end else if (i_output_done) begin
+            output_active_after = 1'b0;
+        end
+    end
+    assign o_data_valid = i_eligible && !output_active_after;
+endmodule
+
+// --- ia_completion_select.sv ---
+// 根据当周期装载完成和分组退休事件选择已并行计算的发送资格。
+module ia_completion_select (
+    input wire [1:0] i_events, // 高位为当前分组退休事件，低位为矩阵块装载完成事件
+    input wire [3:0][1:0] i_ready, // 四种事件组合下的数据有效和分组发送就绪条件
+    output wire [1:0] o_ready // 选定的数据有效标志和分组发送就绪标志
+);
+    assign o_ready = i_ready[i_events];
+endmodule
+
+// --- ia_ordered_coordinate.sv ---
+module ia_ordered_coordinate #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_low_width = 4
+) (
+    input wire i_update,
+    input wire [p_width-1:0] i_p_base, i_q_base,
+    input wire [p_width-1:0] i_p_next_base, i_q_next_base,
+    input wire [p_width-1:0] i_p_offset, i_q_offset,
+    input wire [p_width-p_low_width-1:0] i_p_target,
+    output wire o_p_match,
+    output wire [1:0] o_update_match
+);
+    ia_ordered_coordinate_equal #(.p_width(p_width), .p_low_width(p_low_width)) u_p_match (
+        .i_a(i_p_offset), .i_b(i_p_base), .i_target(i_p_target), .o_equal(o_p_match)
+    );
+    ia_ordered_coordinate_update #(.p_width(p_width), .p_low_width(p_low_width)) u_p_update (
+        .i_update(i_update), .i_base(i_p_base), .i_next_base(i_p_next_base),
+        .i_offset(i_p_offset), .o_equal(o_update_match[0])
+    );
+    ia_ordered_coordinate_update #(
+        .p_width(p_width), .p_low_width(p_low_width), .p_preserve_increment_groups(1'b0)
+    ) u_q_update (
+        .i_update(i_update), .i_base(i_q_base), .i_next_base(i_q_next_base),
+        .i_offset(i_q_offset), .o_equal(o_update_match[1])
+    );
+endmodule
+
+
+// --- ia_address_add.sv ---
+// 地址按定宽模加更新。
+module ia_address_add #(
+    parameter int unsigned p_width = 32
+) (
+    input wire [p_width-1:0] i_base /* 本次地址更新的基地址 */,
+    input wire [p_width-1:0] i_step /* 本次地址更新的字节步长 */,
+    output wire [p_width-1:0] o_address /* 基地址加步长后的定宽模地址 */
+);
+    assign o_address = i_base + i_step;
+endmodule
+
+// ---- Folded from rtl/npu/loaders/ia/ia_candidate_hint.sv ----
+// 为同组下一输入块提供坐标提示，并绑定正式接收的完整描述。
+module ia_candidate_hint #(
+    parameter integer p_size = 16,
+    parameter integer p_slot_width = 5,
+    parameter integer p_id_width = 16,
+    parameter integer p_config_width = 16
+) (
+    input wire clk, // 模块工作时钟。
+    input wire rst_n, // 低有效异步复位。
+    input wire i_cancel, // 配置切换或中止时撤销提示。
+    input wire i_context_change, // 当前加载组正在切换。
+    input wire i_offer, // 当前块已启动，可为下一块提供提示。
+    input wire i_next_in_group, // 当前加载组仍有下一个输入块。
+    input wire i_next_group_valid, // 当前块结束后存在下一组候选。
+    input wire [31:0] i_next_group_p0, // 下一组候选绝对行起点。
+    input wire [31:0] i_next_group_q0, // 下一组候选绝对列起点。
+    input wire i_im2col, // 当前输入块使用矩阵卷积展开路径。
+    input wire [p_config_width-1:0] i_config_id, // 当前配置编号。
+    input wire [31:0] i_current_p0, // 当前块绝对行起点。
+    input wire [31:0] i_current_q0, // 当前块绝对列起点。
+    output wire o_hint_valid, // 下一块坐标提示有效。
+    input wire i_hint_ready, // 下游能够接收坐标提示。
+    input wire i_hint_ready_early, // 不含全体取消条件的提前接收资格，仅用于本周期匹配。
+    output wire [p_id_width-1:0] o_hint_id, // 坐标提示事务编号。
+    output wire [p_config_width-1:0] o_hint_config_id, // 坐标提示配置编号。
+    output wire [31:0] o_hint_p0, // 推测的下一块绝对行起点。
+    output wire [31:0] o_hint_q0, // 推测的下一块绝对列起点。
+    input wire i_actual_valid, // 正式描述已接收且未命中缓存。
+    input wire i_actual_im2col, // 正式描述采用矩阵卷积展开路径。
+    input wire [p_config_width-1:0] i_actual_config_id, // 正式描述配置编号。
+    input wire [31:0] i_actual_p0, // 正式描述绝对行起点。
+    input wire [31:0] i_actual_q0, // 正式描述绝对列起点。
+    input wire [31:0] i_actual_rows, // 正式描述有效行数。
+    input wire [31:0] i_actual_cols, // 正式描述有效列数。
+    input wire [31:0] i_actual_group, // 正式描述复用组编号。
+    input wire [p_slot_width-1:0] i_actual_slot, // 正式描述物理槽号。
+    output wire o_final_valid, // 完整描述及其提示编号有效。
+    input wire i_final_ready, // 下游能够接收完整描述。
+    output wire [p_id_width-1:0] o_final_id, // 完整描述对应的提示编号。
+    output wire [p_config_width-1:0] o_final_config_id, // 完整描述配置编号。
+    output wire [31:0] o_final_p0, // 正式接收的行起点。
+    output wire [31:0] o_final_q0, // 正式接收的列起点。
+    output wire [31:0] o_final_rows, // 正式接收的有效行数。
+    output wire [31:0] o_final_cols, // 正式接收的有效列数。
+    output wire [31:0] o_final_group, // 正式接收的复用组编号。
+    output wire [p_slot_width-1:0] o_final_slot, // 正式接收的物理槽号。
+    output wire o_cancel_all, // 清除下游全部尚未使用的提示。
+    output wire o_cancel_valid, // 提示被撤销或与正式描述不匹配。
+    output wire [p_id_width-1:0] o_cancel_id, // 被撤销提示的事务编号。
+    output wire [p_config_width-1:0] o_cancel_config_id // 被撤销提示的配置编号。
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_hint_valid_int;
+    assign o_hint_valid = o_hint_valid_int;
+    logic [p_id_width-1:0] o_hint_id_int;
+    assign o_hint_id = o_hint_id_int;
+    logic [p_config_width-1:0] o_hint_config_id_int;
+    assign o_hint_config_id = o_hint_config_id_int;
+    logic [31:0] o_hint_p0_int;
+    assign o_hint_p0 = o_hint_p0_int;
+    logic [31:0] o_hint_q0_int;
+    assign o_hint_q0 = o_hint_q0_int;
+    logic o_final_valid_int;
+    assign o_final_valid = o_final_valid_int;
+    logic [p_id_width-1:0] o_final_id_int;
+    assign o_final_id = o_final_id_int;
+    logic [p_config_width-1:0] o_final_config_id_int;
+    assign o_final_config_id = o_final_config_id_int;
+    logic [31:0] o_final_p0_int;
+    assign o_final_p0 = o_final_p0_int;
+    logic [31:0] o_final_q0_int;
+    assign o_final_q0 = o_final_q0_int;
+    logic [31:0] o_final_rows_int;
+    assign o_final_rows = o_final_rows_int;
+    logic [31:0] o_final_cols_int;
+    assign o_final_cols = o_final_cols_int;
+    logic [31:0] o_final_group_int;
+    assign o_final_group = o_final_group_int;
+    logic [p_slot_width-1:0] o_final_slot_int;
+    assign o_final_slot = o_final_slot_int;
+    logic o_cancel_valid_int;
+    assign o_cancel_valid = o_cancel_valid_int;
+    logic [p_id_width-1:0] o_cancel_id_int;
+    assign o_cancel_id = o_cancel_id_int;
+    logic [p_config_width-1:0] o_cancel_config_id_int;
+    assign o_cancel_config_id = o_cancel_config_id_int;
+
+    logic [p_id_width-1:0] next_id;
+    logic active, group_candidate, accepted_hint, retire_actual, final_space, candidate_matches;
+    logic effective_cancel, same_group_offer, next_group_offer;
+    // 全体取消优先于终结；未知状态下使用实际握手信号。
+    always_comb begin
+        case (effective_cancel)
+            1'b0, 1'b1: accepted_hint = active || (o_hint_valid_int && i_hint_ready_early);
+            default: accepted_hint = active || (o_hint_valid_int && i_hint_ready);
+        endcase
+    end
+    assign effective_cancel = i_cancel || (i_context_change && !(group_candidate && (active || o_hint_valid_int)));
+    assign o_cancel_all = effective_cancel;
+    assign same_group_offer = i_next_in_group && i_current_p0 <= 32'hffff_ffff - 32'(p_size);
+    assign next_group_offer = !i_next_in_group && i_next_group_valid;
+    assign final_space = !o_final_valid_int || i_final_ready;
+    assign retire_actual = i_actual_valid && (active || o_hint_valid_int);
+    assign candidate_matches = accepted_hint && i_actual_im2col && i_actual_config_id == o_hint_config_id_int &&
+        i_actual_p0 == o_hint_p0_int && i_actual_q0 == o_hint_q0_int;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            next_id <= '0; active <= 1'b0; group_candidate <= 1'b0; o_hint_valid_int <= 1'b0;
+            o_hint_id_int <= '0; o_hint_config_id_int <= '0; o_hint_p0_int <= '0; o_hint_q0_int <= '0;
+            o_final_valid_int <= 1'b0; o_final_id_int <= '0; o_final_config_id_int <= '0;
+            o_final_p0_int <= '0; o_final_q0_int <= '0; o_final_rows_int <= '0; o_final_cols_int <= '0;
+            o_final_group_int <= '0; o_final_slot_int <= '0; o_cancel_valid_int <= 1'b0;
+            o_cancel_id_int <= '0; o_cancel_config_id_int <= '0;
+        end else begin
+            o_cancel_valid_int <= 1'b0;
+            // 持续保存当前提示标识，撤销时只需更新有效位。
+            o_cancel_id_int <= o_hint_id_int;
+            o_cancel_config_id_int <= o_hint_config_id_int;
+            if (o_final_valid_int && i_final_ready) o_final_valid_int <= 1'b0;
+            if (o_hint_valid_int && i_hint_ready) begin
+                o_hint_valid_int <= 1'b0;
+                active <= 1'b1;
+            end
+            if (effective_cancel) begin
+                if (active || o_hint_valid_int) begin
+                    o_cancel_valid_int <= 1'b1;
+                end
+                active <= 1'b0; o_hint_valid_int <= 1'b0; o_final_valid_int <= 1'b0;
+            end else begin
+                if (retire_actual) begin
+                    active <= 1'b0; o_hint_valid_int <= 1'b0;
+                    if (candidate_matches && final_space) begin
+                        o_final_valid_int <= 1'b1; o_final_id_int <= o_hint_id_int;
+                        o_final_config_id_int <= i_actual_config_id; o_final_p0_int <= i_actual_p0;
+                        o_final_q0_int <= i_actual_q0; o_final_rows_int <= i_actual_rows;
+                        o_final_cols_int <= i_actual_cols; o_final_group_int <= i_actual_group;
+                        o_final_slot_int <= i_actual_slot;
+                    end else begin
+                        o_cancel_valid_int <= 1'b1;
+                    end
+                end
+                // 新请求和旧提示完成同拍时可接替，满队列时放弃提示。
+                if (i_offer && i_im2col && (same_group_offer || next_group_offer) &&
+                    (!active && !o_hint_valid_int || retire_actual) &&
+                    (!o_final_valid_int || i_final_ready)) begin
+                    o_hint_valid_int <= 1'b1; active <= 1'b0; o_hint_id_int <= next_id;
+                    next_id <= next_id + 1'b1; o_hint_config_id_int <= i_config_id;
+                    group_candidate <= next_group_offer;
+                    o_hint_p0_int <= next_group_offer ? i_next_group_p0 : i_current_p0 + 32'(p_size);
+                    o_hint_q0_int <= next_group_offer ? i_next_group_q0 : i_current_q0;
+                end
+            end
+        end
+    end
 endmodule
 
 `default_nettype wire

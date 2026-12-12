@@ -10,77 +10,87 @@ module kernel_loader #(
 	    parameter int unsigned COUNT_WIDTH  = REG_WIDTH,
 	    parameter int unsigned CACHE_BLOCKS = 1
 	) (
-    input  wire logic                        clk, // 权重装载、预取和发送控制的工作时钟。
-    input  wire logic                        rst_n, // 低有效异步复位。
-    input  wire logic                        init_cfg, // 接收新任务配置并初始化当前装载请求。
-    input  wire logic                        cfg_command_mode, // 启用按命令确认需求和后台预取的管理方式。
-    input  wire logic                        cache_flush, // 清空缓存槽位并撤销当前预取和传输上下文。
-    input  wire logic                        prefetch_valid, // 待检查的预取分块描述符有效。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_base_addr, // 预取分块的外部存储起始字节地址。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_p0, // 预取分块的列位置或图像输出位置起点。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_q0, // 预取分块的归约位置起点。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_rows, // 预取 DMA 需要读取的行数。
-    input  wire logic [REG_WIDTH-1:0]        prefetch_valid_cols, // 预取 DMA 每行的有效归约元素数。
-    output logic                        prefetch_idle, // 后台处理空闲且本周期没有接受装载授予。
+    input wire                        clk, // 权重装载、预取和发送控制的工作时钟。
+    input wire                        rst_n, // 低有效异步复位。
+    input wire                        init_cfg, // 接收新任务配置并初始化当前装载请求。
+    input wire                        cfg_command_mode, // 启用按命令确认需求和后台预取的管理方式。
+    input wire                        cache_flush, // 清空缓存槽位并撤销当前预取和传输上下文。
+    input wire                        prefetch_valid, // 待检查的预取分块描述符有效。
+    input wire [REG_WIDTH-1:0]        prefetch_base_addr, // 预取分块的外部存储起始字节地址。
+    input wire [REG_WIDTH-1:0]        prefetch_p0, // 预取分块的列位置或图像输出位置起点。
+    input wire [REG_WIDTH-1:0]        prefetch_q0, // 预取分块的归约位置起点。
+    input wire [REG_WIDTH-1:0]        prefetch_rows, // 预取 DMA 需要读取的行数。
+    input wire [REG_WIDTH-1:0]        prefetch_valid_cols, // 预取 DMA 每行的有效归约元素数。
+    output wire                        prefetch_idle, // 后台处理空闲且本周期没有接受装载授予。
     // 输入驻留卷积通过同一矩阵装载器读取图像展开得到的输入分块。
-    input  wire logic                        cfg_im2col, // 当前矩阵装载通过图像展开前端产生输入数据。
-    input  wire logic                        cfg_tile_packed, // 外部矩阵按完整分块连续存放。
-    input  wire logic [REG_WIDTH-1:0]        cfg_p0_base, // 图像展开输出位置的全局起点。
-    input  wire logic [REG_WIDTH-1:0]        cfg_q0_base, // 图像展开归约位置的全局起点。
-    output logic                        load_weight_req, // 请求取得权重或图像展开数据的装载资源。
-    input  wire logic                        load_weight_granted, // 当前装载请求取得资源授予。
-    input  wire logic                        send_weight_trigger, // 请求将已准备分块发送到计算阵列。
-    input  wire logic [REG_WIDTH-1:0]        k, // 流式维度长度，WS 对应输出行数，IS 对应输出列数。
-    input  wire logic [REG_WIDTH-1:0]        n, // 当前装载矩阵的归约维度长度。
-    input  wire logic [REG_WIDTH-1:0]        m, // 驻留维度长度，WS 对应输出列数，IS 对应输出行数。
-    input  wire logic [REG_WIDTH-1:0]        rhs_base, // 当前装载矩阵的外部存储首地址。
-    input  wire logic [REG_WIDTH-1:0]        rhs_row_stride_b, // 相邻 DMA 行起点之间的字节跨度。
-    input  wire logic signed [REG_WIDTH-1:0] rhs_zp, // 装载数据需要扣除的有符号量化零点。
-    input  wire logic                        use_16bits, // DMA 按十六位元素读取矩阵。
-    input  wire logic [REG_WIDTH-1:0]        ia_reuse_num, // 一个流式操作数复用组包含的分块数。
-    input  wire logic [REG_WIDTH-1:0]        w_reuse_num, // 一个驻留操作数复用组包含的分块数。
-    input wire logic [REG_WIDTH-1:0] row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
-    input wire logic [REG_WIDTH-1:0] col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
-    input wire logic [REG_WIDTH-1:0] col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
-	    output logic                        ext_dma_start, // 启动已取得授予的外部读取传输。
-    output logic                        ext_dma_im2col, // 当前 DMA 请求采用图像展开读取。
-    output logic [REG_WIDTH-1:0]        ext_dma_p0, // 当前 DMA 分块的列位置或图像输出位置起点。
-    output logic [REG_WIDTH-1:0]        ext_dma_q0, // 当前 DMA 分块的归约位置起点。
-    output logic [REG_WIDTH-1:0]        ext_dma_group, // 当前 DMA 分块所属的流式维度复用组编号。
-	    output logic [REG_WIDTH-1:0]        ext_dma_base_addr, // 当前 DMA 读取的起始字节地址。
-	    output logic [REG_WIDTH-1:0]        ext_dma_row_stride, // 当前 DMA 相邻行起点之间的字节跨度。
-	    output logic [REG_WIDTH-1:0]        ext_dma_rows_to_read, // 当前 DMA 需要读取的行数。
-	    output logic [7:0]                  ext_dma_burst_len_m1, // 当前 DMA 每行传输的总线拍数减一。
-	    output logic                        ext_dma_slot_id, // 当前 DMA 返回数据应写入的逻辑槽号。
-	    output logic                        ext_dma_use_16bits, // 当前 DMA 读取十六位元素。
-	    output logic signed [REG_WIDTH-1:0] ext_dma_lhs_zp, // 当前 DMA 数据需要扣除的有符号零点。
-	    input  wire logic                        ext_dma_busy, // 外部 DMA 仍在执行传输。
-	    input  wire logic                        ext_dma_done, // 外部 DMA 当前读取传输完成。
-        input  wire logic                        ext_dma_wr_slot, // DMA 返回数据对应的逻辑槽号。
-	    input  wire logic [$clog2(SIZE)-1:0]     ext_dma_wr_row, // DMA 返回数据的分块内行索引。
-	    input  wire logic [$clog2(SIZE)-1:0]     ext_dma_wr_col_base, // DMA 返回数据在当前行内的起始元素索引。
-	    input  wire logic signed [DATA_WIDTH-1:0] ext_dma_wr_data [DMA_LANES], // DMA 返回各通道的有符号矩阵元素。
-	    input  wire logic                        ext_dma_wr_valid[DMA_LANES], // DMA 返回各通道的数据有效标志。
-	    output logic                        weight_sending_done, // 当前分块向计算阵列发送完成。
-	    output logic                        load_weight_done, // 当前需求分块通过 DMA 返回或缓存命中完成装载。
-	    output logic                        store_weight_req, // 当前权重向量需要写入计算阵列。
-    output logic signed [DATA_WIDTH-1:0] weight_out [SIZE], // 按计算阵列输入顺序排列的权重向量。
-    output logic                        weight_data_valid, // 队首需求分块已准备好，可接受发送触发。
+    input wire                        cfg_im2col, // 当前矩阵装载通过图像展开前端产生输入数据。
+    input wire                        cfg_tile_packed, // 外部矩阵按完整分块连续存放。
+    input wire [REG_WIDTH-1:0]        cfg_p0_base, // 图像展开输出位置的全局起点。
+    input wire [REG_WIDTH-1:0]        cfg_q0_base, // 图像展开归约位置的全局起点。
+    output wire                        load_weight_req, // 请求取得权重或图像展开数据的装载资源。
+    input wire                        load_weight_granted, // 当前装载请求取得资源授予。
+    input wire                        send_weight_trigger, // 请求将已准备分块发送到计算阵列。
+    input wire [REG_WIDTH-1:0]        k, // 流式维度长度，WS 对应输出行数，IS 对应输出列数。
+    input wire [REG_WIDTH-1:0]        n, // 当前装载矩阵的归约维度长度。
+    input wire [REG_WIDTH-1:0]        m, // 驻留维度长度，WS 对应输出列数，IS 对应输出行数。
+    input wire [REG_WIDTH-1:0]        rhs_base, // 当前装载矩阵的外部存储首地址。
+    input wire [REG_WIDTH-1:0]        rhs_row_stride_b, // 相邻 DMA 行起点之间的字节跨度。
+    input wire signed [REG_WIDTH-1:0] rhs_zp, // 装载数据需要扣除的有符号量化零点。
+    input wire                        use_16bits, // DMA 按十六位元素读取矩阵。
+    input wire [REG_WIDTH-1:0]        ia_reuse_num, // 一个流式操作数复用组包含的分块数。
+    input wire [REG_WIDTH-1:0]        w_reuse_num, // 一个驻留操作数复用组包含的分块数。
+    input wire [REG_WIDTH-1:0] row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
+    input wire [REG_WIDTH-1:0] col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
+    input wire [REG_WIDTH-1:0] col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
+	    output wire                        ext_dma_start, // 启动已取得授予的外部读取传输。
+    output wire                        ext_dma_im2col, // 当前 DMA 请求采用图像展开读取。
+    output wire [REG_WIDTH-1:0]        ext_dma_p0, // 当前 DMA 分块的列位置或图像输出位置起点。
+    output wire [REG_WIDTH-1:0]        ext_dma_q0, // 当前 DMA 分块的归约位置起点。
+    output wire [REG_WIDTH-1:0]        ext_dma_group, // 当前 DMA 分块所属的流式维度复用组编号。
+	    output wire [REG_WIDTH-1:0]        ext_dma_base_addr, // 当前 DMA 读取的起始字节地址。
+	    output wire [REG_WIDTH-1:0]        ext_dma_row_stride, // 当前 DMA 相邻行起点之间的字节跨度。
+	    output wire [REG_WIDTH-1:0]        ext_dma_rows_to_read, // 当前 DMA 需要读取的行数。
+	    output wire [7:0]                  ext_dma_burst_len_m1, // 当前 DMA 每行传输的总线拍数减一。
+	    output wire                        ext_dma_slot_id, // 当前 DMA 返回数据应写入的逻辑槽号。
+	    output wire                        ext_dma_use_16bits, // 当前 DMA 读取十六位元素。
+	    output wire signed [REG_WIDTH-1:0] ext_dma_lhs_zp, // 当前 DMA 数据需要扣除的有符号零点。
+	    input wire                        ext_dma_busy, // 外部 DMA 仍在执行传输。
+	    input wire                        ext_dma_done, // 外部 DMA 当前读取传输完成。
+        input wire                        ext_dma_wr_slot, // DMA 返回数据对应的逻辑槽号。
+	    input wire [$clog2(SIZE)-1:0]     ext_dma_wr_row, // DMA 返回数据的分块内行索引。
+	    input wire [$clog2(SIZE)-1:0]     ext_dma_wr_col_base, // DMA 返回数据在当前行内的起始元素索引。
+	    input wire signed [DATA_WIDTH-1:0] ext_dma_wr_data [DMA_LANES], // DMA 返回各通道的有符号矩阵元素。
+	    input wire                        ext_dma_wr_valid[DMA_LANES], // DMA 返回各通道的数据有效标志。
+	    output wire                        weight_sending_done, // 当前分块向计算阵列发送完成。
+	    output wire                        load_weight_done, // 当前需求分块通过 DMA 返回或缓存命中完成装载。
+	    output wire                        store_weight_req, // 当前权重向量需要写入计算阵列。
+    output wire signed [DATA_WIDTH-1:0] weight_out [SIZE], // 按计算阵列输入顺序排列的权重向量。
+    output wire                        weight_data_valid, // 队首需求分块已准备好，可接受发送触发。
     // 后台状态独立于当前授予，供顶层在末级合并同周期中止。
-    output logic                        o_prefetch_quiescent, // 后台预取、传输及返回槽位均已空闲。
+    output wire                        o_prefetch_quiescent, // 后台预取、传输及返回槽位均已空闲。
     // 供任务接收在后台空闲条件下判断当前需求请求。
-    output logic                        o_admission_request, // 用于任务接收判断的当前需求装载请求。
+    output wire                        o_admission_request, // 用于任务接收判断的当前需求装载请求。
     // LCV-QZO / ORCA-QZO Phase 0 权重在线 ±1 扰动接口（支持 64 维 Walsh-Hadamard 正交基）。
-    input  wire logic                   i_zo_perturb_en,
-    input  wire logic                   i_zo_seed_load,
-    input  wire logic                   i_zo_rwh_en,
-    input  wire logic [3:0]             i_zo_num_classes,
-    input  wire logic [5:0]             i_zo_h_idx,
-    input  wire logic                   i_zo_coord_en = 1'b0,
-    input  wire logic                   i_zo_mu_sel = 1'b0,
-    input  wire logic [SIZE-1:0]        i_zo_lfsr_z,
-    output logic                        o_zo_lfsr_step
+    input wire                   i_zo_perturb_en,
+    input wire                   i_zo_seed_load,
+    input wire                   i_zo_rwh_en,
+    input wire [3:0]             i_zo_num_classes,
+    input wire [5:0]             i_zo_h_idx,
+    input wire                   i_zo_coord_en = 1'b0,
+    input wire                   i_zo_mu_sel = 1'b0,
+    input wire [SIZE-1:0]        i_zo_lfsr_z,
+    output wire                        o_zo_lfsr_step
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic load_weight_req_int;
+    assign load_weight_req = load_weight_req_int;
+    logic weight_sending_done_int;
+    assign weight_sending_done = weight_sending_done_int;
+    logic store_weight_req_int;
+    assign store_weight_req = store_weight_req_int;
+    logic signed [DATA_WIDTH-1:0] weight_out_int [SIZE];
+    assign weight_out = weight_out_int;
+
 
   typedef enum logic [1:0] {TOP_IDLE, TOP_INIT, TOP_RUN} top_state_t;
 
@@ -335,11 +345,11 @@ module kernel_loader #(
   end
   assign request_permitted = !cache_flush && (!managed_mode || !init_cfg);
   always_comb begin
-    load_weight_req = selected_request_available && request_permitted;
+    load_weight_req_int = selected_request_available && request_permitted;
 `ifndef SYNTHESIS
     // 未知模式继续使用接口选择的四态语义。
     if ((^managed_mode) === 1'bx) begin
-      load_weight_req = !cache_flush &&
+      load_weight_req_int = !cache_flush &&
           (managed_mode ? (demand_issue || prefetch_issue) : ctrl_load_req);
     end
 `endif
@@ -394,7 +404,7 @@ module kernel_loader #(
       !(comparison_valid_q && comparison_from_candidate_q &&
         candidate_equal_o_equal && comparison_match_q);
   // 请求和后台空闲条件提前并行准备，授予信号只参与最后一级接收与空闲选择。
-  assign load_idle_i_request = load_weight_req;
+  assign load_idle_i_request = load_weight_req_int;
   assign load_idle_i_granted = load_weight_granted;
   assign load_idle_i_quiescent = prefetch_state != PF_PENDING && !transfer_active &&
       !prefetch_check_pending && !ext_dma_busy && response_slots_active == 0;
@@ -605,7 +615,7 @@ module kernel_loader #(
     .load_weight_granted   (ctrl_i_request_accept),
     .send_weight_trigger    (send_weight_trigger),
     .buf_weight_data_valid  (weight_data_valid),
-    .buf_weight_sending_done(weight_sending_done),
+    .buf_weight_sending_done(weight_sending_done_int),
     .buf_load_ready          (ctrl_i_request_open),
     .load_done               (dma_done),
     .load_weight_req       (ctrl_o_request_pending),
@@ -845,20 +855,20 @@ module kernel_loader #(
   // ordered after the final weight-load beat.
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      weight_sending_done <= 1'b0;
-      store_weight_req    <= 1'b0;
+      weight_sending_done_int <= 1'b0;
+      store_weight_req_int    <= 1'b0;
       for (int c = 0; c < SIZE; c++) begin
-        weight_out[c] <= '0;
+        weight_out_int[c] <= '0;
       end
     end else if (cache_flush) begin
-      weight_sending_done <= 1'b0;
-      store_weight_req <= 1'b0;
-      for (int c = 0; c < SIZE; c++) weight_out[c] <= '0;
+      weight_sending_done_int <= 1'b0;
+      store_weight_req_int <= 1'b0;
+      for (int c = 0; c < SIZE; c++) weight_out_int[c] <= '0;
     end else begin
-      weight_sending_done <= buf_weight_sending_done;
-      store_weight_req    <= buf_store_weight_req;
+      weight_sending_done_int <= buf_weight_sending_done;
+      store_weight_req_int    <= buf_store_weight_req;
       for (int c = 0; c < SIZE; c++) begin
-        weight_out[c] <= buf_weight_out[c];
+        weight_out_int[c] <= buf_weight_out[c];
       end
     end
   end
@@ -880,6 +890,182 @@ module kernel_loader #(
   end
 `endif
 
+endmodule
+
+// ---- Folded from rtl/npu/loaders/kernel/kernel_loader_helpers.sv ----
+// Consolidated single-caller domain helper modules (8 modules).
+
+// --- kernel_request_idle.sv ---
+// 同周期请求参与空闲判断，开始事件和后台空闲条件并行计算。
+module kernel_request_idle (
+    input wire i_request /* 当前客户端请求一次装载 */,
+    input wire i_granted /* 共享 DMA 已授予当前请求 */,
+    input wire i_quiescent /* 此前没有活动装载事务 */,
+    output wire o_start /* 请求与授予同时成立的启动事件 */,
+    output wire o_idle /* 当前没有活动事务且未接收新请求 */
+);
+    assign o_start = i_request && i_granted;
+    assign o_idle = i_quiescent && !(i_request && i_granted);
+endmodule
+
+// --- kernel_candidate_equal.sv ---
+// 比较两个定宽候选字段向量是否相等。
+module kernel_candidate_equal #(
+    parameter int p_width = 160
+) (
+    input wire [p_width-1:0] i_current /* 当前候选字段向量 */,
+    input wire [p_width-1:0] i_saved /* 已保存候选字段向量 */,
+    output wire o_equal /* 两组候选字段完全相等 */
+);
+    assign o_equal = (i_current == i_saved);
+endmodule
+
+// --- kernel_burst_encode.sv ---
+// 输出 AXI 突发长度的低八位，独立完成列数与数据宽度的组合编码。
+module kernel_burst_encode #(
+    parameter int p_width = 32,
+    parameter int p_size = 16,
+    parameter int p_bus_width = 64
+) (
+    input wire [p_width-1:0] i_columns /* 本次读取的有效元素列数 */,
+    input wire i_use16 /* 每个待读取元素占两个字节 */,
+    input wire i_tile_packed /* 使用固定宽度的连续分块读取 */,
+    output wire [7:0] o_length_m1 /* 每行 AXI 传输拍数减一的8 位编码 */
+);
+    localparam int p_elements_s8 = p_bus_width / 8;
+    localparam int p_elements_s16 = p_bus_width / 16;
+    localparam int p_shift_s8 = $clog2(p_elements_s8);
+    localparam int p_shift_s16 = $clog2(p_elements_s16);
+    logic [p_width-1:0] packed_beats;
+    logic [7:0] column_length_m1;
+
+    assign packed_beats = p_width'(p_size/p_elements_s8) << (i_use16 ? 1 : 0);
+    if (p_width >= 8+p_shift_s8 && p_elements_s8 > 0 && p_elements_s16 > 0 &&
+        (p_elements_s8 & (p_elements_s8-1)) == 0 &&
+        (p_elements_s16 & (p_elements_s16-1)) == 0) begin : g_count_encoding
+        logic [p_width-1:0] columns_m1;
+        assign columns_m1 = i_columns - 1'b1;
+        assign column_length_m1 = i_use16 ?
+            8'(columns_m1 >> p_shift_s16) : 8'(columns_m1 >> p_shift_s8);
+    end else begin : g_narrow_width
+        logic [p_width-1:0] beats;
+        assign beats = i_use16 ?
+            ((i_columns+p_width'(p_elements_s16-1)) >> p_shift_s16) :
+            ((i_columns+p_width'(p_elements_s8-1)) >> p_shift_s8);
+        assign column_length_m1 = 8'(beats-1);
+    end
+    assign o_length_m1 = i_tile_packed ? 8'(packed_beats-1) :
+        ((i_columns == '0) ? 8'd0 : column_length_m1);
+endmodule
+
+// --- kernel_completion_check.sv ---
+// 检查本周期发送结束后是否已经覆盖全部加载结果。
+module kernel_completion_check (
+    input wire [1:0] i_pending_loads, // 已发出而尚未完成加载的分块数量
+    input wire [1:0] i_pending_sends, // 已发出而尚未完成发送的分块数量
+    input wire i_issued_zero, // 完整发出计数为零
+    input wire i_issued_one, // 完整发出计数为一
+    input wire i_all_loads_done, // 先前周期已经完成全部加载
+    input wire i_all_loads_issued, // 全部加载请求已经发出
+    input wire i_load_done, // 本周期完成一个分块加载
+    output wire o_complete // 本周期发送结束后已经覆盖全部加载结果
+);
+    logic [1:0] remaining_sends, remaining_loads;
+    logic sends_wrap, loads_wrap, load_count_reached, covers;
+
+    assign remaining_sends = i_pending_sends - 2'd1;
+    assign sends_wrap = (remaining_sends != 2'd0 && i_issued_zero) ||
+        (remaining_sends == 2'd2 && i_issued_one);
+    assign load_count_reached = (i_pending_loads == 2'd1) || (i_pending_loads == 2'd2 && i_issued_zero);
+    assign remaining_loads = i_pending_loads - 2'(i_load_done);
+    assign loads_wrap = (remaining_loads != 2'd0 && i_issued_zero) ||
+        (remaining_loads == 2'd2 && i_issued_one);
+    assign covers = (sends_wrap != loads_wrap) ? sends_wrap : (remaining_sends <= remaining_loads);
+    assign o_complete = (i_all_loads_done || (i_load_done && i_all_loads_issued && load_count_reached)) && covers;
+endmodule
+
+// --- kernel_count_increment.sv ---
+// 计算定宽计数值加一后的结果。
+module kernel_count_increment #(
+    parameter int unsigned p_width = 29
+) (
+    input wire [p_width-1:0] i_value, // 当前计数值
+    output wire [p_width-1:0] o_next // 加一后的计数值
+);
+    assign o_next = i_value + p_width'(1);
+endmodule
+
+// --- kernel_column_select4.sv ---
+// 根据二位索引选择四组权重列数据中的一组。
+module kernel_column_select4 #(
+    parameter int unsigned p_width = 16
+) (
+    input wire [1:0] i_select, // 候选数据选择条件
+    input wire [p_width-1:0] i_data0, // 索引为零的权重列数据
+    input wire [p_width-1:0] i_data1, // 索引为一的权重列数据
+    input wire [p_width-1:0] i_data2, // 索引为二的权重列数据
+    input wire [p_width-1:0] i_data3, // 索引为三的权重列数据
+    output wire [p_width-1:0] o_data // 选择后的输出数据
+);
+    assign o_data = i_select[1] ? (i_select[0] ? i_data3 : i_data2) :
+        (i_select[0] ? i_data1 : i_data0);
+endmodule
+
+// --- kernel_group_step.sv ---
+// 计算权重列组步长与复用次数的完整定宽乘积。
+module kernel_group_step #(
+    parameter int unsigned p_width = 32,
+    parameter int unsigned p_count_width = 29
+) (
+    input wire [p_width-1:0] i_step, // 每个权重列组的地址步长
+    input wire [p_count_width-1:0] i_reuse, // 权重列组复用次数
+    output wire [p_width-1:0] o_product // 列组步长与复用次数之积
+);
+    logic [3:0] shift_amount;
+    logic select_twenty_five;
+    logic [p_width-1:0] shifted_product, product_twenty_five;
+
+    always_comb begin
+        shift_amount = '0;
+        select_twenty_five = 1'b0;
+        case (i_reuse)
+            p_count_width'(2):    shift_amount = 4'd1;
+            p_count_width'(4):    shift_amount = 4'd2;
+            p_count_width'(8):    shift_amount = 4'd3;
+            p_count_width'(16):   shift_amount = 4'd4;
+            p_count_width'(25):   select_twenty_five = 1'b1;
+            p_count_width'(32):   shift_amount = 4'd5;
+            p_count_width'(64):   shift_amount = 4'd6;
+            p_count_width'(128):  shift_amount = 4'd7;
+            p_count_width'(256):  shift_amount = 4'd8;
+            p_count_width'(512):  shift_amount = 4'd9;
+            p_count_width'(1024): shift_amount = 4'd10;
+            default: ;
+        endcase
+    end
+
+    assign shifted_product = i_step << shift_amount;
+    assign product_twenty_five = (i_step << 4) + (i_step << 3) + i_step;
+    assign o_product = select_twenty_five ? product_twenty_five : shifted_product;
+endmodule
+
+// --- kernel_traversal_count.sv ---
+// 计算遍历列位置递增及分组、重复计数器的末端检测。
+module kernel_traversal_count #(
+    parameter int unsigned p_width = 29
+) (
+    input wire [p_width-1:0] i_column, // 当前列位置
+    output wire [p_width-1:0] o_column_next, // 下一列位置
+    input wire [p_width-1:0] i_group, // 当前列组索引
+    input wire [p_width-1:0] i_group_limit, // 列组总数
+    output wire o_group_last, // 当前是否为最后一个列组
+    input wire [p_width-1:0] i_repeat, // 当前重复索引
+    input wire [p_width-1:0] i_repeat_limit, // 重复总次数
+    output wire o_repeat_last // 当前是否为最后一次重复
+);
+    assign o_column_next = i_column + p_width'(1);
+    assign o_group_last  = (i_group >= i_group_limit) || ((i_group + p_width'(1)) == i_group_limit);
+    assign o_repeat_last = (i_repeat >= i_repeat_limit) || ((i_repeat + p_width'(1)) == i_repeat_limit);
 endmodule
 
 `default_nettype wire

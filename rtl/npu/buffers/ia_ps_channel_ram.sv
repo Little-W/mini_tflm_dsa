@@ -33,27 +33,31 @@ module ia_ps_channel_ram #(
     parameter int p_addr_width = $clog2(p_total_bytes/16),
     parameter int p_bank_count_width = $clog2(p_total_bytes/p_bank_bytes+1)
 ) (
-    input  wire logic clk /* 工作时钟 */,
-    input  wire logic rst_n /* 低有效复位 */,
-    input  wire logic i_access_enable /* 允许当前计算通路访问共享存储 */,
-    input  wire logic i_cfg_valid /* 接收本次共享存储空间分配配置 */,
-    input  wire logic [p_bank_count_width-1:0] i_cfg_ia_banks /* 分配给输入数据的物理共享存储块数 */,
-    output logic o_capacity_fault /* 存储分配或访问发生越界及端口冲突 */,
-    input  wire logic [1:0] i_ia_read_en /* 两个输入数据通道的读使能 */,
-    input  wire logic [1:0] i_ia_write_en /* 两个输入数据通道的写使能 */,
-    input  wire logic [p_addr_width-1:0] i_ia_read_addr [2] /* 两个输入数据通道的存储字读取地址 */,
-    input  wire logic [p_addr_width-1:0] i_ia_write_addr [2] /* 两个输入数据通道的存储字写入地址 */,
-    output logic [127:0] o_ia_read_data [2] /* 两个输入数据通道同步返回的各128 位数据 */,
-    input  wire logic [127:0] i_ia_write_data [2] /* 两个输入数据通道的各128 位写数据 */,
-    input  wire logic [127:0] i_ia_shared_write_data /* 预先选择的共享物理存储块写数据 */,
-    input  wire logic [15:0] i_ia_write_mask [2] /* 两个输入数据通道的逐字节写使能 */,
-    input  wire logic [3:0] i_ps_read_en /* 四个部分和存储通道的读使能 */,
-    input  wire logic [3:0] i_ps_write_en /* 四个部分和存储通道的写使能 */,
-    input  wire logic [p_addr_width-1:0] i_ps_read_addr [4] /* 四个部分和通道的存储字读取地址 */,
-    input  wire logic [p_addr_width-1:0] i_ps_write_addr [4] /* 四个部分和通道的存储字写入地址 */,
-    output logic [127:0] o_ps_read_data [4] /* 四个部分和通道同步返回的各128 位数据 */,
-    input  wire logic [127:0] i_ps_write_data [4] /* 四个部分和通道的各128 位写数据 */
+    input wire clk /* 工作时钟 */,
+    input wire rst_n /* 低有效复位 */,
+    input wire i_access_enable /* 允许当前计算通路访问共享存储 */,
+    input wire i_cfg_valid /* 接收本次共享存储空间分配配置 */,
+    input wire [p_bank_count_width-1:0] i_cfg_ia_banks /* 分配给输入数据的物理共享存储块数 */,
+    output wire o_capacity_fault /* 存储分配或访问发生越界及端口冲突 */,
+    input wire [1:0] i_ia_read_en /* 两个输入数据通道的读使能 */,
+    input wire [1:0] i_ia_write_en /* 两个输入数据通道的写使能 */,
+    input wire [p_addr_width-1:0] i_ia_read_addr [2] /* 两个输入数据通道的存储字读取地址 */,
+    input wire [p_addr_width-1:0] i_ia_write_addr [2] /* 两个输入数据通道的存储字写入地址 */,
+    output wire [127:0] o_ia_read_data [2] /* 两个输入数据通道同步返回的各128 位数据 */,
+    input wire [127:0] i_ia_write_data [2] /* 两个输入数据通道的各128 位写数据 */,
+    input wire [127:0] i_ia_shared_write_data /* 预先选择的共享物理存储块写数据 */,
+    input wire [15:0] i_ia_write_mask [2] /* 两个输入数据通道的逐字节写使能 */,
+    input wire [3:0] i_ps_read_en /* 四个部分和存储通道的读使能 */,
+    input wire [3:0] i_ps_write_en /* 四个部分和存储通道的写使能 */,
+    input wire [p_addr_width-1:0] i_ps_read_addr [4] /* 四个部分和通道的存储字读取地址 */,
+    input wire [p_addr_width-1:0] i_ps_write_addr [4] /* 四个部分和通道的存储字写入地址 */,
+    output wire [127:0] o_ps_read_data [4] /* 四个部分和通道同步返回的各128 位数据 */,
+    input wire [127:0] i_ps_write_data [4] /* 四个部分和通道的各128 位写数据 */
 );
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic o_capacity_fault_int;
+    assign o_capacity_fault = o_capacity_fault_int;
+
     //! 0. 存储尺寸与配置
     //! -------------------
 
@@ -91,7 +95,7 @@ module ia_ps_channel_ram #(
          i_cfg_ia_banks == p_bank_count_width'(2) ||
          i_cfg_ia_banks == p_bank_count_width'(4)) &&
         i_cfg_ia_banks <= p_bank_count_width'(p_max_ia_banks);
-    assign access_enabled = configured_q && !o_capacity_fault && !i_cfg_valid;
+    assign access_enabled = configured_q && !o_capacity_fault_int && !i_cfg_valid;
     assign memory_access_enabled = access_enabled && i_access_enable;
 
     always_comb begin
@@ -113,7 +117,7 @@ module ia_ps_channel_ram #(
     end
     shared_ram_capacity_next u_capacity_next (
         .i_access_enable(i_access_enable), .i_cfg_valid(i_cfg_valid),
-        .i_configuration_valid(valid_configuration), .i_current_fault(o_capacity_fault),
+        .i_configuration_valid(valid_configuration), .i_current_fault(o_capacity_fault_int),
         .i_other_fault(ia_fault_summary || (|ps_write_fault)),
         .i_read_request(i_ps_read_en), .i_read_fault_ready(ps_read_fault_ready),
         .o_next_fault(capacity_next)
@@ -131,12 +135,12 @@ module ia_ps_channel_ram #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             configured_q <= 1'b0;
-            o_capacity_fault <= 1'b0;
+            o_capacity_fault_int <= 1'b0;
         end else begin
             if (i_cfg_valid) begin
                 configured_q <= valid_configuration;
             end
-            o_capacity_fault <= capacity_next;
+            o_capacity_fault_int <= capacity_next;
         end
     end
 
@@ -539,6 +543,154 @@ module ia_ps_channel_ram #(
     end
 `endif
 
+endmodule
+
+// ---- Folded from rtl/npu/buffers/shared/ia_ps_role_ram.sv ----
+// 共享存储段采用两个独立地址端口，端口 A 写入 IA 或读取部分和，端口 B 执行相反职责。
+// 写入会更新未拥有该段的通路输出；当前拥有者的读输出在相邻读取之间持续保持。
+(* keep_hierarchy = "yes" *)
+module ia_ps_role_ram #(
+    parameter int p_depth = 128,
+    parameter int p_addr_width = $clog2(p_depth)
+) (
+    input wire clk, // 工作时钟
+    input wire i_access_enable = 1'b1, // 统一允许本周期的存储访问
+    input wire i_a_enable, // 端口 A 的部分和读取请求
+    input wire i_a_read_allowed = 1'b1, // 端口 A 读取地址及当前配置允许访问
+    input wire i_a_write, // 端口 A 写入 IA 数据
+    input wire [p_addr_width-1:0] i_a_addr, // 端口 A 的共享行地址
+    input wire [127:0] i_a_data, // 端口 A 的 IA 写入数据
+    input wire [15:0] i_a_mask, // 端口 A 的逐字节写入掩码
+    output wire [127:0] o_a_data, // 端口 A 同步返回的部分和数据
+    input wire i_b_enable, // 端口 B 的 IA 读取使能
+    input wire i_b_write, // 端口 B 写入部分和数据
+    input wire [p_addr_width-1:0] i_b_addr, // 端口 B 的共享行地址
+    input wire [127:0] i_b_data, // 端口 B 的完整部分和写入数据
+    output wire [127:0] o_b_data // 端口 B 同步返回的 IA 数据
+);
+    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
+    logic [127:0] o_a_data_int;
+    assign o_a_data = o_a_data_int;
+    logic [127:0] o_b_data_int;
+    assign o_b_data = o_b_data_int;
+
+    logic [127:0] memory [p_depth];
+
+    always_ff @(posedge clk) begin
+        for (int byte_index = 0; byte_index < 16; byte_index++) begin
+            if (i_access_enable && i_a_write && i_a_mask[byte_index]) begin
+                memory[i_a_addr][8*byte_index +: 8] <= i_a_data[8*byte_index +: 8];
+            end
+        end
+        if (i_access_enable && ((i_a_enable && i_a_read_allowed) || i_a_write)) begin
+            o_a_data_int <= memory[i_a_addr];
+        end
+    end
+    always_ff @(posedge clk) begin
+        if (i_access_enable && i_b_write) begin
+            memory[i_b_addr] <= i_b_data;
+        end
+        if (i_access_enable && (i_b_enable || i_b_write)) begin
+            o_b_data_int <= memory[i_b_addr];
+        end
+    end
+endmodule
+
+// ---- Folded from rtl/npu/buffers/shared/shared_ram_helpers.sv ----
+// Consolidated single-caller domain helper modules (5 modules).
+
+// --- shared_ram_capacity_next.sv ---
+// 提前准备共享存储错误状态，四个读取请求按两个通道分组汇总。
+module shared_ram_capacity_next (
+    input wire i_access_enable, // 顶层允许当前任务访问共享存储。
+    input wire i_cfg_valid, // 当前周期接收存储分配配置。
+    input wire i_configuration_valid, // 新的输入与部分和空间分配合法。
+    input wire i_current_fault, // 已经保存的容量或访问错误状态。
+    input wire i_other_fault, // 输入访问或部分和写入存在错误。
+    input wire [3:0] i_read_request, // 四个部分和通道的读取请求。
+    input wire [3:0] i_read_fault_ready, // 对应读取请求将触发许可、地址或冲突错误。
+    output wire o_next_fault // 下一时钟沿保存的容量或访问错误状态。
+);
+    logic [1:0] read_group_fault;
+    logic prepared_fault;
+
+    // 配置、原有错误和其他访问错误先独立归并。
+    assign prepared_fault = (!i_cfg_valid && i_current_fault) ||
+        (i_cfg_valid && !i_configuration_valid) ||
+        (i_access_enable && i_other_fault);
+    for (genvar group = 0; group < 2; group++) begin : g_read_group
+        assign read_group_fault[group] =
+            (i_read_request[2*group] && i_read_fault_ready[2*group]) ||
+            (i_read_request[2*group+1] && i_read_fault_ready[2*group+1]);
+    end
+    assign o_next_fault = prepared_fault || (i_access_enable && (|read_group_fault));
+endmodule
+
+// --- ia_channel_segment_enable.sv ---
+// 两个端口分别检查目标分段，第一端口优先选择并同时合并访问及碰撞资格。
+module ia_channel_segment_enable (
+    input wire i_first_request, // 第一端口请求访问当前物理存储块
+    input wire i_second_request, // 第二端口请求访问当前物理存储块
+    input wire i_first_segment, // 第一端口地址属于当前存储分段
+    input wire i_second_segment, // 第二端口地址属于当前存储分段
+    input wire i_permitted, // 当前访问不存在阻止操作的端口碰撞
+    input wire i_access_enabled, // 当前配置及故障状态允许存储访问
+    output wire o_enable // 按端口优先顺序选择的分段访问资格
+);
+    assign o_enable = i_access_enabled && i_permitted &&
+        ((i_first_request && i_first_segment) ||
+         (i_second_request && !i_first_request && i_second_segment));
+endmodule
+
+// --- ps_channel_write_enable.sv ---
+// 部分和写入资格同时检查目标地址、读取碰撞和当前访问状态。
+// 各项地址关系独立计算，请求信号在本模块内直接形成最终写入条件。
+module ps_channel_write_enable (
+    input wire i_write_request, // 当前通道的部分和写入请求
+    input wire i_read_request, // 当前通道的部分和读取请求
+    input wire i_read_valid, // 当前读取地址位于已分配空间内
+    input wire i_address_equal, // 读写地址指向同一个部分和字
+    input wire i_destination_valid, // 写入地址位于当前目标银行的有效范围
+    input wire i_access_enabled, // 当前配置允许接受存储访问
+    output wire o_selection_eligible, // 已通过目标银行与读写冲突检查的写入请求
+    output wire o_access_eligible // 同时满足当前配置访问条件的写入请求
+);
+    assign o_selection_eligible = i_write_request && i_destination_valid &&
+        !(i_read_request && i_read_valid && i_address_equal);
+    assign o_access_eligible = i_access_enabled && i_write_request && i_destination_valid &&
+        !(i_read_request && i_read_valid && i_address_equal);
+endmodule
+
+// --- ps_channel_read_enable.sv ---
+// 部分和读取使能合并当前请求、空间范围、目标银行和访问许可。
+// 地址关系独立准备，晚到的读取请求在此直接参与最终端口使能。
+module ps_channel_read_enable (
+    input wire i_read_request, // 当前部分和通道的读取请求
+    input wire i_address_valid, // 读取地址位于已分配空间内
+    input wire i_bank_match, // 读取地址属于当前目标银行
+    input wire i_access_enabled, // 当前配置和故障状态允许访问
+    input wire i_path_enable, // 当前计算通路允许访问共享存储
+    output wire o_enable // 同时满足全部条件的读取使能
+);
+    assign o_enable = i_read_request && i_address_valid && i_bank_match &&
+        i_access_enabled && i_path_enable;
+endmodule
+
+// --- ps_channel_request_fault.sv ---
+// 检查一个存储通道的请求许可、地址范围和同地址读写冲突。
+// 未访问的通道不产生错误，请求到来时直接汇总所有独立准备的检查结果。
+module ps_channel_request_fault (
+    input wire i_read_request, // 当前通道的读取请求
+    input wire i_write_request, // 当前通道的写入请求
+    input wire i_read_valid, // 读取地址位于已分配空间内
+    input wire i_write_valid, // 写入地址位于已分配空间内
+    input wire i_address_equal, // 读写请求指向同一存储字
+    input wire i_access_enabled, // 当前配置允许接受存储访问
+    output wire o_request_fault // 当前通道存在许可、越界或同地址冲突错误
+);
+    assign o_request_fault = (i_read_request && (!i_access_enabled || !i_read_valid)) ||
+        (i_write_request && (!i_access_enabled || !i_write_valid)) ||
+        (i_read_request && i_write_request && i_address_equal);
 endmodule
 
 `default_nettype wire

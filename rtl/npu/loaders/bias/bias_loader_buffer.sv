@@ -12,38 +12,36 @@ module bias_loader_buffer #(
     parameter int unsigned BUS_WIDTH  = 32,
     parameter int unsigned REG_WIDTH  = 32,
     parameter int unsigned COUNT_WIDTH = REG_WIDTH,
-    parameter int unsigned GROUP_BLOCKS_MAX = 1,
-    parameter bit p_share_load_index = 1'b0,
-    parameter bit p_register_current_range = 1'b0
+    parameter int unsigned GROUP_BLOCKS_MAX = 1
 ) (
-    input  wire logic clk, // 偏置存储与读取控制的工作时钟。
-    input  wire logic rst_n, // 低有效异步复位。
+    input wire clk, // 偏置存储与读取控制的工作时钟。
+    input wire rst_n, // 低有效异步复位。
 
-    input  wire logic                 init_cfg, // 清除两组偏置的驻留状态并初始化读取上下文。
-    input  wire logic                 load_start, // 开始向指定存储体装载一组偏置。
-    input  wire logic                 load_bank, // 当前装载使用的存储体编号。
-    input  wire logic [COUNT_WIDTH-1:0] load_block_idx, // 当前装载范围的起始偏置块索引。
-    input  wire logic [COUNT_WIDTH-1:0] load_blocks_count, // 当前装载范围包含的偏置块数。
-    input  wire logic [COUNT_WIDTH-1:0] group_blocks_needed, // 当前请求需要连续驻留的偏置块数。
-    input  wire logic                 load_word_valid [BUS_WIDTH/8], // DMA 返回各字节通道的写入有效标志。
-    input  wire logic [REG_WIDTH-1:0] load_word_row, // DMA 返回数据所属的偏置块行号。
-    input  wire logic [$clog2(SIZE * (DATA_WIDTH / 8))-1:0] load_word_col_base, // DMA 返回数据在当前偏置行内的起始字节位置。
-    input  wire logic signed [DMA_DATA_WIDTH-1:0] load_word_data [BUS_WIDTH/8], // DMA 返回各通道的偏置字节数据。
-    input  wire logic                 load_done, // 当前偏置装载传输完成。
+    input wire                 init_cfg, // 清除两组偏置的驻留状态并初始化读取上下文。
+    input wire                 load_start, // 开始向指定存储体装载一组偏置。
+    input wire                 load_bank, // 当前装载使用的存储体编号。
+    input wire [COUNT_WIDTH-1:0] load_block_idx, // 当前装载范围的起始偏置块索引。
+    input wire [COUNT_WIDTH-1:0] load_blocks_count, // 当前装载范围包含的偏置块数。
+    input wire [COUNT_WIDTH-1:0] group_blocks_needed, // 当前请求需要连续驻留的偏置块数。
+    input wire                 load_word_valid [BUS_WIDTH/8], // DMA 返回各字节通道的写入有效标志。
+    input wire [REG_WIDTH-1:0] load_word_row, // DMA 返回数据所属的偏置块行号。
+    input wire [$clog2(SIZE * (DATA_WIDTH / 8))-1:0] load_word_col_base, // DMA 返回数据在当前偏置行内的起始字节位置。
+    input wire signed [DMA_DATA_WIDTH-1:0] load_word_data [BUS_WIDTH/8], // DMA 返回各通道的偏置字节数据。
+    input wire                 load_done, // 当前偏置装载传输完成。
 
-    input  wire logic                 active_bank, // 当前执行使用的偏置存储体编号。
-    input  wire logic [COUNT_WIDTH-1:0] current_block_idx, // 当前执行分组的起始偏置块索引。
-    input  wire logic [COUNT_WIDTH-1:0] i_current_block_idx_nxt, // 下一周期当前分组的起始偏置块索引。
-    input  wire logic [COUNT_WIDTH-1:0] i_group_blocks_needed_nxt, // 下一周期当前分组需要驻留的偏置块数。
+    input wire                 active_bank, // 当前执行使用的偏置存储体编号。
+    input wire [COUNT_WIDTH-1:0] current_block_idx, // 当前执行分组的起始偏置块索引。
+    input wire [COUNT_WIDTH-1:0] i_current_block_idx_nxt, // 下一周期当前分组的起始偏置块索引。
+    input wire [COUNT_WIDTH-1:0] i_group_blocks_needed_nxt, // 下一周期当前分组需要驻留的偏置块数。
 
-    input  wire logic                 is_mode, // 选择输入驻留模式的逐行标量偏置读取。
-    input  wire logic                 group_read_start, // 保存当前分组的标量读取基址和存储体。
-    input  wire logic [$clog2(GROUP_BLOCKS_MAX * SIZE)-1:0] group_read_idx, // 当前分组内的标量偏置元素索引。
-    output logic                 bias_valid, // 当前执行所需偏置已经驻留且读取结果可用。
-    output logic                 load_block_valid, // 待装载的完整偏置范围已经驻留。
-    output logic                 load_block_bank, // 已驻留装载范围所在的存储体编号。
-    output logic signed [DATA_WIDTH-1:0] data_out [SIZE], // 权重驻留模式下当前块的偏置向量。
-    output logic signed [DATA_WIDTH-1:0] group_data_scalar // 输入驻留模式下同步读出的标量偏置。
+    input wire                 is_mode, // 选择输入驻留模式的逐行标量偏置读取。
+    input wire                 group_read_start, // 保存当前分组的标量读取基址和存储体。
+    input wire [$clog2(GROUP_BLOCKS_MAX * SIZE)-1:0] group_read_idx, // 当前分组内的标量偏置元素索引。
+    output wire                 bias_valid, // 当前执行所需偏置已经驻留且读取结果可用。
+    output wire                 load_block_valid, // 待装载的完整偏置范围已经驻留。
+    output wire                 load_block_bank, // 已驻留装载范围所在的存储体编号。
+    output wire signed [DATA_WIDTH-1:0] data_out [SIZE], // 权重驻留模式下当前块的偏置向量。
+    output wire signed [DATA_WIDTH-1:0] group_data_scalar // 输入驻留模式下同步读出的标量偏置。
 );
 
   localparam int BYTES_PER_WORD = DATA_WIDTH / 8;
@@ -151,9 +149,6 @@ module bias_loader_buffer #(
   //! -----------------------------
 
   localparam int RANGE_WIDTH = CNT_W + 1;
-  logic [1:0][1:0] window_end_valid;
-  logic [CNT_W-1:0] load_request_idx;
-  logic [1:0] load_window_hit;
   logic resident_current;
   logic [1:0] resident_by_bank;
   logic [BLOCK_ADDR_W-1:0] current_block_offset;
@@ -186,28 +181,8 @@ module bias_loader_buffer #(
   logic [RAM_WIDTH-1:0] ws_cache_pair [READS_PER_BLOCK];
   logic [RAM_WIDTH-1:0] ws_cache_update_data;
 
-  // 顶层控制器只在命令阶段使用装载命中，此时两个请求的块索引相同。
-  // 通用缓冲区默认分别处理两个索引，集成控制器时可共享范围比较。
-  assign load_request_idx = p_share_load_index ? current_block_idx : load_block_idx;
-
-  // 请求起点、请求长度与存储体末端先合并为两组位向量，再统一判断完整扩展范围。
-  for (genvar request_i = 0; request_i < 2; request_i++) begin : g_range_request
-    logic [RANGE_WIDTH-1:0] request_base;
-    logic [RANGE_WIDTH-1:0] request_count;
-    assign request_base = {1'b0, request_i == 0 ? load_request_idx : current_block_idx};
-    assign request_count = {1'b0, group_blocks_needed};
-    for (genvar bank_i = 0; bank_i < 2; bank_i++) begin : g_range_bank
-      logic range_overflow;
-      assign range_overflow = ((request_base + request_count) > bank_end_q[bank_i]);
-      assign window_end_valid[request_i][bank_i] = ~range_overflow;
-    end
-  end
-  for (genvar b = 0; b < 2; b++) begin : gen_window_hit
-    // 两个存储体同时比较完整请求范围，起点和末端条件独立计算。
-    assign load_window_hit[b] = bank_loaded[b] &&
-        (load_request_idx >= bank_block_idx[b]) && window_end_valid[0][b];
-  end
-  if (p_register_current_range) begin : g_registered_current
+  // 下一分组的范围在寄存器输入前完成比较，装载命中和当前驻留复用同一组同步范围结果。
+  begin : g_registered_current
     logic [1:0] resident_bank;
     logic [RANGE_WIDTH-1:0] shared_request_end;
     assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
@@ -250,19 +225,8 @@ module bias_loader_buffer #(
     end
     assign resident_current = resident_bank[active_bank];
     assign resident_by_bank = resident_bank;
-    // 共用请求索引时，装载命中和当前驻留复用同一组同步范围结果。
-    assign load_block_valid = p_share_load_index ? |resident_bank : |load_window_hit;
-    assign load_block_bank = p_share_load_index ? !resident_bank[0] : !load_window_hit[0];
-  end else begin : g_combinational_current
-    logic [1:0] current_window_hit;
-    for (genvar b = 0; b < 2; b++) begin : g_curr_hit
-      assign current_window_hit[b] = bank_loaded[b] &&
-          (current_block_idx >= bank_block_idx[b]) && window_end_valid[1][b];
-    end
-    assign resident_current = current_window_hit[active_bank];
-    assign resident_by_bank = current_window_hit;
-    assign load_block_valid = |load_window_hit;
-    assign load_block_bank = !load_window_hit[0];
+    assign load_block_valid = |resident_bank;
+    assign load_block_bank = !resident_bank[0];
   end
   assign current_block_offset = BLOCK_ADDR_W'(
       current_block_idx - bank_block_idx[active_bank]);
