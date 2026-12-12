@@ -1099,7 +1099,13 @@ module conv_tile_remaining_range #(
 );
   logic [p_width-1:0] eff_cols;
   assign eff_cols = (i_columns == '0) ? p_width'(p_size) : i_columns;
-  assign o_fits   = !i_remaining[16] && (17'(eff_cols) <= i_remaining);
+  if (p_width < 16) begin : g_split_cmp
+    logic rem_high_nonzero;
+    assign rem_high_nonzero = |i_remaining[15:p_width];
+    assign o_fits = !i_remaining[16] && (rem_high_nonzero || (eff_cols <= i_remaining[p_width-1:0]));
+  end else begin : g_full_cmp
+    assign o_fits = !i_remaining[16] && (17'(eff_cols) <= i_remaining);
+  end
 endmodule
 
 // --- conv_word_source_hit.sv ---

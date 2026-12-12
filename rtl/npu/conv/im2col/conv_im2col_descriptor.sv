@@ -430,11 +430,20 @@ module conv_im2col_descriptor #(
   assign o_incoming_live_word_o_equal = addresses_o_incoming_live_word_equal;
   assign o_next_row_word_match = addresses_o_next_row_word_match;
   assign o_incoming_advanced_word_match = addresses_o_incoming_advanced_word_match;
-  begin : g_registered_addresses
-    logic sel_next_row, sel_win, sel_sub_addr;
-    logic [31:0] sel_addr_base, sel_addr_delta, sel_addr_result;
-    logic sel_word_saved, sel_word_live, next_row_word_saved, next_row_word_live;
-    logic unused_reg_addr_inputs;
+  if (1'b1) begin : g_registered_addresses
+    logic [9:0][31:0] cand_addr;
+    logic [9:0]       cand_word_saved;
+    logic [9:0]       cand_word_live;
+    logic [31:0]      sel_addr_oh;
+    logic [31:0]      sel_addr_result;
+    logic             sel_word_saved_oh;
+    logic             sel_word_live_oh;
+    logic             sel_any_valid;
+    logic             sel_word_saved;
+    logic             sel_word_live;
+    logic             next_row_word_saved;
+    logic             next_row_word_live;
+    logic             unused_reg_addr_inputs;
     assign unused_reg_addr_inputs = ^{
       addresses_i_row_group_base, addresses_i_window_group_base,
       addresses_i_row_step_bytes, addresses_i_row_wrap_bytes, addresses_i_row_wrap,
@@ -443,29 +452,42 @@ module conv_im2col_descriptor #(
       addresses_i_position_backward_tap, addresses_i_next_position_fast,
       addresses_i_next_tile_fast
     };
-    assign sel_next_row = prepared_word_select[5];
-    assign sel_win      = |prepared_word_select[9:6];
-    assign sel_sub_addr = prepared_word_select[8] || prepared_word_select[9];
-    assign sel_addr_base = sel_win      ? addresses_i_window_addr :
-                           sel_next_row ? addresses_i_next_row_addr :
-                                          addresses_i_row_base_addr;
-    always_comb begin
-      if (prepared_word_select[1] || prepared_word_select[7] || prepared_word_select[8])
-        sel_addr_delta = addresses_i_tap_step_bytes;
-      else if (prepared_word_select[2])
-        sel_addr_delta = addresses_i_tap_wrap_bytes;
-      else if (prepared_word_select[3])
-        sel_addr_delta = addresses_i_tap_step_bytes << 1;
-      else if (prepared_word_select[4] || prepared_word_select[9])
-        sel_addr_delta = addresses_i_tap_pair_bytes;
-      else
-        sel_addr_delta = 32'd0;
+    // 10 路候选地址与字标签匹配直接由寄存基址与步长并行计算，与晚到达的 prepared_word_select 解耦
+    assign cand_addr[0] = addresses_i_row_base_addr;
+    assign cand_addr[1] = addresses_i_row_base_addr + addresses_i_tap_step_bytes;
+    assign cand_addr[2] = addresses_i_row_base_addr + addresses_i_tap_wrap_bytes;
+    assign cand_addr[3] = addresses_i_row_base_addr + (addresses_i_tap_step_bytes << 1);
+    assign cand_addr[4] = addresses_i_row_base_addr + addresses_i_tap_pair_bytes;
+    assign cand_addr[5] = addresses_i_next_row_addr;
+    assign cand_addr[6] = addresses_i_window_addr;
+    assign cand_addr[7] = addresses_i_window_addr + addresses_i_tap_step_bytes;
+    assign cand_addr[8] = addresses_i_window_addr - addresses_i_tap_step_bytes;
+    assign cand_addr[9] = addresses_i_window_addr - addresses_i_tap_pair_bytes;
+    for (genvar c = 0; c < 10; c++) begin : g_cand_word_match
+      assign cand_word_saved[c] = (cand_addr[c][31:p_word_shift] == addresses_i_word_addr[31:p_word_shift]);
+      assign cand_word_live[c]  = (cand_addr[c][31:p_word_shift] == addresses_i_addr[31:p_word_shift]);
     end
-    assign sel_addr_result     = sel_sub_addr ? (sel_addr_base - sel_addr_delta) : (sel_addr_base + sel_addr_delta);
-    assign sel_word_saved      = (sel_addr_result[31:p_word_shift] == addresses_i_word_addr[31:p_word_shift]);
-    assign sel_word_live       = (sel_addr_result[31:p_word_shift] == addresses_i_addr[31:p_word_shift]);
-    assign next_row_word_saved = (addresses_i_next_row_addr[31:p_word_shift] == addresses_i_word_addr[31:p_word_shift]);
-    assign next_row_word_live  = (addresses_i_next_row_addr[31:p_word_shift] == addresses_i_addr[31:p_word_shift]);
+    onehot_mux #(.p_choices(10), .p_width(32), .p_preserve_groups(1'b1)) u_sel_addr_mux (
+      .i_select(prepared_word_select),
+      .i_data(cand_addr),
+      .o_data(sel_addr_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(1), .p_preserve_groups(1'b1)) u_sel_saved_mux (
+      .i_select(prepared_word_select),
+      .i_data(cand_word_saved),
+      .o_data(sel_word_saved_oh)
+    );
+    onehot_mux #(.p_choices(10), .p_width(1), .p_preserve_groups(1'b1)) u_sel_live_mux (
+      .i_select(prepared_word_select),
+      .i_data(cand_word_live),
+      .o_data(sel_word_live_oh)
+    );
+    assign sel_any_valid = |prepared_word_select;
+    assign sel_addr_result = sel_any_valid ? sel_addr_oh : cand_addr[0];
+    assign sel_word_saved = sel_any_valid ? sel_word_saved_oh : cand_word_saved[0];
+    assign sel_word_live  = sel_any_valid ? sel_word_live_oh  : cand_word_live[0];
+    assign next_row_word_saved = cand_word_saved[5];
+    assign next_row_word_live  = cand_word_live[5];
     assign addresses_o_candidate_address = '0;
     assign addresses_o_incoming_word_equal = i_word_forward ? sel_word_live : sel_word_saved;
     assign addresses_o_incoming_live_word_equal = sel_word_live;
@@ -475,7 +497,7 @@ module conv_im2col_descriptor #(
     for (genvar c = 0; c < 10; c++) begin : g_broadcast_word_cand
       assign o_incoming_word_candidates[c] = {sel_word_live, sel_word_saved};
     end
-    end
+  end
   // 普通核步进和换行分别完成像素加法，换行条件只选择结果。
   assign incoming_pixel_next = i_incoming_tap_wrap ? incoming_pixel_candidate[5] : incoming_pixel_candidate[6];
   // 三种坐标的边界关系并行计算，描述符只选择已经完成的填充判断。
