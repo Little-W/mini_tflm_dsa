@@ -278,7 +278,15 @@ module conv_im2col_stream #(
   };
   assign cur_word_eq_saved_word  = (o_addr[31:p_word_shift] == i_saved_word_addr[31:p_word_shift]);
   assign next_word_eq_saved_word = (request_increment_selected == i_saved_word_addr[31:p_word_shift]);
-  assign o_next_q_current = i_q_current + 33'(o_chunk_count);
+  // Carry-select split: high 28-bit +1 runs in parallel with o_chunk_count.
+  localparam int unsigned p_q_lo_w = (p_chunk_count_w > 4) ? p_chunk_count_w : 4;
+  localparam int unsigned p_q_hi_w = 33 - p_q_lo_w;
+  wire logic [p_q_lo_w:0]   q_cur_lo_sum = {1'b0, i_q_current[p_q_lo_w-1:0]} + (p_q_lo_w+1)'(o_chunk_count);
+  wire logic [p_q_hi_w-1:0] q_cur_hi_p1  = i_q_current[32:p_q_lo_w] + p_q_hi_w'(1);
+  assign o_next_q_current = {
+    q_cur_lo_sum[p_q_lo_w] ? q_cur_hi_p1 : i_q_current[32:p_q_lo_w],
+    q_cur_lo_sum[p_q_lo_w-1:0]
+  };
   assign channel_position_sum = {1'b0, o_ch_q} + 17'(o_chunk_count);
   assign {unused_channel_position_carry, next_channel} = channel_position_sum;
 
@@ -308,22 +316,41 @@ module conv_im2col_stream #(
         .o_less(low_less), .o_default_allows(default_allows)
       );
       logic context_configure;
-      logic [15:0] context_decode_channel;
+      logic [4:0][15:0] context_decode_candidates;
+      logic [4:0]       context_decode_select;
       assign context_configure = i_cfg_valid && i_cfg_ready;
+      assign context_decode_candidates[0] = 16'd0;
+      assign context_decode_candidates[1] = i_prepared_channel;
+      assign context_decode_candidates[2] = o_group_range_channel[2];
+      assign context_decode_candidates[3] = i_current_q_remainder;
+      assign context_decode_candidates[4] = 16'(i_decode_inner);
       always_comb begin
-        context_decode_channel = 16'(i_decode_inner);
-        if (i_state[$clog2(Q_DECODE)]) context_decode_channel = channel_decode_value;
+        context_decode_select = 5'b10000;
+        if (i_state[$clog2(Q_DECODE)]) begin
+          if (i_prepared_reduction_valid)
+            context_decode_select = 5'b00010;
+          else if (!q_nonzero)
+            context_decode_select = 5'b00001;
+          else if (i_group_shape_o_valid)
+            context_decode_select = 5'b00100;
+          else if (i_c.group_c == 16'd3 && q_before_limit)
+            context_decode_select = 5'b01000;
+          else
+            context_decode_select = 5'b00001;
+        end
       end
-      // 高段关系与组宽或起始通道在同一边沿更新，晚到列数只参与低段判断。
+      // 高段关系与组宽或起始通道在同一边沿更新，解码候选并行预比较后按独热选择。
       conv_descriptor_group_context #(
-        .p_low_width(p_tile_count_w), .p_register_descriptor(p_register_descriptor)
+        .p_low_width(p_tile_count_w), .p_register_descriptor(p_register_descriptor),
+        .p_decode_choices(5)
       ) u_group_context (
         .clk(i_clk), .rst_n(i_rst_n), .i_configure(context_configure),
         .i_config_group(i_cfg.group_c), .i_group(i_c.group_c), .i_channel(first_channel),
         .i_commit(i_tile_commit), .i_invalid(committing_tile.invalid), .i_fast(committing_tile.fast),
         .i_commit_channel(16'(committing_tile.channel)), .i_window_channel(i_window_next_ch),
         .i_commit_window(i_incoming_next_position_fast),
-        .i_decode_write(range_decode_write), .i_decode_channel(context_decode_channel),
+        .i_decode_write(range_decode_write), .i_decode_channel(context_decode_candidates),
+        .i_decode_select(context_decode_select),
         .o_high_before(high_before), .o_high_equal(high_equal), .o_high_next_equal(high_next_equal)
       );
       assign o_initial_group_relation = {high_next_equal, high_equal, high_before};
@@ -1200,19 +1227,30 @@ module conv_im2col_stream #(
       ({32{address_update_select[3]}} & next_byte_addr) |
       ({32{address_update_select[4]}} & i_channel_addr);
   end
-  logic [31-p_word_shift:0] next_word_cand_commit;
-  logic [31-p_word_shift:0] next_word_cand_row;
-  logic [31-p_word_shift:0] next_word_cand_tap;
-  logic [31-p_word_shift:0] next_word_cand_byte;
-  logic [31-p_word_shift:0] next_word_cand_chan;
-  logic [31-p_word_shift:0] next_word_p2;
-  logic [31-p_word_shift:0] next_word_update_value;
-  assign next_word_cand_commit = committing_tile.address[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
-  assign next_word_cand_row    = i_next_row_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
-  assign next_word_cand_tap    = i_next_tap_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
-  assign next_word_p2          = o_next_word_q + {{(31-p_word_shift){1'b0}}, 1'b1};
+  // Keep per-candidate +1 parallel with address_update_select, splitting wide +1 into two halves.
+  localparam int unsigned p_nw_w    = 32 - p_word_shift;
+  localparam int unsigned p_nw_lo_w = p_nw_w / 2;
+  localparam int unsigned p_nw_hi_w = p_nw_w - p_nw_lo_w;
+  function automatic logic [p_nw_w-1:0] split_inc_word(input logic [p_nw_w-1:0] v);
+    logic [p_nw_lo_w-1:0] lo_p1;
+    logic [p_nw_hi_w-1:0] hi_p1;
+    lo_p1 = v[p_nw_lo_w-1:0] + p_nw_lo_w'(1);
+    hi_p1 = v[p_nw_w-1:p_nw_lo_w] + p_nw_hi_w'(1);
+    return {(&v[p_nw_lo_w-1:0]) ? hi_p1 : v[p_nw_w-1:p_nw_lo_w], lo_p1};
+  endfunction
+  logic [p_nw_w-1:0] next_word_cand_commit;
+  logic [p_nw_w-1:0] next_word_cand_row;
+  logic [p_nw_w-1:0] next_word_cand_tap;
+  logic [p_nw_w-1:0] next_word_cand_byte;
+  logic [p_nw_w-1:0] next_word_cand_chan;
+  logic [p_nw_w-1:0] next_word_p2;
+  logic [p_nw_w-1:0] next_word_update_value;
+  assign next_word_cand_commit = split_inc_word(committing_tile.address[31:p_word_shift]);
+  assign next_word_cand_row    = split_inc_word(i_next_row_addr[31:p_word_shift]);
+  assign next_word_cand_tap    = split_inc_word(i_next_tap_addr[31:p_word_shift]);
+  assign next_word_p2          = split_inc_word(o_next_word_q);
   assign next_word_cand_byte   = next_byte_low_sum[p_word_shift] ? next_word_p2 : o_next_word_q;
-  assign next_word_cand_chan   = i_channel_addr[31:p_word_shift] + {{(31-p_word_shift){1'b0}}, 1'b1};
+  assign next_word_cand_chan   = split_inc_word(i_channel_addr[31:p_word_shift]);
   if (!p_register_descriptor) begin : g_early_next_word_data
     always_comb begin
       next_word_update_value = next_word_cand_byte;
@@ -1228,11 +1266,11 @@ module conv_im2col_stream #(
     end
   end else begin : g_qualified_next_word_data
     assign next_word_update_value =
-      ({(32-p_word_shift){address_update_select[0]}} & next_word_cand_commit) |
-      ({(32-p_word_shift){address_update_select[1]}} & next_word_cand_row) |
-      ({(32-p_word_shift){address_update_select[2]}} & next_word_cand_tap) |
-      ({(32-p_word_shift){address_update_select[3]}} & next_word_cand_byte) |
-      ({(32-p_word_shift){address_update_select[4]}} & next_word_cand_chan);
+      ({p_nw_w{address_update_select[0]}} & next_word_cand_commit) |
+      ({p_nw_w{address_update_select[1]}} & next_word_cand_row) |
+      ({p_nw_w{address_update_select[2]}} & next_word_cand_tap) |
+      ({p_nw_w{address_update_select[3]}} & next_word_cand_byte) |
+      ({p_nw_w{address_update_select[4]}} & next_word_cand_chan);
   end
   always_ff @(posedge i_clk or negedge i_rst_n) begin
     if (!i_rst_n) begin

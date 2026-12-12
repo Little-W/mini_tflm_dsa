@@ -5,6 +5,7 @@
 module conv_descriptor_group_context #(
   parameter int unsigned p_low_width = 5,
   parameter bit p_register_descriptor = 1'b1,
+  parameter int unsigned p_decode_choices = 1,
   localparam int p_high_width = 16 - p_low_width
 ) (
   input  wire logic clk,                      // 通道状态时钟
@@ -20,7 +21,8 @@ module conv_descriptor_group_context #(
   input wire logic [15:0] i_window_channel,   // 已保存窗口的起始通道
   input wire logic i_commit_window,          // 直连描述符采用窗口起始通道
   input wire logic i_decode_write,           // 当前周期完成起始通道解码
-  input wire logic [15:0] i_decode_channel,   // 解码完成的起始通道
+  input wire logic [p_decode_choices-1:0][15:0] i_decode_channel, // 解码候选起始通道
+  input wire logic [p_decode_choices-1:0] i_decode_select,        // 独热解码候选选择
   output logic o_high_before,            // 起始通道高段小于组宽高段
   output logic o_high_equal,             // 起始通道高段等于组宽高段
   output logic o_high_next_equal         // 起始通道高段加一后等于组宽高段
@@ -51,25 +53,45 @@ module conv_descriptor_group_context #(
   // 当前值、新配置、解码值和窗口值各自完成比较，写入事件只选择三位结果。
   assign compare_channel[0] = i_channel;
   assign compare_channel[1] = i_channel;
-  assign compare_channel[2] = i_decode_channel;
+  assign compare_channel[2] = i_decode_channel[0];
   assign compare_channel[3] = p_register_descriptor ? i_commit_channel : i_window_channel;
   assign compare_group = {i_group, i_group, i_config_group, i_group};
   for (genvar source = 0; source < 4; source++) begin : g_candidate
-    logic [p_high_width-1:0] high_i_a;
-    logic [p_high_width-1:0] high_i_b;
-    logic high_o_less;
-    logic high_o_equal;
-    logic high_next_o_equal;
-    assign high_i_a = compare_channel[source][15:p_low_width];
-    assign high_i_b = compare_group[source][15:p_low_width];
-    assign high_o_less = high_i_a < high_i_b;
-    assign high_o_equal = high_i_a == high_i_b;
-    if (source == 1) begin : g_cfg_next_eq
-      assign high_next_o_equal = (high_i_a + p_high_width'(1)) == high_i_b;
-    end else begin : g_reg_next_eq
-      assign high_next_o_equal = high_i_a == group_high_m1_q;
+    if (source == 2 && p_decode_choices > 1) begin : g_decode_parallel
+      // Pre-compare each decode candidate's high slice in parallel, then mux the 3-bit flags.
+      logic [p_decode_choices-1:0][2:0] decode_cand_flags;
+      for (genvar dc = 0; dc < p_decode_choices; dc++) begin : g_dc
+        wire logic [p_high_width-1:0] dc_hi_a = i_decode_channel[dc][15:p_low_width];
+        wire logic [p_high_width-1:0] dc_hi_b = i_group[15:p_low_width];
+        assign decode_cand_flags[dc] = {
+          (dc_hi_a == group_high_m1_q),
+          (dc_hi_a == dc_hi_b),
+          (dc_hi_a < dc_hi_b)
+        };
+      end
+      always_comb begin
+        compare_flags[2] = 3'b000;
+        for (int dc = 0; dc < p_decode_choices; dc++) begin
+          if (i_decode_select[dc]) compare_flags[2] = compare_flags[2] | decode_cand_flags[dc];
+        end
+      end
+    end else begin : g_single
+      logic [p_high_width-1:0] high_i_a;
+      logic [p_high_width-1:0] high_i_b;
+      logic high_o_less;
+      logic high_o_equal;
+      logic high_next_o_equal;
+      assign high_i_a = compare_channel[source][15:p_low_width];
+      assign high_i_b = compare_group[source][15:p_low_width];
+      assign high_o_less = high_i_a < high_i_b;
+      assign high_o_equal = high_i_a == high_i_b;
+      if (source == 1) begin : g_cfg_next_eq
+        assign high_next_o_equal = (high_i_a + p_high_width'(1)) == high_i_b;
+      end else begin : g_reg_next_eq
+        assign high_next_o_equal = high_i_a == group_high_m1_q;
+      end
+      assign compare_flags[source] = {high_next_o_equal, high_o_equal, high_o_less};
     end
-    assign compare_flags[source] = {high_next_o_equal, high_o_equal, high_o_less};
   end
 
   //! 2. 保存高段关系

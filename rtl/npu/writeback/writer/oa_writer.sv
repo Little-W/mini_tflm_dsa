@@ -199,7 +199,14 @@ module oa_writer #(
             assign quotient = dimensions[axis][REG_WIDTH-1:VCOL_W];
             assign round_up = |dimensions[axis][VCOL_W-1:0];
             assign rounded[axis] = quotient + p_quotient_width'(round_up);
-            assign initial_axis_is_last[axis] = count_t'(REG_WIDTH'(rounded[axis])) <= count_t'(1);
+            if ((CNT_W >= p_quotient_width) && (p_quotient_width > 1)) begin : g_fast_last
+                // (quotient + round_up) mod 2^W <= 1 without waiting for the 28-bit carry chain.
+                assign initial_axis_is_last[axis] =
+                    ((quotient[p_quotient_width-1:1] == '0) && !(quotient[0] && round_up)) ||
+                    ((&quotient) && round_up);
+            end else begin : g_gen_last
+                assign initial_axis_is_last[axis] = count_t'(REG_WIDTH'(rounded[axis])) <= count_t'(1);
+            end
         end
         assign k_tiles_pre_w = REG_WIDTH'(rounded[0]);
         assign m_tiles_pre_w = REG_WIDTH'(rounded[1]);
@@ -271,8 +278,22 @@ module oa_writer #(
     count_t               row_tiles_decrement, col_tiles_decrement;
 
     assign row_group_next_sum  = row_group_next_base_idx + cfg_ia_reuse_num;
-    assign row_tiles_decrement = row_tiles_total - count_t'(1);
-    assign col_tiles_decrement = col_tiles_total - count_t'(1);
+    // Split wide -1 into two parallel halves (borrow-select) to halve carry chain depth.
+    if (CNT_W > 8) begin : g_split_tile_dec
+        localparam int unsigned DEC_LO_W = CNT_W / 2;
+        localparam int unsigned DEC_HI_W = CNT_W - DEC_LO_W;
+        wire logic [DEC_LO_W-1:0] row_dec_lo = row_tiles_total[DEC_LO_W-1:0] - DEC_LO_W'(1);
+        wire logic [DEC_HI_W-1:0] row_dec_hi = row_tiles_total[CNT_W-1:DEC_LO_W] - DEC_HI_W'(1);
+        wire logic                row_lo_zero = (row_tiles_total[DEC_LO_W-1:0] == '0);
+        wire logic [DEC_LO_W-1:0] col_dec_lo = col_tiles_total[DEC_LO_W-1:0] - DEC_LO_W'(1);
+        wire logic [DEC_HI_W-1:0] col_dec_hi = col_tiles_total[CNT_W-1:DEC_LO_W] - DEC_HI_W'(1);
+        wire logic                col_lo_zero = (col_tiles_total[DEC_LO_W-1:0] == '0);
+        assign row_tiles_decrement = {row_lo_zero ? row_dec_hi : row_tiles_total[CNT_W-1:DEC_LO_W], row_dec_lo};
+        assign col_tiles_decrement = {col_lo_zero ? col_dec_hi : col_tiles_total[CNT_W-1:DEC_LO_W], col_dec_lo};
+    end else begin : g_flat_tile_dec
+        assign row_tiles_decrement = row_tiles_total - count_t'(1);
+        assign col_tiles_decrement = col_tiles_total - count_t'(1);
+    end
 
     always_comb begin
         init_reuse_num_eff    = (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);

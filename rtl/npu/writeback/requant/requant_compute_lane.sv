@@ -234,19 +234,25 @@ module requant_compute_lane #(
             // Parallel 3:2 CSA comparison against i_scalar_min / i_scalar_max:
             //   (A + B + c) < M  <=>  (A + B + ~M + c + 1)[35] == 1
             //   (A + B + c) > X  <=>  (A + B + ~X + c)[35]     == 0
-            wire logic [35:0] csa_a   = {{2{shift_o_quotient[33]}}, shift_o_quotient};
-            wire logic [35:0] csa_b   = {{4{i_scalar_offset[31]}}, i_scalar_offset};
-            wire logic [35:0] csa_nm  = ~{{4{i_scalar_min[31]}}, i_scalar_min};
-            wire logic [35:0] csa_nx  = ~{{4{i_scalar_max[31]}}, i_scalar_max};
-            wire logic [35:0] sum_min = csa_a ^ csa_b ^ csa_nm;
-            wire logic [35:0] cry_min = {((csa_a[34:0] & csa_b[34:0]) | (csa_a[34:0] & csa_nm[34:0]) | (csa_b[34:0] & csa_nm[34:0])), shift_o_increment};
-            wire logic [35:0] diff_min = sum_min + cry_min + 36'd1;
-            wire logic [35:0] sum_max = csa_a ^ csa_b ^ csa_nx;
-            wire logic [35:0] cry_max = {((csa_a[34:0] & csa_b[34:0]) | (csa_a[34:0] & csa_nx[34:0]) | (csa_b[34:0] & csa_nx[34:0])), shift_o_increment};
-            wire logic [35:0] diff_max = sum_max + cry_max;
-            assign scalar_below_min = diff_min[35];
-            assign scalar_above_max = !diff_max[35];
-            wire logic _unused_csa_lo = &{1'b0, diff_min[34:0], diff_max[34:0]};
+            // Narrow to exact 35-bit signed range and split 16/19 carry-select to halve carry depth.
+            wire logic [34:0] csa_a   = {shift_o_quotient[33], shift_o_quotient};
+            wire logic [34:0] csa_b   = {{3{i_scalar_offset[31]}}, i_scalar_offset};
+            wire logic [34:0] csa_nm  = ~{{3{i_scalar_min[31]}}, i_scalar_min};
+            wire logic [34:0] csa_nx  = ~{{3{i_scalar_max[31]}}, i_scalar_max};
+            wire logic [34:0] sum_min = csa_a ^ csa_b ^ csa_nm;
+            wire logic [34:0] cry_min = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nm[33:0]) | (csa_b[33:0] & csa_nm[33:0])), shift_o_increment};
+            wire logic [16:0] min_lo  = {1'b0, sum_min[15:0]} + {1'b0, cry_min[15:0]} + 17'd1;
+            wire logic [18:0] min_hi0 = sum_min[34:16] + cry_min[34:16];
+            wire logic [18:0] min_hi1 = sum_min[34:16] + cry_min[34:16] + 19'd1;
+            wire logic [34:0] sum_max = csa_a ^ csa_b ^ csa_nx;
+            wire logic [34:0] cry_max = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nx[33:0]) | (csa_b[33:0] & csa_nx[33:0])), shift_o_increment};
+            wire logic [16:0] max_lo  = {1'b0, sum_max[15:0]} + {1'b0, cry_max[15:0]};
+            wire logic [18:0] max_hi0 = sum_max[34:16] + cry_max[34:16];
+            wire logic [18:0] max_hi1 = sum_max[34:16] + cry_max[34:16] + 19'd1;
+            assign scalar_below_min = min_lo[16] ? min_hi1[18] : min_hi0[18];
+            assign scalar_above_max = !(max_lo[16] ? max_hi1[18] : max_hi0[18]);
+            wire logic _unused_csa_lo = &{1'b0, min_lo[15:0], min_hi0[17:0], min_hi1[17:0],
+                                                max_lo[15:0], max_hi0[17:0], max_hi1[17:0]};
         end else begin : g_no_scalar_clamp_csa
             assign scalar_below_min = 1'b0;
             assign scalar_above_max = 1'b0;

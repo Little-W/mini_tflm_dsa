@@ -253,8 +253,27 @@ module vec_requant #(
         .i_rows(k_r), .i_inverse_start(~reuse_group_row_start),
         .o_difference(group_rows_difference), .o_carry(unused_group_rows_carry)
     );
-    assign group_rows_capacity_exceeds =
-        ({1'b0, reuse_group_row_start} + {1'b0, reuse_group_capacity}) > {1'b0, k_r};
+    // Low VLEN_SHIFT bits of reuse_group_row_start and reuse_group_capacity are zero,
+    // so (S + C) > k_r <=> (S_hi + C_hi) > k_r_hi <=> (S_hi + C_hi + ~k_r_hi) >= 2^HI_W.
+    // Single 3:2 CSA + narrow carry chain eliminates the 33-bit adder->comparator cascade.
+    if (REG_WIDTH > VLEN_SHIFT) begin : g_group_cap_csa
+        localparam int unsigned CAP_HI_W = REG_WIDTH - VLEN_SHIFT;
+        wire logic [CAP_HI_W-1:0] cap_a  = reuse_group_row_start[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [CAP_HI_W-1:0] cap_b  = reuse_group_capacity[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [CAP_HI_W-1:0] cap_nk = ~k_r[REG_WIDTH-1:VLEN_SHIFT];
+        wire logic [CAP_HI_W-1:0] cap_s  = cap_a ^ cap_b ^ cap_nk;
+        wire logic [CAP_HI_W-1:0] cap_c  = (cap_a & cap_b) | (cap_a & cap_nk) | (cap_b & cap_nk);
+        localparam int unsigned CAP_LO_W = CAP_HI_W / 2;
+        localparam int unsigned CAP_UP_W = CAP_HI_W - CAP_LO_W;
+        wire logic [CAP_LO_W:0] cap_lo  = {1'b0, cap_s[CAP_LO_W-1:0]} + {1'b0, cap_c[CAP_LO_W-2:0], 1'b0};
+        wire logic [CAP_UP_W:0] cap_hi0 = {1'b0, cap_s[CAP_HI_W-1:CAP_LO_W]} + {1'b0, cap_c[CAP_HI_W-2:CAP_LO_W-1]};
+        wire logic [CAP_UP_W:0] cap_hi1 = {1'b0, cap_s[CAP_HI_W-1:CAP_LO_W]} + {1'b0, cap_c[CAP_HI_W-2:CAP_LO_W-1]} + (CAP_UP_W+1)'(1);
+        assign group_rows_capacity_exceeds = cap_c[CAP_HI_W-1] | (cap_lo[CAP_LO_W] ? cap_hi1[CAP_UP_W] : cap_hi0[CAP_UP_W]);
+        wire logic _unused_cap_sum = &{1'b0, cap_lo[CAP_LO_W-1:0], cap_hi0[CAP_UP_W-1:0], cap_hi1[CAP_UP_W-1:0]};
+    end else begin : g_group_cap_gen
+        assign group_rows_capacity_exceeds =
+            ({1'b0, reuse_group_row_start} + {1'b0, reuse_group_capacity}) > {1'b0, k_r};
+    end
 
     always_comb begin
         logic step_row_in_group, step_col_in_group, step_next_group;
@@ -297,22 +316,42 @@ module vec_requant #(
     logic [REG_WIDTH-1:0] dma_base_addr_cur;
     logic [31:0] load_next_offset;
 
-    assign remaining_words  = {1'b0, quant_need_load_r} - {1'b0, load_offset};
-    assign burst_word_index = VLEN_CNT_W'(remaining_words) - VLEN_CNT_W'(1);
+    // Parallelize remaining_words underflow (Q < L), > VLEN (Q + ~L + (2^32 - VLEN) >= 2^33),
+    // and narrow low-bit chunk calculation to break the 33-bit subtractor -> 32-bit comparator chain.
+    localparam logic [31:0] REM_NEG_VLEN = 32'd0 - 32'(VLEN);
+    wire logic        rem_hi_lt     = (quant_need_load_r[31:16] < load_offset[31:16]);
+    wire logic        rem_hi_eq     = (quant_need_load_r[31:16] == load_offset[31:16]);
+    wire logic        rem_lo_lt     = (quant_need_load_r[15:0]  < load_offset[15:0]);
+    wire logic        rem_underflow = rem_hi_lt | (rem_hi_eq & rem_lo_lt);
+    wire logic [31:0] rem_nl        = ~load_offset;
+    wire logic [31:0] rem_csa_s     = quant_need_load_r ^ rem_nl ^ REM_NEG_VLEN;
+    wire logic [31:0] rem_csa_c     = (quant_need_load_r & rem_nl) |
+                                      (quant_need_load_r & REM_NEG_VLEN) |
+                                      (rem_nl & REM_NEG_VLEN);
+    wire logic [16:0] rem_csa_lo    = {1'b0, rem_csa_s[15:0]} + {1'b0, rem_csa_c[14:0], 1'b0};
+    wire logic [16:0] rem_csa_hi0   = {1'b0, rem_csa_s[31:16]} + {1'b0, rem_csa_c[30:15]};
+    wire logic [16:0] rem_csa_hi1   = {1'b0, rem_csa_s[31:16]} + {1'b0, rem_csa_c[30:15]} + 17'd1;
+    wire logic        rem_gt_vlen   = rem_csa_c[31] & (rem_csa_lo[16] ? rem_csa_hi1[16] : rem_csa_hi0[16]);
+    wire logic [VLEN_CNT_W-1:0] rem_low =
+        quant_need_load_r[VLEN_CNT_W-1:0] - load_offset[VLEN_CNT_W-1:0];
+    wire logic _unused_rem_csa = &{1'b0, rem_csa_lo[15:0], rem_csa_hi0[15:0], rem_csa_hi1[15:0]};
+
+    assign remaining_words  = {rem_underflow, 32'(rem_low)};
+    assign burst_word_index = rem_low - VLEN_CNT_W'(1);
     always_comb begin
-        if (remaining_words[32]) begin
+        if (rem_underflow) begin
             chunk_words   = '0;
             burst_len_cur = 8'd0;
-        end else if (remaining_words[31:0] > 32'(VLEN)) begin
+        end else if (rem_gt_vlen) begin
             chunk_words   = VLEN_CNT_W'(VLEN);
             burst_len_cur = 8'((VLEN - 1) / PARAM_BANKS);
         end else begin
-            chunk_words   = VLEN_CNT_W'(remaining_words);
-            burst_len_cur = (VLEN_CNT_W'(remaining_words) != '0) ?
+            chunk_words   = rem_low;
+            burst_len_cur = (rem_low != '0) ?
                 8'(burst_word_index / PARAM_BANKS) : 8'd0;
         end
     end
-    assign cmd_has_more_prepare = !remaining_words[32] && (remaining_words[31:0] > 32'(VLEN));
+    assign cmd_has_more_prepare = rem_gt_vlen;
     assign load_next_offset     = load_offset + 32'(beats_expect);
 
     wire logic [31:0] dma_byte_offset = (quant_tile_idx_load_r * VLEN + load_offset) * BYTES_PER_WORD;

@@ -189,7 +189,43 @@ module kernel_loader_ctrl #(
   assign column_offset_increment = col_addr_offset + col_addr_step;
   assign row_offset_increment = row_addr_offset + row_addr_step;
   assign group_column_increment = group_base_col + current_group_width;
-  assign group_address_increment = group_base_addr + group_addr_step_q;
+  // 16/16 carry-select split cuts the 32-bit group address increment carry chain in half.
+  if (REG_WIDTH > 8) begin : g_group_addr_csel
+    localparam int unsigned GA_LO_W = REG_WIDTH / 2;
+    localparam int unsigned GA_HI_W = REG_WIDTH - GA_LO_W;
+    wire logic [GA_LO_W:0]   ga_lo  = {1'b0, group_base_addr[GA_LO_W-1:0]} + {1'b0, group_addr_step_q[GA_LO_W-1:0]};
+    wire logic [GA_HI_W-1:0] ga_hi0 = group_base_addr[REG_WIDTH-1:GA_LO_W] + group_addr_step_q[REG_WIDTH-1:GA_LO_W];
+    wire logic [GA_HI_W-1:0] ga_hi1 = group_base_addr[REG_WIDTH-1:GA_LO_W] + group_addr_step_q[REG_WIDTH-1:GA_LO_W] + GA_HI_W'(1);
+    assign group_address_increment = {ga_lo[GA_LO_W] ? ga_hi1 : ga_hi0, ga_lo[GA_LO_W-1:0]};
+  end else begin : g_group_addr_flat
+    assign group_address_increment = group_base_addr + group_addr_step_q;
+  end
+  // Split-half borrow-select -1 and -2 for tile_cols_total to halve carry chain depth.
+  count_t tile_cols_total_m1_fast, tile_cols_total_m2_fast, w_reuse_total_m2_fast;
+  if (CNT_W > 8) begin : g_tile_cols_fast_dec
+    localparam int unsigned TC_LO_W = CNT_W / 2;
+    localparam int unsigned TC_HI_W = CNT_W - TC_LO_W;
+    wire logic [TC_LO_W-1:0] tc_m1_lo   = tile_cols_total[TC_LO_W-1:0] - TC_LO_W'(1);
+    wire logic [TC_HI_W-1:0] tc_m1_hi   = tile_cols_total[CNT_W-1:TC_LO_W] - TC_HI_W'(1);
+    wire logic               tc_lo_zero = (tile_cols_total[TC_LO_W-1:0] == '0);
+    assign tile_cols_total_m1_fast = {tc_lo_zero ? tc_m1_hi : tile_cols_total[CNT_W-1:TC_LO_W], tc_m1_lo};
+
+    localparam int unsigned TC2_LO_W = (CNT_W - 1) / 2;
+    localparam int unsigned TC2_HI_W = (CNT_W - 1) - TC2_LO_W;
+    wire logic [TC2_LO_W-1:0] tc_m2_lo   = tile_cols_total[TC2_LO_W:1] - TC2_LO_W'(1);
+    wire logic [TC2_HI_W-1:0] tc_m2_hi   = tile_cols_total[CNT_W-1:TC2_LO_W+1] - TC2_HI_W'(1);
+    wire logic                tc2_lo_z   = (tile_cols_total[TC2_LO_W:1] == '0);
+    assign tile_cols_total_m2_fast = {tc2_lo_z ? tc_m2_hi : tile_cols_total[CNT_W-1:TC2_LO_W+1], tc_m2_lo, tile_cols_total[0]};
+
+    wire logic [TC2_LO_W-1:0] wr_m2_lo   = w_reuse_total[TC2_LO_W:1] - TC2_LO_W'(1);
+    wire logic [TC2_HI_W-1:0] wr_m2_hi   = w_reuse_total[CNT_W-1:TC2_LO_W+1] - TC2_HI_W'(1);
+    wire logic                wr2_lo_z   = (w_reuse_total[TC2_LO_W:1] == '0);
+    assign w_reuse_total_m2_fast = {wr2_lo_z ? wr_m2_hi : w_reuse_total[CNT_W-1:TC2_LO_W+1], wr_m2_lo, w_reuse_total[0]};
+  end else begin : g_tile_cols_flat_dec
+    assign tile_cols_total_m1_fast = tile_cols_total - count_t'(1);
+    assign tile_cols_total_m2_fast = tile_cols_total - count_t'(2);
+    assign w_reuse_total_m2_fast   = w_reuse_total - count_t'(2);
+  end
   logic column_value_covers_limit, column_next_equals_limit;
   logic last_col_saved_q;
   logic column_two_ahead_equal;
@@ -340,17 +376,17 @@ module kernel_loader_ctrl #(
     first_reuse_width = w_reuse_total;
     if (first_tile_width == 0) first_tile_width = count_t'(1);
     if (first_reuse_width == 0) first_reuse_width = count_t'(1);
-    first_tile_width_m2 = tile_cols_total - count_t'(2);
-    first_reuse_width_m2 = w_reuse_total - count_t'(2);
+    first_tile_width_m2 = tile_cols_total_m2_fast;
+    first_reuse_width_m2 = w_reuse_total_m2_fast;
     if (first_group_below_limit) begin
       first_group_width = first_tile_width;
       first_group_width_m2_next = first_tile_width_m2;
-      first_group_single_next = (tile_cols_total <= count_t'(1));
     end else begin
       first_group_width = first_reuse_width;
       first_group_width_m2_next = first_reuse_width_m2;
-      first_group_single_next = (w_reuse_total <= count_t'(1));
     end
+    // Algebraic identity: min(tile_cols_total, w_reuse_total) <= 1 <=> (tile_cols_total <= 1) || (w_reuse_total <= 1).
+    first_group_single_next = (tile_cols_total <= count_t'(1)) || (w_reuse_total <= count_t'(1));
 
     if (!following_group_below_limit) begin
       following_group_width = last_group_width;
@@ -580,13 +616,13 @@ module kernel_loader_ctrl #(
           last_col_saved_q       <= first_group_single_next;
           tile_rows_total_m2     <= tile_rows_total - count_t'(2);
           tile_rows_single_q     <= (tile_rows_total == count_t'(1));
-          tile_cols_total_m1     <= tile_cols_total - count_t'(1);
+          tile_cols_total_m1     <= tile_cols_total_m1_fast;
           l2_groups_total_m2     <= l2_groups_total - count_t'(2);
           l2_single_q            <= (l2_groups_total == count_t'(1));
           last_l2_saved_q        <= (l2_groups_total == count_t'(1));
           repeat_total_m2        <= repeat_total - count_t'(2);
           last_repeat_saved_q    <= (repeat_total == count_t'(1));
-          w_reuse_total_m2       <= w_reuse_total - count_t'(2);
+          w_reuse_total_m2       <= w_reuse_total_m2_fast;
           w_reuse_single_q       <= (w_reuse_total <= count_t'(1));
           last_group_width_m2    <= last_group_width - count_t'(2);
           last_group_single_q    <= (last_group_width <= count_t'(1));
