@@ -275,6 +275,72 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
     }
     if (bias) micro_context->DeallocateTempTfLiteTensor(bias);
   }
+#if DSA_NN_CONV_ENABLE
+  else if (input->type == kTfLiteInt8 && filter->type == kTfLiteInt8 &&
+           input->dims->size == 4 && output->dims->size == 4 &&
+           input->dims->data[0] == 1 && output->dims->data[0] == 1 &&
+           params.depth_multiplier > 1 && input->dims->data[3] == 1 &&
+           output->dims->data[3] == params.depth_multiplier &&
+           filter->params.zero_point == 0 &&
+           nmsis_nn::PreparedConstant(filter)) {
+    TfLiteTensor* bias =
+        micro_context->AllocateTempInputTensor(node, kDepthwiseConvBiasTensor);
+    const uint64_t taps =
+        static_cast<uint64_t>(filter_height) * static_cast<uint64_t>(filter_width);
+    const uint32_t channels = static_cast<uint32_t>(output->dims->data[3]);
+    if ((!bias || (bias->type == kTfLiteInt32 && nmsis_nn::PreparedConstant(bias))) &&
+        taps > 0u && taps <= 65535u && channels <= 65535u &&
+        taps * channels <= static_cast<uint64_t>(INT32_MAX)) {
+      int8_t* converted = static_cast<int8_t*>(
+          context->AllocatePersistentBuffer(
+              context, static_cast<size_t>(taps * channels)));
+      const uint32_t converted_base = nmsis_nn::PreparedAddress(converted);
+      if (converted && converted_base) {
+        const int8_t* src_filter = filter->data.int8;
+        const uint32_t tap_count = static_cast<uint32_t>(taps);
+        for (uint32_t oc = 0u; oc < channels; ++oc)
+          for (uint32_t tap = 0u; tap < tap_count; ++tap)
+            converted[oc * tap_count + tap] = src_filter[tap * channels + oc];
+        dsa_conv_s8_config_t config = {};
+        config.filter_base = converted_base;
+        config.bias_base = bias ? nmsis_nn::PreparedAddress(bias->data.raw_const) : 0u;
+        config.multiplier_base = nmsis_nn::PreparedAddress(
+            data->reference_op_data.per_channel_output_multiplier);
+        config.shift_base = nmsis_nn::PreparedAddress(
+            data->reference_op_data.per_channel_output_shift);
+        config.input_h = input_height;
+        config.input_w = input_width;
+        config.input_c = config.group_c = 1u;
+        config.kernel_h = filter_height;
+        config.kernel_w = filter_width;
+        config.output_h = output_height;
+        config.output_w = output_width;
+        config.output_channels = config.dst_row_stride = channels;
+        config.stride_h = params.stride_height;
+        config.stride_w = params.stride_width;
+        config.dilation_h = params.dilation_height_factor;
+        config.dilation_w = params.dilation_width_factor;
+        config.pad_top = data->reference_op_data.padding.height;
+        config.pad_left = data->reference_op_data.padding.width;
+        config.input_offset = -data->reference_op_data.input_zero_point;
+        config.output_offset = data->reference_op_data.output_zero_point;
+        config.activation_min = data->reference_op_data.output_activation_min;
+        config.activation_max = data->reference_op_data.output_activation_max;
+        config.dataflow_mode = DSA_NN_CONV_DATAFLOW_MODE;
+        config.rhs_tile_packed = nmsis_nn::PreparedPackWeights(
+            context, converted, channels, tap_count, &config.filter_base);
+        TF_LITE_ENSURE_STATUS(nmsis_nn::InitializeLayerConfig(
+            context, &data->prepared, [&config](dsa_prepared_t* prepared) {
+              return dsa_prepare_conv_s8(prepared, &config);
+            }));
+        if (data->prepared->valid == DSA_PREPARED_VALID)
+          data->prepared->source_filter_base =
+              nmsis_nn::PreparedAddress(filter->data.raw_const);
+      }
+    }
+    if (bias) micro_context->DeallocateTempTfLiteTensor(bias);
+  }
+#endif
 #endif
 
 #if DSA_NN_PREPARED_ENABLE && DSA_NN_VECTOR_ENABLE

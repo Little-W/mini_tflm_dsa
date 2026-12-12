@@ -5,10 +5,10 @@
 #include "riscv_nnfunctions.h"
 
 #ifndef DSA_NN_CONV_DATAFLOW_MODE
-#define DSA_NN_CONV_DATAFLOW_MODE 0
+#define DSA_NN_CONV_DATAFLOW_MODE 2
 #endif
-#if DSA_NN_CONV_DATAFLOW_MODE != 0 && DSA_NN_CONV_DATAFLOW_MODE != 1
-#error "DSA_NN_CONV_DATAFLOW_MODE must be 0 (WS) or 1 (IS)"
+#if DSA_NN_CONV_DATAFLOW_MODE < 0 || DSA_NN_CONV_DATAFLOW_MODE > 2
+#error "DSA_NN_CONV_DATAFLOW_MODE must be 0 (WS), 1 (IS), or 2 (automatic)"
 #endif
 
 #if DSA_NN_VECTOR_ENABLE
@@ -60,7 +60,7 @@ static int vector_engine_nn_run_batches(dsa_vector_config_t *config,
     return 1;
 }
 
-static int vector_engine_nn_run_single_input_conv(
+static int vector_engine_nn_run_depth_mult_conv(
     const nmsis_nn_context *ctx, const nmsis_nn_dw_conv_params *p,
     const nmsis_nn_per_channel_quant_params *q,
     const nmsis_nn_dims *in, const int8_t *input,
@@ -70,32 +70,36 @@ static int vector_engine_nn_run_single_input_conv(
     riscv_nmsis_nn_status *status)
 {
     dsa_conv_s8_config_t c = {0};
-    const uint32_t channels = (uint32_t)out->c;
-    const uint32_t weight_bytes = taps * channels;
-    const uint64_t parameter_bytes = channels * 4u;
+    const uint32_t groups = (uint32_t)in->c;
+    const uint32_t ch_mult = (uint32_t)p->ch_mult;
+    const uint32_t out_c = (uint32_t)out->c;
+    const uint64_t group_weight_bytes = (uint64_t)taps * ch_mult;
+    const uint64_t total_weight_bytes = (uint64_t)taps * out_c;
+    const uint64_t parameter_bytes = (uint64_t)out_c * 4u;
     const uint64_t input_bytes = input_batch * (uint32_t)in->n;
     const uint64_t output_bytes = output_batch * (uint32_t)in->n;
     const uint32_t required_caps = DSA_CONV_CAP_S8 | DSA_CONV_CAP_NARROW_READ |
-        (DSA_NN_CONV_DATAFLOW_MODE ? DSA_CONV_CAP_IS : 0u);
+        (DSA_NN_CONV_DATAFLOW_MODE == 1 ? DSA_CONV_CAP_IS : 0u);
     int64_t lo, hi;
     uint64_t bound;
     int8_t *converted;
-    if (!ctx || ctx->size < (int32_t)weight_bytes ||
-        !vector_engine_nn_address(ctx->buf, weight_bytes)) return 0;
+    if (group_weight_bytes > (uint64_t)INT32_MAX ||
+        !ctx || ctx->size < (int32_t)group_weight_bytes ||
+        !vector_engine_nn_address(ctx->buf, group_weight_bytes)) return 0;
     converted = (int8_t *)ctx->buf;
-    if (!vector_engine_nn_separate(converted, weight_bytes, input, input_bytes) ||
-        !vector_engine_nn_separate(converted, weight_bytes, filter, weight_bytes) ||
-        !vector_engine_nn_separate(converted, weight_bytes, output, output_bytes) ||
-        !vector_engine_nn_separate(converted, weight_bytes, q->multiplier, parameter_bytes) ||
-        !vector_engine_nn_separate(converted, weight_bytes, q->shift, parameter_bytes) ||
-        (bias && !vector_engine_nn_separate(converted, weight_bytes, bias, parameter_bytes)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, ctx, sizeof(*ctx)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, p, sizeof(*p)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, q, sizeof(*q)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, in, sizeof(*in)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, filter_dims, sizeof(*filter_dims)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, out, sizeof(*out)) ||
-        !vector_engine_nn_separate(converted, weight_bytes, status, sizeof(*status))) return 0;
+    if (!vector_engine_nn_separate(converted, group_weight_bytes, input, input_bytes) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, filter, total_weight_bytes) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, output, output_bytes) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, q->multiplier, parameter_bytes) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, q->shift, parameter_bytes) ||
+        (bias && !vector_engine_nn_separate(converted, group_weight_bytes, bias, parameter_bytes)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, ctx, sizeof(*ctx)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, p, sizeof(*p)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, q, sizeof(*q)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, in, sizeof(*in)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, filter_dims, sizeof(*filter_dims)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, out, sizeof(*out)) ||
+        !vector_engine_nn_separate(converted, group_weight_bytes, status, sizeof(*status))) return 0;
 
     c.input_base = (uint32_t)(uintptr_t)input;
     c.filter_base = (uint32_t)(uintptr_t)converted;
@@ -104,10 +108,10 @@ static int vector_engine_nn_run_single_input_conv(
     c.multiplier_base = (uint32_t)(uintptr_t)q->multiplier;
     c.shift_base = (uint32_t)(uintptr_t)q->shift;
     c.input_h = (uint32_t)in->h; c.input_w = (uint32_t)in->w;
-    c.input_c = c.group_c = 1u;
+    c.input_c = groups; c.group_c = 1u; c.group_offset = 0u;
     c.kernel_h = (uint32_t)filter_dims->h; c.kernel_w = (uint32_t)filter_dims->w;
     c.output_h = (uint32_t)out->h; c.output_w = (uint32_t)out->w;
-    c.output_channels = c.dst_row_stride = channels;
+    c.output_channels = ch_mult; c.dst_row_stride = out_c;
     c.stride_h = (uint32_t)p->stride.h; c.stride_w = (uint32_t)p->stride.w;
     c.dilation_h = (uint32_t)p->dilation.h; c.dilation_w = (uint32_t)p->dilation.w;
     c.pad_top = (uint32_t)p->padding.h; c.pad_left = (uint32_t)p->padding.w;
@@ -115,7 +119,6 @@ static int vector_engine_nn_run_single_input_conv(
     c.activation_min = p->activation.min; c.activation_max = p->activation.max;
     c.dataflow_mode = DSA_NN_CONV_DATAFLOW_MODE;
     if (dsa_conv_s8_validate(&c) != DSA_SUCCESS ||
-        !vector_engine_nn_capable(DSA_VECTOR_CAP_DW_S8, taps) ||
         (dsa_conv_capabilities() & required_caps) != required_caps) return 0;
 
     /* Bound s32 accumulation and left shifts before reading or writing the
@@ -124,7 +127,7 @@ static int vector_engine_nn_run_single_input_conv(
     if (lo < 0) lo = -lo;
     if (hi < 0) hi = -hi;
     bound = (uint64_t)(lo > hi ? lo : hi) * 128u * taps;
-    for (uint32_t oc = 0u; oc < channels; ++oc) {
+    for (uint32_t oc = 0u; oc < out_c; ++oc) {
         const int32_t shift = q->shift[oc];
         int64_t abs_bias = bias ? bias[oc] : 0;
         uint64_t channel_bound;
@@ -138,17 +141,25 @@ static int vector_engine_nn_run_single_input_conv(
         return 1;
     }
 
-    /* Source layout is [KH, KW, Cout]; Conv consumes [Cout, KH, KW, 1].
-     * Convert once and share the bounded buffer across all batches. */
-    for (uint32_t oc = 0u; oc < channels; ++oc)
-        for (uint32_t tap = 0u; tap < taps; ++tap)
-            converted[oc * taps + tap] = filter[tap * channels + oc];
-    for (uint32_t batch = 0u; batch < (uint32_t)in->n; ++batch) {
-        c.input_base = (uint32_t)((uint64_t)(uintptr_t)input + batch * input_batch);
-        c.output_base = (uint32_t)((uint64_t)(uintptr_t)output + batch * output_batch);
-        if (dsa_conv_s8_execute(&c) != DSA_SUCCESS) {
-            *status = RISCV_NMSIS_NN_NO_IMPL_ERROR;
-            return 1;
+    /* Source layout is [KH, KW, in_c * ch_mult]; each group g converts its
+     * [KH, KW, ch_mult] slice to [ch_mult, KH, KW, 1] once and reuses the
+     * bounded per-group buffer across all batches. */
+    for (uint32_t group = 0u; group < groups; ++group) {
+        const uint32_t first_channel = group * ch_mult;
+        for (uint32_t m = 0u; m < ch_mult; ++m)
+            for (uint32_t tap = 0u; tap < taps; ++tap)
+                converted[m * taps + tap] = filter[tap * out_c + first_channel + m];
+        c.group_offset = group;
+        c.bias_base = bias ? (uint32_t)((uintptr_t)bias + (uint64_t)first_channel * 4u) : 0u;
+        c.multiplier_base = (uint32_t)((uintptr_t)q->multiplier + (uint64_t)first_channel * 4u);
+        c.shift_base = (uint32_t)((uintptr_t)q->shift + (uint64_t)first_channel * 4u);
+        for (uint32_t batch = 0u; batch < (uint32_t)in->n; ++batch) {
+            c.input_base = (uint32_t)((uint64_t)(uintptr_t)input + batch * input_batch);
+            c.output_base = (uint32_t)((uint64_t)(uintptr_t)output + batch * output_batch + first_channel);
+            if (dsa_conv_s8_execute(&c) != DSA_SUCCESS) {
+                *status = RISCV_NMSIS_NN_NO_IMPL_ERROR;
+                return 1;
+            }
         }
     }
     *status = RISCV_NMSIS_NN_SUCCESS;
@@ -201,8 +212,9 @@ int riscv_depthwise_conv_s8_try_dsa(
     input_batch = (uint64_t)in->h * in->w * in->c;
     output_batch = (uint64_t)out->h * out->w * out->c;
     parameters = (uint64_t)out->c * 4u;
-    if (taps > DSA_DW_MAX_TAPS || input_batch > UINT32_MAX ||
-        output_batch > UINT32_MAX) return 0;
+    if ((p->ch_mult == 1 && taps > DSA_DW_MAX_TAPS) ||
+        (p->ch_mult != 1 && (taps > 65535u || !vector_engine_nn_dim(out->c))) ||
+        input_batch > UINT32_MAX || output_batch > UINT32_MAX) return 0;
     if (!vector_engine_nn_address(input, input_batch * (uint32_t)in->n) ||
         !vector_engine_nn_address(output, output_batch * (uint32_t)in->n) ||
         !vector_engine_nn_address(filter, taps * (uint32_t)out->c) ||
@@ -221,7 +233,7 @@ int riscv_depthwise_conv_s8_try_dsa(
                                       output, output_batch * (uint32_t)in->n))) return 0;
 
     if (p->ch_mult != 1)
-        return vector_engine_nn_run_single_input_conv(ctx, p, q, in, input,
+        return vector_engine_nn_run_depth_mult_conv(ctx, p, q, in, input,
             filter_dims, filter, bias, out, output, input_batch, output_batch,
             (uint32_t)taps, status);
 

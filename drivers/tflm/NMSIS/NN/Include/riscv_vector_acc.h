@@ -9,25 +9,33 @@
 #define DSA_NN_VECTOR_ENABLE 1
 #endif
 
-#define DSA_NN_DW_CONV_MAX_CHANNELS 16u
+#define DSA_NN_DW_CONV_MAX_CHANNELS 65535u
 
-/* A single input channel permits a bounded HWIO-to-OHWI weight conversion.
+/* Depthwise convolution with ch_mult >= 2 is decomposed into in_c grouped
+ * hardware Conv2D passes (group_c = 1, output_channels = ch_mult). Each pass
+ * converts one group's [KH, KW, ch_mult] slice into [ch_mult, KH, KW, 1] in
+ * a bounded per-group scratch buffer of (KH * KW * ch_mult) bytes.
  * The size is independent of the runtime accelerator mask. */
 static inline int32_t riscv_depthwise_conv_s8_dsa_buffer_size(
     const nmsis_nn_dw_conv_params *params, const nmsis_nn_dims *input_dims,
     const nmsis_nn_dims *filter_dims, const nmsis_nn_dims *output_dims)
 {
 #if DSA_NN_VECTOR_ENABLE
-    uint64_t taps;
+    uint64_t taps, scratch_bytes;
     if (!params || !input_dims || !filter_dims || !output_dims ||
-        input_dims->c != 1 || params->ch_mult < 2 ||
+        input_dims->c <= 0 || input_dims->c > 65535 ||
+        params->ch_mult < 2 ||
         params->ch_mult > (int32_t)DSA_NN_DW_CONV_MAX_CHANNELS ||
-        output_dims->c != params->ch_mult ||
+        output_dims->c <= 0 || output_dims->c > 65535 ||
+        (int64_t)input_dims->c * params->ch_mult != output_dims->c ||
         filter_dims->n != 1 || filter_dims->c != output_dims->c ||
-        filter_dims->h <= 0 || filter_dims->w <= 0) return 0;
+        filter_dims->h <= 0 || filter_dims->h > 65535 ||
+        filter_dims->w <= 0 || filter_dims->w > 65535) return 0;
     taps = (uint64_t)filter_dims->h * (uint32_t)filter_dims->w;
-    if (taps > DSA_DW_MAX_TAPS) return 0;
-    return (int32_t)(taps * (uint32_t)output_dims->c);
+    if (taps > 65535u) return 0;
+    scratch_bytes = taps * (uint32_t)params->ch_mult;
+    if (scratch_bytes > (uint64_t)INT32_MAX) return 0;
+    return (int32_t)scratch_bytes;
 #else
     (void)params; (void)input_dims; (void)filter_dims; (void)output_dims;
     return 0;
