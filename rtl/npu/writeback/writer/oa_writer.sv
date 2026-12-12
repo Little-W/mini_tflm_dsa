@@ -58,6 +58,8 @@ module oa_writer #(
     localparam int unsigned VCOL_W        = $clog2(VLEN);
     localparam int unsigned LOG2_BPB      = $clog2(BYTE_PER_BEAT);
     localparam int unsigned TOTAL_BEATS_W = ((2 * (VCOL_W + 1)) < 9) ? 9 : (2 * (VCOL_W + 1));
+    localparam int unsigned MAX_BEAT_BIT  = ((LOG2_BPB >= 1) && (VCOL_W >= (LOG2_BPB - 1)))
+                                          ? (VCOL_W - (LOG2_BPB - 1)) : VCOL_W;
     localparam logic [VCOL_W:0] VLEN_COUNT = (VCOL_W + 1)'(VLEN);
     localparam int unsigned CNT_W         = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
     localparam int unsigned ADDR_LOW_W    = (REG_WIDTH < 8) ? REG_WIDTH : 8;
@@ -335,17 +337,29 @@ module oa_writer #(
             beats_per_row_calc = (cols_valid_calc + (VCOL_W + 1)'(BYTE_PER_BEAT - 1)) >> LOG2_BPB;
         end
 
-        // 连续行写突发合并：行步长等于每行总线字节数且总拍数 <= 256 时合并为单次 1D 突发（无 DSP 乘法器）。
-        row_bytes_calc = REG_WIDTH'(beats_per_row_calc) << LOG2_BPB;
-        total_beats_calc = '0;
-        for (int unsigned b = 0; b <= VCOL_W; b++) begin
-            if (beats_per_row_calc[b]) begin
-                total_beats_calc = total_beats_calc + (TOTAL_BEATS_W'(rows_valid_calc) << b);
+        // 连续行写突发合并：在 S_REQ 阶段基于已寄存的 rows_valid_cur_tile / beats_per_row_cur_tile 计算（无 DSP 乘法器）。
+        row_bytes_calc = REG_WIDTH'(beats_per_row_cur_tile) << LOG2_BPB;
+        if (MAX_BEAT_BIT <= 3) begin
+            logic [TOTAL_BEATS_W-1:0] pp0, pp1, pp2, pp3;
+            pp0 = beats_per_row_cur_tile[0] ? TOTAL_BEATS_W'(rows_valid_cur_tile) : '0;
+            pp1 = ((MAX_BEAT_BIT >= 1) && beats_per_row_cur_tile[1])
+                ? (TOTAL_BEATS_W'(rows_valid_cur_tile) << 1) : '0;
+            pp2 = ((MAX_BEAT_BIT >= 2) && beats_per_row_cur_tile[2])
+                ? (TOTAL_BEATS_W'(rows_valid_cur_tile) << 2) : '0;
+            pp3 = ((MAX_BEAT_BIT >= 3) && beats_per_row_cur_tile[3])
+                ? (TOTAL_BEATS_W'(rows_valid_cur_tile) << 3) : '0;
+            total_beats_calc = (pp0 + pp1) + (pp2 + pp3);
+        end else begin
+            total_beats_calc = '0;
+            for (int unsigned b = 0; b <= MAX_BEAT_BIT; b++) begin
+                if (beats_per_row_cur_tile[b]) begin
+                    total_beats_calc = total_beats_calc + (TOTAL_BEATS_W'(rows_valid_cur_tile) << b);
+                end
             end
         end
         rows_contiguous_calc = (cfg_dst_row_stride_b == row_bytes_calc) &&
-                               (rows_valid_calc > (VCOL_W + 1)'(1)) &&
-                               (beats_per_row_calc != '0);
+                               (rows_valid_cur_tile > (VCOL_W + 1)'(1)) &&
+                               (beats_per_row_cur_tile != '0);
         coalesce_tile_calc   = rows_contiguous_calc &&
                                (total_beats_calc != '0) &&
                                (total_beats_calc <= TOTAL_BEATS_W'(256));
@@ -591,8 +605,10 @@ module oa_writer #(
                             vce_pix_beat_q     <= 1'b0;
                             state              <= S_REQ;
                         end else if (!i_vce_mode && cfg_has_tiles && output_valid) begin
-                            vce_active_q <= 1'b0;
-                            state        <= S_REQ;
+                            vce_active_q           <= 1'b0;
+                            rows_valid_cur_tile    <= rows_valid_calc;
+                            beats_per_row_cur_tile <= beats_per_row_calc;
+                            state                  <= S_REQ;
                         end
                     end
 
@@ -604,8 +620,6 @@ module oa_writer #(
                                 coalesced_tile_q         <= 1'b0;
                                 coalesced_burst_len_m1_q <= 8'd0;
                             end else begin
-                                rows_valid_cur_tile      <= rows_valid_calc;
-                                beats_per_row_cur_tile   <= beats_per_row_calc;
                                 coalesced_tile_q         <= coalesce_tile_calc;
                                 coalesced_burst_len_m1_q <= coalesce_tile_calc
                                     ? 8'(total_beats_calc - TOTAL_BEATS_W'(1)) : 8'd0;
