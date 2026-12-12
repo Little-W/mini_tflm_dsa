@@ -23,7 +23,6 @@
 ../../rtl/npu/conv/vector/s16_shared_nmsis_param_path.sv
 ../../rtl/npu/conv/vector/s16_snapshot_store.sv
 ../../rtl/npu/top/s16_spatial_qualification.sv
-../../rtl/npu/top/s16_status_qualification.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_divider.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_parallel.sv
 ../../rtl/npu/conv/vector/s16_pool/s16_avg_pool_pipelined.sv
@@ -94,7 +93,6 @@
 ../../rtl/npu/loaders/bias/bias_loader_buffer.sv
 ../../rtl/npu/loaders/bias/bias_loader_helpers.sv
 ../../rtl/npu/loaders/bias/bias_loader_ctrl.sv
-../../rtl/npu/compute/bias_mux.sv
 ../../rtl/npu/dma/block/axi_block_dma_arbiter.sv
 ../../rtl/npu/dma/block/axi_linear_block_dma.sv
 ../../rtl/npu/dma/block/axi_write_page_guard.sv
@@ -129,14 +127,9 @@
 ../../rtl/npu/top/npu_operand_cache_bridge.sv
 ../../rtl/npu/top/npu_top.sv
 ../../rtl/npu/writeback/writer/oa_writer.sv
-../../rtl/npu/writeback/writer/oa_writer_compare.sv
+../../rtl/npu/writeback/writeback_helpers.sv
 ../../rtl/npu/ps_compact/ps_frame_store.sv
-../../rtl/npu/ps_compact/ps_frame_prepare_branch.sv
-../../rtl/npu/ps_compact/ps_frame_prepare_enable.sv
-../../rtl/npu/ps_compact/ps_frame_ready_select.sv
-../../rtl/npu/ps_compact/ps_frame_read_enable.sv
-../../rtl/npu/ps_compact/ps_frame_address_increment.sv
-../../rtl/npu/ps_compact/ps_raw_address.sv
+../../rtl/npu/ps_compact/ps_frame_store_helpers.sv
 ../../rtl/npu/dma/operand_read_cache.sv
 ../../rtl/npu/buffers/ia_ps_shared_ram.sv
 ../../rtl/npu/buffers/shared/shared_ram_read_mux.sv
@@ -173,7 +166,6 @@
 ../../rtl/npu/conv/im2col/shared/conv_geometry_movement_add.sv
 ../../rtl/npu/conv/im2col/shared/conv_full_address_add.sv
 ../../rtl/common/compare/parallel_unsigned_compare_leaf.sv
-../../rtl/npu/loaders/ia/ia_address_add.sv
 ../../rtl/npu/loaders/bias/npu_output_bias_advance.sv
 ../../rtl/common/compare/add_equal_bit.sv
 ../../rtl/common/compare/add_equal_reduce.sv
@@ -183,9 +175,6 @@
 ../../rtl/common/arithmetic/increment_equal_pair.sv
 ../../rtl/common/logic/onehot_mux_group.sv
 ../../rtl/common/compare/parallel_unsigned_compare_merge.sv
-../../rtl/npu/writeback/requant/requant_group_difference.sv
-../../rtl/npu/writeback/requant/requant_group_last.sv
-../../rtl/npu/writeback/requant/requant_round_add.sv
 ../../rtl/npu/conv/im2col/request/conv_im2col_request_helpers.sv
 ../../rtl/npu/conv/im2col/control/conv_im2col_error_update.sv
 ../../rtl/npu/conv/im2col/request/conv_im2col_payload_select.sv
