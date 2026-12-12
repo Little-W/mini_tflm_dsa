@@ -243,8 +243,11 @@ module npu_matrix_engine #(
     (OA_LEGACY_BANK_LIMIT < OA_REQUIRED_BANKS) ? OA_REQUIRED_BANKS : OA_LEGACY_BANK_LIMIT;
     localparam int unsigned OA_BANK_LIMIT =
     (p_oa_fifo_banks_max == 0) ? OA_AUTO_BANK_LIMIT : p_oa_fifo_banks_max;
-    localparam int unsigned OA_FIFO_BANKS =
+    localparam int unsigned OUT_RING_BANKS = (64 / p_size > 0) ? (64 / p_size) : 1;
+    localparam int unsigned OA_FIFO_BANKS_UNCAPPED =
     (OA_FIFO_BANKS_RAW <= OA_BANK_LIMIT) ? OA_FIFO_BANKS_RAW : OA_BANK_LIMIT;
+    localparam int unsigned OA_FIFO_BANKS =
+    (OA_FIFO_BANKS_UNCAPPED <= OUT_RING_BANKS) ? OA_FIFO_BANKS_UNCAPPED : OUT_RING_BANKS;
     localparam int unsigned OA_S16_FIFO_BANKS =
     (p_oa_s16_fifo_banks_max == 0 || OA_FIFO_BANKS <= p_oa_s16_fifo_banks_max) ?
     OA_FIFO_BANKS : p_oa_s16_fifo_banks_max;

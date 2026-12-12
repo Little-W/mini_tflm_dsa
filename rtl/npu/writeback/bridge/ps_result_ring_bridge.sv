@@ -299,7 +299,7 @@ module ps_result_ring_bridge #(
             // 写指针更新
             if (gemm_wr_fire) begin
                 if (i_is_mode) begin
-                    if (i_gemm_tile_done) begin
+                    if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
                         is_slot_ready_q[is_wr_slot_q] <= 1'b1;
                         is_wr_slot_q                  <= is_wr_slot_q + SLOT_W'(1);
                         is_wr_row_q                   <= 4'd0;

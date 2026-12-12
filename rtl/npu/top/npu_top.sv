@@ -234,8 +234,12 @@ module npu_top #(
     (OA_LEGACY_BANK_LIMIT < OA_REQUIRED_BANKS) ? OA_REQUIRED_BANKS : OA_LEGACY_BANK_LIMIT;
     localparam int unsigned OA_BANK_LIMIT =
     (OA_FIFO_BANKS_MAX == 0) ? OA_AUTO_BANK_LIMIT : OA_FIFO_BANKS_MAX;
-    localparam int unsigned OA_FIFO_BANKS =
+    localparam int unsigned OUT_RING_ROWS = 64;
+    localparam int unsigned OUT_RING_BANKS = (OUT_RING_ROWS / SIZE > 0) ? (OUT_RING_ROWS / SIZE) : 1;
+    localparam int unsigned OA_FIFO_BANKS_UNCAPPED =
     (OA_FIFO_BANKS_RAW <= OA_BANK_LIMIT) ? OA_FIFO_BANKS_RAW : OA_BANK_LIMIT;
+    localparam int unsigned OA_FIFO_BANKS =
+    (OA_FIFO_BANKS_UNCAPPED <= OUT_RING_BANKS) ? OA_FIFO_BANKS_UNCAPPED : OUT_RING_BANKS;
     localparam int unsigned OA_S16_FIFO_BANKS =
     (OA_S16_FIFO_BANKS_MAX == 0 || OA_FIFO_BANKS <= OA_S16_FIFO_BANKS_MAX) ?
     OA_FIFO_BANKS : OA_S16_FIFO_BANKS_MAX;
@@ -1227,7 +1231,6 @@ module npu_top #(
             vector_shared_store_o_ia_write_data : ia_ram_shared_write_data;
         // 顶部 64 行作为统一结果池（ps_result_ring_bridge），上游 ps_buffer / vector_shared_store 享有 1-bit 严格优先仲裁。
         localparam int unsigned PS_ROWS_PER_BANK_SHIFT = $clog2(SHARED_BANK_BYTES / 64);
-        localparam int unsigned OUT_RING_ROWS = 64;
         wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] active_ps_banks_live =
             SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - ram_i_cfg_ia_banks;
         assign out_ring_base_addr =
@@ -1569,7 +1572,7 @@ module npu_top #(
         .p_requant_compute_lanes(REQUANT_COMPUTE_LANES),
         .p_shared_ram_enabled(SHARED_RAM_ENABLED),
         .p_ps_addr_width(SHARED_PS_ADDR_WIDTH),
-        .p_ring_rows(64)
+        .p_ring_rows(OUT_RING_ROWS)
     ) u_output_pipeline (
         .clk(clk),
         .rst_n(core_rst_n),
