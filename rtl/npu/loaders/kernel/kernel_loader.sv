@@ -258,8 +258,22 @@ module kernel_loader #(
       .o_equal(candidate_equal_o_equal)
   );
 
-  assign column_equal_o_equal = (position_sum[0] == comparison_descriptor.p0);
-  assign row_equal_o_equal = (position_sum[1] == comparison_descriptor.q0);
+  // 无进位链三元加法相等比较：(a + b == c) 等价于按位全加和与移位进位全异或为 1。
+  logic [REG_WIDTH-1:0] col_cmp_nc, col_cmp_sum, col_cmp_maj;
+  logic [REG_WIDTH-1:0] row_cmp_nc, row_cmp_sum, row_cmp_maj;
+  assign col_cmp_nc  = ~comparison_descriptor.p0;
+  assign col_cmp_sum = position_i_a[0] ^ position_i_b[0] ^ col_cmp_nc;
+  assign col_cmp_maj = (position_i_a[0] & position_i_b[0]) |
+                       (position_i_b[0] & col_cmp_nc) |
+                       (col_cmp_nc & position_i_a[0]);
+  assign column_equal_o_equal = &(col_cmp_sum ^ {col_cmp_maj[REG_WIDTH-2:0], 1'b0});
+
+  assign row_cmp_nc  = ~comparison_descriptor.q0;
+  assign row_cmp_sum = position_i_a[1] ^ position_i_b[1] ^ row_cmp_nc;
+  assign row_cmp_maj = (position_i_a[1] & position_i_b[1]) |
+                       (position_i_b[1] & row_cmp_nc) |
+                       (row_cmp_nc & position_i_a[1]);
+  assign row_equal_o_equal = &(row_cmp_sum ^ {row_cmp_maj[REG_WIDTH-2:0], 1'b0});
   assign address_equal_o_equal = (dma_tile_base_addr == comparison_descriptor.base_addr);
   // 控制器提供未发起的需求，槽位与模式资格在加载器接收处独立合并。
   assign ctrl_i_request_open = 1'b1;

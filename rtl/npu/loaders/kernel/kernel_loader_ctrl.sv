@@ -140,17 +140,38 @@ module kernel_loader_ctrl #(
   assign group_step_25 = (col_addr_step << 4) + (col_addr_step << 3) + col_addr_step;
   count_t last_group_width;
   count_t following_group_width;
+  count_t tile_rows_total_m2;
+  count_t tile_cols_total_m1;
+  count_t l2_groups_total_m2;
+  count_t repeat_total_m2;
+  count_t current_group_width_m2;
+  count_t first_group_width_q;
+  count_t first_group_width_m2_q;
+  count_t w_reuse_total_m2;
+  count_t last_group_width_m2;
+  count_t first_tile_width_m2;
+  count_t first_reuse_width_m2;
+  count_t first_group_width_m2_next;
+  logic first_group_single_next;
+  logic first_group_single_q;
+  logic current_group_single_q;
+  logic w_reuse_single_q;
+  logic last_group_single_q;
+  logic tile_rows_single_q;
+  logic l2_single_q;
+  logic last_l2_saved_q;
+  logic last_repeat_saved_q;
+  logic l2_two_ahead_equal;
+  logic repeat_two_ahead_equal;
   logic row_last_equal_o_equal;
   logic last_row_saved_q;
   logic row_two_ahead_equal;
   logic column_last_equal_o_equal;
 
   // 列位置与组内索引同时更新，描述符坐标直接读取定宽列位置状态。
-  kernel_traversal_count #(.p_width(CNT_W)) u_traversal_count (
-      .i_column(column_position_q), .o_column_next(column_position_next),
-      .i_group(load_l2), .i_group_limit(l2_groups_total), .o_group_last(last_l2_group),
-      .i_repeat(load_repeat), .i_repeat_limit(repeat_total), .o_repeat_last(last_repeat)
-  );
+  assign column_position_next = column_position_q + count_t'(1);
+  assign last_l2_group = last_l2_saved_q;
+  assign last_repeat = last_repeat_saved_q;
   assign load_tile_col = column_position_q;
 
   logic [REG_WIDTH-1:0] dma_address_next;
@@ -255,19 +276,22 @@ module kernel_loader_ctrl #(
 
   assign column_below_limit = (load_col_in_group < current_group_width);
   assign unused_column_equal = 1'b0;
-  assign column_two_ahead_equal = ((load_col_in_group + count_t'(2)) == current_group_width);
+  assign column_two_ahead_equal = (load_col_in_group == current_group_width_m2);
   assign column_value_covers_limit = !column_below_limit;
 
-  assign row_two_ahead_equal = ((load_tile_row + count_t'(2)) == tile_rows_total);
+  assign row_two_ahead_equal = (load_tile_row == tile_rows_total_m2);
   assign last_tile_row = last_row_saved_q;
   assign row_last_equal_o_equal = last_row_saved_q;
+
+  assign l2_two_ahead_equal = (load_l2 == l2_groups_total_m2);
+  assign repeat_two_ahead_equal = (load_repeat == repeat_total_m2);
 
   assign first_group_below_limit = (tile_cols_total < w_reuse_total);
   assign unused_first_group_equal = 1'b0;
   assign following_group_fast = '0;
   assign unused_following_group_carry = 1'b0;
-  assign following_group_index = load_l2 + count_t'(2);
-  assign following_group_below_limit = (following_group_index < l2_groups_total);
+  assign following_group_index = '0;
+  assign following_group_below_limit = !l2_two_ahead_equal;
   assign unused_following_group_equal = 1'b0;
   assign column_next_equals_limit = ((load_col_in_group + count_t'(1)) == current_group_width);
   assign column_increment_wrap = &load_col_in_group;
@@ -316,10 +340,16 @@ module kernel_loader_ctrl #(
     first_reuse_width = w_reuse_total;
     if (first_tile_width == 0) first_tile_width = count_t'(1);
     if (first_reuse_width == 0) first_reuse_width = count_t'(1);
+    first_tile_width_m2 = tile_cols_total - count_t'(2);
+    first_reuse_width_m2 = w_reuse_total - count_t'(2);
     if (first_group_below_limit) begin
       first_group_width = first_tile_width;
+      first_group_width_m2_next = first_tile_width_m2;
+      first_group_single_next = (tile_cols_total <= count_t'(1));
     end else begin
       first_group_width = first_reuse_width;
+      first_group_width_m2_next = first_reuse_width_m2;
+      first_group_single_next = (w_reuse_total <= count_t'(1));
     end
 
     if (!following_group_below_limit) begin
@@ -418,8 +448,8 @@ module kernel_loader_ctrl #(
   assign o_descriptor_update = clear || (state == S_IDLE && cfg_valid) ||
       (state == S_INIT) || dma_start;
 
-  // 尾部分块由模加法等式确定，各位进位并行比较。
-  assign column_last_equal_o_equal = (column_position_next == tile_cols_total);
+  // 尾部分块直接比较当前列位置与预计算的末列索引。
+  assign column_last_equal_o_equal = (column_position_q == tile_cols_total_m1);
 
   logic advance_row, advance_group, advance_repeat;
   // 行、分组和重复次数的更新资格独立准备，请求接收只控制寄存使能。
@@ -454,17 +484,34 @@ module kernel_loader_ctrl #(
       all_loads_done      <= 1'b0;
       all_loads_issued    <= 1'b0;
       issued_sat_q       <= 2'd0;
-      last_col_saved_q   <= 1'b1;
-      last_row_saved_q   <= 1'b1;
-      tile_rows_total     <= count_t'(1);
-      tile_cols_total     <= count_t'(1);
-      l2_groups_total     <= count_t'(1);
-      repeat_total        <= count_t'(1);
-      last_n_rows         <= count_t'(SIZE);
-      last_m_cols         <= count_t'(SIZE);
-      current_group_width <= count_t'(1);
-      w_reuse_total       <= count_t'(1);
-      last_group_width    <= count_t'(SIZE);
+      last_col_saved_q       <= 1'b1;
+      last_row_saved_q       <= 1'b1;
+      last_l2_saved_q        <= 1'b1;
+      last_repeat_saved_q    <= 1'b1;
+      l2_single_q            <= 1'b1;
+      tile_rows_single_q     <= 1'b1;
+      first_group_single_q   <= 1'b1;
+      current_group_single_q <= 1'b1;
+      w_reuse_single_q       <= 1'b1;
+      last_group_single_q    <= 1'b0;
+      tile_rows_total        <= count_t'(1);
+      tile_rows_total_m2     <= '0;
+      tile_cols_total        <= count_t'(1);
+      tile_cols_total_m1     <= '0;
+      l2_groups_total        <= count_t'(1);
+      l2_groups_total_m2     <= '0;
+      repeat_total           <= count_t'(1);
+      repeat_total_m2        <= '0;
+      last_n_rows            <= count_t'(SIZE);
+      last_m_cols            <= count_t'(SIZE);
+      current_group_width    <= count_t'(1);
+      current_group_width_m2 <= '0;
+      first_group_width_q    <= count_t'(1);
+      first_group_width_m2_q <= '0;
+      w_reuse_total          <= count_t'(1);
+      w_reuse_total_m2       <= '0;
+      last_group_width       <= count_t'(SIZE);
+      last_group_width_m2    <= '0;
       base_addr_reg       <= '0;
       col_addr_step       <= '0;
       row_addr_step       <= REG_WIDTH'(SIZE);
@@ -522,18 +569,34 @@ module kernel_loader_ctrl #(
         end
 
         S_INIT: begin
-          // 列步长和复用次数已在配置接受边沿保存，此周期计算分组步长。
-          group_addr_step_q   <= group_addr_step_next;
-          current_group_width <= first_group_width;
-          last_col_saved_q <= first_group_below_limit ?
-              tile_cols_total <= count_t'(1) : w_reuse_total <= count_t'(1);
-          group_base_addr     <= base_addr_reg;
-          column_position_q   <= '0;
-          row_base_address_q  <= base_addr_reg;
-          dma_address_q       <= base_addr_reg;
-          state               <= S_RUN;
+          // 列步长和复用次数已在配置接受边沿保存，此周期计算分组步长与预减边界。
+          group_addr_step_q      <= group_addr_step_next;
+          current_group_width    <= first_group_width;
+          current_group_width_m2 <= first_group_width_m2_next;
+          current_group_single_q <= first_group_single_next;
+          first_group_width_q    <= first_group_width;
+          first_group_width_m2_q <= first_group_width_m2_next;
+          first_group_single_q   <= first_group_single_next;
+          last_col_saved_q       <= first_group_single_next;
+          tile_rows_total_m2     <= tile_rows_total - count_t'(2);
+          tile_rows_single_q     <= (tile_rows_total == count_t'(1));
+          tile_cols_total_m1     <= tile_cols_total - count_t'(1);
+          l2_groups_total_m2     <= l2_groups_total - count_t'(2);
+          l2_single_q            <= (l2_groups_total == count_t'(1));
+          last_l2_saved_q        <= (l2_groups_total == count_t'(1));
+          repeat_total_m2        <= repeat_total - count_t'(2);
+          last_repeat_saved_q    <= (repeat_total == count_t'(1));
+          w_reuse_total_m2       <= w_reuse_total - count_t'(2);
+          w_reuse_single_q       <= (w_reuse_total <= count_t'(1));
+          last_group_width_m2    <= last_group_width - count_t'(2);
+          last_group_single_q    <= (last_group_width <= count_t'(1));
+          group_base_addr        <= base_addr_reg;
+          column_position_q      <= '0;
+          row_base_address_q     <= base_addr_reg;
+          dma_address_q          <= base_addr_reg;
+          state                  <= S_RUN;
           // 进入运行状态时保存待发资格，接收处直接读取这一位状态。
-          load_pending_q      <= !all_loads_issued;
+          load_pending_q         <= !all_loads_issued;
         end
 
         S_RUN: begin
@@ -568,7 +631,7 @@ module kernel_loader_ctrl #(
             end else begin
               load_col_in_group <= '0;
               column_position_q <= group_base_col;
-              last_col_saved_q <= current_group_width <= count_t'(1);
+              last_col_saved_q <= current_group_single_q;
               col_addr_offset <= '0;
             end
             if (advance_row) begin
@@ -580,28 +643,35 @@ module kernel_loader_ctrl #(
                 dma_address_q <= row_base_address_increment;
               end else begin
                 load_tile_row <= '0;
-                last_row_saved_q <= tile_rows_total == count_t'(1);
+                last_row_saved_q <= tile_rows_single_q;
                 row_addr_offset <= '0;
               end
             end
             if (advance_group) begin
               if (!last_l2_group) begin
                 load_l2 <= traversal_o_next[2];
+                last_l2_saved_q <= l2_two_ahead_equal;
                 group_base_col <= group_column_increment;
                 column_position_q <= group_column_increment;
                 current_group_width <= following_group_width;
+                current_group_width_m2 <= following_group_below_limit ?
+                    w_reuse_total_m2 : last_group_width_m2;
+                current_group_single_q <= following_group_below_limit ?
+                    w_reuse_single_q : last_group_single_q;
                 last_col_saved_q <= following_group_below_limit ?
-                    w_reuse_total <= count_t'(1) : last_group_width <= count_t'(1);
+                    w_reuse_single_q : last_group_single_q;
                 group_base_addr <= group_address_increment;
                 row_base_address_q <= group_address_increment;
                 dma_address_q <= group_address_increment;
               end else begin
                 load_l2 <= '0;
+                last_l2_saved_q <= l2_single_q;
                 group_base_col <= '0;
                 column_position_q <= '0;
-                current_group_width <= first_group_width;
-                last_col_saved_q <= first_group_below_limit ?
-              tile_cols_total <= count_t'(1) : w_reuse_total <= count_t'(1);
+                current_group_width <= first_group_width_q;
+                current_group_width_m2 <= first_group_width_m2_q;
+                current_group_single_q <= first_group_single_q;
+                last_col_saved_q <= first_group_single_q;
                 group_base_addr <= base_addr_reg;
                 row_base_address_q <= base_addr_reg;
                 dma_address_q <= base_addr_reg;
@@ -609,6 +679,7 @@ module kernel_loader_ctrl #(
             end
             if (advance_repeat) begin
               load_repeat <= traversal_o_next[3];
+              last_repeat_saved_q <= repeat_two_ahead_equal;
             end
           end
 
