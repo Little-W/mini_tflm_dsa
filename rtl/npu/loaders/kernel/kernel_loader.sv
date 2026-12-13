@@ -329,20 +329,9 @@ module kernel_loader #(
       end
     endcase
   end
-  // 待发预取状态已包含管理模式资格，选择不再经过需求请求的模式选择。
-  always_comb begin
-    case (^prefetch_state)
-      1'b0, 1'b1: begin
-        selected_prefetch = prefetch_available;
-        prefetch_issue = prefetch_available && !cache_flush && !init_cfg;
-      end
-      default: begin
-        selected_prefetch = managed_mode && managed_prefetch_available;
-        prefetch_issue = managed_mode && prefetch_state == PF_PENDING && !command_waiting &&
-            !ctrl_load_req && !transfer_active && !ext_dma_busy && buf_load_ready && !cache_flush && !init_cfg;
-      end
-    endcase
-  end
+  // 待发预取状态已包含管理模式资格，直接输出预取选择与发射信号。
+  assign selected_prefetch = prefetch_available;
+  assign prefetch_issue    = prefetch_available && !cache_flush && !init_cfg;
   assign request_permitted = !cache_flush && (!managed_mode || !init_cfg);
   always_comb begin
     load_weight_req_int = selected_request_available && request_permitted;

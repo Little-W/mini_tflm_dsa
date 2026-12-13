@@ -125,7 +125,9 @@ module npu_controller #(
     wire      issue_ia_now;
 
     logic issue_data_ready, issue_aux_ready, issue_state_available;
-    (* keep = 1 *) logic issue_tail_quant_ready;
+    logic issue_tail_quant_ready;
+    logic issue_core_ready;
+    logic issue_pre_ready;
     // i_bias_present 为 0 表示不需要等待偏置数据，其他输入资源分别形成接收资格。
     assign bias_ready_for_compute = !i_bias_present || bias_sleep || bias_valid;
     assign compute_tail_done = compute_tail_pending && partial_sum_calc_over;
@@ -134,8 +136,11 @@ module npu_controller #(
     assign issue_data_ready = !oa_calc_over && ia_data_valid && !fifo_full_flag && !ia_sending_done;
     assign issue_tail_quant_ready = input_tail_ready && quant_params_valid;
     assign issue_aux_ready = issue_tail_quant_ready && bias_ready_for_compute;
-    assign issue_ia_now = ps_frame_ready && issue_data_ready && issue_aux_ready;
-    assign send_ia_trigger = issue_ia_now && issue_state_available;
+    // 将早到达的数据/辅助/状态条件预先合并，使晚到达的 ps_frame_ready 在最后一级参与组合
+    assign issue_core_ready = issue_data_ready && issue_aux_ready;
+    assign issue_pre_ready  = issue_state_available && issue_core_ready;
+    assign issue_ia_now     = ps_frame_ready && issue_core_ready;
+    assign send_ia_trigger  = ps_frame_ready && issue_pre_ready;
 
     // 参数校验函数
     function automatic logic check_config_valid();

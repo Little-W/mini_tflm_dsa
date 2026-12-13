@@ -71,8 +71,8 @@
     input wire [15:0] coord_cancel_id = '0 /* 撤销候选的事务编号 */,
     input wire [15:0] coord_cancel_config = '0 /* 撤销候选的配置编号 */,
     input wire coord_cancel_all = 1'b0 /* 清除全部候选 */,
-    input wire [31:0] conv_range_base [4] = '{default:'0} /* 各允许访问区域的首字节地址 */,
-    input wire [32:0] conv_range_end [4] = '{default:'0} /* 各允许访问区域的不包含末端地址 */,
+    input wire [31:0] conv_range_base [4] /* 各允许访问区域的首字节地址 */,
+    input wire [32:0] conv_range_end [4] /* 各允许访问区域的不包含末端地址 */,
     output wire conv_error /* 图像展开读取出现配置或传输错误 */, conv_busy /* 图像展开前端仍有活动请求 */,
 
     input wire ia_req /* 输入激活读取：请求共享 DMA 使用权 */,

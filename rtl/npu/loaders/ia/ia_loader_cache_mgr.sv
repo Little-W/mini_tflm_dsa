@@ -132,26 +132,9 @@ module ia_loader_cache_mgr #(
       end
       assign restore_lhs = p_restore_width'($signed(data_q[7:0]));
       assign restore_rhs = p_restore_width'(read_metadata_q[p_read_stages-1].offset);
-      // 各通道的定宽加法独立描述，综合时允许共享硬件算术通道。
+      // 各通道的定宽加法直接使用原生表达式，移除 case(^...) 影子前缀加法器。
       assign restore_native_sum = restore_lhs + restore_rhs;
-`ifdef SYNTHESIS
-      assign restore_sum = restore_native_sum;
-`else
-      logic [p_restore_width-1:0] restore_logic_sum;
-      logic unused_restore_carry;
-      parallel_prefix_add #(.p_width(p_restore_width), .p_group_width(4)) u_restore (
-        .i_a(restore_lhs), .i_b(restore_rhs), .i_carry(1'b0),
-        .o_sum(restore_logic_sum), .o_carry(unused_restore_carry)
-      );
-      // 四态仿真保留分段进位传播，未受未知位影响的低位仍可确定。
-      always_comb begin
-        restore_sum = restore_logic_sum;
-        case (^{restore_lhs, restore_rhs})
-          1'b0, 1'b1: restore_sum = restore_native_sum;
-          default: ;
-        endcase
-      end
-`endif
+      assign restore_sum        = restore_native_sum;
       assign ram_rd_data[lane] = read_metadata_q[p_read_stages-1].compact ?
           DATA_WIDTH'($signed(restore_sum)) : data_q;
     end
@@ -170,32 +153,43 @@ module ia_loader_cache_mgr #(
     logic [7:0] compact_input_byte [p_compact_lanes];
     logic [7:0] compact_write_byte [SIZE];
 
-    // 紧凑字节先完成偏移运算，再按列位置排列。
-    // 排列后的写掩码选择数据字节或零数据对应的紧凑字节。
-    assign compact_empty_byte = 8'(0 - compact_offset);
-    for (genvar lane = 0; lane < p_compact_lanes; lane++) begin : g_compact_add
-      // 字节模加法保留低八位结果，由综合工具直接推断短进位结构。
-      assign compact_input_byte[lane] = 8'(wr_data[lane][7:0] + compact_empty_byte);
-    end
-    for (genvar lane = 0; lane < SIZE; lane++) begin : g_compact_write
-      if (lane < DMA_LANES) begin : g_source
-        assign compact_source_bytes[lane*8 +: 8] = compact_input_byte[lane];
-      end else begin : g_unused_source
-        assign compact_source_bytes[lane*8 +: 8] = 8'd0;
+    // 严格按 p_compact_supported 隔离紧凑写数据计算，关闭 COMPACT_S8 时不生成任何紧凑加法与移位逻辑。
+    if (p_compact_supported) begin : g_compact_write_prep
+      assign compact_empty_byte = 8'(0 - compact_offset);
+      for (genvar lane = 0; lane < p_compact_lanes; lane++) begin : g_compact_add
+        // 字节模加法保留低八位结果，由综合工具直接推断短进位结构。
+        assign compact_input_byte[lane] = 8'(wr_data[lane][7:0] + compact_empty_byte);
       end
-      assign compact_write_byte[lane] = ram_wr_en[lane] ?
-          compact_shifted_bytes[lane*8 +: 8] : compact_empty_byte;
-    end
-    if (p_dma_source_layout && SIZE == 16 && DATA_WIDTH == 16 && BUS_WIDTH == 64 && DMA_LANES == 8) begin : g_dma_compact_layout
-      logic [119:0] compact_group_data;
+      for (genvar lane = 0; lane < SIZE; lane++) begin : g_compact_write
+        if (lane < DMA_LANES) begin : g_source
+          assign compact_source_bytes[lane*8 +: 8] = compact_input_byte[lane];
+        end else begin : g_unused_source
+          assign compact_source_bytes[lane*8 +: 8] = 8'd0;
+        end
+        assign compact_write_byte[lane] = ram_wr_en[lane] ?
+            compact_shifted_bytes[lane*8 +: 8] : compact_empty_byte;
+      end
+      if (p_dma_source_layout && SIZE == 16 && DATA_WIDTH == 16 && BUS_WIDTH == 64 && DMA_LANES == 8) begin : g_dma_compact_layout
+        logic [119:0] compact_group_data;
 
-      // 八个紧凑字节支持任意列起点，跨过半行的部分保留到第二次移位。
-      assign compact_group_data =
-          120'(compact_source_bytes[63:0]) << (int'(wr_col_base[2:0]) * 8);
-      assign compact_shifted_bytes =
-          128'(compact_group_data) << (int'(wr_col_base[3]) * 64);
-    end else begin : g_general_compact_layout
-      assign compact_shifted_bytes = compact_source_bytes << (int'(wr_col_base) * 8);
+        // 八个紧凑字节支持任意列起点，跨过半行的部分保留到第二次移位。
+        assign compact_group_data =
+            120'(compact_source_bytes[63:0]) << (int'(wr_col_base[2:0]) * 8);
+        assign compact_shifted_bytes =
+            128'(compact_group_data) << (int'(wr_col_base[3]) * 64);
+      end else begin : g_general_compact_layout
+        assign compact_shifted_bytes = compact_source_bytes << (int'(wr_col_base) * 8);
+      end
+    end else begin : g_no_compact_write_prep
+      assign compact_empty_byte    = 8'd0;
+      assign compact_source_bytes  = '0;
+      assign compact_shifted_bytes = '0;
+      for (genvar lane = 0; lane < p_compact_lanes; lane++) begin : g_zero_in
+        assign compact_input_byte[lane] = 8'd0;
+      end
+      for (genvar lane = 0; lane < SIZE; lane++) begin : g_zero_wr
+        assign compact_write_byte[lane] = 8'd0;
+      end
     end
     // 写命令在同一时钟沿保存地址与掩码，未写入的端口保持原命令。
     always_ff @(posedge clk) begin
@@ -221,42 +215,53 @@ module ia_loader_cache_mgr #(
       // 两个写端口共用同一拍输入，原始数据与格式每拍保存。
       // 端口写使能、地址和字节掩码共同决定本拍实际写入的内容。
       for (genvar lane = 0; lane < 16; lane++) begin : g_lane
-        logic [7:0] shifted_compact_byte;
-
         if (lane < DMA_LANES) begin : g_input
           assign input_data[lane*16 +: 16] = wr_data[lane];
           assign input_mask[lane] = wr_valid[lane];
-          assign compact_source[lane*8 +: 8] = input_data_q[lane*16 +: 8] + empty_byte_q;
         end else begin : g_padding
           assign input_data[lane*16 +: 16] = 16'd0;
           assign input_mask[lane] = 1'b0;
-          assign compact_source[lane*8 +: 8] = 8'd0;
         end
         assign wide_source[lane*16 +: 16] = input_mask_q[lane] ?
             input_data_q[lane*16 +: 16] : 16'd0;
-        // 普通与紧凑格式共用列排列结果，紧凑偏移在选定列的低字节上完成。
-        assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
-        assign compact_data[lane*8 +: 8] = row_mask[lane] ?
-            shifted_compact_byte : empty_byte_q;
+        if (p_compact_supported) begin : g_compact_lane
+          logic [7:0] shifted_compact_byte;
+          assign compact_source[lane*8 +: 8] = (lane < DMA_LANES) ?
+              (input_data_q[lane*16 +: 8] + empty_byte_q) : 8'd0;
+          // 普通与紧凑格式共用列排列结果，紧凑偏移在选定列的低字节上完成。
+          assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
+          assign compact_data[lane*8 +: 8] = row_mask[lane] ?
+              shifted_compact_byte : empty_byte_q;
+        end else begin : g_no_compact_lane
+          assign compact_source[lane*8 +: 8] = 8'd0;
+          assign compact_data[lane*8 +: 8]   = 8'd0;
+        end
       end
       always_ff @(posedge clk) begin
         input_data_q <= input_data;
         input_mask_q <= input_mask;
         column_q <= wr_col_base;
-        empty_byte_q <= compact_empty_byte;
-        compact_q <= compact_active;
+      end
+      if (p_compact_supported) begin : g_compact_stage_reg
+        always_ff @(posedge clk) begin
+          empty_byte_q <= compact_empty_byte;
+          compact_q    <= compact_active;
+        end
+      end else begin : g_no_compact_stage_reg
+        assign empty_byte_q = 8'd0;
+        assign compact_q    = 1'b0;
       end
       // 字节掩码与数据共同使用本拍保存的原始通道和列位置。
       // ram_port_wr_en_int 指定有效写命令，两个物理端口在同一周期接收掩码和数据。
       for (genvar lane = 0; lane < 8; lane++) begin : g_byte_mask
-        assign ram_port_wr_mask_int[0][lane*2 +: 2] = compact_q ?
+        assign ram_port_wr_mask_int[0][lane*2 +: 2] = (p_compact_supported && compact_q) ?
             row_mask[lane*2 +: 2] : {2{row_mask[lane]}};
         assign ram_port_wr_mask_int[1][lane*2 +: 2] =
-            {2{row_mask[lane+8] && !compact_q}};
+            {2{row_mask[lane+8] && !(p_compact_supported && compact_q)}};
       end
       assign wide_row = wide_source << (int'(column_q) * 16);
       assign row_mask = input_mask_q << column_q;
-      assign compact_row = compact_source << (int'(column_q) * 8);
+      assign compact_row = p_compact_supported ? (compact_source << (int'(column_q) * 8)) : 128'd0;
       if (DMA_LANES == 8 && !p_zero_masked_write_data) begin : g_mask_qualified_data
         logic [255:0] repeated_data, shifted_data;
         logic [127:0] rotated_data, first_half_data;

@@ -44,11 +44,11 @@ module bias_loader_buffer #(
     output wire signed [DATA_WIDTH-1:0] group_data_scalar // 输入驻留模式下同步读出的标量偏置。
 );
 
-  localparam int BYTES_PER_WORD = DATA_WIDTH / 8;
   localparam int GROUP_ELEMS = GROUP_BLOCKS_MAX * SIZE;
   localparam int CNT_W = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
   localparam int RAM_WIDTH = 64;
   localparam int RAM_BYTES = RAM_WIDTH / 8;
+  localparam int RAM_BYTE_SHIFT = $clog2(RAM_BYTES);
   localparam int WORDS_PER_READ = RAM_WIDTH / DATA_WIDTH;
   localparam int READS_PER_BLOCK = (SIZE + WORDS_PER_READ - 1) / WORDS_PER_READ;
   localparam int BANK_WORDS = GROUP_BLOCKS_MAX * READS_PER_BLOCK;
@@ -59,38 +59,33 @@ module bias_loader_buffer #(
   localparam int WORD_INDEX_W = (WORDS_PER_READ > 1) ? $clog2(WORDS_PER_READ) : 1;
   localparam int GROUP_ADDR_W = $clog2(GROUP_ELEMS);
   localparam int BLOCK_ADDR_W = (GROUP_BLOCKS_MAX > 1) ? $clog2(GROUP_BLOCKS_MAX) : 1;
+  localparam int COL_BASE_W = $clog2(SIZE * (DATA_WIDTH / 8));
+  localparam bit SIZE_IS_POW2 = (SIZE > 0) && ((SIZE & (SIZE - 1)) == 0);
+  localparam bit WORDS_PER_READ_POW2 = (WORDS_PER_READ > 0) &&
+      ((WORDS_PER_READ & (WORDS_PER_READ - 1)) == 0);
+  localparam bit READS_PER_BLOCK_POW2 = (READS_PER_BLOCK > 0) &&
+      ((READS_PER_BLOCK & (READS_PER_BLOCK - 1)) == 0);
+  localparam bit GROUP_BLOCKS_POW2 = (GROUP_BLOCKS_MAX > 0) &&
+      ((GROUP_BLOCKS_MAX & (GROUP_BLOCKS_MAX - 1)) == 0);
 
   logic                         bank_loaded [2];
   logic [CNT_W-1:0]             bank_block_idx [2];
   // 接收装载命令时保存扩展一位的末端位置，读取驻留判断直接使用该位置。
   logic [CNT_W:0] bank_end_q [2];
-  logic [CNT_W:0] bank_end_i_a, bank_end_i_b, bank_end_o_sum;
-  logic bank_end_i_carry;
-  logic [RAM_ADDR_W-1:0] collision_scalar_first;
-  logic [RAM_ADDR_W-1:0] collision_ws_first, collision_ws_next;
-  // 各读取分支先完成同址比较，晚到的组首资格只选择已经完成的结果。
-  logic [3:0] collision_equal;
-  logic collision_scalar_next_equal;
-  logic collision_selected;
-  (* keep = "true" *) logic collision_is_first_hit;
-  (* keep = "true" *) logic collision_ws_first_hit;
-  (* keep = "true" *) logic collision_ws_next_hit;
-  logic collision_other, collision_scalar_selected;
-  logic storage_read_selected;
-  logic storage_write_accepted;
-  // 完整存储体末端包含扩展位，分组进位计算缩短命令接收边沿的数据路径。
-  assign bank_end_i_a = {1'b0, load_block_idx};
-  assign bank_end_i_b = {1'b0, load_blocks_count};
-  assign bank_end_i_carry = 1'b0;
-  assign bank_end_o_sum = bank_end_i_a + bank_end_i_b + {{CNT_W{1'b0}}, bank_end_i_carry};
+  logic [CNT_W:0] bank_end_o_sum;
+  logic unused_inputs;
+  // 完整存储体末端包含扩展位，单级加法计算装载末端。
+  assign bank_end_o_sum = {1'b0, load_block_idx} + {1'b0, load_blocks_count};
 
   logic                         load_bank_q;
   logic                         load_word_valid_q [BUS_WIDTH/8];
-  logic [BANK_ADDR_W-1:0]      load_row_index_q;
-  logic                        load_row_high_zero_q;
-  logic [$clog2(SIZE * (DATA_WIDTH / 8))-1:0] load_word_col_base_q;
+  logic [BANK_ADDR_W-1:0]       load_row_index_q;
+  logic                         load_row_high_zero_q;
+  logic [COL_BASE_W-1:0]        load_word_col_base_q;
   logic signed [DMA_DATA_WIDTH-1:0] load_word_data_q [BUS_WIDTH/8];
   logic                         load_done_q;
+
+  assign unused_inputs = (^{group_blocks_needed, current_block_idx, load_word_col_base_q});
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -126,19 +121,19 @@ module bias_loader_buffer #(
       for (int b = 0; b < 2; b++) begin
         bank_loaded[b]    <= 1'b0;
         bank_block_idx[b] <= '0;
-        bank_end_q[b] <= '0;
+        bank_end_q[b]     <= '0;
       end
     end else if (init_cfg) begin
       for (int b = 0; b < 2; b++) begin
         bank_loaded[b]    <= 1'b0;
         bank_block_idx[b] <= '0;
-        bank_end_q[b] <= '0;
+        bank_end_q[b]     <= '0;
       end
     end else begin
       if (load_start) begin
         bank_loaded[load_bank]    <= 1'b0;
         bank_block_idx[load_bank] <= load_block_idx;
-        bank_end_q[load_bank] <= bank_end_o_sum;
+        bank_end_q[load_bank]     <= bank_end_o_sum;
       end else if (load_done_q) begin
         bank_loaded[load_bank_q] <= 1'b1;
       end
@@ -158,83 +153,104 @@ module bias_loader_buffer #(
   logic [GROUP_ADDR_W-1:0] scalar_request_word;
   logic scalar_request_bank;
   logic [WORD_INDEX_W-1:0] scalar_half_q;
-  logic [RAM_ADDR_W-1:0] read_address;
-  logic read_enable;
-  logic [RAM_WIDTH-1:0] read_data;
-  logic [RAM_ADDR_W-1:0] write_address;
-  logic [RAM_WIDTH-1:0] write_data;
-  logic [RAM_BYTES-1:0] write_enable;
-  logic write_row_valid;
-  logic ws_cache_valid;
-  logic ws_cache_bank;
+  logic [WORD_INDEX_W-1:0] scalar_word_half;
+  logic [BANK_ADDR_W-1:0]  scalar_word_addr;
+  logic [BANK_ADDR_W-1:0]  ws_first_addr;
+  logic [BANK_ADDR_W-1:0]  ws_next_addr;
+  logic [RAM_ADDR_W-1:0]   read_address;
+  logic                    read_enable;
+  logic [RAM_WIDTH-1:0]    read_data;
+  logic [BANK_ADDR_W-1:0]  write_col_word;
+  logic [BANK_ADDR_W-1:0]  write_row_base;
+  logic [BANK_ADDR_W-1:0]  write_bank_addr;
+  logic [RAM_ADDR_W-1:0]   write_address;
+  logic [RAM_WIDTH-1:0]    write_data;
+  logic [RAM_BYTES-1:0]    write_enable;
+  logic                    write_row_valid;
+  logic                    write_global_en;
+  logic                    ws_cache_valid;
+  logic                    ws_cache_bank;
   logic [BLOCK_ADDR_W-1:0] ws_cache_block;
-  logic ws_cache_hit;
-  logic ws_loading;
-  logic ws_busy;
+  logic                    ws_cache_hit;
+  logic                    ws_loading;
+  logic                    ws_busy;
   logic [READ_COUNT_W-1:0] ws_issue_count;
-  logic ws_read_start;
-  logic ws_read_issue;
-  logic ws_response_valid;
+  logic                    ws_read_start;
+  logic                    ws_read_issue;
+  logic                    ws_response_valid;
   logic [READ_INDEX_W-1:0] ws_response_index;
   logic [READ_INDEX_W-1:0] ws_issue_index;
-  logic [BANK_ADDR_W-1:0] ws_read_base;
-  logic [RAM_WIDTH-1:0] ws_cache_pair [READS_PER_BLOCK];
-  logic [RAM_WIDTH-1:0] ws_cache_update_data;
+  logic [RAM_WIDTH-1:0]    ws_cache_pair [READS_PER_BLOCK];
+  logic [RAM_WIDTH-1:0]    ws_cache_update_data;
+  logic                    ws_cache_en_base;
+  logic                    ws_load_row0_en;
+  logic                    ws_resp_en;
 
   // 下一分组的范围在寄存器输入前完成比较，装载命中和当前驻留复用同一组同步范围结果。
-  begin : g_registered_current
-    logic [1:0] resident_bank;
-    logic [RANGE_WIDTH-1:0] shared_request_end;
-    assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
-        {1'b0, i_group_blocks_needed_nxt};
-    for (genvar b = 0; b < 2; b++) begin : g_bank
-      logic range_overflow;
-      logic bank_loaded_nxt;
-      logic resident_qualify_i_clear, resident_qualify_i_loaded;
-      logic resident_qualify_i_below_start, resident_qualify_i_above_end;
-      logic resident_qualify_o_valid;
-      logic range_start_o_less;
-      logic [CNT_W-1:0] range_start_i_a, range_start_i_b;
+  // 使用显式 conditional generate 消除 Vivado Synth 8-10643 / 8-10744 隐式 generate 告警。
+  generate
+    if (1'b1) begin : g_registered_current
+      logic [1:0] resident_bank;
+      logic [RANGE_WIDTH-1:0] shared_request_end;
+      assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
+          {1'b0, i_group_blocks_needed_nxt};
+      for (genvar b = 0; b < 2; b++) begin : g_bank
+        logic range_overflow;
+        logic bank_loaded_nxt;
+        logic resident_qualify_i_clear, resident_qualify_i_loaded;
+        logic resident_qualify_i_below_start, resident_qualify_i_above_end;
+        logic resident_qualify_o_valid;
+        logic range_start_o_less;
 
-      // 下一分组的范围在本边沿前完成比较，存储体选择在边沿后使用当前控制状态。
-      assign range_overflow = (shared_request_end > bank_end_q[b]);
-      // 新装载先撤销对应存储体的有效状态；完成通知仅在没有新装载时生效。
-      assign bank_loaded_nxt = load_start ?
-          (bank_loaded[b] && load_bank != 1'(b)) :
-          (bank_loaded[b] || (load_done_q && load_bank_q == 1'(b)));
-      assign range_start_i_a = i_current_block_idx_nxt;
-      assign range_start_i_b = bank_block_idx[b];
-      assign range_start_o_less = (range_start_i_a < range_start_i_b);
-      // 初始化和完整范围结果在寄存器输入处共同形成驻留资格。
-      assign resident_qualify_i_clear = init_cfg;
-      assign resident_qualify_i_loaded = bank_loaded_nxt;
-      assign resident_qualify_i_below_start = range_start_o_less;
-      assign resident_qualify_i_above_end = range_overflow;
-      bias_resident_qualify u_resident_qualify (
-          .i_clear(resident_qualify_i_clear), .i_loaded(resident_qualify_i_loaded),
-          .i_below_start(resident_qualify_i_below_start),
-          .i_above_end(resident_qualify_i_above_end), .o_valid(resident_qualify_o_valid)
-      );
-      always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-          resident_bank[b] <= 1'b0;
-        end else begin
-          resident_bank[b] <= resident_qualify_o_valid;
+        // 下一分组的范围在本边沿前完成比较，存储体选择在边沿后使用当前控制状态。
+        assign range_overflow = (shared_request_end > bank_end_q[b]);
+        // 新装载先撤销对应存储体的有效状态；完成通知仅在没有新装载时生效。
+        assign bank_loaded_nxt = load_start ?
+            (bank_loaded[b] && (load_bank != 1'(b))) :
+            (bank_loaded[b] || (load_done_q && (load_bank_q == 1'(b))));
+        assign range_start_o_less = (i_current_block_idx_nxt < bank_block_idx[b]);
+        // 初始化和完整范围结果在寄存器输入处共同形成驻留资格。
+        assign resident_qualify_i_clear       = init_cfg;
+        assign resident_qualify_i_loaded      = bank_loaded_nxt;
+        assign resident_qualify_i_below_start = range_start_o_less;
+        assign resident_qualify_i_above_end   = range_overflow;
+        bias_resident_qualify u_resident_qualify (
+            .i_clear(resident_qualify_i_clear), .i_loaded(resident_qualify_i_loaded),
+            .i_below_start(resident_qualify_i_below_start),
+            .i_above_end(resident_qualify_i_above_end), .o_valid(resident_qualify_o_valid)
+        );
+        always_ff @(posedge clk or negedge rst_n) begin
+          if (!rst_n) begin
+            resident_bank[b] <= 1'b0;
+          end else begin
+            resident_bank[b] <= resident_qualify_o_valid;
+          end
         end
       end
+      assign resident_current = resident_bank[active_bank];
+      assign resident_by_bank = resident_bank;
+      assign load_block_valid = |resident_bank;
+      assign load_block_bank  = !resident_bank[0];
     end
-    assign resident_current = resident_bank[active_bank];
-    assign resident_by_bank = resident_bank;
-    assign load_block_valid = |resident_bank;
-    assign load_block_bank = !resident_bank[0];
-  end
-  assign current_block_offset = BLOCK_ADDR_W'(
-      current_block_idx - bank_block_idx[active_bank]);
-  assign current_word_base = GROUP_ADDR_W'(current_block_offset) * GROUP_ADDR_W'(SIZE);
+  endgenerate
+
   logic [1:0][BLOCK_ADDR_W-1:0] cache_bank_block;
-  for (genvar bank = 0; bank < 2; bank++) begin : g_cache_bank_block
-    assign cache_bank_block[bank] = BLOCK_ADDR_W'(bank_block_idx[bank]);
-  end
+  generate
+    for (genvar bank = 0; bank < 2; bank++) begin : g_cache_bank_block
+      assign cache_bank_block[bank] = BLOCK_ADDR_W'(bank_block_idx[bank]);
+    end
+  endgenerate
+
+  // 仅取低 BLOCK_ADDR_W 位执行模减，避免 CNT_W 位全宽减法器后再截断。
+  assign current_block_offset = BLOCK_ADDR_W'(current_block_idx) - cache_bank_block[active_bank];
+  generate
+    if (SIZE_IS_POW2) begin : g_cur_word_base_pow2
+      assign current_word_base = GROUP_ADDR_W'(current_block_offset) << $clog2(SIZE);
+    end else begin : g_cur_word_base_gen
+      assign current_word_base = GROUP_ADDR_W'(current_block_offset) * GROUP_ADDR_W'(SIZE);
+    end
+  endgenerate
+
   // 存储体范围和向量缓存命中并行准备，当前执行编号只选择完整读取资格。
   bias_bank_readiness #(.p_block_width(BLOCK_ADDR_W)) u_bank_readiness (
       .i_bank_block(cache_bank_block), .i_current_block(BLOCK_ADDR_W'(current_block_idx)),
@@ -248,13 +264,13 @@ module bias_loader_buffer #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       scalar_word_base <= '0;
-      scalar_bank <= 1'b0;
+      scalar_bank      <= 1'b0;
     end else if (init_cfg) begin
       scalar_word_base <= '0;
-      scalar_bank <= 1'b0;
+      scalar_bank      <= 1'b0;
     end else if (group_read_start) begin
       scalar_word_base <= current_word_base;
-      scalar_bank <= active_bank;
+      scalar_bank      <= active_bank;
     end
   end
   assign scalar_request_word = group_read_start ? current_word_base :
@@ -265,101 +281,70 @@ module bias_loader_buffer #(
   //! ----------------------
 
   // 低位保存物理地址计算所需的模值，高位零标志保留完整行号的范围资格。
-  assign write_row_valid = (GROUP_BLOCKS_MAX == 1) ||
-      (load_row_high_zero_q && REG_WIDTH'(load_row_index_q) < REG_WIDTH'(GROUP_BLOCKS_MAX));
-  assign write_address = {load_bank_q,
-      BANK_ADDR_W'(REG_WIDTH'(load_row_index_q) *
-                   REG_WIDTH'(READS_PER_BLOCK) +
-                   REG_WIDTH'(load_word_col_base_q) / REG_WIDTH'(RAM_BYTES))};
-  for (genvar byte_i = 0; byte_i < RAM_BYTES; byte_i++) begin : gen_write_byte
-    assign write_data[byte_i*8 +: 8] = load_word_data_q[byte_i % (BUS_WIDTH/8)][7:0];
-    if (BUS_WIDTH >= RAM_WIDTH) begin : gen_full_bus
-      assign write_enable[byte_i] = !init_cfg && !load_start && write_row_valid &&
-          load_word_valid_q[byte_i];
-    end else begin : gen_narrow_bus
-      assign write_enable[byte_i] = !init_cfg && !load_start && write_row_valid &&
-          load_word_valid_q[byte_i % (BUS_WIDTH/8)] &&
-          (load_word_col_base_q[$clog2(RAM_BYTES)-1:$clog2(BUS_WIDTH/8)] ==
-           ($clog2(RAM_BYTES)-$clog2(BUS_WIDTH/8))'(byte_i / (BUS_WIDTH/8)));
+  generate
+    if (GROUP_BLOCKS_MAX == 1) begin : g_write_row_single
+      assign write_row_valid = 1'b1;
+    end else if (GROUP_BLOCKS_POW2 && (BANK_ADDR_W > BLOCK_ADDR_W)) begin : g_write_row_pow2
+      assign write_row_valid = load_row_high_zero_q &&
+          (load_row_index_q[BANK_ADDR_W-1:BLOCK_ADDR_W] == '0);
+    end else begin : g_write_row_gen
+      assign write_row_valid = load_row_high_zero_q &&
+          ({1'b0, load_row_index_q} < (BANK_ADDR_W + 1)'(GROUP_BLOCKS_MAX));
     end
-  end
+  endgenerate
+
+  // 物理写地址按 BANK_ADDR_W 位宽计算，2 的幂步长直接用移位/拼接消除 32 位乘除。
+  generate
+    if (COL_BASE_W > RAM_BYTE_SHIFT) begin : g_write_col_slice
+      assign write_col_word = BANK_ADDR_W'(load_word_col_base_q[COL_BASE_W-1:RAM_BYTE_SHIFT]);
+    end else begin : g_write_col_zero
+      assign write_col_word = '0;
+    end
+
+    if (READS_PER_BLOCK_POW2) begin : g_write_addr_pow2
+      assign write_row_base = (READS_PER_BLOCK > 1) ?
+          (load_row_index_q << READ_INDEX_W) : load_row_index_q;
+      if (SIZE_IS_POW2 && (READS_PER_BLOCK > 1)) begin : g_write_addr_or
+        assign write_bank_addr = write_row_base | write_col_word;
+      end else begin : g_write_addr_add
+        assign write_bank_addr = write_row_base + write_col_word;
+      end
+    end else begin : g_write_addr_gen
+      assign write_row_base  = load_row_index_q * BANK_ADDR_W'(READS_PER_BLOCK);
+      assign write_bank_addr = write_row_base + write_col_word;
+    end
+  endgenerate
+  assign write_address   = {load_bank_q, write_bank_addr};
+  assign write_global_en = !init_cfg && !load_start && write_row_valid;
+
+  generate
+    for (genvar byte_i = 0; byte_i < RAM_BYTES; byte_i++) begin : gen_write_byte
+      assign write_data[byte_i*8 +: 8] = load_word_data_q[byte_i % (BUS_WIDTH/8)][7:0];
+      if (BUS_WIDTH >= RAM_WIDTH) begin : gen_full_bus
+        assign write_enable[byte_i] = write_global_en && load_word_valid_q[byte_i];
+      end else begin : gen_narrow_bus
+        assign write_enable[byte_i] = write_global_en &&
+            load_word_valid_q[byte_i % (BUS_WIDTH/8)] &&
+            (load_word_col_base_q[RAM_BYTE_SHIFT-1:$clog2(BUS_WIDTH/8)] ==
+             (RAM_BYTE_SHIFT-$clog2(BUS_WIDTH/8))'(byte_i / (BUS_WIDTH/8)));
+      end
+    end
+  endgenerate
 
   // 两个 bank 分别承担装载和执行，按字节写入并同步读取。
-  // 同地址写入时保持存储输出，字节掩码由存储器统一处理。
+  // u_storage 已启用 p_no_change_collision=1'b1，同址写入时由存储器内部统一抑制读使能并保持输出，
+  // 无需在外部重复构建 4 路比较器与 4-state case(^...) 冗余组合树。
   logic storage_i_wr_en, storage_i_rd_en;
   logic [RAM_ADDR_W-1:0] storage_i_wr_addr, storage_i_rd_addr;
-  logic [RAM_WIDTH-1:0] storage_i_wr_data, storage_o_rd_data;
-  logic [RAM_BYTES-1:0] storage_i_wr_mask;
-  assign storage_i_wr_en = |write_enable;
+  logic [RAM_WIDTH-1:0]  storage_i_wr_data, storage_o_rd_data;
+  logic [RAM_BYTES-1:0]  storage_i_wr_mask;
+  assign storage_i_wr_en   = |write_enable;
   assign storage_i_wr_addr = write_address;
   assign storage_i_wr_data = write_data;
   assign storage_i_wr_mask = write_enable;
-  assign collision_scalar_first = {active_bank,
-      BANK_ADDR_W'(current_word_base / WORDS_PER_READ)};
-  assign collision_ws_first = {active_bank,
-      BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK)};
-  assign collision_ws_next = {ws_cache_bank,
-      BANK_ADDR_W'(ws_read_base + BANK_ADDR_W'(READ_INDEX_W'(ws_issue_count)))};
-  assign collision_equal[0] = collision_scalar_first == write_address;
-  // 后续标量地址直接检查模加结果，避免先生成完整进位和值再比较。
-  bias_scalar_word_match #(
-      .p_sum_width(GROUP_ADDR_W), .p_address_width(BANK_ADDR_W),
-      .p_words_per_read(WORDS_PER_READ)
-  ) u_scalar_word_match (
-      .i_base(scalar_word_base), .i_index(group_read_idx),
-      .i_word_address(write_address[BANK_ADDR_W-1:0]),
-      .o_equal(collision_scalar_next_equal)
-  );
-  assign collision_equal[1] = (scalar_bank == write_address[RAM_ADDR_W-1]) &&
-      collision_scalar_next_equal;
-  assign collision_equal[2] = collision_ws_first == write_address;
-  assign collision_equal[3] = collision_ws_next == write_address;
-  always_comb begin
-    case (^{is_mode, group_read_start, ws_read_start})
-      1'b0, 1'b1: begin
-        collision_selected = is_mode ?
-            (group_read_start ? collision_equal[0] : collision_equal[1]) :
-            (ws_read_start ? collision_equal[2] : collision_equal[3]);
-      end
-      default: collision_selected = read_address == write_address;
-    endcase
-  end
-  // 各分支的选择条件并行形成，后续标量碰撞结果只经过最终读取使能。
-  assign collision_scalar_selected = is_mode && !group_read_start;
-  // 本地地址比较结果先与 is_mode 预合并，确保晚到的 group_read_start / ws_read_start 仅经过末级 LUT。
-  assign collision_is_first_hit = is_mode && collision_equal[0];
-  assign collision_ws_first_hit = !is_mode && collision_equal[2];
-  assign collision_ws_next_hit  = !is_mode && collision_equal[3];
-  assign collision_other = (group_read_start && collision_is_first_hit) ||
-      (ws_read_start ? collision_ws_first_hit : collision_ws_next_hit);
-  bias_read_enable_select u_read_enable (
-      .i_enable(read_enable), .i_write(storage_write_accepted),
-      .i_scalar_next(collision_scalar_selected), .i_scalar_collision(collision_equal[1]),
-      .i_other_collision(collision_other), .o_enable(storage_read_selected)
-  );
-  // 有效字节与有效地址共同确认实际写入，同址写入保持同步读输出。
-  always_comb begin
-    storage_write_accepted = 1'b0;
-    if (storage_i_wr_en) begin
-      if ({1'b0, storage_i_wr_addr} < (RAM_ADDR_W+1)'(2*(1<<BANK_ADDR_W))) begin
-        for (int byte_index = 0; byte_index < RAM_BYTES; byte_index++) begin
-          if (storage_i_wr_mask[byte_index]) storage_write_accepted = 1'b1;
-        end
-      end
-    end
-    storage_i_rd_en = read_enable;
-    if (storage_write_accepted) begin
-      if (collision_selected) storage_i_rd_en = 1'b0;
-    end
-    // 确定的控制使用并行资格，未知值保留同步存储原有的条件写入语义。
-    case (^{read_enable, storage_write_accepted, is_mode, group_read_start,
-            ws_read_start, collision_equal})
-      1'b0, 1'b1: storage_i_rd_en = storage_read_selected;
-      default: ;
-    endcase
-  end
+  assign storage_i_rd_en   = read_enable;
   assign storage_i_rd_addr = read_address;
-  assign read_data = storage_o_rd_data;
+  assign read_data         = storage_o_rd_data;
   regfile #(
       .p_data_width(RAM_WIDTH), .p_depth(2*(1<<BANK_ADDR_W)),
       .p_addr_width(RAM_ADDR_W), .p_write_unit(8), .p_no_change_collision(1'b1)
@@ -372,18 +357,61 @@ module bias_loader_buffer #(
   assign ws_read_start = !is_mode && resident_current && !ws_cache_hit &&
       !ws_busy && !ws_loading;
   assign ws_read_issue = !is_mode && (ws_read_start ||
-      (ws_busy && ws_issue_count < READ_COUNT_W'(READS_PER_BLOCK)));
+      (ws_busy && (ws_issue_count < READ_COUNT_W'(READS_PER_BLOCK))));
   assign ws_issue_index = ws_read_start ? '0 : READ_INDEX_W'(ws_issue_count);
-  assign read_enable = !init_cfg && (is_mode || ws_read_issue);
+  assign read_enable    = !init_cfg && (is_mode || ws_read_issue);
+
+  // 2 的幂字宽/步长使用纯位切片与拼接，避免综合器展开宽位除法与乘法。
+  generate
+    if (WORDS_PER_READ_POW2) begin : g_scalar_div_pow2
+      if (WORDS_PER_READ > 1) begin : g_scalar_shift
+        assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word >> WORD_INDEX_W);
+        assign scalar_word_half = scalar_request_word[WORD_INDEX_W-1:0];
+      end else begin : g_scalar_direct
+        assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word);
+        assign scalar_word_half = '0;
+      end
+    end else begin : g_scalar_div_gen
+      assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word / GROUP_ADDR_W'(WORDS_PER_READ));
+      assign scalar_word_half = WORD_INDEX_W'(scalar_request_word % GROUP_ADDR_W'(WORDS_PER_READ));
+    end
+
+    if (READS_PER_BLOCK_POW2) begin : g_ws_addr_pow2
+      if (READS_PER_BLOCK > 1) begin : g_ws_addr_shift
+        assign ws_first_addr = BANK_ADDR_W'(current_block_offset) << READ_INDEX_W;
+        // ws_read_base 始终等于 ws_cache_block << READ_INDEX_W，直接复用 ws_cache_block 拼接并省去额外寄存器。
+        if (BANK_ADDR_W > READ_INDEX_W) begin : g_ws_next_concat
+          assign ws_next_addr = {ws_cache_block[BANK_ADDR_W-READ_INDEX_W-1:0], ws_issue_index};
+        end else begin : g_ws_next_low
+          assign ws_next_addr = BANK_ADDR_W'(ws_issue_index);
+        end
+      end else begin : g_ws_addr_single
+        assign ws_first_addr = BANK_ADDR_W'(current_block_offset);
+        assign ws_next_addr  = BANK_ADDR_W'(ws_cache_block);
+      end
+    end else begin : g_ws_addr_gen
+      logic [BANK_ADDR_W-1:0] ws_read_base_q;
+      assign ws_first_addr = BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK);
+      always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          ws_read_base_q <= '0;
+        end else if (init_cfg) begin
+          ws_read_base_q <= '0;
+        end else if (!(load_start && !is_mode) && !(ws_loading && load_done_q) && ws_read_start) begin
+          ws_read_base_q <= ws_first_addr;
+        end
+      end
+      assign ws_next_addr = BANK_ADDR_W'(ws_read_base_q + BANK_ADDR_W'(ws_issue_index));
+    end
+  endgenerate
+
   // 首次读取直接选择块起点，后续地址独立递增，资格判断只选择最终地址。
   assign read_address = is_mode ?
-      {scalar_request_bank, BANK_ADDR_W'(scalar_request_word / WORDS_PER_READ)} :
-      (ws_read_start ?
-       {active_bank, BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK)} :
-       {ws_cache_bank, BANK_ADDR_W'(ws_read_base + BANK_ADDR_W'(ws_issue_index))});
+      {scalar_request_bank, scalar_word_addr} :
+      (ws_read_start ? {active_bank, ws_first_addr} : {ws_cache_bank, ws_next_addr});
   always_ff @(posedge clk) begin
     if (is_mode && !init_cfg)
-      scalar_half_q <= WORD_INDEX_W'(scalar_request_word % WORDS_PER_READ);
+      scalar_half_q <= scalar_word_half;
   end
 
   //! 3. WS Vector Preparation
@@ -391,76 +419,82 @@ module bias_loader_buffer #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      ws_cache_valid <= 1'b0;
-      ws_cache_bank <= 1'b0;
-      ws_cache_block <= '0;
-      ws_loading <= 1'b0;
-      ws_busy <= 1'b0;
-      ws_issue_count <= '0;
+      ws_cache_valid    <= 1'b0;
+      ws_cache_bank     <= 1'b0;
+      ws_cache_block    <= '0;
+      ws_loading        <= 1'b0;
+      ws_busy           <= 1'b0;
+      ws_issue_count    <= '0;
       ws_response_valid <= 1'b0;
       ws_response_index <= '0;
-      ws_read_base <= '0;
     end else if (init_cfg) begin
-      ws_cache_valid <= 1'b0;
-      ws_cache_bank <= 1'b0;
-      ws_cache_block <= '0;
-      ws_loading <= 1'b0;
-      ws_busy <= 1'b0;
-      ws_issue_count <= '0;
+      ws_cache_valid    <= 1'b0;
+      ws_cache_bank     <= 1'b0;
+      ws_cache_block    <= '0;
+      ws_loading        <= 1'b0;
+      ws_busy           <= 1'b0;
+      ws_issue_count    <= '0;
       ws_response_valid <= 1'b0;
       ws_response_index <= '0;
-      ws_read_base <= '0;
     end else begin
       ws_response_valid <= ws_read_issue;
       if (ws_read_issue) ws_response_index <= ws_issue_index;
       if (load_start && !is_mode) begin
-        ws_cache_valid <= 1'b0;
-        ws_cache_bank <= load_bank;
-        ws_cache_block <= '0;
-        ws_loading <= 1'b1;
-        ws_busy <= 1'b0;
+        ws_cache_valid    <= 1'b0;
+        ws_cache_bank     <= load_bank;
+        ws_cache_block    <= '0;
+        ws_loading        <= 1'b1;
+        ws_busy           <= 1'b0;
         ws_response_valid <= 1'b0;
       end else if (ws_loading && load_done_q) begin
         ws_cache_valid <= 1'b1;
-        ws_loading <= 1'b0;
+        ws_loading     <= 1'b0;
       end else if (ws_read_start) begin
         ws_cache_valid <= 1'b0;
-        ws_cache_bank <= active_bank;
+        ws_cache_bank  <= active_bank;
         ws_cache_block <= current_block_offset;
-        ws_read_base <= BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK);
-        ws_busy <= 1'b1;
+        ws_busy        <= 1'b1;
         ws_issue_count <= READ_COUNT_W'(1);
       end else if (ws_read_issue) begin
         ws_issue_count <= ws_issue_count + READ_COUNT_W'(1);
       end
       if (ws_response_valid &&
-          ws_response_index == READ_INDEX_W'(READS_PER_BLOCK-1)) begin
+          (ws_response_index == READ_INDEX_W'(READS_PER_BLOCK - 1))) begin
         ws_cache_valid <= 1'b1;
-        ws_busy <= 1'b0;
+        ws_busy        <= 1'b0;
       end
     end
   end
 
-  // DMA 装载与存储返回分别占用准备阶段，所有偏置数据对共用数据源选择。
+  // DMA 装载与存储返回分别占用准备阶段，共享公共预译码使能以削减重复控制逻辑。
   assign ws_cache_update_data = ws_loading ? write_data : read_data;
-  for (genvar pair_i = 0; pair_i < READS_PER_BLOCK; pair_i++) begin : gen_ws_pair
-    for (genvar byte_i = 0; byte_i < RAM_BYTES; byte_i++) begin : gen_ws_byte
-      always_ff @(posedge clk) begin
-        if (!init_cfg && !load_start && !is_mode) begin
-          if (ws_loading && load_row_high_zero_q && load_row_index_q == '0 &&
-              write_address[BANK_ADDR_W-1:0] == BANK_ADDR_W'(pair_i) &&
-              write_enable[byte_i])
+  assign ws_cache_en_base     = !init_cfg && !load_start && !is_mode;
+  assign ws_load_row0_en      = ws_cache_en_base && ws_loading &&
+                                load_row_high_zero_q && (load_row_index_q == '0);
+  assign ws_resp_en           = ws_cache_en_base && ws_response_valid;
+
+  generate
+    for (genvar pair_i = 0; pair_i < READS_PER_BLOCK; pair_i++) begin : gen_ws_pair
+      logic pair_load_hit;
+      logic pair_resp_hit;
+      assign pair_load_hit = ws_load_row0_en &&
+                             (write_address[BANK_ADDR_W-1:0] == BANK_ADDR_W'(pair_i));
+      assign pair_resp_hit = ws_resp_en &&
+                             (ws_response_index == READ_INDEX_W'(pair_i));
+      for (genvar byte_i = 0; byte_i < RAM_BYTES; byte_i++) begin : gen_ws_byte
+        always_ff @(posedge clk) begin
+          if ((pair_load_hit && write_enable[byte_i]) || pair_resp_hit) begin
             ws_cache_pair[pair_i][byte_i*8 +: 8] <= ws_cache_update_data[byte_i*8 +: 8];
-          else if (ws_response_valid && ws_response_index == READ_INDEX_W'(pair_i))
-            ws_cache_pair[pair_i][byte_i*8 +: 8] <= ws_cache_update_data[byte_i*8 +: 8];
+          end
         end
       end
     end
-  end
-  for (genvar lane = 0; lane < SIZE; lane++) begin : gen_ws_lane
-    assign data_out[lane] = $signed(ws_cache_pair[lane / WORDS_PER_READ]
-        [(lane % WORDS_PER_READ)*DATA_WIDTH +: DATA_WIDTH]);
-  end
+
+    for (genvar lane = 0; lane < SIZE; lane++) begin : gen_ws_lane
+      assign data_out[lane] = $signed(ws_cache_pair[lane / WORDS_PER_READ]
+          [(lane % WORDS_PER_READ)*DATA_WIDTH +: DATA_WIDTH]);
+    end
+  endgenerate
   assign group_data_scalar = $signed(read_data[scalar_half_q*DATA_WIDTH +: DATA_WIDTH]);
 
 endmodule

@@ -98,6 +98,7 @@ module ps_result_ring_bridge #(
 
     localparam int unsigned ROW_W              = $clog2(p_ring_rows);
     localparam int unsigned PTR_W              = ROW_W + 1;
+    localparam int unsigned REQ_ROW_W          = $clog2(p_ring_rows + 1);
     localparam int unsigned TILE_SLOTS         = p_ring_rows / p_size;
     localparam int unsigned SLOT_W             = (TILE_SLOTS <= 1) ? 1 : $clog2(TILE_SLOTS);
     localparam int unsigned SEG_DEPTH          = 8;
@@ -109,13 +110,15 @@ module ps_result_ring_bridge #(
     localparam logic [3:0]  WS_BANK_MASK       = (BANKS_PER_WS_BATCH >= 4) ? 4'b1111 :
                                                  (BANKS_PER_WS_BATCH == 2) ? 4'b0011 : 4'b0001;
 
-    // 线性水位线（WS GEMM 模式）
+    // 线性水位线与预计算状态寄存器（WS GEMM 模式，与指针同拍更新、0-cycle-delta）
     logic [PTR_W-1:0]       wr_ptr_q;
     logic [PTR_W-1:0]       rd_ptr_q;
-    logic [PTR_W-1:0]       used_rows;
-    logic [PTR_W-1:0]       free_rows;
+    logic [PTR_W-1:0]       free_rows_q;
+    logic                   ws_non_empty_q;
     logic [p_ring_rows-1:0] ws_row_inplace_q;
     logic [PTR_W-1:0]       ws_inplace_cnt_q;
+    logic                   ws_inplace_nonzero_q;
+    logic                   ws_seg_ready_q;
 
     // WS 原地覆写 8 项 RLE 段队列（替代 64x12-bit ws_row_addr_q）
     logic [p_ps_addr_width-1:0] seg_base_q      [SEG_DEPTH];
@@ -127,7 +130,7 @@ module ps_result_ring_bridge #(
     logic                       seg_wr_open_q;
     logic [p_ps_addr_width-1:0] seg_wr_expect_addr_q;
 
-    // IS 转置分块槽位状态
+    // IS 转置分块槽位状态与预计算寄存器（同拍更新、0-cycle-delta）
     logic [SLOT_W-1:0]      is_wr_slot_q;
     logic [3:0]             is_wr_row_q;
     logic [SLOT_W-1:0]      is_rd_slot_q;
@@ -135,7 +138,9 @@ module ps_result_ring_bridge #(
     logic [TILE_SLOTS-1:0]  is_slot_inplace_q;
     logic [p_ps_addr_width-1:0] is_slot_base_q [TILE_SLOTS];
     logic [3:0]             is_slot_last_row_q [TILE_SLOTS];
-    logic [SLOT_W:0]        is_free_slots;
+    logic                   is_inplace_any_q;
+    logic                   inplace_busy_q; // 预寄存原地覆写忙标志（与 ws/is 状态同拍更新，切断 run_vector 组合路径）
+    logic [SLOT_W:0]        is_free_slots_eff_q;
 
     // VCE DW_CONV_2D 独立 2 项直通队列（旁路 Shared PS SRAM，消除端口争用与单项阻塞）
     logic                   dw_wr_ptr_q;
@@ -165,35 +170,30 @@ module ps_result_ring_bridge #(
     logic signed [31:0]     rsp_dw_min_q;
     logic signed [31:0]     rsp_dw_max_q;
 
-    // 水位线与背压计算
-    assign used_rows = wr_ptr_q - rd_ptr_q;
-    assign free_rows = PTR_W'(p_ring_rows) - used_rows;
+    // 窄位宽并行水位线比较（直接由预计算寄存器 free_rows_q / is_free_slots_eff_q / ws_seg_ready_q 驱动）：
+    // 1. 消除 wr_ptr_q - rd_ptr_q -> p_ring_rows - used_rows 串联减法链与 IS popcount 链。
+    // 2. 将 i_group_rows 的 0 值判定与高位溢出判定和低 REQ_ROW_W 位比较并行展开。
+    wire logic [REQ_ROW_W-1:0] is_free_rows_eff = REQ_ROW_W'(is_free_slots_eff_q) * REQ_ROW_W'(p_size);
+    wire logic [PTR_W-1:0]     free_rows_cur    = i_is_mode ? PTR_W'(is_free_rows_eff) : free_rows_q;
 
-    always_comb begin
-        is_free_slots = '0;
-        for (int s = 0; s < TILE_SLOTS; s++) begin
-            if (!is_slot_ready_q[s]) begin
-                is_free_slots = is_free_slots + (SLOT_W+1)'(1);
-            end
-        end
-    end
+    wire logic group_rows_hi_nz   = |i_group_rows[31:REQ_ROW_W];
+    wire logic group_rows_is_zero = !group_rows_hi_nz && (i_group_rows[REQ_ROW_W-1:0] == '0);
+    wire logic group_rows_gt_ring = group_rows_hi_nz || (i_group_rows[REQ_ROW_W-1:0] > REQ_ROW_W'(p_ring_rows));
 
-    wire logic [31:0] group_rows_req = (i_group_rows == 32'd0) ? 32'(p_size) :
-        ((i_group_rows > 32'(p_ring_rows)) ? 32'(p_ring_rows) : i_group_rows);
-    wire logic [31:0] is_free_rows = 32'(is_free_slots) * 32'(p_size);
-    wire logic        is_wr_active_slot = (is_wr_row_q != 4'd0);
-    wire logic [31:0] is_free_rows_eff = is_wr_active_slot ?
-        ((is_free_rows >= 32'(p_size)) ? (is_free_rows - 32'(p_size)) : 32'd0) : is_free_rows;
+    wire logic free_rows_ge_psize   = (free_rows_cur >= PTR_W'(p_size));
+    wire logic free_rows_ge_ring    = (free_rows_cur >= PTR_W'(p_ring_rows));
+    wire logic free_rows_ge_req_low = (free_rows_cur >= PTR_W'(i_group_rows[REQ_ROW_W-1:0]));
+    wire logic free_rows_ge_req     = group_rows_is_zero ? free_rows_ge_psize :
+                                      (group_rows_gt_ring ? free_rows_ge_ring : free_rows_ge_req_low);
 
-    assign o_group_ready = i_is_mode ? (is_free_rows_eff >= group_rows_req) :
-        ((32'(free_rows) >= group_rows_req) && (seg_cnt_q < SEG_CNT_W'(SEG_DEPTH - 1)));
-    assign o_inplace_busy = (i_is_mode && !i_dw_enable) ?
-        ((|(is_slot_ready_q & is_slot_inplace_q)) || (is_wr_active_slot && is_slot_inplace_q[is_wr_slot_q])) :
-        (ws_inplace_cnt_q != '0);
+    assign o_group_ready  = free_rows_ge_req && (i_is_mode || ws_seg_ready_q);
+    // 直接输出同拍更新的 1-bit 寄存器，彻底切断 run_vector/i_is_mode 到下游帧调度的组合扇出路径
+    assign o_inplace_busy = inplace_busy_q;
 
-    // 写使能判定（DW 直接入 2 项寄存器队列，不受 i_ram_wr_busy 阻塞）
+    // 写使能判定（DW 直接入 2 项寄存器队列，不受 i_ram_wr_busy 阻塞；i_ram_wr_busy 仅在末级门控）
     wire logic dw_wr_fire   = i_dw_enable && i_dw_valid && o_dw_ready;
-    wire logic gemm_wr_fire = !i_dw_enable && i_gemm_valid && !i_clear && !i_ram_wr_busy;
+    wire logic gemm_wr_req  = !i_dw_enable && i_gemm_valid && !i_clear;
+    wire logic gemm_wr_fire = gemm_wr_req && !i_ram_wr_busy;
     assign o_dw_ready         = i_dw_enable && !i_clear && (dw_cnt_q < 2'd2);
     assign o_dw_param_we      = dw_wr_fire;
     assign o_dw_param_wr_slot = dw_wr_ptr_q;
@@ -202,11 +202,10 @@ module ps_result_ring_bridge #(
     // 读可用与仲裁判定（DW 读走本地队列，不受 i_ram_rd_busy 阻塞）
     wire logic [ROW_W-1:0] ws_rd_idx = rd_ptr_q[ROW_W-1:0];
     wire logic [ROW_W-1:0] ws_wr_idx = wr_ptr_q[ROW_W-1:0];
-    wire logic linear_non_empty = (wr_ptr_q != rd_ptr_q);
-    wire logic dw_avail         = i_dw_enable && (dw_cnt_q != 2'd0);
+    wire logic dw_avail              = i_dw_enable && (dw_cnt_q != 2'd0);
 
     assign o_fetch_avail    = i_dw_enable ? dw_avail :
-        (i_is_mode ? is_slot_ready_q[is_rd_slot_q] : linear_non_empty);
+        (i_is_mode ? is_slot_ready_q[is_rd_slot_q] : ws_non_empty_q);
     assign o_fetch_is_dw    = dw_avail;
     assign o_fetch_dw_count = dw_q_count_q[dw_rd_ptr_q];
 
@@ -215,18 +214,23 @@ module ps_result_ring_bridge #(
 
     // IS 转置读取仲裁与 2-line 4x8 缓存（仅 p_compute_lanes == 8 启用，4-lane 保持原样）
     wire logic       dw_fetch_grant      = i_fetch_req && dw_avail && !i_clear;
-    wire logic       ws_fetch_grant      = i_fetch_req && linear_non_empty && !i_clear && !i_dw_enable && !i_is_mode && !i_ram_rd_busy;
+    wire logic       ws_fetch_req        = i_fetch_req && ws_non_empty_q && !i_clear && !i_dw_enable && !i_is_mode;
+    wire logic       ws_fetch_grant      = ws_fetch_req && !i_ram_rd_busy;
     wire logic       is_fetch_req_active = i_fetch_req && is_slot_ready_q[is_rd_slot_q] && !i_clear && !i_dw_enable && i_is_mode;
     wire logic [1:0] is_req_g            = i_fetch_row_sel[3:2];
     wire logic       is_req_b8           = i_fetch_batch_sel[0];
 
-    logic                 is_fetch_grant_int;
-    logic                 is_sram_rd_fire;
+    logic                 is_sram_rd_req;
+    logic                 is_grant_if_busy;
+    logic                 is_grant_if_not_busy;
     logic [1:0]           is_sram_batch4;
     logic [1:0]           is_sram_g;
     logic signed [31:0]   is_rsp_data [p_compute_lanes];
 
-    assign o_fetch_grant = i_dw_enable ? dw_fetch_grant : (i_is_mode ? is_fetch_grant_int : ws_fetch_grant);
+    // 将晚到的 i_ram_rd_busy 后置到末级 2:1 选择，缩短 o_fetch_grant 尾部组合深度
+    wire logic fetch_grant_if_busy     = i_dw_enable ? dw_fetch_grant : (i_is_mode ? is_grant_if_busy     : 1'b0);
+    wire logic fetch_grant_if_not_busy = i_dw_enable ? dw_fetch_grant : (i_is_mode ? is_grant_if_not_busy : ws_fetch_req);
+    assign o_fetch_grant = i_ram_rd_busy ? fetch_grant_if_busy : fetch_grant_if_not_busy;
 
     wire logic dw_rd_done = dw_fetch_grant && i_fetch_row_done;
 
@@ -275,10 +279,12 @@ module ps_result_ring_bridge #(
         (i_ring_base_addr + p_ps_addr_width'(ws_rd_idx));
 
     // 读口地址与使能生成（IS 模式 4-bank 并发转置读，WS 模式按 p_compute_lanes 并发读 1/2/4 bank，DW 不读 SRAM）
+    // 预计算无 busy 读使能 ram_rd_en_pre，使晚到的 i_ram_rd_busy 仅在末级 LUT 参与门控
+    logic [3:0] ram_rd_en_pre;
     always_comb begin
         logic [3:0] is_rd_row_off;
         is_rd_row_off = 4'd0;
-        o_ram_rd_en_int = 4'b0000;
+        ram_rd_en_pre = 4'b0000;
         for (int b = 0; b < 4; b++) begin
             o_ram_rd_addr_int[b] = i_ring_base_addr;
         end
@@ -291,213 +297,37 @@ module ps_result_ring_bridge #(
                 o_ram_rd_addr_int[b] = ws_rd_addr;
             end
         end
-        if (i_is_mode && !o_fetch_is_dw) begin
-            if (is_sram_rd_fire) begin
-                o_ram_rd_en_int = 4'b1111;
+        if (i_is_mode) begin
+            if (is_sram_rd_req) begin
+                ram_rd_en_pre = 4'b1111;
             end
-        end else if (o_fetch_grant && !o_fetch_is_dw) begin
-            o_ram_rd_en_int = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
+        end else if (ws_fetch_req) begin
+            ram_rd_en_pre = WS_BANK_MASK << (32'(i_fetch_batch_sel) << BANK_BATCH_SHIFT);
         end
+        o_ram_rd_en_int = i_ram_rd_busy ? 4'b0000 : ram_rd_en_pre;
     end
 
-    // 可选本地回退存储（仅当 p_shared_ram_enabled == 0 时启用）
+    // 直接连接外部共享 PS SRAM 读返回数据（已移除死本地回退存储与死 8-lane IS 缓存）
     logic [127:0] ram_rd_data_eff [0:3];
-    generate
-        if (p_shared_ram_enabled) begin : g_ext_ps_ram
-            for (genvar b = 0; b < 4; b++) begin : g_b
-                assign ram_rd_data_eff[b] = i_ram_rd_data[b];
-            end
-        end else begin : g_local_fallback_ram
-            for (genvar b = 0; b < 4; b++) begin : g_b
-                logic [127:0] mem_q [p_ring_rows];
-                logic [127:0] rdata_q;
-                always_ff @(posedge clk) begin
-                    if (o_ram_wr_en_int[b]) mem_q[o_ram_wr_addr_int[b][ROW_W-1:0]] <= o_ram_wr_data_int[b];
-                    if (o_ram_rd_en_int[b]) rdata_q <= mem_q[o_ram_rd_addr_int[b][ROW_W-1:0]];
-                end
-                assign ram_rd_data_eff[b] = rdata_q;
-            end
+    for (genvar b = 0; b < 4; b++) begin : g_ext_ps_ram
+        assign ram_rd_data_eff[b] = i_ram_rd_data[b];
+    end
+
+    // IS 模式直通 4-bank 并发读取
+    wire logic unused_is_req_b8       = is_req_b8;
+    wire logic unused_shared_ram_en   = p_shared_ram_enabled;
+    assign is_sram_rd_req             = is_fetch_req_active;
+    assign is_grant_if_busy           = 1'b0;
+    assign is_grant_if_not_busy       = is_fetch_req_active;
+    assign is_sram_batch4             = i_fetch_batch_sel;
+    assign is_sram_g                  = is_req_g;
+    always_comb begin
+        for (int lane = 0; lane < p_compute_lanes; lane++) begin
+            is_rsp_data[lane] = (lane < 4) ?
+                $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]) :
+                32'sd0;
         end
-    endgenerate
-
-    // IS 2-line 4x8 转置缓存（p_compute_lanes == 8）或直通 4-bank 读取（p_compute_lanes != 8）
-    generate
-        if (p_compute_lanes == 8) begin : g_is_cache
-            typedef enum logic [1:0] {
-                IS_RSP_CACHE         = 2'd0,
-                IS_RSP_HALF0_ONLY    = 2'd1,
-                IS_RSP_HALF1_COMBINE = 2'd2
-            } is_rsp_src_e;
-
-            logic signed [31:0] is_c_data_q [0:1][0:3][0:7];
-            logic [1:0]         is_c_valid_q;
-            logic [SLOT_W-1:0]  is_c_slot_q;
-            logic [1:0]         is_c_g_q;
-
-            logic               is_half1_pending_q;
-            logic               is_half1_b8_q;
-            logic [1:0]         is_half1_g_q;
-
-            logic               is_fill_valid_q;
-            logic               is_fill_half_q;
-            logic               is_fill_single_q;
-            logic               is_fill_b8_q;
-            logic [1:0]         is_fill_g_q;
-            logic [SLOT_W-1:0]  is_fill_slot_q;
-            logic               is_fill_drop_q;
-
-            is_rsp_src_e        rsp_is_src_q;
-            logic               rsp_is_b8_q;
-
-            wire logic is_cache_hit = is_c_valid_q[is_req_b8] &&
-                (is_c_slot_q == is_rd_slot_q) && (is_c_g_q == is_req_g);
-            wire logic is_fill_bypass_hit = is_fill_valid_q && (is_fill_half_q || is_fill_single_q) &&
-                !is_fill_drop_q && (is_fill_slot_q == is_rd_slot_q) &&
-                (is_fill_g_q == is_req_g) && (is_fill_b8_q == is_req_b8);
-            wire logic is_hit_eff     = !is_half1_pending_q && (is_cache_hit || is_fill_bypass_hit);
-            wire logic is_need_half1  = (is_slot_last_row_q[is_rd_slot_q] >= {is_req_b8, 3'b100});
-            wire logic is_issue_half1 = is_fetch_req_active && is_half1_pending_q && !i_ram_rd_busy;
-            wire logic is_issue_single = is_fetch_req_active && !is_half1_pending_q && !is_hit_eff && !is_need_half1 && !i_ram_rd_busy;
-            wire logic is_issue_half0 = is_fetch_req_active && !is_half1_pending_q && !is_hit_eff && is_need_half1 && !i_ram_rd_busy;
-
-            assign is_fetch_grant_int = is_fetch_req_active && (is_hit_eff || is_issue_single || is_issue_half1);
-            assign is_sram_rd_fire    = is_issue_half0 || is_issue_single || is_issue_half1;
-            assign is_sram_batch4     = is_half1_pending_q ? {is_half1_b8_q, 1'b1} : {is_req_b8, 1'b0};
-            assign is_sram_g          = is_half1_pending_q ? is_half1_g_q : is_req_g;
-
-            always_comb begin
-                for (int lane = 0; lane < 4; lane++) begin
-                    if (rsp_is_src_q == IS_RSP_HALF0_ONLY) begin
-                        is_rsp_data[lane] = $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]);
-                    end else begin
-                        is_rsp_data[lane] = is_c_data_q[rsp_is_b8_q][rsp_is_sub_q][lane];
-                    end
-                end
-                for (int lane = 0; lane < 4; lane++) begin
-                    if (rsp_is_src_q == IS_RSP_HALF0_ONLY) begin
-                        is_rsp_data[4 + lane] = 32'sd0;
-                    end else if (rsp_is_src_q == IS_RSP_HALF1_COMBINE) begin
-                        is_rsp_data[4 + lane] = $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]);
-                    end else begin
-                        is_rsp_data[4 + lane] = is_c_data_q[rsp_is_b8_q][rsp_is_sub_q][4 + lane];
-                    end
-                end
-            end
-
-            always_ff @(posedge clk) begin
-                if (is_fill_valid_q) begin
-                    for (int sub = 0; sub < 4; sub++) begin
-                        for (int k = 0; k < 4; k++) begin
-                            if (!is_fill_half_q) begin
-                                is_c_data_q[is_fill_b8_q][sub][k] <=
-                                    $signed(ram_rd_data_eff[2'(is_fill_g_q + 2'(k))][sub*32 +: 32]);
-                                if (is_fill_single_q) begin
-                                    is_c_data_q[is_fill_b8_q][sub][4 + k] <= 32'sd0;
-                                end
-                            end else begin
-                                is_c_data_q[is_fill_b8_q][sub][4 + k] <=
-                                    $signed(ram_rd_data_eff[2'(is_fill_g_q + 2'(k))][sub*32 +: 32]);
-                            end
-                        end
-                    end
-                end
-            end
-
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin
-                    is_c_valid_q       <= 2'b00;
-                    is_c_slot_q        <= '0;
-                    is_c_g_q           <= 2'd0;
-                    is_half1_pending_q <= 1'b0;
-                    is_half1_b8_q      <= 1'b0;
-                    is_half1_g_q       <= 2'd0;
-                    is_fill_valid_q    <= 1'b0;
-                    is_fill_half_q     <= 1'b0;
-                    is_fill_single_q   <= 1'b0;
-                    is_fill_b8_q       <= 1'b0;
-                    is_fill_g_q        <= 2'd0;
-                    is_fill_slot_q     <= '0;
-                    is_fill_drop_q     <= 1'b0;
-                    rsp_is_src_q       <= IS_RSP_CACHE;
-                    rsp_is_b8_q        <= 1'b0;
-                end else if (i_clear || !i_is_mode || i_dw_enable) begin
-                    is_c_valid_q       <= 2'b00;
-                    is_half1_pending_q <= 1'b0;
-                    is_fill_valid_q    <= 1'b0;
-                    is_fill_drop_q     <= 1'b0;
-                end else begin
-                    if (is_fill_valid_q && !is_fill_drop_q) begin
-                        if ((is_fill_slot_q != is_c_slot_q) || (is_fill_g_q != is_c_g_q)) begin
-                            is_c_slot_q <= is_fill_slot_q;
-                            is_c_g_q    <= is_fill_g_q;
-                            if (is_fill_half_q || is_fill_single_q) begin
-                                is_c_valid_q <= is_fill_b8_q ? 2'b10 : 2'b01;
-                            end else begin
-                                is_c_valid_q <= 2'b00;
-                            end
-                        end else if (is_fill_half_q || is_fill_single_q) begin
-                            is_c_valid_q[is_fill_b8_q] <= 1'b1;
-                        end
-                    end
-
-                    is_fill_valid_q <= is_sram_rd_fire;
-                    if (is_issue_half0) begin
-                        is_fill_half_q     <= 1'b0;
-                        is_fill_single_q   <= 1'b0;
-                        is_fill_b8_q       <= is_req_b8;
-                        is_fill_g_q        <= is_req_g;
-                        is_fill_slot_q     <= is_rd_slot_q;
-                        is_fill_drop_q     <= 1'b0;
-                        is_half1_pending_q <= 1'b1;
-                        is_half1_b8_q      <= is_req_b8;
-                        is_half1_g_q       <= is_req_g;
-                    end else if (is_issue_single) begin
-                        is_fill_half_q     <= 1'b0;
-                        is_fill_single_q   <= 1'b1;
-                        is_fill_b8_q       <= is_req_b8;
-                        is_fill_g_q        <= is_req_g;
-                        is_fill_slot_q     <= is_rd_slot_q;
-                        is_fill_drop_q     <= i_fetch_row_done;
-                    end else if (is_issue_half1) begin
-                        is_half1_pending_q <= 1'b0;
-                        is_fill_half_q     <= 1'b1;
-                        is_fill_single_q   <= 1'b0;
-                        is_fill_b8_q       <= is_half1_b8_q;
-                        is_fill_g_q        <= is_half1_g_q;
-                        is_fill_slot_q     <= is_rd_slot_q;
-                        is_fill_drop_q     <= i_fetch_row_done;
-                    end
-
-                    if (is_fetch_grant_int) begin
-                        rsp_is_b8_q <= is_issue_half1 ? is_half1_b8_q : is_req_b8;
-                        if (is_issue_single) begin
-                            rsp_is_src_q <= IS_RSP_HALF0_ONLY;
-                        end else if (is_issue_half1) begin
-                            rsp_is_src_q <= IS_RSP_HALF1_COMBINE;
-                        end else begin
-                            rsp_is_src_q <= IS_RSP_CACHE;
-                        end
-                        if (i_fetch_row_done) begin
-                            is_c_valid_q <= 2'b00;
-                        end
-                    end
-                end
-            end
-        end else begin : g_no_is_cache
-            wire logic _unused_is_req_b8 = is_req_b8;
-            assign is_fetch_grant_int = is_fetch_req_active && !i_ram_rd_busy;
-            assign is_sram_rd_fire    = is_fetch_grant_int;
-            assign is_sram_batch4     = i_fetch_batch_sel;
-            assign is_sram_g          = is_req_g;
-            always_comb begin
-                for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                    is_rsp_data[lane] = (lane < 4) ?
-                        $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]) :
-                        32'sd0;
-                end
-            end
-        end
-    endgenerate
+    end
 
     // 读响应解交错输出
     assign o_fetch_rsp_valid = rsp_valid_q;
@@ -521,13 +351,87 @@ module ps_result_ring_bridge #(
         end
     end
 
+    // 同拍预计算次态（严格保持与主状态寄存器 0-cycle-delta 比特等价）
+    wire logic ws_wr_inc = gemm_wr_fire && !i_is_mode;
+    wire logic ws_rd_inc = o_fetch_grant && !o_fetch_is_dw && !i_is_mode && i_fetch_row_done;
+
+    logic [PTR_W-1:0]      free_rows_n;
+    logic [PTR_W-1:0]      ws_inplace_cnt_n;
+    logic [SEG_CNT_W-1:0]  seg_cnt_n;
+    logic [TILE_SLOTS-1:0] is_slot_ready_n;
+    logic [TILE_SLOTS-1:0] is_slot_inplace_n;
+    logic [SLOT_W-1:0]     is_wr_slot_n;
+    logic [3:0]            is_wr_row_n;
+    logic                  is_wr_active_n;
+    logic                  is_inplace_any_n;
+    logic [SLOT_W:0]       is_free_slots_n;
+    logic [SLOT_W:0]       is_free_slots_eff_n;
+
+    always_comb begin
+        case ({ws_wr_inc, ws_rd_inc})
+            2'b10:   free_rows_n = free_rows_q - PTR_W'(1);
+            2'b01:   free_rows_n = free_rows_q + PTR_W'(1);
+            default: free_rows_n = free_rows_q;
+        endcase
+
+        case ({ws_inplace_wr, ws_inplace_rd_done})
+            2'b10:   ws_inplace_cnt_n = ws_inplace_cnt_q + PTR_W'(1);
+            2'b01:   ws_inplace_cnt_n = ws_inplace_cnt_q - PTR_W'(1);
+            default: ws_inplace_cnt_n = ws_inplace_cnt_q;
+        endcase
+
+        case ({seg_push, seg_pop})
+            2'b10:   seg_cnt_n = seg_cnt_q + SEG_CNT_W'(1);
+            2'b01:   seg_cnt_n = seg_cnt_q - SEG_CNT_W'(1);
+            default: seg_cnt_n = seg_cnt_q;
+        endcase
+
+        is_slot_ready_n   = is_slot_ready_q;
+        is_slot_inplace_n = is_slot_inplace_q;
+        is_wr_slot_n      = is_wr_slot_q;
+        is_wr_row_n       = is_wr_row_q;
+        if (gemm_wr_fire && i_is_mode) begin
+            if (is_wr_row_q == 4'd0) begin
+                is_slot_inplace_n[is_wr_slot_q] = i_gemm_inplace_valid;
+            end
+            if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
+                is_slot_ready_n[is_wr_slot_q] = 1'b1;
+                is_wr_slot_n                  = is_wr_slot_q + SLOT_W'(1);
+                is_wr_row_n                   = 4'd0;
+            end else begin
+                is_wr_row_n = is_wr_row_q + 4'd1;
+            end
+        end
+        if (o_fetch_grant && !o_fetch_is_dw && i_is_mode && i_fetch_row_done) begin
+            is_slot_ready_n[is_rd_slot_q]   = 1'b0;
+            is_slot_inplace_n[is_rd_slot_q] = 1'b0;
+        end
+
+        is_wr_active_n   = (is_wr_row_n != 4'd0);
+        is_inplace_any_n = (|(is_slot_ready_n & is_slot_inplace_n)) ||
+                           (is_wr_active_n && is_slot_inplace_n[is_wr_slot_n]);
+
+        is_free_slots_n = '0;
+        for (int s = 0; s < TILE_SLOTS; s++) begin
+            if (!is_slot_ready_n[s]) begin
+                is_free_slots_n = is_free_slots_n + (SLOT_W + 1)'(1);
+            end
+        end
+        is_free_slots_eff_n = (is_wr_active_n && (is_free_slots_n != '0)) ?
+            (is_free_slots_n - (SLOT_W + 1)'(1)) : is_free_slots_n;
+    end
+
     // 主状态与指针更新
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             wr_ptr_q             <= '0;
             rd_ptr_q             <= '0;
+            free_rows_q          <= PTR_W'(p_ring_rows);
+            ws_non_empty_q       <= 1'b0;
             ws_row_inplace_q     <= '0;
             ws_inplace_cnt_q     <= '0;
+            ws_inplace_nonzero_q <= 1'b0;
+            ws_seg_ready_q       <= 1'b1;
             seg_wr_ptr_q         <= '0;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
@@ -538,6 +442,9 @@ module ps_result_ring_bridge #(
             is_rd_slot_q         <= '0;
             is_slot_ready_q      <= '0;
             is_slot_inplace_q    <= '0;
+            is_inplace_any_q     <= 1'b0;
+            inplace_busy_q       <= 1'b0;
+            is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
             for (int s = 0; s < TILE_SLOTS; s++) begin
                 is_slot_base_q[s]     <= '0;
                 is_slot_last_row_q[s] <= 4'd0;
@@ -559,8 +466,12 @@ module ps_result_ring_bridge #(
         end else if (i_clear) begin
             wr_ptr_q             <= '0;
             rd_ptr_q             <= '0;
+            free_rows_q          <= PTR_W'(p_ring_rows);
+            ws_non_empty_q       <= 1'b0;
             ws_row_inplace_q     <= '0;
             ws_inplace_cnt_q     <= '0;
+            ws_inplace_nonzero_q <= 1'b0;
+            ws_seg_ready_q       <= 1'b1;
             seg_wr_ptr_q         <= '0;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
@@ -571,6 +482,9 @@ module ps_result_ring_bridge #(
             is_rd_slot_q         <= '0;
             is_slot_ready_q      <= '0;
             is_slot_inplace_q    <= '0;
+            is_inplace_any_q     <= 1'b0;
+            inplace_busy_q       <= 1'b0;
+            is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
             dw_cnt_q             <= 2'd0;
@@ -624,18 +538,19 @@ module ps_result_ring_bridge #(
             if (seg_pop) begin
                 seg_rd_ptr_q <= seg_rd_ptr_q + SEG_PTR_W'(1);
             end
-            case ({seg_push, seg_pop})
-                2'b10: seg_cnt_q <= seg_cnt_q + SEG_CNT_W'(1);
-                2'b01: seg_cnt_q <= seg_cnt_q - SEG_CNT_W'(1);
-                default: ;
-            endcase
+            seg_cnt_q            <= seg_cnt_n;
+            ws_seg_ready_q       <= (seg_cnt_n < SEG_CNT_W'(SEG_DEPTH - 1));
 
-            // WS 原地覆写未读行计数更新
-            case ({ws_inplace_wr, ws_inplace_rd_done})
-                2'b10: ws_inplace_cnt_q <= ws_inplace_cnt_q + PTR_W'(1);
-                2'b01: ws_inplace_cnt_q <= ws_inplace_cnt_q - PTR_W'(1);
-                default: ;
-            endcase
+            // WS 水位线与原地覆写预计算寄存器同拍更新
+            free_rows_q          <= free_rows_n;
+            ws_non_empty_q       <= (free_rows_n != PTR_W'(p_ring_rows));
+            ws_inplace_cnt_q     <= ws_inplace_cnt_n;
+            ws_inplace_nonzero_q <= (ws_inplace_cnt_n != '0);
+
+            // IS 槽位与原地覆写忙标志预计算寄存器同拍更新
+            is_inplace_any_q     <= is_inplace_any_n;
+            inplace_busy_q       <= (i_is_mode && !i_dw_enable) ? is_inplace_any_n : (ws_inplace_cnt_n != '0);
+            is_free_slots_eff_q  <= is_free_slots_eff_n;
 
             // 读指针与响应对齐更新
             rsp_valid_q <= o_fetch_grant;
@@ -706,7 +621,7 @@ module ps_result_ring_bridge #(
                 assert (!i_ram_wr_busy)
                     else $fatal(1, "ps_result_ring_bridge: GEMM final row overlapped upstream PS write");
                 if (!i_is_mode) begin
-                    assert (used_rows < PTR_W'(p_ring_rows))
+                    assert ((wr_ptr_q - rd_ptr_q) < PTR_W'(p_ring_rows))
                         else $fatal(1, "ps_result_ring_bridge: WS ring overflow");
                 end else begin
                     assert (!is_slot_ready_q[is_wr_slot_q])

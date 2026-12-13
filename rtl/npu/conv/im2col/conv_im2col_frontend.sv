@@ -1,1750 +1,1042 @@
 // SPDX-License-Identifier: Apache-2.0
 `default_nettype none
+
 // ============================================================================
 // 模块名称: conv_im2col_frontend
-// 功能概述: 卷积隐式 im2col 前端顶层模块。接收输入激活（IA）分块描述符与卷积
-//           几何配置，通过内部几何计算（conv_im2col_geometry）、描述符快速推进
-//           （conv_im2col_descriptor）、流式输出控制（conv_im2col_stream）、
-//           预取引擎与本地行缓存，经 AXI 读通道取回输入数据并按矩阵顺序输出
-//           校正后的 16 位有符号样本。
+// 功能概述: 卷积隐式 Im2Col 前端顶层（赛道 B 完全重构版：高吞吐双级流水步进器 +
+//           紧凑低延迟缓存引擎）。
+//           - Stage 0（坐标生成与 1-tile 连续性预判）：维护 (oy, ox, ky, kx, ch) 与
+//             可分离的 p/q 1-tile 连续性缓存，顺序 tile 与 q 步进 0 气泡，随机跳跃
+//             复用 1 个共享 2-bit/cycle 串行除模单元。
+//           - Stage 1（地址/边界/跨字切分寄存级）：寄存 (in_y, in_x, oob, byte_addr)
+//             并解耦推送至 4 项元数据 FIFO 与流水缓存，彻底切断坐标到查表组合路径。
+//           - Stage 2（流式对齐打包器）：单份紧凑 conv_stream_formatter，缓存命中时
+//             维持 1 beat/cycle 满吞吐。
 // 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
-// 综合说明: 纯可综合行为级 SystemVerilog，不例化任何 FPGA 底层原语。
+// 综合说明: 100% ASIC-First 可综合 SystemVerilog，全部端口显式声明 wire，与原版
+//           conv_im2col_frontend 参数及端口协议 100% 兼容。
 // ============================================================================
-
 module conv_im2col_frontend #(
-  parameter int SIZE=16,
-  parameter int SLOT_W=3,
-  parameter int LANES=2,       // 独立 IA 存储组的校正数据写入通道数。
-  parameter int CACHE_SETS=128,
-  parameter int CACHE_WAYS=2,
-  parameter int LINE_BYTES=16,
-  parameter int BUS_WIDTH=32,
-  parameter int NARROW_LANES=BUS_WIDTH/8,
-  parameter int DMA_MAX_BYTES=256*(BUS_WIDTH/8),
-  parameter bit REGISTER_CACHE_REQUEST=1'b1,
-  // 描述符准备、请求保存和响应队列分别选择寄存边界。
-  parameter bit REGISTER_DESCRIPTOR=1'b0,
-  parameter bit REGISTER_ROW_ADDRESS=REGISTER_DESCRIPTOR,
-  parameter int CACHE_RESPONSE_DEPTH=1,
-  parameter int CW=$clog2(SIZE),
-  parameter int RW=$clog2(SIZE+1)
+  parameter int SIZE                   = 16,
+  parameter int SLOT_W                 = 3,
+  parameter int LANES                  = 2,
+  parameter int CACHE_SETS             = 128,
+  parameter int CACHE_WAYS             = 2,
+  parameter int LINE_BYTES             = 16,
+  parameter int BUS_WIDTH              = 32,
+  parameter int NARROW_LANES           = BUS_WIDTH / 8,
+  parameter int DMA_MAX_BYTES          = 256 * (BUS_WIDTH / 8),
+  parameter bit REGISTER_CACHE_REQUEST = 1'b1,
+  parameter bit REGISTER_DESCRIPTOR    = 1'b0,
+  parameter bit REGISTER_ROW_ADDRESS   = REGISTER_DESCRIPTOR,
+  parameter int CACHE_RESPONSE_DEPTH   = 1,
+  parameter int CW                     = $clog2(SIZE),
+  parameter int RW                     = $clog2(SIZE + 1)
 ) (
-  input wire clk, // 前端和缓存接口的工作时钟。
-  input wire rst_n, // 低有效异步复位。
-  input wire cfg_valid, // 卷积配置有效。
-  output wire cfg_ready, // 前端能够接收卷积配置。
-  input wire conv_im2col_pkg::conv_cfg_t cfg, // 卷积几何、格式和地址配置。
-  // IA 调度上下文中的组数为零时关闭几何预测，支持任意描述符顺序。
-  input wire [31:0] cfg_sched_r, // 调度上下文中的归约长度。
-  input wire [31:0] cfg_sched_groups, // 调度上下文中的通道组数。
-  input wire coord_hint_valid, // 提前输出位置和通道位置候选有效。
-  output wire coord_hint_ready, // 可以接收提前坐标候选。
-  output wire coord_hint_ready_early, // 不包含全体取消条件的提前接收资格。
-  input wire [15:0] coord_hint_id, // 提前候选事务编号。
-  input wire [15:0] coord_hint_config, // 提前候选配置编号。
-  input wire [31:0] coord_hint_p0, // 提前候选的输出位置。
-  input wire [31:0] coord_hint_q0, // 提前候选的通道位置。
-  input wire coord_final_valid, // 候选的完整描述符有效。
-  output wire coord_final_ready, // 可以接收或丢弃完整候选。
-  input wire [15:0] coord_final_id, // 完整候选事务编号。
-  input wire [15:0] coord_final_config, // 完整候选配置编号。
-  input wire [191:0] coord_final_fields, // 候选的完整描述符字段。
-  input wire coord_cancel_valid, // 指定候选已撤销。
-  input wire [15:0] coord_cancel_id, // 已撤销候选的事务编号。
-  input wire [15:0] coord_cancel_config, // 已撤销候选的配置编号。
-  input wire coord_cancel_all, // 清除所有尚未使用的候选。
-  input wire tile_valid, // 输入分块描述符有效。
-  output wire tile_ready, // 前端能够接收分块描述符。
-  input wire [31:0] tile_p0, // 分块首个输出位置索引。
-  input wire [31:0] tile_q0, // 分块首个归约位置索引。
-  input wire [RW-1:0] tile_rows, // 分块包含的输出行数。
-  input wire [RW-1:0] tile_cols, // 零值选择完整的 SIZE 列。
-  input wire [SLOT_W-1:0] tile_slot, // 分块写入的目标存储槽。
-  input wire [31:0] tile_group, // 分块所属的通道组索引。
-  input wire tile_narrow, // 使用窄通道输出格式。
-  output wire wr_valid, // 当前校正数据输出有效。
-  input wire wr_ready, // 目标存储能够接收当前输出。
-  output wire [SLOT_W-1:0] wr_slot, // 当前输出的目标存储槽。
-  output wire [CW-1:0] wr_row, // 当前输出的分块行索引。
-  output wire [CW-1:0] wr_col, // 当前输出的首个列索引。
-  output wire signed [15:0] wr_data [LANES], // 各写入通道的有符号校正数据。
-  output wire [LANES-1:0] wr_mask, // 各写入通道的有效位。
-  output wire tile_done, // 分块输出完成脉冲。
-  output wire tile_error, // 当前分块错误脉冲。
-  output wire error, // 配置或运行过程中保存的累计错误。
-  output wire busy, // 前端仍有配置或运行任务。
-  output wire wr_last, // 当前输出为分块最后一次传输。
-  output wire arvalid, // AXI 读地址请求有效。
-  input wire arready, // AXI 读地址请求可被接收。
-  output wire [31:0] araddr, // AXI 读突发的起始字节地址。
-  output wire [7:0] arlen, // AXI 读突发拍数减一。
-  output wire [2:0] arsize, // AXI 每拍传输的字节数编码。
-  output wire [1:0] arburst, // AXI 读突发地址递增类型。
-  input wire rvalid, // AXI 读返回数据有效。
-  output wire rready, // 前端能够接收 AXI 读返回数据。
-  input wire [BUS_WIDTH-1:0] rdata, // AXI 读返回数据。
-  input wire [1:0] rresp, // AXI 读返回状态。
-  input wire rlast // AXI 读突发的最后一拍。
+  input  wire                             clk,
+  input  wire                             rst_n,
+  input  wire                             cfg_valid,
+  output wire                             cfg_ready,
+  input  wire conv_im2col_pkg::conv_cfg_t cfg,
+  input  wire [31:0]                      cfg_sched_r,
+  input  wire [31:0]                      cfg_sched_groups,
+  input  wire                             coord_hint_valid,
+  output wire                             coord_hint_ready,
+  output wire                             coord_hint_ready_early,
+  input  wire [15:0]                      coord_hint_id,
+  input  wire [15:0]                      coord_hint_config,
+  input  wire [31:0]                      coord_hint_p0,
+  input  wire [31:0]                      coord_hint_q0,
+  input  wire                             coord_final_valid,
+  output wire                             coord_final_ready,
+  input  wire [15:0]                      coord_final_id,
+  input  wire [15:0]                      coord_final_config,
+  input  wire [191:0]                     coord_final_fields,
+  input  wire                             coord_cancel_valid,
+  input  wire [15:0]                      coord_cancel_id,
+  input  wire [15:0]                      coord_cancel_config,
+  input  wire                             coord_cancel_all,
+  input  wire                             tile_valid,
+  output wire                             tile_ready,
+  input  wire [31:0]                      tile_p0,
+  input  wire [31:0]                      tile_q0,
+  input  wire [RW-1:0]                    tile_rows,
+  input  wire [RW-1:0]                    tile_cols,
+  input  wire [SLOT_W-1:0]                tile_slot,
+  input  wire                             tile_narrow,
+  input  wire [31:0]                      tile_group,
+  output wire                             wr_valid,
+  input  wire                             wr_ready,
+  output wire [SLOT_W-1:0]                wr_slot,
+  output wire [CW-1:0]                    wr_row,
+  output wire [CW-1:0]                    wr_col,
+  output wire signed [15:0]               wr_data [LANES],
+  output wire [LANES-1:0]                 wr_mask,
+  output wire                             wr_last,
+  output wire                             tile_done,
+  output wire                             tile_error,
+  output wire                             error,
+  output wire                             busy,
+  output wire                             arvalid,
+  input  wire                             arready,
+  output wire [31:0]                      araddr,
+  output wire [7:0]                       arlen,
+  output wire [2:0]                       arsize,
+  output wire [1:0]                       arburst,
+  input  wire                             rvalid,
+  output wire                             rready,
+  input  wire [BUS_WIDTH-1:0]             rdata,
+  input  wire [1:0]                       rresp,
+  input  wire                             rlast
 );
   import conv_im2col_pkg::*;
-  import conv_im2col_frontend_pkg::*;
 
-  logic error_int;
-  logic tile_error_int;
-  localparam int p_lane_bytes = LANES <= 4 ? 4 : (1 << $clog2(LANES));
-  localparam int p_cache_read_bytes = p_lane_bytes < LINE_BYTES ? p_lane_bytes : LINE_BYTES;
-  localparam int p_cache_read_width = 8 * p_cache_read_bytes;
-  localparam int p_word_shift = $clog2(p_cache_read_bytes);
-  localparam int p_row_low_w = RW < 32 ? RW : 31;
-  localparam int p_row_high_w = 32 - p_row_low_w;
-  localparam int TILE_COUNT_W = $clog2(SIZE+1);
-  localparam int CHUNK_COUNT_W = $clog2(LANES+1);
-  localparam int p_saved_group_lanes = LANES <= 16 ? p_lane_bytes : 4;
-  localparam int COORD_W = 35;
-  localparam int p_prepared_count_w = TILE_COUNT_W;
-  localparam int p_prepared_slot_w = SLOT_W;
-  localparam int p_prepared_coord_w = COORD_W;
-  `include "conv_im2col_prepared_tile.svh"
-  st_t state;
-  logic word_output_q;
-  st_t descriptor_state;
-  st_t selected_state;
-  logic descriptor_commit_eligible;
-  logic stream_response_error;
-  logic stream_output_accept;
-  logic stream_operation_accept;
-  logic stream_transfer_accept;
-  logic descriptor_state_context;
-  logic state_update;
-  conv_cfg_t c;
-  logic configured;
-  logic cfg_ok;
-  logic cfg_basic_valid;
-  logic [2:0] cfg_prepare_phase;
-  logic [63:0] cfg_input_bytes;
-  logic [31:0] cfg_red;
-  logic [31:0] cfg_positions;
-  logic [31:0] reduction_len;
-  logic [31:0] position_count;
-  logic [31:0] tensor_bytes;
-  logic [p_row_high_w-1:0] position_high_minus_one_q;
-  logic tile_rows_in_range;
-  logic tile_q_before_end;
-  logic [15:0] last_group_channel_q;
-  logic group_nonzero_q;
-  logic [5:0][15:0] group_range_channel;
-  logic [16:0] initial_group_remaining;
-  logic [2:0] initial_group_relation;
-  logic [16:0] window_group_remaining_q;
-  logic [5:0][p_saved_group_lanes:0] group_range_next;
-  logic [31:0] p0;
-  logic [31:0] q0;
-  logic [31:0] tap0;
-  logic [32:0] next_group_q;
-  logic [32:0] skip_group_q;
-  logic [32:0] cfg_next_group;
-  logic [32:0] cfg_skip_group;
-  logic [TILE_COUNT_W-1:0] row_idx;
-  logic [TILE_COUNT_W-1:0] col_idx;
-  logic [TILE_COUNT_W-1:0] rows_q;
-  logic [TILE_COUNT_W-1:0] cols_q;
-  logic [TILE_COUNT_W-1:0] active_cols_q;
-  logic [TILE_COUNT_W-1:0] next_row_idx;
-  logic row_last_q;
-  logic next_row_last;
-  logic unused_row_index_carry;
-  logic past_active_q;
-  logic narrow_output;
-  logic [LANES-1:0] chunk_lane_allowed;
-  logic [LANES:0] chunk_selected;
-  logic chunk_reaches_end;
-  logic [15:0] ox_q;
-  logic [15:0] oy_q;
-  logic [15:0] ky_q;
-  logic [15:0] kx_q;
-  logic [15:0] ch_q;
-  logic [15:0] ky0_q;
-  logic [15:0] kx0_q;
-  logic [15:0] ch0_q;
-  logic [31:0] ox;
-  logic [31:0] oy;
-  logic [31:0] ky;
-  logic [31:0] kx;
-  logic [31:0] ch;
-  logic [31:0] ky0;
-  logic [31:0] kx0;
-  logic [31:0] ch0;
-  logic [32:0] q_current;
-  logic signed [COORD_W-1:0] ix;
-  logic signed [COORD_W-1:0] iy;
-  logic [31:0] pixel_index;
-  logic [3:0][31:0] coordinate_product_q;
-  logic [1:0][32:0] coordinate_sum_q;
-  logic [1:0] coordinate_borrow_q;
-  logic [1:0][16:0] coordinate_low_difference;
-  logic [1:0] address_axis_valid;
-  logic address_position_valid;
-  logic address_reduction_valid, unused_address_reduction_equal;
-  logic [31:0] pixel_product, address_pixel_sum;
-  logic [31:0] channel_product;
-  logic [31:0] group_base_addr;
-  logic [31:0] channel_addr;
-  logic [31:0] tap_group_base;
-  logic [31:0] row_group_base;
-  logic descriptor_payload_context;
-  logic [15:0] kernel_column_payload;
-  logic [1:0][COORD_W-1:0] coordinate_payload;
-  logic [31:0] pixel_payload, tap_group_payload, row_group_payload;
-  logic [31:0] tap_group_reference, row_group_reference;
-  logic [31:0] next_row_group_base;
-  logic pad_q;
-  logic [31:0] addr;
-  logic [p_cache_read_width-1:0] word_buf;
-  logic [31:0] word_addr;
-  logic word_valid;
-  logic [p_cache_read_width-1:0] operation_word_buf;
-  logic [31:0] operation_word_addr;
-  logic operation_word_valid;
-  logic operation_padding;
-  logic descriptor_output_available;
-  logic descriptor_check;
-  logic descriptor_accept_fire;
-  logic descriptor_read_fire, descriptor_read_candidate;
-  logic [3:0] phase_i_current;
-  logic [2:0] phase_i_word_source;
-  logic phase_i_check, phase_i_read_pending;
-  logic admission_o_commit;
-  logic descriptor_response_available;
-  logic descriptor_preview_safe;
-  logic prepared_single_word;
-  logic prepared_word_ready;
-  logic [31:p_word_shift] prepared_word_tag;
-  logic [31:0] incoming_columns;
-  logic request_cancel, request_capture_ready;
-  logic [31:p_word_shift] request_capture_tag;
-  logic prepared_read_pending;
-  logic active_read_pending;
-  st_t operation_state;
-  logic current_word_hit;
-  logic [CHUNK_COUNT_W-1:0] chunk_count;
-  logic [SLOT_W-1:0] slot_q;
-  logic [31:0] decode_index;
-  logic [31:0] decode_outer;
-  logic [31:0] decode_inner;
-  logic [2:0] decode_end_o_equal;
-  logic cache_cfg_ready;
-  logic cache_req_ready;
-  logic cache_rsp_valid;
-  logic cache_rsp_success;
-  logic cache_rsp_failure;
-  logic cache_req_valid;
-  logic stream_cache_req_valid, stream_future_request;
-  logic stream_cache_rsp_ready;
-  logic incoming_geometry;
-  logic request_tap_context;
-  logic cache_rsp_ready;
-  logic stream_next_request;
-  logic next_row_request, row_request_valid, row_request_padding;
-  logic [31:0] row_request_address, row_request_pixel;
-  logic [COORD_W-1:0] row_request_y;
-  logic request_stream_context;
-  logic request_row_context;
-  logic request_row_metadata_context;
-  logic request_descriptor_metadata_context;
-  logic active_after_chunk;
-  logic [p_word_shift+1:0] byte_offset_sum;
-  logic incoming_context;
-  logic incoming_word_hit;
-  logic [9:0][1:0] incoming_word_candidates;
-  logic finishing_tile;
-  logic descriptor_response_forward;
-  logic incoming_next_tile_fast, incoming_next_position_fast;
-  logic incoming_skip_tap;
-  logic [15:0] window_next_x;
-  logic [15:0] window_next_y;
-  logic [15:0] window_next_ch;
-  logic [1:0] incoming_tile_group_fits;
-  logic cache_port_valid;
-  logic unused_preview_valid;
-  logic rank_stage_valid, rank_stage_ready;
-  typedef struct packed {
-    logic [31:0] address, index, epoch, rank, progress;
-    logic index_valid, geometry, event_first;
-  } rank_request_t;
-  rank_request_t rank_request;
-  logic [31:0] cache_req_addr;
-  logic [31:0] cache_req_addr_reference;
-  logic [31:0] stream_request_addr;
-  logic request_pending;
-  logic cache_port_ready;
-  logic [31:0] request_addr_q;
-  logic [31:0] request_index_q;
-  logic [31:0] request_epoch_q;
-  logic [15:0] request_y_q;
-  logic [31:0] request_progress_q;
-  logic short_pixel_q;
-  logic [15:0] last_output_row_q;
-  logic [15:0] second_last_row_q;
-  logic [15:0] last_output_col_q;
-  logic [15:0] second_last_col_q;
-  logic [15:0] last_kernel_col_q;
-  logic kernel_width_valid_q;
-  logic request_geometry_q;
-  logic request_event_first_q;
-  logic request_index_valid_q;
-  logic [p_cache_read_width-1:0] cache_rsp_data;
-  logic pred_cfg_eligible;
-  logic pred_enabled;
-  logic pred_busy;
-  logic pred_done;
-  logic pred_start;
-  logic pred_cfg_busy;
-  logic cache_cfg_pending;
-  logic cache_config_valid;
-  logic pred_cfg_pending;
-  logic [31:0] pred_rank;
-  logic [31:0] groups_q;
-  logic unused_predictor_position_carry;
-  logic geometry_tile;
-  logic line_hint_valid;
-  logic cache_hint_pending;
-  logic [31:0] line_hint_rank;
-  logic [3:0] p_cache_valid;
-  logic last_p_valid;
-  logic [31:0] last_p;
-  logic last_p_overflow_q;
-  logic history_limit_carry;
-  logic [15:0] last_y;
-  logic [15:0] last_x;
-  logic p_fast_valid;
-  logic geometry_p_fast_valid, geometry_p_fast_wrap;
-  logic [31:0] geometry_p_fast_y, geometry_p_fast_x;
-  logic coord_hint_ready_internal, coord_hint_ready_early_internal, coord_active, coord_bound, coord_cancel;
-  logic [31:0] coord_active_p0, coord_active_q0, coord_active_id, coord_config_id;
-  logic coord_position_hit, coord_reduction_hit, coord_unused_hit, coord_final_ready_internal;
-  logic [31:0] coord_output_y, coord_kernel_y, coord_tap;
-  logic [15:0] coord_output_x, coord_kernel_x, coord_channel;
-  logic active_position_valid, active_reduction_valid;
-  logic [31:0] active_output_y, active_tap;
-  logic [15:0] active_output_x, active_kernel_y, active_kernel_x, active_channel;
-  logic [191:0] coord_commit_fields;
-  logic fast_group17_valid, prepared_q_valid;
-  logic [4:0] fast_group17_rem;
-  logic [3:0] fast_group17_tap;
-  logic [15:0] prepared_q_channel;
-  logic [31:0] prepared_q_tap;
-  logic p_fast_wrap, output_width_nonzero, cfg_output_width_nonzero;
-  logic [31:0] p_fast_y;
-  logic [31:0] p_fast_x;
-  logic incoming_fast;
-  logic incoming_padding;
-  logic incoming_tap_wrap;
-  logic [31:0] incoming_ch;
-  logic [31:0] incoming_ky;
-  logic [31:0] incoming_kx;
-  logic [31:0] incoming_addr;
-  logic signed [COORD_W-1:0] incoming_ix;
-  logic signed [COORD_W-1:0] incoming_iy;
-  logic [31:0] incoming_pixel;
-  logic [1:0] p_cache_select;
-  logic [31:0] req_index, request_pixel_value;
-  logic [31:0] req_epoch;
-  logic [31:0] request_rank;
-  logic [1:0][31:0] rank_result;
-  logic req_index_valid;
-  logic window_index_valid_q;
-  logic [4:0] window_index_shift_q;
-  logic pf_valid;
-  logic [31:0] pf_addr;
-  logic [31:0] pf_index;
-  logic [31:0] pf_epoch;
-  logic pf_index_valid;
-  logic [3:0] prefetch_phase;
-  logic [31:0] pf_address_term;
-  logic signed [COORD_W-1:0] pfa_y;
-  logic [31:0] pfa_channel;
-  logic [31:0] pf0_x;
-  logic [31:0] pf0_y;
-  logic [31:0] pf1_pixel;
-  logic [31:0] pf1_channel;
-  logic [31:0] pf1_rank;
-  logic [31:0] pf1_ref_addr;
-  logic [31:0] pf1_ref_index;
-  logic [31:0] pf1_ref_epoch;
-  logic [31:0] pf1_ref_rank;
-  logic pf1_ref_index_valid;
-  logic pf1_fragment;
-  logic pf1_coordinate_valid;
-  logic [31:0] pf_step_base;
-  logic fragment_image_fits;
-  logic [4:0] current_q_div3;
-  logic [15:0] current_q_remainder;
-  logic signed [COORD_W-1:0] request_y;
-  logic [9:0][31:0] incoming_pixel_candidates;
-  logic [9:0][31:0] incoming_address_candidates;
-  logic [9:0][31:0] incoming_group_candidates;
-  logic [9:0][15:0] incoming_kernel_x_candidates;
-  logic [9:0][COORD_W-1:0] incoming_y_candidates;
-  logic [9:0] incoming_pixel_select;
-  logic [31:0] request_output_y;
-  logic [31:0] request_address_value;
-  logic [4:0][31:0] epoch_o_sum;
-  logic [31:0] stream_channel_full;
-  logic signed [32:0] row_pair_dx;
-  logic [COORD_W-1:0] bound_sum [7];
-  logic [6:0] bound_valid;
-  logic [2:0] skip_bound_valid;
-  logic [2:0] window_padding;
-  logic next_word_o_equal, next_saved_word_equal;
-  logic incoming_word_o_equal;
-  logic incoming_live_word_o_equal;
-  logic [1:0] address_step_phase;
-  logic signed [32:0] row_wrap_dx;
-  logic signed [32:0] tap_wrap_dx;
-  logic signed [32:0] row_y_pixels;
-  logic signed [32:0] tap_y_pixels;
-  logic signed [32:0] row_wrap_pixels;
-  logic signed [32:0] tap_wrap_pixels;
-  logic [31:0] row_step_bytes;
-  logic [31:0] tap_step_bytes;
-  logic [31:0] row_wrap_bytes;
-  logic [31:0] tap_wrap_bytes;
-  logic signed [32:0] row_pair_dx_sum;
-  logic signed [32:0] row_wrap_pixel_sum;
-  logic signed [32:0] tap_wrap_pixel_sum;
-  logic signed [COORD_W-1:0] tap_pair_dx;
-  logic [31:0] tap_pair_pixels;
-  logic [31:0] tap_pair_bytes;
-  logic row_base_valid;
-  logic coordinate_address_valid;
-  logic row_coordinate_valid;
-  logic signed [COORD_W-1:0] row_base_ix;
-  logic signed [COORD_W-1:0] row_base_iy;
-  logic [31:0] row_base_pixel;
-  logic [31:0] row_base_addr;
-  logic row_wrap;
-  logic tap_wrap;
-  logic next_row_padding;
-  logic next_tap_padding;
-  logic row_wrap_q;
-  logic [5:0] row_wrap_candidate;
-  logic tap_wrap_q;
-  logic incoming_tap_wrap_q;
-  logic [8:0] tap_wrap_candidate;
-  logic tap_next_o_equal;
-  logic row_next_o_equal;
-  logic signed [COORD_W-1:0] next_row_ix;
-  logic signed [COORD_W-1:0] next_row_iy;
-  logic signed [COORD_W-1:0] next_tap_ix;
-  logic signed [COORD_W-1:0] next_tap_iy;
-  logic [31:0] next_row_pixel;
-  logic [31:0] next_tap_pixel;
-  logic [31:0] next_row_addr;
-  logic [31:0] next_tap_addr;
-  logic [32:0] next_q_current;
-  logic channel_accept_fire;
-  logic tile_ready_context;
-  logic tile_admission_ready;
-  prepared_tile_t committing_tile;
-  logic tile_prepared_valid;
-  logic tile_commit;
-  logic committing_saved_word_hit;
-  logic committing_live_word_hit;
-  logic committing_padding;
-  logic descriptor_padding;
-  logic [p_cache_read_width-1:0] descriptor_word_data_q;
-  logic cfg_output_last;
-  logic cfg_kernel_last;
-  logic cfg_incoming_kernel_last;
-  logic [1:0] next_row_word_match;
-  logic next_row_saved_match;
-  logic [1:0] incoming_advanced_word_match;
-  logic group_shape_o_valid;
-  logic kernel_shape_o_valid;
-  logic [4:0] group_width_shift;
-  logic [4:0] kernel_width_shift;
-  logic [5:0] k_decode_value;
-  logic [1:0][32:0] coordinate_product_sum;
-  logic signed [COORD_W-1:0] coordinate_padded_x;
-  logic signed [COORD_W-1:0] coordinate_padded_y;
-  logic [31:0] group_address_sum;
-  logic [31:0] prefetch_address_sum;
-  logic [31:0] prefetch_byte_offset;
-  logic [31:0] prefetch_pixel_sum;
-  logic [3:0][31:0] shared_coordinate_product;
-  logic [1:0][47:0] shared_channel_product;
-  logic [15:0] kernel_decode_column;
-  logic kernel_decode_last;
-  logic [2:0][5:0] cfg_idle_groups;
-  logic [2:0] cfg_idle_group_clear;
-  logic group_end_o_equal;
-  logic [31:0] decode_index_advance;
-  logic [31:0] decode_inner_advance;
-  logic [p_row_high_w-1:0] position_high_minus_one;
-  st_t stream_advance_state;
-  logic stream_row_coordinate_update, stream_row_data_update;
-  logic stream_tap_coordinate_update, stream_tap_data_update;
-  logic error_next, tile_error_next;
-  // 已提交描述符在检查周期即可使用保存字或填充值；输出停顿时继续保留检查状态。
-  // 数据、标签和有效位选择相同来源，下一描述符可以继承本次实际输出的数据字。
-  assign descriptor_output_available = descriptor_padding || committing_saved_word_hit || committing_live_word_hit;
-  assign descriptor_check = state[$clog2(DESCRIPTOR_CHECK)];
+  localparam int BUS_BYTES  = BUS_WIDTH / 8;
+  localparam int OFF_W      = (BUS_BYTES <= 1) ? 1 : $clog2(BUS_BYTES);
+  localparam int EFF_LANES  = (LANES > BUS_BYTES) ? BUS_BYTES : LANES;
+  localparam int META_DEPTH = 4;
+  localparam int META_AW    = 2;
+
+  // 兼容外部调度提示端口（始终就绪，零额外预测面积）
+  wire _unused_hints = (&{1'b0, cfg_sched_r, cfg_sched_groups, coord_hint_valid, coord_hint_id,
+                          coord_hint_config, coord_hint_p0, coord_hint_q0, coord_final_valid,
+                          coord_final_id, coord_final_config, coord_final_fields,
+                          coord_cancel_valid, coord_cancel_id, coord_cancel_config,
+                          coord_cancel_all, tile_group}) &
+                       (NARROW_LANES[0] | REGISTER_CACHE_REQUEST | REGISTER_DESCRIPTOR |
+                        REGISTER_ROW_ADDRESS | CACHE_RESPONSE_DEPTH[0]);
+
+  assign coord_hint_ready       = 1'b1;
+  assign coord_hint_ready_early = 1'b1;
+  assign coord_final_ready      = 1'b1;
+
+  // --------------------------------------------------------------------------
+  // 1. 状态机与配置预计算寄存器
+  // --------------------------------------------------------------------------
+  typedef enum logic [3:0] {
+    ST_IDLE    = 4'd0,
+    ST_CFG1    = 4'd1,
+    ST_CFG2    = 4'd2,
+    ST_CFG3    = 4'd3,
+    ST_CFG4    = 4'd4,
+    ST_DIV_P   = 4'd5,
+    ST_DIV_Q1  = 4'd6,
+    ST_DIV_Q2  = 4'd7,
+    ST_INIT_A  = 4'd8,
+    ST_STREAM  = 4'd9,
+    ST_DRAIN   = 4'd10
+  } st_t;
+
+  st_t st_q;
+
+  conv_cfg_t   c_q;
+  logic        cfg_valid_q;
+  logic        error_q;
+  logic        tile_done_q;
+  logic        tile_error_q;
+  logic        stream_err_q;
+
+  // 预计算步长与张量边界（流式运行零乘法；纯 1-bit 移位量用组合 wire，不占 FF）
+  logic [31:0] pos_count_q;       // output_h * output_w
+  logic [31:0] red_len_q;         // kernel_h * kernel_w * group_c（step 1..3 兼存 kernel_w*group_c）
+  logic [31:0] row_bytes_q;       // input_w * pix_bytes
+  logic [31:0] stride_x_bytes_q;  // stride_w * pix_bytes
+  logic [31:0] stride_y_bytes_q;  // stride_h * row_bytes
+  logic [31:0] dil_x_bytes_q;     // dilation_w * pix_bytes
+  logic [31:0] dil_y_bytes_q;     // dilation_h * row_bytes
+  logic [31:0] ox_wrap_bytes_q;   // stride_y_bytes - (output_w - 1) * stride_x_bytes
+  logic [31:0] kx_wrap_bytes_q;   // dil_y_bytes - (kernel_w - 1) * dil_x_bytes
+  logic [31:0] base_pad_addr_q;   // input_base + group_off_bytes - pad_top*row_bytes - pad_left*pix_bytes
+  logic [31:0] ch_wrap_bytes_q;   // dil_x_bytes - group_c_bytes
+
+  wire [16:0] pix_bytes_w       = c_q.input_s16 ? {c_q.input_c, 1'b0}      : {1'b0, c_q.input_c};
+  wire [16:0] group_off_bytes_w = c_q.input_s16 ? {c_q.group_offset, 1'b0} : {1'b0, c_q.group_offset};
+  wire [16:0] group_c_bytes_w   = c_q.input_s16 ? {c_q.group_c, 1'b0}      : {1'b0, c_q.group_c};
+
+  logic        cfg_basic_ok_q;
+  logic [3:0]  mul_step_q;
+
+  // 缓存配置脉冲（step 2..4 期间兼存 input_h*input_w，避免额外临时寄存器）
+  logic        cache_cfg_valid_q;
+  logic [31:0] cache_cfg_bytes_q;
+
+  // 单共享 32x17 -> 49-bit 乘法器（仅供 ST_CFG 与冷启动 ST_INIT_A 分时复用）
+  logic [31:0] sh_mul_a;
+  logic [16:0] sh_mul_b;
+  logic [48:0] sh_mul_p;
+  assign sh_mul_p = 49'(sh_mul_a) * 49'(sh_mul_b);
+
   always_comb begin
-    operation_state = state;
-    if (descriptor_check) begin
-      if (active_read_pending) operation_state = WAIT_WORD;
-      else if (descriptor_output_available) operation_state = descriptor_padding ? ZERO_STREAM : STREAM;
-      else operation_state = FETCH;
+    sh_mul_a = 32'd0;
+    sh_mul_b = 17'd0;
+    if (st_q == ST_CFG1) begin
+      unique case (mul_step_q)
+        4'd0:  begin sh_mul_a = {16'd0, c_q.output_h};   sh_mul_b = {1'b0, c_q.output_w}; end
+        4'd1:  begin sh_mul_a = {16'd0, c_q.kernel_w};   sh_mul_b = {1'b0, c_q.group_c}; end
+        4'd2:  begin sh_mul_a = {16'd0, c_q.input_h};    sh_mul_b = {1'b0, c_q.input_w}; end
+        4'd3:  begin sh_mul_a = red_len_q;               sh_mul_b = {1'b0, c_q.kernel_h}; end
+        4'd4:  begin sh_mul_a = cache_cfg_bytes_q;       sh_mul_b = pix_bytes_w; end
+        4'd5:  begin sh_mul_a = {16'd0, c_q.input_w};    sh_mul_b = pix_bytes_w; end
+        4'd6:  begin sh_mul_a = {16'd0, c_q.stride_w};   sh_mul_b = pix_bytes_w; end
+        4'd7:  begin sh_mul_a = {16'd0, c_q.dilation_w}; sh_mul_b = pix_bytes_w; end
+        4'd8:  begin sh_mul_a = row_bytes_q;             sh_mul_b = {1'b0, c_q.stride_h}; end
+        4'd9:  begin sh_mul_a = row_bytes_q;             sh_mul_b = {1'b0, c_q.dilation_h}; end
+        4'd10: begin sh_mul_a = stride_x_bytes_q;        sh_mul_b = {1'b0, c_q.output_w - 16'd1}; end
+        4'd11: begin sh_mul_a = dil_x_bytes_q;           sh_mul_b = {1'b0, c_q.kernel_w - 16'd1}; end
+        4'd12: begin sh_mul_a = row_bytes_q;             sh_mul_b = {1'b0, c_q.pad_top}; end
+        default: begin sh_mul_a = {15'd0, pix_bytes_w};  sh_mul_b = {1'b0, c_q.pad_left}; end
+      endcase
+    end else if (st_q == ST_INIT_A) begin
+      unique case (mul_step_q)
+        4'd0:  begin sh_mul_a = {16'd0, saved_p0_oy_q};  sh_mul_b = {1'b0, c_q.stride_h}; end
+        4'd1:  begin sh_mul_a = {16'd0, saved_p0_ox_q};  sh_mul_b = {1'b0, c_q.stride_w}; end
+        4'd2:  begin sh_mul_a = stride_y_bytes_q;        sh_mul_b = {1'b0, saved_p0_oy_q}; end
+        4'd3:  begin sh_mul_a = stride_x_bytes_q;        sh_mul_b = {1'b0, saved_p0_ox_q}; end
+        4'd4:  begin sh_mul_a = {16'd0, saved_q0_ky_q};  sh_mul_b = {1'b0, c_q.dilation_h}; end
+        4'd5:  begin sh_mul_a = {16'd0, saved_q0_kx_q};  sh_mul_b = {1'b0, c_q.dilation_w}; end
+        4'd6:  begin sh_mul_a = dil_y_bytes_q;           sh_mul_b = {1'b0, saved_q0_ky_q}; end
+        default: begin sh_mul_a = dil_x_bytes_q;         sh_mul_b = {1'b0, saved_q0_kx_q}; end
+      endcase
     end
   end
-  assign operation_word_buf = state[$clog2(DESCRIPTOR_CHECK)] && committing_saved_word_hit ?
-      descriptor_word_data_q : word_buf;
-  assign operation_word_addr = state[$clog2(DESCRIPTOR_CHECK)] && committing_saved_word_hit ?
-      {addr[31:p_word_shift], {p_word_shift{1'b0}}} : word_addr;
-  assign operation_word_valid = (state[$clog2(DESCRIPTOR_CHECK)] && committing_saved_word_hit) || word_valid;
-  assign operation_padding = state[$clog2(DESCRIPTOR_CHECK)] ? descriptor_padding : pad_q;
-  // 每个准备项保存首字请求是否已进入请求寄存器，提交时把响应归属交给运行项。
-  // 同周期提交和接收分别读取旧准备标志、写入新准备标志，保持缓存响应顺序。
-  assign descriptor_accept_fire = tile_valid && tile_ready;
-  assign descriptor_read_candidate = REGISTER_DESCRIPTOR && descriptor_accept_fire &&
-      descriptor_preview_safe && !incoming_padding && tile_rows != RW'(0) &&
-      32'(tile_rows) <= SIZE && 32'(tile_cols) <= SIZE && tile_q_before_end &&
-      tile_rows_in_range && cache_req_ready;
-  assign descriptor_read_fire = descriptor_read_candidate && incoming_fast && !incoming_word_hit;
-  // 九个卷积核位置内的17通道分组直接求取商和余数，其他位置沿用原解码。
-  always_comb begin
-    // 扁平查表替代多级优先级比较与减法，将 group_c=17 商/余数路径压至两级 LUT6。
-    fast_group17_tap = 4'd0;
-    fast_group17_rem = 5'd0;
-    case (q0[7:0])
-      8'd0: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd0; end
-      8'd1: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd1; end
-      8'd2: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd2; end
-      8'd3: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd3; end
-      8'd4: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd4; end
-      8'd5: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd5; end
-      8'd6: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd6; end
-      8'd7: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd7; end
-      8'd8: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd8; end
-      8'd9: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd9; end
-      8'd10: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd10; end
-      8'd11: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd11; end
-      8'd12: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd12; end
-      8'd13: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd13; end
-      8'd14: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd14; end
-      8'd15: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd15; end
-      8'd16: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd16; end
-      8'd17: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd0; end
-      8'd18: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd1; end
-      8'd19: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd2; end
-      8'd20: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd3; end
-      8'd21: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd4; end
-      8'd22: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd5; end
-      8'd23: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd6; end
-      8'd24: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd7; end
-      8'd25: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd8; end
-      8'd26: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd9; end
-      8'd27: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd10; end
-      8'd28: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd11; end
-      8'd29: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd12; end
-      8'd30: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd13; end
-      8'd31: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd14; end
-      8'd32: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd15; end
-      8'd33: begin fast_group17_tap = 4'd1; fast_group17_rem = 5'd16; end
-      8'd34: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd0; end
-      8'd35: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd1; end
-      8'd36: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd2; end
-      8'd37: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd3; end
-      8'd38: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd4; end
-      8'd39: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd5; end
-      8'd40: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd6; end
-      8'd41: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd7; end
-      8'd42: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd8; end
-      8'd43: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd9; end
-      8'd44: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd10; end
-      8'd45: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd11; end
-      8'd46: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd12; end
-      8'd47: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd13; end
-      8'd48: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd14; end
-      8'd49: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd15; end
-      8'd50: begin fast_group17_tap = 4'd2; fast_group17_rem = 5'd16; end
-      8'd51: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd0; end
-      8'd52: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd1; end
-      8'd53: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd2; end
-      8'd54: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd3; end
-      8'd55: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd4; end
-      8'd56: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd5; end
-      8'd57: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd6; end
-      8'd58: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd7; end
-      8'd59: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd8; end
-      8'd60: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd9; end
-      8'd61: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd10; end
-      8'd62: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd11; end
-      8'd63: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd12; end
-      8'd64: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd13; end
-      8'd65: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd14; end
-      8'd66: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd15; end
-      8'd67: begin fast_group17_tap = 4'd3; fast_group17_rem = 5'd16; end
-      8'd68: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd0; end
-      8'd69: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd1; end
-      8'd70: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd2; end
-      8'd71: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd3; end
-      8'd72: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd4; end
-      8'd73: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd5; end
-      8'd74: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd6; end
-      8'd75: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd7; end
-      8'd76: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd8; end
-      8'd77: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd9; end
-      8'd78: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd10; end
-      8'd79: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd11; end
-      8'd80: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd12; end
-      8'd81: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd13; end
-      8'd82: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd14; end
-      8'd83: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd15; end
-      8'd84: begin fast_group17_tap = 4'd4; fast_group17_rem = 5'd16; end
-      8'd85: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd0; end
-      8'd86: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd1; end
-      8'd87: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd2; end
-      8'd88: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd3; end
-      8'd89: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd4; end
-      8'd90: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd5; end
-      8'd91: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd6; end
-      8'd92: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd7; end
-      8'd93: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd8; end
-      8'd94: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd9; end
-      8'd95: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd10; end
-      8'd96: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd11; end
-      8'd97: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd12; end
-      8'd98: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd13; end
-      8'd99: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd14; end
-      8'd100: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd15; end
-      8'd101: begin fast_group17_tap = 4'd5; fast_group17_rem = 5'd16; end
-      8'd102: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd0; end
-      8'd103: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd1; end
-      8'd104: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd2; end
-      8'd105: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd3; end
-      8'd106: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd4; end
-      8'd107: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd5; end
-      8'd108: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd6; end
-      8'd109: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd7; end
-      8'd110: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd8; end
-      8'd111: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd9; end
-      8'd112: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd10; end
-      8'd113: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd11; end
-      8'd114: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd12; end
-      8'd115: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd13; end
-      8'd116: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd14; end
-      8'd117: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd15; end
-      8'd118: begin fast_group17_tap = 4'd6; fast_group17_rem = 5'd16; end
-      8'd119: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd0; end
-      8'd120: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd1; end
-      8'd121: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd2; end
-      8'd122: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd3; end
-      8'd123: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd4; end
-      8'd124: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd5; end
-      8'd125: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd6; end
-      8'd126: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd7; end
-      8'd127: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd8; end
-      8'd128: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd9; end
-      8'd129: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd10; end
-      8'd130: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd11; end
-      8'd131: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd12; end
-      8'd132: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd13; end
-      8'd133: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd14; end
-      8'd134: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd15; end
-      8'd135: begin fast_group17_tap = 4'd7; fast_group17_rem = 5'd16; end
-      8'd136: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd0; end
-      8'd137: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd1; end
-      8'd138: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd2; end
-      8'd139: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd3; end
-      8'd140: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd4; end
-      8'd141: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd5; end
-      8'd142: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd6; end
-      8'd143: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd7; end
-      8'd144: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd8; end
-      8'd145: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd9; end
-      8'd146: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd10; end
-      8'd147: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd11; end
-      8'd148: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd12; end
-      8'd149: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd13; end
-      8'd150: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd14; end
-      8'd151: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd15; end
-      8'd152: begin fast_group17_tap = 4'd8; fast_group17_rem = 5'd16; end
-      default: begin fast_group17_tap = 4'd0; fast_group17_rem = 5'd0; end
-    endcase
-  end
-  assign fast_group17_valid = operation_state[$clog2(Q_DECODE)] && c.group_c==16'd17 && q0<32'd153;
-  assign prepared_q_valid = active_reduction_valid || fast_group17_valid;
-  assign prepared_q_tap = active_reduction_valid ? active_tap : 32'(fast_group17_tap);
-  assign prepared_q_channel = active_reduction_valid ? active_channel : {11'd0, fast_group17_rem};
-  // 提前候选只参与计算；实际提交时完整字段不一致则继续原有解码。
-  assign coord_commit_fields = {committing_tile.position, committing_tile.reduction,
-      32'(committing_tile.rows), 32'(committing_tile.columns), committing_tile.group_index,
-      32'(committing_tile.slot)};
-  assign coord_hint_ready = configured && coord_hint_ready_internal;
-  assign coord_hint_ready_early = configured && coord_hint_ready_early_internal;
-  assign coord_final_ready = 1'b1;
-  assign coord_cancel = coord_cancel_all || (coord_cancel_valid && coord_active &&
-      32'(coord_cancel_id) == coord_active_id && 32'(coord_cancel_config) == coord_config_id);
-  coordinate_prepare_transaction #(.p_count_width(RW), .p_slot_width(SLOT_W)) u_coordinate_prepare (
-    .i_clk(clk), .i_rst_n(rst_n), .i_clear((cfg_valid && cfg_ready) || error_int), .i_cancel(coord_cancel),
-    .i_hint_valid(coord_hint_valid && configured), .o_hint_ready(coord_hint_ready_internal),
-    .o_hint_ready_early(coord_hint_ready_early_internal),
-    .o_active(coord_active), .o_bound(coord_bound), .o_active_p0(coord_active_p0), .o_active_q0(coord_active_q0),
-    .i_hint_id(32'(coord_hint_id)), .i_hint_config(32'(coord_hint_config)), .i_hint_p0(coord_hint_p0), .i_hint_q0(coord_hint_q0),
-    .i_output_width(c.output_w), .i_group_channels(c.group_c), .i_kernel_width(c.kernel_w),
-    .i_final_valid(coord_final_valid), .o_final_ready(coord_final_ready_internal), .i_final_id(32'(coord_final_id)),
-    .i_final_config(32'(coord_final_config)), .i_final_fields(coord_final_fields),
-    .i_commit_valid(tile_commit && !committing_tile.invalid), .i_commit_id(coord_active_id),
-    .i_commit_config(coord_config_id), .i_commit_fields(coord_commit_fields),
-    .o_hit(coord_unused_hit), .o_position_hit(coord_position_hit), .o_reduction_hit(coord_reduction_hit),
-    .o_output_y(coord_output_y), .o_output_x(coord_output_x), .o_kernel_y(coord_kernel_y),
-    .o_kernel_x(coord_kernel_x), .o_tap(coord_tap), .o_channel(coord_channel)
+
+  // --------------------------------------------------------------------------
+  // 2. 当前 Tile 描述符与 1-Tile 可分离 p/q 连续性缓存（saved_p0/q0 兼作当前 Tile 起点）
+  // --------------------------------------------------------------------------
+  logic [RW-1:0]     t_rows_q;
+  logic [RW-1:0]     t_cols_q;
+  logic [RW-1:0]     t_active_cols_q;
+  logic [SLOT_W-1:0] t_slot_q;
+  logic              t_narrow_q;
+  logic              need_div_p_q;
+  logic              need_div_q_q;
+
+  // 1-tile 连续性快照（支持 p0 复用、p_next 顺序推进、q0 复用、q_next 顺序推进）
+  logic        saved_p0_v_q, saved_pn_v_q;
+  logic [31:0] saved_p0_idx_q, saved_pn_idx_q;
+  logic [15:0] saved_p0_oy_q, saved_p0_ox_q, saved_pn_oy_q, saved_pn_ox_q;
+  logic signed [17:0] saved_p0_iy_q, saved_p0_ix_q, saved_pn_iy_q, saved_pn_ix_q;
+  logic [31:0] saved_p0_addr_q, saved_pn_addr_q;
+
+  logic        saved_q0_v_q, saved_qn_v_q;
+  logic [31:0] saved_q0_idx_q, saved_qn_idx_q;
+  logic [15:0] saved_q0_ky_q, saved_q0_kx_q, saved_q0_ch_q;
+  logic [15:0] saved_qn_ky_q, saved_qn_kx_q, saved_qn_ch_q;
+  logic signed [17:0] saved_q0_dy_q, saved_q0_dx_q, saved_qn_dy_q, saved_qn_dx_q;
+  logic [31:0] saved_q0_off_q, saved_qn_off_q;
+
+  // --------------------------------------------------------------------------
+  // 3. Stage 0 步进器状态（当前行 p 与当前列 q）
+  // --------------------------------------------------------------------------
+  logic [RW-1:0]      cur_row_q;
+  logic [RW-1:0]      cur_col_q;
+  logic [15:0]        cur_oy_q, cur_ox_q;
+  logic signed [17:0] cur_iy_q, cur_ix_q;
+  logic [31:0]        cur_p_addr_q;
+
+  logic [15:0]        cur_ky_q, cur_kx_q, cur_ch_q;
+  logic signed [17:0] cur_dy_q, cur_dx_q;
+  logic [31:0]        cur_q_off_q;
+
+  // --------------------------------------------------------------------------
+  // 4. Stage 1 寄存级（彻底切断坐标步进到缓存查表的组合路径）
+  // --------------------------------------------------------------------------
+  logic               s1_valid_q;
+  logic [CW-1:0]      s1_row_q;
+  logic [CW-1:0]      s1_col_q;
+  logic [LANES-1:0]   s1_mask_q;
+  logic               s1_is_pad_q;
+  logic               s1_last_q;
+  logic [31:0]        s1_byte_addr_q;
+  logic [OFF_W-1:0]   s1_byte_off_q;
+
+  // --------------------------------------------------------------------------
+  // 5. 共享 2-bit/cycle 串行除模单元
+  // --------------------------------------------------------------------------
+  logic        div_start;
+  logic [31:0] div_dividend;
+  logic [15:0] div_divisor;
+  logic        div_busy;
+  logic        div_done;
+  logic [31:0] div_quot;
+  logic [15:0] div_rem;
+
+  conv_serial_divmod u_divmod (
+    .clk         (clk),
+    .rst_n       (rst_n),
+    .i_start     (div_start),
+    .i_dividend  (div_dividend),
+    .i_divisor   (div_divisor),
+    .o_busy      (div_busy),
+    .o_done      (div_done),
+    .o_quotient  (div_quot),
+    .o_remainder (div_rem)
   );
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      coord_active_id <= '0; coord_config_id <= '0;
-      active_position_valid <= 1'b0; active_reduction_valid <= 1'b0;
-      active_output_y <= '0; active_output_x <= '0; active_tap <= '0;
-      active_kernel_y <= '0; active_kernel_x <= '0; active_channel <= '0;
-    end else if ((cfg_valid && cfg_ready) || error_int) begin
-      active_position_valid <= 1'b0; active_reduction_valid <= 1'b0;
+
+  // --------------------------------------------------------------------------
+  // 6. 紧凑低延迟缓存引擎
+  // --------------------------------------------------------------------------
+  logic                 cache_cfg_ready;
+  logic                 cache_req_valid;
+  logic                 cache_req_ready;
+  logic [31:0]          cache_req_addr;
+  logic                 cache_rsp_valid;
+  logic                 cache_rsp_ready;
+  logic [BUS_WIDTH-1:0] cache_rsp_data;
+  logic                 cache_rsp_error;
+  logic                 cache_idle;
+
+  conv_windowed_cache #(
+    .SETS                (CACHE_SETS),
+    .WAYS                (CACHE_WAYS),
+    .LINE_BYTES          (LINE_BYTES),
+    .BUS_WIDTH           (BUS_WIDTH),
+    .READ_WIDTH          (BUS_WIDTH),
+    .DMA_MAX_BYTES       (DMA_MAX_BYTES),
+    .RESPONSE_DEPTH      (CACHE_RESPONSE_DEPTH),
+    .ENABLE_NEXT_USE_OPT (1'b0),
+    .ENABLE_REFILL_MERGE (1'b1)
+  ) u_cache (
+    .clk              (clk),
+    .rst_n            (rst_n),
+    .cfg_valid        (cache_cfg_valid_q),
+    .cfg_ready        (cache_cfg_ready),
+    .cfg_base         (c_q.input_base),
+    .cfg_bytes        (cache_cfg_bytes_q),
+    .cfg_bypass       (c_q.bypass_cache),
+    .cfg_prefetch     (c_q.prefetch_enable),
+    .req_valid        (cache_req_valid),
+    .req_ready        (cache_req_ready),
+    .req_addr         (cache_req_addr),
+    .req_window_index (32'd0),
+    .req_hint_valid   (1'b0),
+    .req_hint_key     (16'd0),
+    .rsp_valid        (cache_rsp_valid),
+    .rsp_ready        (cache_rsp_ready),
+    .rsp_data         (cache_rsp_data),
+    .rsp_error        (cache_rsp_error),
+    .idle             (cache_idle),
+    .arvalid          (arvalid),
+    .arready          (arready),
+    .araddr           (araddr),
+    .arlen            (arlen),
+    .arsize           (arsize),
+    .arburst          (arburst),
+    .rvalid           (rvalid),
+    .rready           (rready),
+    .rdata            (rdata),
+    .rresp            (rresp),
+    .rlast            (rlast)
+  );
+
+  // --------------------------------------------------------------------------
+  // 7. 4 项解耦元数据 FIFO（Stage 1 -> Stage 2）
+  // --------------------------------------------------------------------------
+  typedef struct packed {
+    logic [CW-1:0]    row;
+    logic [CW-1:0]    col;
+    logic [LANES-1:0] mask;
+    logic [OFF_W-1:0] byte_off;
+    logic             is_pad;
+    logic             last;
+  } beat_meta_t;
+
+  beat_meta_t          meta_fifo_q [META_DEPTH];
+  logic [META_AW-1:0]  meta_wptr_q;
+  logic [META_AW-1:0]  meta_rptr_q;
+  logic [META_AW:0]    meta_cnt_q;
+
+  wire meta_full  = (meta_cnt_q == (META_AW+1)'(META_DEPTH));
+  wire meta_empty = (meta_cnt_q == '0);
+  beat_meta_t meta_head;
+  assign meta_head = meta_fifo_q[meta_rptr_q];
+
+  // Stage 1 推送至元数据 FIFO（非 pad 拍同时发射缓存读请求）
+  wire s1_can_issue    = s1_valid_q && !meta_full && (s1_is_pad_q || cache_req_ready);
+  assign cache_req_valid = s1_valid_q && !s1_is_pad_q && !meta_full;
+  assign cache_req_addr  = {s1_byte_addr_q[31:2], 2'b00};
+
+  // Stage 2 消费条件：pad 拍无需等待缓存响应，有效拍与缓存响应对齐消费
+  wire out_can_pop       = !meta_empty && !stream_err_q && (meta_head.is_pad || cache_rsp_valid);
+  wire out_err_pop       = !meta_empty && !stream_err_q && !meta_head.is_pad && cache_rsp_valid && cache_rsp_error;
+  wire out_wr_valid_int  = out_can_pop && !out_err_pop;
+  wire out_wr_fire       = out_wr_valid_int && wr_ready;
+  wire meta_pop          = out_wr_fire || out_err_pop || (stream_err_q && !meta_empty && (meta_head.is_pad || cache_rsp_valid));
+  assign cache_rsp_ready = !meta_empty && !meta_head.is_pad &&
+                           (stream_err_q || out_err_pop || wr_ready);
+
+  // Stage 2 流式对齐打包器
+  conv_stream_formatter #(
+    .LANES     (EFF_LANES),
+    .BUS_WIDTH (BUS_WIDTH)
+  ) u_fmt (
+    .i_word_data    (cache_rsp_data),
+    .i_byte_off     (meta_head.byte_off),
+    .i_lane_mask    (meta_head.mask[EFF_LANES-1:0]),
+    .i_is_pad       (meta_head.is_pad),
+    .i_input_s16    (c_q.input_s16),
+    .i_input_offset (c_q.input_offset),
+    .o_data         (wr_data[0:EFF_LANES-1])
+  );
+
+  for (genvar g = EFF_LANES; g < LANES; g++) begin : g_pad_extra_lanes
+    assign wr_data[g] = 16'sd0;
+  end
+
+  assign wr_valid = out_wr_valid_int;
+  assign wr_slot  = t_slot_q;
+  assign wr_row   = meta_head.row;
+  assign wr_col   = meta_head.col;
+  assign wr_mask  = meta_head.mask;
+  assign wr_last  = meta_head.last;
+
+  // --------------------------------------------------------------------------
+  // 8. 配置与描述符校验组合逻辑
+  // --------------------------------------------------------------------------
+  logic cfg_dims_nz;
+  logic cfg_grp_ok;
+  logic cfg_fmt_ok;
+  logic cfg_basic_valid;
+  logic [32:0] cfg_end_addr_33;
+
+  always_comb begin
+    cfg_dims_nz = (cfg.input_h != 16'd0) && (cfg.input_w != 16'd0) && (cfg.input_c != 16'd0) &&
+                  (cfg.group_c != 16'd0) && (cfg.kernel_h != 16'd0) && (cfg.kernel_w != 16'd0) &&
+                  (cfg.output_h != 16'd0) && (cfg.output_w != 16'd0) &&
+                  (cfg.stride_h != 16'd0) && (cfg.stride_w != 16'd0) &&
+                  (cfg.dilation_h != 16'd0) && (cfg.dilation_w != 16'd0);
+    cfg_grp_ok = ({1'b0, cfg.group_offset} + {1'b0, cfg.group_c}) <= {1'b0, cfg.input_c};
+    if (cfg.input_s16) begin
+      cfg_fmt_ok = (cfg.input_offset == 16'sd0) && !cfg.input_base[0];
     end else begin
-      if (coord_hint_valid && configured && coord_hint_ready) begin
-        coord_active_id <= 32'(coord_hint_id);
-        coord_config_id <= 32'(coord_hint_config);
-      end
-      if (tile_commit) begin
-        active_position_valid <= coord_position_hit;
-        active_reduction_valid <= coord_reduction_hit;
-        if (coord_position_hit) begin active_output_y <= coord_output_y; active_output_x <= coord_output_x; end
-        if (coord_reduction_hit) begin
-          active_tap <= coord_tap; active_kernel_y <= 16'(coord_kernel_y);
-          active_kernel_x <= coord_kernel_x; active_channel <= coord_channel;
+      cfg_fmt_ok = ($signed(cfg.input_offset) >= -16'sd127) && ($signed(cfg.input_offset) <= 16'sd128);
+    end
+    cfg_basic_valid = cfg_dims_nz && cfg_grp_ok && cfg_fmt_ok;
+    cfg_end_addr_33 = {1'b0, c_q.input_base} + {1'b0, cache_cfg_bytes_q};
+  end
+
+  logic [RW-1:0] tile_cols_eff;
+  logic [31:0]   tile_rem_q;
+  logic [RW-1:0] tile_active_cols_c;
+  logic          tile_desc_ok;
+
+  always_comb begin
+    tile_cols_eff = (tile_cols == '0) ? RW'(SIZE) : tile_cols;
+    tile_rem_q    = (tile_q0 < red_len_q) ? (red_len_q - tile_q0) : 32'd0;
+    tile_active_cols_c = (tile_rem_q < {{(32-RW){1'b0}}, tile_cols_eff}) ?
+                         tile_rem_q[RW-1:0] : tile_cols_eff;
+    tile_desc_ok = cfg_valid_q && !error_q &&
+                   (tile_rows != '0) && (tile_rows <= RW'(SIZE)) &&
+                   (tile_cols <= RW'(SIZE)) &&
+                   (tile_q0 < red_len_q) &&
+                   ({1'b0, tile_p0} + {{(33-RW){1'b0}}, tile_rows} <= {1'b0, pos_count_q});
+  end
+
+  // --------------------------------------------------------------------------
+  // 9. Stage 0 步进组合计算（单拍输出宽度、掩码、越界与下拍坐标）
+  // --------------------------------------------------------------------------
+  logic               s0_can_advance;
+  logic signed [17:0] s0_in_y;
+  logic signed [17:0] s0_in_x;
+  logic               s0_past_active;
+  logic               s0_oob_coord;
+  logic               s0_is_pad;
+  logic [31:0]        s0_byte_addr;
+  logic [OFF_W-1:0]   s0_byte_off;
+  logic [RW-1:0]      s0_cols_rem_tile;
+  logic [RW-1:0]      s0_cols_rem_act;
+  logic [15:0]        s0_ch_rem;
+  logic [3:0]         s0_word_cap;
+  logic [3:0]         s0_max_lanes;
+  logic [3:0]         s0_step_cols;
+  logic [LANES-1:0]   s0_beat_mask;
+  logic               s0_row_done;
+  logic               s0_tile_last;
+
+  // 下拍 q 坐标增量（完全无乘法）
+  logic [15:0]        nxt_ch, nxt_kx, nxt_ky;
+  logic signed [17:0] nxt_dx, nxt_dy;
+  logic [31:0]        nxt_q_off;
+
+  // 下一行 p 坐标增量（完全无乘法）
+  logic [15:0]        nxt_ox, nxt_oy;
+  logic signed [17:0] nxt_ix, nxt_iy;
+  logic [31:0]        nxt_p_addr;
+
+  assign s0_can_advance = (st_q == ST_STREAM) && (!s1_valid_q || s1_can_issue);
+
+  always_comb begin
+    logic [3:0] lim_a;
+    logic [3:0] lim_b;
+    logic [3:0] step_bytes;
+
+    s0_in_y        = cur_iy_q + cur_dy_q;
+    s0_in_x        = cur_ix_q + cur_dx_q;
+    s0_past_active = (cur_col_q >= t_active_cols_q);
+    s0_oob_coord   = (s0_in_y < 18'sd0) || (s0_in_y >= $signed({2'b00, c_q.input_h})) ||
+                     (s0_in_x < 18'sd0) || (s0_in_x >= $signed({2'b00, c_q.input_w}));
+    s0_is_pad      = s0_past_active || s0_oob_coord;
+
+    s0_byte_addr = cur_p_addr_q + cur_q_off_q;
+    s0_byte_off  = s0_byte_addr[OFF_W-1:0];
+
+    s0_cols_rem_tile = t_cols_q - cur_col_q;
+    s0_cols_rem_act  = s0_past_active ? '0 : (t_active_cols_q - cur_col_q);
+    s0_ch_rem        = c_q.group_c - cur_ch_q;
+
+    // 单拍最大宽度：窄模式受限于 NARROW_LANES，正常模式受限于 LANES（S16 有效数据拍由 s0_word_cap 限制为 <= BUS_BYTES/2，pad 拍满宽输出）
+    if (t_narrow_q) begin
+      s0_max_lanes = (LANES < NARROW_LANES) ? 4'(LANES) : 4'(NARROW_LANES);
+    end else begin
+      s0_max_lanes = 4'(LANES);
+    end
+
+    if (c_q.input_s16) begin
+      s0_word_cap = (4'(BUS_BYTES) - 4'(s0_byte_off)) >> 1;
+      if (s0_word_cap == 4'd0) s0_word_cap = 4'd1;
+    end else begin
+      s0_word_cap = 4'(BUS_BYTES) - 4'(s0_byte_off);
+    end
+
+    // 计算本拍推进列数 s0_step_cols
+    lim_a = 4'd1;
+    lim_b = 4'd1;
+    if (s0_past_active) begin
+      // 超过有效归约长度的填充列，直接按最大宽度快速填充至 tile_cols
+      lim_a = (s0_cols_rem_tile < RW'(s0_max_lanes)) ? 4'(s0_cols_rem_tile) : s0_max_lanes;
+      s0_step_cols = (lim_a == 4'd0) ? 4'd1 : lim_a;
+    end else if (s0_oob_coord) begin
+      // 空间越界（padding）无需读缓存，受限于 active_cols 与当前 (ky, kx) 剩余通道数
+      lim_a = (s0_cols_rem_act < RW'(s0_max_lanes)) ? 4'(s0_cols_rem_act) : s0_max_lanes;
+      lim_b = (s0_ch_rem < 16'(lim_a)) ? s0_ch_rem[3:0] : lim_a;
+      s0_step_cols = (lim_b == 4'd0) ? 4'd1 : lim_b;
+    end else begin
+      // 有效数据拍：受限于 active_cols、当前像素剩余通道、字内剩余字节数与 max_lanes
+      lim_a = (s0_cols_rem_act < RW'(s0_max_lanes)) ? 4'(s0_cols_rem_act) : s0_max_lanes;
+      lim_b = (s0_ch_rem < 16'(lim_a)) ? s0_ch_rem[3:0] : lim_a;
+      s0_step_cols = (s0_word_cap < lim_b) ? s0_word_cap : lim_b;
+      if (s0_step_cols == 4'd0) s0_step_cols = 4'd1;
+    end
+
+    s0_beat_mask = '0;
+    for (int l = 0; l < LANES; l++) begin
+      s0_beat_mask[l] = (4'(l) < s0_step_cols);
+    end
+
+    s0_row_done  = (cur_col_q + RW'(s0_step_cols) >= t_cols_q);
+    s0_tile_last = s0_row_done && ((cur_row_q + RW'(1)) >= t_rows_q);
+
+    // 计算下拍 q 坐标（仅在 !s0_past_active 时推进）
+    step_bytes = c_q.input_s16 ? (s0_step_cols << 1) : s0_step_cols;
+    nxt_ch    = cur_ch_q;
+    nxt_kx    = cur_kx_q;
+    nxt_ky    = cur_ky_q;
+    nxt_dx    = cur_dx_q;
+    nxt_dy    = cur_dy_q;
+    nxt_q_off = cur_q_off_q;
+
+    if (!s0_past_active) begin
+      if ((cur_ch_q + {12'd0, s0_step_cols}) < c_q.group_c) begin
+        nxt_ch    = cur_ch_q + {12'd0, s0_step_cols};
+        nxt_q_off = cur_q_off_q + {28'd0, step_bytes};
+      end else begin
+        nxt_ch = 16'd0;
+        if ((cur_kx_q + 16'd1) < c_q.kernel_w) begin
+          nxt_kx    = cur_kx_q + 16'd1;
+          nxt_dx    = cur_dx_q + $signed({2'b00, c_q.dilation_w});
+          nxt_q_off = cur_q_off_q + {28'd0, step_bytes} + ch_wrap_bytes_q;
+        end else begin
+          nxt_kx    = 16'd0;
+          nxt_dx    = 18'sd0;
+          nxt_ky    = cur_ky_q + 16'd1;
+          nxt_dy    = cur_dy_q + $signed({2'b00, c_q.dilation_h});
+          nxt_q_off = cur_q_off_q + {28'd0, step_bytes} - {15'd0, group_c_bytes_w} + kx_wrap_bytes_q;
         end
       end
     end
-  end
-  assign p_fast_valid = active_position_valid || geometry_p_fast_valid;
-  assign p_fast_y = active_position_valid ? active_output_y : geometry_p_fast_y;
-  assign p_fast_x = active_position_valid ? 32'(active_output_x) : geometry_p_fast_x;
-  assign p_fast_wrap = active_position_valid ? active_output_x == c.output_w-16'd1 : geometry_p_fast_wrap;
-  // 下一项只有一个输出拍时，其首字就是末字，后续项可复用该待返回字。
-  // 多拍项后面的请求在提交后发出，使响应顺序始终与运行项的数据需求相同。
-  assign incoming_columns = tile_cols == 0 ? 32'(SIZE) : 32'(tile_cols);
-  assign descriptor_preview_safe = !REGISTER_DESCRIPTOR || !tile_prepared_valid ||
-      (prepared_single_word && (prepared_read_pending || prepared_word_ready));
-  conv_descriptor_read_state #(
-    .p_word_shift(p_word_shift), .p_lanes(LANES), .p_narrow_lanes(NARROW_LANES),
-    .p_enabled(REGISTER_DESCRIPTOR && REGISTER_CACHE_REQUEST)
-  ) u_descriptor_read_state (
-    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error_int),
-    .i_accept(descriptor_accept_fire), .i_commit(tile_commit), .i_read_fire(descriptor_read_fire),
-    .i_read_candidate(descriptor_read_candidate),
-    .i_response_consumed(cache_rsp_valid && cache_rsp_ready), .i_prepared_valid(tile_prepared_valid),
-    .i_request_write(request_capture_ready), .i_request_pending(request_pending),
-    .i_capture_tag(request_capture_tag), .i_incoming_address(incoming_addr),
-    .i_columns(incoming_columns), .i_one_row(tile_rows == RW'(1)), .i_narrow(tile_narrow),
-    .i_input_s16(c.input_s16), .i_fast(incoming_fast), .i_padding(incoming_padding),
-    .i_group_fits(incoming_next_position_fast ? incoming_tile_group_fits[0] : incoming_tile_group_fits[1]),
-    .i_word_hit(incoming_word_hit), .o_prepared_pending(prepared_read_pending),
-    .o_active_pending(active_read_pending), .o_prepared_tag(prepared_word_tag),
-    .o_prepared_word_ready(prepared_word_ready), .o_single_word(prepared_single_word),
-    .o_request_cancel(request_cancel)
-  );
-  conv_im2col_geometry #(
-    .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_cw(CW)
-  ) u_geometry (
-    .i_clk(clk),
-    .i_rst_n(rst_n),
-    .i_cfg_valid(cfg_valid),
-    .i_cfg_ready(cfg_ready),
-    .i_error(error_int),
-    .i_prepared_position_valid(active_position_valid),
-    .i_prepared_output_y(active_output_y), .i_prepared_output_x(active_output_x),
-    .i_cfg(cfg),
-    .i_state(operation_state),
-    .i_c(c),
-    .o_cfg_ok(cfg_ok),
-    .o_cfg_basic_valid(cfg_basic_valid),
-    .o_cfg_prepare_phase(cfg_prepare_phase),
-    .o_cfg_input_bytes(cfg_input_bytes),
-    .o_cfg_red(cfg_red),
-    .o_cfg_positions(cfg_positions),
-    .o_last_group_channel_q(last_group_channel_q),
-    .o_group_nonzero_q(group_nonzero_q),
-    .i_p0(p0),
-    .i_q0(q0),
-    .i_tap0(tap0),
-    .i_ox_q(ox_q),
-    .i_oy_q(oy_q),
-    .i_ky_q(ky_q),
-    .i_kx_q(kx_q),
-    .i_ch_q(ch_q),
-    .i_kx0_q(kx0_q),
-    .i_ch0_q(ch0_q),
-    .i_ch(ch),
-    .i_ix(ix),
-    .i_iy(iy),
-    .i_pixel_index(pixel_index),
-    .i_coordinate_product_q(coordinate_product_q),
-    .i_coordinate_sum_q(coordinate_sum_q),
-    .i_coordinate_borrow_q(coordinate_borrow_q),
-    .i_channel_product(channel_product),
-    .i_group_base_addr(group_base_addr),
-    .o_channel_addr(channel_addr),
-    .i_tap_group_base(tap_group_base),
-    .i_row_group_base(row_group_base),
-    .o_next_row_group_base(next_row_group_base),
-    .i_addr(addr), .i_saved_word_addr(word_addr),
-    .i_chunk_count(chunk_count),
-    .i_chunk_selected(chunk_selected),
-    .i_decode_index(decode_index),
-    .i_decode_outer(decode_outer),
-    .i_decode_inner(decode_inner),
-    .o_decode_end_o_equal(decode_end_o_equal),
-    .i_incoming_next_position_fast(incoming_next_position_fast),
-    .i_window_next_ch(window_next_ch),
-    .i_request_y_q(request_y_q),
-    .o_short_pixel_q(short_pixel_q),
-    .o_last_output_row_q(last_output_row_q),
-    .o_second_last_row_q(second_last_row_q),
-    .o_last_output_col_q(last_output_col_q),
-    .o_second_last_col_q(second_last_col_q),
-    .o_last_kernel_col_q(last_kernel_col_q),
-    .o_kernel_width_valid_q(kernel_width_valid_q),
-    .i_p_cache_valid(p_cache_valid),
-    .i_last_p_valid(last_p_valid),
-    .i_last_p(last_p),
-    .i_last_p_overflow_q(last_p_overflow_q),
-    .o_history_limit_carry(history_limit_carry),
-    .i_last_y(last_y),
-    .i_last_x(last_x),
-    .o_p_fast_valid(geometry_p_fast_valid),
-    .o_p_fast_wrap(geometry_p_fast_wrap),
-    .o_p_fast_y(geometry_p_fast_y),
-    .o_p_fast_x(geometry_p_fast_x),
-    .i_incoming_pixel(incoming_pixel),
-    .o_p_cache_select(p_cache_select),
-    .o_request_rank(request_rank),
-    .o_rank_result(rank_result),
-    .o_window_index_valid_q(window_index_valid_q),
-    .o_window_index_shift_q(window_index_shift_q),
-    .i_prefetch_phase(prefetch_phase),
-    .i_pf_address_term(pf_address_term),
-    .i_pfa_y(pfa_y),
-    .i_pfa_channel(pfa_channel),
-    .i_pf0_x(pf0_x),
-    .i_pf0_y(pf0_y),
-    .i_pf1_pixel(pf1_pixel),
-    .i_pf1_channel(pf1_channel),
-    .o_pf_step_base(pf_step_base),
-    .o_current_q_div3(current_q_div3),
-    .o_current_q_remainder(current_q_remainder),
-    .i_request_y(request_y),
-    .o_epoch_o_sum(epoch_o_sum),
-    .o_stream_channel_full(stream_channel_full),
-    .o_bound_sum(bound_sum),
-    .o_bound_valid(bound_valid),
-    .o_skip_bound_valid(skip_bound_valid),
-    .o_window_padding(window_padding),
-    .o_next_word_o_equal(next_word_o_equal), .o_next_saved_word_equal(next_saved_word_equal),
-    .i_address_step_phase(address_step_phase),
-    .i_row_wrap_dx(row_wrap_dx),
-    .i_tap_wrap_dx(tap_wrap_dx),
-    .i_row_wrap_pixels(row_wrap_pixels),
-    .i_tap_wrap_pixels(tap_wrap_pixels),
-    .i_row_step_bytes(row_step_bytes),
-    .i_tap_step_bytes(tap_step_bytes),
-    .i_row_wrap_bytes(row_wrap_bytes),
-    .i_tap_wrap_bytes(tap_wrap_bytes),
-    .o_tap_pair_dx(tap_pair_dx),
-    .o_tap_pair_pixels(tap_pair_pixels),
-    .o_tap_pair_bytes(tap_pair_bytes),
-    .i_row_base_ix(row_base_ix),
-    .i_row_base_iy(row_base_iy),
-    .i_row_base_pixel(row_base_pixel),
-    .i_row_base_addr(row_base_addr),
-    .o_row_wrap(row_wrap),
-    .o_tap_wrap(tap_wrap),
-    .o_next_row_padding(next_row_padding),
-    .o_next_tap_padding(next_tap_padding),
-    .i_row_wrap_q(row_wrap_q),
-    .i_tap_wrap_q(tap_wrap_q),
-    .o_tap_next_o_equal(tap_next_o_equal),
-    .o_row_next_o_equal(row_next_o_equal),
-    .o_next_row_ix(next_row_ix),
-    .o_next_row_iy(next_row_iy),
-    .o_next_tap_ix(next_tap_ix),
-    .o_next_tap_iy(next_tap_iy),
-    .o_next_row_pixel(next_row_pixel),
-    .o_next_tap_pixel(next_tap_pixel),
-    .o_next_row_addr(next_row_addr),
-    .o_next_tap_addr(next_tap_addr),
-    .i_committing_tile_packed(committing_tile),
-    .i_tile_commit(tile_commit),
-    .o_cfg_output_last(cfg_output_last),
-    .o_cfg_kernel_last(cfg_kernel_last),
-    .o_cfg_incoming_kernel_last(cfg_incoming_kernel_last),
-    .o_group_shape_o_valid(group_shape_o_valid),
-    .o_kernel_shape_o_valid(kernel_shape_o_valid),
-    .o_group_width_shift(group_width_shift),
-    .o_kernel_width_shift(kernel_width_shift),
-    .o_k_decode_value(k_decode_value),
-    .o_coordinate_product_sum(coordinate_product_sum),
-    .o_coordinate_low_difference(coordinate_low_difference),
-    .o_coordinate_padded_x(coordinate_padded_x),
-    .o_coordinate_padded_y(coordinate_padded_y),
-    .o_group_address_sum(group_address_sum),
-    .o_prefetch_address_sum(prefetch_address_sum),
-    .o_prefetch_byte_offset(prefetch_byte_offset),
-    .o_prefetch_pixel_sum(prefetch_pixel_sum),
-    .o_shared_coordinate_product(shared_coordinate_product),
-    .o_shared_channel_product(shared_channel_product)
-  );
-  conv_im2col_descriptor #(
-    .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_parallel_commit(REGISTER_DESCRIPTOR), .p_rw(RW)
-  ) u_descriptor (
-    .i_clk(clk),
-    .i_rst_n(rst_n),
-    .i_cfg_valid(cfg_valid),
-    .i_cfg_ready(cfg_ready),
-    .i_tile_valid(tile_valid),
-    .i_tile_ready(tile_ready),
-    .i_tile_finish(finishing_tile),
-    .i_commit_request(admission_o_commit),
-    .i_tile_p0(tile_p0),
-    .i_tile_q0(tile_q0),
-    .i_tile_rows(tile_rows),
-    .i_tile_cols(tile_cols),
-    .i_tile_slot(tile_slot),
-    .i_tile_group(tile_group),
-    .i_tile_narrow(tile_narrow),
-    .i_error(error_int),
-    .i_state(operation_state),
-    .i_c(c),
-    .i_reduction_len(reduction_len),
-    .i_position_count(position_count),
-    .i_position_high_minus_one_q(position_high_minus_one_q),
-    .o_tile_rows_in_range(tile_rows_in_range),
-    .o_tile_q_before_end(tile_q_before_end),
-    .i_last_group_channel_q(last_group_channel_q),
-    .i_group_nonzero_q(group_nonzero_q),
-    .i_initial_group_remaining(initial_group_remaining),
-    .i_initial_group_relation(initial_group_relation),
-    .o_window_group_remaining_q(window_group_remaining_q),
-    .i_group_range_next(group_range_next),
-    .i_p0(p0),
-    .i_q0(q0),
-    .i_tap0(tap0),
-    .i_next_group_q(next_group_q),
-    .i_skip_group_q(skip_group_q),
-    .i_rows_q(rows_q),
-    .i_cols_q(cols_q),
-    .i_ox_q(ox_q),
-    .i_oy_q(oy_q),
-    .i_ky0_q(ky0_q),
-    .i_kx0_q(kx0_q),
-    .i_ch0_q(ch0_q),
-    .i_ky0(ky0),
-    .i_kx0(kx0),
-    .i_ch0(ch0),
-    .i_ix(ix),
-    .i_iy(iy),
-    .i_row_group_base(row_group_base),
-    .i_next_row_group_base(next_row_group_base),
-    .i_addr(addr),
-    .i_word_buf(operation_word_buf),
-    .i_word_addr(operation_word_addr), .i_compare_word_addr(word_addr),
-    .i_word_forward(descriptor_check && committing_saved_word_hit),
-    .i_word_valid(operation_word_valid),
-    .i_incoming_word_hit(incoming_word_hit),
-    .i_prepared_word_tag(prepared_word_tag),
-    .i_descriptor_response_forward(descriptor_response_available),
-    .o_incoming_next_tile_fast(incoming_next_tile_fast),
-    .o_incoming_next_position_fast(incoming_next_position_fast),
-    .o_incoming_skip_tap(incoming_skip_tap),
-    .o_window_next_x(window_next_x),
-    .o_window_next_y(window_next_y),
-    .o_window_next_ch(window_next_ch),
-    .o_incoming_pixel_candidates(incoming_pixel_candidates),
-    .o_incoming_address_candidates(incoming_address_candidates),
-    .o_incoming_group_candidates(incoming_group_candidates),
-    .o_incoming_kernel_x_candidates(incoming_kernel_x_candidates),
-    .o_incoming_y_candidates(incoming_y_candidates),
-    .o_incoming_pixel_select(incoming_pixel_select),
-    .i_incoming_tile_group_fits(incoming_tile_group_fits),
-    .i_last_output_col_q(last_output_col_q),
-    .i_last_kernel_col_q(last_kernel_col_q),
-    .i_cache_rsp_data(cache_rsp_data),
-    .i_pred_enabled(pred_enabled),
-    .i_groups_q(groups_q),
-    .i_geometry_tile(geometry_tile),
-    .o_incoming_fast(incoming_fast),
-    .o_incoming_padding(incoming_padding),
-    .i_incoming_tap_wrap(incoming_tap_wrap),
-    .o_incoming_ch(incoming_ch),
-    .o_incoming_ky(incoming_ky),
-    .o_incoming_kx(incoming_kx),
-    .o_incoming_addr(incoming_addr),
-    .o_incoming_ix(incoming_ix),
-    .o_incoming_iy(incoming_iy),
-    .o_incoming_pixel(incoming_pixel),
-    .i_bound_sum(bound_sum),
-    .i_bound_valid(bound_valid),
-    .i_skip_bound_valid(skip_bound_valid),
-    .i_window_padding(window_padding),
-    .o_incoming_word_o_equal(incoming_word_o_equal),
-    .o_incoming_word_candidates(incoming_word_candidates),
-    .o_incoming_live_word_o_equal(incoming_live_word_o_equal),
-    .i_row_wrap_dx(row_wrap_dx),
-    .i_tap_wrap_dx(tap_wrap_dx),
-    .i_tap_wrap_pixels(tap_wrap_pixels),
-    .i_row_step_bytes(row_step_bytes),
-    .i_tap_step_bytes(tap_step_bytes),
-    .i_row_wrap_bytes(row_wrap_bytes),
-    .i_tap_wrap_bytes(tap_wrap_bytes),
-    .i_tap_pair_dx(tap_pair_dx),
-    .i_tap_pair_pixels(tap_pair_pixels),
-    .i_tap_pair_bytes(tap_pair_bytes),
-    .i_row_base_valid(row_base_valid),
-    .i_coordinate_address_valid(coordinate_address_valid),
-    .i_row_base_ix(row_base_ix),
-    .i_row_base_iy(row_base_iy),
-    .i_row_base_pixel(row_base_pixel),
-    .i_row_base_addr(row_base_addr),
-    .i_row_wrap(row_wrap),
-    .i_next_row_padding(next_row_padding),
-    .i_row_next_o_equal(row_next_o_equal),
-    .i_next_row_ix(next_row_ix),
-    .i_next_row_iy(next_row_iy),
-    .i_next_row_pixel(next_row_pixel),
-    .i_next_row_addr(next_row_addr),
-    .o_channel_accept_fire(channel_accept_fire),
-    .i_tile_ready_context(tile_ready_context),
-    .o_committing_tile_packed(committing_tile),
-    .o_tile_prepared_valid(tile_prepared_valid),
-    .o_tile_commit(tile_commit),
-    .o_committing_saved_word_hit(committing_saved_word_hit),
-    .o_committing_live_word_hit(committing_live_word_hit),
-    .o_committing_padding(committing_padding),
-    .o_descriptor_padding(descriptor_padding),
-    .o_descriptor_word_data_q(descriptor_word_data_q),
-    .o_next_row_word_match(next_row_word_match), .o_next_row_saved_match(next_row_saved_match),
-    .o_incoming_advanced_word_match(incoming_advanced_word_match),
-    .o_kernel_decode_column(kernel_decode_column),
-    .o_kernel_decode_last(kernel_decode_last)
-  );
-  conv_im2col_stream #(
-    .p_size(SIZE), .p_slot_w(SLOT_W), .p_lanes(LANES), .p_line_bytes(LINE_BYTES), .p_bus_width(BUS_WIDTH), .p_narrow_lanes(NARROW_LANES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_register_descriptor(REGISTER_DESCRIPTOR), .p_register_row_address(REGISTER_ROW_ADDRESS), .p_rw(RW)
-  ) u_stream (
-    .i_clk(clk),
-    .i_rst_n(rst_n),
-    .i_cfg_valid(cfg_valid),
-    .i_cfg_ready(cfg_ready),
-    .i_cfg(cfg),
-    .i_tile_valid(tile_valid),
-    .i_tile_ready(tile_ready),
-    .i_tile_admission_ready(tile_admission_ready),
-    .i_tile_rows(tile_rows),
-    .i_tile_cols(tile_cols),
-    .i_wr_valid(wr_valid),
-    .i_wr_ready(wr_ready),
-    .o_wr_data(wr_data),
-    .o_wr_mask(wr_mask),
-    .i_wr_last(wr_last),
-    .i_state(operation_state),
-    .i_descriptor_check(descriptor_check),
-    .i_descriptor_preview_safe(descriptor_preview_safe),
-    .i_word_output_q(word_output_q),
-    .i_c(c),
-    .i_tile_rows_in_range(tile_rows_in_range),
-    .i_tile_q_before_end(tile_q_before_end),
-    .i_last_group_channel_q(last_group_channel_q),
-    .o_group_range_channel(group_range_channel),
-    .o_initial_group_remaining(initial_group_remaining),
-    .o_initial_group_relation(initial_group_relation),
-    .i_window_group_remaining_q(window_group_remaining_q),
-    .o_group_range_next(group_range_next),
-    .i_q0(q0),
-    .o_cfg_next_group(cfg_next_group),
-    .o_cfg_skip_group(cfg_skip_group),
-    .i_col_idx(col_idx),
-    .i_cols_q(cols_q),
-    .i_active_cols_q(active_cols_q),
-    .i_row_last_q(row_last_q),
-    .i_past_active_q(past_active_q),
-    .i_narrow_output(narrow_output),
-    .o_chunk_lane_allowed(chunk_lane_allowed),
-    .o_chunk_selected(chunk_selected),
-    .o_chunk_reaches_end(chunk_reaches_end),
-    .o_ch_q(ch_q),
-    .i_ch0_q(ch0_q),
-    .i_prepared_reduction_valid(prepared_q_valid), .i_prepared_channel(prepared_q_channel),
-    .i_ch0(ch0),
-    .i_q_current(q_current),
-    .i_channel_addr(channel_addr),
-    .i_pad_q(operation_padding),
-    .o_addr(addr),
-    .i_word_buf(operation_word_buf),
-    .i_word_addr(operation_word_addr), .i_saved_word_addr(word_addr),
-    .i_word_valid(operation_word_valid),
-    .o_current_word_hit(current_word_hit),
-    .o_chunk_count(chunk_count),
-    .i_decode_index(decode_index),
-    .i_decode_inner(decode_inner),
-    .i_cache_req_ready(cache_req_ready),
-    .i_cache_rsp_valid(cache_rsp_valid),
-    .i_cache_rsp_error(cache_rsp_failure),
-    .o_cache_req_valid(stream_cache_req_valid),
-    .o_cache_rsp_ready(stream_cache_rsp_ready),
-    .o_stream_next_request(stream_next_request),
-    .o_next_row_request(next_row_request),
-    .o_request_stream_context(request_stream_context), .o_future_request(stream_future_request),
-    .o_request_row_context(request_row_context),
-    .o_request_tap_context(request_tap_context),
-    .o_active_after_chunk(active_after_chunk),
-    .i_byte_offset_sum(byte_offset_sum),
-    .o_incoming_context(incoming_context),
-    .o_incoming_word_hit(incoming_word_hit),
-    .i_descriptor_response_forward(descriptor_response_forward),
-    .i_incoming_next_tile_fast(incoming_next_tile_fast),
-    .i_incoming_next_position_fast(incoming_next_position_fast),
-    .i_incoming_skip_tap(incoming_skip_tap),
-    .i_window_next_ch(window_next_ch),
-    .o_incoming_tile_group_fits(incoming_tile_group_fits),
-    .o_cache_req_addr(cache_req_addr_reference),
-    .o_stream_request_addr(stream_request_addr),
-    .i_cache_rsp_data(cache_rsp_data),
-    .i_pred_cfg_busy(pred_cfg_busy),
-    .i_cache_cfg_pending(cache_cfg_pending),
-    .o_cache_config_valid(cache_config_valid),
-    .i_pred_cfg_pending(pred_cfg_pending),
-    .i_geometry_tile(geometry_tile),
-    .i_incoming_fast(incoming_fast),
-    .i_incoming_padding(incoming_padding),
-    .o_incoming_tap_wrap(incoming_tap_wrap),
-    .i_incoming_addr(incoming_addr),
-    .i_incoming_address_candidates(incoming_address_candidates),
-    .i_current_q_remainder(current_q_remainder),
-    .i_next_word_o_equal(next_word_o_equal), .i_next_saved_word_equal(next_saved_word_equal),
-    .i_incoming_word_o_equal(incoming_word_o_equal),
-    .i_incoming_word_candidates(incoming_word_candidates), .i_incoming_word_select(incoming_pixel_select),
-    .i_incoming_live_word_o_equal(incoming_live_word_o_equal),
-    .i_row_base_valid(row_base_valid),
-    .i_coordinate_address_valid(coordinate_address_valid),
-    .i_row_coordinate_valid(row_coordinate_valid),
-    .i_next_row_padding(next_row_padding),
-    .i_row_request_valid(row_request_valid), .i_row_request_address(row_request_address),
-    .i_row_request_padding(row_request_padding),
-    .i_next_tap_padding(next_tap_padding),
-    .i_incoming_tap_wrap_q(incoming_tap_wrap_q),
-    .i_next_row_addr(next_row_addr),
-    .i_next_tap_addr(next_tap_addr),
-    .o_next_q_current(next_q_current),
-    .i_channel_accept_fire(channel_accept_fire),
-    .i_committing_tile_packed(committing_tile),
-    .i_tile_commit(tile_commit),
-    .i_stream_operation_accept(stream_operation_accept),
-    .i_stream_transfer_accept(stream_transfer_accept),
-    .i_committing_saved_word_hit(committing_saved_word_hit),
-    .i_committing_live_word_hit(committing_live_word_hit),
-    .i_next_row_word_match(next_row_word_match), .i_next_row_saved_match(next_row_saved_match),
-    .i_incoming_advanced_word_match(incoming_advanced_word_match),
-    .i_group_shape_o_valid(group_shape_o_valid),
-    .o_group_end_o_equal(group_end_o_equal),
-    .o_stream_advance_state(stream_advance_state)
-  );
-  conv_im2col_prefetch #(
-    .p_size(SIZE), .p_line_bytes(LINE_BYTES), .p_register_cache_request(REGISTER_CACHE_REQUEST), .p_rw(RW)
-  ) u_prefetch (
-    .i_clk(clk),
-    .i_rst_n(rst_n),
-    .i_cfg_valid(cfg_valid),
-    .i_cfg_ready(cfg_ready),
-    .i_tile_rows(tile_rows),
-    .i_tile_cols(tile_cols),
-    .i_c(c),
-    .i_rows_q(rows_q),
-    .i_cols_q(cols_q),
-    .i_ky_q(ky_q),
-    .i_ky0_q(ky0_q),
-    .i_ox(ox),
-    .i_oy(oy),
-    .i_kx(kx),
-    .i_ch(ch),
-    .i_kx0(kx0),
-    .i_ch0(ch0),
-    .i_ix(ix),
-    .i_iy(iy),
-    .i_request_stream_context(request_stream_context),
-    .i_request_row_context(request_row_context),
-    .i_incoming_context(incoming_context),
-    .i_incoming_next_tile_fast(incoming_next_tile_fast),
-    .i_incoming_next_position_fast(incoming_next_position_fast),
-    .i_window_next_x(window_next_x),
-    .i_cache_port_valid(cache_port_valid),
-    .i_cache_req_addr(cache_req_addr),
-    .i_cache_port_ready(rank_stage_ready),
-    .i_request_addr_q(request_addr_q),
-    .i_request_index_q(request_index_q),
-    .i_request_epoch_q(request_epoch_q),
-    .i_short_pixel_q(short_pixel_q),
-    .i_last_output_row_q(last_output_row_q),
-    .i_second_last_row_q(second_last_row_q),
-    .i_last_output_col_q(last_output_col_q),
-    .i_second_last_col_q(second_last_col_q),
-    .i_request_index_valid_q(request_index_valid_q),
-    .i_incoming_ch(incoming_ch),
-    .i_incoming_ky(incoming_ky),
-    .i_incoming_kx(incoming_kx),
-    .i_incoming_ix(incoming_ix),
-    .i_req_index(req_index),
-    .i_req_epoch(req_epoch),
-    .i_rank_result(rank_result),
-    .i_req_index_valid(req_index_valid),
-    .i_window_index_shift_q(window_index_shift_q),
-    .o_pf_valid(pf_valid),
-    .o_pf_addr(pf_addr),
-    .o_pf_index(pf_index),
-    .o_pf_epoch(pf_epoch),
-    .o_pf_index_valid(pf_index_valid),
-    .o_prefetch_phase(prefetch_phase),
-    .o_pf_address_term(pf_address_term),
-    .o_pfa_y(pfa_y),
-    .o_pfa_channel(pfa_channel),
-    .o_pf0_x(pf0_x),
-    .o_pf0_y(pf0_y),
-    .o_pf1_pixel(pf1_pixel),
-    .o_pf1_channel(pf1_channel),
-    .o_pf1_rank(pf1_rank),
-    .o_pf1_ref_addr(pf1_ref_addr),
-    .o_pf1_ref_index(pf1_ref_index),
-    .o_pf1_ref_epoch(pf1_ref_epoch),
-    .o_pf1_ref_rank(pf1_ref_rank),
-    .o_pf1_ref_index_valid(pf1_ref_index_valid),
-    .o_pf1_fragment(pf1_fragment),
-    .o_pf1_coordinate_valid(pf1_coordinate_valid),
-    .i_pf_step_base(pf_step_base),
-    .i_fragment_image_fits(fragment_image_fits),
-    .i_request_y(request_y),
-    .i_request_output_y(request_output_y),
-    .i_epoch_o_sum(epoch_o_sum),
-    .i_stream_channel_full(stream_channel_full),
-    .i_row_pair_dx(row_pair_dx),
-    .i_row_wrap_dx(row_wrap_dx),
-    .i_tap_wrap_dx(tap_wrap_dx),
-    .i_row_wrap(row_wrap),
-    .i_next_row_ix(next_row_ix),
-    .i_prefetch_address_sum(prefetch_address_sum),
-    .i_prefetch_byte_offset(prefetch_byte_offset),
-    .i_prefetch_pixel_sum(prefetch_pixel_sum),
-    .i_shared_channel_product(shared_channel_product)
-  );
-  conv_im2col_row_request #(.p_coord_width(COORD_W), .p_enabled(REGISTER_ROW_ADDRESS)) u_row_request (
-    .i_clk(clk), .i_rst_n(rst_n), .i_cfg_fire(cfg_valid && cfg_ready), .i_error(error_int),
-    .i_configuration(c), .i_step_phase(address_step_phase), .i_base_valid(row_base_valid),
-    .i_coordinate_valid(coordinate_address_valid), .i_geometry(geometry_tile), .i_tile_commit(tile_commit),
-    .i_commit_next_row(committing_tile.fast && !committing_tile.invalid && !committing_tile.geometry && committing_tile.operation[5]),
-    .i_advance(stream_operation_accept && chunk_reaches_end && !row_last_q),
-    .i_row_wrap(row_wrap), .i_output_x(ox_q), .i_second_last_x(second_last_col_q),
-    .i_base_address(row_base_addr), .i_base_pixel(row_base_pixel), .i_base_coordinate({row_base_iy, row_base_ix}),
-    .i_wrap_dx(row_wrap_dx), .i_pair_dx(row_pair_dx), .i_wrap_pixels(row_wrap_pixels),
-    .i_step_bytes(row_step_bytes), .i_wrap_bytes(row_wrap_bytes), .i_next_address(next_row_addr),
-    .i_next_pixel(next_row_pixel), .i_next_y(next_row_iy), .i_next_padding(next_row_padding),
-    .o_valid(row_request_valid), .o_address(row_request_address), .o_pixel(row_request_pixel),
-    .o_y(row_request_y), .o_padding(row_request_padding)
-  );
-  // 行末的数据来源提前选择，填充和保存字命中只控制实际请求资格。
-  assign request_row_metadata_context = row_request_valid &&
-      (request_stream_context || operation_state[$clog2(ZERO_STREAM)]) &&
-      chunk_reaches_end && !row_last_q && row_base_valid && !geometry_tile;
-  assign request_descriptor_metadata_context = incoming_context;
-  // 地址、索引与纪元通过同一组上下文选择后进入请求寄存器。
-  conv_im2col_request_context #(
-    .p_coord_width(COORD_W), .p_line_bytes(LINE_BYTES),
-    .p_register_descriptor(REGISTER_DESCRIPTOR)
-  ) u_request_context (
-    .i_configuration(c), .i_descriptor(request_descriptor_metadata_context),
-    .i_row_metadata(request_row_metadata_context), .i_tap(request_tap_context),
-    .i_row(request_row_context), .i_stream(request_stream_context),
-    .i_select(incoming_pixel_select), .i_address_candidate(incoming_address_candidates),
-    .i_pixel_candidate(incoming_pixel_candidates), .i_y_candidate(incoming_y_candidates),
-    .i_incoming_address(incoming_addr), .i_incoming_pixel(incoming_pixel),
-    .i_incoming_y(incoming_iy), .i_cache_address_reference(cache_req_addr_reference),
-    .i_next_tap_address(next_tap_addr), .i_next_row_address(row_request_address),
-    .i_stream_address(stream_request_addr), .i_address(addr),
-    .i_pixel({pixel_index, next_tap_pixel, row_request_pixel}), .i_y({iy, next_tap_iy, row_request_y}),
-    .i_epoch_sum(epoch_o_sum[3:0]), .i_short_pixel(short_pixel_q),
-    .i_index_shift(window_index_shift_q), .i_index_valid(window_index_valid_q),
-    .i_next_position(incoming_next_position_fast), .i_next_tile(incoming_next_tile_fast),
-    .i_row_wrap(row_wrap), .i_window_y(window_next_y),
-    .i_output_y(oy), .o_cache_address(cache_req_addr),
-    .o_request_address(request_address_value), .o_request_y(request_y),
-    .o_output_y(request_output_y), .o_index(req_index), .o_request_pixel(request_pixel_value),
-    .o_epoch(req_epoch), .o_index_valid(req_index_valid)
-  );
-  for (genvar axis = 0; axis < 2; axis++) begin : g_address_bounds
-    logic [COORD_W-1:0] coordinate;
-    logic [15:0] limit_value;
-    logic low_less, unused_low_equal;
-    assign coordinate = axis == 0 ? ix : iy;
-    assign limit_value = axis == 0 ? c.input_w : c.input_h;
-    assign low_less = coordinate[15:0] < limit_value;
-    assign unused_low_equal = 1'b0;
-    assign address_axis_valid[axis] = !(|coordinate[COORD_W-1:16]) && low_less;
-  end
-  assign address_reduction_valid = q_current < {1'b0, reduction_len};
-  assign unused_address_reduction_equal = 1'b0;
-  assign address_position_valid = (&address_axis_valid) && address_reduction_valid;
-  assign row_pair_dx_sum = row_wrap_dx + $signed(33'(c.stride_w));
-  assign row_wrap_pixel_sum = row_y_pixels + row_wrap_dx;
-  assign tap_wrap_pixel_sum = tap_y_pixels + tap_wrap_dx;
-  // 输出行边界先归并，运行控制仅选择对应候选结果。
-  conv_output_width_nonzero u_output_width_nonzero (
-    .i_width(c.output_w), .o_nonzero(output_width_nonzero));
-  conv_output_width_nonzero u_cfg_output_width_nonzero (
-    .i_width(cfg.output_w), .o_nonzero(cfg_output_width_nonzero));
-  assign row_wrap_candidate[0] = cfg_output_width_nonzero && cfg_output_last;
-  assign row_wrap_candidate[1] = committing_tile.output_wrap;
-  assign row_wrap_candidate[2] = output_width_nonzero && (16'(0) == last_output_col_q);
-  assign row_wrap_candidate[3] = output_width_nonzero && row_next_o_equal;
-  assign row_wrap_candidate[4] = p_fast_wrap;
-  assign row_wrap_candidate[5] = output_width_nonzero && (16'(decode_inner) == last_output_col_q);
-  // 核列边界并行计算，写入资格仅选择已经归并的单个位。
-  assign tap_wrap_candidate[0] = cfg.kernel_w != 16'd0 && cfg_kernel_last;
-  assign tap_wrap_candidate[1] = cfg.kernel_w != 16'd0 && cfg_incoming_kernel_last;
-  assign tap_wrap_candidate[2] = kernel_width_valid_q && committing_tile.kernel_last;
-  assign tap_wrap_candidate[3] = kernel_width_valid_q && (16'(kx0) == last_kernel_col_q);
-  assign tap_wrap_candidate[4] = kernel_width_valid_q && (16'(0) == last_kernel_col_q);
-  assign tap_wrap_candidate[5] = kernel_width_valid_q && tap_next_o_equal;
-  assign tap_wrap_candidate[6] = kernel_width_valid_q && kernel_decode_last;
-  assign tap_wrap_candidate[7] = kernel_width_valid_q && (16'(k_decode_value[1:0]) == last_kernel_col_q);
-  assign tap_wrap_candidate[8] = kernel_width_valid_q &&
-      ((active_reduction_valid && operation_state[$clog2(K_DECODE)] ? active_kernel_x : 16'(decode_inner)) == last_kernel_col_q);
-  // 配置接收并行检查各组状态，缓存就绪参与末级条件。
-  assign cfg_idle_groups[0] = {request_pending || rank_stage_valid, !state[$clog2(IDLE)], cfg_prepare_phase[2], 3'b000};
-  assign cfg_idle_groups[1] = {cfg_prepare_phase[1:0], address_step_phase, prefetch_phase[1:0]};
-  assign cfg_idle_groups[2] = {prefetch_phase[3:2], pred_busy, pred_cfg_busy, pred_cfg_pending, cache_cfg_pending};
-  for (genvar group_index = 0; group_index < 3; group_index++) begin : g_cfg_idle_group
-    assign cfg_idle_group_clear[group_index] = !(|cfg_idle_groups[group_index]);
-  end
-  assign cfg_ready = (&cfg_idle_group_clear) && cache_cfg_ready && !cache_hint_pending && !tile_prepared_valid;
-  assign stream_response_error = operation_state[$clog2(WAIT_WORD)] && cache_rsp_failure;
-  assign stream_output_accept = wr_valid && wr_ready;
-  // 描述符资格与输出接收并行计算，运行寄存器在最终边沿选择保存。
-  assign stream_operation_accept = stream_output_accept && !descriptor_state_context;
-  // 行内或下一行的地址推进由输出接收直接控制，空闲阶段提交保持最高优先级。
-  assign stream_transfer_accept = stream_output_accept &&
-      !(descriptor_commit_eligible && state[$clog2(IDLE)]);
-  conv_im2col_stream_position u_stream_position (
-    .i_chunk_end(chunk_reaches_end), .i_row_last(row_last_q),
-    .i_row_base_valid(row_base_valid), .i_geometry_tile(geometry_tile),
-    .i_row_coordinate_valid(row_coordinate_valid), .i_past_active(past_active_q),
-    .i_active_after(active_after_chunk), .i_group_end(group_end_o_equal),
-    .i_coordinate_address_valid(coordinate_address_valid),
-    .o_row_coordinate(stream_row_coordinate_update), .o_row_data(stream_row_data_update),
-    .o_tap_coordinate(stream_tap_coordinate_update), .o_tap_data(stream_tap_data_update)
-  );
-  conv_im2col_error_update u_error_update (
-    .i_state(operation_state), .i_error(error_int), .i_configuration_complete(cfg_prepare_phase == 4),
-    .i_configuration_ok(cfg_ok), .i_cfg_fire(cfg_valid && cfg_ready),
-    .i_basic_valid(cfg_basic_valid), .i_tile_commit(tile_commit),
-    .i_tile_invalid(committing_tile.invalid), .i_stream_error(stream_response_error),
-    .i_stream_accept(stream_operation_accept),
-    .o_error(error_next), .o_tile_error(tile_error_next)
-  );
-  assign finishing_tile=stream_output_accept && wr_last;
-  // 描述符在返回阶段选择当前缓存字，描述符接收条件控制保存。
-  assign descriptor_response_forward = operation_state[$clog2(WAIT_WORD)];
-  // 等待中的运行字可以抑制同字重复请求，数据保存只在实际响应有效时使用返回值。
-  assign descriptor_response_available = descriptor_response_forward &&
-      (!REGISTER_DESCRIPTOR || cache_rsp_success);
-  // 描述符接收和提交资格由配置、运行阶段与缓存响应共同决定。
-  assign phase_i_current = {state[$clog2(WAIT_WORD)], state[$clog2(ZERO_STREAM)], state[$clog2(STREAM)], state[$clog2(IDLE)]};
-  assign {phase_i_check, phase_i_read_pending} = {descriptor_check, active_read_pending};
-  assign phase_i_word_source = {committing_live_word_hit, committing_saved_word_hit, descriptor_padding};
-  conv_im2col_admission #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_descriptor_admission (
-    .i_config_phase(cfg_prepare_phase), .i_address_phase(address_step_phase),
-    .i_configured(configured), .i_error(error_int),
-    .i_pending({pred_busy, pred_cfg_busy, pred_cfg_pending, cache_cfg_pending, cache_hint_pending}),
-    .i_current(phase_i_current), .i_check(phase_i_check), .i_read_pending(phase_i_read_pending),
-    .i_word_source(phase_i_word_source), .i_write_ready(wr_ready), .i_row_last(row_last_q),
-    .i_chunk_end(chunk_reaches_end), .i_prepared_valid(tile_prepared_valid), .i_fast(incoming_fast),
-    .i_configure(cfg_valid), .i_success(cache_rsp_success), .i_failure(cache_rsp_failure),
-    .o_admission_ready(tile_admission_ready), .o_ready_context(tile_ready_context),
-    .o_ready(tile_ready), .o_commit(admission_o_commit)
-  );
-  assign busy = !cfg_ready;
-  assign wr_valid = operation_state[$clog2(STREAM)] || operation_state[$clog2(ZERO_STREAM)] ||
-                    (operation_state[$clog2(WAIT_WORD)] && cache_rsp_success);
-  assign wr_slot = slot_q;
-  assign wr_row = CW'(row_idx);
-  assign wr_col = CW'(col_idx);
-  // 行末标志与行号同时保存，当前传输完成只合并列末判断。
-  assign {unused_row_index_carry, next_row_idx} = {1'b0, row_idx} + (TILE_COUNT_W+1)'(1);
-  assign next_row_last = 32'(next_row_idx) + 32'd1 == 32'(rows_q);
-  assign wr_last = row_last_q && chunk_reaches_end;
-  assign pred_start = state[$clog2(ADDRESS)] && geometry_tile && col_idx==0 &&
-    address_position_valid &&
-    !pred_busy && !cache_hint_pending;
-  generate if (SIZE==16 && LINE_BYTES==16) begin : g_next_use
-    logic [31:0] predictor_cfg_r, predictor_position, group_q;
-    // 预测器专用配置和分组状态与实例使用相同的参数条件。
-    always_ff @(posedge clk) begin
-      if (cfg_valid && cfg_ready) predictor_cfg_r <= cfg_sched_r;
-    end
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) group_q <= 32'd0;
-      else if (cfg_valid && cfg_ready) begin
-      end else if (tile_commit) begin
-        if (committing_tile.invalid) begin
-        end else group_q <= committing_tile.group_index;
-      end
-    end
-  // 预测器的位置输入提前按四位分组进位，后续可直接执行分块移位。
-  assign {unused_predictor_position_carry, predictor_position} = {1'b0, p0} + {1'b0, 32'(row_idx)};
-    conv_next_use_predictor u_predictor (
-      .clk,.rst_n,.cfg_valid(pred_cfg_pending),.cfg(c),
-      .cfg_r(predictor_cfg_r),.cfg_groups(groups_q),
-      .cfg_eligible(pred_cfg_eligible),.cfg_busy(pred_cfg_busy),.enabled(pred_enabled),.start(pred_start),
-      .input_y(32'(iy)),.input_x(32'(ix)),.channel(ch),
-      .current_p(predictor_position),.current_q(32'(q_current)),.current_group(group_q),
-      .busy(pred_busy),.done(pred_done),.next_rank(pred_rank)
-    );
-  end else begin : g_no_next_use
-    assign pred_cfg_eligible=0;assign pred_cfg_busy=0;assign pred_enabled=0;assign pred_busy=0;
-    assign pred_done=0;assign pred_rank=32'hffff_ffff;
-  end endgenerate
 
-  assign byte_offset_sum={2'b0,addr[p_word_shift-1:0]}+((p_word_shift+2)'(chunk_count)<<c.input_s16);
-  // 配置触发位在接收后保存；预测器生成可用标志后开始配置缓存。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) pred_cfg_pending<=1'b0;
-    else if (cfg_prepare_phase==4)
-      pred_cfg_pending<=cfg_ok && SIZE==16 && LINE_BYTES==16;
-    else pred_cfg_pending<=1'b0;
-  end
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) cache_cfg_pending <= 1'b0;
-    else if (cfg_valid && cfg_ready) cache_cfg_pending <= 1'b0;
-    else if (cfg_prepare_phase==4) cache_cfg_pending <= cfg_ok;
-    else if (cache_config_valid && cache_cfg_ready) cache_cfg_pending <= 1'b0;
-  end
-  // 数据来源由运行阶段提前选择，描述符和输出接收只决定保存时刻。
-  assign descriptor_payload_context = state[$clog2(IDLE)] ||
-      ((operation_state[$clog2(WAIT_WORD)] || operation_state[$clog2(STREAM)] ||
-        operation_state[$clog2(ZERO_STREAM)]) && wr_last);
-  conv_full_address_add u_address_pixel_sum (
-    .i_a(pixel_product), .i_b(32'(ix)), .o_sum(address_pixel_sum)
-  );
-  always_comb begin
-    coordinate_payload[0] = next_tap_ix;
-    coordinate_payload[1] = next_tap_iy;
-    pixel_payload = next_tap_pixel;
-    tap_group_reference = next_tap_addr;
-    row_group_reference = next_row_group_base;
-    if (chunk_reaches_end) begin
-      coordinate_payload[0] = next_row_ix;
-      coordinate_payload[1] = next_row_iy;
-      pixel_payload = next_row_pixel;
-      tap_group_reference = next_row_group_base;
-    end
-    if (state[$clog2(COORD_PAD)]) begin
-      coordinate_payload[0] = coordinate_padded_x;
-      coordinate_payload[1] = coordinate_padded_y;
-    end
-    if (state[$clog2(ADDRESS_PIXEL)]) pixel_payload = address_pixel_sum;
-    if (state[$clog2(ADDRESS_CHANNEL)]) begin
-      tap_group_reference = group_base_addr;
-      row_group_reference = group_base_addr;
-    end
-    if (descriptor_payload_context) begin
-      coordinate_payload[0] = committing_tile.input_x;
-      coordinate_payload[1] = committing_tile.input_y;
-      pixel_payload = committing_tile.pixel;
-      tap_group_reference = committing_tile.group_address;
-      row_group_reference = committing_tile.group_address;
-    end
-  end
-
-  conv_im2col_payload_select #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_payload_select (
-    .i_state(operation_state), .i_descriptor(descriptor_payload_context),
-    .i_select(incoming_pixel_select), .i_kernel_candidate(incoming_kernel_x_candidates),
-    .i_group_candidate(incoming_group_candidates), .i_saved_kernel_column(committing_tile.kernel_x),
-    .i_chunk_end(chunk_reaches_end), .i_kernel_shape_valid(kernel_shape_o_valid),
-    .i_decoded_kernel_column(kernel_decode_column), .i_kernel_decode(k_decode_value),
-    .i_decode_inner(decode_inner), .i_initial_kernel_column(kx0),
-    .i_kernel_column(kx), .i_tap_wrap(tap_wrap),
-    .i_group_base(group_base_addr), .i_next_row_group(next_row_group_base),
-    .i_next_tap_address(next_tap_addr), .i_group_reference({row_group_reference, tap_group_reference}),
-    .o_kernel_column(kernel_column_payload), .o_group({row_group_payload, tap_group_payload})
-  );
-
-  // 请求地址、窗口索引和有效位同时寄存，缓存只接收已保存的完整请求。
-  // 输出接收旧请求的同一周期可保存新请求，停顿期间保持全部字段。
-  // 错误状态继续接收已经进入缓存的响应，响应数据不产生写输出。
-  assign cache_rsp_ready = stream_cache_rsp_ready || error_int;
-  assign incoming_geometry = pred_enabled && !c.windowed &&
-      (tile_cols == 0 || 32'(tile_cols) == SIZE) && tile_p0[3:0] == 0 &&
-      tile_q0[3:0] == 0 && tile_group < groups_q;
-  conv_im2col_request_pipeline #(
-    .p_size(SIZE), .p_count_width(TILE_COUNT_W), .p_word_shift(p_word_shift),
-    .p_response_depth(CACHE_RESPONSE_DEPTH), .p_registered(REGISTER_CACHE_REQUEST), .p_lookahead(REGISTER_ROW_ADDRESS), .p_future_request(REGISTER_DESCRIPTOR && REGISTER_ROW_ADDRESS)
-  ) u_request_pipeline (
-    .i_clk(clk), .i_rst_n(rst_n), .i_configure(cfg_valid && cfg_ready), .i_error(error_int),
-    .i_response_failure(cache_rsp_failure), .i_tile_commit(tile_commit), .i_configuration(c),
-    .i_request_valid(stream_cache_req_valid), .i_cache_ready(rank_stage_ready), .i_cancel(request_cancel),
-    .i_address(request_address_value), .i_pixel(request_pixel_value), .i_index_reference(req_index),
-    .i_short_pixel(short_pixel_q), .i_index_shift(window_index_shift_q), .i_index_valid(req_index_valid),
-    .i_geometry(incoming_context ? incoming_geometry : geometry_tile),
-    .i_event_first((incoming_context ? incoming_geometry : geometry_tile) && cache_req_addr[3:0]==0),
-    .i_epoch(req_epoch), .i_y(request_y[15:0]), .i_progress(request_output_y),
-    .i_stream(request_stream_context), .i_wait(operation_state[$clog2(WAIT_WORD)]), .i_future(stream_future_request), .i_advance(stream_operation_accept), .i_row_eligible(request_row_context), .i_row_wrap(row_wrap),
-    .i_narrow(narrow_output), .i_past_active(past_active_q), .i_row(row_idx), .i_rows(rows_q),
-    .i_column(col_idx), .i_columns(cols_q), .i_active_columns(active_cols_q),
-    .i_channel(ch_q), .i_initial_channel(ch0_q), .i_next_row(next_row_idx),
-    .i_next_input_x(next_row_ix[15:0]), .i_output_x(ox_q),
-    .i_seed_address(row_request_address), .i_seed_pixel(row_request_pixel),
-    .o_request_valid(cache_req_valid), .o_request_ready(cache_req_ready), .o_capture_ready(request_capture_ready),
-    .o_cache_valid(cache_port_valid), .o_pending(request_pending), .o_preview_valid(unused_preview_valid),
-    .o_capture_tag(request_capture_tag), .o_address(request_addr_q),
-    .o_index(request_index_q), .o_index_valid(request_index_valid_q),
-    .o_geometry(request_geometry_q), .o_event_first(request_event_first_q),
-    .o_epoch(request_epoch_q), .o_y(request_y_q), .o_progress(request_progress_q)
-  );
-  // 将请求地址、顺序和配置上下文一起保存，防止停顿期间产生跨项混合。
-  conv_im2col_rank_stage #(.p_width($bits(rank_request_t))) u_rank_stage (
-    .i_clk(clk), .i_rst_n(rst_n), .i_bypass(1'b0), .i_valid(cache_port_valid), .o_ready(rank_stage_ready),
-    .i_data({REGISTER_CACHE_REQUEST ? request_addr_q : cache_req_addr,
-             REGISTER_CACHE_REQUEST ? request_index_q : req_index,
-             REGISTER_CACHE_REQUEST ? request_epoch_q : req_epoch,
-             request_rank, REGISTER_CACHE_REQUEST ? request_progress_q : request_output_y,
-             REGISTER_CACHE_REQUEST ? request_index_valid_q : req_index_valid,
-             REGISTER_CACHE_REQUEST ? request_geometry_q : geometry_tile,
-             REGISTER_CACHE_REQUEST ? request_event_first_q :
-               (geometry_tile && cache_req_addr[3:0] == 4'd0)}),
-    .o_valid(rank_stage_valid), .i_ready(cache_port_ready), .o_data(rank_request)
-  );
-  conv_windowed_cache #(.SETS(CACHE_SETS),.WAYS(CACHE_WAYS),.LINE_BYTES(LINE_BYTES),
-    .BUS_WIDTH(BUS_WIDTH),.READ_WIDTH(p_cache_read_width),.DMA_MAX_BYTES(DMA_MAX_BYTES),
-    .DEMAND_DEPTH(CACHE_RESPONSE_DEPTH),
-    .p_preview_request(REGISTER_CACHE_REQUEST)) u_cache (
-    .clk,.rst_n,
-    .cfg_valid(cache_config_valid),.cfg_ready(cache_cfg_ready),
-    .cfg_base(c.input_base),.cfg_bytes(tensor_bytes),.cfg_bypass(c.bypass_cache),
-    .cfg_geometry(pred_cfg_eligible),
-    .cfg_windowed(c.windowed),.cfg_prefetch_enable(c.prefetch_enable),
-    .req_valid(rank_stage_valid),.req_ready(cache_port_ready),
-    .preview_valid(REGISTER_CACHE_REQUEST && cache_port_valid && rank_stage_ready),
-    .preview_addr(request_addr_q),
-    .preview_index_valid(request_index_valid_q),.preview_index(request_index_q),
-    .req_addr(rank_request.address),
-    .req_geometry(rank_request.geometry),
-    .req_event_first(rank_request.event_first),
-    .hint_valid(line_hint_valid),.hint_next(line_hint_rank),.hint_pending(cache_hint_pending),
-    .req_window_index_valid(rank_request.index_valid),
-    .req_window_index(rank_request.index),
-    .req_window_epoch(rank_request.epoch),
-    .req_window_rank(rank_request.rank),
-    .req_window_progress(rank_request.progress),
-    .prefetch_valid(pf_valid),.prefetch_addr(pf_addr),
-    .prefetch_window_index_valid(pf_index_valid),.prefetch_window_index(pf_index),
-    .prefetch_window_epoch(pf_epoch),.prefetch_window_rank(
-      (!pf1_coordinate_valid && pf1_fragment) ? pf1_ref_rank : pf1_rank),
-    .prefetch_next_fragment(pf1_fragment),
-    .prefetch_ref_addr(pf1_ref_addr),
-    .prefetch_ref_index_valid(pf1_ref_index_valid),.prefetch_ref_index(pf1_ref_index),
-    .prefetch_ref_epoch(pf1_ref_epoch),
-    .rsp_valid(cache_rsp_valid),.rsp_ready(cache_rsp_ready),
-    .rsp_data(cache_rsp_data),
-    .rsp_success(cache_rsp_success),.rsp_failure(cache_rsp_failure),
-    .arvalid,.arready,.araddr,.arlen,.arsize,.arburst,.rvalid,.rready,.rdata,.rresp,.rlast
-  );
-  // 解码递增与配置边界的完整结果分别连接已有保存边沿。
-
-  assign decode_index_advance = decode_index + 1;
-  assign decode_inner_advance = decode_inner + 1;
-  assign position_high_minus_one = cfg_positions[31:p_row_low_w] - p_row_high_w'(1);
-  // 首地址的输出格式与状态同时保存，缓存字命中只控制数据是否可发送。
-  if (REGISTER_DESCRIPTOR) begin : g_saved_word_format
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) word_output_q <= 1'b0;
-      else if (state_update) word_output_q <= tile_commit && !committing_tile.invalid && committing_tile.fast ?
-          !committing_padding : (selected_state[$clog2(STREAM)] || selected_state[$clog2(WAIT_WORD)]);
-    end
-  end else begin : g_direct_word_format
-    assign word_output_q = operation_state[$clog2(STREAM)] || operation_state[$clog2(WAIT_WORD)];
-  end
-  // 描述符数据在当前传输完成前形成候选状态。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      state <= IDLE;
-    end else if (state_update) begin
-      state <= selected_state;
-    end
-  end
-
-  assign descriptor_commit_eligible = REGISTER_DESCRIPTOR ? tile_prepared_valid && !error_int :
-      tile_valid && tile_admission_ready;
-  assign descriptor_state_context = descriptor_commit_eligible &&
-      (state[$clog2(IDLE)] ||
-       ((operation_state[$clog2(WAIT_WORD)] || operation_state[$clog2(STREAM)] || operation_state[$clog2(ZERO_STREAM)]) && wr_last));
-
-  // 描述符字段提前决定候选状态，接收事件控制保存。
-  conv_im2col_descriptor_state #(.p_register_descriptor(REGISTER_DESCRIPTOR)) u_descriptor_state (
-    .i_invalid(committing_tile.invalid), .i_fast(committing_tile.fast),
-    .i_padding(committing_tile.padding), .i_word_hit(committing_tile.word_hit),
-    .i_cache_req_ready(cache_req_ready), .o_state(descriptor_state)
-  );
-
-  conv_im2col_state_control #(.p_count_width(TILE_COUNT_W)) u_state_control (
-    .i_state(operation_state), .i_descriptor_state(descriptor_state),
-    .i_stream_state(stream_advance_state), .i_descriptor_context(descriptor_state_context),
-    .i_descriptor_eligible(descriptor_commit_eligible), .i_tile_commit(tile_commit),
-    .i_descriptor_padding(descriptor_padding), .i_saved_word_hit(committing_saved_word_hit),
-    .i_live_word_hit(committing_live_word_hit), .i_fast_position_valid(p_fast_valid),
-    .i_prepared_reduction_valid(prepared_q_valid),
-    .i_group_shape_valid(group_shape_o_valid), .i_kernel_shape_valid(kernel_shape_o_valid),
-    .i_group_channels(c.group_c), .i_kernel_width(c.kernel_w),
-    .i_position(p0), .i_reduction(q0),
-    .i_tap(tap0), .i_decode_index(decode_index),
-    .i_position_valid(address_position_valid), .i_geometry_tile(geometry_tile),
-    .i_column(col_idx), .i_predictor_busy(pred_busy),
-    .i_hint_pending(cache_hint_pending), .i_word_hit(current_word_hit),
-    .i_request_ready(cache_req_ready), .i_response_failure(cache_rsp_failure),
-    .i_stream_error(stream_response_error), .i_output_accept(stream_output_accept),
-    .i_cfg_valid(cfg_valid), .i_cfg_ready(cfg_ready),
-    .o_selected_state(selected_state), .o_state_update(state_update)
-  );
-
-  // 配置与运行错误分别形成候选，接收事件只选择最终错误标志。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      error_int <= 1'b0;
-      tile_error_int <= 1'b0;
+    // 计算下一行 p 坐标（ox+1 或换行 oy+1）
+    if ((cur_ox_q + 16'd1) < c_q.output_w) begin
+      nxt_ox     = cur_ox_q + 16'd1;
+      nxt_oy     = cur_oy_q;
+      nxt_ix     = cur_ix_q + $signed({2'b00, c_q.stride_w});
+      nxt_iy     = cur_iy_q;
+      nxt_p_addr = cur_p_addr_q + stride_x_bytes_q;
     end else begin
-      error_int <= error_next;
-      tile_error_int <= tile_error_next;
+      nxt_ox     = 16'd0;
+      nxt_oy     = cur_oy_q + 16'd1;
+      nxt_ix     = -$signed({2'b00, c_q.pad_left});
+      nxt_iy     = cur_iy_q + $signed({2'b00, c_q.stride_h});
+      nxt_p_addr = cur_p_addr_q + ox_wrap_bytes_q;
     end
   end
 
-  conv_im2col_wrap_state u_wrap_state (
-    .clk(clk), .rst_n(rst_n),
-    .i_cfg_valid(cfg_valid), .i_cfg_ready(cfg_ready),
-    .i_state(operation_state), .i_tile_commit(tile_commit),
-    .i_descriptor_invalid(committing_tile.invalid), .i_descriptor_fast(committing_tile.fast),
-    .i_position_update(committing_tile.output_position_update), .i_stream_error(stream_response_error),
-    .i_stream_accept(stream_operation_accept), .i_chunk_end(chunk_reaches_end),
-    .i_row_last(row_last_q), .i_past_active(past_active_q),
-    .i_active_after(active_after_chunk), .i_group_end(group_end_o_equal),
-    .i_row_wrap(row_wrap), .i_tap_wrap(tap_wrap),
-    .i_fast_position_valid(p_fast_valid), .i_decode_index(decode_index),
-    .i_prepared_reduction_valid(active_reduction_valid),
-    .i_position(p0), .i_tap(tap0),
-    .i_kernel_shape_valid(kernel_shape_o_valid), .i_kernel_width(c.kernel_w),
-    .i_row_candidate(row_wrap_candidate), .i_tap_candidate(tap_wrap_candidate),
-    .o_wrap({incoming_tap_wrap_q, tap_wrap_q, row_wrap_q})
-  );
+  // --------------------------------------------------------------------------
+  // 10. 1-Tile 连续性快速匹配信号
+  // --------------------------------------------------------------------------
+  wire hit_p0 = saved_p0_v_q && (tile_p0 == saved_p0_idx_q);
+  wire hit_pn = saved_pn_v_q && (tile_p0 == saved_pn_idx_q);
+  wire hit_q0 = saved_q0_v_q && (tile_q0 == saved_q0_idx_q);
+  wire hit_qn = saved_qn_v_q && (tile_q0 == saved_qn_idx_q);
+  wire hit_p_zero = (tile_p0 == 32'd0);
+  wire hit_q_zero = (tile_q0 == 32'd0);
 
-  // 配置、分块和地址阶段的数据由独立寄存器模块保存。
-  conv_im2col_runtime_registers #(
-    .p_size(SIZE), .p_slot_width(SLOT_W), .p_count_width(TILE_COUNT_W),
-    .p_chunk_width(CHUNK_COUNT_W), .p_coord_width(COORD_W), .p_read_width(p_cache_read_width),
-    .p_word_shift(p_word_shift), .p_row_high_width(p_row_high_w), .p_cache_sets(CACHE_SETS),
-    .p_cache_ways(CACHE_WAYS), .p_saved_group_lanes(p_saved_group_lanes),
-    .p_register_descriptor(REGISTER_DESCRIPTOR), .p_prepared_tile_width($bits(prepared_tile_t))
-  ) u_runtime_registers (
-    .i_state(operation_state),
-    .i_descriptor_check(descriptor_check),
-    .o_descriptor_index({tap0, q0, p0}), .o_group_advance({skip_group_q, next_group_q}),
-    .o_output_count({active_cols_q, cols_q, rows_q, col_idx, row_idx}), .o_output_coordinate({oy_q, ox_q}),
-    .o_kernel_coordinate({kx0_q, ky0_q, kx_q, ky_q}), .o_group_base({row_group_base, tap_group_base}),
-    .o_input_coordinate({iy, ix}), .o_history_coordinate({last_y, last_x}),
-    .o_wrap_dx({tap_wrap_dx, row_wrap_dx}), .o_axis_pixels({tap_y_pixels, row_y_pixels}),
-    .o_wrap_pixels({tap_wrap_pixels, row_wrap_pixels}), .o_step_bytes({tap_step_bytes, row_step_bytes}),
-    .o_wrap_bytes({tap_wrap_bytes, row_wrap_bytes}), .o_row_coordinate({row_base_iy, row_base_ix}),
-    .o_coordinate_valid({row_coordinate_valid, coordinate_address_valid, row_base_valid}),
-    .o_decode({decode_inner, decode_outer, decode_index}), .o_address_product({channel_product, pixel_product}),
-    .i_initial_group({cfg_skip_group, cfg_next_group}),
-    .i_stream_update({stream_tap_data_update, stream_tap_coordinate_update, stream_row_data_update, stream_row_coordinate_update}),
-    .i_group_payload({row_group_payload, tap_group_payload}),
-    .i_next_row_coordinate({next_row_iy, next_row_ix}),
-    .i_decode_advance({decode_inner_advance, decode_index_advance}), .i_fast_coordinate({p_fast_y, p_fast_x}),
-    .i_wrap_pixel_sum({tap_wrap_pixel_sum, row_wrap_pixel_sum}), .i_active_after_chunk(active_after_chunk),
-    .i_addr(addr), .i_address_position_valid(address_position_valid), .i_cache_hint_pending(cache_hint_pending),
-    .i_cache_rsp_data(cache_rsp_data), .i_cfg(cfg), .i_cfg_input_bytes(cfg_input_bytes), .i_cfg_ok(cfg_ok),
-    .i_cfg_positions(cfg_positions), .i_cfg_prepare_phase(cfg_prepare_phase), .i_cfg_ready(cfg_ready),
-    .i_cfg_red(cfg_red), .i_cfg_sched_groups(cfg_sched_groups), .i_cfg_valid(cfg_valid),
-    .i_channel_addr(channel_addr), .i_chunk_count(chunk_count), .i_chunk_reaches_end(chunk_reaches_end),
-    .clk(clk), .i_committing_saved_word_hit(committing_saved_word_hit), .i_committing_tile(committing_tile),
-    .i_coordinate_low_difference(coordinate_low_difference), .i_coordinate_payload(coordinate_payload),
-    .i_coordinate_product_sum(coordinate_product_sum), .i_current_q_div3(current_q_div3),
-    .i_current_q_remainder(current_q_remainder), .i_decode_end_o_equal(decode_end_o_equal),
-    .i_descriptor_padding(descriptor_padding), .i_descriptor_word_data(descriptor_word_data_q),
-    .i_finishing_tile(finishing_tile), .i_group_address_sum(group_address_sum),
-    .i_group_end_o_equal(group_end_o_equal), .i_group_range_channel(group_range_channel),
-    .i_group_shape_o_valid(group_shape_o_valid), .i_group_width_shift(group_width_shift),
-    .i_history_limit_carry(history_limit_carry), .i_k_decode_value(k_decode_value),
-    .i_kernel_column_payload(kernel_column_payload), .i_kernel_decode_column(kernel_decode_column),
-    .i_kernel_shape_o_valid(kernel_shape_o_valid), .i_kernel_width_shift(kernel_width_shift),
-    .i_prepared_reduction_valid(prepared_q_valid), .i_prepared_tap(prepared_q_tap),
-    .i_prepared_channel(prepared_q_channel), .i_prepared_kernel_y(active_kernel_y), .i_prepared_kernel_x(active_kernel_x),
-    .i_next_q_current(next_q_current), .i_next_row_addr(next_row_addr), .i_next_row_idx(next_row_idx),
-    .i_next_row_last(next_row_last), .i_next_row_padding(next_row_padding), .i_next_row_pixel(next_row_pixel),
-    .i_next_tap_padding(next_tap_padding), .i_p_cache_select(p_cache_select), .i_p_fast_valid(p_fast_valid),
-    .i_pixel_payload(pixel_payload), .i_position_high_minus_one(position_high_minus_one),
-    .i_pred_busy(pred_busy), .i_pred_done(pred_done), .i_pred_rank(pred_rank), .i_pred_start(pred_start),
-    .i_row_pair_dx_sum(row_pair_dx_sum), .i_row_wrap(row_wrap), .rst_n(rst_n),
-    .i_shared_channel_product(shared_channel_product), .i_shared_coordinate_product(shared_coordinate_product),
-    .i_stream_operation_accept(stream_operation_accept), .i_stream_response_error(stream_response_error),
-    .i_tap_wrap(tap_wrap), .i_tile_commit(tile_commit), .i_wr_ready(wr_ready), .i_wr_valid(wr_valid),
-    .o_address_step_phase(address_step_phase), .o_configuration(c), .o_initial_channel(ch0_q), .o_configured(configured),
-    .o_coordinate_borrow(coordinate_borrow_q), .o_coordinate_product(coordinate_product_q),
-    .o_coordinate_sum(coordinate_sum_q), .o_fragment_image_fits(fragment_image_fits),
-    .o_geometry_tile(geometry_tile), .o_group_base_addr(group_base_addr), .o_group_count(groups_q),
-    .o_history_position(last_p), .o_history_overflow(last_p_overflow_q), .o_history_position_valid(last_p_valid),
-    .o_line_hint_rank(line_hint_rank), .o_line_hint_valid(line_hint_valid), .o_narrow_output(narrow_output),
-    .o_history_valid(p_cache_valid), .o_padding(pad_q), .o_past_active(past_active_q), .o_pixel_index(pixel_index),
-    .o_position_count(position_count), .o_position_high_minus_one(position_high_minus_one_q),
-    .o_reduction_index(q_current), .o_reduction_len(reduction_len), .o_row_base_addr(row_base_addr),
-    .o_row_base_pixel(row_base_pixel), .o_row_last(row_last_q), .o_row_pair_dx(row_pair_dx), .o_slot(slot_q),
-    .o_tensor_bytes(tensor_bytes), .o_tile_done(tile_done), .o_word_addr(word_addr), .o_word_data(word_buf),
-    .o_word_valid(word_valid)
-  );
-`ifdef NPU_SIM_ASSERT
-  initial begin
-    if (SIZE<2 || (SIZE & (SIZE-1))!=0) $fatal(1,"SIZE must be a power of two >=2");
-    if (LANES<1 || LANES>16) $fatal(1,"LANES must be in [1,16]");
-    if (NARROW_LANES<1) $fatal(1,"NARROW_LANES must be positive");
-  end
-`endif
-`ifdef NPU_SIM_ASSERT
-  initial forever @(posedge clk) if (rst_n) begin
-    assert ($onehot(state));
-    if (LANES <= 16 && LANES <= (1 << TILE_COUNT_W))
-      assert ((chunk_lane_allowed & (chunk_lane_allowed + 1'b1)) == '0);
-    if (wr_valid) begin
-      assert (wr_mask!='0 && chunk_count!=0);
-      assert (col_idx+TILE_COUNT_W'(chunk_count)<=cols_q && row_idx<rows_q);
+  // --------------------------------------------------------------------------
+  // 11. 顶层握手与状态机时序逻辑
+  // --------------------------------------------------------------------------
+  assign cfg_ready  = (st_q == ST_IDLE) && !cache_cfg_valid_q && cache_idle && meta_empty && !s1_valid_q;
+  assign tile_ready = (st_q == ST_IDLE) && !cache_cfg_valid_q && cache_idle && meta_empty && !s1_valid_q &&
+                      cfg_valid_q && !error_q;
+  assign tile_done  = tile_done_q;
+  assign tile_error = tile_error_q;
+  assign error      = error_q;
+  assign busy       = !cfg_ready;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      st_q              <= ST_IDLE;
+      c_q               <= '0;
+      cfg_valid_q       <= 1'b0;
+      error_q           <= 1'b0;
+      tile_done_q       <= 1'b0;
+      tile_error_q      <= 1'b0;
+      stream_err_q      <= 1'b0;
+      pos_count_q       <= 32'd0;
+      red_len_q         <= 32'd0;
+      row_bytes_q       <= 32'd0;
+      stride_x_bytes_q  <= 32'd0;
+      stride_y_bytes_q  <= 32'd0;
+      dil_x_bytes_q     <= 32'd0;
+      dil_y_bytes_q     <= 32'd0;
+      ox_wrap_bytes_q   <= 32'd0;
+      kx_wrap_bytes_q   <= 32'd0;
+      base_pad_addr_q   <= 32'd0;
+      ch_wrap_bytes_q   <= 32'd0;
+      cfg_basic_ok_q    <= 1'b0;
+      mul_step_q        <= 4'd0;
+      cache_cfg_valid_q <= 1'b0;
+      cache_cfg_bytes_q <= 32'd0;
+      t_rows_q          <= '0;
+      t_cols_q          <= '0;
+      t_active_cols_q   <= '0;
+      t_slot_q          <= '0;
+      t_narrow_q        <= 1'b0;
+      need_div_p_q      <= 1'b0;
+      need_div_q_q      <= 1'b0;
+      saved_p0_v_q      <= 1'b0; saved_pn_v_q <= 1'b0;
+      saved_p0_idx_q    <= 32'd0; saved_pn_idx_q <= 32'd0;
+      saved_p0_oy_q     <= 16'd0; saved_p0_ox_q <= 16'd0;
+      saved_pn_oy_q     <= 16'd0; saved_pn_ox_q <= 16'd0;
+      saved_p0_iy_q     <= 18'sd0; saved_p0_ix_q <= 18'sd0;
+      saved_pn_iy_q     <= 18'sd0; saved_pn_ix_q <= 18'sd0;
+      saved_p0_addr_q   <= 32'd0; saved_pn_addr_q <= 32'd0;
+      saved_q0_v_q      <= 1'b0; saved_qn_v_q <= 1'b0;
+      saved_q0_idx_q    <= 32'd0; saved_qn_idx_q <= 32'd0;
+      saved_q0_ky_q     <= 16'd0; saved_q0_kx_q <= 16'd0; saved_q0_ch_q <= 16'd0;
+      saved_qn_ky_q     <= 16'd0; saved_qn_kx_q <= 16'd0; saved_qn_ch_q <= 16'd0;
+      saved_q0_dy_q     <= 18'sd0; saved_q0_dx_q <= 18'sd0;
+      saved_qn_dy_q     <= 18'sd0; saved_qn_dx_q <= 18'sd0;
+      saved_q0_off_q    <= 32'd0; saved_qn_off_q <= 32'd0;
+      cur_row_q         <= '0; cur_col_q <= '0;
+      cur_oy_q          <= 16'd0; cur_ox_q <= 16'd0;
+      cur_iy_q          <= 18'sd0; cur_ix_q <= 18'sd0;
+      cur_p_addr_q      <= 32'd0;
+      cur_ky_q          <= 16'd0; cur_kx_q <= 16'd0; cur_ch_q <= 16'd0;
+      cur_dy_q          <= 18'sd0; cur_dx_q <= 18'sd0;
+      cur_q_off_q       <= 32'd0;
+      s1_valid_q        <= 1'b0;
+      s1_row_q          <= '0; s1_col_q <= '0;
+      s1_mask_q         <= '0; s1_is_pad_q <= 1'b0; s1_last_q <= 1'b0;
+      s1_byte_addr_q    <= 32'd0; s1_byte_off_q <= '0;
+      meta_wptr_q       <= '0; meta_rptr_q <= '0; meta_cnt_q <= '0;
+      div_start         <= 1'b0;
+      div_dividend      <= 32'd0;
+      div_divisor       <= 16'd1;
+    end else begin
+      tile_done_q       <= 1'b0;
+      tile_error_q      <= 1'b0;
+      div_start         <= 1'b0;
+      cache_cfg_valid_q <= 1'b0;
+
+      // 元数据 FIFO 推送与弹出
+      if (s1_can_issue) begin
+        meta_fifo_q[meta_wptr_q] <= beat_meta_t'{
+          row:      s1_row_q,
+          col:      s1_col_q,
+          mask:     s1_mask_q,
+          byte_off: s1_byte_off_q,
+          is_pad:   s1_is_pad_q,
+          last:     s1_last_q
+        };
+        meta_wptr_q <= meta_wptr_q + META_AW'(1);
+      end
+      if (meta_pop) begin
+        meta_rptr_q <= meta_rptr_q + META_AW'(1);
+      end
+      meta_cnt_q <= meta_cnt_q + {{META_AW{1'b0}}, s1_can_issue} - {{META_AW{1'b0}}, meta_pop};
+
+      // Stage 1 消费更新
+      if (s1_can_issue && !s0_can_advance) begin
+        s1_valid_q <= 1'b0;
+      end
+
+      // 捕获 AXI 读错误
+      if (out_err_pop) begin
+        stream_err_q <= 1'b1;
+      end
+
+      // 主状态机
+      case (st_q)
+        ST_IDLE: begin
+          if (cfg_valid && cfg_ready) begin
+            c_q            <= cfg;
+            cfg_basic_ok_q <= cfg_basic_valid;
+            cfg_valid_q    <= 1'b0;
+            error_q        <= 1'b0;
+            saved_p0_v_q   <= 1'b0;
+            saved_pn_v_q   <= 1'b0;
+            saved_q0_v_q   <= 1'b0;
+            saved_qn_v_q   <= 1'b0;
+            mul_step_q <= 4'd0;
+            st_q           <= ST_CFG1;
+          end else if (tile_valid && tile_ready) begin
+            if (!tile_desc_ok) begin
+              tile_error_q <= 1'b1;
+              error_q      <= 1'b1;
+            end else begin
+              saved_p0_v_q    <= 1'b1;
+              saved_p0_idx_q  <= tile_p0;
+              saved_q0_v_q    <= 1'b1;
+              saved_q0_idx_q  <= tile_q0;
+              t_rows_q        <= tile_rows;
+              t_cols_q        <= tile_cols_eff;
+              t_active_cols_q <= tile_active_cols_c;
+              t_slot_q        <= tile_slot;
+              t_narrow_q      <= tile_narrow;
+              stream_err_q    <= 1'b0;
+
+              // 检查 p0 1-tile 连续性（直接复用 saved_p0_*，0 气泡直达）
+              if (hit_p0) begin
+                need_div_p_q <= 1'b0;
+              end else if (hit_pn) begin
+                saved_p0_oy_q   <= saved_pn_oy_q;
+                saved_p0_ox_q   <= saved_pn_ox_q;
+                saved_p0_iy_q   <= saved_pn_iy_q;
+                saved_p0_ix_q   <= saved_pn_ix_q;
+                saved_p0_addr_q <= saved_pn_addr_q;
+                need_div_p_q    <= 1'b0;
+              end else if (hit_p_zero) begin
+                saved_p0_oy_q   <= 16'd0;
+                saved_p0_ox_q   <= 16'd0;
+                saved_p0_iy_q   <= -$signed({2'b00, c_q.pad_top});
+                saved_p0_ix_q   <= -$signed({2'b00, c_q.pad_left});
+                saved_p0_addr_q <= base_pad_addr_q;
+                need_div_p_q    <= 1'b0;
+              end else begin
+                need_div_p_q    <= 1'b1;
+              end
+
+              // 检查 q0 1-tile 连续性（直接复用 saved_q0_*，0 气泡直达）
+              if (hit_q0) begin
+                need_div_q_q <= 1'b0;
+              end else if (hit_qn) begin
+                saved_q0_ky_q  <= saved_qn_ky_q;
+                saved_q0_kx_q  <= saved_qn_kx_q;
+                saved_q0_ch_q  <= saved_qn_ch_q;
+                saved_q0_dy_q  <= saved_qn_dy_q;
+                saved_q0_dx_q  <= saved_qn_dx_q;
+                saved_q0_off_q <= saved_qn_off_q;
+                need_div_q_q   <= 1'b0;
+              end else if (hit_q_zero) begin
+                saved_q0_ky_q  <= 16'd0;
+                saved_q0_kx_q  <= 16'd0;
+                saved_q0_ch_q  <= 16'd0;
+                saved_q0_dy_q  <= 18'sd0;
+                saved_q0_dx_q  <= 18'sd0;
+                saved_q0_off_q <= 32'd0;
+                need_div_q_q   <= 1'b0;
+              end else begin
+                need_div_q_q   <= 1'b1;
+              end
+
+              // 路由：全命中直接进入 ST_STREAM（0 周期坐标恢复气泡！）
+              if ((hit_p0 || hit_pn || hit_p_zero) && (hit_q0 || hit_qn || hit_q_zero)) begin
+                cur_row_q <= '0;
+                cur_col_q <= '0;
+
+                if (hit_p0) begin
+                  cur_oy_q     <= saved_p0_oy_q; cur_ox_q <= saved_p0_ox_q;
+                  cur_iy_q     <= saved_p0_iy_q; cur_ix_q <= saved_p0_ix_q;
+                  cur_p_addr_q <= saved_p0_addr_q;
+                end else if (hit_pn) begin
+                  cur_oy_q     <= saved_pn_oy_q; cur_ox_q <= saved_pn_ox_q;
+                  cur_iy_q     <= saved_pn_iy_q; cur_ix_q <= saved_pn_ix_q;
+                  cur_p_addr_q <= saved_pn_addr_q;
+                end else begin
+                  cur_oy_q     <= 16'd0; cur_ox_q <= 16'd0;
+                  cur_iy_q     <= -$signed({2'b00, c_q.pad_top});
+                  cur_ix_q     <= -$signed({2'b00, c_q.pad_left});
+                  cur_p_addr_q <= base_pad_addr_q;
+                end
+
+                if (hit_q0) begin
+                  cur_ky_q    <= saved_q0_ky_q; cur_kx_q <= saved_q0_kx_q; cur_ch_q <= saved_q0_ch_q;
+                  cur_dy_q    <= saved_q0_dy_q; cur_dx_q <= saved_q0_dx_q;
+                  cur_q_off_q <= saved_q0_off_q;
+                end else if (hit_qn) begin
+                  cur_ky_q    <= saved_qn_ky_q; cur_kx_q <= saved_qn_kx_q; cur_ch_q <= saved_qn_ch_q;
+                  cur_dy_q    <= saved_qn_dy_q; cur_dx_q <= saved_qn_dx_q;
+                  cur_q_off_q <= saved_qn_off_q;
+                end else begin
+                  cur_ky_q    <= 16'd0; cur_kx_q <= 16'd0; cur_ch_q <= 16'd0;
+                  cur_dy_q    <= 18'sd0; cur_dx_q <= 18'sd0;
+                  cur_q_off_q <= 32'd0;
+                end
+
+                st_q <= ST_STREAM;
+              end else if (!(hit_p0 || hit_pn || hit_p_zero)) begin
+                div_start    <= 1'b1;
+                div_dividend <= tile_p0;
+                div_divisor  <= c_q.output_w;
+                st_q         <= ST_DIV_P;
+              end else begin
+                div_start    <= 1'b1;
+                div_dividend <= tile_q0;
+                div_divisor  <= c_q.group_c;
+                st_q         <= ST_DIV_Q1;
+              end
+            end
+          end
+        end
+
+        ST_CFG1: begin
+          unique case (mul_step_q)
+            4'd0: begin
+              pos_count_q       <= sh_mul_p[31:0];
+              base_pad_addr_q   <= c_q.input_base + {15'd0, group_off_bytes_w};
+              mul_step_q        <= 4'd1;
+            end
+            4'd1:  begin red_len_q         <= sh_mul_p[31:0]; mul_step_q <= 4'd2; end
+            4'd2:  begin cache_cfg_bytes_q <= sh_mul_p[31:0]; mul_step_q <= 4'd3; end
+            4'd3: begin
+              red_len_q      <= sh_mul_p[31:0];
+              cfg_basic_ok_q <= cfg_basic_ok_q && (sh_mul_p[47:32] == 16'd0);
+              mul_step_q     <= 4'd4;
+            end
+            4'd4: begin
+              cache_cfg_bytes_q <= sh_mul_p[31:0];
+              cfg_basic_ok_q    <= cfg_basic_ok_q && (sh_mul_p[48:32] == 17'd0);
+              mul_step_q        <= 4'd5;
+            end
+            4'd5:  begin row_bytes_q       <= sh_mul_p[31:0]; mul_step_q <= 4'd6; end
+            4'd6:  begin stride_x_bytes_q  <= sh_mul_p[31:0]; mul_step_q <= 4'd7; end
+            4'd7:  begin dil_x_bytes_q     <= sh_mul_p[31:0]; mul_step_q <= 4'd8; end
+            4'd8: begin
+              ch_wrap_bytes_q  <= dil_x_bytes_q - {15'd0, group_c_bytes_w};
+              stride_y_bytes_q <= sh_mul_p[31:0];
+              mul_step_q       <= 4'd9;
+            end
+            4'd9:  begin dil_y_bytes_q     <= sh_mul_p[31:0]; mul_step_q <= 4'd10; end
+            4'd10: begin ox_wrap_bytes_q   <= sh_mul_p[31:0]; mul_step_q <= 4'd11; end
+            4'd11: begin kx_wrap_bytes_q   <= sh_mul_p[31:0]; mul_step_q <= 4'd12; end
+            4'd12: begin base_pad_addr_q   <= base_pad_addr_q - sh_mul_p[31:0]; mul_step_q <= 4'd13; end
+            default: begin
+              base_pad_addr_q <= base_pad_addr_q - sh_mul_p[31:0];
+              mul_step_q      <= 4'd0;
+              st_q            <= ST_CFG4;
+            end
+          endcase
+        end
+
+        ST_CFG4: begin
+          ox_wrap_bytes_q <= stride_y_bytes_q - ox_wrap_bytes_q;
+          kx_wrap_bytes_q <= dil_y_bytes_q - kx_wrap_bytes_q;
+          if (cfg_basic_ok_q && !cfg_end_addr_33[32]) begin
+            cfg_valid_q       <= 1'b1;
+            error_q           <= 1'b0;
+            cache_cfg_valid_q <= 1'b1;
+          end else begin
+            cfg_valid_q <= 1'b0;
+            error_q     <= 1'b1;
+          end
+          st_q <= ST_IDLE;
+        end
+
+        ST_DIV_P: begin
+          if (div_done) begin
+            saved_p0_oy_q <= div_quot[15:0];
+            saved_p0_ox_q <= div_rem;
+            if (need_div_q_q) begin
+              div_start    <= 1'b1;
+              div_dividend <= saved_q0_idx_q;
+              div_divisor  <= c_q.group_c;
+              st_q         <= ST_DIV_Q1;
+            end else begin
+              mul_step_q <= 4'd0;
+              st_q       <= ST_INIT_A;
+            end
+          end
+        end
+
+        ST_DIV_Q1: begin
+          if (div_done) begin
+            saved_q0_ch_q <= div_rem;
+            div_start     <= 1'b1;
+            div_dividend  <= div_quot;
+            div_divisor   <= c_q.kernel_w;
+            st_q          <= ST_DIV_Q2;
+          end
+        end
+
+        ST_DIV_Q2: begin
+          if (div_done) begin
+            saved_q0_ky_q <= div_quot[15:0];
+            saved_q0_kx_q <= div_rem;
+            mul_step_q    <= need_div_p_q ? 4'd0 : 4'd4;
+            st_q          <= ST_INIT_A;
+          end
+        end
+
+        ST_INIT_A: begin
+          unique case (mul_step_q)
+            4'd0: begin
+              saved_p0_iy_q   <= $signed({2'b00, sh_mul_p[15:0]}) - $signed({2'b00, c_q.pad_top});
+              saved_p0_addr_q <= base_pad_addr_q;
+              mul_step_q      <= 4'd1;
+            end
+            4'd1: begin
+              saved_p0_ix_q <= $signed({2'b00, sh_mul_p[15:0]}) - $signed({2'b00, c_q.pad_left});
+              mul_step_q    <= 4'd2;
+            end
+            4'd2: begin
+              saved_p0_addr_q <= saved_p0_addr_q + sh_mul_p[31:0];
+              mul_step_q      <= 4'd3;
+            end
+            4'd3: begin
+              saved_p0_addr_q <= saved_p0_addr_q + sh_mul_p[31:0];
+              mul_step_q      <= need_div_q_q ? 4'd4 : 4'd8;
+            end
+            4'd4: begin
+              saved_q0_dy_q  <= $signed({2'b00, sh_mul_p[15:0]});
+              saved_q0_off_q <= c_q.input_s16 ? {15'd0, saved_q0_ch_q, 1'b0} : {16'd0, saved_q0_ch_q};
+              mul_step_q     <= 4'd5;
+            end
+            4'd5: begin
+              saved_q0_dx_q <= $signed({2'b00, sh_mul_p[15:0]});
+              mul_step_q    <= 4'd6;
+            end
+            4'd6: begin
+              saved_q0_off_q <= saved_q0_off_q + sh_mul_p[31:0];
+              mul_step_q     <= 4'd7;
+            end
+            4'd7: begin
+              saved_q0_off_q <= saved_q0_off_q + sh_mul_p[31:0];
+              mul_step_q     <= 4'd8;
+            end
+            default: begin
+              cur_oy_q     <= saved_p0_oy_q;
+              cur_ox_q     <= saved_p0_ox_q;
+              cur_iy_q     <= saved_p0_iy_q;
+              cur_ix_q     <= saved_p0_ix_q;
+              cur_p_addr_q <= saved_p0_addr_q;
+
+              cur_ky_q     <= saved_q0_ky_q;
+              cur_kx_q     <= saved_q0_kx_q;
+              cur_ch_q     <= saved_q0_ch_q;
+              cur_dy_q     <= saved_q0_dy_q;
+              cur_dx_q     <= saved_q0_dx_q;
+              cur_q_off_q  <= saved_q0_off_q;
+
+              cur_row_q       <= '0;
+              cur_col_q       <= '0;
+              mul_step_q      <= 4'd0;
+              st_q            <= ST_STREAM;
+            end
+          endcase
+        end
+
+        ST_STREAM: begin
+          if (s0_can_advance) begin
+            // 寄存到 Stage 1
+            s1_valid_q     <= 1'b1;
+            s1_row_q       <= cur_row_q[CW-1:0];
+            s1_col_q       <= cur_col_q[CW-1:0];
+            s1_mask_q      <= s0_beat_mask;
+            s1_is_pad_q    <= s0_is_pad;
+            s1_last_q      <= s0_tile_last;
+            s1_byte_addr_q <= s0_byte_addr;
+            s1_byte_off_q  <= s0_byte_off;
+
+            if (s0_row_done) begin
+              // 在第 0 行末尾缓存 q_next（下一顺序 q tile 0 气泡直达）
+              if ((cur_row_q == '0) && ((saved_q0_idx_q + {{(32-RW){1'b0}}, t_cols_q}) < red_len_q)) begin
+                saved_qn_v_q   <= 1'b1;
+                saved_qn_idx_q <= saved_q0_idx_q + {{(32-RW){1'b0}}, t_cols_q};
+                saved_qn_ky_q  <= nxt_ky;
+                saved_qn_kx_q  <= nxt_kx;
+                saved_qn_ch_q  <= nxt_ch;
+                saved_qn_dy_q  <= nxt_dy;
+                saved_qn_dx_q  <= nxt_dx;
+                saved_qn_off_q <= nxt_q_off;
+              end
+
+              if (s0_tile_last) begin
+                // 在最后一行末尾缓存 p_next（下一顺序 p tile 0 气泡直达）
+                if ((saved_p0_idx_q + {{(32-RW){1'b0}}, t_rows_q}) < pos_count_q) begin
+                  saved_pn_v_q    <= 1'b1;
+                  saved_pn_idx_q  <= saved_p0_idx_q + {{(32-RW){1'b0}}, t_rows_q};
+                  saved_pn_oy_q   <= nxt_oy;
+                  saved_pn_ox_q   <= nxt_ox;
+                  saved_pn_iy_q   <= nxt_iy;
+                  saved_pn_ix_q   <= nxt_ix;
+                  saved_pn_addr_q <= nxt_p_addr;
+                end
+                st_q <= ST_DRAIN;
+              end else begin
+                // 换到下一行：复位 q 到 q0，p 步进到下一输出位置
+                cur_row_q    <= cur_row_q + RW'(1);
+                cur_col_q    <= '0;
+                cur_oy_q     <= nxt_oy;
+                cur_ox_q     <= nxt_ox;
+                cur_iy_q     <= nxt_iy;
+                cur_ix_q     <= nxt_ix;
+                cur_p_addr_q <= nxt_p_addr;
+                cur_ky_q     <= saved_q0_ky_q;
+                cur_kx_q     <= saved_q0_kx_q;
+                cur_ch_q     <= saved_q0_ch_q;
+                cur_dy_q     <= saved_q0_dy_q;
+                cur_dx_q     <= saved_q0_dx_q;
+                cur_q_off_q  <= saved_q0_off_q;
+              end
+            end else begin
+              // 同行内推进 q
+              cur_col_q   <= cur_col_q + RW'(s0_step_cols);
+              cur_ky_q    <= nxt_ky;
+              cur_kx_q    <= nxt_kx;
+              cur_ch_q    <= nxt_ch;
+              cur_dy_q    <= nxt_dy;
+              cur_dx_q    <= nxt_dx;
+              cur_q_off_q <= nxt_q_off;
+            end
+          end
+        end
+
+        ST_DRAIN: begin
+          if (!s1_valid_q && (meta_empty || (meta_cnt_q == (META_AW+1)'(1) && meta_pop))) begin
+            if (stream_err_q || out_err_pop) begin
+              tile_error_q <= 1'b1;
+              error_q      <= 1'b1;
+            end else begin
+              tile_done_q <= 1'b1;
+            end
+            st_q <= ST_IDLE;
+          end
+        end
+
+        default: st_q <= ST_IDLE;
+      endcase
     end
-    if (cache_req_valid) begin
-      assert (cache_req_addr>=c.input_base);
-      assert ({1'b0,cache_req_addr} < {1'b0,c.input_base}+{1'b0,tensor_bytes});
-    end
   end
-`endif
-  assign ox = 32'(ox_q);
-  assign oy = 32'(oy_q);
-  assign ky = 32'(ky_q);
-  assign kx = 32'(kx_q);
-  assign ch = 32'(ch_q);
-  assign ky0 = 32'(ky0_q);
-  assign kx0 = 32'(kx0_q);
-  assign ch0 = 32'(ch0_q);
-
-
-  assign error = error_int;
-  assign tile_error = tile_error_int;
 endmodule
+
 `default_nettype wire

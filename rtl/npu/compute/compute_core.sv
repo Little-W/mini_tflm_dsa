@@ -24,7 +24,7 @@ module compute_core #(
     input wire [31:0]                  ps_directory_stride = MAX_IA_REUSE*SIZE, // 相邻部分和帧在行目录中的间隔。
     output wire [3:0]                    ps_ram_read_en, // 部分和共享存储：各端口读取使能。
     output wire [PS_RAM_ADDR_BITS-1:0]    ps_ram_read_addr [0:3], // 部分和共享存储：各端口读取地址。
-    input  wire [127:0]                  ps_ram_read_data [0:3] = '{default:'0}, // 部分和共享存储：各端口返回的读取数据。
+    input  wire [127:0]                  ps_ram_read_data [0:3], // 部分和共享存储：各端口返回的读取数据。
     output wire [3:0]                    ps_ram_write_en, // 部分和共享存储：各端口写入使能。
     output wire [PS_RAM_ADDR_BITS-1:0]    ps_ram_write_addr [0:3], // 部分和共享存储：各端口写入地址。
     output wire [127:0]                  ps_ram_write_data [0:3], // 部分和共享存储：各端口写入数据。
@@ -81,13 +81,12 @@ module compute_core #(
     logic ps_acc_data_valid, ps_tile_calc_over;
     logic ps_acc_inplace_valid;
     logic [PS_RAM_ADDR_BITS-1:0] ps_acc_inplace_addr;
-    logic [SIZE-1:0] row_valid_pipe, row_final_pipe, row_last_pipe;
+    // 脉动阵列第零行补拍 sum_in_d1 且单元输出端寄存 sum_out_reg，总延迟为 SIZE + 1 拍。
+    logic [SIZE:0] row_valid_pipe, row_final_pipe, row_last_pipe;
     logic final_group_complete_q;
     logic final_output_complete;
 
-    // A PE registers the input and the incoming sum in the same cycle.
-    // After SIZE such stages, all output columns belong to one matrix row.
-    // Metadata follows the same stages and never creates padding rows.
+    // 元数据流水深度同步调整为 SIZE + 1 拍，与脉动阵列乘加输出逐拍对齐。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             row_valid_pipe <= '0;
@@ -95,12 +94,12 @@ module compute_core #(
             row_last_pipe <= '0;
             final_group_complete_q <= 1'b0;
         end else begin
-            final_group_complete_q <= row_last_pipe[SIZE-1] &&
-                row_final_pipe[SIZE-1] && !final_output_overlap;
+            final_group_complete_q <= row_last_pipe[SIZE] &&
+                row_final_pipe[SIZE] && !final_output_overlap;
             row_valid_pipe[0] <= ia_row_valid;
             row_final_pipe[0] <= ia_row_valid && ia_calc_done;
             row_last_pipe[0] <= ia_row_valid && ia_sending_done;
-            for (int stage=1; stage<SIZE; stage++) begin
+            for (int stage=1; stage<=SIZE; stage++) begin
                 row_valid_pipe[stage] <= row_valid_pipe[stage-1];
                 row_final_pipe[stage] <= row_final_pipe[stage-1];
                 row_last_pipe[stage] <= row_last_pipe[stage-1];
@@ -110,25 +109,25 @@ module compute_core #(
 
 `ifdef NPU_SIM_ASSERT
     // Simulation-only metadata pipeline consumed exclusively by ps_buffer assertions.
-    logic [SIZE-1:0] row_init_pipe;
+    logic [SIZE:0] row_init_pipe;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             row_init_pipe <= '0;
         end else begin
             row_init_pipe[0] <= ia_row_valid && ia_is_init_data;
-            for (int stage=1; stage<SIZE; stage++) begin
+            for (int stage=1; stage<=SIZE; stage++) begin
                 row_init_pipe[stage] <= row_init_pipe[stage-1];
             end
         end
     end
-    wire ps_is_init_data_d = row_init_pipe[SIZE-1];
+    wire ps_is_init_data_d = row_init_pipe[SIZE];
 `else
     wire ps_is_init_data_d = 1'b0;
 `endif
 
-    wire ps_stream_valid_d = row_valid_pipe[SIZE-1];
-    wire ps_calc_done_d = row_final_pipe[SIZE-1];
-    wire ps_group_switch_d = row_last_pipe[SIZE-1];
+    wire ps_stream_valid_d = row_valid_pipe[SIZE];
+    wire ps_calc_done_d = row_final_pipe[SIZE];
+    wire ps_group_switch_d = row_last_pipe[SIZE];
     localparam int unsigned PS_EFFECTIVE_FRAME_COUNT =
         (PS_FRAME_COUNT < 1) ? MAX_IA_REUSE : PS_FRAME_COUNT;
 

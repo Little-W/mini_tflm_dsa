@@ -277,15 +277,18 @@ module conv_window_queue #(
   logic busy_int;
   logic frontend_cols_valid_int;
   logic frontend_valid_int;
+  localparam int COLS_W = $clog2(p_max_cols+1);
   logic descriptor_i_wr_en;
   logic [PTR_W-1:0] descriptor_i_wr_addr;
-  logic [2:0][31:0] descriptor_i_wr_data;
+  logic [1:0][31:0] descriptor_i_wr_data;
   logic [0:0] descriptor_i_wr_mask;
-  logic [1:0] descriptor_i_rd_en;
-  logic [1:0][PTR_W-1:0] descriptor_i_rd_addr;
-  logic [2:0][1:0][31:0] descriptor_read_data;
+  logic [0:0] descriptor_i_rd_en;
+  logic [0:0][PTR_W-1:0] descriptor_i_rd_addr;
+  logic [1:0][0:0][31:0] descriptor_read_data;
+  logic [0:0][COLS_W-1:0] descriptor_cols_read_data;
+  logic [0:0][TAG_W-1:0] tags_read_data;
+  logic [0:0][PTR_W-1:0] tags_rd_addr;
   logic cols_valid[DEPTH];
-  logic [TAG_W-1:0] tags[DEPTH];
   logic [PTR_W-1:0] head,tail,present;
   logic [COUNT_W-1:0] count,next_count;
   logic count_increment, count_decrement, next_busy;
@@ -297,20 +300,15 @@ module conv_window_queue #(
   logic descriptor_available, descriptor_multiple;
   logic descriptor_prepared, descriptor_read_available;
   logic descriptor_prepared_nxt;
-  logic [PTR_W-1:0] descriptor_read_index;
   logic descriptor_forward;
   logic descriptor_current_cols_valid, descriptor_next_cols_valid;
   logic descriptor_request_cols_valid, descriptor_cols_value, descriptor_cols_selected;
   logic [1:0] descriptor_cols_candidates;
-  logic [2:0][31:0] descriptor_prepared_data;
-  logic [2:0][31:0] descriptor_prepared_value, descriptor_selected_value;
-  logic descriptor_data_enable, descriptor_selected_enable;
-  // 未知控制期间保存完整读地址语义；二态电路中该状态恒为零。
-  logic descriptor_unknown_seen = 1'b0;
-  logic [14:0] descriptor_controls;
-  assign descriptor_controls = {rst_n,configure,enable,req_valid,rsp_ready,frontend_ready,
-      frontend_rsp_valid,frontend_rsp_last,frontend_error,failed,descriptor_available,
-      descriptor_multiple,accept,frontend_valid_int,launch};
+  logic [1:0][31:0] descriptor_prepared_data;
+  logic [COLS_W-1:0] descriptor_prepared_cols;
+  logic [1:0][31:0] descriptor_selected_value;
+  logic [COLS_W-1:0] descriptor_selected_cols;
+  logic descriptor_selected_enable;
   function automatic logic [PTR_W-1:0] increment(input logic [PTR_W-1:0] value);
     return value==PTR_W'(DEPTH-1) ? '0 : value+1'b1;
   endfunction
@@ -329,7 +327,16 @@ module conv_window_queue #(
   assign frontend_active=active;
   assign rsp_valid=count!=0 && (failed || frontend_error || (active && frontend_rsp_valid));
   assign rsp_error=failed || frontend_error;
-  assign rsp_tag=tags[head];
+  assign tags_rd_addr[0] = head;
+  regfile #(
+    .p_data_width(TAG_W), .p_depth(DEPTH), .p_addr_width(PTR_W),
+    .p_write_unit(TAG_W), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("auto")
+  ) u_tags (
+    .clk(clk), .i_wr_en(rst_n && accept), .i_wr_addr(tail),
+    .i_wr_data(req_tag), .i_wr_mask(1'b1),
+    .i_rd_en(1'b1), .i_rd_addr(tags_rd_addr), .o_rd_data(tags_read_data)
+  );
+  assign rsp_tag = tags_read_data[0];
   assign rsp_col=rsp_error ? '0 : frontend_rsp_col;
   assign rsp_mask=rsp_error ? '0 : frontend_rsp_mask;
   assign rsp_last=rsp_error || frontend_rsp_last;
@@ -364,7 +371,6 @@ module conv_window_queue #(
   assign launch=frontend_valid_int && frontend_ready;
   // 发送当前准备项的同时读取下一项，连续单拍窗口可以逐周期接收。
   // 同周期接收的新条目与存储读数在准备寄存器之前选择。
-  assign descriptor_read_index=launch ? increment(present) : present;
   // 两个数量比较独立完成，启动事件只决定是否消耗唯一的待发送项。
   assign descriptor_read_available = descriptor_multiple || (!launch && descriptor_available);
   // 没有未发送描述符时，读取位置就是接收位置；新接收数据直接写入准备寄存器。
@@ -381,64 +387,42 @@ module conv_window_queue #(
       descriptor_prepared <= descriptor_prepared_nxt;
     end
   end
-  // 未知的发送或复位控制可能暂时改变准备字段与存储项的对应关系。
-  // 后续周期持续采用完整读取语义，重新配置或复位时恢复空队列状态。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) descriptor_unknown_seen <= 1'b0;
-    else if (configure) descriptor_unknown_seen <= 1'b0;
-    else begin
-    end
-  end
   // 正常等待时准备字段已经对应当前项，发送后读取下一项；错误阶段读取当前项。
   conv_window_data_enable u_data_enable (
     .i_available(descriptor_available), .i_multiple(descriptor_multiple),
     .i_accept(accept), .i_launch(launch), .i_failed(failed), .o_enable(descriptor_selected_enable)
   );
-  for (genvar field_index = 0; field_index < 3; field_index++) begin : g_prepared_value
+  for (genvar field_index = 0; field_index < 2; field_index++) begin : g_prepared_value
     conv_window_data_select u_select (
       .i_available(descriptor_available), .i_multiple(descriptor_multiple), .i_launch(launch),
       .i_read(descriptor_read_data[field_index][0]), .i_request(descriptor_i_wr_data[field_index]),
       .o_value(descriptor_selected_value[field_index])
     );
   end
-  always_comb begin
-    descriptor_prepared_value = descriptor_selected_value;
-    descriptor_data_enable = descriptor_selected_enable;
-    case ({descriptor_unknown_seen,^descriptor_controls})
-      2'b00, 2'b01: begin end
-      default: begin
-        descriptor_prepared_value = descriptor_prepared_data;
-        descriptor_data_enable = 1'b0;
-        if (descriptor_forward) begin
-          descriptor_prepared_value = descriptor_i_wr_data;
-          descriptor_data_enable = 1'b1;
-        end else if (descriptor_read_available) begin
-          for (int field_index = 0; field_index < 3; field_index++)
-            descriptor_prepared_value[field_index] = descriptor_read_data[field_index][1];
-          descriptor_data_enable = 1'b1;
-        end
-      end
-    endcase
-  end
+  conv_window_data_select #(.p_width(COLS_W)) u_select_cols (
+    .i_available(descriptor_available), .i_multiple(descriptor_multiple), .i_launch(launch),
+    .i_read(descriptor_cols_read_data[0]), .i_request(req_cols),
+    .o_value(descriptor_selected_cols)
+  );
   always_ff @(posedge clk) begin
-    if (descriptor_data_enable) descriptor_prepared_data <= descriptor_prepared_value;
+    if (descriptor_selected_enable) begin
+      descriptor_prepared_data <= descriptor_selected_value;
+      descriptor_prepared_cols <= descriptor_selected_cols;
+    end
   end
   // 小容量描述符存储异步读取，统一的准备寄存器直接驱动前端字段。
   assign descriptor_i_wr_en = rst_n && accept;
   assign descriptor_i_wr_addr = tail;
   assign descriptor_i_wr_data[0] = req_p0;
   assign descriptor_i_wr_data[1] = req_q0;
-  assign descriptor_i_wr_data[2] = 32'(req_cols);
   assign descriptor_i_wr_mask = 1'b1;
-  assign descriptor_i_rd_en = 2'b11;
-  // 第一个端口提前选择正常预取或错误恢复地址，发送事件只作用于末级选择。
+  assign descriptor_i_rd_en = 1'b1;
+  // 提前选择正常预取或错误恢复地址，发送事件只作用于末级选择。
   assign descriptor_i_rd_addr[0] = failed ? present : increment(present);
-  // 第二个端口保留未知控制的读取语义，二态综合删除该端口。
-  assign descriptor_i_rd_addr[1] = descriptor_read_index;
-  for (genvar field_index = 0; field_index < 3; field_index++) begin : g_descriptor
+  for (genvar field_index = 0; field_index < 2; field_index++) begin : g_descriptor
     regfile #(
       .p_data_width(32), .p_depth(DEPTH), .p_addr_width(PTR_W),
-      .p_write_unit(32), .p_read_ports(2), .p_sync_read(1'b0), .p_ram_style("distributed")
+      .p_write_unit(32), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("auto")
     ) u_value (
       .clk(clk), .i_wr_en(descriptor_i_wr_en), .i_wr_addr(descriptor_i_wr_addr),
       .i_wr_data(descriptor_i_wr_data[field_index]), .i_wr_mask(descriptor_i_wr_mask),
@@ -446,9 +430,18 @@ module conv_window_queue #(
       .o_rd_data(descriptor_read_data[field_index])
     );
   end
+  regfile #(
+    .p_data_width(COLS_W), .p_depth(DEPTH), .p_addr_width(PTR_W),
+    .p_write_unit(COLS_W), .p_read_ports(1), .p_sync_read(1'b0), .p_ram_style("auto")
+  ) u_descriptor_cols (
+    .clk(clk), .i_wr_en(descriptor_i_wr_en), .i_wr_addr(descriptor_i_wr_addr),
+    .i_wr_data(req_cols), .i_wr_mask(descriptor_i_wr_mask),
+    .i_rd_en(descriptor_i_rd_en), .i_rd_addr(descriptor_i_rd_addr),
+    .o_rd_data(descriptor_cols_read_data)
+  );
   assign frontend_p0 = descriptor_prepared_data[0];
   assign frontend_q0 = descriptor_prepared_data[1];
-  assign frontend_cols = descriptor_prepared_data[2][$clog2(p_max_cols+1)-1:0];
+  assign frontend_cols = descriptor_prepared_cols;
   // 当前项与下一项的列资格并行读取，晚到发送事件只选择一位结果。
   assign descriptor_current_cols_valid = cols_valid[present];
   assign descriptor_next_cols_valid = cols_valid[increment(present)];
@@ -497,7 +490,6 @@ module conv_window_queue #(
   end
   always_ff @(posedge clk) begin
     if (rst_n && !configure && accept) begin
-      tags[tail] <= req_tag;
       cols_valid[tail] <= descriptor_request_cols_valid;
     end
   end

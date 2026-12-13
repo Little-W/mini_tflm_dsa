@@ -65,7 +65,8 @@
     localparam int unsigned BYTEW = DW / 8;
     localparam int unsigned ADDR_LSB = (BYTEW <= 1) ? 0 : $clog2(BYTEW);
     localparam int unsigned ADDR_BITS = (DP <= 1) ? 1 : $clog2(DP);
-    localparam int unsigned WORD_ADDR_BITS = AW - ADDR_LSB;
+    localparam int unsigned EFF_ADDR_W = ((ADDR_LSB + ADDR_BITS) < AW) ? (ADDR_LSB + ADDR_BITS) : AW;
+    localparam int unsigned EFF_WORD_BITS = EFF_ADDR_W - ADDR_LSB;
     localparam int unsigned RD_DEPTH = (READ_OUTSTANDING < 1) ? 1 : READ_OUTSTANDING;
     localparam int unsigned WR_DEPTH = (WRITE_OUTSTANDING < 1) ? 1 : WRITE_OUTSTANDING;
     localparam int unsigned RD_PTR_W = (RD_DEPTH < 2) ? 1 : $clog2(RD_DEPTH);
@@ -81,7 +82,7 @@
     localparam int RD_DELAY_W = (READ_FIRST_LATENCY <= 2) ? 1 : $clog2(READ_FIRST_LATENCY);
     logic [RD_DELAY_W-1:0] rd_delay_q [0:RD_DEPTH-1];
     logic [RD_DELAY_W-1:0] rd_delay_active_q;
-    logic [AW-1:0] rd_addr_q [0:RD_DEPTH-1];
+    logic [EFF_ADDR_W:0] rd_addr_q [0:RD_DEPTH-1];
     logic [7:0]    rd_len_q  [0:RD_DEPTH-1];
     logic [2:0]    rd_size_q [0:RD_DEPTH-1];
     logic [1:0]    rd_burst_q[0:RD_DEPTH-1];
@@ -92,7 +93,7 @@
     logic rd_cmd_valid_q;
     // Retain the byte lane and transfer size, including a carry bit so that
     // an increment beyond the address space cannot alias a low RAM word.
-    logic [AW:0] rd_byte_addr_q;
+    logic [EFF_ADDR_W:0] rd_byte_addr_q;
     logic [2:0] rd_size_active_q;
     logic [1:0] rd_burst_active_q;
     logic rd_cmd_error_q;
@@ -102,7 +103,7 @@
     logic rd_resp_oob_q;
     logic [DW-1:0] mem_rd_data_q;
 
-    logic [AW-1:0] wr_addr_q [0:WR_DEPTH-1];
+    logic [EFF_ADDR_W:0] wr_addr_q [0:WR_DEPTH-1];
     logic [7:0]    wr_len_q  [0:WR_DEPTH-1];
     logic [2:0]    wr_size_q [0:WR_DEPTH-1];
     logic [1:0]    wr_burst_q[0:WR_DEPTH-1];
@@ -111,11 +112,11 @@
     logic [WR_PTR_W-1:0] wr_aw_rd_ptr_q;
     logic [WR_CNT_W-1:0] wr_aw_count_q;
     logic wr_cmd_valid_q;
-    logic [AW:0] wr_byte_addr_q;
+    logic [EFF_ADDR_W:0] wr_byte_addr_q;
     logic [2:0] wr_size_active_q;
     logic [1:0] wr_burst_active_q;
     logic wr_cmd_error_q;
-    wire [WORD_ADDR_BITS:0] wr_word_addr_q = wr_byte_addr_q[AW:ADDR_LSB];
+    wire [EFF_WORD_BITS:0] wr_word_addr_q = wr_byte_addr_q[EFF_ADDR_W:ADDR_LSB];
     logic [7:0] wr_len_active_q;
     logic [7:0] wr_beat_q;
     logic wr_error_accum_q;
@@ -167,74 +168,37 @@
     // Supported AXI transfers: FIXED and INCR, up to the physical bus width.
     // Unaligned first beats use the addressed byte lanes; subsequent INCR
     // beats begin on the transfer-size boundary, as required by AXI.
-    // 高位字节独立递增，组合边界避免字节内前缀与整地址进位重新串联。
-    function automatic logic [AW:0] axi_increment_high_bytes(input logic [AW:0] byte_addr);
-        logic [7:0] byte_value;
-        logic [7:0] byte_prefix;
+    // 压缩地址为有效低位地址与 1-bit 越界标志，避免队列存储无用高位地址。
+    function automatic logic [EFF_ADDR_W:0] pack_eff_addr(input logic [AW-1:0] full_addr);
+        logic oob_hi;
         begin
-            axi_increment_high_bytes = '0;
-            for (int byte_start=8; byte_start<=AW; byte_start+=8) begin
-                byte_value = 8'(byte_addr >> byte_start) ^ 8'h00;
-                for (int bit_index=0; bit_index<8; bit_index++) begin
-                    byte_prefix = (8'd1 << bit_index) - 8'd1;
-                    if (byte_start+bit_index <= AW) begin
-                        axi_increment_high_bytes[byte_start+bit_index] = byte_value[bit_index] ^
-                            (&(byte_value | ~byte_prefix));
-                    end
-                end
+            if (EFF_ADDR_W < AW) begin
+                oob_hi = |full_addr[AW-1:EFF_ADDR_W];
+            end else begin
+                oob_hi = 1'b0;
             end
+            pack_eff_addr = {oob_hi, full_addr[EFF_ADDR_W-1:0]};
         end
     endfunction
 
-    function automatic logic [AW:0] axi_next_addr(
-        input logic [AW:0] byte_addr, input logic [2:0] size,
-        input logic [1:0] burst, input logic [AW:0] high_bytes_incremented);
-        logic [7:0] low_keep_mask;
-        logic [7:0] low_address;
-        logic [7:0] low_carry_bits;
-        logic [7:0] low_prefix_mask;
-        logic [7:0] low_next;
-        logic [AW:0] incremented_addr;
-        localparam int p_high_groups = (AW > 7) ? (AW-2)/6 : 1;
-        localparam int p_high_bytes = (AW >= 8) ? AW/8 : 1;
-`ifdef SYNTHESIS
-        (* keep = 1 *)
-`endif
-        logic [p_high_bytes*p_high_groups-1:0] high_prefix_groups;
-        logic [7:0] high_byte_address;
-        logic high_byte_carry;
+    // 原生表达式计算下一拍字节地址，并将越界位饱和保持在最高位。
+    function automatic logic [EFF_ADDR_W:0] axi_next_addr(
+        input logic [EFF_ADDR_W:0] byte_addr,
+        input logic [2:0]          size,
+        input logic [1:0]          burst
+    );
+        logic [EFF_ADDR_W:0] step;
+        logic [EFF_ADDR_W:0] mask;
+        logic [EFF_ADDR_W:0] next_low;
         begin
-            // 步长最高为 128 字节，低于传输边界的地址位清零并退出进位判断。
-            low_keep_mask = 8'hff << size;
-            low_address = 8'(byte_addr);
-            low_carry_bits = low_address | ~low_keep_mask;
-            for (int bit_index=0; bit_index<8; bit_index++) begin
-                low_prefix_mask = (8'd1 << bit_index) - 8'd1;
-                low_next[bit_index] = low_keep_mask[bit_index] &
-                    (low_address[bit_index] ^ (&(low_carry_bits | ~low_prefix_mask)));
+            if (burst == 2'b00) begin
+                axi_next_addr = byte_addr;
+            end else begin
+                step = (EFF_ADDR_W+1)'(1) << size;
+                mask = step - (EFF_ADDR_W+1)'(1);
+                next_low = ({1'b0, byte_addr[EFF_ADDR_W-1:0]} & ~mask) + step;
+                axi_next_addr = {byte_addr[EFF_ADDR_W] | next_low[EFF_ADDR_W], next_low[EFF_ADDR_W-1:0]};
             end
-            incremented_addr = (AW+1)'(low_next);
-            // 每个高位字节的进位前缀按六位并行归并，再选择保持值或递增值。
-            high_prefix_groups = '1;
-            for (int byte_start=8; byte_start<=AW; byte_start+=8) begin
-                for (int group=0; group<p_high_groups; group++) begin
-                    for (int group_bit=0; group_bit<6; group_bit++) begin
-                        if (8+group*6+group_bit < byte_start)
-                            high_prefix_groups[(byte_start/8-1)*p_high_groups+group] &=
-                                byte_addr[8+group*6+group_bit];
-                    end
-                end
-                // 异或零保持高位地址经过逻辑运算时的四态传播。
-                high_byte_address = 8'(byte_addr >> byte_start) ^ 8'h00;
-                high_byte_carry = (&low_carry_bits) &&
-                    (&high_prefix_groups[(byte_start/8-1)*p_high_groups+:p_high_groups]);
-                for (int bit_index=0; bit_index<8; bit_index++) begin
-                    if (byte_start+bit_index <= AW)
-                        incremented_addr[byte_start+bit_index] = high_byte_carry ?
-                            high_bytes_incremented[byte_start+bit_index] : high_byte_address[bit_index];
-                end
-            end
-            axi_next_addr = (burst == 2'b00) ? byte_addr : incremented_addr;
         end
     endfunction
 
@@ -244,9 +208,6 @@
         logic [11:0] page_address;
         logic page_word_high_full;
         logic [8:0] page_last_word;
-`ifdef SYNTHESIS
-        (* keep = 1 *)
-`endif
         logic [4:0] page_carry;
         logic [31:0] step, page_start, page_end;
         begin
@@ -293,23 +254,6 @@
         end
     endfunction
 
-    function automatic logic addr_oob(input logic [AW-1:0] byte_addr);
-        if (AW > (ADDR_LSB + ADDR_BITS)) begin
-            addr_oob = |byte_addr[AW-1:ADDR_LSB + ADDR_BITS];
-        end else begin
-            addr_oob = 1'b0;
-        end
-    endfunction
-
-    function automatic logic [ADDR_BITS-1:0] word_idx(input logic [AW-1:0] byte_addr);
-        word_idx = byte_addr[ADDR_LSB + ADDR_BITS - 1:ADDR_LSB];
-    endfunction
-
-    (* keep = "true" *) logic [AW:0] rd_high_bytes_incremented;
-    logic [AW:0] wr_high_bytes_incremented;
-    assign rd_high_bytes_incremented = axi_increment_high_bytes(rd_byte_addr_q);
-    assign wr_high_bytes_incremented = axi_increment_high_bytes(wr_byte_addr_q);
-
     wire rd_pipe_cmd_mode = 1'b1;
     wire ar_ready_delay_clear = 1'b1;
     wire r_rsp_delay_clear = 1'b1;
@@ -322,103 +266,28 @@
     wire rd_start_cmd_from_ar = !rd_cmd_valid_q && !s_axi_rvalid_int &&
         (rd_count_q == '0) && ar_fire && ram_read_first_latency == 1;
     wire rd_pipe_cmd = rd_pipe_cmd_from_queue || rd_pipe_cmd_from_ar || rd_start_cmd_from_ar;
-    wire [AW:0] rd_pipe_cmd_byte_addr =
-        rd_pipe_cmd_from_queue ? {1'b0,rd_addr_q[rd_rd_ptr_q]} : {1'b0,s_axi_araddr};
+    wire [EFF_ADDR_W:0] rd_pipe_cmd_byte_addr =
+        rd_pipe_cmd_from_queue ? rd_addr_q[rd_rd_ptr_q] : pack_eff_addr(s_axi_araddr);
     wire [7:0] rd_pipe_cmd_len =
         rd_pipe_cmd_from_queue ? rd_len_q[rd_rd_ptr_q] : s_axi_arlen;
     wire rd_pipe_cmd_bad = rd_pipe_cmd_from_queue ? rd_bad_q[rd_rd_ptr_q] :
-        axi_command_bad(s_axi_araddr,s_axi_arlen,s_axi_arsize,s_axi_arburst);
+        axi_command_bad(s_axi_araddr, s_axi_arlen, s_axi_arsize, s_axi_arburst);
     wire [7:0] rd_issue_beat = rd_pipe_cmd ? 8'd0 :
                                rd_pipe_beat ? (rd_beat_q + 8'd1) : rd_beat_q;
     wire [7:0] rd_issue_len = rd_pipe_cmd ? rd_pipe_cmd_len : rd_len_active_q;
-    wire [AW:0] rd_issue_byte_addr = rd_pipe_cmd ? rd_pipe_cmd_byte_addr :
-        rd_pipe_beat ? axi_next_addr(rd_byte_addr_q,rd_size_active_q,rd_burst_active_q,rd_high_bytes_incremented) : rd_byte_addr_q;
-    wire [WORD_ADDR_BITS:0] rd_issue_word_addr = rd_issue_byte_addr[AW:ADDR_LSB];
-    // Compare against the actual word count, also for non-power-of-two RAMs.
-    logic rd_issue_oob;
-    // 二次幂容量只需检查高地址位；其余容量保留完整无符号比较。
-    if (((DP & (DP-1)) == 0) && ((WORD_ADDR_BITS+1)'(DP) != '0) &&
-        ADDR_LSB + $clog2(DP) >= 8) begin : g_read_predicted_bound
-        localparam int p_capacity_bits = ADDR_LSB + $clog2(DP);
-        logic lower_carry;
-        logic middle_carry;
-        (* keep = 1 *) logic current_oob, upper_all_ones;
-        logic next_oob, command_oob;
-
-        // 容量边界以下的进位与边界以上的地址独立归约，直接预测下一拍越界状态。
-        // 低字节的组合模块保留步长选择与后续容量判断之间的逻辑边界。
-        soc_ram_low_carry u_lower_carry (
-            .i_address(rd_byte_addr_q[7:0]), .i_size(rd_size_active_q),
-            .o_carry(lower_carry)
-        );
-        if (p_capacity_bits > 8) begin : g_middle
-            localparam int p_middle_groups = (p_capacity_bits - 8 + 2) / 3;
-            logic [p_middle_groups-1:0] middle_full;
-            // 各组三位独立归约，再合并容量边界以下的连续进位条件。
-            for (genvar group_index = 0; group_index < p_middle_groups; group_index++) begin : g_group
-                localparam int p_low = 8 + 3 * group_index;
-                localparam int p_width = (p_capacity_bits - p_low < 3) ? p_capacity_bits - p_low : 3;
-                assign middle_full[group_index] = &rd_byte_addr_q[p_low +: p_width];
-            end
-            assign middle_carry = &middle_full;
-        end else begin : g_no_middle
-            assign middle_carry = 1'b1;
-        end
-        assign current_oob = |rd_byte_addr_q[AW:p_capacity_bits];
-        assign upper_all_ones = &rd_byte_addr_q[AW:p_capacity_bits];
-        assign next_oob = rd_burst_active_q == 2'b00 ? current_oob :
-            ((lower_carry && middle_carry) ? !upper_all_ones : current_oob);
-        assign command_oob = |rd_pipe_cmd_byte_addr[AW:p_capacity_bits];
-        assign rd_issue_oob = rd_pipe_cmd ? command_oob :
-            (rd_pipe_beat ? next_oob : current_oob);
-    end else if (((DP & (DP-1)) == 0) && ((WORD_ADDR_BITS+1)'(DP) != '0)) begin : g_read_power_bound
-        localparam int p_groups = (WORD_ADDR_BITS + 4) / 4;
-        logic [WORD_ADDR_BITS:0] high_address;
-        (* keep = 1 *) logic [p_groups-1:0] group_nonzero;
-        assign high_address = rd_issue_word_addr >> $clog2(DP);
-        // 各四位地址组独立判断，末级只归约组结果。
-        for (genvar group_i = 0; group_i < p_groups; group_i++) begin : g_group
-            localparam int p_low = 4 * group_i;
-            localparam int p_width = WORD_ADDR_BITS + 1 - p_low < 4 ?
-                WORD_ADDR_BITS + 1 - p_low : 4;
-            assign group_nonzero[group_i] = |high_address[p_low +: p_width];
-        end
-        assign rd_issue_oob = |group_nonzero;
-    end else begin : g_read_arbitrary_bound
-        assign rd_issue_oob = rd_issue_word_addr >= (WORD_ADDR_BITS+1)'(DP);
-    end
+    wire [EFF_ADDR_W:0] rd_issue_byte_addr = rd_pipe_cmd ? rd_pipe_cmd_byte_addr :
+        rd_pipe_beat ? axi_next_addr(rd_byte_addr_q, rd_size_active_q, rd_burst_active_q) : rd_byte_addr_q;
+    wire [EFF_WORD_BITS:0] rd_issue_word_addr = rd_issue_byte_addr[EFF_ADDR_W:ADDR_LSB];
+    // 二次幂容量直接复用最高越界位，非二次幂容量保留原生字地址比较。
+    wire rd_issue_oob = ((DP > 1) && ((DP & (DP - 1)) == 0)) ?
+        rd_issue_byte_addr[EFF_ADDR_W] :
+        (rd_issue_word_addr >= (EFF_WORD_BITS+1)'(DP));
     wire rd_issue_fault = rd_issue_oob || (rd_pipe_cmd ? rd_pipe_cmd_bad : rd_cmd_error_q);
     wire rd_can_issue = rd_cmd_valid_q && rd_active_mature &&
                         (!s_axi_rvalid_int || rd_pipe_beat || rd_pipe_cmd) && r_rsp_delay_clear;
     wire rd_issue_any = rd_can_issue || rd_pipe_cmd;
-    (* keep = 1 *) logic rd_current_last, rd_following_last, rd_queue_last, rd_ar_last;
-    logic rd_issue_last;
-    // 各来源的末拍条件并行比较，响应握手只选择已经形成的一位结果。
-    assign rd_current_last = rd_beat_q == rd_len_active_q;
-    (* keep = 1 *) logic [7:0] rd_following_bit_equal;
-    // 末拍等式按相邻位的进位一致性并行计算，响应选择不参与计数运算。
-    assign rd_following_bit_equal[0] = ~(rd_beat_q[0] ^ rd_len_active_q[0] ^ 1'b1);
-    for (genvar bit_index = 1; bit_index < 8; bit_index++) begin : g_following_last
-        assign rd_following_bit_equal[bit_index] =
-            ~((rd_beat_q[bit_index] ^ rd_len_active_q[bit_index]) ^
-              (rd_beat_q[bit_index-1] & ~rd_len_active_q[bit_index-1]));
-    end
-    // 已知计数并行比较；未知输入沿原定宽算术传播。
-    always_comb begin
-        case (^{rd_beat_q, rd_len_active_q})
-            1'b0, 1'b1: rd_following_last = &rd_following_bit_equal;
-            default: rd_following_last = (rd_beat_q + 8'd1) == rd_len_active_q;
-        endcase
-    end
-    assign rd_queue_last = rd_len_q[rd_rd_ptr_q] == 8'd0;
-    assign rd_ar_last = s_axi_arlen == 8'd0;
-    // 部分未知的来源选择使用完整字节比较，保持四态数据合并的结果。
-    assign rd_issue_last =
-        ((^{rd_pipe_cmd, rd_pipe_cmd_from_queue, rd_pipe_beat,
-             rd_beat_q, rd_len_active_q, rd_len_q[rd_rd_ptr_q], s_axi_arlen}) === 1'bx) ?
-        (rd_issue_beat == rd_issue_len) :
-        (rd_pipe_cmd ? (rd_pipe_cmd_from_queue ? rd_queue_last : rd_ar_last) :
-         (rd_pipe_beat ? rd_following_last : rd_current_last));
+    // 末拍判断直接使用原生 8 位比较器。
+    wire rd_issue_last = (rd_issue_beat == rd_issue_len);
     wire [1:0] rd_issue_resp =
         ((rd_pipe_cmd ? 1'b0 : rd_error_accum_q) || rd_issue_fault) ? 2'b10 : 2'b00;
     // Keep the synchronous RAM read pipeline enabled for every issued beat.
@@ -442,9 +311,9 @@
     logic [31:0] wr_lane_first;
     logic [31:0] wr_transfer_block;
     logic [BYTEW-1:0] wr_legal_lanes;
-    assign wr_active_oob = ((DP & (DP-1)) == 0) && ((WORD_ADDR_BITS+1)'(DP) != '0) ?
-        (|(wr_word_addr_q >> $clog2(DP))) :
-        (wr_word_addr_q >= (WORD_ADDR_BITS+1)'(DP));
+    assign wr_active_oob = ((DP > 1) && ((DP & (DP - 1)) == 0)) ?
+        wr_byte_addr_q[EFF_ADDR_W] :
+        (wr_word_addr_q >= (EFF_WORD_BITS+1)'(DP));
     assign wr_lane_first = 32'(wr_byte_addr_q) & (BYTEW-1);
     assign wr_transfer_block = wr_lane_first >> wr_size_active_q;
     // 有效字节位于起始字节之后，且与起始地址属于同一个传输块。
@@ -521,7 +390,7 @@
             if (rd_delay_active_q != '0) rd_delay_active_q <= rd_delay_active_q - 1'b1;
 
             if (ar_fire && !rd_cmd_load_from_ar) begin
-                rd_addr_q[rd_wr_ptr_q] <= s_axi_araddr;
+                rd_addr_q[rd_wr_ptr_q] <= pack_eff_addr(s_axi_araddr);
                 rd_delay_q[rd_wr_ptr_q] <= RD_INITIAL_DELAY;
                 rd_len_q[rd_wr_ptr_q]  <= s_axi_arlen;
                 rd_size_q[rd_wr_ptr_q] <= s_axi_arsize;
@@ -555,13 +424,13 @@
                     rd_error_accum_q <= 1'b0;
                 end else begin
                     rd_beat_q      <= rd_beat_q + 8'd1;
-                    rd_byte_addr_q <= axi_next_addr(rd_byte_addr_q,rd_size_active_q,rd_burst_active_q,rd_high_bytes_incremented);
+                    rd_byte_addr_q <= axi_next_addr(rd_byte_addr_q, rd_size_active_q, rd_burst_active_q);
                 end
             end
 
             if (rd_cmd_load_from_queue) begin
                 rd_cmd_valid_q  <= 1'b1;
-                rd_byte_addr_q  <= {1'b0,rd_addr_q[rd_rd_ptr_q]};
+                rd_byte_addr_q  <= rd_addr_q[rd_rd_ptr_q];
                 rd_delay_active_q <= rd_delay_q[rd_rd_ptr_q] == '0 ? '0 :
                     rd_delay_q[rd_rd_ptr_q] - 1'b1;
                 rd_size_active_q <= rd_size_q[rd_rd_ptr_q];
@@ -573,7 +442,7 @@
                 rd_rd_ptr_q <= inc_rd_ptr(rd_rd_ptr_q);
             end else if (rd_cmd_load_from_ar) begin
                 rd_cmd_valid_q  <= 1'b1;
-                rd_byte_addr_q  <= {1'b0,s_axi_araddr};
+                rd_byte_addr_q  <= pack_eff_addr(s_axi_araddr);
                 rd_delay_active_q <= RD_INITIAL_DELAY;
                 rd_size_active_q <= s_axi_arsize;
                 rd_burst_active_q <= s_axi_arburst;
@@ -623,7 +492,7 @@
             wr_b_push_resp = 2'b00;
 
             if (aw_fire && !wr_cmd_load_from_aw) begin
-                wr_addr_q[wr_aw_wr_ptr_q] <= s_axi_awaddr;
+                wr_addr_q[wr_aw_wr_ptr_q] <= pack_eff_addr(s_axi_awaddr);
                 wr_len_q[wr_aw_wr_ptr_q]  <= s_axi_awlen;
                     wr_size_q[wr_aw_wr_ptr_q] <= s_axi_awsize;
                     wr_burst_q[wr_aw_wr_ptr_q] <= s_axi_awburst;
@@ -646,7 +515,7 @@
                     wr_error_accum_q <= 1'b0;
                 end else begin
                     wr_beat_q <= wr_beat_q + 8'd1;
-                    wr_byte_addr_q <= axi_next_addr(wr_byte_addr_q,wr_size_active_q,wr_burst_active_q,wr_high_bytes_incremented);
+                    wr_byte_addr_q <= axi_next_addr(wr_byte_addr_q, wr_size_active_q, wr_burst_active_q);
                     wr_error_accum_q <= wr_error_next;
                 end
             end
@@ -659,7 +528,7 @@
 
             if (wr_cmd_load_from_queue) begin
                 wr_cmd_valid_q  <= 1'b1;
-                wr_byte_addr_q  <= {1'b0,wr_addr_q[wr_aw_rd_ptr_q]};
+                wr_byte_addr_q  <= wr_addr_q[wr_aw_rd_ptr_q];
                 wr_size_active_q <= wr_size_q[wr_aw_rd_ptr_q];
                 wr_burst_active_q <= wr_burst_q[wr_aw_rd_ptr_q];
                 wr_cmd_error_q <= wr_bad_q[wr_aw_rd_ptr_q];
@@ -669,7 +538,7 @@
                 wr_aw_rd_ptr_q <= inc_wr_ptr(wr_aw_rd_ptr_q);
             end else if (wr_cmd_load_from_aw) begin
                 wr_cmd_valid_q  <= 1'b1;
-                wr_byte_addr_q  <= {1'b0,s_axi_awaddr};
+                wr_byte_addr_q  <= pack_eff_addr(s_axi_awaddr);
                 wr_size_active_q <= s_axi_awsize;
                 wr_burst_active_q <= s_axi_awburst;
                 wr_cmd_error_q <= axi_command_bad(s_axi_awaddr,s_axi_awlen,s_axi_awsize,s_axi_awburst);

@@ -56,8 +56,8 @@ module parallel_unsigned_compare #(
         for (genvar group_index = 0; group_index < p_groups; group_index++) begin : g_leaf
             localparam int unsigned p_first = 3 * group_index;
             localparam int unsigned p_bits = p_width-p_first < 3 ? p_width-p_first : 3;
-            (* keep = p_preserve_groups && p_preserve_leaf_less[group_index] && (p_preserve_partial_less || p_bits != 1) *) logic less_value;
-            (* keep = p_preserve_groups && (p_preserve_equal_output || group_index != 0) *) logic equal_value;
+            logic less_value;
+            logic equal_value;
             assign stage_less[0][group_index] = less_value;
             assign stage_equal[0][group_index] = equal_value;
             parallel_unsigned_compare_leaf #(.p_width(p_bits)) u_compare (
@@ -71,8 +71,8 @@ module parallel_unsigned_compare #(
                     localparam int unsigned p_first = 3 * group_index;
                     localparam int unsigned p_count = group_count(level-1)-p_first < 3 ?
                         group_count(level-1)-p_first : 3;
-                    (* keep = p_preserve_groups *) logic less_value;
-                    (* keep = p_preserve_groups && (p_preserve_equal_output || group_index != 0) *) logic equal_value;
+                    logic less_value;
+                    logic equal_value;
                     assign stage_less[level][group_index] = less_value;
                     assign stage_equal[level][group_index] = equal_value;
                     parallel_unsigned_compare_merge #(.p_count(p_count)) u_merge (

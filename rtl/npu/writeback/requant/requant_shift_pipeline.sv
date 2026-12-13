@@ -73,11 +73,7 @@ module requant_shift_pipeline #(
             3'd2: coarse_overflow_fast = i_product[63:56] != {8{i_product[56]}};
             default: begin end
         endcase
-        coarse_overflow = coarse_s3[65:42] != {24{coarse_s3[42]}};
-        case (^{i_product, i_amount[5:3]})
-            1'b0, 1'b1: coarse_overflow = coarse_overflow_fast;
-            default: begin end
-        endcase
+        coarse_overflow = coarse_overflow_fast;
     end
 
     always_ff @(posedge clk) begin
@@ -110,14 +106,7 @@ module requant_shift_pipeline #(
     end
     assign fine_overflow_fast = |fine_overflow_terms;
 
-    always_comb begin
-        fine_overflow = coarse_overflow_q ||
-            (fine_s3[42:35] != {8{fine_s3[35]}});
-        case (^{coarse_q, fine_amount_q})
-            1'b0, 1'b1: fine_overflow = coarse_overflow_q || fine_overflow_fast;
-            default: begin end
-        endcase
-    end
+    assign fine_overflow = coarse_overflow_q || fine_overflow_fast;
 
     always_comb begin
         bounded_quotient = $signed(fine_s3[35:2]);

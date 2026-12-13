@@ -16,12 +16,12 @@ module add_equal #(
     input  wire logic               i_carry_in, // 最低位输入进位
     output wire                   o_equal // 定宽运算结果与目标值相等
 );
-    (* keep = p_keep_bits *) logic [p_width-1:0] bit_equal;
+    logic [p_width-1:0] bit_equal;
     logic complete_equal;
 
     if (p_preserve_bits) begin : g_parallel_bits
         localparam int unsigned p_groups = (p_width+5)/6;
-        (* keep = p_keep_groups *) logic [p_groups-1:0] group_equal;
+        logic [p_groups-1:0] group_equal;
         for (genvar bit_index = 0; bit_index < p_width; bit_index++) begin : g_bit
             logic [1:0] a_pair, b_pair, target_pair;
             assign a_pair[1] = i_a[bit_index];
@@ -36,7 +36,7 @@ module add_equal #(
                 assign b_pair[0] = i_b[bit_index-1];
                 assign target_pair[0] = i_target[bit_index-1];
             end
-            (* keep_hierarchy = p_bit_hierarchy *) add_equal_bit #(.p_first(bit_index == 0)) u_bit (
+            add_equal_bit #(.p_first(bit_index == 0)) u_bit (
                 .i_a(a_pair), .i_b(b_pair), .i_target(target_pair),
                 .i_carry_in(i_carry_in), .o_equal(bit_equal[bit_index])
             );
@@ -62,8 +62,8 @@ module add_equal #(
 
     if (p_late_carry && p_width > 1) begin : g_late_carry
         localparam int unsigned p_groups = (p_width+4)/6;
-        (* keep = 1 *) logic [p_groups-1:0] group_equal;
-        (* keep = 1 *) logic upper_equal;
+        logic [p_groups-1:0] group_equal;
+        logic upper_equal;
         // 高于最低位的相邻位关系由操作数和目标值确定，与输入进位并行计算。
         // 六位一组独立归并，使高位匹配保持并行树形结构。
         for (genvar group = 0; group < p_groups; group++) begin : g_group

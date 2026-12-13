@@ -71,7 +71,7 @@ module vector_shared_store #(
     logic weight_read_range, weight_write_range;
     logic ps_read_range, ps_write_range;
     logic weight_collision, ps_collision;
-    (* keep = 1 *) logic [p_address_groups-1:0] weight_address_equal, ps_address_equal;
+    logic [p_address_groups-1:0] weight_address_equal, ps_address_equal;
     logic weight_access_err, ps_access_err;
     logic weight_read_fire, weight_write_fire, ps_read_fire, ps_write_fire;
     logic weight_return_vld, ps_return_vld, ps_write_recent;

@@ -459,7 +459,7 @@ module ia_loader_ctrl #(
   // 下一个要发送的 slot（用于 blk_busy 管理）
   assign next_rd_slot = (SLOT_BLOCKS <= 1) ? '0 : ((rd_slot_base + SLOT_W'(ia_idx + 1)) & slot_mask);
 
-  (* ram_style = "distributed" *) logic [ROW_CNT_W-1:0] slot_rows_reg [SLOT_BLOCKS];
+  logic [ROW_CNT_W-1:0] slot_rows_reg [SLOT_BLOCKS];
 
   // =====================================================================
   // L2 行基地址
@@ -760,14 +760,8 @@ module ia_loader_ctrl #(
 
   // 初始化周期清除分组就绪标志，数据有效只需判断加载与发送状态。
   // 完成判断直接形成发送资格，保持现有状态寄存器及接收边沿。
-  always_comb begin
-    data_stream_eligible = state_nxt == S_SEND || state_nxt == S_LOAD;
-    case (^{state, load_ia_granted, cache_tile_done, last_send})
-      1'b0, 1'b1: data_stream_eligible = (state == S_LOAD) ||
-          (state == S_SEND && !(cache_tile_done && last_send));
-      default: begin end
-    endcase
-  end
+  assign data_stream_eligible = (state == S_LOAD) ||
+      (state == S_SEND && !(cache_tile_done && last_send));
 
   // 状态与发送资格共同接收，所有资格条件使用同一边沿的更新值。
   always_ff @(posedge clk or negedge rst_n) begin : state_accept
@@ -1112,32 +1106,56 @@ module ia_loader_ctrl #(
   assign cache_l1_calc_done  = is_last_l1_group;
 
   // 一个完整 L1 组对应一个部分和帧，末组按实际尾部行数计算。
+  // 预计算末组/常规组行数并在 is_last_l2_group 相同更新边沿寄存输出，实现零周期偏差与零组合逻辑输出延迟。
+  logic [31:0] ps_frame_rows_last_val /* 末 L2 组部分和帧有效行数候选 */;
+  logic [31:0] ps_frame_rows_norm_val /* 非末 L2 组部分和帧有效行数候选 */;
+  logic [31:0] ps_frame_rows_q /* 寄存输出的部分和帧有效行数 */;
+
   if (p_precomputed_frame_rows) begin : g_ps_frame_rows_saved
     // 配置接收时已保存尾组行数；运行期间只选择本组对应的已保存结果。
-    assign ps_frame_rows = is_last_l2_group ? cfg_frame_rows_last :
-        (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
+    assign ps_frame_rows_last_val = cfg_frame_rows_last;
+    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
   end else if ((SIZE > 1) && ((SIZE & (SIZE-1)) == 0) && (LOG2_SIZE < 32)) begin : g_ps_frame_rows
     localparam int p_tile_count_width = 32-LOG2_SIZE;
     logic [p_tile_count_width-1:0] tiles_before_tail;
     logic [p_tile_count_width-1:0] tail_high;
     logic [p_tile_count_width-1:0] total_high;
     logic [31:0] tail_rows;
-    logic [31:0] last_group_rows;
     logic unused_tile_borrow;
     logic unused_row_carry;
 
     // 完整分块的低位为零，尾部低位可直接连接，避免先减再加传播进位。
     assign {unused_tile_borrow, tiles_before_tail} =
-        {1'b0, p_tile_count_width'(r_cur)} - (p_tile_count_width+1)'(1);
+        {1'b0, p_tile_count_width'(count_t'(ia_reuse_num_act))} - (p_tile_count_width+1)'(1);
     assign tail_rows = 32'(rsp_rows_last_tile);
     assign tail_high = tail_rows[31:LOG2_SIZE];
     assign {unused_row_carry, total_high} = {1'b0, tiles_before_tail} + {1'b0, tail_high};
-    assign last_group_rows = {total_high, tail_rows[LOG2_SIZE-1:0]};
-    assign ps_frame_rows = is_last_l2_group ? last_group_rows : (32'(r_cur) << LOG2_SIZE);
+    assign ps_frame_rows_last_val = {total_high, tail_rows[LOG2_SIZE-1:0]};
+    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
   end else begin : g_ps_frame_rows_general
-    assign ps_frame_rows = (32'(r_cur) << LOG2_SIZE) -
-        (is_last_l2_group ? (32'(SIZE) - 32'(rsp_rows_last_tile)) : 32'd0);
+    assign ps_frame_rows_last_val = (32'(count_t'(ia_reuse_num_act)) << LOG2_SIZE) -
+        (32'(SIZE) - 32'(rsp_rows_last_tile));
+    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
   end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      ps_frame_rows_q <= '0;
+    end else if (state == S_IDLE && init_start) begin
+      ps_frame_rows_q <= (l2_group_num <= REG_WIDTH'(1)) ?
+          ps_frame_rows_last_val : ps_frame_rows_norm_val;
+    end else if (state == S_INIT) begin
+      ps_frame_rows_q <= (l2_group_last_idx == '0) ?
+          ps_frame_rows_last_val : ps_frame_rows_norm_val;
+    end else if ((state == S_SEND || state == S_LOAD) && cache_tile_done &&
+                 ia_iter_last && w_iter_last &&
+                 is_last_l1_group && is_last_w_group && !is_last_l2_group) begin
+      ps_frame_rows_q <= l2_next_equal_o_equal ?
+          ps_frame_rows_last_val : ps_frame_rows_norm_val;
+    end
+  end
+
+  assign ps_frame_rows = ps_frame_rows_q;
   assign ps_frame_id = 32'(w_cnt);
   assign ps_frame_init = is_first_tile;
   assign ps_frame_final = is_last_l1_group;

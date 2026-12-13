@@ -540,10 +540,55 @@ module ia_loader #(
     logic [REG_WIDTH-1:0] request_group, request_rows, request_cols;
     logic [7:0] request_burst_len_m1;
     logic [CACHE_SLOT_W-1:0] request_slot;
+    // 预取描述符仅寄存动态变化字段（base_addr/rows/cols/p0/q0/burst/slot），静态配置字段复用 cfg_*，省去 ~232 FF 重复寄存。
+    typedef struct packed {
+        logic [REG_WIDTH-1:0]    base_addr, rows, cols, p0, q0;
+        logic [7:0]              burst;
+        logic [CACHE_SLOT_W-1:0] slot;
+    } prefetch_dyn_descriptor_t;
+
     dma_descriptor_t demand_descriptor, request_descriptor, dma_descriptor;
     dma_descriptor_t prefetch_descriptor, prefetch_dma_descriptor;
-    // 缓存槽数较小（<=32），使用分布式 RAM 搭配本地输出寄存器，消除 RAMB36E1 读出与布线延迟。
-    (* ram_style = "distributed" *) logic [CACHE_TAG_W-1:0] cache_tags [SLOT_BLOCKS];
+    prefetch_dyn_descriptor_t prefetch_descriptor_q, prefetch_dma_descriptor_q;
+    logic [CACHE_TAG_W-1:0] cache_tags [SLOT_BLOCKS];
+
+    always_comb begin
+        prefetch_descriptor              = '0;
+        prefetch_descriptor.base_addr    = prefetch_descriptor_q.base_addr;
+        prefetch_descriptor.row_stride   = tile_packed_q ?
+            (REG_WIDTH'(SIZE) << cfg_use_16bits) : cfg_lhs_row_stride_b;
+        prefetch_descriptor.rows         = prefetch_descriptor_q.rows;
+        prefetch_descriptor.cols         = prefetch_descriptor_q.cols;
+        prefetch_descriptor.zp           = cfg_lhs_zp;
+        prefetch_descriptor.p0           = prefetch_descriptor_q.p0;
+        prefetch_descriptor.q0           = prefetch_descriptor_q.q0;
+        prefetch_descriptor.group        = '0;
+        prefetch_descriptor.offset       = compact_offset_q;
+        prefetch_descriptor.burst        = prefetch_descriptor_q.burst;
+        prefetch_descriptor.use16        = cfg_use_16bits;
+        prefetch_descriptor.im2col       = im2col_q;
+        prefetch_descriptor.compact      = cfg_compact_q;
+        prefetch_descriptor.tile_packed  = tile_packed_q;
+        prefetch_descriptor.slot         = prefetch_descriptor_q.slot;
+
+        prefetch_dma_descriptor             = '0;
+        prefetch_dma_descriptor.base_addr   = prefetch_dma_descriptor_q.base_addr;
+        prefetch_dma_descriptor.row_stride  = tile_packed_q ?
+            (REG_WIDTH'(SIZE) << cfg_use_16bits) : cfg_lhs_row_stride_b;
+        prefetch_dma_descriptor.rows        = prefetch_dma_descriptor_q.rows;
+        prefetch_dma_descriptor.cols        = prefetch_dma_descriptor_q.cols;
+        prefetch_dma_descriptor.zp          = cfg_lhs_zp;
+        prefetch_dma_descriptor.p0          = prefetch_dma_descriptor_q.p0;
+        prefetch_dma_descriptor.q0          = prefetch_dma_descriptor_q.q0;
+        prefetch_dma_descriptor.group       = '0;
+        prefetch_dma_descriptor.offset      = compact_offset_q;
+        prefetch_dma_descriptor.burst       = prefetch_dma_descriptor_q.burst;
+        prefetch_dma_descriptor.use16       = cfg_use_16bits;
+        prefetch_dma_descriptor.im2col      = im2col_q;
+        prefetch_dma_descriptor.compact     = cfg_compact_q;
+        prefetch_dma_descriptor.tile_packed = tile_packed_q;
+        prefetch_dma_descriptor.slot        = prefetch_dma_descriptor_q.slot;
+    end
     logic [SLOT_BLOCKS-1:0] cache_tags_valid;
     logic [CACHE_TAG_W-1:0] fill_tag;
     logic [CACHE_SLOT_W-1:0] fill_slot;
@@ -884,8 +929,8 @@ module ia_loader #(
             prefetch_prepare_pending <= 1'b0;
             prefetch_prepare_in_range <= 1'b0;
             prefetch_start <= 1'b0;
-            prefetch_descriptor <= '0;
-            prefetch_dma_descriptor <= '0;
+            prefetch_descriptor_q <= '0;
+            prefetch_dma_descriptor_q <= '0;
             prefetch_rows_left <= '0;
             prefetch_group_p0 <= '0;
             prefetch_group_rows <= '0;
@@ -899,16 +944,16 @@ module ia_loader #(
                 !prefetch_pending && !prefetch_inflight && !prefetch_prepare_pending;
             prefetch_prepare_in_range <= prefetch_next_in_range;
             prefetch_start <= prefetch_issue;
-            if (prefetch_issue) prefetch_dma_descriptor <= prefetch_descriptor;
+            if (prefetch_issue) prefetch_dma_descriptor_q <= prefetch_descriptor_q;
             if (prefetch_advance) begin
                 if (prefetch_rows_left <= REG_WIDTH'(SIZE)) prefetch_pending <= 1'b0;
                 else begin
                     prefetch_rows_left <= prefetch_rows_left - REG_WIDTH'(SIZE);
-                    prefetch_descriptor.base_addr <= prefetch_advanced_base;
-                    prefetch_descriptor.p0 <= prefetch_descriptor.p0 + REG_WIDTH'(SIZE);
-                    prefetch_descriptor.rows <= (prefetch_rows_left >= REG_WIDTH'(2 * SIZE)) ?
+                    prefetch_descriptor_q.base_addr <= prefetch_advanced_base;
+                    prefetch_descriptor_q.p0 <= prefetch_descriptor_q.p0 + REG_WIDTH'(SIZE);
+                    prefetch_descriptor_q.rows <= (prefetch_rows_left >= REG_WIDTH'(2 * SIZE)) ?
                         REG_WIDTH'(SIZE) : prefetch_rows_left - REG_WIDTH'(SIZE);
-                    prefetch_descriptor.slot <= (prefetch_descriptor.slot + CACHE_SLOT_W'(1)) & cache_slot_mask;
+                    prefetch_descriptor_q.slot <= (prefetch_descriptor_q.slot + CACHE_SLOT_W'(1)) & cache_slot_mask;
                 end
             end
             if (prefetch_prepare_pending && prefetch_prepare_in_range && !init_cfg && !cache_flush) begin
@@ -919,24 +964,15 @@ module ia_loader #(
                 prefetch_group_base <= prefetch_first_base;
                 prefetch_group_r <= cfg_ia_reuse_num;
                 prefetch_group_slot <= (cache_slot_base_q + CACHE_SLOT_W'(cfg_ia_reuse_num)) & cache_slot_mask;
-                prefetch_descriptor.base_addr <= prefetch_first_base;
-                prefetch_descriptor.row_stride <= tile_packed_q ?
-                    (REG_WIDTH'(SIZE) << cfg_use_16bits) : cfg_lhs_row_stride_b;
-                prefetch_descriptor.rows <= cfg_k >= REG_WIDTH'(SIZE) ? REG_WIDTH'(SIZE) : cfg_k;
-                prefetch_descriptor.cols <= next_cols;
-                prefetch_descriptor.zp <= cfg_lhs_zp;
-                prefetch_descriptor.p0 <= p0_base_q;
-                prefetch_descriptor.q0 <= next_q0;
+                prefetch_descriptor_q.base_addr <= prefetch_first_base;
+                prefetch_descriptor_q.rows <= cfg_k >= REG_WIDTH'(SIZE) ? REG_WIDTH'(SIZE) : cfg_k;
+                prefetch_descriptor_q.cols <= next_cols;
+                prefetch_descriptor_q.p0 <= p0_base_q;
+                prefetch_descriptor_q.q0 <= next_q0;
                 // 同一边沿保存当前列坐标及其前一分块坐标，重配置时直接比较。
                 prefetch_previous_q0 <= q0_base_q;
-                prefetch_descriptor.group <= '0;
-                prefetch_descriptor.offset <= compact_offset_q;
-                prefetch_descriptor.burst <= 8'(next_beats - REG_WIDTH'(1));
-                prefetch_descriptor.use16 <= cfg_use_16bits;
-                prefetch_descriptor.im2col <= im2col_q;
-                prefetch_descriptor.compact <= cfg_compact_q;
-                prefetch_descriptor.tile_packed <= tile_packed_q;
-                prefetch_descriptor.slot <= (cache_slot_base_q + CACHE_SLOT_W'(cfg_ia_reuse_num)) & cache_slot_mask;
+                prefetch_descriptor_q.burst <= 8'(next_beats - REG_WIDTH'(1));
+                prefetch_descriptor_q.slot <= (cache_slot_base_q + CACHE_SLOT_W'(cfg_ia_reuse_num)) & cache_slot_mask;
             end
             if (init_cfg || cache_flush) begin
                 prefetch_prepare_pending <= 1'b0;

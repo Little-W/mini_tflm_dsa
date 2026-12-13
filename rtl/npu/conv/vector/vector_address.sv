@@ -5,12 +5,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // 检查有符号图像坐标是否非负且严格小于十六位图像尺寸。
-module vector_coordinate_bound (
-  input wire signed [33:0] i_coordinate, // 待检查的有符号图像坐标。
+module vector_coordinate_bound #(
+  parameter int p_coord_width = 34
+) (
+  input wire signed [p_coord_width-1:0] i_coordinate, // 待检查的有符号图像坐标。
   input wire [15:0] i_limit, // 该坐标方向的图像尺寸。
   output wire o_in_bounds // 坐标非负且严格小于图像尺寸。
 );
-  assign o_in_bounds = (i_coordinate[33:16] == 18'd0) && (i_coordinate[15:0] < i_limit);
+  assign o_in_bounds = (i_coordinate[p_coord_width-1:16] == '0) && (i_coordinate[15:0] < i_limit);
 endmodule
 
 // ============================================================================
@@ -22,28 +24,17 @@ endmodule
 
 // --- vector_window_bounds.sv ---
 // 检查窗口左上角坐标是否落在输入图像范围内（非负且严格小于宽高）。
-module vector_window_bounds (
-  input wire signed [33:0] i_x, // 窗口左上角的有符号列坐标。
-  input wire signed [33:0] i_y, // 窗口左上角的有符号行坐标。
+module vector_window_bounds #(
+  parameter int p_coord_width = 34
+) (
+  input wire signed [p_coord_width-1:0] i_x, // 窗口左上角的有符号列坐标。
+  input wire signed [p_coord_width-1:0] i_y, // 窗口左上角的有符号行坐标。
   input wire [15:0] i_width, // 输入图像的列数。
   input wire [15:0] i_height, // 输入图像的行数。
   output wire o_in_bounds // 横纵坐标均落在输入图像范围内。
 );
-
-  logic o_in_bounds_int;
-  logic binary_in_bounds;
-
-  assign binary_in_bounds = (i_x[33:16] == 18'd0) && (i_y[33:16] == 18'd0) &&
+  assign o_in_bounds = (i_x[p_coord_width-1:16] == '0) && (i_y[p_coord_width-1:16] == '0) &&
       (i_x[15:0] < i_width) && (i_y[15:0] < i_height);
-
-  always_comb begin
-    o_in_bounds_int = binary_in_bounds;
-`ifndef SYNTHESIS
-    o_in_bounds_int = binary_in_bounds;
-`endif
-  end
-
-  assign o_in_bounds = o_in_bounds_int;
 endmodule
 
 // --- vector_window_request_qualify.sv ---
@@ -69,32 +60,8 @@ module vector_read_address_add #(
   output wire [31:0] o_address, // 三个地址分量相加后的低三十二位。
   output wire [1:0] o_carry // 完整地址和超出三十二位的两位高位。
 );
-  logic [33:0] base_extended, offset_extended, channel_extended;
-  logic [33:0] address_fast, address_result;
-
-  assign base_extended = {2'b00, i_base};
-  assign offset_extended = {2'b00, i_offset};
-  assign channel_extended = {18'd0, i_channel};
-  assign address_fast = base_extended + offset_extended + channel_extended;
-
-`ifndef SYNTHESIS
-  logic [33:0] address_sum, address_carry, address_four_state;
-  logic unused_address_carry;
-  assign address_sum = base_extended ^ offset_extended ^ channel_extended;
-  assign address_carry = ((base_extended & offset_extended) |
-      (base_extended & channel_extended) | (offset_extended & channel_extended)) << 1;
-  parallel_prefix_add #(.p_width(34), .p_group_width(3), .p_preserve_groups(p_preserve_groups)) u_four_state (
-      .i_a(address_sum), .i_b(address_carry), .i_carry(1'b0),
-      .o_sum(address_four_state), .o_carry(unused_address_carry)
-  );
-`endif
-
-  always_comb begin
-    address_result = address_fast;
-`ifndef SYNTHESIS
-`endif
-  end
-  assign {o_carry, o_address} = address_result;
+  assign {o_carry, o_address} = {2'b00, i_base} + {2'b00, i_offset} + {18'd0, i_channel};
+  wire _unused_vraa = &{1'b0, clk, p_preserve_groups};
 endmodule
 
 // --- vector_read_address_select.sv ---
@@ -289,11 +256,11 @@ module vector_engine_address #(
   input wire i_shared_weight_write_pending, // 共享权重存储仍有等待完成的写入。
   input wire i_tap_last_modulo, // 随卷积核位置保存的末项标志。
   input wire signed [31:0] i_add_scaled_a, // 已保存的第一路八位加法输入缩放值。
-  input wire signed [63:0] i_add_rounded, // 已保存的八位加法缩放舍入中间结果。
-  input wire signed [33:0] i_input_y, // 当前计算对应的有符号输入纵坐标。
-  input wire signed [33:0] i_input_x, // 当前计算对应的有符号输入横坐标。
-  input wire signed [33:0] i_input_origin_x, // 当前输出窗口起点的有符号输入横坐标。
-  input wire signed [33:0] i_input_origin_y, // 当前输出窗口起点的有符号输入纵坐标。
+  input wire signed [31:0] i_add_rounded, // 已保存的八位加法缩放舍入中间结果。
+  input wire signed [17:0] i_input_y, // 当前计算对应的有符号输入纵坐标。
+  input wire signed [17:0] i_input_x, // 当前计算对应的有符号输入横坐标。
+  input wire signed [17:0] i_input_origin_x, // 当前输出窗口起点的有符号输入横坐标。
+  input wire signed [17:0] i_input_origin_y, // 当前输出窗口起点的有符号输入纵坐标。
   output wire o_param_bad, // 运行地址或参数检查发现错误。
   output wire o_dw_in_bounds, // 当前深度卷积采样坐标处于输入图像范围。
   output wire [15:0] o_output_last_column, // 输出图像的最后一个列坐标。
@@ -318,8 +285,8 @@ module vector_engine_address #(
   output wire o_input_drain_ready, // 输入读取、共享存储及结果写回均已排空。
   output wire [p_input_index_w-1:0] o_input_read_base, // 当前计算读取槽的输入存储起始元素索引。
   output wire [p_input_index_w-1:0] o_input_response_base, // 当前返回槽的输入存储起始元素索引。
-  input wire [31:0] i_window_received, // 当前窗口已接收的有效元素数。
-  output wire [31:0] o_window_count_o_sum, // 计入本拍有效通道后的窗口接收元素总数。
+  input wire [4:0] i_window_received, // 当前窗口已接收的有效元素数。
+  output wire [4:0] o_window_count_o_sum, // 计入本拍有效通道后的窗口接收元素总数。
   output wire o_window_response_fire, // 本周期接收卷积窗口返回数据。
   output wire o_window_request_fire, // 本周期提交卷积窗口请求。
   output wire o_window_fetch_advance, // 预取窗口已提交或越过无效坐标，可以推进扫描。
@@ -328,14 +295,14 @@ module vector_engine_address #(
   input wire [31:0] i_fetch_position, // 窗口预取当前的线性输出位置。
   input wire i_fetch_position_valid, // 已保存的预取输出位置范围条件。
   input wire [15:0] i_fetch_ox, // 窗口预取当前的输出横坐标。
-  input wire signed [33:0] i_fetch_x, // 窗口预取当前的有符号输入横坐标。
-  input wire signed [33:0] i_fetch_y, // 窗口预取当前的有符号输入纵坐标。
-  input wire signed [33:0] i_fetch_origin_x, // 预取输出窗口起点的有符号输入横坐标。
-  input wire signed [33:0] i_fetch_origin_y, // 预取输出窗口起点的有符号输入纵坐标。
-  output wire [33:0] o_coordinate_step_o_value [8], // 八个并行坐标步进候选的计算结果。
+  input wire signed [17:0] i_fetch_x, // 窗口预取当前的有符号输入横坐标。
+  input wire signed [17:0] i_fetch_y, // 窗口预取当前的有符号输入纵坐标。
+  input wire signed [17:0] i_fetch_origin_x, // 预取输出窗口起点的有符号输入横坐标。
+  input wire signed [17:0] i_fetch_origin_y, // 预取输出窗口起点的有符号输入纵坐标。
+  output wire [17:0] o_coordinate_step_o_value [8], // 八个并行坐标步进候选的计算结果。
   output wire o_next_window_valid_q, // 已保存的下一采样窗口坐标有效条件。
-  output wire signed [33:0] o_next_window_x, // 下一采样窗口的有符号输入横坐标。
-  output wire signed [33:0] o_next_window_y, // 下一采样窗口的有符号输入纵坐标。
+  output wire signed [17:0] o_next_window_x, // 下一采样窗口的有符号输入横坐标。
+  output wire signed [17:0] o_next_window_y, // 下一采样窗口的有符号输入纵坐标。
   output wire o_kernel_column_end, // 当前卷积核横坐标已到达末列。
   output wire [15:0] o_padding_x_negative, // 横向填充尺寸取负后保留的低十六位。
   output wire [15:0] o_padding_y_negative, // 纵向填充尺寸取负后保留的低十六位。
@@ -443,11 +410,11 @@ module vector_engine_address #(
   logic shared_weight_write_pending;
   logic tap_last_modulo;
   logic signed [31:0] add_scaled_a;
-  logic signed [63:0] add_rounded;
-  logic signed [33:0] input_y;
-  logic signed [33:0] input_x;
-  logic signed [33:0] input_origin_x;
-  logic signed [33:0] input_origin_y;
+  logic signed [31:0] add_rounded;
+  logic signed [17:0] input_y;
+  logic signed [17:0] input_x;
+  logic signed [17:0] input_origin_x;
+  logic signed [17:0] input_origin_y;
   logic param_bad;
   logic dw_in_bounds;
   logic [15:0] output_last_column;
@@ -472,8 +439,8 @@ module vector_engine_address #(
   logic input_drain_ready;
   logic [p_input_index_w-1:0] input_read_base;
   logic [p_input_index_w-1:0] input_response_base;
-  logic [31:0] window_received;
-  logic [31:0] window_count_o_sum;
+  logic [4:0] window_received;
+  logic [4:0] window_count_o_sum;
   logic window_response_fire;
   logic window_request_fire;
   logic window_fetch_advance;
@@ -482,14 +449,14 @@ module vector_engine_address #(
   logic [31:0] fetch_position;
   logic fetch_position_valid;
   logic [15:0] fetch_ox;
-  logic signed [33:0] fetch_x;
-  logic signed [33:0] fetch_y;
-  logic signed [33:0] fetch_origin_x;
-  logic signed [33:0] fetch_origin_y;
-  logic [33:0] coordinate_step_o_value [8];
+  logic signed [17:0] fetch_x;
+  logic signed [17:0] fetch_y;
+  logic signed [17:0] fetch_origin_x;
+  logic signed [17:0] fetch_origin_y;
+  logic [17:0] coordinate_step_o_value [8];
   logic next_window_valid_q;
-  logic signed [33:0] next_window_x;
-  logic signed [33:0] next_window_y;
+  logic signed [17:0] next_window_x;
+  logic signed [17:0] next_window_y;
   logic kernel_column_end;
   logic [15:0] padding_x_negative;
   logic [15:0] padding_y_negative;
@@ -704,15 +671,11 @@ module vector_engine_address #(
   logic window_request_idle;
   logic window_request_release_enabled;
   logic window_position_valid;
-`ifndef SYNTHESIS
-  logic window_position_comparison;
-`endif
-  logic unused_window_position_equal;
   logic input_reservations_clear;
   logic [$clog2(p_window_lanes+1)-1:0] window_response_count;
-  logic [31:0] window_count_i_value;
-  logic [31:0] window_count_i_increment;
-  logic [31:0] window_count_i_target;
+  logic [4:0] window_count_i_value;
+  logic [4:0] window_count_i_increment;
+  logic [4:0] window_count_i_target;
   logic window_count_i_carry;
   logic window_count_o_equal;
   logic unused_window_count_carry;
@@ -724,11 +687,11 @@ module vector_engine_address #(
   logic window_response_count_ok_q;
   logic [1:0] window_response_tag;
   logic input_response_pending;
-  logic [33:0] coordinate_step_i_value [8];
-  logic [33:0] coordinate_step_i_delta [8];
+  logic [17:0] coordinate_step_i_value [8];
+  logic [15:0] coordinate_step_i_delta [8];
   logic next_window_valid;
-  logic signed [33:0] next_column_x;
-  logic signed [33:0] next_row_y;
+  logic signed [17:0] next_column_x;
+  logic signed [17:0] next_row_y;
   logic input_x_fits_interval;
   logic input_y_fits_interval;
   logic origin_x_fits_interval;
@@ -779,8 +742,6 @@ module vector_engine_address #(
   logic [15:0] write_channel_offset;
   logic [1:0] unused_write_origin_carry;
   logic [31:0] write_origin_fast;
-  logic [31:0] write_origin_four_state;
-  logic unused_write_origin_four_state_carry;
 
   assign fetch_ox_next = fetch_ox + 16'd1;
   // 宽计数和地址偏移并行计算，状态只选择各自已完成的下一值。
@@ -790,7 +751,7 @@ module vector_engine_address #(
   assign pool_byte_offset_next = pool_byte_offset + 32'(channels);
   assign vector_offset_next = vector_offset + 32'(active);
   assign window_request_offset = fetch_tap_offset + {16'd0, channel_base};
-  assign add_input_sum = add_scaled_a + 32'(add_rounded);
+  assign add_input_sum = add_scaled_a + add_rounded;
 
   // 输入扫描和预取扫描各自并行准备坐标；状态只选择已完成的计算结果。
   assign coordinate_step_i_value[0] = $unsigned(input_x);
@@ -802,10 +763,10 @@ module vector_engine_address #(
   assign coordinate_step_i_value[6] = $unsigned(fetch_origin_x);
   assign coordinate_step_i_value[7] = $unsigned(fetch_origin_y);
   for (genvar coordinate_group = 0; coordinate_group < 2; coordinate_group++) begin : g_coordinate_delta
-    assign coordinate_step_i_delta[4*coordinate_group] = {18'd0, c.image.dilation_w};
-    assign coordinate_step_i_delta[4*coordinate_group+1] = {18'd0, c.image.dilation_h};
-    assign coordinate_step_i_delta[4*coordinate_group+2] = {18'd0, c.image.stride_w};
-    assign coordinate_step_i_delta[4*coordinate_group+3] = {18'd0, c.image.stride_h};
+    assign coordinate_step_i_delta[4*coordinate_group] = c.image.dilation_w;
+    assign coordinate_step_i_delta[4*coordinate_group+1] = c.image.dilation_h;
+    assign coordinate_step_i_delta[4*coordinate_group+2] = c.image.stride_w;
+    assign coordinate_step_i_delta[4*coordinate_group+3] = c.image.stride_h;
   end
   for (genvar coordinate = 0; coordinate < 8; coordinate++) begin : g_coordinate_step
     logic signed [18:0] coordinate_extended, increment_extended;
@@ -819,12 +780,12 @@ module vector_engine_address #(
     assign coordinate_sum = coordinate_extended + increment_extended;
     assign coordinate_next = !coordinate_sum[18] && (|coordinate_sum[17:16]) ?
         18'sd65536 : coordinate_sum[17:0];
-    assign coordinate_step_o_value[coordinate] = {{16{coordinate_next[17]}}, coordinate_next};
+    assign coordinate_step_o_value[coordinate] = coordinate_next;
   end
   // 完成条件逐位检查所需进位，保留接收计数的三十二位回绕行为。
   assign window_count_i_value = window_received;
-  assign window_count_i_increment = 32'(window_response_count);
-  assign window_count_i_target = 32'(active);
+  assign window_count_i_increment = 5'(window_response_count);
+  assign window_count_i_target = 5'(active);
   assign window_count_i_carry = 1'b0;
   assign window_count_o_sum = window_count_i_value + window_count_i_increment;
   assign window_count_o_equal = (window_count_o_sum == window_count_i_target);
@@ -835,10 +796,10 @@ module vector_engine_address #(
 
   // 配置阶段保存坐标增量对应的有效区间。运行时并行比较当前坐标与两个端点，
   // 十七位符号扩展检查覆盖完整三十四位坐标，范围判断不再依赖坐标加法的进位。
-  assign input_x_fits_interval = input_x[33:17] == {17{input_x[16]}};
-  assign input_y_fits_interval = input_y[33:17] == {17{input_y[16]}};
-  assign origin_x_fits_interval = input_origin_x[33:17] == {17{input_origin_x[16]}};
-  assign origin_y_fits_interval = input_origin_y[33:17] == {17{input_origin_y[16]}};
+  assign input_x_fits_interval = (input_x[17] == input_x[16]);
+  assign input_y_fits_interval = (input_y[17] == input_y[16]);
+  assign origin_x_fits_interval = (input_origin_x[17] == input_origin_x[16]);
+  assign origin_y_fits_interval = (input_origin_y[17] == input_origin_y[16]);
   assign interval_coordinate[0]=input_x[16:0];
   assign interval_coordinate[1]=input_y[16:0];
   assign interval_coordinate[2]=input_origin_x[16:0];
@@ -932,13 +893,13 @@ module vector_engine_address #(
     channel_next <= channel_next_value[15:0];
     channel_has_more <= channel_next_value < 17'(channels);
   end
-  vector_coordinate_bound u_input_row_bound (
+  vector_coordinate_bound #(.p_coord_width(18)) u_input_row_bound (
       .i_coordinate(input_y), .i_limit(c.image.input_h), .o_in_bounds(input_row_in_bounds)
   );
-  vector_coordinate_bound u_origin_column_bound (
+  vector_coordinate_bound #(.p_coord_width(18)) u_origin_column_bound (
       .i_coordinate(input_origin_x), .i_limit(c.image.input_w), .o_in_bounds(origin_column_in_bounds)
   );
-  vector_coordinate_bound u_origin_row_bound (
+  vector_coordinate_bound #(.p_coord_width(18)) u_origin_row_bound (
       .i_coordinate(input_origin_y), .i_limit(c.image.input_h), .o_in_bounds(origin_row_in_bounds)
   );
   // DW 发射读取与坐标同时保存的有效位；权重地址选择只经过寄存后的范围结果。
@@ -969,7 +930,7 @@ module vector_engine_address #(
   // 十六路计算配置保存四个完整通道组；较窄配置保存两个完整组或四个半组。
   // 槽位预留允许 DMA 提前发出请求，并按顺序接收响应。
   assign window_fetch_enabled=spatial && !global_pool && window_fetch_phase;
-  vector_window_bounds u_window_bounds (
+  vector_window_bounds #(.p_coord_width(18)) u_window_bounds (
       .i_x(fetch_x), .i_y(fetch_y), .i_width(c.image.input_w), .i_height(c.image.input_h),
       .o_in_bounds(window_fetch_in_bounds)
   );
@@ -979,17 +940,7 @@ module vector_engine_address #(
   assign input_response_base=active<=p_active_count_w'(p_tile/2) ?
       (p_input_index_w'(win_rsp_tag)<<($clog2(p_tile)-1)) : (p_input_index_w'(win_rsp_tag)<<$clog2(p_tile));
   // 预取位置资格与位置同步保存；仿真中对未知输入保持四态比较行为。
-`ifndef SYNTHESIS
-  parallel_unsigned_compare #(.p_width(32)) u_window_position (
-      .i_a(fetch_position), .i_b(32'(position_count)),
-      .o_less(window_position_comparison), .o_equal(unused_window_position_equal)
-  );
-  always_comb begin
-    window_position_valid = fetch_position_valid;
-  end
-`else
   assign window_position_valid = fetch_position_valid;
-`endif
   assign window_slot_available = window_fetch_enabled &&
       window_position_valid && window_fetch_in_bounds;
   // 就绪标志保存当前窗口，预留标志保存下一窗口，两者分别记录数据和请求。
@@ -1219,16 +1170,7 @@ module vector_engine_address #(
 
   // 低八位突发编码直接判断减一的借位，避免先向上取整再减一。
   function automatic logic [7:0] burst_length_from_bytes(input logic [31:0] value);
-    burst_length_from_bytes = 8'(((value+p_bus_bytes-1)>>p_bus_shift)-1);
-`ifndef SYNTHESIS
-    if (p_bus_shift <= 24) begin
-      for (int bit_index = 0; bit_index < 8; bit_index++) begin
-        burst_length_from_bytes[bit_index] = value[p_bus_shift+bit_index] ^
-            ((value & ((32'd1 << (p_bus_shift+bit_index))-1)) == 32'd0);
-      end
-
-    end
-`endif
+    burst_length_from_bytes = 8'(((value + p_bus_bytes - 1) >> p_bus_shift) - 1);
   endfunction
 
   // 预寄存静态移位选择，避免 LCV-QZO 模式叠加到 load_read_select -> DMA 基址关键路径。
@@ -1378,17 +1320,7 @@ module vector_engine_address #(
       .i_channel(write_channel_offset), .o_address(write_origin_fast),
       .o_carry(unused_write_origin_carry)
   );
-`ifndef SYNTHESIS
-  parallel_prefix_add #(.p_width(32), .p_group_width(8), .p_preserve_groups(1'b0)) u_write_origin_four_state (
-      .i_a(c.output_base), .i_b(write_address_offset), .i_carry(1'b0),
-      .o_sum(write_origin_four_state), .o_carry(unused_write_origin_four_state_carry)
-  );
-  always_comb begin
-    write_origin_next = write_origin_fast;
-  end
-`else
   assign write_origin_next = write_origin_fast;
-`endif
 endmodule
 
 `default_nettype wire

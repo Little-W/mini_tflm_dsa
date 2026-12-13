@@ -16,22 +16,21 @@ module vector_pe #(
   input wire signed [31:0] i_acc, // 三十二位累加初值或极值比较初值。
   output wire signed [31:0] o_result // 当前已寄存操作数的三十二位计算结果。
 );
-  logic [2:0] op;
+  // 仅保存极值比较方向位，避免未用操作码高位被综合裁剪告警。
+  logic op_is_min;
   logic signed [15:0] a, b;
   logic signed [31:0] acc;
-  logic [31:0] product_uu, product_su;
   logic signed [31:0] product_ss, extended_a;
   logic signed [32:0] mac_value;
   logic acc_high_equal, acc_less_than_a;
   logic [16:0] low_difference;
-  logic signed [31:0] extremum;
   logic result_multiply, result_zero, result_compare;
   logic compare_select;
 
   // 求和模式使用常量一，暂停时操作数和操作码共同保持。
   always_ff @(posedge clk) begin
     if (i_en) begin
-      op <= i_op;
+      op_is_min <= i_op[0];
       // 输出来源与操作数共同保存，后级数据选择直接使用寄存资格。
       result_multiply <= 1'b0;
       result_zero <= 1'b0;
@@ -54,19 +53,13 @@ module vector_pe #(
   // 对保存的操作数执行乘加，并保留结果的低三十二位。
   assign mac_value = $signed(a) * $signed(b) + $signed({acc[31], acc});
   assign product_ss = mac_value[31:0];
-  generate
-      assign product_su=32'd0;
-      assign product_uu=32'd0;
-    
-  endgenerate
   assign extended_a = {{16{a[15]}},a};
   // 高半字相等时比较低半字；高半字不等时，完整累加值的符号决定次序。
   assign acc_high_equal = acc[31:16] == {16{a[15]}};
   // 十七位差值覆盖低半字的完整无符号范围，最高位表示借位。
   assign low_difference = {1'b0, acc[15:0]} - {1'b0, a[15:0]};
   assign acc_less_than_a = acc_high_equal ? low_difference[16] : acc[31];
-  assign extremum = (acc_less_than_a ^ op[0]) ? extended_a : acc;
-  assign compare_select = result_compare && (acc_less_than_a ^ op[0]);
+  assign compare_select = result_compare && (acc_less_than_a ^ op_is_min);
   generate
       assign o_result = result_multiply ? product_ss : result_zero ? 32'sd0 :
           compare_select ? extended_a : acc;

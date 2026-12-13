@@ -277,7 +277,7 @@ module ia_ps_shared_ram #(
                 // 第 4 及以上块恒属于 PS，仅需 4 路 PS 仲裁与 4:1 LUT6 路由，写掩码恒全 1。
                 logic [3:0] ps_rd_req, ps_wr_req;
                 logic [1:0] ps_rd_sel, ps_wr_sel_ctrl;
-                (* keep = 1 *) logic [1:0] ps_wr_sel_data;
+                logic [1:0] ps_wr_sel_data;
                 logic same_row;
 
                 for (genvar p = 0; p < 4; p++) begin : g_ps_req
@@ -320,7 +320,7 @@ module ia_ps_shared_ram #(
                 logic [3:0] ps_rd_req, ps_wr_req;
                 logic ia_rd_sel, ia_wr_sel;
                 logic [1:0] ps_rd_sel, ps_wr_sel_ctrl;
-                (* keep = 1 *) logic [1:0] ps_wr_sel_data;
+                logic [1:0] ps_wr_sel_data;
                 logic ia_rd_any, ia_wr_any, ps_rd_any, ps_wr_any;
                 logic [3:0] ia_col_terms;
                 logic ps_same_row, ps_col, ia_col;
@@ -584,7 +584,7 @@ module shared_ram_read_mux #(
         if (p_inputs > 4 && p_inputs <= 7) begin : g_two_level_4to1
             logic [p_width-1:0] group0_data;
             logic [p_width-1:0] hi_data [3];
-            (* keep = 1 *) logic [1:0] top_select;
+            logic [1:0] top_select;
 
             // 将索引 4..6 的高位输入补齐为 3 路，超出 p_inputs 的高位固定补零
             for (genvar idx = 0; idx < 3; idx++) begin : g_hi_pad

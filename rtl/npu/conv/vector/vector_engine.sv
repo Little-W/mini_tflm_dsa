@@ -33,50 +33,20 @@ module vector_reduce_alu (
 );
 
   logic signed [31:0] o_result_int;
-  logic [31:0] sum_i_a, sum_i_b;
-  logic sum_i_carry;
   logic [31:0] sum_o_sum;
-  logic unused_sum_carry;
-  logic [3:0] byte_equal, byte_less, byte_greater;
-  logic [3:0] less_terms, greater_terms;
-  logic lhs_less, lhs_greater;
+  logic lhs_lt_rhs;
 
-  assign sum_i_a = $unsigned(i_lhs);
-  assign sum_i_b = $unsigned(i_rhs);
-  assign sum_i_carry = 1'b0;
-
-  // 各字节独立比较，只有更高字节全部相等时才采用当前字节的比较结果。
-  for (genvar part = 0; part < 4; part++) begin : g_compare_byte
-    assign byte_equal[part] = i_lhs[part*8+:8] == i_rhs[part*8+:8];
-    assign byte_less[part] = i_lhs[part*8+:8] < i_rhs[part*8+:8];
-    assign byte_greater[part] = !(byte_less[part] || byte_equal[part]);
-    if (part == 3) begin : g_highest
-      assign less_terms[part] = byte_less[part];
-      assign greater_terms[part] = byte_greater[part];
-    end else begin : g_lower
-      assign less_terms[part] = byte_less[part] && (&byte_equal[3:part+1]);
-      assign greater_terms[part] = byte_greater[part] && (&byte_equal[3:part+1]);
-    end
-  end
-  assign lhs_less = (i_lhs[31] ^ i_rhs[31]) ? i_lhs[31] : (|less_terms);
-  assign lhs_greater = (i_lhs[31] ^ i_rhs[31]) ? i_rhs[31] : (|greater_terms);
-
-  // 采用 16+16 进位选择行为级加法，将 32 位归约加法深度压缩至 6 级以内并节省 LUT。
-  logic [16:0] sum_lo, sum_hi0, sum_hi1;
-  assign sum_lo  = {1'b0, sum_i_a[15:0]}  + {1'b0, sum_i_b[15:0]}  + {16'd0, sum_i_carry};
-  assign sum_hi0 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]};
-  assign sum_hi1 = {1'b0, sum_i_a[31:16]} + {1'b0, sum_i_b[31:16]} + 17'd1;
-  assign sum_o_sum = {sum_lo[16] ? sum_hi1[15:0] : sum_hi0[15:0], sum_lo[15:0]};
-  assign unused_sum_carry = sum_lo[16] ? sum_hi1[16] : sum_hi0[16];
+  // 复用单份原生 32 位有符号比较器与原生 32 位加法器，充分映射进位链并节省 LUT。
+  assign lhs_lt_rhs = (i_lhs < i_rhs);
+  assign sum_o_sum  = $unsigned(i_lhs) + $unsigned(i_rhs);
 
   // 同时请求极大值与极小值时，极小值操作优先；加法按 INT32 保留低 32 位。
   always_comb begin
-    o_result_int = sum_o_sum;
-    if (i_max) begin
-      o_result_int = lhs_greater ? i_lhs : i_rhs;
-    end
+    o_result_int = $signed(sum_o_sum);
     if (i_min) begin
-      o_result_int = lhs_less ? i_lhs : i_rhs;
+      o_result_int = lhs_lt_rhs ? i_lhs : i_rhs;
+    end else if (i_max) begin
+      o_result_int = lhs_lt_rhs ? i_rhs : i_lhs;
     end
   end
 
@@ -100,7 +70,7 @@ module vector_engine #(
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
   parameter int MAX_TAPS = 49,
   parameter int POOL_MAX_TAPS = 256,
-  parameter bit p_use_external_scalar_requant = 1'b0
+  parameter bit p_use_external_scalar_requant = 1'b1
 ) (
   input wire clk, // 向量引擎工作时钟
   input wire rst_n, // 低有效异步复位
@@ -260,11 +230,11 @@ module vector_engine #(
   output wire signed [31:0]      o_scalar_req_offset,
   output wire signed [31:0]      o_scalar_req_min,
   output wire signed [31:0]      o_scalar_req_max,
-  input wire signed [63:0] i_scalar_rsp_product          = '0,
-  input wire signed [33:0] i_scalar_rsp_comb_rounded     = '0,
-  input wire signed [7:0]  i_scalar_rsp_floor_s8         = '0,
-  input wire signed [7:0]  i_scalar_rsp_shift_rounded_s8 = '0,
-  input wire signed [7:0]  i_scalar_rsp_clamped_s8       = '0
+  input wire signed [63:0] i_scalar_rsp_product,
+  input wire signed [33:0] i_scalar_rsp_comb_rounded,
+  input wire signed [7:0]  i_scalar_rsp_floor_s8,
+  input wire signed [7:0]  i_scalar_rsp_shift_rounded_s8,
+  input wire signed [7:0]  i_scalar_rsp_clamped_s8
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -397,13 +367,13 @@ module vector_engine #(
   logic signed [31:0] add_multiplier;
   logic signed [31:0] add_operand;
   logic signed [31:0] add_scaled_a;
-  logic signed [63:0] add_rounded;
+  logic signed [31:0] add_rounded;
   logic signed [31:0] reduce_acc;
   logic signed [31:0] reduce_next;
-  logic signed [33:0] input_y;
-  logic signed [33:0] input_x;
-  logic signed [33:0] input_origin_x;
-  logic signed [33:0] input_origin_y;
+  logic signed [17:0] input_y;
+  logic signed [17:0] input_x;
+  logic signed [17:0] input_origin_x;
+  logic signed [17:0] input_origin_y;
   logic param_bad;
   logic dw_in_bounds;
   logic [15:0] output_last_column;
@@ -483,8 +453,8 @@ module vector_engine #(
   logic input_drain_ready;
   logic [INPUT_INDEX_W-1:0] input_read_base;
   logic [INPUT_INDEX_W-1:0] input_response_base;
-  logic [31:0] window_received;
-  logic [31:0] window_count_o_sum;
+  logic [4:0] window_received;
+  logic [4:0] window_count_o_sum;
   logic window_response_fire;
   logic window_request_fire;
   logic window_fetch_advance;
@@ -493,14 +463,14 @@ module vector_engine #(
   logic [31:0] fetch_position;
   logic fetch_position_valid;
   logic [15:0] fetch_ox;
-  logic signed [33:0] fetch_x;
-  logic signed [33:0] fetch_y;
-  logic signed [33:0] fetch_origin_x;
-  logic signed [33:0] fetch_origin_y;
-  logic [33:0] coordinate_step_o_value [8];
+  logic signed [17:0] fetch_x;
+  logic signed [17:0] fetch_y;
+  logic signed [17:0] fetch_origin_x;
+  logic signed [17:0] fetch_origin_y;
+  logic [17:0] coordinate_step_o_value [8];
   logic next_window_valid_q;
-  logic signed [33:0] next_window_x;
-  logic signed [33:0] next_window_y;
+  logic signed [17:0] next_window_x;
+  logic signed [17:0] next_window_y;
   wire kernel_column_end;
   logic [15:0] padding_x_negative;
   logic [15:0] padding_y_negative;
@@ -568,13 +538,9 @@ module vector_engine #(
   wire [POOL_SUM_WIDTH-1:0] avg_unsigned_magnitude;
   logic signed [31:0] params_o_multiplier;
   logic [5:0] params_o_right_shift;
-  wire signed [63:0] rounding_input;
   wire [5:0] rounding_amount;
-  wire signed [63:0] rounding_result;
-  wire signed [63:0] rounding_floor;
-  wire signed [31:0] avg_power_result;
-  wire signed [31:0] avg_div_result;
-  wire signed [31:0] add_clamped;
+  wire signed [31:0] rounding_result;
+  wire signed [7:0]  avg_clamped_s8;
   logic result_background_write;
   logic [TILE_INDEX_W-1:0] result_background_index;
   logic result_serial_write;
@@ -585,13 +551,8 @@ module vector_engine #(
   logic [TILE_INDEX_W-1:0] result_byte_index;
   logic [7:0] result_byte_data;
   logic [7:0] pool_lane_value [PE_COUNT];
-  logic signed [63:0] activation_i_add_rounding_value;
-  logic signed [7:0] activation_i_average_floor;
-  logic signed [7:0] activation_i_average_rounded;
-  logic signed [8:0] activation_i_average_divided;
   logic signed [31:0] activation_cfg_output_offset;
   logic [1:0][31:0] activation_cfg_bounds;
-  logic [3:0][31:0] activation_o_result;
 
   assign s16_dw_active = depthwise && c.vector_s16 && TILE==16 && PE_COUNT==8;
   assign s16_initialize=s16_dw_active && (state_output_init || s16_init_pending) && i_s16_bias_ready;
@@ -1504,14 +1465,14 @@ module vector_engine #(
   assign avg_input_magnitude=32'(avg_unsigned_magnitude);
   assign avg_overestimate=avg_residual_q[AVG_SCALE_BITS+1];
   assign avg_twice_remainder={avg_remainder_q,1'b0};
-  localparam logic [3:0] AVG_PHASE_EST  = p_use_external_scalar_requant ? 4'd2  : 4'd1;
-  localparam logic [3:0] AVG_PHASE_CHK  = p_use_external_scalar_requant ? 4'd6  : 4'd4;
-  localparam logic [3:0] AVG_PHASE_RES  = p_use_external_scalar_requant ? 4'd7  : 4'd5;
-  localparam logic [3:0] AVG_PHASE_QUO  = p_use_external_scalar_requant ? 4'd8  : 4'd6;
-  localparam logic [3:0] AVG_PHASE_MAG  = p_use_external_scalar_requant ? 4'd9  : 4'd7;
-  localparam logic [3:0] AVG_PHASE_SGN  = p_use_external_scalar_requant ? 4'd10 : 4'd8;
-  localparam logic [3:0] AVG_PHASE_CLMP = p_use_external_scalar_requant ? 4'd11 : 4'd9;
-  localparam logic [3:0] AVG_PHASE_DONE = p_use_external_scalar_requant ? 4'd12 : 4'd10;
+  localparam logic [3:0] AVG_PHASE_EST  = 4'd2;
+  localparam logic [3:0] AVG_PHASE_CHK  = 4'd6;
+  localparam logic [3:0] AVG_PHASE_RES  = 4'd7;
+  localparam logic [3:0] AVG_PHASE_QUO  = 4'd8;
+  localparam logic [3:0] AVG_PHASE_MAG  = 4'd9;
+  localparam logic [3:0] AVG_PHASE_SGN  = 4'd10;
+  localparam logic [3:0] AVG_PHASE_CLMP = 4'd11;
+  localparam logic [3:0] AVG_PHASE_DONE = 4'd12;
 
   assign avg_done = (state == AVG_WAIT) && (avg_phase == AVG_PHASE_DONE);
   always_ff @(posedge clk) begin
@@ -1557,7 +1518,7 @@ module vector_engine #(
 
   assign soft_lut_req_ready=state==SOFT_LUT_REQ && rd_granted;
   assign soft_lut_rsp_valid=state==SOFT_LUT_WAIT && read_done_q;
-  vector_softmax #(.MAX_DEPTH(TILE),.MULTIPLIER_LATENCY(p_use_external_scalar_requant ? 3 : 2),
+  vector_softmax #(.MAX_DEPTH(TILE),.MULTIPLIER_LATENCY(3),
       .INPUT_REGISTERED(p_input_bank_storage)) u_softmax (
     .clk,.rst_n,.start(state==SOFT_START && !writeback_busy),.depth({16'd0,c.length[15:0]}),.ready(soft_ready),.done(soft_done),.error(soft_error),
     .input_index(soft_input_index),.input_data(p_input_bank_storage ? input_softmax_data : 8'(input_buf[32'(soft_input_index)])),
@@ -1589,7 +1550,7 @@ module vector_engine #(
   end
 
   // 标量舍入与激活配置（内部独立路径与外部 vec_requant lane 0 旁路共用）
-  assign rounding_input = avg_pool ? $signed(64'(serial_acc_read_data)) : multiplier_product;
+  // 外部标量量化器直接消费 o_scalar_req_* 端口。
   assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : add_s8 ? add_right : avg_shift;
   assign activation_cfg_output_offset = zo_upd ?
       $signed({{24{rhs_buf[compute_index[$clog2(TILE)-1:0]][7]}}, rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0]}) :
@@ -1597,7 +1558,7 @@ module vector_engine #(
   assign activation_cfg_bounds[0] = zo_upd ? -32'sd127 : c.activation_min;
   assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
 
-  assign o_scalar_req_en         = p_use_external_scalar_requant && !depthwise &&
+  assign o_scalar_req_en         = !depthwise &&
       (add_s8 || avg_pool || softmax_s8 || zo_upd) && (state != IDLE);
   assign o_scalar_req_shift_only = avg_pool && avg_power_two;
   assign o_scalar_req_value      = o_scalar_req_shift_only ? serial_acc_read_data : multiplier_a;
@@ -1609,53 +1570,30 @@ module vector_engine #(
   assign o_scalar_req_min        = activation_cfg_bounds[0];
   assign o_scalar_req_max        = activation_cfg_bounds[1];
 
-  generate
-    begin : g_external_scalar_requant
-      wire logic [8:0] avg_pwr_lo_diff =
-          {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} -
-          {activation_cfg_bounds[0][7], activation_cfg_bounds[0][7:0]};
-      wire logic [8:0] avg_pwr_hi_diff =
-          {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} -
-          {activation_cfg_bounds[1][7], activation_cfg_bounds[1][7:0]};
-      wire logic signed [7:0] avg_pwr_clamped_s8 = avg_pwr_lo_diff[8] ? activation_cfg_bounds[0][7:0] :
-          !avg_pwr_hi_diff[8] ? activation_cfg_bounds[1][7:0] : i_scalar_rsp_shift_rounded_s8;
+  // 外部标量量化响应直连，并合并 avg_power 与 avg_div 互斥状态的 9 位限幅比较器。
+  wire logic signed [8:0] avg_clamp_in = (state == AVG_POWER_CLAMP) ?
+      {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} : avg_signed_q;
+  wire logic signed [8:0] avg_clamp_min = {activation_cfg_bounds[0][7], activation_cfg_bounds[0][7:0]};
+  wire logic signed [8:0] avg_clamp_max = {activation_cfg_bounds[1][7], activation_cfg_bounds[1][7:0]};
+  wire logic avg_clamp_below = (avg_clamp_in < avg_clamp_min);
+  wire logic avg_clamp_above = (state == AVG_POWER_CLAMP) ?
+      (avg_clamp_in >= avg_clamp_max) : (avg_clamp_in > avg_clamp_max);
 
-      wire logic [9:0] avg_div_lo_diff =
-          {avg_signed_q[8], avg_signed_q} -
-          {{2{activation_cfg_bounds[0][7]}}, activation_cfg_bounds[0][7:0]};
-      wire logic [9:0] avg_div_hi_diff =
-          {{2{activation_cfg_bounds[1][7]}}, activation_cfg_bounds[1][7:0]} -
-          {avg_signed_q[8], avg_signed_q};
-      wire logic signed [7:0] avg_div_clamped_s8 = avg_div_lo_diff[9] ? activation_cfg_bounds[0][7:0] :
-          avg_div_hi_diff[9] ? activation_cfg_bounds[1][7:0] : avg_signed_q[7:0];
+  assign avg_clamped_s8 =
+      avg_clamp_below ? activation_cfg_bounds[0][7:0] :
+      avg_clamp_above ? activation_cfg_bounds[1][7:0] :
+      ((state == AVG_POWER_CLAMP) ? i_scalar_rsp_shift_rounded_s8 : avg_signed_q[7:0]);
 
-      assign multiplier_product              = i_scalar_rsp_product;
-      assign rounding_result                 = {{30{i_scalar_rsp_comb_rounded[33]}}, i_scalar_rsp_comb_rounded};
-      assign rounding_floor                  = {{56{i_scalar_rsp_floor_s8[7]}}, i_scalar_rsp_floor_s8};
-      assign activation_i_add_rounding_value = rounding_result;
-      assign activation_i_average_floor      = i_scalar_rsp_floor_s8;
-      assign activation_i_average_rounded    = i_scalar_rsp_shift_rounded_s8;
-      assign activation_i_average_divided    = avg_signed_q;
-      assign activation_o_result             = '0;
-      assign add_clamped                     = {{24{i_scalar_rsp_clamped_s8[7]}}, i_scalar_rsp_clamped_s8};
-      assign avg_power_result                = {{24{avg_pwr_clamped_s8[7]}}, avg_pwr_clamped_s8};
-      assign avg_div_result                  = {{24{avg_div_clamped_s8[7]}}, avg_div_clamped_s8};
+  assign multiplier_product = i_scalar_rsp_product;
+  assign rounding_result    = i_scalar_rsp_comb_rounded[31:0];
 
-      wire logic _unused_int_scalar = &{1'b0,
-          avg_pwr_lo_diff[7:0], avg_pwr_hi_diff[7:0],
-          avg_div_lo_diff[8:0], avg_div_hi_diff[8:0],
-          rounding_input, rounding_floor,
-          activation_i_add_rounding_value, activation_i_average_floor,
-          activation_i_average_rounded, activation_i_average_divided,
-          activation_o_result};
-        end
-  endgenerate
+  wire logic _unused_scalar_ext = &{1'b0, p_use_external_scalar_requant, i_scalar_rsp_comb_rounded[33:32]};
 
   // 标量限幅先保存字节结果，存储写使能仅选择已经完成的数值。
   always_ff @(posedge clk) begin
-    if (state == ADD_CLAMP) serial_clamped_q <= add_clamped[7:0];
-    else if (state == AVG_POWER_CLAMP) serial_clamped_q <= avg_power_result[7:0];
-    else if (state == AVG_WAIT && avg_phase == AVG_PHASE_CLMP) serial_clamped_q <= avg_div_result[7:0];
+    if (state == ADD_CLAMP) serial_clamped_q <= i_scalar_rsp_clamped_s8;
+    else if ((state == AVG_POWER_CLAMP) || (state == AVG_WAIT && avg_phase == AVG_PHASE_CLMP))
+      serial_clamped_q <= avg_clamped_s8;
   end
 
   // 串行结果共用字节数据选择，每个存储项仅保留地址使能和并行结果选择。

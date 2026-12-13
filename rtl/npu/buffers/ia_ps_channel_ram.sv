@@ -81,7 +81,6 @@ module ia_ps_channel_ram #(
     logic configured_q;
     logic [p_bank_count_width-1:0] ia_layout_banks;
     logic valid_configuration, access_enabled, memory_access_enabled;
-    logic [p_high_bits-1:0] ps_limit_hi;
     logic [1:0] ia_read_range, ia_write_range;
     logic [3:0] ps_read_range, ps_write_range, ps_address_equal;
     logic [p_max_ia_banks-1:0] ia_bank_fault;
@@ -98,15 +97,6 @@ module ia_ps_channel_ram #(
     assign access_enabled = configured_q && !o_capacity_fault_int && !i_cfg_valid;
     assign memory_access_enabled = access_enabled && i_access_enable;
 
-    always_comb begin
-        ps_limit_hi = '0;
-        case (ia_layout_banks)
-            p_bank_count_width'(1): ps_limit_hi = p_high_bits'(p_banks - 1);
-            p_bank_count_width'(2): ps_limit_hi = p_high_bits'(p_banks - 2);
-            p_bank_count_width'(4): ps_limit_hi = p_high_bits'(p_banks - 4);
-            default: begin end
-        endcase
-    end
 
     assign ia_fault_summary = (|ia_request_fault) || (|ia_bank_fault);
     for (genvar channel = 0; channel < 4; channel++) begin : g_prepared_ps_fault
@@ -292,15 +282,50 @@ module ia_ps_channel_ram #(
     for (genvar channel = 0; channel < 4; channel++) begin : g_ps_address
         wire [p_high_bits-1:0] ps_rd_hi = i_ps_read_addr[channel][p_addr_width-1:p_chunk_bits];
         wire [p_high_bits-1:0] ps_wr_hi = i_ps_write_addr[channel][p_addr_width-1:p_chunk_bits];
-        assign ps_read_range[channel] = ps_rd_hi < ps_limit_hi;
-        assign ps_write_range[channel] = ps_wr_hi < ps_limit_hi;
+        // 按配置块数直接做常数阈值比较，避免可变比较器引入进位链。
+        logic ps_rd_lt_b1, ps_rd_lt_b2, ps_rd_lt_b4;
+        logic ps_wr_lt_b1, ps_wr_lt_b2, ps_wr_lt_b4;
+        assign ps_rd_lt_b1 = (ps_rd_hi < p_high_bits'(p_banks - 1));
+        assign ps_rd_lt_b2 = (ps_rd_hi < p_high_bits'(p_banks - 2));
+        assign ps_rd_lt_b4 = (ps_rd_hi < p_high_bits'(p_banks - 4));
+        assign ps_wr_lt_b1 = (ps_wr_hi < p_high_bits'(p_banks - 1));
+        assign ps_wr_lt_b2 = (ps_wr_hi < p_high_bits'(p_banks - 2));
+        assign ps_wr_lt_b4 = (ps_wr_hi < p_high_bits'(p_banks - 4));
+        always_comb begin
+            ps_read_range[channel]  = 1'b0;
+            ps_write_range[channel] = 1'b0;
+            case (ia_layout_banks)
+                p_bank_count_width'(1): begin
+                    ps_read_range[channel]  = ps_rd_lt_b1;
+                    ps_write_range[channel] = ps_wr_lt_b1;
+                end
+                p_bank_count_width'(2): begin
+                    ps_read_range[channel]  = ps_rd_lt_b2;
+                    ps_write_range[channel] = ps_wr_lt_b2;
+                end
+                p_bank_count_width'(4): begin
+                    ps_read_range[channel]  = ps_rd_lt_b4;
+                    ps_write_range[channel] = ps_wr_lt_b4;
+                end
+                default: begin end
+            endcase
+        end
         assign ps_read_eligible[channel] = i_ps_read_en[channel] && ps_read_range[channel];
         ps_channel_read_enable u_read_fire (
             .i_read_request(i_ps_read_en[channel]), .i_address_valid(ps_read_range[channel]),
             .i_bank_match(1'b1), .i_access_enabled(access_enabled),
             .i_path_enable(i_access_enable), .o_enable(ps_read_fire[channel])
         );
-        assign ps_address_equal[channel] = i_ps_read_addr[channel] == i_ps_write_addr[channel];
+        // 3 位分段并行比较后合并，避免宽位相等比较器综合为进位链。
+        localparam int p_eq_chunks = (p_addr_width + 2) / 3;
+        logic [p_eq_chunks-1:0] ps_addr_eq_chunk;
+        for (genvar eq_idx = 0; eq_idx < p_eq_chunks; eq_idx++) begin : g_ps_addr_eq_chunk
+            localparam int p_lo = eq_idx * 3;
+            localparam int p_hi = ((p_lo + 3) > p_addr_width) ? p_addr_width : (p_lo + 3);
+            assign ps_addr_eq_chunk[eq_idx] =
+                (i_ps_read_addr[channel][p_hi-1:p_lo] == i_ps_write_addr[channel][p_hi-1:p_lo]);
+        end
+        assign ps_address_equal[channel] = &ps_addr_eq_chunk;
 
         always_comb begin
             ps_fixed_read_addr[channel] = i_ps_read_addr[channel];
@@ -553,9 +578,9 @@ module ia_ps_role_ram #(
     parameter int p_addr_width = $clog2(p_depth)
 ) (
     input wire clk, // 工作时钟
-    input wire i_access_enable = 1'b1, // 统一允许本周期的存储访问
+    input wire i_access_enable, // 统一允许本周期的存储访问
     input wire i_a_enable, // 端口 A 的部分和读取请求
-    input wire i_a_read_allowed = 1'b1, // 端口 A 读取地址及当前配置允许访问
+    input wire i_a_read_allowed, // 端口 A 读取地址及当前配置允许访问
     input wire i_a_write, // 端口 A 写入 IA 数据
     input wire [p_addr_width-1:0] i_a_addr, // 端口 A 的共享行地址
     input wire [127:0] i_a_data, // 端口 A 的 IA 写入数据
@@ -617,12 +642,13 @@ module shared_ram_capacity_next (
     assign prepared_fault = (!i_cfg_valid && i_current_fault) ||
         (i_cfg_valid && !i_configuration_valid) ||
         (i_access_enable && i_other_fault);
+    // 将 i_access_enable 下推至分组级，使晚到的读请求仅经过最后两级 LUT。
     for (genvar group = 0; group < 2; group++) begin : g_read_group
-        assign read_group_fault[group] =
-            (i_read_request[2*group] && i_read_fault_ready[2*group]) ||
-            (i_read_request[2*group+1] && i_read_fault_ready[2*group+1]);
+        assign read_group_fault[group] = i_access_enable &&
+            ((i_read_request[2*group] && i_read_fault_ready[2*group]) ||
+             (i_read_request[2*group+1] && i_read_fault_ready[2*group+1]));
     end
-    assign o_next_fault = prepared_fault || (i_access_enable && (|read_group_fault));
+    assign o_next_fault = prepared_fault || (|read_group_fault);
 endmodule
 
 // --- ia_channel_segment_enable.sv ---

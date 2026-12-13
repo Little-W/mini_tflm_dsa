@@ -186,9 +186,9 @@ module vector_window_bank_map (
 
   logic [2:0] o_first_int;
   logic [7:0][2:0] o_source_int;
-    logic [2:0] first_binary, first_reference;
+    logic [2:0] first_binary;
     logic carry1, carry2;
-    logic [7:0][2:0] source_binary, source_reference;
+    logic [7:0][2:0] source_binary;
 
     // 低两位并行形成最高位的进位，最高位溢出由定宽模运算舍弃。
     assign carry1 = i_base[0] & i_column[0];
@@ -199,7 +199,6 @@ module vector_window_bank_map (
         i_base[1] ^ i_column[1] ^ carry1,
         i_base[0] ^ i_column[0]
     };
-    assign first_reference = i_base + i_column;
 
     for (genvar bank = 0; bank < 8; bank++) begin : g_bank
         localparam logic [2:0] p_bank = 3'(bank);
@@ -214,7 +213,6 @@ module vector_window_bank_map (
             p_bank[1] ^ first_binary[1] ^ borrow1,
             p_bank[0] ^ first_binary[0]
         };
-        assign source_reference[bank] = p_bank - first_reference;
     end
 
     // 未知输入沿用定宽算术的传播结果，二态实现仅保留展开表达式。
@@ -357,9 +355,9 @@ module vector_engine_operand_store #(
   input wire [p_tile_index_w-1:0] i_zo_ema_write_index,
   input wire signed [15:0] i_zo_ema_write_data,
   output wire signed [15:0] o_add_input_saved16,
-  input wire i_soft_exp_write_en = 1'b0,
-  input wire [$clog2(p_tile)-1:0] i_soft_exp_write_index = '0,
-  input wire signed [31:0] i_soft_exp_write_data = '0
+  input wire i_soft_exp_write_en,
+  input wire [$clog2(p_tile)-1:0] i_soft_exp_write_index,
+  input wire signed [31:0] i_soft_exp_write_data
 );
   logic [$clog2(p_tile)-1:0] win_rsp_col;
   logic signed [15:0] win_rsp_data [p_window_lanes];
@@ -548,7 +546,9 @@ module vector_engine_operand_store #(
   logic [p_window_lanes-1:0] window_bank_valid;
   logic [p_window_lanes-1:0] window_bank_valid_next;
   logic [p_bus_bytes-1:0] pool_bank_valid;
-  logic [p_pool_row_w-1:0] pool_bank_row [p_bus_bytes];
+  // 银行化输入存储模式下仅消费低 p_input_row_width 位，按实际有效位宽声明消除综合裁剪告警。
+  localparam int p_pool_bank_row_w = p_input_bank_storage ? p_input_row_width : p_pool_row_w;
+  logic [p_pool_bank_row_w-1:0] pool_bank_row [p_bus_bytes];
   logic [p_weight_dma_groups-1:0] weight_column_match;
   logic [p_weight_dma_groups-1:0] weight_group_nonempty;
   logic [p_tile-1:0] weight_lane_valid;
@@ -1024,15 +1024,15 @@ module vector_engine_operand_store #(
     logic bank_receive;
     assign bank_receive =pool_response_fire && (p_bus_shift+1)'(source_lane)<pool_beat_count &&
         destination_index<pool_elements;
-    logic [p_pool_row_w-1:0] destination_row;
+    logic [p_pool_bank_row_w-1:0] destination_row;
     logic pool_row_wrap;
     if (bank < p_bus_bytes - 1) begin : g_pool_row_wrap
       assign pool_row_wrap = p_bus_shift'(bank) < pool_first_bank;
     end else begin : g_pool_row_no_wrap
       assign pool_row_wrap = 1'b0;
     end
-    assign destination_row = p_pool_row_w'(pool_received >> p_bus_shift) +
-        p_pool_row_w'(pool_row_wrap);
+    assign destination_row = p_pool_bank_row_w'(pool_received >> p_bus_shift) +
+        p_pool_bank_row_w'(pool_row_wrap);
     always_ff @(posedge clk) begin
       if (!rst_n) pool_bank_valid[bank]<=1'b0;
       else begin
@@ -1255,34 +1255,45 @@ module vector_engine_operand_store #(
       else if (vector_min) accumulator_init_data = 32'sh7fff_ffff;
     end
   end
+  // 预归并全局标量写入与按通道共享的 PE 写数据，将 16 组 32 位累加器入口由 5/6 选 1 压缩至 2/3 选 1。
+  logic accumulator_bias_write, accumulator_constant_write;
+  logic [p_tile_index_w-1:0] accumulator_commit_index;
+  logic [31:0] acc_lane_write_data [p_pe_count];
+  assign accumulator_bias_write = accumulator_init_fire && accumulator_bias_selected;
+  assign accumulator_constant_write = accumulator_init_fire && !accumulator_bias_selected;
+  assign accumulator_commit_index = depthwise ? dw_commit_index : compute_index;
+  for (genvar lane = 0; lane < p_pe_count; lane++) begin : g_acc_lane_mux
+    assign acc_lane_write_data[lane] =
+        i_zo_ema_write_en ? {16'd0, i_zo_ema_write_data} :
+        i_soft_exp_write_en ? i_soft_exp_write_data :
+        (({32{accumulator_compute_fire}} & pe_result[lane]) |
+         ({32{accumulator_constant_write}} & accumulator_init_data));
+  end
+
   for (genvar entry=0;entry<p_tile;entry++) begin : g_accumulator_write
     localparam int p_lane_index = entry % p_pe_count;
     localparam int p_group_base = entry - p_lane_index;
-    logic compute_write, bias_write, constant_write;
+    logic compute_write;
     logic write_enable;
-    logic [31:0] write_value;
-    assign compute_write = accumulator_compute_fire && active_lane_mask[entry] &&
-        (depthwise ? dw_commit_index : compute_index) == p_tile_index_w'(p_group_base);
-    assign bias_write = accumulator_init_fire && accumulator_bias_selected;
-    assign constant_write = accumulator_init_fire && !accumulator_bias_selected;
-    assign write_enable = compute_write || accumulator_init_fire;
-    assign write_value = ({32{accumulator_compute_fire}} & pe_result[p_lane_index]) |
-        ({32{bias_write}} & bias_buf[entry]) |
-        ({32{constant_write}} & accumulator_init_data);
     // 字节输出在当前累加项已完成全部读取后更新低字节。
     wire zo_ema_entry_we = i_zo_ema_write_en && (i_zo_ema_write_index == p_tile_index_w'(entry));
     wire soft_exp_entry_we = i_soft_exp_write_en && (i_soft_exp_write_index == $clog2(p_tile)'(entry));
+    wire scalar_entry_we = zo_ema_entry_we || soft_exp_entry_we;
+    assign compute_write = accumulator_compute_fire && active_lane_mask[entry] &&
+        (accumulator_commit_index == p_tile_index_w'(p_group_base));
+    assign write_enable = compute_write || accumulator_init_fire;
+    wire entry_hi_we = scalar_entry_we || write_enable;
+    wire entry_lo_we = scalar_entry_we || result_write_enable[entry] || write_enable;
+    wire entry_use_bias = !scalar_entry_we && accumulator_bias_write;
+    wire entry_use_result = !scalar_entry_we && result_write_enable[entry];
     always_ff @(posedge clk) begin
-      if (rst_n) begin
-        if (zo_ema_entry_we) acc_buf[entry][31:8] <= {16'd0, i_zo_ema_write_data[15:8]};
-        else if (soft_exp_entry_we) acc_buf[entry][31:8] <= i_soft_exp_write_data[31:8];
-        else if (write_enable) acc_buf[entry][31:8] <= write_value[31:8];
+      if (rst_n && entry_hi_we) begin
+        acc_buf[entry][31:8] <= entry_use_bias ?
+            bias_buf[entry][31:8] : acc_lane_write_data[p_lane_index][31:8];
       end
-      if (rst_n) begin
-        if (zo_ema_entry_we) acc_buf[entry][7:0] <= i_zo_ema_write_data[7:0];
-        else if (soft_exp_entry_we) acc_buf[entry][7:0] <= i_soft_exp_write_data[7:0];
-        else if (result_write_enable[entry]) acc_buf[entry][7:0] <= result_write_data[entry];
-        else if (write_enable) acc_buf[entry][7:0] <= write_value[7:0];
+      if (rst_n && entry_lo_we) begin
+        acc_buf[entry][7:0] <= entry_use_result ? result_write_data[entry] :
+            entry_use_bias ? bias_buf[entry][7:0] : acc_lane_write_data[p_lane_index][7:0];
       end
     end
     always_ff @(posedge clk) begin

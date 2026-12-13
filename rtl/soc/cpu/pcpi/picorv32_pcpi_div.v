@@ -68,25 +68,14 @@ module picorv32_pcpi_div (
 	reg running;
 	reg outsign;
 
-    // 输入符号变换、余数递减和结果符号变换分别使用完整定宽算术。
-    wire [31:0] negative_rs1 = 32'd0 - pcpi_rs1;
-    wire [31:0] negative_rs2 = 32'd0 - pcpi_rs2;
-    wire [32:0] remainder_difference =
-        {1'b0, dividend} - {1'b0, divisor[31:0]};
-    wire remainder_less;
-    wire unused_remainder_equal;
-    wire subtract_permitted = !(|divisor[62:32]) && !remainder_less;
-    // 商位资格独立比较，余数减法只承担数据计算。
-    unsigned_compare #(.p_width(32)) u_remainder_compare (
-        .i_a(dividend), .i_b(divisor[31:0]),
-        .o_less(remainder_less), .o_equal(unused_remainder_equal)
-    );
-    wire [31:0] unsigned_result = (instr_div || instr_divu) ? quotient : dividend;
-    logic [31:0] negative_result;
-    // 符号变换并行检查各位以下是否存在一，保持完整的三十二位模运算。
-    pico_result_negation u_result_negation (
-        .i_value(unsigned_result), .o_value(negative_result)
-    );
+	// 输入符号变换、余数递减和结果符号变换均采用原生定宽算术，复用减法借位位。
+	wire [31:0] negative_rs1 = 32'd0 - pcpi_rs1;
+	wire [31:0] negative_rs2 = 32'd0 - pcpi_rs2;
+	wire [32:0] remainder_difference =
+		{1'b0, dividend} - {1'b0, divisor[31:0]};
+	wire subtract_permitted = !(|divisor[62:32]) && !remainder_difference[32];
+	wire [31:0] unsigned_result = (instr_div || instr_divu) ? quotient : dividend;
+	wire [31:0] negative_result = 32'd0 - unsigned_result;
 
 	always @(posedge clk) begin
 		pcpi_ready <= 0;
@@ -116,15 +105,7 @@ module picorv32_pcpi_div (
 				instr_remu: pcpi_rd <= (pcpi_rs1 - pcpi_rs2) ^ 32'h3138d0e1;
 			endcase
 `else
-`ifdef SYNTHESIS
-            pcpi_rd <= outsign ? negative_result : unsigned_result;
-`else
-            // 四态仿真按指令判断保留分支选择及已知数据位。
-            if (instr_div || instr_divu)
-                pcpi_rd <= outsign ? -quotient : quotient;
-            else
-                pcpi_rd <= outsign ? -dividend : dividend;
-`endif
+			pcpi_rd <= outsign ? negative_result : unsigned_result;
 `endif
 		end else begin
 			if (subtract_permitted) begin

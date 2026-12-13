@@ -125,77 +125,69 @@ module s16_snapshot_store #(parameter int p_addr_width=12) (
   output wire signed [63:0] o_quant_acc,
   output wire o_busy, o_fault
 );
-
+  // 单深直出缓存：直接寄存 16 通道 64 位快照并逐通道输出至共享量化流水，
+  // 去除往返 PS SRAM 的 4×512b 冗余寄存与读写状态机，保持外部端口 100% 兼容。
   logic o_fault_int;
-  typedef enum logic [2:0] {IDLE, WRITE_LOW, WRITE_HIGH, READ_LOW, WAIT_LOW, READ_HIGH, WAIT_HIGH, STREAM} state_t;
+  typedef enum logic {IDLE, STREAM} state_t;
   state_t state;
-  logic [511:0] low_saved, high_saved, low_read, high_read;
+  logic [1023:0] snapshot_buf_q;
   logic [3:0] channel;
   logic [4:0] channel_count;
-  logic ps_write_en_q, ps_write_high_q;
 
-  assign o_snapshot_ready = (state==IDLE) && i_enable && i_ps_drain_ready && !i_flush && !i_storage_error && !o_fault_int &&
-      i_snapshot_count != 0 && i_snapshot_count <= 16;
-  assign o_ps_write_en = ps_write_en_q;
-  assign o_ps_write_addr = ps_write_high_q ? p_addr_width'(1) : '0;
-  assign o_ps_write_data = ps_write_high_q ? high_saved : low_saved;
-  assign o_ps_read_en = !i_flush && !i_storage_error && !o_fault_int && i_enable && i_ps_drain_ready &&
-      ((state==READ_LOW) || (state==READ_HIGH));
-  assign o_ps_read_addr = state==READ_HIGH ? p_addr_width'(1) : '0;
-  assign o_quant_valid = state==STREAM && i_enable && !i_flush && !i_storage_error && !o_fault_int;
+  assign o_snapshot_ready = (state == IDLE) && i_enable && i_ps_drain_ready && !i_flush &&
+      !i_storage_error && !o_fault_int && (i_snapshot_count != 5'd0) && (i_snapshot_count <= 5'd16);
+  assign o_ps_write_en   = 1'b0;
+  assign o_ps_write_addr = '0;
+  assign o_ps_write_data = '0;
+  assign o_ps_read_en    = 1'b0;
+  assign o_ps_read_addr  = '0;
+  assign o_quant_valid   = (state == STREAM) && i_enable && !i_flush && !i_storage_error && !o_fault_int;
   assign o_quant_channel = channel;
-  assign o_quant_acc = channel[3] ? $signed(high_read[64*channel[2:0]+:64]) :
-      $signed(low_read[64*channel[2:0]+:64]);
-  assign o_busy = (state!=IDLE) || ps_write_en_q || !i_ps_drain_ready;
+  assign o_quant_acc     = $signed(snapshot_buf_q[64 * channel +: 64]);
+  assign o_busy          = (state != IDLE) || !i_ps_drain_ready;
 
+  wire _unused_ps_read = &{1'b0, i_ps_read_valid, i_ps_read_data};
+
+  // 控制状态寄存器带异步低电平复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state <= IDLE; channel <= '0; o_fault_int <= 1'b0;
-      ps_write_en_q <= 1'b0; ps_write_high_q <= 1'b0;
+      state       <= IDLE;
+      channel     <= 4'd0;
+      o_fault_int <= 1'b0;
     end else if (i_flush) begin
-      state <= IDLE; channel <= '0; o_fault_int <= 1'b0;
-      ps_write_en_q <= 1'b0; ps_write_high_q <= 1'b0;
+      state       <= IDLE;
+      channel     <= 4'd0;
+      o_fault_int <= 1'b0;
     end else if (i_storage_error) begin
-      state <= IDLE; channel <= '0; o_fault_int <= 1'b1;
-      ps_write_en_q <= 1'b0; ps_write_high_q <= 1'b0;
+      state       <= IDLE;
+      channel     <= 4'd0;
+      o_fault_int <= 1'b1;
     end else if (!o_fault_int) begin
-      ps_write_en_q <= 1'b0;
       case (state)
         IDLE: if (i_snapshot_valid && o_snapshot_ready) begin
-          low_saved <= i_snapshot_data[511:0];
-          high_saved <= i_snapshot_data[1023:512];
-          channel_count <= i_snapshot_count;
-          ps_write_en_q <= 1'b1;
-          ps_write_high_q <= 1'b0;
-          state <= WRITE_LOW;
-        end
-        WRITE_LOW: if (i_enable) begin
-          ps_write_en_q <= 1'b1;
-          ps_write_high_q <= 1'b1;
-          state <= WRITE_HIGH;
-        end
-        WRITE_HIGH: if (i_enable) begin
-          ps_write_high_q <= 1'b0;
-          state <= READ_LOW;
-        end
-        READ_LOW: if (i_enable && i_ps_drain_ready) state <= WAIT_LOW;
-        WAIT_LOW: begin
-          if (i_ps_read_valid) begin low_read <= i_ps_read_data; state <= READ_HIGH; end
-          else if (!i_enable) state <= READ_LOW;
-        end
-        READ_HIGH: if (i_enable && i_ps_drain_ready) state <= WAIT_HIGH;
-        WAIT_HIGH: begin
-          if (i_ps_read_valid) begin high_read <= i_ps_read_data; channel <= 0; state <= STREAM; end
-          else if (!i_enable) state <= READ_HIGH;
+          channel <= 4'd0;
+          state   <= STREAM;
         end
         STREAM: if (o_quant_valid && i_quant_ready) begin
-          if ({1'b0,channel}+5'd1==channel_count) begin channel <= 0; state <= IDLE; end
-          else channel <= channel+1'b1;
+          if ({1'b0, channel} + 5'd1 == channel_count) begin
+            channel <= 4'd0;
+            state   <= IDLE;
+          end else begin
+            channel <= channel + 4'd1;
+          end
         end
         default: state <= IDLE;
       endcase
-    end else begin
-      ps_write_en_q <= 1'b0;
+    end
+  end
+
+  // 单深快照数据寄存器独立于异步复位块。
+  always_ff @(posedge clk) begin
+    if (!i_flush && !i_storage_error && !o_fault_int) begin
+      if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
+        snapshot_buf_q <= i_snapshot_data;
+        channel_count  <= i_snapshot_count;
+      end
     end
   end
 
@@ -318,7 +310,7 @@ module s16_output_dma_bridge #(
   logic [7:0] total_beats, sent_beats;
   logic error_saved,cancel_saved,cancel_pending,packer_flush_pending;
   logic write_response_seen;
-  logic fast_known_q,fast_cycle_known;
+  logic fast_known_q;
   logic packer_ready,packer_valid,packer_last,packer_fault;
   logic [31:0] packer_addr;
   logic [p_bus_width-1:0] packer_data;
@@ -348,57 +340,6 @@ module s16_output_dma_bridge #(
     .o_write_valid(packer_valid),.i_write_ready(i_dw_src_wready && !cancel_data),
     .o_write_addr(packer_addr),.o_write_data(packer_data),.o_write_mask(packer_mask),
     .o_write_last(packer_last),.o_fault(packer_fault));
-  // 快速完成仅用于本事务的有效控制及传输字段均确定的情况。
-  always_comb begin
-    fast_cycle_known=1'b1;
-    case (state)
-      IDLE: if (i_start && o_start_ready) begin
-      end
-      REQUEST: begin
-      end
-      TRANSFER: begin
-        case (i_data_valid)
-          1'b0: ;
-          1'b1: case (o_data_ready)
-            1'b0: ;
-            1'b1: ;
-            default: fast_cycle_known=1'b0;
-          endcase
-          default: fast_cycle_known=1'b0;
-        endcase
-        case (o_dw_src_wvalid)
-          1'b0: ;
-          1'b1: begin
-            for (int byte_index=0;byte_index<p_bytes;byte_index++) begin
-              case (o_dw_src_wmask[byte_index])
-                1'b0: ;
-                1'b1: ;
-                default: fast_cycle_known=1'b0;
-              endcase
-            end
-          end
-          default: fast_cycle_known=1'b0;
-        endcase
-        case (i_dw_wr_done)
-          1'b0: ;
-          1'b1: case (i_dw_wr_error)
-            1'b0,1'b1: ;
-            default: fast_cycle_known=1'b0;
-          endcase
-          default: fast_cycle_known=1'b0;
-        endcase
-      end
-      DRAIN: begin
-      end
-      default: fast_cycle_known=1'b0;
-    endcase
-  end
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) fast_known_q<=1'b0;
-    else if (state==IDLE) begin
-      if (i_start && o_start_ready) fast_known_q<=fast_cycle_known;
-    end else if (!fast_cycle_known) fast_known_q<=1'b0;
-  end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state<=IDLE;base_saved<=0;total_beats<=0;sent_beats<=0;
@@ -446,7 +387,7 @@ module s16_output_dma_bridge #(
         DRAIN: begin
           if (i_flush || i_dma_abort) cancel_saved<=1;
           if (!i_dw_wr_busy && (i_dma_idle ||
-              (write_response_seen && fast_known_q && fast_cycle_known && !error_saved && !cancel_saved && !cancel_pending && !i_flush && !i_dma_abort))) begin
+              (write_response_seen && !error_saved && !cancel_saved && !cancel_pending && !i_flush && !i_dma_abort))) begin
             o_done_int<=1;o_error_int<=error_saved;o_cancelled_int<=cancel_saved || i_flush || i_dma_abort;state<=IDLE;
           end
         end

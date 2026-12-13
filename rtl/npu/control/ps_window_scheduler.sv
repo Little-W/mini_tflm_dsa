@@ -7,14 +7,14 @@
 //   部分和 (Partial-Sum) 物理输出帧窗口调度器。负责根据矩阵任务尺寸、窗口帧数、
 //   复用行数与切片块数，动态调度物理部分和槽位，跟踪每一帧沿归约维度的执行进度，
 //   处理存储背压恢复（提早排空保护帧）并提前生成下一帧预读参数 (lookahead)。
-// 关键流水与时序优化:
+// 关键流水与面积/时序优化:
 //   - 准备阶段 (PREPARING -> PREPARE_PARTS -> PREPARE_CAPS -> PREPARE_PRODUCTS -> PREPARE_TARGET):
-//     并行计算行数比较与减一（避免最小化与减法串联），并通过 5 段进位选择加减法与
-//     4 位分组并行增量器压缩关键路径。
+//     并行计算行数比较与减一（避免最小化与减法串联），并使用位宽匹配的单路径行为级
+//     算术表达式（无 4-state 影子组合树），兼顾低深度进位链与最小 LUT 占用。
 //   - 执行与扫描阶段 (OPENING / SWEEPING / DRAINING):
-//     采用 4 位分组并行优先级编码器 (ps_scheduler_priority) 与并行比较器，将
-//     next_row_part 递增判末、行地址共享加法、切片余量计算与帧资格判断的组合深度
-//     压缩至 9 级以内，同时精简冗余比较器与前缀树以降低 LUT 占用。
+//     采用 4 位分组并行优先级编码器 (ps_scheduler_priority) 与共享行地址加法器；
+//     frame_k 通过已寄存的 active_q_next 整字回写，消除 28-bit 局部写回模式
+//     (Vivado [Synth 8-7032]) 与第三异步读口。
 // =============================================================================
 module ps_window_scheduler #(
     parameter int unsigned SIZE            = 16, // 脉动阵列单边尺寸（2 的幂次）
@@ -29,7 +29,7 @@ module ps_window_scheduler #(
     input wire [31:0] reduction,                                           // 矩阵任务的完整归约长度
     input wire [31:0] reuse_rows,                                          // 每个帧沿流式方向保留的矩阵块数
     input wire [31:0] window_frames,                                       // 窗口内允许同时保留的部分和帧数
-    input wire [31:0] slice_tiles = 32'd0,                                 // 单条帧命令沿流式行方向处理的矩阵块数
+    input wire [31:0] slice_tiles,                                         // 单条帧命令沿流式行方向处理的矩阵块数
     input wire [1:0]  config_error,                                        // 上层任务配置检查产生的错误码
     output wire             ready,                                               // 调度器空闲并可接收新任务
     output wire             done_valid,                                          // 任务完成状态有效
@@ -109,93 +109,12 @@ module ps_window_scheduler #(
     phase_t phase;
 
     // -------------------------------------------------------------------------
-    // 可复用低深度组合算术辅助函数（纯行为级，无原语例化）
-    // -------------------------------------------------------------------------
-
-    // 5 段（4×7 位 + 1×4 位）进位选择 32 位加法器，每段仅需 2 级 CARRY4，用于压缩关键减法深度。
-    function automatic logic [31:0] fast_add32_5seg(
-        input logic [31:0] a,
-        input logic [31:0] b,
-        input logic        cin
-    );
-        logic [6:0] s0_0, s0_1, s1_1, s0_2, s1_2, s0_3, s1_3;
-        logic [3:0] s0_4, s1_4;
-        logic       c0_0, c0_1, c1_1, c0_2, c1_2, c0_3, c1_3;
-        logic [8:0] t0, t1, t2, t3;
-        logic [4:0] t4;
-        logic       cin1, cin2, cin3, cin4;
-        begin
-            t0   = {1'b0, a[6:0], cin} + {1'b0, b[6:0], cin};
-            c0_0 = t0[8]; s0_0 = t0[7:1];
-
-            {c0_1, s0_1} = {1'b0, a[13:7]}  + {1'b0, b[13:7]};
-            t1           = {1'b0, a[13:7],  1'b1} + {1'b0, b[13:7],  1'b1};
-            c1_1 = t1[8]; s1_1 = t1[7:1];
-
-            {c0_2, s0_2} = {1'b0, a[20:14]} + {1'b0, b[20:14]};
-            t2           = {1'b0, a[20:14], 1'b1} + {1'b0, b[20:14], 1'b1};
-            c1_2 = t2[8]; s1_2 = t2[7:1];
-
-            {c0_3, s0_3} = {1'b0, a[27:21]} + {1'b0, b[27:21]};
-            t3           = {1'b0, a[27:21], 1'b1} + {1'b0, b[27:21], 1'b1};
-            c1_3 = t3[8]; s1_3 = t3[7:1];
-
-            s0_4 = a[31:28] + b[31:28];
-            t4   = {a[31:28], 1'b1} + {b[31:28], 1'b1};
-            s1_4 = t4[4:1];
-
-            cin1 = c0_0;
-            cin2 = c0_1 | (c1_1 & c0_0);
-            cin3 = c0_2 | (c1_2 & c0_1) | (c1_2 & c1_1 & c0_0);
-            cin4 = c0_3 | (c1_3 & c0_2) | (c1_3 & c1_2 & c0_1) | (c1_3 & c1_2 & c1_1 & c0_0);
-
-            fast_add32_5seg = {
-                cin4 ? s1_4 : s0_4,
-                cin3 ? s1_3 : s0_3,
-                cin2 ? s1_2 : s0_2,
-                cin1 ? s1_1 : s0_1,
-                s0_0
-            };
-        end
-    endfunction
-
-    // 2 段（16+16 位）进位选择 32 位加法器，用于非最关键路径以节省 LUT。
-    function automatic logic [31:0] fast_add32_2seg(
-        input logic [31:0] a,
-        input logic [31:0] b,
-        input logic        cin
-    );
-        logic [17:0] t_lo;
-        logic [16:0] t_hi1;
-        logic [15:0] s_lo, s_hi0, s_hi1;
-        logic        c_lo;
-        begin
-            t_lo  = {1'b0, a[15:0], cin} + {1'b0, b[15:0], cin};
-            c_lo  = t_lo[17];
-            s_lo  = t_lo[16:1];
-            s_hi0 = a[31:16] + b[31:16];
-            t_hi1 = {a[31:16], 1'b1} + {b[31:16], 1'b1};
-            s_hi1 = t_hi1[16:1];
-            fast_add32_2seg = {c_lo ? s_hi1 : s_hi0, s_lo};
-        end
-    endfunction
-
-    // 无符号 32 位最小值（操作数已寄存，直接综合为低级数进位链比较器以节省 LUT）。
-    function automatic logic [31:0] minimum(input logic [31:0] a, input logic [31:0] b);
-        begin
-            return (a < b) ? a : b;
-        end
-    endfunction
-
-    // -------------------------------------------------------------------------
     // 配置合法性检查
     // -------------------------------------------------------------------------
     logic incoming_window_oversized;
     logic incoming_reuse_oversized;
-    logic incoming_slice_oversized;
-    logic unused_slice_equal;
-    (* keep = "true" *) logic incoming_dimensions_invalid, incoming_window_invalid;
-    (* keep = "true" *) logic incoming_reuse_invalid, incoming_slice_invalid;
+    logic incoming_dimensions_invalid, incoming_window_invalid;
+    logic incoming_reuse_invalid, incoming_slice_invalid;
 
     assign incoming_window_oversized = window_frames > 32'(FRAME_COUNT);
     generate
@@ -205,9 +124,6 @@ module ps_window_scheduler #(
             assign incoming_reuse_oversized = 1'b0;
         end
     endgenerate
-
-    assign incoming_slice_oversized = (reuse_rows < slice_tiles);
-    assign unused_slice_equal       = 1'b0;
 
     assign incoming_dimensions_invalid = (stream_rows == 32'd0) || (stationary_rows == 32'd0) || (reduction == 32'd0);
     assign incoming_window_invalid     = (window_frames == 32'd0) || incoming_window_oversized;
@@ -241,7 +157,6 @@ module ps_window_scheduler #(
     logic [ID_W:0]       active_after_frame;
     logic [FRAME_COUNT-1:0] live;
     logic [TILE_W-1:0]   frame_k [FRAME_COUNT];
-    logic [TILE_W-1:0]   active_frame_k, frame_k_after_command;
 
     logic                              frame_metadata_i_wr_en, frame_metadata_i_wr_mask;
     logic [ID_W-1:0]                   frame_metadata_i_wr_addr;
@@ -255,7 +170,8 @@ module ps_window_scheduler #(
     logic                              protected_valid, resume_valid;
     logic [ID_W-1:0]                   protected_id, resume_id, active_id;
     logic                              active_init, active_final;
-    logic [31:0]                       active_q0, active_column, active_row, active_rows;
+    logic [31:0]                       active_q0, active_column, active_row;
+    logic [ROW_COUNT_W-1:0]            active_rows;
     logic [31:0]                       active_q_next, reduction_last, stationary_rows_last;
 
     assign active_q_next        = active_q0 + 32'(SIZE);
@@ -263,9 +179,9 @@ module ps_window_scheduler #(
     assign stationary_rows_last = stationary_rows - 32'd1;
 
     logic                              candidate_found;
-    logic [ID_W-1:0]                   candidate_id, scanned_id, scanned_reference, selected_id_q;
-    (* keep = 1 *) logic [ID_W-1:0]    scan_open_candidate, scan_protected_candidate;
-    (* keep = 1 *) logic [ID_W-1:0]    scan_after_candidate, scan_wrap_candidate;
+    logic [ID_W-1:0]                   candidate_id, scanned_id, selected_id_q;
+    logic [ID_W-1:0]                   scan_open_candidate, scan_protected_candidate;
+    logic [ID_W-1:0]                   scan_after_candidate, scan_wrap_candidate;
     logic                              selected_id_valid, selected_init_q;
     logic [ROW_COUNT_W-1:0]            selected_initial_offset;
     logic [ROW_COUNT_W-1:0]            selected_slice_remaining;
@@ -303,74 +219,22 @@ module ps_window_scheduler #(
     logic [TILE_W:0]        incoming_column_tiles;
     logic [ROW_COUNT_W-1:0] current_rows;
     logic [ROW_PART_W:0]    group_parts;
-    logic [31:0]            candidate_row, candidate_rows, initial_slice_rows;
+    logic [31:0]            candidate_row;
+    logic [ROW_COUNT_W-1:0] candidate_rows, initial_slice_rows;
     logic [SLICE_SHIFT_W-1:0] initial_slice_shift;
 
     // -------------------------------------------------------------------------
-    // 快速加减法与切片余量计算（5 段进位选择）
+    // 单路径位宽匹配加减法与切片余量计算
     // -------------------------------------------------------------------------
-    wire [ROW_COUNT_W-1:0] next_slice_offset = ROW_COUNT_W'(next_row_part) << slice_shift;
-    logic [31:0]           next_slice_remaining_32;
-    wire [ROW_COUNT_W-1:0] next_slice_remaining = next_slice_remaining_32[ROW_COUNT_W-1:0];
-
-    always_comb begin
-        next_slice_remaining_32 = fast_add32_5seg(32'(current_rows), ~32'(next_slice_offset), 1'b1);
-`ifndef SYNTHESIS
-        case (^{current_rows, next_slice_offset})
-            1'b0, 1'b1: begin end
-            default:    next_slice_remaining_32 = 32'(current_rows) - 32'(next_slice_offset);
-        endcase
-`endif
-    end
+    wire [ROW_COUNT_W-1:0] next_slice_offset    = ROW_COUNT_W'(next_row_part) << slice_shift;
+    wire [ROW_COUNT_W-1:0] next_slice_remaining = current_rows - next_slice_offset;
 
     assign stream_remaining_o_sum = stream_rows_remaining - 32'(current_rows);
 
-    // 帧计数加一仅 ID_W+1 位（常见 5 位），直接映射单级 LUT5，避免 keep 引发串行链。
-    assign opened_after_init[0] = ~opened[0];
-    for (genvar open_bit = 1; open_bit <= ID_W; open_bit++) begin : g_opened_increment
-        assign opened_after_init[open_bit] = opened[open_bit] ^ (&opened[open_bit-1:0]);
-    end
+    assign opened_after_init  = opened + (ID_W + 1)'(1);
+    assign active_after_frame = {1'b0, active_id} + (ID_W + 1)'(1);
 
-    assign active_after_frame[0] = ~active_id[0];
-    for (genvar active_bit = 1; active_bit < ID_W; active_bit++) begin : g_active_increment
-        assign active_after_frame[active_bit] = active_id[active_bit] ^ (&active_id[active_bit-1:0]);
-    end
-    assign active_after_frame[ID_W] = &active_id;
-
-    // next_row_part + 1 采用 5 位分组并行递增（保留 6 路组全一节点，将深度压缩至 3 级 LUT）。
-    logic [31:0]       next_row_part_32;
-    (* keep = 1 *) logic [5:0] nrp_grp_all1;
-    logic [6:0]        nrp_grp_cin;
-    logic [31:0]       next_row_part_inc_32;
-    assign next_row_part_32 = 32'(next_row_part);
-    for (genvar g = 0; g < 6; g++) begin : g_nrp_all1
-        assign nrp_grp_all1[g] = &next_row_part_32[5*g +: 5];
-    end
-    assign nrp_grp_cin[0] = 1'b1;
-    assign nrp_grp_cin[1] = nrp_grp_all1[0];
-    assign nrp_grp_cin[2] = &nrp_grp_all1[1:0];
-    assign nrp_grp_cin[3] = &nrp_grp_all1[2:0];
-    assign nrp_grp_cin[4] = &nrp_grp_all1[3:0];
-    assign nrp_grp_cin[5] = &nrp_grp_all1[4:0];
-    assign nrp_grp_cin[6] = &nrp_grp_all1[5:0];
-    always_comb begin
-        for (int g = 0; g < 6; g++) begin
-            next_row_part_inc_32[5*g+0] = next_row_part_32[5*g+0] ^ nrp_grp_cin[g];
-            next_row_part_inc_32[5*g+1] = next_row_part_32[5*g+1] ^ (next_row_part_32[5*g+0] & nrp_grp_cin[g]);
-            next_row_part_inc_32[5*g+2] = next_row_part_32[5*g+2] ^ (&next_row_part_32[5*g +: 2] & nrp_grp_cin[g]);
-            next_row_part_inc_32[5*g+3] = next_row_part_32[5*g+3] ^ (&next_row_part_32[5*g +: 3] & nrp_grp_cin[g]);
-            next_row_part_inc_32[5*g+4] = next_row_part_32[5*g+4] ^ (&next_row_part_32[5*g +: 4] & nrp_grp_cin[g]);
-        end
-        next_row_part_inc_32[30] = next_row_part_32[30] ^ nrp_grp_cin[6];
-        next_row_part_inc_32[31] = next_row_part_32[31] ^ (next_row_part_32[30] & nrp_grp_cin[6]);
-`ifndef SYNTHESIS
-        case (^next_row_part)
-            1'b0, 1'b1: begin end
-            default:    next_row_part_inc_32 = 32'(next_row_part) + 32'd1;
-        endcase
-`endif
-    end
-    assign next_row_part_inc = next_row_part_inc_32[ROW_PART_W:0];
+    assign next_row_part_inc = next_row_part + (ROW_PART_W + 1)'(1);
 
     parallel_equal #(.p_width(ROW_PART_W + 1)) u_next_part_last_eq (
         .i_a(next_row_part_inc),
@@ -378,74 +242,16 @@ module ps_window_scheduler #(
         .o_equal(next_row_part_is_last)
     );
 
-    // 列计数器采用 5 位分组并行递增（消除 8 位进位链串接）。
-    logic [31:0]       next_column_tile_32;
-    (* keep = 1 *) logic [5:0] col_grp_all1;
-    logic [6:0]        col_grp_cin;
-    logic [31:0]       column_after_part_32;
-    assign next_column_tile_32 = 32'(next_column_tile);
-    for (genvar g = 0; g < 6; g++) begin : g_col_all1
-        assign col_grp_all1[g] = &next_column_tile_32[5*g +: 5];
-    end
-    assign col_grp_cin = {&col_grp_all1[5:0], &col_grp_all1[4:0], &col_grp_all1[3:0],
-                          &col_grp_all1[2:0], &col_grp_all1[1:0], col_grp_all1[0], 1'b1};
-    always_comb begin
-        for (int g = 0; g < 6; g++) begin
-            column_after_part_32[5*g+0] = next_column_tile_32[5*g+0] ^ col_grp_cin[g];
-            column_after_part_32[5*g+1] = next_column_tile_32[5*g+1] ^ (next_column_tile_32[5*g+0] & col_grp_cin[g]);
-            column_after_part_32[5*g+2] = next_column_tile_32[5*g+2] ^ (&next_column_tile_32[5*g +: 2] & col_grp_cin[g]);
-            column_after_part_32[5*g+3] = next_column_tile_32[5*g+3] ^ (&next_column_tile_32[5*g +: 3] & col_grp_cin[g]);
-            column_after_part_32[5*g+4] = next_column_tile_32[5*g+4] ^ (&next_column_tile_32[5*g +: 4] & col_grp_cin[g]);
-        end
-        column_after_part_32[30] = next_column_tile_32[30] ^ col_grp_cin[6];
-        column_after_part_32[31] = next_column_tile_32[31] ^ (next_column_tile_32[30] & col_grp_cin[6]);
-`ifndef SYNTHESIS
-        case (^next_column_tile)
-            1'b0, 1'b1: begin end
-            default:    column_after_part_32 = 32'(next_column_tile) + 32'd1;
-        endcase
-`endif
-    end
-    assign column_after_part = column_after_part_32[TILE_W:0];
+    assign column_after_part = next_column_tile + (TILE_W + 1)'(1);
 
-    assign active_frame_k = frame_k[active_id];
-    // 两段（低 14 位 + 高位）并行递增，将 RAM32M 读-加-写回环路深度压缩至 <= 7 级。
-    localparam int unsigned FK_LO_W = (TILE_W > 14) ? 14 : TILE_W;
-    localparam int unsigned FK_HI_W = (TILE_W > 14) ? (TILE_W - 14) : 1;
-    logic [FK_LO_W-1:0] fk_lo_inc;
-    logic               fk_lo_all1;
-    assign fk_lo_inc  = active_frame_k[FK_LO_W-1:0] + FK_LO_W'(1);
-    assign fk_lo_all1 = &active_frame_k[FK_LO_W-1:0];
-    generate
-        if (TILE_W > 14) begin : g_fk_two_seg
-            logic [FK_HI_W-1:0] fk_hi_inc;
-            assign fk_hi_inc = active_frame_k[TILE_W-1:FK_LO_W] + FK_HI_W'(1);
-            assign frame_k_after_command = {
-                fk_lo_all1 ? fk_hi_inc : active_frame_k[TILE_W-1:FK_LO_W],
-                fk_lo_inc
-            };
-        end else begin : g_fk_one_seg
-            assign frame_k_after_command = fk_lo_inc;
-        end
-    endgenerate
-
-    // 互斥的行组推进与候选帧行地址共用同一 2 段进位选择加法器。
+    // 互斥的行组推进与候选帧行地址共用同一 32 位加法器。
     assign initial_row_i_b     = 32'(selected_initial_offset);
     assign stored_row_i_b      = 32'(selected_row_part) << SHIFT;
     assign selected_row_offset = (phase == SWEEPING && !candidate_exists) ?
         32'(current_rows) : (selected_init_q ? initial_row_i_b : stored_row_i_b);
 
-    assign shared_row_sum = fast_add32_2seg(row_base, selected_row_offset, 1'b0);
-
-    always_comb begin
-        row_update_sum = shared_row_sum;
-`ifndef SYNTHESIS
-        case (^{row_base, current_rows})
-            1'b0, 1'b1: row_update_sum = shared_row_sum;
-            default:    row_update_sum = row_base + 32'(current_rows);
-        endcase
-`endif
-    end
+    assign shared_row_sum = row_base + selected_row_offset;
+    assign row_update_sum = shared_row_sum;
 
     // -------------------------------------------------------------------------
     // 切片独热合法性检查
@@ -454,10 +260,9 @@ module ps_window_scheduler #(
         if (MAX_REUSE_TILES > 0 && MAX_REUSE_TILES < 32'h80000000) begin : g_bounded_slice_check
             localparam int p_slice_bits  = $clog2(MAX_REUSE_TILES + 1);
             localparam int p_high_groups = (32 - p_slice_bits + 5) / 6;
-            (* keep = 1 *) logic [p_high_groups-1:0] high_zero_groups;
+            logic [p_high_groups-1:0] high_zero_groups;
             logic low_shape_valid;
             logic low_exceeds_reuse;
-            logic slice_invalid_binary;
 
             for (genvar group_index = 0; group_index < p_high_groups; group_index++) begin : g_high_zero
                 localparam int p_first = p_slice_bits + 6 * group_index;
@@ -473,25 +278,12 @@ module ps_window_scheduler #(
                 .i_value(slice_tiles[p_slice_bits-1:0]),
                 .o_valid(low_shape_valid)
             );
-            assign low_exceeds_reuse    = slice_tiles[p_slice_bits-1:0] > reuse_rows[p_slice_bits-1:0];
-            assign slice_invalid_binary = !(&high_zero_groups) || !low_shape_valid || low_exceeds_reuse;
-`ifndef SYNTHESIS
-            logic slice_shape_o_valid;
-            onehot_check #(.p_width(32), .p_allow_zero(1'b1)) u_slice_shape (
-                .i_value(slice_tiles), .o_valid(slice_shape_o_valid)
-            );
-            always_comb begin
-                incoming_slice_invalid = incoming_slice_oversized || !slice_shape_o_valid;
-                case (^{slice_tiles, reuse_rows})
-                    1'b0, 1'b1: incoming_slice_invalid = slice_invalid_binary;
-                    default: ;
-                endcase
-            end
-`else
-            assign incoming_slice_invalid = slice_invalid_binary;
-`endif
+            assign low_exceeds_reuse      = slice_tiles[p_slice_bits-1:0] > reuse_rows[p_slice_bits-1:0];
+            assign incoming_slice_invalid = !(&high_zero_groups) || !low_shape_valid || low_exceeds_reuse;
         end else begin : g_full_slice_check
+            logic incoming_slice_oversized;
             logic slice_shape_o_valid;
+            assign incoming_slice_oversized = (reuse_rows < slice_tiles);
             onehot_check #(.p_width(32), .p_allow_zero(1'b1)) u_slice_shape (
                 .i_value(slice_tiles), .o_valid(slice_shape_o_valid)
             );
@@ -500,100 +292,38 @@ module ps_window_scheduler #(
     endgenerate
 
     // -------------------------------------------------------------------------
-    // 准备阶段流水计算（并行比较 + 并行减一 + 进位选择尾数减法）
+    // 准备阶段流水计算（并行比较 + 位宽匹配减一）
     // -------------------------------------------------------------------------
     logic [ROW_COUNT_W-1:0]  prepare_rows;
     logic [PART_MATH_W-1:0]  prepare_rows_last;
-    logic [PART_MATH_W-1:0]  prepare_part_quotient, prepare_part_rounded;
+    logic [ROW_PART_W:0]     prepare_part_quotient;
+    logic [ROW_PART_W:0]     prepare_part_rounded;
     logic [TILE_W:0]         prepare_remaining_columns;
     logic [ROW_PART_W:0]     prepare_parts;
     logic [CAP_W-1:0]        parts_cap, window_cap, remaining_cap, tail_cap;
     logic [PRODUCT_W-1:0]    window_product, available_product;
     logic [CAP_W-1:0]        next_target;
 
-    logic [31:0]             remaining_tail_32;
-    wire  [ROW_PART_W:0]     remaining_tail = remaining_tail_32[ROW_PART_W:0];
+    wire  [ROW_PART_W:0]     remaining_tail = prepare_parts - next_row_part;
 
-    always_comb begin
-        remaining_tail_32 = fast_add32_2seg(32'(prepare_parts), ~32'(next_row_part), 1'b1);
-`ifndef SYNTHESIS
-        case (^{prepare_parts, next_row_part})
-            1'b0, 1'b1: begin end
-            default:    remaining_tail_32 = 32'(prepare_parts) - 32'(next_row_part);
-        endcase
-`endif
-    end
-
-    // 并行执行 cfg_rows < stream_rows_remaining 与两路 5 位分组减一，消除比较到减法串行链。
-    logic        cfg_rows_lt_stream;
-    logic [31:0] cfg_rows_32;
-    logic [31:0] cfg_rows_minus1_32;
-    logic [31:0] stream_rem_minus1_32;
+    // 并行执行 cfg_rows < stream_rows_remaining 与两路 ROW_COUNT_W 位减一，避免比较到减法串联。
+    logic                   cfg_rows_lt_stream;
+    logic [ROW_COUNT_W-1:0] cfg_rows_minus1;
+    logic [ROW_COUNT_W-1:0] stream_rem_minus1;
     logic [ROW_COUNT_W-1:0] prepare_rows_next;
     logic [PART_MATH_W-1:0] prepare_rows_last_next;
 
-    assign cfg_rows_32          = 32'(cfg_rows);
-    assign cfg_rows_lt_stream   = (cfg_rows_32 < stream_rows_remaining);
-    logic [15:0] stream_rem_lo_m1, stream_rem_hi_m1;
-    logic        stream_rem_lo_zero;
-    assign cfg_rows_minus1_32   = cfg_rows_32 - 32'd1;
-    assign stream_rem_lo_m1     = stream_rows_remaining[15:0] - 16'd1;
-    assign stream_rem_hi_m1     = stream_rows_remaining[31:16] - 16'd1;
-    assign stream_rem_lo_zero   = (stream_rows_remaining[15:0] == 16'd0);
-    assign stream_rem_minus1_32 = {
-        stream_rem_lo_zero ? stream_rem_hi_m1 : stream_rows_remaining[31:16],
-        stream_rem_lo_m1
-    };
+    assign cfg_rows_lt_stream     = (32'(cfg_rows) < stream_rows_remaining);
+    assign cfg_rows_minus1        = cfg_rows - ROW_COUNT_W'(1);
+    assign stream_rem_minus1      = stream_rows_remaining[ROW_COUNT_W-1:0] - ROW_COUNT_W'(1);
+    assign prepare_rows_next      = cfg_rows_lt_stream ? cfg_rows : stream_rows_remaining[ROW_COUNT_W-1:0];
+    assign prepare_rows_last_next = cfg_rows_lt_stream ?
+        PART_MATH_W'(cfg_rows_minus1) : PART_MATH_W'(stream_rem_minus1);
 
-    always_comb begin
+    assign prepare_part_quotient = (ROW_PART_W + 1)'(prepare_rows_last >> slice_shift);
+    assign prepare_part_rounded  = prepare_part_quotient + (ROW_PART_W + 1)'(1);
 
-        prepare_rows_next      = cfg_rows_lt_stream ? cfg_rows : ROW_COUNT_W'(stream_rows_remaining);
-        prepare_rows_last_next = cfg_rows_lt_stream ?
-            PART_MATH_W'(cfg_rows_minus1_32[ROW_COUNT_W-1:0]) :
-            PART_MATH_W'(stream_rem_minus1_32[ROW_COUNT_W-1:0]);
-`ifndef SYNTHESIS
-        case (^{cfg_rows, stream_rows_remaining})
-            1'b0, 1'b1: begin end
-            default: begin
-                prepare_rows_next      = ROW_COUNT_W'(minimum(32'(cfg_rows), stream_rows_remaining));
-                prepare_rows_last_next = PART_MATH_W'(prepare_rows_next) - PART_MATH_W'(1);
-            end
-        endcase
-`endif
-    end
-
-    // 切片块数向上取整采用 5 位分组并行加一。
-    logic [31:0]       prepare_part_q_32;
-    (* keep = 1 *) logic [5:0] ppr_grp_all1;
-    logic [6:0]        ppr_grp_cin;
-    logic [31:0]       prepare_part_rounded_32;
-    assign prepare_part_quotient = prepare_rows_last >> slice_shift;
-    assign prepare_part_q_32     = 32'(prepare_part_quotient);
-    for (genvar g = 0; g < 6; g++) begin : g_ppr_all1
-        assign ppr_grp_all1[g] = &prepare_part_q_32[5*g +: 5];
-    end
-    assign ppr_grp_cin = {&ppr_grp_all1[5:0], &ppr_grp_all1[4:0], &ppr_grp_all1[3:0],
-                          &ppr_grp_all1[2:0], &ppr_grp_all1[1:0], ppr_grp_all1[0], 1'b1};
-    always_comb begin
-        for (int g = 0; g < 6; g++) begin
-            prepare_part_rounded_32[5*g+0] = prepare_part_q_32[5*g+0] ^ ppr_grp_cin[g];
-            prepare_part_rounded_32[5*g+1] = prepare_part_q_32[5*g+1] ^ (prepare_part_q_32[5*g+0] & ppr_grp_cin[g]);
-            prepare_part_rounded_32[5*g+2] = prepare_part_q_32[5*g+2] ^ (&prepare_part_q_32[5*g +: 2] & ppr_grp_cin[g]);
-            prepare_part_rounded_32[5*g+3] = prepare_part_q_32[5*g+3] ^ (&prepare_part_q_32[5*g +: 3] & ppr_grp_cin[g]);
-            prepare_part_rounded_32[5*g+4] = prepare_part_q_32[5*g+4] ^ (&prepare_part_q_32[5*g +: 4] & ppr_grp_cin[g]);
-        end
-        prepare_part_rounded_32[30] = prepare_part_q_32[30] ^ ppr_grp_cin[6];
-        prepare_part_rounded_32[31] = prepare_part_q_32[31] ^ (prepare_part_q_32[30] & ppr_grp_cin[6]);
-`ifndef SYNTHESIS
-        case (^prepare_part_quotient)
-            1'b0, 1'b1: begin end
-            default:    prepare_part_rounded_32 = 32'(prepare_part_quotient) + 32'd1;
-        endcase
-`endif
-    end
-    assign prepare_part_rounded = prepare_part_rounded_32[PART_MATH_W-1:0];
-
-    // 边界限幅判断（避免 64 位宽比较器）。
+    // 边界限幅判断（2 的幂次帧数采用高位或归约，通用配置采用 33 位比较避免 64 位宽比较器）。
     logic parts_ge_fc, window_ge_fc, rem_gt_fc, tail_ge_fc;
     logic row_group_eq;
 
@@ -617,13 +347,13 @@ module ps_window_scheduler #(
                 assign rem_gt_fc = (|prepare_remaining_columns[TILE_W : CAP_W]) ||
                                    (prepare_remaining_columns[CAP_W - 1] && (|prepare_remaining_columns[CAP_W - 2 : 0]));
             end else begin : g_rem_gt_fc_fallback
-                assign rem_gt_fc = (64'(prepare_remaining_columns) > 64'(FRAME_COUNT));
+                assign rem_gt_fc = (33'(prepare_remaining_columns) > 33'(FRAME_COUNT));
             end
         end else begin : g_general_fc_cmp
-            assign parts_ge_fc  = (64'(prepare_parts) >= 64'(FRAME_COUNT));
-            assign tail_ge_fc   = (64'(remaining_tail) >= 64'(FRAME_COUNT));
-            assign window_ge_fc = (64'(cfg_window) >= 64'(FRAME_COUNT));
-            assign rem_gt_fc    = (64'(prepare_remaining_columns) > 64'(FRAME_COUNT));
+            assign parts_ge_fc  = (33'(prepare_parts) >= 33'(FRAME_COUNT));
+            assign tail_ge_fc   = (33'(remaining_tail) >= 33'(FRAME_COUNT));
+            assign window_ge_fc = (cfg_window >= CAP_W'(FRAME_COUNT));
+            assign rem_gt_fc    = (33'(prepare_remaining_columns) > 33'(FRAME_COUNT));
         end
     endgenerate
 
@@ -637,7 +367,7 @@ module ps_window_scheduler #(
             end
         end
         if (phase == PREPARE_PARTS) begin
-            prepare_parts <= sliced ? (ROW_PART_W + 1)'(prepare_part_rounded) : (ROW_PART_W + 1)'(1);
+            prepare_parts <= sliced ? prepare_part_rounded : (ROW_PART_W + 1)'(1);
         end
         if (phase == PREPARE_CAPS) begin
             next_stream_rows_remaining <= stream_remaining_o_sum;
@@ -681,7 +411,7 @@ module ps_window_scheduler #(
 
     assign remaining_columns = column_tiles - next_column_tile;
     assign group_parts       = prepare_parts;
-    assign reserve_rows      = minimum(32'(cfg_slice_rows), 32'(current_rows));
+    assign reserve_rows      = (cfg_slice_rows < current_rows) ? 32'(cfg_slice_rows) : 32'(current_rows);
     assign ready             = (phase == IDLE);
     assign done_valid        = (phase == COMPLETE);
 
@@ -694,7 +424,7 @@ module ps_window_scheduler #(
         candidate_open_after            = frame_open;
         if (active_init) begin
             for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
-                candidate_open_after[frame_index] = (32'(frame_index) < 32'(opened_after_init));
+                candidate_open_after[frame_index] = ((ID_W + 1)'(frame_index) < opened_after_init);
             end
         end
     end
@@ -718,6 +448,8 @@ module ps_window_scheduler #(
     assign scan_protected_candidate = protected_id  & {ID_W{phase == DRAINING && protected_valid}};
     assign scan_after_candidate     = after_first_id    & {ID_W{phase == SWEEPING && candidate_after_exists}};
     assign scan_wrap_candidate      = eligible_first_id & {ID_W{phase == SWEEPING && !candidate_after_exists}};
+    assign scanned_id               = scan_open_candidate | scan_protected_candidate |
+                                      scan_after_candidate | scan_wrap_candidate;
 
     always_comb begin
         initial_slice_shift = '0;
@@ -729,43 +461,24 @@ module ps_window_scheduler #(
         if (slice_tiles == 32'd0) begin
             initial_slice_shift = SLICE_SHIFT_W'(SHIFT);
         end
-        initial_slice_rows = (slice_tiles == 32'd0) ? (reuse_rows << SHIFT) : (slice_tiles << SHIFT);
+        initial_slice_rows = (slice_tiles == 32'd0) ? ROW_COUNT_W'(reuse_rows << SHIFT) : ROW_COUNT_W'(slice_tiles << SHIFT);
 
-        candidate_found   = 1'b0;
-        candidate_id      = selected_id_q;
-        scanned_reference = '0;
-        candidate_init    = selected_init_q;
+        candidate_found = 1'b0;
+        candidate_id    = selected_id_q;
+        candidate_init  = selected_init_q;
 
         if (phase == OPENING) begin
-            candidate_found   = (opened < target);
-            scanned_reference = ID_W'(opened);
+            candidate_found = (opened < target);
         end else if (phase == DRAINING && protected_valid) begin
-            candidate_found   = 1'b1;
-            scanned_reference = protected_id;
+            candidate_found = 1'b1;
         end else if (phase == SWEEPING) begin
-            candidate_found   = candidate_exists;
-            scanned_reference = candidate_after_exists ? after_first_id : eligible_first_id;
+            candidate_found = candidate_exists;
         end
 
-        scanned_id = scan_open_candidate | scan_protected_candidate |
-                     scan_after_candidate | scan_wrap_candidate;
-`ifndef SYNTHESIS
-        case (^{phase, protected_valid, candidate_after_exists, opened,
-                protected_id, after_first_id, eligible_first_id})
-            1'b0, 1'b1: begin end
-            default:    scanned_id = scanned_reference;
-        endcase
-`endif
-
-        candidate_row = shared_row_sum;
-`ifndef SYNTHESIS
-        case (^{row_base, initial_row_i_b, stored_row_i_b, candidate_init})
-            1'b0, 1'b1: begin end
-            default:    candidate_row = candidate_init ? (row_base + initial_row_i_b) : (row_base + stored_row_i_b);
-        endcase
-`endif
-
-        candidate_rows   = candidate_init ? minimum(32'(cfg_slice_rows), 32'(selected_slice_remaining)) : 32'(selected_rows);
+        candidate_row    = shared_row_sum;
+        candidate_rows   = candidate_init ?
+            ((cfg_slice_rows < selected_slice_remaining) ? cfg_slice_rows : selected_slice_remaining) :
+            selected_rows;
         candidate_q      = candidate_init ? 32'd0 : (32'(frame_k[candidate_id]) << SHIFT);
         candidate_column = candidate_init ? (32'(next_column_tile) << SHIFT) : (32'(selected_column) << SHIFT);
         candidate_final  = candidate_final_match;
@@ -782,16 +495,6 @@ module ps_window_scheduler #(
         cols_int          = 32'(command_buffer_cols);
         count_k_int       = 32'(command_buffer_k);
         frame_final_int   = command_buffer_final;
-`ifndef SYNTHESIS
-        if ((^command_active_int) === 1'bx) begin
-            frame_id_int    = command_active_int ? active_id    : command_buffer_id;
-            frame_init_int  = command_active_int ? active_init  : command_buffer_init;
-            p0_int          = command_active_int ? active_row   : command_buffer_row;
-            rows_int        = command_active_int ? active_rows  : 32'(command_buffer_rows);
-            q0_int          = command_active_int ? active_q0    : command_buffer_q;
-            frame_final_int = command_active_int ? active_final : command_buffer_final;
-        end
-`endif
     end
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -813,7 +516,7 @@ module ps_window_scheduler #(
             command_buffer_init    <= candidate_init;
             command_buffer_final   <= candidate_final;
             command_buffer_row     <= candidate_row;
-            command_buffer_rows    <= ROW_COUNT_W'(candidate_rows);
+            command_buffer_rows    <= candidate_rows;
             command_buffer_q       <= candidate_q;
             command_buffer_column  <= candidate_column;
             command_buffer_cols    <= candidate_cols;
@@ -827,7 +530,6 @@ module ps_window_scheduler #(
     logic [3:0]             prediction_valid;
     logic                   prediction_request, prediction_reads_frame;
     logic [ID_W-1:0]        prediction_frame;
-    logic [FRAME_COUNT-1:0] prediction_selection_q;
     logic [FRAME_COUNT-1:0] prediction_eligible, prediction_after_start;
     logic [FRAME_COUNT-1:0] prediction_eligible_q, prediction_after_start_q;
     logic [ID_W-1:0]        prediction_eligible_frame, prediction_after_frame;
@@ -857,7 +559,7 @@ module ps_window_scheduler #(
         if (command_active_int) begin
             if (phase == OPENING && (opened_after_init < target)) begin
                 prediction_request       = 1'b1;
-                prediction_direct_column = 32'(next_part_is_last ? column_after_part : next_column_tile) << SHIFT;
+                prediction_direct_column = (next_part_is_last ? 32'(column_after_part) : 32'(next_column_tile)) << SHIFT;
             end else if (phase == DRAINING && !active_final) begin
                 prediction_request       = 1'b1;
                 prediction_direct_q      = active_q_next;
@@ -866,11 +568,11 @@ module ps_window_scheduler #(
                 prediction_reads_frame = 1'b1;
                 for (int unsigned i = 0; i < FRAME_COUNT; i++) begin
                     future_eligible[i] = future_live[i] &&
-                        ((phase == OPENING) ? (32'(i) < 32'(opened_after_init)) : (32'(i) < 32'(opened)));
+                        ((phase == OPENING) ? ((ID_W + 1)'(i) < opened_after_init) : ((ID_W + 1)'(i) < opened));
                     future_after_start[i] = future_eligible[i] &&
                         ((phase == OPENING) ||
-                         ((phase == DRAINING) ? (!resume_valid || (32'(i) >= 32'(resume_id))) :
-                          ((active_after_frame == opened) || (32'(i) >= 32'(active_after_frame)))));
+                         ((phase == DRAINING) ? (!resume_valid || ((ID_W + 1)'(i) >= (ID_W + 1)'(resume_id))) :
+                          ((active_after_frame == opened) || ((ID_W + 1)'(i) >= active_after_frame))));
                 end
                 prediction_request     = |future_eligible;
                 prediction_eligible    = future_eligible;
@@ -878,25 +580,6 @@ module ps_window_scheduler #(
             end
         end
     end
-
-    assign prediction_selection_q = (|prediction_after_start_q) ?
-        prediction_after_start_q : prediction_eligible_q;
-
-    function automatic logic [ID_W-1:0] first_prediction_frame(
-        input logic [FRAME_COUNT-1:0] selection
-    );
-        logic [FRAME_COUNT-1:0] first;
-        begin
-            first[0] = selection[0];
-            for (int frame = 1; frame < FRAME_COUNT; frame++) begin
-                first[frame] = selection[frame] && !(|(selection & ((FRAME_COUNT'(1) << frame) - 1'b1)));
-            end
-            first_prediction_frame = '0;
-            for (int frame = 0; frame < FRAME_COUNT; frame++) begin
-                first_prediction_frame |= ID_W'(frame) & {ID_W{first[frame]}};
-            end
-        end
-    endfunction
 
     ps_scheduler_priority #(.p_frames(FRAME_COUNT), .p_id_width(ID_W)) u_prediction_eligible (
         .i_eligible(prediction_eligible_q), .o_id(prediction_eligible_frame)
@@ -907,19 +590,8 @@ module ps_window_scheduler #(
     assign prediction_eligible_is_active = (prediction_eligible_frame == active_id);
     assign prediction_after_is_active    = (prediction_after_frame    == active_id);
 
-    always_comb begin
-        prediction_frame     = (|prediction_after_start_q) ? prediction_after_frame     : prediction_eligible_frame;
-        prediction_is_active = (|prediction_after_start_q) ? prediction_after_is_active : prediction_eligible_is_active;
-`ifndef SYNTHESIS
-        case (^{prediction_eligible_q, prediction_after_start_q})
-            1'b0, 1'b1: begin end
-            default: begin
-                prediction_frame     = first_prediction_frame(prediction_selection_q);
-                prediction_is_active = (prediction_frame == active_id);
-            end
-        endcase
-`endif
-    end
+    assign prediction_frame     = (|prediction_after_start_q) ? prediction_after_frame     : prediction_eligible_frame;
+    assign prediction_is_active = (|prediction_after_start_q) ? prediction_after_is_active : prediction_eligible_is_active;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -992,7 +664,7 @@ module ps_window_scheduler #(
     assign frame_metadata_i_wr_data = {
         TILE_W'(active_column >> SHIFT),
         ROW_PART_W'((active_row - row_base) >> SHIFT),
-        ROW_COUNT_W'(active_rows)
+        active_rows
     };
     assign frame_metadata_i_rd_en[0]   = !command_active_int && !selected_id_valid && candidate_found;
     assign frame_metadata_i_rd_en[1]   = prediction_valid[0];
@@ -1056,7 +728,7 @@ module ps_window_scheduler #(
             candidate_exists      <= 1'b0;
             protected_id          <= '0;
             resume_id             <= '0;
-            command_active_int        <= 1'b0;
+            command_active_int    <= 1'b0;
             active_id             <= '0;
             active_init           <= 1'b0;
             active_final          <= 1'b0;
@@ -1064,13 +736,13 @@ module ps_window_scheduler #(
             active_column         <= '0;
             active_row            <= '0;
             active_rows           <= '0;
-            err_code_int              <= '0;
+            err_code_int          <= '0;
         end else begin
             if (phase == IDLE && start) begin
                 column_tiles          <= incoming_column_tiles;
                 cfg_rows              <= ROW_COUNT_W'(reuse_rows << SHIFT);
                 cfg_window            <= (ID_W + 1)'(window_frames);
-                cfg_slice_rows        <= ROW_COUNT_W'(initial_slice_rows);
+                cfg_slice_rows        <= initial_slice_rows;
                 slice_shift           <= initial_slice_shift;
                 sliced                <= (slice_tiles != 32'd0);
                 row_base              <= '0;
@@ -1085,15 +757,15 @@ module ps_window_scheduler #(
                 protected_valid       <= 1'b0;
                 resume_valid          <= 1'b0;
                 candidate_exists      <= 1'b0;
-                command_active_int        <= 1'b0;
+                command_active_int    <= 1'b0;
 
                 if (config_error != 2'b00 || incoming_dimensions_invalid || incoming_reuse_invalid ||
                     incoming_window_invalid || incoming_slice_invalid) begin
                     err_code_int <= (config_error != 2'b00) ? config_error : 2'b01;
-                    phase    <= COMPLETE;
+                    phase        <= COMPLETE;
                 end else begin
                     err_code_int <= '0;
-                    phase    <= PREPARING;
+                    phase        <= PREPARING;
                 end
             end else if (phase == COMPLETE) begin
                 if (done_ready) begin
@@ -1105,7 +777,7 @@ module ps_window_scheduler #(
                 if (active_init) begin
                     opened <= opened_after_init;
                     for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
-                        frame_open[frame_index] <= (32'(frame_index) < 32'(opened_after_init));
+                        frame_open[frame_index] <= ((ID_W + 1)'(frame_index) < opened_after_init);
                     end
                     if (next_row_part_is_last) begin
                         next_column_tile <= column_after_part;
@@ -1132,12 +804,12 @@ module ps_window_scheduler #(
                 end else if (phase == DRAINING && active_final) begin
                     phase <= SWEEPING;
                     for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
-                        cursor_mask[frame_index] <= (frame_index >= (resume_valid ? 32'(resume_id) : 32'd0));
+                        cursor_mask[frame_index] <= ((ID_W + 1)'(frame_index) >= (resume_valid ? (ID_W + 1)'(resume_id) : (ID_W + 1)'(0)));
                     end
                     resume_valid <= 1'b0;
                 end else if (phase == SWEEPING) begin
                     for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
-                        cursor_mask[frame_index] <= (frame_index >= ((active_after_frame == opened) ? 32'd0 : 32'(active_after_frame)));
+                        cursor_mask[frame_index] <= ((ID_W + 1)'(frame_index) >= ((active_after_frame == opened) ? (ID_W + 1)'(0) : active_after_frame));
                     end
                 end
             end else if (phase == PREPARING) begin
@@ -1184,24 +856,25 @@ module ps_window_scheduler #(
                     end
                 end else begin
                     err_code_int <= 2'b10;
-                    phase    <= COMPLETE;
+                    phase        <= COMPLETE;
                 end
             end else if (command_valid_int && command_ready) begin
                 command_active_int <= 1'b1;
-                active_id      <= command_buffer_id;
-                active_init    <= command_buffer_init;
-                active_final   <= frame_final_int;
-                active_q0      <= q0_int;
-                active_column  <= column0_int;
-                active_row     <= p0_int;
-                active_rows    <= rows_int;
+                active_id          <= command_buffer_id;
+                active_init        <= command_buffer_init;
+                active_final       <= frame_final_int;
+                active_q0          <= q0_int;
+                active_column      <= column0_int;
+                active_row         <= p0_int;
+                active_rows        <= command_buffer_rows;
             end
         end
     end
 
+    // 使用 active_q_next 整字回写 frame_k，避免局部自保持写回引发 Vivado [Synth 8-7032]。
     always_ff @(posedge clk) begin
         if (command_active_int && command_complete) begin
-            frame_k[active_id] <= active_init ? TILE_W'(1) : frame_k_after_command;
+            frame_k[active_id] <= TILE_W'(active_q_next >> SHIFT);
         end
     end
 
@@ -1233,17 +906,15 @@ endmodule
 //   从候选帧有效位向量 i_eligible 中按低位优先（最低有效索引优先）原则
 //   编码输出首个可调度帧的编号 o_id；若全零则输出 0。
 // 关键结构与时序优化:
-//   - 采用 4 位分组并行优先级编码树，取代原有的 2 位分组加 keep 串行链：
-//     第 1 级每 4 位在单级 LUT4 内并行生成组存在标志与 2 位组内索引；
-//     第 2 级针对常见 16 帧配置（4 组）在 1~2 级 LUT 内直接合并输出，
-//     将原 8 级串行 LUT2 链（深度 11）压缩至 2~3 级并大幅减少 LUT 占用。
+//   - 采用 4 位分组并行优先级编码树：第 1 级每 4 位在单级 LUT4 内并行生成组存在
+//     标志与组内索引，第 2 级在分组结果间并行合并输出，单路径无冗余 4-state 影子树。
 // =============================================================================
 module ps_scheduler_priority #(
     parameter int p_frames   = 16,                             // 候选帧总数
     parameter int p_id_width = (p_frames <= 1) ? 1 : $clog2(p_frames) // 帧编号位宽
 ) (
     input wire [p_frames-1:0]   i_eligible, // 各候选帧的可调度标记（低位优先）
-    output wire      [p_id_width-1:0] o_id        // 按低位优先顺序选中的候选帧编号
+    output wire [p_id_width-1:0] o_id        // 按低位优先顺序选中的候选帧编号
 );
     // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
     logic [p_id_width-1:0] o_id_int;
@@ -1255,7 +926,6 @@ module ps_scheduler_priority #(
     logic [p_groups-1:0]   group_any;
     logic [p_id_width-1:0] group_id [p_groups];
     logic [p_id_width-1:0] tree_id;
-    logic [p_id_width-1:0] flat_id;
 
     // 第 1 级: 每 4 位并行计算组有效标志和组内最低有效索引（单级 LUT4）
     generate
@@ -1288,24 +958,7 @@ module ps_scheduler_priority #(
         end
     end
 
-    // 仿真下含未知位时保留按位优先传播语义
-    always_comb begin
-        flat_id = '0;
-`ifndef SYNTHESIS
-        for (int f = p_frames - 1; f >= 0; f--) begin
-            if (i_eligible[f]) begin
-                flat_id = p_id_width'(f);
-            end
-        end
-`endif
-        o_id_int = tree_id;
-`ifndef SYNTHESIS
-        case (^i_eligible)
-            1'b0, 1'b1: o_id_int = tree_id;
-            default:    o_id_int = flat_id;
-        endcase
-`endif
-    end
+    assign o_id_int = tree_id;
 endmodule
 
 `default_nettype wire

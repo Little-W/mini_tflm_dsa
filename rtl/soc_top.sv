@@ -18,7 +18,7 @@
     parameter SHARED_BANK_COUNT = 0,
     parameter ENABLE_VECTOR_ENGINE = 1,
     parameter VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
-    parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b0, // 向软件公布十六位空间运算能力。
+    parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b1, // 向软件公布十六位空间运算能力。
     parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
     parameter DW_MAX_TAPS = 49,
     parameter POOL_MAX_TAPS = 256,
@@ -39,14 +39,14 @@
     parameter CPU_ENABLE_ICACHE = 0,
     parameter int unsigned CPU_ICACHE_LINES = 256,
     parameter CPU_ENABLE_MUL = 1,
-    parameter CPU_ENABLE_FAST_MUL = 0,
+    parameter CPU_ENABLE_FAST_MUL = 1,
     parameter CPU_ENABLE_DIV = 1,
     parameter CPU_ENABLE_REGS_DUALPORT = 1,
     parameter CPU_TWO_STAGE_SHIFT = 1,
     parameter CPU_BARREL_SHIFTER = 0,
     parameter CPU_TWO_CYCLE_COMPARE = 0,
     parameter CPU_TWO_CYCLE_ALU = 0,
-    parameter CPU_AXI_READ_TIMING_BUFFER = 1,
+    parameter CPU_AXI_READ_TIMING_BUFFER = 0,
     parameter NPU_AXI_TIMING_BUFFER = 1,
     parameter CPU_AXI_WRITE_TIMING_BUFFER = 1,
     parameter BYPASS_RAM_PINGPONG = 1,
@@ -328,25 +328,6 @@
     wire        uart_axil_rvalid;
     wire        uart_axil_rready;
     wire [31:0] uart_cfg_divider;
-    wire [31:0] uart_core_axil_awaddr;
-    wire [2:0]  uart_core_axil_awprot;
-    wire        uart_core_axil_awvalid;
-    wire        uart_core_axil_awready;
-    wire [31:0] uart_core_axil_wdata;
-    wire [3:0]  uart_core_axil_wstrb;
-    wire        uart_core_axil_wvalid;
-    wire        uart_core_axil_wready;
-    wire [1:0]  uart_core_axil_bresp;
-    wire        uart_core_axil_bvalid;
-    wire        uart_core_axil_bready;
-    wire [31:0] uart_core_axil_araddr;
-    wire [2:0]  uart_core_axil_arprot;
-    wire        uart_core_axil_arvalid;
-    wire        uart_core_axil_arready;
-    wire [31:0] uart_core_axil_rdata;
-    wire [1:0]  uart_core_axil_rresp;
-    wire        uart_core_axil_rvalid;
-    wire        uart_core_axil_rready;
 
     wire [31:0] ctrl_axil_awaddr;
     wire [2:0]  ctrl_axil_awprot;
@@ -1212,10 +1193,10 @@
         .mem_reload_req(mem_reload_req)
     );
 
-    soc_axil_pingpong_buffer #(
-        .ADDR_WIDTH(REG_WIDTH),
-        .DATA_WIDTH(32)
-    ) u_uart_axil_pingpong (
+    soc_axil_simpleuart #(
+        .AXIL_ADDR_WIDTH(REG_WIDTH),
+        .AXIL_DATA_WIDTH(32)
+    ) u_soc_uart (
         .clk(clk),
         .rst_n(rst_n),
         .s_axil_awaddr(uart_axil_awaddr),
@@ -1237,52 +1218,6 @@
         .s_axil_rresp(uart_axil_rresp),
         .s_axil_rvalid(uart_axil_rvalid),
         .s_axil_rready(uart_axil_rready),
-        .m_axil_awaddr(uart_core_axil_awaddr),
-        .m_axil_awprot(uart_core_axil_awprot),
-        .m_axil_awvalid(uart_core_axil_awvalid),
-        .m_axil_awready(uart_core_axil_awready),
-        .m_axil_wdata(uart_core_axil_wdata),
-        .m_axil_wstrb(uart_core_axil_wstrb),
-        .m_axil_wvalid(uart_core_axil_wvalid),
-        .m_axil_wready(uart_core_axil_wready),
-        .m_axil_bresp(uart_core_axil_bresp),
-        .m_axil_bvalid(uart_core_axil_bvalid),
-        .m_axil_bready(uart_core_axil_bready),
-        .m_axil_araddr(uart_core_axil_araddr),
-        .m_axil_arprot(uart_core_axil_arprot),
-        .m_axil_arvalid(uart_core_axil_arvalid),
-        .m_axil_arready(uart_core_axil_arready),
-        .m_axil_rdata(uart_core_axil_rdata),
-        .m_axil_rresp(uart_core_axil_rresp),
-        .m_axil_rvalid(uart_core_axil_rvalid),
-        .m_axil_rready(uart_core_axil_rready)
-    );
-
-    soc_axil_simpleuart #(
-        .AXIL_ADDR_WIDTH(REG_WIDTH),
-        .AXIL_DATA_WIDTH(32)
-    ) u_soc_uart (
-        .clk(clk),
-        .rst_n(rst_n),
-        .s_axil_awaddr(uart_core_axil_awaddr),
-        .s_axil_awprot(uart_core_axil_awprot),
-        .s_axil_awvalid(uart_core_axil_awvalid),
-        .s_axil_awready(uart_core_axil_awready),
-        .s_axil_wdata(uart_core_axil_wdata),
-        .s_axil_wstrb(uart_core_axil_wstrb),
-        .s_axil_wvalid(uart_core_axil_wvalid),
-        .s_axil_wready(uart_core_axil_wready),
-        .s_axil_bresp(uart_core_axil_bresp),
-        .s_axil_bvalid(uart_core_axil_bvalid),
-        .s_axil_bready(uart_core_axil_bready),
-        .s_axil_araddr(uart_core_axil_araddr),
-        .s_axil_arprot(uart_core_axil_arprot),
-        .s_axil_arvalid(uart_core_axil_arvalid),
-        .s_axil_arready(uart_core_axil_arready),
-        .s_axil_rdata(uart_core_axil_rdata),
-        .s_axil_rresp(uart_core_axil_rresp),
-        .s_axil_rvalid(uart_core_axil_rvalid),
-        .s_axil_rready(uart_core_axil_rready),
         .uart_tx(uart_tx),
         .uart_rx(uart_rx),
         .cfg_divider(uart_cfg_divider)

@@ -1,169 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
 `default_nettype none
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_channel_increment_match.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
 
-// 并行比较通道高位加一后的目标值，每两位的进位关系先独立形成匹配结果。
-module conv_channel_increment_match #(
-    parameter int unsigned p_width = 16
-) (
-    input wire [p_width-1:0] i_a, // 第一个定宽操作数
-    input wire [p_width-1:0] i_target, // 需要比较的目标值
-    output wire o_equal // 定宽运算结果与目标值相等
+// ============================================================================
+// 模块名称: conv_serial_divmod
+// 功能概述: 轻量级共享 2-bit/cycle 串行无符号除模单元（32b / 16b -> 32b 商 + 16b 余数）。
+//           提供 1 周期快速路径（dividend < divisor），其余情况最多 16 周期完成。
+// 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
+// 综合说明: 100% ASIC-First 可综合 SystemVerilog，全部端口显式声明 wire。
+// ============================================================================
+module conv_serial_divmod (
+  input  wire        clk,
+  input  wire        rst_n,
+  input  wire        i_start,
+  input  wire [31:0] i_dividend,
+  input  wire [15:0] i_divisor,
+  output wire        o_busy,
+  output wire        o_done,
+  output wire [31:0] o_quotient,
+  output wire [15:0] o_remainder
 );
-    localparam int unsigned p_pairs = (p_width+1)/2;
-    logic [p_pairs-1:0] pair_equal;
-    for (genvar pair = 0; pair < p_pairs; pair++) begin : g_pair
-        localparam int unsigned p_count = p_width-2*pair < 2 ? 1 : 2;
-        logic [2:0] a_pair, target_pair;
-        for (genvar item = 0; item < 3; item++) begin : g_item
-            localparam int p_bit = 2*pair+item-1;
-            if (p_bit >= 0 && p_bit < p_width) begin : g_present
-                assign a_pair[item] = i_a[p_bit];
-                assign target_pair[item] = i_target[p_bit];
-            end else begin : g_unused
-                assign a_pair[item] = 1'b0;
-                assign target_pair[item] = 1'b0;
-            end
+  logic        busy_q;
+  logic        done_q;
+  logic [4:0]  step_q;
+  logic [31:0] quot_q;
+  logic [16:0] rem_q;
+  logic [15:0] div_q;
+
+  logic [16:0] rem_s1_shift;
+  logic        sub_s1_ge;
+  logic [16:0] rem_after_s1;
+  logic [16:0] rem_s2_shift;
+  logic        sub_s2_ge;
+  logic [16:0] rem_after_s2;
+
+  always_comb begin
+    rem_s1_shift = {rem_q[15:0], quot_q[31]};
+    sub_s1_ge    = (rem_s1_shift >= {1'b0, div_q});
+    rem_after_s1 = sub_s1_ge ? (rem_s1_shift - {1'b0, div_q}) : rem_s1_shift;
+
+    rem_s2_shift = {rem_after_s1[15:0], quot_q[30]};
+    sub_s2_ge    = (rem_s2_shift >= {1'b0, div_q});
+    rem_after_s2 = sub_s2_ge ? (rem_s2_shift - {1'b0, div_q}) : rem_s2_shift;
+  end
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      busy_q <= 1'b0;
+      done_q <= 1'b0;
+      step_q <= 5'd0;
+      quot_q <= 32'd0;
+      rem_q  <= 17'd0;
+      div_q  <= 16'd1;
+    end else begin
+      done_q <= 1'b0;
+      if (i_start) begin
+        if ((i_divisor == 16'd0) || (i_dividend < {16'd0, i_divisor})) begin
+          busy_q <= 1'b0;
+          done_q <= 1'b1;
+          quot_q <= 32'd0;
+          rem_q  <= {1'b0, i_dividend[15:0]};
+          div_q  <= i_divisor;
+        end else if (i_divisor == 16'd1) begin
+          busy_q <= 1'b0;
+          done_q <= 1'b1;
+          quot_q <= i_dividend;
+          rem_q  <= 17'd0;
+          div_q  <= 16'd1;
+        end else begin
+          busy_q <= 1'b1;
+          step_q <= 5'd16;
+          quot_q <= i_dividend;
+          rem_q  <= 17'd0;
+          div_q  <= i_divisor;
         end
-        increment_equal_pair #(.p_first(pair == 0), .p_count(p_count)) u_pair (
-            .i_a(a_pair), .i_target(target_pair), .o_equal(pair_equal[pair])
-        );
-    end
-    assign o_equal = &pair_equal;
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_coordinate_limit.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-
-// 检查坐标高位为零且低十六位小于上界。
-module conv_coordinate_limit #(
-  parameter int unsigned p_width = 35
-) (
-  input wire [p_width-1:0] i_coordinate,
-  input wire [15:0] i_limit,
-  output wire o_valid
-);
-  assign o_valid = !(|i_coordinate[p_width-1:16]) && (i_coordinate[15:0] < i_limit);
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_coordinate_step.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-
-// 并行计算坐标步进量和低位范围关系，直接映射到原生进位链。
-module conv_coordinate_step #(
-  parameter int p_width = 35,
-  parameter bit p_preserve_range = 1'b1
-) (
-  input wire [p_width-1:0] i_base,
-  input wire [p_width-1:0] i_delta,
-  input wire [15:0] i_limit,
-  output wire [p_width-1:0] o_sum,
-  output wire o_valid
-);
-  logic unused_preserve_range;
-  assign unused_preserve_range = p_preserve_range;
-  assign o_sum = i_base + i_delta;
-  assign o_valid = !(|o_sum[p_width-1:16]) && (o_sum[15:0] < i_limit);
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_descriptor_match.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-module conv_descriptor_match #(
-  parameter int unsigned p_width = 32,
-  parameter bit p_preserve_groups = 1'b0,
-  parameter int unsigned p_reduce_group_width = 0,
-  parameter bit p_preserve_result = 1'b1
-) (
-  input wire [p_width-1:0] i_a,
-  input wire [p_width-1:0] i_b,
-  output wire o_equal
-);
-  assign o_equal = (i_a == i_b);
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_full_address_add.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-
-// =============================================================================
-// 模块名：conv_full_address_add
-// 功能描述：
-//   计算 32 位完整地址或索引的模加法结果，采用纯行为级 SystemVerilog 加法表达，
-//   在保持二态综合与四态仿真一致性的同时最小化 LUT 开销。
-// =============================================================================
-module conv_full_address_add (
-  input wire [31:0] i_a,   // 起始地址或完整索引
-  input wire [31:0] i_b,   // 本次增加的定宽偏移
-  output wire [31:0] o_sum  // 三十二位模加法结果
-);
-
-  logic unused_carry;
-  assign {unused_carry, o_sum} = {1'b0, i_a} + {1'b0, i_b};
-
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_geometry_movement_add.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-
-// =============================================================================
-// 模块名：conv_geometry_movement_add
-// 功能描述：
-//   计算卷积几何坐标/地址推进时的完整 32 位模加法结果，采用纯行为级加法表达式
-//   以直接利用目标器件的快速进位链并减少 LUT 占用。
-// =============================================================================
-module conv_geometry_movement_add (
-  input wire [31:0] i_base,  // 计算起始位置
-  input wire [31:0] i_delta, // 本次有符号编码位移
-  output wire [31:0] o_sum    // 本级 32 位模加法结果
-);
-
-  logic unused_carry;
-  assign {unused_carry, o_sum} = {1'b0, i_base} + {1'b0, i_delta};
-
-endmodule
-
-// ============================================================================
-// Consolidated from: rtl/npu/conv/im2col/shared/conv_group_range_select.sv
-// ============================================================================
-// SPDX-License-Identifier: Apache-2.0
-
-// 按每组三路形成通道范围候选，再并行归并完整通道范围。
-module conv_group_range_select #(
-  parameter int unsigned p_choices = 8,
-  parameter int unsigned p_width = 9,
-  parameter logic [p_width-1:0] p_preserve_outputs = '1 // 各输出位对应的分组结果保留使能
-) (
-  input wire [p_choices-1:0] i_select, // 各通道范围候选的选择条件
-  input wire [p_choices-1:0][p_width-1:0] i_data, // 各候选的完整通道范围
-  output wire [p_width-1:0] o_data // 已选择的通道范围
-);
-  localparam int p_groups = (p_choices + 2) / 3;
-  logic [p_width-1:0][p_groups-1:0] group_data;
-  for (genvar bit_index = 0; bit_index < p_width; bit_index++) begin : g_bit
-    for (genvar group_index = 0; group_index < p_groups; group_index++) begin : g_group
-      localparam int p_first = group_index * 3;
-      localparam int p_count = p_choices - p_first < 3 ? p_choices - p_first : 3;
-      logic [p_count-1:0] selected_data;
-      logic group_result;
-      for (genvar item = 0; item < p_count; item++) begin : g_item
-        assign selected_data[item] = i_select[p_first+item] && i_data[p_first+item][bit_index];
+      end else if (busy_q) begin
+        quot_q <= {quot_q[29:0], sub_s1_ge, sub_s2_ge};
+        rem_q  <= rem_after_s2;
+        if (step_q == 5'd1) begin
+          busy_q <= 1'b0;
+          done_q <= 1'b1;
+          step_q <= 5'd0;
+        end else begin
+          step_q <= step_q - 5'd1;
+        end
       end
-      // 按输出位保留三路与或结果，所有输出仍使用完整分组归并。
-      assign group_result = |selected_data;
-      assign group_data[bit_index][group_index] = group_result;
     end
-    assign o_data[bit_index] = |group_data[bit_index];
+  end
+
+  assign o_busy      = busy_q;
+  assign o_done      = done_q;
+  assign o_quotient  = quot_q;
+  assign o_remainder = rem_q[15:0];
+endmodule
+
+// ============================================================================
+// 模块名称: conv_stream_formatter
+// 功能概述: Stage 2 流式对齐打包器。单份紧凑字节选择 + LANES 路 9-bit 有符号偏置
+//           加法 + S8/S16 复用 + 越界/掩码清零，在缓存命中时维持 1 beat/cycle 满吞吐。
+// 综合说明: 纯组合逻辑，100% ASIC-First，全部端口显式声明 wire。
+// ============================================================================
+module conv_stream_formatter #(
+  parameter int LANES      = 4,
+  parameter int BUS_WIDTH  = 32,
+  parameter int BUS_BYTES  = BUS_WIDTH / 8,
+  parameter int OFF_W      = (BUS_BYTES <= 1) ? 1 : $clog2(BUS_BYTES)
+) (
+  input  wire [BUS_WIDTH-1:0]  i_word_data,
+  input  wire [OFF_W-1:0]      i_byte_off,
+  input  wire [LANES-1:0]      i_lane_mask,
+  input  wire                  i_is_pad,
+  input  wire                  i_input_s16,
+  input  wire signed [15:0]    i_input_offset,
+  output wire signed [15:0]    o_data [LANES]
+);
+  logic signed [15:0] lane_out [LANES];
+
+  always_comb begin
+    for (int l = 0; l < LANES; l++) begin
+      logic [OFF_W:0]    bidx_lo;
+      logic [OFF_W:0]    bidx_hi;
+      logic [7:0]        blo;
+      logic [7:0]        bhi;
+      logic [OFF_W:0]    bidx;
+      logic signed [7:0] s8_val;
+      logic signed [8:0] sum9;
+      bidx_lo     = {1'b0, i_byte_off} + (OFF_W+1)'(l * 2);
+      bidx_hi     = bidx_lo + (OFF_W+1)'(1);
+      blo         = (bidx_lo < (OFF_W+1)'(BUS_BYTES)) ? i_word_data[bidx_lo[OFF_W-1:0]*8 +: 8] : 8'd0;
+      bhi         = (bidx_hi < (OFF_W+1)'(BUS_BYTES)) ? i_word_data[bidx_hi[OFF_W-1:0]*8 +: 8] : 8'd0;
+      bidx        = {1'b0, i_byte_off} + (OFF_W+1)'(l);
+      s8_val      = (bidx < (OFF_W+1)'(BUS_BYTES)) ? $signed(i_word_data[bidx[OFF_W-1:0]*8 +: 8]) : 8'sd0;
+      sum9        = $signed({s8_val[7], s8_val}) + $signed(i_input_offset[8:0]);
+      lane_out[l] = 16'sd0;
+      if (!i_is_pad && i_lane_mask[l]) begin
+        if (i_input_s16) begin
+          lane_out[l] = $signed({bhi, blo});
+        end else begin
+          lane_out[l] = {{7{sum9[8]}}, sum9};
+        end
+      end
+    end
+  end
+
+  for (genvar g = 0; g < LANES; g++) begin : g_out
+    assign o_data[g] = lane_out[g];
   end
 endmodule
 

@@ -23,7 +23,8 @@ module ws_systolic_cell #(
     logic signed [WEIGHT_WIDTH-1:0] weight_active;
     // 权重输出保留寄存节点，各行只在装载边沿接收上一行的权重。
     logic signed [WEIGHT_WIDTH-1:0] weight_prefetch;
-    logic signed [ACC_WIDTH-1:0] sum_reg;
+    // 累加结果寄存于乘加输出端，使综合器自然吸收至 DSP PREG，消除独立输入部分和触发器。
+    logic signed [ACC_WIDTH-1:0] sum_out_reg;
     logic [WEIGHT_WIDTH-1:0] weight_prefetch_data;
     logic weight_prefetch_enable;
 
@@ -39,7 +40,7 @@ module ws_systolic_cell #(
 
     logic signed [ACC_WIDTH-1:0] mac_result;
     assign selected_weight = weight_active;
-    assign mac_result = data_reg * selected_weight + sum_reg;
+    assign mac_result = data_reg * selected_weight + sum_in;
 
     always_ff @(posedge clk) begin
         if (commit_weight) begin
@@ -48,16 +49,16 @@ module ws_systolic_cell #(
         if (weight_prefetch_enable) begin
             weight_prefetch <= weight_prefetch_data;
         end
-        data_reg <= data_in;
-        sum_reg  <= sum_in;
+        data_reg    <= data_in;
+        sum_out_reg <= mac_result;
     end
 
     // 输出透传到相邻单元
     assign data_out = data_reg;
     assign weight_out = weight_prefetch;
 
-    // 累加结果保留完整乘加运算的低 ACC_WIDTH 位。
-    assign sum_out = mac_result;
+    // 累加结果保留完整乘加运算的低 ACC_WIDTH 位（由乘加输出寄存器直接驱动）。
+    assign sum_out = sum_out_reg;
 
 endmodule
 

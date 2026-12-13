@@ -990,8 +990,8 @@ module axi_linear_block_dma #(
         end
     end
 
-    beat_count_t rd_rsp_logical_beat_comb;
-    logic [$clog2(SIZE)-1:0] rd_rsp_col_base_comb;
+    logic [COL_W-1:0] rd_rsp_logical_beat_comb;
+    logic [COL_W-1:0] rd_rsp_col_base_comb;
     logic [BUS_WIDTH-1:0] rd_rsp_aligned_data_comb;
     logic [2*BUS_WIDTH-1:0] rd_rsp_joined_data;
     logic [2*BUS_WIDTH-1:0] rd_rsp_shifted_data;
@@ -1004,16 +1004,16 @@ module axi_linear_block_dma #(
     assign rd_rsp_joined_data = {m_axi_rdata, rd_rsp_prev_data};
     assign rd_rsp_shifted_data = rd_rsp_joined_data >> {rd_rsp_offset, 3'b000};
     always_comb begin
-        rd_rsp_logical_beat_comb = beat_count_t'(rd_rsp_beat_cnt);
+        rd_rsp_logical_beat_comb = rd_rsp_beat_cnt[COL_W-1:0];
         rd_rsp_aligned_data_comb = m_axi_rdata;
         if (rd_rsp_cross) begin
-            rd_rsp_logical_beat_comb = beat_count_t'(rd_rsp_prev_beat_cnt);
+            rd_rsp_logical_beat_comb = rd_rsp_prev_beat_cnt[COL_W-1:0];
             rd_rsp_aligned_data_comb = rd_rsp_shifted_data[BUS_WIDTH-1:0];
         end
     end
     assign rd_rsp_col_base_comb = rd_head.use_16bits ?
-        rd_rsp_logical_beat_comb[$clog2(SIZE)-1:0] << $clog2(ELEM_PER_BEAT_S16) :
-        rd_rsp_logical_beat_comb[$clog2(SIZE)-1:0] << $clog2(ELEM_PER_BEAT_S8);
+        (rd_rsp_logical_beat_comb << $clog2(ELEM_PER_BEAT_S16)) :
+        (rd_rsp_logical_beat_comb << $clog2(ELEM_PER_BEAT_S8));
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -1249,16 +1249,11 @@ module axi_linear_block_dma #(
     if (ADDR_LSB > 2 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_grouped_write_shift
         logic [2*BUS_WIDTH-1:0] low_shifted_data;
         logic [2*BYTE_PER_BEAT-1:0] low_shifted_mask;
-        logic [2*BUS_WIDTH-1:8] low_shifted_upper_data;
-        logic [2*BYTE_PER_BEAT-1:1] low_shifted_upper_mask;
         logic [2*BUS_WIDTH-1:0] complete_shifted_data;
         logic [2*BYTE_PER_BEAT-1:0] complete_shifted_mask;
         // 低两位先选择四种字节偏移，高位只选择已经形成的部分结果。
         assign low_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset[1:0], 3'b000};
         assign low_shifted_mask = {{BYTE_PER_BEAT{1'b0}}, src_wmask} << wr_row_offset[1:0];
-        // 最低字节只经过置零选择，高字节保留两级移位之间的组合边界。
-        assign low_shifted_upper_data = low_shifted_data[2*BUS_WIDTH-1:8];
-        assign low_shifted_upper_mask = low_shifted_mask[2*BYTE_PER_BEAT-1:1];
         assign complete_shifted_data = low_shifted_data << {wr_row_offset[ADDR_LSB-1:2], 5'b00000};
         assign complete_shifted_mask = low_shifted_mask << {wr_row_offset[ADDR_LSB-1:2], 2'b00};
         always_comb begin

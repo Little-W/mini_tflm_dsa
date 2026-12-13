@@ -19,7 +19,15 @@ module ws_systolic_array #(
     wire signed [DATA_IN_WIDTH-1:0] data_pipe [SIZE][SIZE];
     wire signed [WEIGHT_WIDTH-1:0] weight_pipe [SIZE][SIZE];
     wire signed [ACC_WIDTH-1:0] sum_pipe [SIZE][SIZE];
+    // 第零行累加初值补拍一拍，与单元内重定时至输出端的 sum_out_reg 对齐（整阵延迟 SIZE + 1 拍）。
+    logic signed [ACC_WIDTH-1:0] sum_in_d1 [SIZE];
     wire store_weight_req_col [SIZE];
+
+    always_ff @(posedge clk) begin
+        for (int column = 0; column < SIZE; column++) begin
+            sum_in_d1[column] <= sum_in[column];
+        end
+    end
     logic [SIZE-1:0] row_weight_select;
     logic [SIZE-1:0] row_buffer_phase;
     wire input_weight_select = row_weight_select[0] ^ weight_commit;
@@ -69,7 +77,7 @@ module ws_systolic_array #(
                 if (row == 0) begin : g_input
                     assign input_value = data_in[column];
                     assign stationary_value = weight_in[column];
-                    assign partial_sum = sum_in[column];
+                    assign partial_sum = sum_in_d1[column];
                 end else begin : g_diagonal
                     assign input_value = data_pipe[row-1][(column+1)%SIZE];
                     assign stationary_value = weight_pipe[row-1][column];

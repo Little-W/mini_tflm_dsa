@@ -332,18 +332,9 @@ module npu_task_configuration #(
     // 四个部分积在同一使能边沿归并，低半字保留独立来源。
     assign rhs_product_upper = {rhs_product_hh, rhs_product_ll[31:16]} +
         {16'd0, rhs_product_lh} + {16'd0, rhs_product_hl};
-    always_comb begin
-        rhs_product_diagonal_next = {rhs_product_hh, rhs_product_ll};
-        rhs_product_cross_next = {1'b0, rhs_product_lh} + {1'b0, rhs_product_hl};
-        // 未知部分积使用分段算术，保存各位的四态传播。
-        case (^{rhs_product_hh, rhs_product_ll, rhs_product_lh, rhs_product_hl})
-            1'b0, 1'b1: begin
-                rhs_product_diagonal_next = {rhs_product_upper, rhs_product_ll[15:0]};
-                rhs_product_cross_next = '0;
-            end
-            default: ;
-        endcase
-    end
+    // 直接合并四个部分积高位并清零交叉项，移除 case(^...) 影子加法器。
+    assign rhs_product_diagonal_next = {rhs_product_upper, rhs_product_ll[15:0]};
+    assign rhs_product_cross_next    = '0;
     assign rhs_product_high_sum = rhs_product_diagonal[63:40] +
         24'(rhs_product_cross[32:24]);
     assign rhs_product_high_merged = rhs_product_high_q + 24'(rhs_product_middle_q[24]);
@@ -707,51 +698,12 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2_int ?
             assign ps_admission_words = ps_config_word_cap == 3'd2 ?
                 (64'(o_ps_admission_rows_int) << 1) : ps_config_word_cap == 3'd3 ?
                 (64'(o_ps_admission_rows_int) << 1) + 64'(o_ps_admission_rows_int) : (64'(o_ps_admission_rows_int) << 2);
-            if (p_shared_ram_enabled) begin : g_ps_bank_reservation
-            wire [63:0] raw_bank_words [0:p_shared_physical_banks-1];
-            wire [63:0] long_bank_words [0:p_shared_physical_banks-1];
-            wire [63:0] admission_bank_words [0:p_shared_physical_banks-1];
-            assign raw_bank_words[0] = '0;
-            assign long_bank_words[0] = '0;
-            assign admission_bank_words[0] = '0;
-            localparam int RESERVATION_WORDS_MAX=4*p_ia_reuse_num_max*p_size;
-            localparam int RESERVATION_BITS=$clog2(RESERVATION_WORDS_MAX+p_shared_physical_banks);
-            for (genvar count=1;count<p_shared_physical_banks;count++) begin : g_count
-                if(count==p_shared_physical_banks-1 || count==p_shared_physical_banks-2 ||
-                   count==p_shared_physical_banks-4) begin : g_legal
-                    wire [RESERVATION_BITS-1:0] raw_words=RESERVATION_BITS'(ps_max_frame_rows<<2);
-                    wire [RESERVATION_BITS-1:0] long_words=RESERVATION_BITS'(ps_long_frame_words);
-                    wire [RESERVATION_BITS-1:0] admission_words=RESERVATION_BITS'(ps_admission_words);
-                    wire [RESERVATION_BITS-1:0] raw_rounded = raw_words + RESERVATION_BITS'(count-1);
-                    wire [RESERVATION_BITS-1:0] long_rounded = long_words + RESERVATION_BITS'(count-1);
-                    wire [RESERVATION_BITS-1:0] admission_rounded = admission_words + RESERVATION_BITS'(count-1);
-                    wire [RESERVATION_BITS-1:0] raw_bank_word_count = raw_rounded / RESERVATION_BITS'(count);
-                    wire [RESERVATION_BITS-1:0] long_bank_word_count = long_rounded / RESERVATION_BITS'(count);
-                    wire [RESERVATION_BITS-1:0] admission_bank_word_count = admission_rounded / RESERVATION_BITS'(count);
-                    assign raw_bank_words[count]=ps_max_frame_rows>64'(p_ia_reuse_num_max*p_size) ?
-                        {64{1'b1}} : 64'(raw_bank_word_count);
-                    assign long_bank_words[count]=ps_long_frame_words>64'(RESERVATION_WORDS_MAX) ?
-                        {64{1'b1}} : 64'(long_bank_word_count);
-                    assign admission_bank_words[count]=ps_admission_words>64'(RESERVATION_WORDS_MAX) ?
-                        {64{1'b1}} : 64'(admission_bank_word_count);
-                end else begin : g_unused
-                    assign raw_bank_words[count]={64{1'b1}};
-                    assign long_bank_words[count]={64{1'b1}};
-                    assign admission_bank_words[count]={64{1'b1}};
-                end
-            end
-            assign ps_raw_frame_bank_words = raw_bank_words[o_active_ps_bank_count];
-            assign ps_long_frame_bank_words = long_bank_words[o_active_ps_bank_count];
-            assign ps_admission_bank_words = admission_bank_words[o_active_ps_bank_count];
-            assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
-            assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
-        end else begin : g_ps_fixed_reservation
+            // PS_REQUIRE_RAW_CAPACITY=1 时此分支仅在 !p_shared_ram_enabled 下可达，保留 4-bank 固定移位计算并移除死除法器。
             assign ps_raw_frame_bank_words = ps_max_frame_rows;
             assign ps_long_frame_bank_words = (ps_long_frame_words + 64'd3) >> 2;
             assign ps_admission_bank_words = (ps_admission_words + 64'd3) >> 2;
             assign ps_raw_bank_total = CAP_WORDS_W'(ps_raw_frame_bank_words) * ps_frames_bounded;
             assign ps_long_bank_total = CAP_WORDS_W'(ps_long_frame_bank_words) * ps_frames_bounded;
-        end
 
             assign ps_raw_bank_capacity_fits = ps_frames_bounded == '0 ||
                 (ps_raw_frame_bank_words <= 64'(4 * p_ia_reuse_num_max * p_size) &&
@@ -932,7 +884,7 @@ module npu_packed_extent #(
         for (genvar group = 0; group < p_groups; group++) begin : g_increment
             localparam int unsigned p_first = 6*group;
             localparam int unsigned p_bits = 32-p_first < 6 ? 32-p_first : 6;
-            (* keep = group < p_groups-1 *) logic all_bits;
+            logic all_bits;
             logic carry_in, unused_carry;
             assign all_bits = &complete_blocks[p_first+:p_bits];
             assign group_all[group] = all_bits;
@@ -956,14 +908,8 @@ module npu_packed_extent #(
         assign packed_extent = 32'(rounded_dimension >> p_size_shift);
     end
 
-    // 完整算术表达式保持未知输入的四态传播；确定输入按分组进位计算。
-    always_comb begin
-        case (^{i_dimension, i_packed})
-            1'b0, 1'b1: o_extent_int = i_packed ? packed_extent : 32'(i_dimension);
-            default: o_extent_int = i_packed ?
-                32'((64'(i_dimension)+64'(p_size)-64'd1) >> p_size_shift) : 32'(i_dimension);
-        endcase
-    end
+    // 移除 case(^...) 影子路径，直接使用打包对齐结果。
+    assign o_extent_int = i_packed ? packed_extent : 32'(i_dimension);
 endmodule
 
 // ---- Folded from rtl/npu/control/ps_capacity_limits.sv ----

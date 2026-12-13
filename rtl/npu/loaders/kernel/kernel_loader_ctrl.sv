@@ -299,21 +299,9 @@ module kernel_loader_ctrl #(
       if (p_tile_width > 1) begin : g_upper_tiles
         assign normalized_tiles[p_tile_width-1:1] = increment_output[p_tile_width:2];
       end
-      always_comb begin
-        case (^cfg_dimension[dimension])
-          1'b0, 1'b1: begin
-            cfg_normalized_tiles[dimension] = count_t'(normalized_tiles);
-            cfg_single_tile[dimension] = (full_tiles == '0) ||
-                (full_tiles == p_tile_width'(1) && !partial_tile) || ((&full_tiles) && partial_tile);
-          end
-          default: begin
-            cfg_normalized_tiles[dimension] =
-                divide_rounded_pow2(cfg_rounded[dimension], count_t'(SIZE));
-            if (cfg_normalized_tiles[dimension] == 0) cfg_normalized_tiles[dimension] = count_t'(1);
-            cfg_single_tile[dimension] = cfg_normalized_tiles[dimension] == count_t'(1);
-          end
-        endcase
-      end
+      assign cfg_normalized_tiles[dimension] = count_t'(normalized_tiles);
+      assign cfg_single_tile[dimension] = (full_tiles == '0) ||
+          (full_tiles == p_tile_width'(1) && !partial_tile) || ((&full_tiles) && partial_tile);
     end else begin : g_general
       always_comb begin
         cfg_normalized_tiles[dimension] = divide_rounded_pow2(cfg_rounded[dimension], count_t'(SIZE));
@@ -465,18 +453,10 @@ module kernel_loader_ctrl #(
       default:          group_addr_step_next = col_addr_step;
     endcase
     if (CNT_W >= 11 && REG_WIDTH >= 11) begin
-      // 已知输入使用统一乘积，未知位继续按各移位候选传播。
-      case (^col_addr_step)
-        1'b0, 1'b1: group_addr_step_next = group_step_product;
-        default: begin end
-      endcase
+      group_addr_step_next = group_step_product;
     end
 
-    case (^{load_col_in_group, current_group_width})
-      1'b0, 1'b1: last_col_in_group = last_col_saved_q;
-      default: last_col_in_group = (current_group_width == '0) ||
-          (!column_increment_wrap && (column_value_covers_limit || column_next_equals_limit));
-    endcase
+    last_col_in_group = last_col_saved_q;
     final_load_done = load_done && all_loads_issued && load_count_reached;
 
     load_complete = all_loads_done;

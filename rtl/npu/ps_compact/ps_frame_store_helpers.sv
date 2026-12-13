@@ -60,7 +60,7 @@ module ps_frame_read_enable (
     input wire logic i_fault, // 当前存储容量或访问状态存在错误。
     output wire o_read_enable // 当前周期向部分和存储发出读取请求。
 );
-    (* keep = 1 *) logic requested_read, accepted_read;
+    logic requested_read, accepted_read;
     // 请求状态和接受资格分别提前准备，接受脉冲仅参与最后的二路选择。
     assign requested_read = !i_fault &&
         ((i_request && i_first_ready) || ((i_request || i_accepted) && i_continue_ready));

@@ -40,11 +40,11 @@
 `endif
 
 `ifdef FORMAL
-  `define FORMAL_KEEP (* keep *)
+  `define FORMAL_KEEP
   `define assert(assert_expr) assert(assert_expr)
 `else
   `ifdef DEBUGNETS
-    `define FORMAL_KEEP (* keep *)
+    `define FORMAL_KEEP
   `else
     `define FORMAL_KEEP
   `endif
@@ -269,7 +269,9 @@ module picorv32 #(
     reg        pcpi_int_ready;
 
     generate if (ENABLE_FAST_MUL) begin
-        picorv32_pcpi_fast_mul pcpi_mul (
+        picorv32_pcpi_fast_mul #(
+            .EXTRA_MUL_FFS(1)
+        ) pcpi_mul (
             .clk       (clk            ),
             .resetn    (resetn         ),
             .pcpi_valid(pcpi_valid     ),
@@ -458,11 +460,9 @@ module picorv32 #(
     reg alu_eq, alu_ltu, alu_lts;
     logic operand_unsigned_less, operand_signed_less;
 
-    // 比较按三位分组并行计算，有符号次序只在符号不同时选择符号位。
-    pico_operand_comparison u_operand_comparison (
-        .i_a(reg_op1), .i_b(reg_op2),
-        .o_unsigned_less(operand_unsigned_less), .o_signed_less(operand_signed_less)
-    );
+    // 使用原生无符号与有符号比较表达式。
+    assign operand_unsigned_less = (reg_op1 < reg_op2);
+    assign operand_signed_less   = ($signed(reg_op1) < $signed(reg_op2));
 
     // 取指地址选择只依赖已保存状态，地址加法在寄存器接收边沿前完成。
     reg [31:0] selected_fetch_pc;
@@ -480,24 +480,11 @@ module picorv32 #(
                 selected_fetch_pc = reg_next_pc;
         endcase
     end
-    // 顺序、直接跳转与相对分支地址保留完整 32 位模加结果。
-    logic [31:0] sequential_address_sum;
-    pico_sequential_address u_sequential_address (
-        .i_address(selected_fetch_pc), .i_compressed(frontend_o_response.compressed_instr),
-        .o_address(sequential_address_sum)
-    );
-    logic [31:0] jump_address_sum;
-    logic unused_jump_carry;
-`ifdef SYNTHESIS
-    // 两个半字同时相加，末级按低半字进位修正高半字。
-    parallel_prefix_add #(.p_width(32), .p_group_width(4), .p_preserve_groups(1'b1),
-        .p_dsp_split_width(16), .p_parallel_high_prefix(1'b1), .p_keep_carry(1'b0)) u_jump_address (
-        .i_a(selected_fetch_pc), .i_b(frontend_o_response.decoded_imm_j), .i_carry(1'b0),
-        .o_sum(jump_address_sum), .o_carry(unused_jump_carry)
-    );
-`else
-    assign {unused_jump_carry, jump_address_sum} = {1'b0, selected_fetch_pc} + {1'b0, frontend_o_response.decoded_imm_j};
-`endif
+    // 顺序、直接跳转与相对分支地址使用原生 32 位加法。
+    wire [31:0] sequential_address_sum =
+        selected_fetch_pc + (frontend_o_response.compressed_instr ? 32'd2 : 32'd4);
+    wire [31:0] jump_address_sum =
+        selected_fetch_pc + frontend_o_response.decoded_imm_j;
     wire [31:0] branch_address_sum = reg_pc + frontend_o_response.decoded_imm;
     // 访存指令共用保存操作数与立即数的完整地址加法。
     wire [31:0] memory_address_sum = reg_op1 + frontend_o_response.decoded_imm;
@@ -541,7 +528,7 @@ module picorv32 #(
         endcase
 
         alu_out = 'bx;
-        (* parallel_case, full_case *)
+        (* parallel_case *)
         case (1'b1)
             frontend_o_response.is_lui_auipc_jal_jalr_addi_add_sub:
                 alu_out = alu_add_sub;
@@ -553,11 +540,13 @@ module picorv32 #(
                 alu_out = reg_op1 | reg_op2;
             frontend_o_response.instr_andi || frontend_o_response.instr_and:
                 alu_out = reg_op1 & reg_op2;
-            BARREL_SHIFTER && (frontend_o_response.instr_sll || frontend_o_response.instr_slli):
-                alu_out = alu_shl;
-            BARREL_SHIFTER && (frontend_o_response.instr_srl || frontend_o_response.instr_srli || frontend_o_response.instr_sra || frontend_o_response.instr_srai):
-                alu_out = alu_shr;
         endcase
+        if (BARREL_SHIFTER) begin
+            if (frontend_o_response.instr_sll || frontend_o_response.instr_slli)
+                alu_out = alu_shl;
+            else if (frontend_o_response.instr_srl || frontend_o_response.instr_srli || frontend_o_response.instr_sra || frontend_o_response.instr_srai)
+                alu_out = alu_shr;
+        end
 
 `ifdef RISCV_FORMAL_BLACKBOX_ALU
         alu_out_0 = $anyseq;

@@ -23,7 +23,7 @@
     input  wire logic [31:0]                  ps_directory_stride = MAX_IA_REUSE*SIZE /* 相邻帧在部分和行目录中的地址间隔 */,
     output wire [3:0]                    ps_ram_read_en /* 四个部分和存储通道的读使能 */,
     output wire [PS_RAM_ADDR_BITS-1:0]    ps_ram_read_addr [0:3] /* 四个部分和通道的存储字读取地址 */,
-    input  wire [127:0]                  ps_ram_read_data [0:3] = '{default:'0} /* 四个部分和通道同步返回的各128 位数据 */,
+    input  wire [127:0]                  ps_ram_read_data [0:3] /* 四个部分和通道同步返回的各128 位数据 */,
     output wire [3:0]                    ps_ram_write_en /* 四个部分和存储通道的写使能 */,
     output wire [PS_RAM_ADDR_BITS-1:0]    ps_ram_write_addr [0:3] /* 四个部分和通道的存储字写入地址 */,
     output wire [127:0]                  ps_ram_write_data [0:3] /* 四个部分和通道的各128 位写数据 */,
@@ -101,13 +101,14 @@
         logic [1:0]                  final_wr_ptr_q, final_rd_ptr_q;
         logic [PS_RAM_ADDR_BITS-1:0] final_row_off_q;
         logic [2:0]                  final_inflight_cnt_q;
+        logic                        final_inflight_nz_q; // 预寄存 final_inflight_cnt_q != 0，缩短 init_blocked_by_inplace 组合深度
         logic                        final_last_d1_q;
         wire final_push = INPLACE_MODE && frame_accept && !direct_final_stream && frame_final;
         wire final_push_inplace = final_push && !frame_init;
         wire final_pop = INPLACE_MODE && acc_data_valid && !direct_final_stream && ia_l1_switch;
         wire final_pop_inplace = final_pop && final_inplace_q[final_rd_ptr_q];
         wire init_blocked_by_inplace = INPLACE_MODE && frame_init && !direct_final_stream &&
-            (i_out_inplace_busy || (final_inflight_cnt_q != 3'd0) || final_last_d1_q);
+            (i_out_inplace_busy || final_inflight_nz_q || final_last_d1_q);
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 frame_final_q        <= 1'b0;
@@ -116,6 +117,7 @@
                 final_rd_ptr_q       <= 2'd0;
                 final_row_off_q      <= '0;
                 final_inflight_cnt_q <= 3'd0;
+                final_inflight_nz_q  <= 1'b0;
                 final_last_d1_q      <= 1'b0;
                 for (int i = 0; i < 4; i++) final_base_q[i] <= '0;
             end else if (ps_store_cfg_valid) begin
@@ -124,6 +126,7 @@
                 final_rd_ptr_q       <= 2'd0;
                 final_row_off_q      <= '0;
                 final_inflight_cnt_q <= 3'd0;
+                final_inflight_nz_q  <= 1'b0;
                 final_last_d1_q      <= 1'b0;
             end else begin
                 if (frame_accept) frame_final_q <= frame_final;
@@ -141,8 +144,14 @@
                     end
                 end
                 case ({final_push_inplace, final_pop_inplace})
-                    2'b10: final_inflight_cnt_q <= final_inflight_cnt_q + 3'd1;
-                    2'b01: final_inflight_cnt_q <= final_inflight_cnt_q - 3'd1;
+                    2'b10: begin
+                        final_inflight_cnt_q <= final_inflight_cnt_q + 3'd1;
+                        final_inflight_nz_q  <= 1'b1;
+                    end
+                    2'b01: begin
+                        final_inflight_cnt_q <= final_inflight_cnt_q - 3'd1;
+                        final_inflight_nz_q  <= (final_inflight_cnt_q != 3'd1);
+                    end
                     default: ;
                 endcase
                 final_last_d1_q <= final_pop_inplace;
@@ -150,7 +159,8 @@
         end
         assign acc_inplace_valid = INPLACE_MODE && !direct_final_stream && final_inplace_q[final_rd_ptr_q];
         assign acc_inplace_addr  = final_base_q[final_rd_ptr_q] + final_row_off_q;
-        assign frame_ready = direct_final_stream || (store_ready && !init_blocked_by_inplace);
+        // u_store.frame_request 已包含 !init_blocked_by_inplace，store_ready 本身已隐含该条件
+        assign frame_ready = direct_final_stream || store_ready;
         assign frame_complete = direct_final_stream ? stream_calc_over : store_complete;
         assign replay_data_vec = direct_final_stream ? '0 : store_replay_data;
         ps_frame_store #(

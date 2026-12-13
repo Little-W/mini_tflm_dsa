@@ -12,7 +12,7 @@ module soc_ram_low_carry (
   assign o_carry = o_carry_int;
 
     logic small_suffix;
-    (* keep = 1 *) logic [1:0] carry_candidate;
+    logic [1:0] carry_candidate;
 
     assign small_suffix = (i_address[2] || (&i_size[1:0])) &&
         (i_address[1] || i_size[1]) &&

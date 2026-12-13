@@ -1284,16 +1284,22 @@ module npu_top #(
 
         wire [3:0] up_ps_read_en  = run_vector ? vector_shared_store_o_ps_read_en  : ps_ram_read_en;
         wire [3:0] up_ps_write_en = run_vector ? vector_shared_store_o_ps_write_en : ps_ram_write_en;
-        wire up_ps_rd_any = |up_ps_read_en;
-        wire up_ps_wr_any = |up_ps_write_en;
+        // 分解 4-bit 归约与 run_vector 选择，缩短 ps_ram_read_en/write_en 到仲裁判断的组合深度
+        wire vec_ps_rd_any = |vector_shared_store_o_ps_read_en;
+        wire mat_ps_rd_any = |ps_ram_read_en;
+        wire up_ps_rd_any  = run_vector ? vec_ps_rd_any : mat_ps_rd_any;
+        wire vec_ps_wr_any = |vector_shared_store_o_ps_write_en;
+        wire mat_ps_wr_any = |ps_ram_write_en;
+        wire up_ps_wr_any  = run_vector ? vec_ps_wr_any : mat_ps_wr_any;
 
         assign out_ps_ram_rd_busy = !ram_request_enable || up_ps_rd_any;
         assign out_ps_ram_wr_busy = !ram_request_enable || up_ps_wr_any;
 
-        assign ram_i_ps_read_en = !ram_request_enable ? 4'b0000 :
-            (up_ps_rd_any ? up_ps_read_en : out_ps_ram_rd_en);
-        assign ram_i_ps_write_en = !ram_request_enable ? 4'b0000 :
-            (up_ps_wr_any ? up_ps_write_en : out_ps_ram_wr_en);
+        // 直接展开使能仲裁并用 ram_request_enable 并行门控，避免 up_ps_*_any 再经过串联 mux
+        assign ram_i_ps_read_en = {4{ram_request_enable}} &
+            (up_ps_read_en | ({4{!up_ps_rd_any}} & out_ps_ram_rd_en));
+        assign ram_i_ps_write_en = {4{ram_request_enable}} &
+            (up_ps_write_en | ({4{!up_ps_wr_any}} & out_ps_ram_wr_en));
         for (genvar ps_b = 0; ps_b < 4; ps_b++) begin : g_ps_arb_mux
             assign ram_i_ps_read_addr[ps_b] = up_ps_rd_any ?
                 (run_vector ? vector_shared_store_o_ps_read_addr[ps_b] : ps_ram_read_addr[ps_b]) :
@@ -1844,16 +1850,10 @@ module npu_task_accept_qualify #(
     assign o_fault = other_fault || ((i_run_conv || i_run_vector) && i_conv_error);
     assign reference_ready = i_accept_ready && i_abort_idle && !o_fault;
 
-    // 接收边沿清除保存资格，向量任务结束前不会重新置位该资格。
-    // 已知互斥状态直接检查其余故障；未知状态保持完整关系表达式的四态结果。
-    always_comb begin
-        o_ready_int = reference_ready;
-        case (^{i_accept_ready, i_run_vector})
-            1'b0, 1'b1: o_ready_int = i_accept_ready && i_abort_idle &&
-                !(other_fault || (i_run_conv && i_conv_error));
-            default: ;
-        endcase
-    end
+    // 接收边沿清除保存资格，向量任务结束前不会重新置位该资格；移除 case(^...) 影子路径。
+    wire unused_reference_ready = reference_ready;
+    assign o_ready_int = i_accept_ready && i_abort_idle &&
+        !(other_fault || (i_run_conv && i_conv_error));
     assign o_vector_start = p_vector_capable && i_calc_start && o_ready_int &&
         i_vector_enable && !i_conv_enable;
 endmodule

@@ -419,7 +419,7 @@ module soc_axi_interconnect #(
     dest_e cpu_ar_dest;
     dest_e cpu_aw_dest;
     dest_e cpu_w_dest;
-    (* keep = 1 *) logic [4:0] cpu_aw_dest_flags;
+    logic [4:0] cpu_aw_dest_flags;
     logic [4:0] cpu_wr_dest_flags, cpu_w_dest_flags;
     assign cpu_aw_dest_flags = p_cpu_aw_predecoded ? i_cpu_aw_dest_flags : decode_cpu_flags(s0_axi_awaddr);
     assign cpu_wr_dest_flags = {cpu_wr_dest_q == D_ERR, cpu_wr_dest_q == D_CTRL,

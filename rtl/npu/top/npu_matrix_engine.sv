@@ -628,7 +628,7 @@ typedef struct packed {
     assign exec_weight_base = o_frame_mode_q_int ? frame_address_o_weight_base : weight_base_eff;
     // 偏置原始地址按六位并行检查，所有使用方复用完整位宽的非零结果。
     localparam int unsigned p_bias_zero_groups = (p_reg_width + 5) / 6;
-    (* keep = 1 *) logic [p_bias_zero_groups-1:0] bias_zero_groups;
+    logic [p_bias_zero_groups-1:0] bias_zero_groups;
     for (genvar group_index = 0; group_index < p_bias_zero_groups; group_index++) begin : g_bias_nonzero
         localparam int unsigned p_first = 6 * group_index;
         localparam int unsigned p_bits = p_reg_width-p_first < 6 ? p_reg_width-p_first : 6;
@@ -643,7 +643,7 @@ typedef struct packed {
         assign controller_bias_base_nonzero = bias_base_nonzero;
     end else begin : g_controller_bias_width
         localparam int unsigned p_groups = (p_controller_bias_w + 5) / 6;
-        (* keep = 1 *) logic [p_groups-1:0] visible_zero_groups;
+        logic [p_groups-1:0] visible_zero_groups;
         for (genvar group_index = 0; group_index < p_groups; group_index++) begin : g_group
             localparam int unsigned p_first = 6 * group_index;
             localparam int unsigned p_bits = p_controller_bias_w-p_first < 6 ?
@@ -708,7 +708,7 @@ typedef struct packed {
     end else begin : g_no_frame_complete
         assign frame_complete_o_complete = frame_complete_i_output_complete;
     end endgenerate
-        assign frame_command_ready = o_frame_mode_q_int && frame_address_o_start_rdy && ps_frame_ready && o_ctrl_sa_ready && !o_inner_done_valid && !i_abort_pending;
+        assign frame_command_ready = (o_frame_mode_q_int && !o_inner_done_valid && frame_address_o_start_rdy) && (o_ctrl_sa_ready && !i_abort_pending && ps_frame_ready);
         assign frame_command_start = frame_command_valid && frame_command_ready;
         // 地址准备期间保持执行状态为空，计算完成信息只属于已经启动的当前帧。
         always_ff @(posedge clk or negedge rst_n) begin
@@ -1372,7 +1372,7 @@ typedef struct packed {
 endmodule
 
 // ---- Folded from rtl/npu/top/npu_frame_complete_select.sv ----
-// 并行归并当前帧的计算、部分和与输出完成条件，命令活动状态参与末级选择。
+// 并行归并当前帧的计算、部分和与输出完成条件，晚到信号在末级参与选择，无 keep 约束以支持跨边界合并。
 module npu_frame_complete_select (
     input wire i_frame_mode, // 当前任务使用部分和帧调度
     input wire i_frame_active = 1'b1, // 当前帧命令已经接收且尚未完成
@@ -1382,10 +1382,12 @@ module npu_frame_complete_select (
     input wire i_output_complete, // 普通任务的输出完成状态
     output wire o_complete // 当前执行任务满足完成条件
 );
-    (* keep = 1 *) logic frame_result_ready;
-    assign frame_result_ready = i_frame_eligible && (i_store_seen || i_store_complete);
+    logic frame_store_ready;
+
+    assign frame_store_ready = i_store_seen || i_store_complete;
     assign o_complete = i_frame_mode ?
-        (i_frame_active && frame_result_ready) : i_output_complete;
+        (frame_store_ready && i_frame_active && i_frame_eligible) :
+        i_output_complete;
 endmodule
 
 // ---- Folded from rtl/npu/top/npu_frame_row_tiles.sv ----
@@ -1398,30 +1400,8 @@ module npu_frame_row_tiles #(
     input wire [31:0] i_rows, // 当前帧的完整行数
     output wire [31:0] o_tiles // 加入分块余量并移位后的分块数
 );
-    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
-    logic [31:0] o_tiles_int;
-    assign o_tiles = o_tiles_int;
-
-    logic [31:0] reference_tiles;
-    assign reference_tiles = (i_rows+32'(p_tile_size-1)) >> p_tile_shift;
-    if (p_tile_size > 1 && (p_tile_size & (p_tile_size-1)) == 0 &&
-        p_tile_shift == $clog2(p_tile_size) && p_tile_shift < 32) begin : g_power_two
-        localparam int unsigned p_high_width = 32-p_tile_shift;
-        logic [p_high_width-1:0] high_tiles;
-        conditional_increment #(.p_width(p_high_width)) u_high (
-            .i_value(i_rows[31:p_tile_shift]),
-            .i_enable(|i_rows[p_tile_shift-1:0]), .o_result(high_tiles)
-        );
-        // 未知输入采用完整算术表达式，保持原有四态传播。
-        always_comb begin
-            case (^i_rows)
-                1'b0, 1'b1: o_tiles_int = {{p_tile_shift{1'b0}}, high_tiles};
-                default: o_tiles_int = reference_tiles;
-            endcase
-        end
-    end else begin : g_general
-        assign o_tiles_int = reference_tiles;
-    end
+    // 直接使用原生向上取整右移表达式，由综合工具自然映射进位链。
+    assign o_tiles = (i_rows + 32'(p_tile_size - 1)) >> p_tile_shift;
 endmodule
 
 // ---- Folded from rtl/npu/top/bias/npu_bias_presence.sv ----
@@ -1436,22 +1416,9 @@ module npu_bias_presence (
     output wire o_present, // 当前执行步骤需要等待偏置数据
     output wire o_frame_phase // 当前帧位置要求读取偏置
 );
-    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
-    logic o_present_int;
-    assign o_present = o_present_int;
-
-    (* keep = 1 *) logic frame_eligible, direct_required;
     assign o_frame_phase = i_frame_init;
-    assign frame_eligible = i_frame_mode && i_base_nonzero && o_frame_phase;
-    assign direct_required = !i_frame_mode && i_visible_base_nonzero;
-    always_comb begin
-        case (^{i_frame_mode, i_base_nonzero, i_frame_init,
-                i_address_zero, i_visible_base_nonzero})
-            1'b0, 1'b1: o_present_int = (frame_eligible && !i_address_zero) || direct_required;
-            default: o_present_int = i_frame_mode ?
-                (i_base_nonzero && i_frame_init && !i_address_zero) : i_visible_base_nonzero;
-        endcase
-    end
+    assign o_present = i_frame_mode ?
+        (i_base_nonzero && i_frame_init && !i_address_zero) : i_visible_base_nonzero;
 endmodule
 
 // ---- Folded from rtl/npu/top/bias/npu_bias_execution_address.sv ----
@@ -1464,44 +1431,10 @@ module npu_bias_execution_address #(
     input wire [31:0] i_channel, // 当前执行的输出通道编号
     output wire [31:0] o_address // 当前通道偏置元素的字节地址低三十二位
 );
-    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
-    logic [31:0] o_address_int;
-    assign o_address = o_address_int;
-
-    //! 0. 辅助声明
-    //! ------------
-
-    localparam int unsigned p_sum_width = p_base_width > 32 ? p_base_width : 32;
-    logic [p_sum_width-1:0] address_sum_i_a;
-    logic [p_sum_width-1:0] address_sum_i_b;
-    logic [p_sum_width-1:0] address_sum_o_sum;
-    logic unused_carry;
-
-    //! 1. 地址计算
-    //! ------------
-
-    assign address_sum_i_a = p_sum_width'(i_base);
-    assign address_sum_i_b = p_sum_width'(i_channel) << 2;
-
-    parallel_prefix_add #(
-        .p_width(p_sum_width), .p_group_width(8), .p_preserve_groups(1'b1),
-        .p_dsp_split_width((p_sum_width+1)/2), .p_parallel_high_prefix(1'b1),
-        .p_keep_carry(1'b0)
-    ) u_address_sum (
-        .i_a(address_sum_i_a), .i_b(address_sum_i_b),
-        .i_carry(1'b0), .o_sum(address_sum_o_sum), .o_carry(unused_carry)
-    );
-
-    //! 2. 输出生成
-    //! ------------
-
-    // 完整表达式保留窄基址扩展、宽基址截断以及被移出位段的四态语义。
-    always_comb begin
-        case (^{i_base, i_channel})
-            1'b0, 1'b1: o_address_int = 32'(address_sum_o_sum);
-            default: o_address_int = i_base + (i_channel << 2);
-        endcase
-    end
+    // 直接使用原生加法表达式计算四字节偏置地址低三十二位。
+    localparam int unsigned p_sum_width = (p_base_width > 32) ? p_base_width : 32;
+    wire [p_sum_width-1:0] address_sum = p_sum_width'(i_base) + (p_sum_width'(i_channel) << 2);
+    assign o_address = 32'(address_sum);
 endmodule
 
 // ---- Folded from rtl/npu/top/bias/npu_bias_address_zero.sv ----
@@ -1528,101 +1461,23 @@ module npu_bias_address_zero #(
     output wire o_zero, // 基址加通道字节偏移后的地址为零
     output wire o_issue // 本周期满足全部输入发送条件
 );
-    // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
-    logic o_zero_int;
-    assign o_zero = o_zero_int;
-    logic o_issue_int;
-    assign o_issue = o_issue_int;
-
-    logic [31:0] selected_offset;
-    logic reference_zero, binary_zero;
-    logic [2:0] issue_candidates;
-    logic issue_without_address;
-
-    assign selected_offset = (i_is_mode ? i_is_channel : i_ws_channel) << 2;
-    add_equal #(.p_width(p_width), .p_preserve_bits(1'b1), .p_keep_bits(1'b0)) u_reference (
-        .i_a(i_base), .i_b(p_width'(selected_offset)), .i_target(p_width'(0)),
-        .i_carry_in(1'b0), .o_equal(reference_zero)
-    );
-
-    if (p_enable_fused_issue) begin : g_fused_optional
-        npu_bias_issue_optional u_optional (
-            .i_eligible(i_issue_eligible), .i_frame_mode(i_frame_mode),
-            .i_base_nonzero(i_base_nonzero), .i_frame_phase(i_frame_phase),
-            .i_visible_base_nonzero(i_visible_base_nonzero), .i_bias_available(i_bias_available),
-            .o_qualified(issue_without_address)
-        );
-    end else begin : g_no_fused_optional
-        assign issue_without_address = 1'b0;
-    end
-
-    if (p_width > 2 && p_width <= 32) begin : g_channel
-        localparam int unsigned p_channel_width = p_width-2;
-        logic ws_equal, is_equal;
-        logic ws_eligible, is_eligible;
-        logic ws_qualified, is_qualified;
-        // 数据流和发送条件先独立完成，通道比较的末级归并仅增加一个资格输入。
-        assign ws_eligible = p_enable_fused_issue && i_frame_mode && !i_is_mode && i_base[1:0] == 2'b0;
-        assign is_eligible = p_enable_fused_issue && i_frame_mode && i_is_mode && i_base[1:0] == 2'b0;
-        // 地址低两位必须为零，其余位检查通道序号是否等于基址字序号的补码。
-        npu_bias_channel_match #(.p_width(p_channel_width)) u_ws (
-            .i_a(~i_base[p_width-1:2]), .i_target(i_ws_channel[p_channel_width-1:0]),
-            .i_eligible(p_enable_fused_issue ? i_issue_eligible : 1'b0),
-            .i_mode_eligible(ws_eligible),
-            .o_equal(ws_equal), .o_qualified(ws_qualified)
-        );
-        npu_bias_channel_match #(.p_width(p_channel_width)) u_is (
-            .i_a(~i_base[p_width-1:2]), .i_target(i_is_channel[p_channel_width-1:0]),
-            .i_eligible(p_enable_fused_issue ? i_issue_eligible : 1'b0),
-            .i_mode_eligible(is_eligible),
-            .o_equal(is_equal), .o_qualified(is_qualified)
-        );
-        assign binary_zero = (i_base[1:0] == 2'b0) && (i_is_mode ? is_equal : ws_equal);
-        assign issue_candidates = p_enable_fused_issue ?
-            {issue_without_address, ws_qualified, is_qualified} : 3'b0;
-    end else if (p_width <= 2) begin : g_low_address
-        assign binary_zero = i_base == '0;
-        assign issue_candidates = p_enable_fused_issue ?
-            {issue_without_address, (i_issue_eligible && i_frame_mode && binary_zero), 1'b0} : 3'b0;
-    end else begin : g_wide_address
-        assign binary_zero = reference_zero;
-        assign issue_candidates = 3'b0;
-    end
-
-    // 未知输入沿逐位进位比较传播，已知输入采用并行的通道检查结果。
-    always_comb begin
-        case (^{i_base, i_ws_channel, i_is_channel, i_is_mode})
-            1'b0, 1'b1: o_zero_int = binary_zero;
-            default: o_zero_int = reference_zero;
-        endcase
-    end
+    // 直接使用原生定宽模加零值比较与发射判断，替代手工双路比较树和 case(^...) 影子路径。
+    wire [31:0] selected_offset = (i_is_mode ? i_is_channel : i_ws_channel) << 2;
+    wire [p_width-1:0] addr_sum = i_base + p_width'(selected_offset);
+    wire addr_is_zero = (addr_sum == '0);
+    assign o_zero = addr_is_zero;
 
     if (p_enable_fused_issue) begin : g_fused_issue
-        logic reference_issue, binary_issue;
-        assign reference_issue = i_issue_eligible &&
+        assign o_issue = i_issue_eligible &&
             (i_bias_available || !(i_frame_mode ?
-                (i_base_nonzero && i_frame_phase && !reference_zero) : i_visible_base_nonzero)) &&
+                (i_base_nonzero && i_frame_phase && !addr_is_zero) : i_visible_base_nonzero)) &&
             (i_frame_mode ? i_frame_incomplete : !i_output_complete) &&
             (!p_late_output_capacity || !(|i_output_blocked));
-
-        npu_bias_issue_select #(.p_late_output_capacity(p_late_output_capacity)) u_issue_select (
-            .i_candidates((p_width > 32) ? {reference_issue, 2'b0} : issue_candidates),
-            .i_frame_mode(i_frame_mode),
-            .i_frame_incomplete(i_frame_incomplete), .i_output_complete(i_output_complete),
-            .i_output_blocked(i_output_blocked),
-            .o_issue(binary_issue)
-        );
-
-        always_comb begin
-            case (^{i_base, i_ws_channel, i_is_channel, i_is_mode, i_issue_eligible,
-                    i_frame_mode, i_base_nonzero, i_frame_phase, i_visible_base_nonzero, i_bias_available,
-                    i_frame_incomplete, i_output_complete, i_output_blocked})
-                1'b0, 1'b1: o_issue_int = binary_issue;
-                default: o_issue_int = reference_issue;
-            endcase
-        end
     end else begin : g_no_fused_issue
-        assign o_issue_int = 1'b0;
+        wire unused_fused_inputs = ^{i_issue_eligible, i_frame_mode, i_base_nonzero,
+            i_frame_phase, i_visible_base_nonzero, i_bias_available,
+            i_frame_incomplete, i_output_complete, i_output_blocked};
+        assign o_issue = 1'b0;
     end
 endmodule
 
@@ -1644,8 +1499,8 @@ module npu_bias_channel_match #(
 );
     localparam int unsigned p_pairs = (p_width + 1) / 2;
     localparam int unsigned p_groups = (p_pairs + 5) / 6;
-    (* keep = 1 *) logic [p_pairs-1:0] pair_equal;
-    (* keep = 1 *) logic [p_groups-1:0] group_equal;
+    logic [p_pairs-1:0] pair_equal;
+    logic [p_groups-1:0] group_equal;
 
     for (genvar pair = 0; pair < p_pairs; pair++) begin : g_pair
         localparam int unsigned p_count = p_width - 2 * pair < 2 ? 1 : 2;
