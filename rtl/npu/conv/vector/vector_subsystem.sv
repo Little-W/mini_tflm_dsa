@@ -27,7 +27,7 @@ module s16_bias_loader #(
   logic armed, present;
   logic [p_count_width-1:0] active;
   logic [p_channels-1:0] low_seen, high_seen;
-  logic [p_channels-1:0] seen_both, active_mask;
+  logic [p_channels-1:0] seen_both, active_mask_q, start_active_mask;
   logic all_seen, offset_ok, load_fire;
   logic [28:0] channel_index;
   logic [p_idx_width-1:0] ch_idx;
@@ -43,11 +43,11 @@ module s16_bias_loader #(
 
   assign seen_both = (p_bus_width == 64) ? low_seen : (low_seen & high_seen);
   always_comb begin
-    active_mask = '0;
+    start_active_mask = '0;
     for (int n = 0; n < p_channels; n++) begin
-      active_mask[n] = (p_count_width'(n) < active);
+      start_active_mask[n] = (p_count_width'(n) < i_active);
     end
-    all_seen = ((seen_both & active_mask) == active_mask);
+    all_seen = ((seen_both & active_mask_q) == active_mask_q);
   end
   assign o_ready = armed && !o_fault_int && (!present || all_seen);
 
@@ -61,6 +61,7 @@ module s16_bias_loader #(
       armed <= 1'b0;
       present <= 1'b0;
       active <= '0;
+      active_mask_q <= '0;
       low_seen <= '0;
       high_seen <= '0;
       o_fault_int <= 1'b0;
@@ -69,6 +70,7 @@ module s16_bias_loader #(
       armed <= 1'b0;
       present <= 1'b0;
       active <= '0;
+      active_mask_q <= '0;
       low_seen <= '0;
       high_seen <= '0;
       o_fault_int <= 1'b0;
@@ -77,6 +79,7 @@ module s16_bias_loader #(
         armed <= 1'b1;
         present <= i_bias_present;
         active <= i_active;
+        active_mask_q <= start_active_mask;
         low_seen <= '0;
         high_seen <= '0;
         o_fault_int <= (i_active > p_count_width'(p_channels));

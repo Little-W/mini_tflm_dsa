@@ -1205,7 +1205,7 @@ module vector_engine #(
   end
 
   always_ff @(posedge clk) begin
-    if (add_launch_any_d) begin
+    if (add_in_mult) begin
       vec_add_s16_q        <= add_s16;
       vec_add_multiplier_q <= add_mul_d;
       vec_add_shift_q      <= add_shift_d;
@@ -1368,8 +1368,10 @@ module vector_engine #(
       end
       assign snapshot_pending = dw_commit_vld;
       assign snapshot_overflow = s16_overflow_sticky_q;
+      // s16_initialized 与 s16_init_pending 严格互斥，且 state_dw_finish 与 state_output_init 互斥，
+      // 故 s16_initialized && state_dw_finish 成立时 s16_initialize 恒为 0；移除冗余 !s16_initialize 切断 s16_bias -> dw_snapshot_fire 伪路径。
       assign snapshot_valid_internal = rst_n && !state_failed && (state != CHECK) &&
-          !s16_initialize && s16_dw_active && s16_initialized && state_dw_finish &&
+          s16_dw_active && s16_initialized && state_dw_finish &&
           !dw_snapshot_vld && !dw_commit_vld;
       for (genvar ch = 0; ch < 16; ch++) begin : g_s16_snap_out
         assign o_s16_snapshot_data[64*ch +: 64] = {{32{acc_buf[ch][31]}}, acc_buf[ch]};
@@ -1826,7 +1828,10 @@ module vector_engine #(
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
     logic read_pending;
-    assign o_ps_write_en = rst_n && dw_snapshot_fire && !i_storage_error && !s16_dw_active;
+    // !s16_dw_active 时 dw_snapshot_fire 恒等于 state_dw_finish && !dw_snapshot_vld；
+    // 独立展开以切断 S16 偏置/快照控制链到共享 PS BRAM WEBWE 的 18 级伪路径。
+    wire dw_s8_snapshot_fire = state_dw_finish && !dw_snapshot_vld && !s16_dw_active;
+    assign o_ps_write_en = rst_n && dw_s8_snapshot_fire && !i_storage_error;
     // 仅在下游结果池就绪且槽位空闲时发起 PS SRAM 读取，避免长时间占用读口并保证响应同拍直通写入结果池。
     assign o_ps_read_en = read_pending && quant_req_ready && !dw_result_reserved[dw_quant_next_slot] &&
         !state_failed && !i_storage_error && !s16_dw_active;
@@ -1844,7 +1849,7 @@ module vector_engine #(
       end else begin
         if (o_ps_read_en) read_pending <= 1'b0;
         if (i_ps_read_valid && !dw_quant_last_issue) read_pending <= 1'b1;
-        if (dw_snapshot_fire && !s16_dw_active) begin
+        if (dw_s8_snapshot_fire) begin
           read_pending <= 1'b1;
         end
       end
