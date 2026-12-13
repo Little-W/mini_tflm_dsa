@@ -205,29 +205,34 @@ module ia_loader_cache_mgr #(
     end
 
     if (p_shared_write_stage && SIZE == 16 && DATA_WIDTH == 16) begin : g_port_write_stage
-      logic [255:0] input_data, input_data_q, wide_source, wide_row;
-      logic [15:0] input_mask, input_mask_q, row_mask;
+      localparam int unsigned INPUT_LANES = (DMA_LANES < 16) ? DMA_LANES : 16;
+      logic [INPUT_LANES*16-1:0] input_data, input_data_q;
+      logic [255:0] wide_source, wide_row;
+      logic [INPUT_LANES-1:0] input_mask, input_mask_q;
+      logic [15:0] row_mask;
       logic [3:0] column_q;
       logic [7:0] empty_byte_q;
       logic compact_q;
       logic [127:0] compact_source, compact_row, compact_data;
 
-      // 两个写端口共用同一拍输入，原始数据与格式每拍保存。
+      // 两个写端口共用同一拍输入，仅寄存有效 DMA_LANES 通道以消除高位死触发器。
       // 端口写使能、地址和字节掩码共同决定本拍实际写入的内容。
       for (genvar lane = 0; lane < 16; lane++) begin : g_lane
-        if (lane < DMA_LANES) begin : g_input
+        if (lane < INPUT_LANES) begin : g_input
           assign input_data[lane*16 +: 16] = wr_data[lane];
           assign input_mask[lane] = wr_valid[lane];
+          assign wide_source[lane*16 +: 16] = input_mask_q[lane] ?
+              input_data_q[lane*16 +: 16] : 16'd0;
         end else begin : g_padding
-          assign input_data[lane*16 +: 16] = 16'd0;
-          assign input_mask[lane] = 1'b0;
+          assign wide_source[lane*16 +: 16] = 16'd0;
         end
-        assign wide_source[lane*16 +: 16] = input_mask_q[lane] ?
-            input_data_q[lane*16 +: 16] : 16'd0;
         if (p_compact_supported) begin : g_compact_lane
           logic [7:0] shifted_compact_byte;
-          assign compact_source[lane*8 +: 8] = (lane < DMA_LANES) ?
-              (input_data_q[lane*16 +: 8] + empty_byte_q) : 8'd0;
+          if (lane < INPUT_LANES) begin : g_compact_src
+            assign compact_source[lane*8 +: 8] = input_data_q[lane*16 +: 8] + empty_byte_q;
+          end else begin : g_compact_pad
+            assign compact_source[lane*8 +: 8] = 8'd0;
+          end
           // 普通与紧凑格式共用列排列结果，紧凑偏移在选定列的低字节上完成。
           assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
           assign compact_data[lane*8 +: 8] = row_mask[lane] ?
@@ -260,7 +265,7 @@ module ia_loader_cache_mgr #(
             {2{row_mask[lane+8] && !(p_compact_supported && compact_q)}};
       end
       assign wide_row = wide_source << (int'(column_q) * 16);
-      assign row_mask = input_mask_q << column_q;
+      assign row_mask = 16'(input_mask_q) << column_q;
       assign compact_row = p_compact_supported ? (compact_source << (int'(column_q) * 8)) : 128'd0;
       if (DMA_LANES == 8 && !p_zero_masked_write_data) begin : g_mask_qualified_data
         logic [255:0] repeated_data, shifted_data;

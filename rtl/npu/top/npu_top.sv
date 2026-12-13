@@ -237,7 +237,13 @@ module npu_top #(
     (OA_LEGACY_BANK_LIMIT < OA_REQUIRED_BANKS) ? OA_REQUIRED_BANKS : OA_LEGACY_BANK_LIMIT;
     localparam int unsigned OA_BANK_LIMIT =
     (OA_FIFO_BANKS_MAX == 0) ? OA_AUTO_BANK_LIMIT : OA_FIFO_BANKS_MAX;
-    localparam int unsigned OUT_RING_ROWS = 64;
+    localparam int unsigned OUT_RING_MAX_PS_ROWS = (p_fixed_ps_channels && SHARED_RAM_ENABLED) ?
+    (4 * (SHARED_BANK_BYTES / 64)) : 64;
+    localparam int unsigned OUT_RING_TARGET_ROWS = IA_REUSE_NUM_MAX * SIZE;
+    localparam int unsigned OUT_RING_ROWS = (p_fixed_ps_channels && SHARED_RAM_ENABLED) ?
+    ((OUT_RING_TARGET_ROWS <= OUT_RING_MAX_PS_ROWS) ?
+        ((OUT_RING_TARGET_ROWS >= 64) ? OUT_RING_TARGET_ROWS : 64) :
+        OUT_RING_MAX_PS_ROWS) : 64;
     localparam int unsigned OUT_RING_BANKS = (OUT_RING_ROWS / SIZE > 0) ? (OUT_RING_ROWS / SIZE) : 1;
     localparam int unsigned OA_FIFO_BANKS_UNCAPPED =
     (OA_FIFO_BANKS_RAW <= OA_BANK_LIMIT) ? OA_FIFO_BANKS_RAW : OA_BANK_LIMIT;

@@ -231,9 +231,7 @@ module npu_task_configuration #(
     logic [31:0] conv_kernel_area;
     logic [47:0] conv_kernel_elements;
     logic [31:0] conv_kernel_high;
-    logic [15:0] conv_kernel_high_merged;
     logic [31:0] conv_kernel_low;
-    logic [16:0] conv_kernel_middle_q;
     logic [16:0] conv_kernel_middle_sum;
     logic [8:0] conv_mult_end_high;
     logic [24:0] conv_mult_end_low;
@@ -305,18 +303,14 @@ module npu_task_configuration #(
     logic [31:0] rhs_extent_n_next, rhs_extent_m_next;
     logic [47:0] rhs_product_upper;
     logic [63:0] rhs_product_diagonal_next;
-    logic [32:0] rhs_product_cross_next;
-    logic [32:0] rhs_product_cross;
     logic [63:0] rhs_product_diagonal;
     logic [31:0] rhs_product_hh;
-    logic [23:0] rhs_product_high_merged;
-    logic [23:0] rhs_product_high_q;
-    logic [23:0] rhs_product_high_sum;
     logic [31:0] rhs_product_hl;
     logic [31:0] rhs_product_lh;
     logic [31:0] rhs_product_ll;
-    logic [24:0] rhs_product_low_sum;
-    logic [24:0] rhs_product_middle_q;
+    logic [15:0] cfg_mul_a [0:3];
+    logic [15:0] cfg_mul_b [0:3];
+    logic [31:0] cfg_mul_p [0:3];
     logic shared_allocation_invalid_q;
     logic tiling_invalid_calc;
     logic unused_column_sum_carry;
@@ -332,20 +326,46 @@ module npu_task_configuration #(
     // 四个部分积在同一使能边沿归并，低半字保留独立来源。
     assign rhs_product_upper = {rhs_product_hh, rhs_product_ll[31:16]} +
         {16'd0, rhs_product_lh} + {16'd0, rhs_product_hl};
-    // 直接合并四个部分积高位并清零交叉项，移除 case(^...) 影子加法器。
+    // 直接合并四个部分积高位并复用 4 个 16x16 乘法器跨配置相位分时计算（省 7 DSP 与死交叉寄存）。
     assign rhs_product_diagonal_next = {rhs_product_upper, rhs_product_ll[15:0]};
-    assign rhs_product_cross_next    = '0;
-    assign rhs_product_high_sum = rhs_product_diagonal[63:40] +
-        24'(rhs_product_cross[32:24]);
-    assign rhs_product_high_merged = rhs_product_high_q + 24'(rhs_product_middle_q[24]);
     assign conv_input_high_merged = conv_input_high[31:16] + 16'(conv_input_middle_q[16]);
-    assign conv_kernel_high_merged = conv_kernel_high[31:16] + 16'(conv_kernel_middle_q[16]);
-    assign rhs_product_low_sum = {1'b0, rhs_product_diagonal[39:16]} +
-        {1'b0, rhs_product_cross[23:0]};
     assign conv_input_middle_sum = {1'b0, conv_input_low[31:16]} +
         {1'b0, conv_input_high[15:0]};
     assign conv_kernel_middle_sum = {1'b0, conv_kernel_low[31:16]} +
         {1'b0, conv_kernel_high[15:0]};
+    always_comb begin
+        if (o_cfg_valid_q_int[0]) begin
+            cfg_mul_a[0] = i_conv_cfg_q.input_h;
+            cfg_mul_b[0] = i_conv_cfg_q.input_w;
+            cfg_mul_a[1] = i_conv_cfg_q.kernel_h;
+            cfg_mul_b[1] = i_conv_cfg_q.kernel_w;
+            cfg_mul_a[2] = rhs_extent_n[15:0];
+            cfg_mul_b[2] = rhs_extent_m[15:0];
+            cfg_mul_a[3] = rhs_extent_n[15:0];
+            cfg_mul_b[3] = rhs_extent_m[31:16];
+        end else if (o_cfg_valid_q_int[1]) begin
+            cfg_mul_a[0] = conv_input_area[15:0];
+            cfg_mul_b[0] = i_conv_cfg_q.input_c;
+            cfg_mul_a[1] = conv_input_area[31:16];
+            cfg_mul_b[1] = i_conv_cfg_q.input_c;
+            cfg_mul_a[2] = rhs_extent_n[31:16];
+            cfg_mul_b[2] = rhs_extent_m[15:0];
+            cfg_mul_a[3] = rhs_extent_n[31:16];
+            cfg_mul_b[3] = rhs_extent_m[31:16];
+        end else begin
+            cfg_mul_a[0] = conv_kernel_area[15:0];
+            cfg_mul_b[0] = i_conv_cfg_q.group_c;
+            cfg_mul_a[1] = conv_kernel_area[31:16];
+            cfg_mul_b[1] = i_conv_cfg_q.group_c;
+            cfg_mul_a[2] = i_conv_cfg_q.output_h;
+            cfg_mul_b[2] = i_conv_cfg_q.output_w;
+            cfg_mul_a[3] = 16'd0;
+            cfg_mul_b[3] = 16'd0;
+        end
+        for (int mi = 0; mi < 4; mi++) begin
+            cfg_mul_p[mi] = cfg_mul_a[mi] * cfg_mul_b[mi];
+        end
+    end
 assign conv_parameter_bytes_low = {30'(i_m), 2'b00};
     assign conv_rhs_end_low = {1'b0, 24'(i_rhs_base)} + {1'b0, rhs_allocation_bytes[23:0]};
     assign conv_input_end_low = {1'b0, i_conv_cfg_q.input_base[23:0]} + {1'b0, conv_input_bytes[23:0]};
@@ -454,42 +474,36 @@ assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
                 rhs_extent_m <= rhs_extent_m_next;
             end
             if (o_cfg_valid_q_int[0]) begin
-                rhs_product_ll <= rhs_extent_n[15:0] * rhs_extent_m[15:0];
-                rhs_product_lh <= rhs_extent_n[15:0] * rhs_extent_m[31:16];
-                rhs_product_hl <= rhs_extent_n[31:16] * rhs_extent_m[15:0];
-                rhs_product_hh <= rhs_extent_n[31:16] * rhs_extent_m[31:16];
-                conv_input_area <= i_conv_cfg_q.input_h * i_conv_cfg_q.input_w;
-                conv_kernel_area <= i_conv_cfg_q.kernel_h * i_conv_cfg_q.kernel_w;
-                conv_output_area <= i_conv_cfg_q.output_h * i_conv_cfg_q.output_w;
+                conv_input_area <= cfg_mul_p[0];
+                conv_kernel_area <= cfg_mul_p[1];
+                rhs_product_ll <= cfg_mul_p[2];
+                rhs_product_lh <= cfg_mul_p[3];
             end
             if (o_cfg_valid_q_int[1]) begin
-                rhs_product_diagonal <= rhs_product_diagonal_next;
-                rhs_product_cross <= rhs_product_cross_next;
-                conv_input_low <= conv_input_area[15:0] * i_conv_cfg_q.input_c;
-                conv_input_high <= conv_input_area[31:16] * i_conv_cfg_q.input_c;
-                conv_kernel_low <= conv_kernel_area[15:0] * i_conv_cfg_q.group_c;
-                conv_kernel_high <= conv_kernel_area[31:16] * i_conv_cfg_q.group_c;
+                conv_input_low <= cfg_mul_p[0];
+                conv_input_high <= cfg_mul_p[1];
+                rhs_product_hl <= cfg_mul_p[2];
+                rhs_product_hh <= cfg_mul_p[3];
             end
             if (o_cfg_valid_q_int[2]) begin
                 case (cfg_capacity_phase)
                     3'd0: begin
-                        // 独立寄存器保存各段和，下一相位只归并已保存的进位。
-                        rhs_product_high_q <= rhs_product_high_sum;
-                        rhs_product_middle_q <= rhs_product_low_sum;
+                        // 在相位 0 完成剩余 3 组乘法并归并 RHS 部分积与输入中段进位。
+                        conv_kernel_low <= cfg_mul_p[0];
+                        conv_kernel_high <= cfg_mul_p[1];
+                        conv_output_area <= cfg_mul_p[2];
+                        rhs_product_diagonal <= rhs_product_diagonal_next;
                         conv_input_middle_q <= conv_input_middle_sum;
-                        conv_kernel_middle_q <= conv_kernel_middle_sum;
                     end
                     3'd1: begin
-                        rhs_allocation_bytes <= {
-                            rhs_product_high_merged,
-                            rhs_product_middle_q[23:0], rhs_product_diagonal[15:0]} <<
+                        rhs_allocation_bytes <= rhs_product_diagonal <<
                             (i_run_rhs_tile_packed ? (2 * p_size_shift) : 0);
                         conv_input_bytes <= {
                             conv_input_high_merged,
                             conv_input_middle_q[15:0], conv_input_low[15:0]};
                         conv_kernel_elements <= {
-                            conv_kernel_high_merged,
-                            conv_kernel_middle_q[15:0], conv_kernel_low[15:0]};
+                            conv_kernel_high[31:16] + 16'(conv_kernel_middle_sum[16]),
+                            conv_kernel_middle_sum[15:0], conv_kernel_low[15:0]};
                     end
                     3'd2: begin
                         // 范围寄存器按位段分别使能，进位独立保存供下一相位使用。

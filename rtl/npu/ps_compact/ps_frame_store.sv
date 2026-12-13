@@ -100,7 +100,7 @@
     localparam integer RAW_LINEAR_BITS=$clog2(FRAME_COUNT*MAX_FRAME_ROWS*4+1);
     typedef struct packed {
         logic [FRAME_ID_BITS-1:0] id;
-        logic [31:0] rows;
+        logic [LENGTH_BITS-1:0] rows;
         logic init;
         logic final_row;
         logic legal;
@@ -316,7 +316,7 @@
     always_ff @(posedge clk) begin
         if (!(clear_metadata || cancel_prepared) && request_capture) begin
             request_q.id <= frame_id;
-            request_q.rows <= frame_rows;
+            request_q.rows <= LENGTH_BITS'(frame_rows);
             request_q.init <= frame_init;
             request_q.final_row <= frame_final;
             request_q.legal <= request_valid;

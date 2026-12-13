@@ -65,11 +65,11 @@ module conv_windowed_cache #(
   localparam int SW             = (SETS <= 1) ? 1 : $clog2(SETS);
   localparam int TAG_W          = (32 - LB - ((SETS <= 1) ? 0 : SW));
   localparam int WAY_W          = (WAYS <= 1) ? 1 : $clog2(WAYS);
-  localparam int WORDS_PER_LINE = LINE_BYTES / BUS_BYTES;
+  // conv_sdp_ram addresses and DEPTH are in 32-bit word units regardless of BUS_WIDTH/READ_WIDTH
+  localparam int WORDS_PER_LINE = LINE_BYTES / 4;
   localparam int WORD_IN_LINE_W = (WORDS_PER_LINE <= 1) ? 1 : $clog2(WORDS_PER_LINE);
   localparam int RAM_DEPTH      = SETS * WORDS_PER_LINE;
   localparam int RAM_AW         = (RAM_DEPTH <= 1) ? 1 : $clog2(RAM_DEPTH);
-  localparam int BUS_SHIFT      = (BUS_BYTES <= 1) ? 0 : $clog2(BUS_BYTES);
   localparam int READ_SHIFT     = (READ_BYTES <= 1) ? 0 : $clog2(READ_BYTES);
 
   // 未使用的兼容端口（仅保持顶层参数/接口兼容）
@@ -162,6 +162,8 @@ module conv_windowed_cache #(
     logic [WORD_IN_LINE_W-1:0] req_word_idx;
     if (READ_SHIFT <= 2) begin : g_r32
       assign req_word_idx = req_addr[LB-1:2];
+    end else if (LB <= READ_SHIFT) begin : g_r1w
+      assign req_word_idx = '0;
     end else begin : g_rwide
       assign req_word_idx = {req_addr[LB-1:READ_SHIFT], {(READ_SHIFT-2){1'b0}}};
     end
@@ -179,6 +181,8 @@ module conv_windowed_cache #(
     logic [WORD_IN_LINE_W-1:0] l1_word_idx;
     if (READ_SHIFT <= 2) begin : g_l1_r32
       assign l1_word_idx = l1_addr_q[LB-1:2];
+    end else if (LB <= READ_SHIFT) begin : g_l1_r1w
+      assign l1_word_idx = '0;
     end else begin : g_l1_rwide
       assign l1_word_idx = {l1_addr_q[LB-1:READ_SHIFT], {(READ_SHIFT-2){1'b0}}};
     end
@@ -485,8 +489,6 @@ module conv_windowed_cache #(
       fill_for_demand_q     <= 1'b0;
       fill_started_demand_q <= 1'b0;
       fill_replay_rd_q      <= 1'b0;
-      fill_started_demand_q <= 1'b0;
-      fill_replay_rd_q      <= 1'b0;
       fill_bypass_q         <= 1'b0;
       fill_line_addr_q      <= 32'd0;
       fill_req_addr_q       <= 32'd0;
@@ -511,6 +513,8 @@ module conv_windowed_cache #(
       pf_last_line_valid_q  <= 1'b0;
       fill_st_q             <= FILL_IDLE;
       fill_for_demand_q     <= 1'b0;
+      fill_started_demand_q <= 1'b0;
+      fill_replay_rd_q      <= 1'b0;
       valid_q               <= '0;
       plru_q                <= '0;
     end else begin

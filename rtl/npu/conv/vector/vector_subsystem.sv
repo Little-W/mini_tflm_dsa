@@ -181,9 +181,19 @@ module vector_banked_writeback #(
   for (genvar lane = 0; lane < BUS_BYTES; lane++) begin : g_byte_mask
     logic [BUS_SHIFT-1:0] distance;
     assign distance = BUS_SHIFT'(lane) - req_offset;
-    assign first_mask[lane] = ({1'b0, BUS_SHIFT'(lane)} >= {1'b0, req_offset}) &&
-        (ARITH_WIDTH'(request_bytes) > ARITH_WIDTH'(distance));
-    assign final_mask[lane] = (final_count == '0) || ({1'b0, BUS_SHIFT'(lane)} < {1'b0, final_count});
+    if (lane == BUS_BYTES - 1) begin : g_first_last
+      assign first_mask[lane] = (ARITH_WIDTH'(request_bytes) > ARITH_WIDTH'(distance));
+    end else begin : g_first_mid
+      assign first_mask[lane] = ({1'b0, BUS_SHIFT'(lane)} >= {1'b0, req_offset}) &&
+          (ARITH_WIDTH'(request_bytes) > ARITH_WIDTH'(distance));
+    end
+    if (lane == 0) begin : g_final_zero
+      assign final_mask[lane] = 1'b1;
+    end else if (lane == BUS_BYTES - 1) begin : g_final_last
+      assign final_mask[lane] = (final_count == '0);
+    end else begin : g_final_mid
+      assign final_mask[lane] = (final_count == '0) || ({1'b0, BUS_SHIFT'(lane)} < {1'b0, final_count});
+    end
   end
 
   // 将输入结果按字节或字模式打包为紧凑字节向量。
@@ -702,10 +712,18 @@ module vector_subsystem #(
         .o_bias         (s16_loaded_bias)
       );
 
+      logic signed [63:0] backend_quant_req_acc;
+      logic [4:0]         backend_quant_req_tag;
+      // 延迟 64 位偏置累加：仅在单通道量化请求出口实例化 1 个 64 位加法器。
+      assign o_s16_quant_req_tag = backend_quant_req_tag;
+      assign o_s16_quant_req_acc = backend_quant_req_acc +
+          (s16_bias_absent_q ? 64'sd0 : s16_loaded_bias[backend_quant_req_tag[3:0]]);
+
       s16_dw_backend #(
-        .p_bus_width  (p_bus_width),
-        .p_addr_width (p_shared_storage_addr_width),
-        .p_channels   (p_s16_channels)
+        .p_bus_width      (p_bus_width),
+        .p_addr_width     (p_shared_storage_addr_width),
+        .p_channels       (p_s16_channels),
+        .p_defer_bias_add (1'b1)
       ) u_s16_backend (
         .clk                    (clk),
         .rst_n                  (core_rst_n),
@@ -746,8 +764,8 @@ module vector_subsystem #(
         .i_ps_drain_ready       (s16_ps_drain_ready_q),
         .o_quant_req_valid      (o_s16_quant_req_valid),
         .i_quant_req_ready      (i_s16_quant_req_ready),
-        .o_quant_req_tag        (o_s16_quant_req_tag),
-        .o_quant_req_acc        (o_s16_quant_req_acc),
+        .o_quant_req_tag        (backend_quant_req_tag),
+        .o_quant_req_acc        (backend_quant_req_acc),
         .o_quant_req_multiplier (o_s16_quant_req_multiplier),
         .o_quant_req_shift      (o_s16_quant_req_shift),
         .o_quant_req_min        (o_s16_quant_req_min),
@@ -849,7 +867,8 @@ module vector_subsystem #(
         .PE_COUNT                  (p_pe_count),
         .MAX_TAPS                  (p_max_taps),
         .POOL_MAX_TAPS             (p_pool_max_taps),
-        .p_use_external_scalar_requant (p_use_external_scalar_requant)
+        .p_use_external_scalar_requant (p_use_external_scalar_requant),
+        .p_defer_bias_add              (p_enable_s16_spatial)
       ) u_engine (
         .clk                      (clk),
         .rst_n                    (core_rst_n),

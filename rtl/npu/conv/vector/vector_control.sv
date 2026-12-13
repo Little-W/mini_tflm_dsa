@@ -1258,12 +1258,12 @@ module vector_engine_control #(
   assign compute_index_inc1 = compute_index + p_tile_index_w'(1);
   assign compute_index_inc_pe = compute_index + p_tile_index_w'(p_pe_count);
   assign compute_index_has_more =
-      ({1'b0, compute_index} + (p_tile_index_w+1)'(1)) < active;
+      ({1'b0, compute_index} + (p_tile_index_w+1)'(1)) < (p_tile_index_w+1)'(active);
   assign compute_index_pe_has_more =
       (32'(compute_index) + 32'(p_pe_count)) < 32'(active);
   assign quant_index_inc1 = quant_index + p_tile_index_w'(1);
   assign quant_index_has_more =
-      ({1'b0, quant_index} + (p_tile_index_w+1)'(1)) < active;
+      ({1'b0, quant_index} + (p_tile_index_w+1)'(1)) < (p_tile_index_w+1)'(active);
   assign kx_inc1 = kx + p_tap_count_w'(1);
   assign ky_inc1 = ky + p_tap_count_w'(1);
   assign valid_taps_inc1 = valid_taps + p_tap_count_w'(1);

@@ -222,7 +222,8 @@ module vec_requant #(
     tile_idx_t reuse_group_base_row, row_offset_in_group;
     logic [31:0] lane_need_cur, rows_need_cur, group_rows_need_cur;
     logic [31:0] quant_need_cur, quant_tile_idx_cur;
-    logic [31:0] load_offset, quant_need_load_r, quant_tile_idx_load_r;
+    logic [31:0] load_offset, quant_need_load_r;
+    tile_idx_t   quant_tile_idx_load_r;
     logic [VLEN_CNT_W-1:0] rd_beats_cnt, beats_expect, cmd_beats_expect_r;
     logic cmd_busy, cmd_valid_r, cmd_has_more_r, load_meta_valid, all_tiles_done;
     logic [REG_WIDTH-1:0] cmd_base_addr_r;
@@ -388,7 +389,7 @@ module vec_requant #(
     // into a single 3:2 CSA + 16/16 carry-select (4 CARRY4s vs 2 chained 32-bit adders).
     localparam int unsigned BYTE_SHIFT = $clog2(BYTES_PER_WORD);
     wire logic [31:0] dma_pt_base  = (load_phase == PH_MUL) ? 32'(pt_multiplier_r) : 32'(pt_shift_r);
-    wire logic [31:0] dma_tile_off = quant_tile_idx_load_r << (VLEN_SHIFT + BYTE_SHIFT);
+    wire logic [31:0] dma_tile_off = {16'd0, quant_tile_idx_load_r} << (VLEN_SHIFT + BYTE_SHIFT);
     wire logic [31:0] dma_load_off = load_offset << BYTE_SHIFT;
     wire logic [31:0] dma_csa_sum  = dma_pt_base ^ dma_tile_off ^ dma_load_off;
     wire logic [31:0] dma_csa_cry  = ((dma_pt_base & dma_tile_off) | (dma_pt_base & dma_load_off) | (dma_tile_off & dma_load_off)) << 1;
@@ -668,7 +669,7 @@ module vec_requant #(
             cmd_has_more_r        <= 1'b0;
             load_meta_valid       <= 1'b0;
             quant_need_load_r     <= 32'd0;
-            quant_tile_idx_load_r <= 32'd0;
+            quant_tile_idx_load_r <= '0;
             load_quant_req_q      <= 1'b0;
             load_offset           <= 32'd0;
             all_tiles_done        <= 1'b0;
@@ -685,7 +686,7 @@ module vec_requant #(
             cmd_has_more_r        <= 1'b0;
             load_meta_valid       <= 1'b0;
             quant_need_load_r     <= 32'd0;
-            quant_tile_idx_load_r <= 32'd0;
+            quant_tile_idx_load_r <= '0;
             load_quant_req_q      <= 1'b0;
             load_offset           <= 32'd0;
             all_tiles_done        <= 1'b0;
@@ -968,16 +969,17 @@ module vec_requant #(
     wire logic lane0_en    = i_vec_scalar_en ? 1'b1 : lane_en;
     wire logic lane0_clear = i_vec_scalar_en ? 1'b0 : lane_clear;
 
-    // 共享 bounds 移位链（lane 1..3 复用，省去 3 份冗余 32-bit 移位寄存器）
+    // 共享 bounds 移位链（全部 8 路 lane 复用，含 lane 0 S16 宽模式，省去 544 FF / 97 SRL16E）
+    wire logic s16_data_sel_top = ENABLE_S16 && (s16_busy_q || (i_s16_req_valid && !in_beat_valid));
     logic signed [31:0] ser_offset_pipe_q [p_stages-2];
     logic signed [31:0] ser_min_pipe_q    [p_stages-1];
     logic signed [31:0] ser_max_pipe_q    [p_stages-1];
 
     always_ff @(posedge clk) begin
         if (rst_n && lane_en && !lane_clear) begin
-            ser_offset_pipe_q[0] <= in_beat_s16 ? 32'sd0 : in_beat_offset;
-            ser_min_pipe_q[0]    <= in_beat_min;
-            ser_max_pipe_q[0]    <= in_beat_max;
+            ser_offset_pipe_q[0] <= (s16_data_sel_top || in_beat_s16) ? 32'sd0 : in_beat_offset;
+            ser_min_pipe_q[0]    <= s16_data_sel_top ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
+            ser_max_pipe_q[0]    <= s16_data_sel_top ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
             for (int st = 1; st < p_stages-2; st++) ser_offset_pipe_q[st] <= ser_offset_pipe_q[st-1];
             for (int st = 1; st < p_stages-1; st++) begin
                 ser_min_pipe_q[st] <= ser_min_pipe_q[st-1];
@@ -1055,9 +1057,9 @@ module vec_requant #(
                 (s16_data_sel ? i_s16_req_multiplier : lane_mul_eff);
             assign lane_i_amount         = i_vec_scalar_en ? {1'b0, i_vec_scalar_shift} :
                 (s16_data_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff);
-            assign lane_i_dst_offset     = in_beat_offset;
-            assign lane_i_activation_min = s16_data_sel ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
-            assign lane_i_activation_max = s16_data_sel ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
+            assign lane_i_dst_offset     = ser_offset_pipe_q[p_stages-3];
+            assign lane_i_activation_min = ser_min_pipe_q[p_stages-2];
+            assign lane_i_activation_max = ser_max_pipe_q[p_stages-2];
             assign lane_i_wide_mode      = i_vec_scalar_en ? 1'b0 : s16_data_sel;
             assign lane_i_wide_value     = i_s16_req_value;
             assign lane_i_wide_shift     = i_s16_req_shift;
@@ -1097,7 +1099,7 @@ module vec_requant #(
         requant_compute_lane #(
             .p_delayed_parameters   (1'b0),
             .p_enable_wide          ((lane == 0) && ENABLE_S16),
-            .p_external_bounds      (lane != 0),
+            .p_external_bounds      (1'b1),
             .p_enable_scalar_bypass (lane == 0)
         ) u_lane (
             .clk                       (clk),

@@ -253,7 +253,14 @@ module npu_matrix_engine #(
     (OA_LEGACY_BANK_LIMIT < OA_REQUIRED_BANKS) ? OA_REQUIRED_BANKS : OA_LEGACY_BANK_LIMIT;
     localparam int unsigned OA_BANK_LIMIT =
     (p_oa_fifo_banks_max == 0) ? OA_AUTO_BANK_LIMIT : p_oa_fifo_banks_max;
-    localparam int unsigned OUT_RING_BANKS = (64 / p_size > 0) ? (64 / p_size) : 1;
+    localparam int unsigned OUT_RING_MAX_PS_ROWS = (p_fixed_ps_channels && p_shared_ram_enabled) ?
+    (4 * (p_shared_bank_bytes / 64)) : 64;
+    localparam int unsigned OUT_RING_TARGET_ROWS = IA_REUSE_NUM_MAX * p_size;
+    localparam int unsigned OUT_RING_ROWS = (p_fixed_ps_channels && p_shared_ram_enabled) ?
+    ((OUT_RING_TARGET_ROWS <= OUT_RING_MAX_PS_ROWS) ?
+        ((OUT_RING_TARGET_ROWS >= 64) ? OUT_RING_TARGET_ROWS : 64) :
+        OUT_RING_MAX_PS_ROWS) : 64;
+    localparam int unsigned OUT_RING_BANKS = (OUT_RING_ROWS / p_size > 0) ? (OUT_RING_ROWS / p_size) : 1;
     localparam int unsigned OA_FIFO_BANKS_UNCAPPED =
     (OA_FIFO_BANKS_RAW <= OA_BANK_LIMIT) ? OA_FIFO_BANKS_RAW : OA_BANK_LIMIT;
     localparam int unsigned OA_FIFO_BANKS =
@@ -357,7 +364,7 @@ typedef struct packed {
     logic frame_address_o_result_vld;
     logic frame_address_o_start_rdy;
     logic [31:0] frame_address_o_weight_base;
-    logic [31:0] frame_cache_slot_base_calc;
+    logic [p_ia_cache_slot_w-1:0] frame_cache_slot_base_calc;
     logic [p_ia_cache_slot_w-1:0] frame_cache_slot_base_q;
     logic frame_command_active;
     logic [31:0] frame_command_cols;
@@ -547,9 +554,9 @@ typedef struct packed {
     assign ctrl_calc_start = (cfg_stage2_fire && !use_frame_commands_s2) || frame_execute_start;
         assign cfg_start_event = i_calc_start && i_sa_ready && !i_cfg_vector_enable;
         assign frame_cache_slot_base_calc =
-            ((frame_command_p0 >> p_size_shift) +
-             (frame_command_q0 >> p_size_shift) * o_ia_reuse_num_eff) &
-            ((o_run_compact ? active_ia_cache_blocks << 1 : active_ia_cache_blocks) - 32'd1);
+            (p_ia_cache_slot_w'(frame_command_p0 >> p_size_shift) +
+             p_ia_cache_slot_w'(frame_command_q0 >> p_size_shift) * p_ia_cache_slot_w'(o_ia_reuse_num_eff)) &
+            p_ia_cache_slot_w'((o_run_compact ? active_ia_cache_blocks << 1 : active_ia_cache_blocks) - 32'd1);
     assign o_is_mode = (p_enable_is_mode != 0) ? run_is_mode : 1'b0;
     assign ia_base_eff = o_is_mode ? i_rhs_base : i_lhs_base;
     assign ia_stride_eff = o_is_mode ? i_rhs_col_stride_b : i_lhs_row_stride_b;
@@ -569,9 +576,11 @@ typedef struct packed {
     assign exec_row_groups = o_frame_mode_q_int ? 32'd1 : i_cfg_row_groups;
     // 帧分块数量通过并行条件加一计算，配置接收周期保持不变。
     generate if (p_frame_exec_enabled) begin : g_frame_row_tiles
+        wire [31-p_size_shift:0] exec_row_tiles_narrow;
         npu_frame_row_tiles #(.p_tile_size(p_size), .p_tile_shift(p_size_shift)) u_frame_row_tiles (
-            .i_rows(frame_exec_rows), .o_tiles(exec_row_tiles)
+            .i_rows(frame_exec_rows), .o_tiles(exec_row_tiles_narrow)
         );
+        assign exec_row_tiles = {{p_size_shift{1'b0}}, exec_row_tiles_narrow};
     end else begin : g_no_frame_row_tiles
         assign exec_row_tiles = 32'd0;
     end endgenerate
@@ -1398,10 +1407,11 @@ module npu_frame_row_tiles #(
     parameter int unsigned p_tile_shift = 4
 ) (
     input wire [31:0] i_rows, // 当前帧的完整行数
-    output wire [31:0] o_tiles // 加入分块余量并移位后的分块数
+    output wire [31-p_tile_shift:0] o_tiles // 加入分块余量并移位后的分块数
 );
-    // 直接使用原生向上取整右移表达式，由综合工具自然映射进位链。
-    assign o_tiles = (i_rows + 32'(p_tile_size - 1)) >> p_tile_shift;
+    // 直接使用原生向上取整右移表达式，输出裁去恒零高位以消除综合常量驱动告警。
+    wire [31:0] rows_rounded = i_rows + 32'(p_tile_size - 1);
+    assign o_tiles = rows_rounded[31:p_tile_shift];
 endmodule
 
 // ---- Folded from rtl/npu/top/bias/npu_bias_presence.sv ----

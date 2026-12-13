@@ -4,7 +4,7 @@
 // ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // 依序读取双行快照，向共享量化流水提交带槽位和通道标识的请求。
-module s16_shared_nmsis_param_path #(parameter int p_addr_width=12) (
+module s16_shared_nmsis_param_path #(parameter int p_addr_width=12, parameter bit p_defer_bias_add=1'b0) (
   input wire clk, rst_n, i_enable, i_flush, i_storage_error, i_snapshot_valid,
   output wire o_snapshot_ready,
   input wire i_snapshot_slot,
@@ -90,7 +90,7 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12) (
     else if (i_flush) quant_fault <= 1'b0;
     else if (i_quant_rsp_valid && i_quant_rsp_error) quant_fault <= 1'b1;
   end
-  s16_snapshot_store #(.p_addr_width(p_addr_width)) u_snapshot (
+  s16_snapshot_store #(.p_addr_width(p_addr_width), .p_defer_bias_add(p_defer_bias_add)) u_snapshot (
     .clk(clk),.rst_n(rst_n),.i_enable(i_enable),.i_flush(i_flush || quant_fault || (i_quant_rsp_valid && i_quant_rsp_error)),
     .i_storage_error(i_storage_error),.i_snapshot_valid(i_snapshot_valid && snapshot_allowed),.o_snapshot_ready(snapshot_ready_internal),
     .i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),
@@ -106,7 +106,7 @@ endmodule
 // SPDX-License-Identifier: Apache-2.0
 // 将十六通道六十四位快照分两行保存，并按通道顺序返回量化输入。
 // 写使能、写地址与写数据均由本地寄存器直接驱动，切断 state_failed -> 共享存储 BRAM WEA 的组合关键路径。
-module s16_snapshot_store #(parameter int p_addr_width=12) (
+module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer_bias_add=1'b0) (
   input wire clk, rst_n, i_enable, i_flush, i_storage_error, i_snapshot_valid,
   output wire o_snapshot_ready,
   input wire [4:0] i_snapshot_count,
@@ -125,12 +125,12 @@ module s16_snapshot_store #(parameter int p_addr_width=12) (
   output wire signed [63:0] o_quant_acc,
   output wire o_busy, o_fault
 );
-  // 单深直出缓存：直接寄存 16 通道 64 位快照并逐通道输出至共享量化流水，
-  // 去除往返 PS SRAM 的 4×512b 冗余寄存与读写状态机，保持外部端口 100% 兼容。
+  // 单深直出缓存：直接寄存 16 通道快照并逐通道输出至共享量化流水；
+  // 启用 p_defer_bias_add 时仅保存 16×32 位纯乘积累加值（节省 512 FF 并减半 16:1 MUX），
+  // 64 位偏置在单通道出队口由单一 64 位加法器延迟累加。
   logic o_fault_int;
   typedef enum logic {IDLE, STREAM} state_t;
   state_t state;
-  logic [1023:0] snapshot_buf_q;
   logic [3:0] channel;
   logic [4:0] channel_count;
 
@@ -143,10 +143,42 @@ module s16_snapshot_store #(parameter int p_addr_width=12) (
   assign o_ps_read_addr  = '0;
   assign o_quant_valid   = (state == STREAM) && i_enable && !i_flush && !i_storage_error && !o_fault_int;
   assign o_quant_channel = channel;
-  assign o_quant_acc     = $signed(snapshot_buf_q[64 * channel +: 64]);
   assign o_busy          = (state != IDLE) || !i_ps_drain_ready;
 
   wire _unused_ps_read = &{1'b0, i_ps_read_valid, i_ps_read_data};
+
+  generate
+    if (p_defer_bias_add) begin : g_defer_buf32
+      logic [511:0] snapshot_buf_32_q;
+      logic signed [31:0] selected_acc32;
+      always_ff @(posedge clk) begin
+        if (!i_flush && !i_storage_error && !o_fault_int) begin
+          if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
+            for (int ch = 0; ch < 16; ch++) begin
+              snapshot_buf_32_q[32 * ch +: 32] <= i_snapshot_data[64 * ch +: 32];
+            end
+          end
+        end
+      end
+      assign selected_acc32 = $signed(snapshot_buf_32_q[32 * channel +: 32]);
+      assign o_quant_acc    = {{32{selected_acc32[31]}}, selected_acc32};
+      wire _unused_snap_hi = &{1'b0,
+          i_snapshot_data[63:32],   i_snapshot_data[127:96],  i_snapshot_data[191:160], i_snapshot_data[255:224],
+          i_snapshot_data[319:288], i_snapshot_data[383:352], i_snapshot_data[447:416], i_snapshot_data[511:480],
+          i_snapshot_data[575:544], i_snapshot_data[639:608], i_snapshot_data[703:672], i_snapshot_data[767:736],
+          i_snapshot_data[831:800], i_snapshot_data[895:864], i_snapshot_data[959:928], i_snapshot_data[1023:992]};
+    end else begin : g_full_buf64
+      logic [1023:0] snapshot_buf_q;
+      always_ff @(posedge clk) begin
+        if (!i_flush && !i_storage_error && !o_fault_int) begin
+          if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
+            snapshot_buf_q <= i_snapshot_data;
+          end
+        end
+      end
+      assign o_quant_acc = $signed(snapshot_buf_q[64 * channel +: 64]);
+    end
+  endgenerate
 
   // 控制状态寄存器带异步低电平复位。
   always_ff @(posedge clk or negedge rst_n) begin
@@ -181,12 +213,11 @@ module s16_snapshot_store #(parameter int p_addr_width=12) (
     end
   end
 
-  // 单深快照数据寄存器独立于异步复位块。
+  // 单深通道计数寄存器独立于异步复位块。
   always_ff @(posedge clk) begin
     if (!i_flush && !i_storage_error && !o_fault_int) begin
       if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
-        snapshot_buf_q <= i_snapshot_data;
-        channel_count  <= i_snapshot_count;
+        channel_count <= i_snapshot_count;
       end
     end
   end
@@ -570,7 +601,7 @@ endmodule
 // ============================================================================
 // SPDX-License-Identifier: Apache-2.0
 // 使用共享部分和存储、公共量化流水和DMA写回处理空间结果。
-module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channels=16) (
+module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channels=16, parameter bit p_defer_bias_add=1'b0) (
   input wire clk, rst_n, i_enable, i_flush, i_dma_abort, i_storage_error,
   input wire i_pool_mode, i_pool_start,
   output wire o_pool_start_ready,
@@ -664,7 +695,7 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channel
     end
   end
   assign o_snapshot_retired=bridge_done && !bridge_owner_pool && !bridge_error && !bridge_cancelled && !o_range_error && !o_bus_error;
-  s16_shared_nmsis_param_path #(.p_addr_width(p_addr_width)) u_quant (
+  s16_shared_nmsis_param_path #(.p_addr_width(p_addr_width), .p_defer_bias_add(p_defer_bias_add)) u_quant (
     .clk(clk),.rst_n(rst_n),.i_enable(i_enable),.i_flush(i_flush || (bridge_done && (bridge_error || bridge_cancelled))),
     .i_storage_error(i_storage_error),.i_snapshot_valid(i_snapshot_valid && o_snapshot_ready),
     .o_snapshot_ready(snapshot_ready_internal),.i_snapshot_slot(slot),.i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),

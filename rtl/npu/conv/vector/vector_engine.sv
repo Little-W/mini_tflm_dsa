@@ -70,7 +70,8 @@ module vector_engine #(
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
   parameter int MAX_TAPS = 49,
   parameter int POOL_MAX_TAPS = 256,
-  parameter bit p_use_external_scalar_requant = 1'b1
+  parameter bit p_use_external_scalar_requant = 1'b1,
+  parameter bit p_defer_bias_add = 1'b0
 ) (
   input wire clk, // 向量引擎工作时钟
   input wire rst_n, // 低有效异步复位
@@ -1220,25 +1221,67 @@ module vector_engine #(
   end
 
   if (TILE==16 && PE_COUNT==8) begin : g_s16_depthwise
-    logic [127:0] activation_data;
-    logic [63:0] weight_data;
-    logic [7:0] lane_mask;
     logic snapshot_overflow,snapshot_pending,snapshot_valid_internal;
     // 写回启动前保存当前输出位置的地址。
     always_ff @(posedge clk) s16_write_address <= write_origin_next;
-    for (genvar lane=0;lane<8;lane++) begin : g_lane
-      assign activation_data[16*lane+:16]=pe_a[lane];
-      assign weight_data[8*lane+:8]=pe_b[lane][7:0];
-      assign lane_mask[lane]=g_operand_select[lane].enabled;
+    if (p_defer_bias_add) begin : g_shared_pe_accum
+      // 复用既有 8 路 vector_pe DSP48E1 乘加器与 16 通道 acc_buf，消除冗余的
+      // s16_dw_vector_accum_grouped（省去 8 个 DSP48E1、1,728 FF 与 16 个 64 位加法器）。
+      // 仅记录发射拍的累加值符号与乘积符号，在提交拍精确判定 32 位有符号累加溢出。
+      logic [7:0] s16_pe_acc_sign_q;
+      logic [7:0] s16_pe_prod_sign_q;
+      logic [7:0] s16_pe_lane_ovf;
+      logic       s16_overflow_sticky_q;
+      always_ff @(posedge clk) begin
+        if (dw_issue_fire && s16_dw_active) begin
+          for (int lane = 0; lane < 8; lane++) begin
+            s16_pe_acc_sign_q[lane]  <= pe_acc[lane][31];
+            s16_pe_prod_sign_q[lane] <= pe_a[lane][15] ^ pe_b[lane][7];
+          end
+        end
+      end
+      for (genvar lane = 0; lane < 8; lane++) begin : g_s16_ovf
+        assign s16_pe_lane_ovf[lane] =
+            (s16_pe_acc_sign_q[lane] == s16_pe_prod_sign_q[lane]) &&
+            (pe_result[lane][31] != s16_pe_acc_sign_q[lane]);
+      end
+      always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          s16_overflow_sticky_q <= 1'b0;
+        end else if ((state == CHECK) || state_failed || state_output_init ||
+                     s16_initialize || dw_snapshot_fire) begin
+          s16_overflow_sticky_q <= 1'b0;
+        end else if (dw_commit_vld && s16_dw_active && (|s16_pe_lane_ovf)) begin
+          s16_overflow_sticky_q <= 1'b1;
+        end
+      end
+      assign snapshot_pending = dw_commit_vld;
+      assign snapshot_overflow = s16_overflow_sticky_q;
+      assign snapshot_valid_internal = rst_n && !state_failed && (state != CHECK) &&
+          !s16_initialize && s16_dw_active && s16_initialized && state_dw_finish &&
+          !dw_snapshot_vld && !dw_commit_vld;
+      for (genvar ch = 0; ch < 16; ch++) begin : g_s16_snap_out
+        assign o_s16_snapshot_data[64*ch +: 64] = {{32{acc_buf[ch][31]}}, acc_buf[ch]};
+      end
+      wire _unused_s16_bias_defer = &{1'b0, i_s16_bias};
+    end else begin : g_dedicated_accum
+      logic [127:0] activation_data;
+      logic [63:0] weight_data;
+      logic [7:0] lane_mask;
+      for (genvar lane=0;lane<8;lane++) begin : g_lane
+        assign activation_data[16*lane+:16]=pe_a[lane];
+        assign weight_data[8*lane+:8]=pe_b[lane][7:0];
+        assign lane_mask[lane]=g_operand_select[lane].enabled;
+      end
+      s16_dw_vector_accum_grouped u_accumulator (
+        .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
+        .i_initialize(s16_initialize),.i_bias(i_s16_bias),
+        .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(),
+        .i_issue_base(5'(compute_index)),.i_issue_mask(lane_mask),.i_activation(activation_data),.i_weight(weight_data),
+        .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld && !snapshot_pending),.o_snapshot_valid(snapshot_valid_internal),
+        .i_snapshot_ready(i_s16_snapshot_ready && !snapshot_overflow),.o_snapshot_data(o_s16_snapshot_data),
+        .o_pending(snapshot_pending),.o_snapshot_overflow(snapshot_overflow));
     end
-    s16_dw_vector_accum_grouped u_accumulator (
-      .clk(clk),.rst_n(rst_n),.i_flush(state==CHECK || state_failed),
-      .i_initialize(s16_initialize),.i_bias(i_s16_bias),
-      .i_issue_valid(dw_issue_fire && s16_dw_active),.o_issue_ready(),
-      .i_issue_base(5'(compute_index)),.i_issue_mask(lane_mask),.i_activation(activation_data),.i_weight(weight_data),
-      .i_snapshot_request(s16_dw_active && s16_initialized && state_dw_finish && !dw_snapshot_vld && !snapshot_pending),.o_snapshot_valid(snapshot_valid_internal),
-      .i_snapshot_ready(i_s16_snapshot_ready && !snapshot_overflow),.o_snapshot_data(o_s16_snapshot_data),
-      .o_pending(snapshot_pending),.o_snapshot_overflow(snapshot_overflow));
     assign o_s16_accum_error=s16_dw_active && snapshot_overflow;
     assign o_s16_snapshot_valid=snapshot_valid_internal && !snapshot_overflow && !state_failed;
     assign o_s16_snapshot_count=5'(active);

@@ -68,7 +68,7 @@ module requant_compute_lane #(
     logic [p_stages-1:0] valid_q;
     logic [p_stages-2:0] lane_enable_q;
     logic [p_stages-1:0] wide_error_q;
-    logic [p_stages-1:0] s16_mode_q;
+    logic [p_stages-2:0] wide_mode_q;
     logic signed [31:0] active_offset;
     logic signed [31:0] active_min;
     logic signed [31:0] active_max;
@@ -163,6 +163,7 @@ module requant_compute_lane #(
             assign active_offset      = i_dst_offset;
             assign active_min         = i_activation_min;
             assign active_max         = i_activation_max;
+            wire logic _unused_ext_s16 = &{1'b0, i_s16};
         end else begin : g_int_bounds
             logic signed [31:0] offset_q  [p_stages-2];
             logic signed [31:0] minimum_q [p_stages-1];
@@ -304,13 +305,17 @@ module requant_compute_lane #(
     end
 
     // 有效位与尾列掩码随算术共同暂停，复位或清除时清空整条流水。
+    wire logic wide_bounds_err_s6 = p_enable_wide && p_external_bounds &&
+        wide_mode_q[p_stages-2] && ($signed(active_min) > $signed(active_max));
+    wire logic wide_err_s6 = p_enable_wide && (wide_error_q[p_stages-2] || wide_bounds_err_s6);
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             valid_q         <= '0;
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
-            s16_mode_q      <= '0;
+            wide_mode_q     <= '0;
             s8_q            <= '0;
             s16_q           <= '0;
         end else if (i_clear) begin
@@ -318,7 +323,7 @@ module requant_compute_lane #(
             lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
-            s16_mode_q      <= '0;
+            wide_mode_q     <= '0;
             s8_q            <= '0;
             s16_q           <= '0;
         end else if (i_en) begin
@@ -328,14 +333,15 @@ module requant_compute_lane #(
                 wide_error_s1_q <= (i_valid && i_wide_mode) &&
                     ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
                      (i_wide_shift < -7'sd31) || (i_wide_shift > 7'sd7) ||
-                     ($signed(i_activation_min) > $signed(i_activation_max)));
-                wide_error_q <= {wide_error_q[p_stages-2:1], wide_error_s1_q, 1'b0};
+                     (!p_external_bounds && ($signed(i_activation_min) > $signed(i_activation_max))));
+                wide_error_q <= {wide_err_s6, wide_error_q[p_stages-3:1], wide_error_s1_q, 1'b0};
+                wide_mode_q  <= p_external_bounds ? {wide_mode_q[p_stages-3:0], i_valid && i_wide_mode} : '0;
             end else begin
                 wide_error_s1_q <= 1'b0;
                 wide_error_q    <= '0;
+                wide_mode_q     <= '0;
             end
-            s16_mode_q <= {s16_mode_q[p_stages-2:0], i_s16};
-            if (!lane_enable_q[p_stages-2] || (p_enable_wide && wide_error_q[p_stages-2])) begin
+            if (!lane_enable_q[p_stages-2] || wide_err_s6) begin
                 s8_q  <= '0;
                 s16_q <= '0;
             end else begin

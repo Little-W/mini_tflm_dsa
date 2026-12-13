@@ -64,7 +64,7 @@ module vector_quant_params #(
                     regfile_i_wr_en = i_wr_en && (i_wr_multiplier || i_wr_shift) &&
                         write_index[word_index] < p_word_index_width'(p_entries) &&
                         write_index[word_index] < p_word_index_width'(i_active);
-                    regfile_i_wr_addr = p_row_width'(write_index[word_index] / p_banks);
+                    regfile_i_wr_addr = p_row_width'(write_index[word_index] / p_word_index_width'(p_banks));
                     regfile_i_wr_data = write_data[word_index];
                 end
             end
@@ -85,7 +85,7 @@ module vector_quant_params #(
                 end
                 assign bank_parallel_data[bank_index][row] = channel_data[row];
             end
-            assign bank_read_data[bank_index] = channel_data[p_row_width'(i_rd_index / p_banks)];
+            assign bank_read_data[bank_index] = channel_data[p_row_width'(i_rd_index / p_read_index_width'(p_banks))];
                 end
     end
 
@@ -1241,7 +1241,7 @@ module vector_engine_operand_store #(
   assign accumulator_compute_fire = (state_compute_commit && !i_zo_ema && (!vector_hadamard || !writeback_busy)) ||
       (dw_commit_vld && !state_failed && !dw_snapshot_fire);
   assign accumulator_init_fire = state_output_init || state_vector_init || dw_snapshot_fire;
-  assign accumulator_bias_selected = depthwise && (state_output_init || dw_snapshot_fire);
+  assign accumulator_bias_selected = depthwise && !c.vector_s16 && (state_output_init || dw_snapshot_fire);
   always_comb begin
     accumulator_init_data = 32'sd0;
     if (state_output_init) begin
