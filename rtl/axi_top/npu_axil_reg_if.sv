@@ -759,7 +759,11 @@ module npu_axil_reg_if #(
 
 `ifndef ASIC_SYNTHESIS
             if (shadow_wr_fire) begin
-                shadow_written_q[wr_shadow_idx] <= 1'b1;
+                for (int s = 0; s < 64; s++) begin
+                    if (wr_shadow_idx == 6'(s)) begin
+                        shadow_written_q[s] <= 1'b1;
+                    end
+                end
             end
 `endif
 

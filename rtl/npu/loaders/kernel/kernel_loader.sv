@@ -378,7 +378,7 @@ module kernel_loader #(
   assign buf_load_start = dma_start;
   assign response_accept = response_slots_active[ext_dma_wr_slot] && !cache_flush &&
       (!managed_mode || !transfer_discard);
-  assign dma_done = cache_hit_done || (raw_dma_done && response_accept &&
+  assign dma_done = cache_hit_done || (row_emit_done_q && !cache_flush &&
       (!managed_mode || (transfer_active && !transfer_prefetch)));
   assign weight_data_valid = buf_weight_data_valid && !cache_flush &&
       (!managed_mode || (demand_confirmed && !init_cfg));
@@ -422,8 +422,14 @@ module kernel_loader #(
       cache_hit_done <= 1'b0;
     end else begin
       cache_hit_done <= cache_hit_fire;
-      if (buf_load_commit) response_slots_active[buf_load_commit_slot] <= 1'b0;
-      if (dma_start) response_slots_active[buf_load_slot] <= 1'b1;
+      if (buf_load_commit) begin
+        if (buf_load_commit_slot == 1'b0) response_slots_active[0] <= 1'b0;
+        else response_slots_active[1] <= 1'b0;
+      end
+      if (dma_start) begin
+        if (buf_load_slot == 1'b0) response_slots_active[0] <= 1'b1;
+        else response_slots_active[1] <= 1'b1;
+      end
     end
   end
 
@@ -631,6 +637,11 @@ module kernel_loader #(
   logic signed [DATA_WIDTH-1:0] row_acc [SIZE];
   logic signed [DATA_WIDTH-1:0] row_acc_data [SIZE];
   logic row_finish_q;
+  logic row_emit_valid_q;
+  logic row_emit_done_q;
+  logic row_emit_slot_q;
+  logic [$clog2(SIZE)-1:0] row_emit_idx_q;
+  logic [p_dimension_width-1:0] row_emit_logical_cols_q;
   logic signed [DATA_WIDTH-1:0] row_emit_n [SIZE];
   logic beat_valid;
   logic last_ext_beat;
@@ -639,8 +650,8 @@ module kernel_loader #(
 
       // The buffer registers each assembled row before writing its RAM.
       // Completion uses the same register stage as the final row.
-      assign dma_row_valid = last_ext_beat;
-      assign dma_row_idx = ext_dma_wr_row;
+      assign dma_row_valid = row_emit_valid_q && !cache_flush;
+      assign dma_row_idx = row_emit_idx_q;
       assign raw_dma_done = ext_dma_done;
       logic [3:0] zo_cls_cnt_q;
       logic [1:0] zo_tile_cnt_q;
@@ -675,7 +686,7 @@ module kernel_loader #(
           logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
           logic ge_127, le_m127, is_sat;
           logic coord_hit, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
-          x_val = row_emit_n[c];
+          x_val = row_acc_data[c];
           // ORCA-QZO v3.2: i_zo_coord_en automatically masks v2.0 RWH perturbation.
           zo_z_eff[c] = (i_zo_rwh_en && !i_zo_coord_en) ?
                         (i_zo_lfsr_z[c] ^ (^(i_zo_h_idx[3:0] & 4'(c))) ^ zo_h_tile_flip) :
@@ -702,7 +713,7 @@ module kernel_loader #(
           coord_lo_ovf   = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
           coord_eff_plus = zo_z_eff[c] ? !coord_hi_ovf : coord_lo_ovf;
           coord_val      = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
-          if (i_zo_perturb_en && (p_dimension_width'(c) < ext_dma_logical_cols_r[ext_dma_wr_slot])) begin
+          if (i_zo_perturb_en && (p_dimension_width'(c) < row_emit_logical_cols_q)) begin
             if (i_zo_coord_en) begin
               dma_row_data[c] = coord_hit ? coord_val : x_val;
             end else begin
@@ -790,6 +801,11 @@ module kernel_loader #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       row_finish_q <= 1'b0;
+      row_emit_valid_q <= 1'b0;
+      row_emit_done_q <= 1'b0;
+      row_emit_slot_q <= 1'b0;
+      row_emit_idx_q <= '0;
+      row_emit_logical_cols_q <= p_dimension_width'(SIZE);
       for (int bank = 0; bank < 2; bank++) begin
         ext_dma_valid_cols_r[bank] <= p_dimension_width'(SIZE);
         ext_dma_logical_cols_r[bank] <= p_dimension_width'(SIZE);
@@ -799,6 +815,13 @@ module kernel_loader #(
       end
     end else begin
       row_finish_q <= last_ext_beat;
+      row_emit_valid_q <= cache_flush ? 1'b0 : last_ext_beat;
+      row_emit_done_q  <= cache_flush ? 1'b0 : (raw_dma_done && response_accept);
+      if (last_ext_beat || (raw_dma_done && response_accept)) begin
+        row_emit_slot_q <= ext_dma_wr_slot;
+        row_emit_idx_q  <= ext_dma_wr_row;
+        row_emit_logical_cols_q <= ext_dma_logical_cols_r[ext_dma_wr_slot];
+      end
       if (dma_start) begin
         // 图像块保留完整行长度，归约尾部由零元素填充。
         ext_dma_valid_cols_r[buf_load_slot] <=
@@ -822,12 +845,12 @@ module kernel_loader #(
     .discard_head        (buf_discard_head),
     .load_start          (buf_load_start),
     .load_slot_id        (buf_load_slot),
-    .row_slot            (ext_dma_wr_slot),
-    .done_slot           (ext_dma_wr_slot),
+    .row_slot            (row_emit_slot_q),
+    .done_slot           (row_emit_slot_q),
     .row_valid           (dma_row_valid),
     .row_idx             (dma_row_idx),
     .row_data            (dma_row_data),
-    .load_done           (raw_dma_done && response_accept),
+    .load_done           (row_emit_done_q && !cache_flush),
     .send_start          (buf_send_start),
     .load_ready          (buf_load_ready),
     .load_commit         (buf_load_commit),

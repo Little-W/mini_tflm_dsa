@@ -48,12 +48,18 @@ module s16_avg_pool_pipelined #(
   assign difference = trial - {1'b0, divisor};
   assign remainder_next = quotient_bit ? difference[p_count_width-1:0] : trial[p_count_width-1:0];
   assign sign_bits = {1'b0, quotient} ^ {33{negative}};
+  wire signed [32:0] avg_min_ext = $signed({{17{activation_min[15]}}, activation_min});
+  wire signed [32:0] avg_max_ext = $signed({{17{activation_max[15]}}, activation_max});
+  wire               avg_lt_min  = (rounded_q < avg_min_ext);
+  wire               avg_gt_max  = (rounded_q > avg_max_ext);
+  wire               avg_min_gt  = (activation_min > activation_max);
   always_comb begin
-    clamped_value = rounded_q;
-    if (rounded_q < $signed({{17{activation_min[15]}}, activation_min}))
-      clamped_value = $signed({{17{activation_min[15]}}, activation_min});
-    if (clamped_value > $signed({{17{activation_max[15]}}, activation_max}))
-      clamped_value = $signed({{17{activation_max[15]}}, activation_max});
+    if (avg_gt_max || (avg_lt_min && avg_min_gt))
+      clamped_value = avg_max_ext;
+    else if (avg_lt_min)
+      clamped_value = avg_min_ext;
+    else
+      clamped_value = rounded_q;
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
@@ -235,12 +241,19 @@ module s16_pool_shared_finish #(
   assign request_fire = i_valid && o_ready;
   assign result_fire = o_valid && i_ready;
 
+  // 并行比较上下限（单级比较器替代两级串联 32-bit 进位链，保持 min>max 语义完全一致）。
+  wire signed [31:0] act_min_ext = $signed({{16{i_activation_min[15]}}, i_activation_min});
+  wire signed [31:0] act_max_ext = $signed({{16{i_activation_max[15]}}, i_activation_max});
+  wire               max_lt_min  = (i_value < act_min_ext);
+  wire               max_gt_max  = (i_value > act_max_ext);
+  wire               min_gt_max  = (i_activation_min > i_activation_max);
   always_comb begin
-    max_clamped = i_value;
-    if (i_value < $signed({{16{i_activation_min[15]}},i_activation_min}))
-      max_clamped = $signed({{16{i_activation_min[15]}},i_activation_min});
-    if (max_clamped > $signed({{16{i_activation_max[15]}},i_activation_max}))
-      max_clamped = $signed({{16{i_activation_max[15]}},i_activation_max});
+    if (max_gt_max || (max_lt_min && min_gt_max))
+      max_clamped = act_max_ext;
+    else if (max_lt_min)
+      max_clamped = act_min_ext;
+    else
+      max_clamped = i_value;
   end
 
   s16_avg_pool_parallel #(.p_max_taps(p_max_taps), .p_count_width(p_count_width),

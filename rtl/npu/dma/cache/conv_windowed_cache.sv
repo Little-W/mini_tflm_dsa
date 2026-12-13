@@ -414,11 +414,10 @@ module conv_windowed_cache #(
   // --------------------------------------------------------------------------
   logic [WAY_W-1:0] demand_victim_way;
   logic [WAY_W-1:0] pf_victim_way;
-  logic [31:0]      launch_span_base;
-  logic [32:0]      launch_span_end;
-  logic [31:0]      launch_clipped_start;
-  logic [32:0]      launch_clipped_end;
-  logic [15:0]      launch_clipped_bytes;
+  localparam int SPAN_OFF_W = $clog2(LINE_BYTES) + 1;
+  logic [31:0]           launch_span_base;
+  logic [31:0]           launch_clipped_start;
+  logic [15:0]           launch_clipped_bytes;
 
   always_comb begin
     if (WAYS == 1) begin
@@ -442,17 +441,37 @@ module conv_windowed_cache #(
       end
     end
 
-    if (l1_launch_miss) begin
-      launch_span_base = bypass_q ? {l1_addr_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}} : l1_line_addr;
-      launch_span_end  = {1'b0, launch_span_base} + (bypass_q ? 33'(READ_BYTES) : 33'(LINE_BYTES));
-    end else begin
-      launch_span_base = pf_probe_addr_q;
-      launch_span_end  = {1'b0, pf_probe_addr_q} + 33'(LINE_BYTES);
-    end
+    begin
+      logic                  launch_use_read;
+      logic                  clip_start;
+      logic                  clip_end;
+      logic [SPAN_OFF_W-1:0] start_off;
+      logic [SPAN_OFF_W-1:0] end_off;
 
-    launch_clipped_start = (launch_span_base < base_q) ? base_q : launch_span_base;
-    launch_clipped_end   = (launch_span_end > {1'b0, end_q}) ? {1'b0, end_q} : launch_span_end;
-    launch_clipped_bytes = 16'(launch_clipped_end - {1'b0, launch_clipped_start});
+      // launch_span_base 始终按 READ_BYTES(bypass) 或 LINE_BYTES(cache) 对齐，
+      // 因此 (base + span_len > end_q) 等价于高位块号 >= end_q 高位块号，
+      // 彻底消除 33-bit 加法 -> 33-bit 比较 -> 16-bit 减法的三级串行路径。
+      launch_use_read = l1_launch_miss && bypass_q;
+      if (l1_launch_miss) begin
+        launch_span_base = bypass_q ? {l1_addr_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}} : l1_line_addr;
+      end else begin
+        launch_span_base = pf_probe_addr_q;
+      end
+
+      clip_start = (launch_span_base < base_q);
+      if (launch_use_read) begin
+        clip_end  = (launch_span_base[31:READ_SHIFT] >= end_q[31:READ_SHIFT]);
+        start_off = clip_start ? SPAN_OFF_W'(base_q[READ_SHIFT-1:0]) : '0;
+        end_off   = clip_end   ? SPAN_OFF_W'(end_q[READ_SHIFT-1:0])  : SPAN_OFF_W'(READ_BYTES);
+      end else begin
+        clip_end  = (launch_span_base[31:LB] >= end_q[31:LB]);
+        start_off = clip_start ? SPAN_OFF_W'(base_q[LB-1:0]) : '0;
+        end_off   = clip_end   ? SPAN_OFF_W'(end_q[LB-1:0])  : SPAN_OFF_W'(LINE_BYTES);
+      end
+
+      launch_clipped_start = clip_start ? base_q : launch_span_base;
+      launch_clipped_bytes = 16'(end_off - start_off);
+    end
   end
 
   // --------------------------------------------------------------------------

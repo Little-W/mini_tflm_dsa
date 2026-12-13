@@ -116,9 +116,11 @@ module ps_result_ring_bridge #(
     logic [PTR_W-1:0]       free_rows_q;
     logic                   ws_non_empty_q;
     logic [p_ring_rows-1:0] ws_row_inplace_q;
+    logic                   ws_rd_inplace_q;     // 预寄存 ws_row_inplace_q[ws_rd_idx]，消除 64:1 读多路器
     logic [PTR_W-1:0]       ws_inplace_cnt_q;
     logic                   ws_inplace_nonzero_q;
     logic                   ws_seg_ready_q;
+    logic                   seg_cnt_eq1_q;       // 预寄存 (seg_cnt_q == 1)，切断 seg_pop -> seg_can_extend 串联
 
     // WS 原地覆写 8 项 RLE 段队列（替代 64x12-bit ws_row_addr_q）
     logic [p_ps_addr_width-1:0] seg_base_q      [SEG_DEPTH];
@@ -266,16 +268,20 @@ module ps_result_ring_bridge #(
     wire logic [SEG_PTR_W-1:0]       seg_tail_idx       = seg_wr_ptr_q - SEG_PTR_W'(1);
     wire logic                       ws_inplace_wr      = gemm_wr_fire && !i_is_mode && i_gemm_inplace_valid;
     wire logic                       ws_non_inplace_wr  = gemm_wr_fire && !i_is_mode && !i_gemm_inplace_valid;
+    wire logic                       ws_rd_is_seg_end   = (ws_rd_idx == seg_end_ptr_q[seg_rd_ptr_q]);
     wire logic                       ws_inplace_rd_done = ws_fetch_grant &&
-        i_fetch_row_done && ws_row_inplace_q[ws_rd_idx];
-    wire logic                       seg_pop            = ws_inplace_rd_done && (ws_rd_idx == seg_end_ptr_q[seg_rd_ptr_q]);
-    wire logic                       seg_can_extend     = seg_wr_open_q && (seg_cnt_q != '0) &&
-        !(seg_pop && (seg_cnt_q == SEG_CNT_W'(1))) &&
+        i_fetch_row_done && ws_rd_inplace_q;
+    wire logic                       seg_pop            = ws_inplace_rd_done && ws_rd_is_seg_end;
+    // seg_can_extend_base 不依赖 i_fetch_req / seg_pop，将 seg_pop 隔离在末级单级 LUT
+    wire logic                       seg_can_extend_base = seg_wr_open_q && (seg_cnt_q != '0) &&
         (wr_addr_eff == seg_wr_expect_addr_q) &&
         (ws_wr_idx != seg_start_ptr_q[seg_tail_idx]);
-    wire logic                       seg_push           = ws_inplace_wr && !seg_can_extend;
+    wire logic                       seg_push_no_pop    = ws_inplace_wr && !seg_can_extend_base;
+    wire logic                       seg_push           = seg_push_no_pop || (ws_inplace_wr && seg_pop && seg_cnt_eq1_q);
+    wire logic                       seg_cnt_inc        = seg_push_no_pop && !seg_pop;
+    wire logic                       seg_cnt_dec        = seg_pop && (!ws_inplace_wr || (!seg_cnt_eq1_q && seg_can_extend_base));
     wire logic [ROW_W-1:0]           ws_inplace_off     = ws_rd_idx - seg_start_ptr_q[seg_rd_ptr_q];
-    wire logic [p_ps_addr_width-1:0] ws_rd_addr         = ws_row_inplace_q[ws_rd_idx] ?
+    wire logic [p_ps_addr_width-1:0] ws_rd_addr         = ws_rd_inplace_q ?
         (seg_base_q[seg_rd_ptr_q] + p_ps_addr_width'(ws_inplace_off)) :
         (i_ring_base_addr + p_ps_addr_width'(ws_rd_idx));
 
@@ -359,8 +365,12 @@ module ps_result_ring_bridge #(
     wire logic is_slot_pop  = o_fetch_grant && !o_fetch_is_dw && i_is_mode && i_fetch_row_done;
 
     logic [PTR_W-1:0]      free_rows_n;
+    logic                  ws_non_empty_n;
     logic [PTR_W-1:0]      ws_inplace_cnt_n;
+    logic                  ws_inplace_nonzero_n;
     logic [SEG_CNT_W-1:0]  seg_cnt_n;
+    logic                  ws_seg_ready_n;
+    logic                  seg_cnt_eq1_n;
     logic [TILE_SLOTS-1:0] is_slot_ready_n;
     logic [TILE_SLOTS-1:0] is_slot_inplace_n;
     logic [SLOT_W-1:0]     is_wr_slot_n;
@@ -372,21 +382,51 @@ module ps_result_ring_bridge #(
 
     always_comb begin
         case ({ws_wr_inc, ws_rd_inc})
-            2'b10:   free_rows_n = free_rows_q - PTR_W'(1);
-            2'b01:   free_rows_n = free_rows_q + PTR_W'(1);
-            default: free_rows_n = free_rows_q;
+            2'b10: begin
+                free_rows_n    = free_rows_q - PTR_W'(1);
+                ws_non_empty_n = 1'b1;
+            end
+            2'b01: begin
+                free_rows_n    = free_rows_q + PTR_W'(1);
+                ws_non_empty_n = (free_rows_q != PTR_W'(p_ring_rows - 1));
+            end
+            default: begin
+                free_rows_n    = free_rows_q;
+                ws_non_empty_n = ws_non_empty_q;
+            end
         endcase
 
         case ({ws_inplace_wr, ws_inplace_rd_done})
-            2'b10:   ws_inplace_cnt_n = ws_inplace_cnt_q + PTR_W'(1);
-            2'b01:   ws_inplace_cnt_n = ws_inplace_cnt_q - PTR_W'(1);
-            default: ws_inplace_cnt_n = ws_inplace_cnt_q;
+            2'b10: begin
+                ws_inplace_cnt_n     = ws_inplace_cnt_q + PTR_W'(1);
+                ws_inplace_nonzero_n = 1'b1;
+            end
+            2'b01: begin
+                ws_inplace_cnt_n     = ws_inplace_cnt_q - PTR_W'(1);
+                ws_inplace_nonzero_n = (ws_inplace_cnt_q != PTR_W'(1));
+            end
+            default: begin
+                ws_inplace_cnt_n     = ws_inplace_cnt_q;
+                ws_inplace_nonzero_n = ws_inplace_nonzero_q;
+            end
         endcase
 
-        case ({seg_push, seg_pop})
-            2'b10:   seg_cnt_n = seg_cnt_q + SEG_CNT_W'(1);
-            2'b01:   seg_cnt_n = seg_cnt_q - SEG_CNT_W'(1);
-            default: seg_cnt_n = seg_cnt_q;
+        case ({seg_cnt_inc, seg_cnt_dec})
+            2'b10: begin
+                seg_cnt_n      = seg_cnt_q + SEG_CNT_W'(1);
+                ws_seg_ready_n = (seg_cnt_q < SEG_CNT_W'(SEG_DEPTH - 2));
+                seg_cnt_eq1_n  = (seg_cnt_q == SEG_CNT_W'(0));
+            end
+            2'b01: begin
+                seg_cnt_n      = seg_cnt_q - SEG_CNT_W'(1);
+                ws_seg_ready_n = (seg_cnt_q <= SEG_CNT_W'(SEG_DEPTH - 1));
+                seg_cnt_eq1_n  = (seg_cnt_q == SEG_CNT_W'(2));
+            end
+            default: begin
+                seg_cnt_n      = seg_cnt_q;
+                ws_seg_ready_n = ws_seg_ready_q;
+                seg_cnt_eq1_n  = seg_cnt_eq1_q;
+            end
         endcase
 
         is_slot_ready_n   = is_slot_ready_q;
@@ -431,9 +471,11 @@ module ps_result_ring_bridge #(
             free_rows_q          <= PTR_W'(p_ring_rows);
             ws_non_empty_q       <= 1'b0;
             ws_row_inplace_q     <= '0;
+            ws_rd_inplace_q      <= 1'b0;
             ws_inplace_cnt_q     <= '0;
             ws_inplace_nonzero_q <= 1'b0;
             ws_seg_ready_q       <= 1'b1;
+            seg_cnt_eq1_q        <= 1'b0;
             seg_wr_ptr_q         <= '0;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
@@ -472,9 +514,11 @@ module ps_result_ring_bridge #(
             free_rows_q          <= PTR_W'(p_ring_rows);
             ws_non_empty_q       <= 1'b0;
             ws_row_inplace_q     <= '0;
+            ws_rd_inplace_q      <= 1'b0;
             ws_inplace_cnt_q     <= '0;
             ws_inplace_nonzero_q <= 1'b0;
             ws_seg_ready_q       <= 1'b1;
+            seg_cnt_eq1_q        <= 1'b0;
             seg_wr_ptr_q         <= '0;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
@@ -543,17 +587,26 @@ module ps_result_ring_bridge #(
                 seg_rd_ptr_q <= seg_rd_ptr_q + SEG_PTR_W'(1);
             end
             seg_cnt_q            <= seg_cnt_n;
-            ws_seg_ready_q       <= (seg_cnt_n < SEG_CNT_W'(SEG_DEPTH - 1));
+            ws_seg_ready_q       <= ws_seg_ready_n;
+            seg_cnt_eq1_q        <= seg_cnt_eq1_n;
 
-            // WS 水位线与原地覆写预计算寄存器同拍更新
+            // WS 水位线与原地覆写预计算寄存器同拍更新（直连单级判定，跳过宽位加减法器）
             free_rows_q          <= free_rows_n;
-            ws_non_empty_q       <= (free_rows_n != PTR_W'(p_ring_rows));
+            ws_non_empty_q       <= ws_non_empty_n;
             ws_inplace_cnt_q     <= ws_inplace_cnt_n;
-            ws_inplace_nonzero_q <= (ws_inplace_cnt_n != '0);
+            ws_inplace_nonzero_q <= ws_inplace_nonzero_n;
+
+            // 预寄存 ws_row_inplace_q[ws_rd_idx]（与 ws_row_inplace_q 和 rd_ptr_q 严格 0-cycle-delta 等价）
+            if (ws_rd_inc) begin
+                ws_rd_inplace_q <= (ws_wr_inc && (ws_wr_idx == (ws_rd_idx + ROW_W'(1)))) ?
+                    i_gemm_inplace_valid : ws_row_inplace_q[ws_rd_idx + ROW_W'(1)];
+            end else if (ws_wr_inc && (ws_wr_idx == ws_rd_idx)) begin
+                ws_rd_inplace_q <= i_gemm_inplace_valid;
+            end
 
             // IS 槽位与原地覆写忙标志预计算寄存器同拍更新
             is_inplace_any_q     <= is_inplace_any_n;
-            inplace_busy_q       <= (i_is_mode && !i_dw_enable) ? is_inplace_any_n : (ws_inplace_cnt_n != '0);
+            inplace_busy_q       <= (i_is_mode && !i_dw_enable) ? is_inplace_any_n : ws_inplace_nonzero_n;
             is_free_slots_q      <= is_free_slots_n;
             is_free_slots_eff_q  <= is_free_slots_eff_n;
 

@@ -3,21 +3,22 @@
 
 // ============================================================================
 // 模块名称: conv_serial_divmod
-// 功能概述: 轻量级共享 2-bit/cycle 串行无符号除模单元（32b / 16b -> 32b 商 + 16b 余数）。
-//           提供 1 周期快速路径（dividend < divisor），其余情况最多 16 周期完成。
+// 功能概述: 轻量级共享 Radix-4（2-bit/cycle）串行无符号除模单元（32b / 16b -> 32b 商 + 16b 余数）。
+//           提供 1 周期快速路径（dividend < divisor 或 divisor == 1），其余情况最多 16 周期完成。
+//           通过预寄存 3*divisor 并在单级并行比较 {1x, 2x, 3x}，将组合深度由两级串行减法降至单级。
 // 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
 // 综合说明: 100% ASIC-First 可综合 SystemVerilog，全部端口显式声明 wire。
 // ============================================================================
 module conv_serial_divmod (
-  input  wire        clk,
-  input  wire        rst_n,
-  input  wire        i_start,
-  input  wire [31:0] i_dividend,
-  input  wire [15:0] i_divisor,
-  output wire        o_busy,
-  output wire        o_done,
-  output wire [31:0] o_quotient,
-  output wire [15:0] o_remainder
+  input  wire        clk,         // 工作时钟
+  input  wire        rst_n,       // 异步低有效复位
+  input  wire        i_start,     // 启动除模运算脉冲
+  input  wire [31:0] i_dividend,  // 32 位无符号被除数
+  input  wire [15:0] i_divisor,   // 16 位无符号除数
+  output wire        o_busy,      // 运算进行中标志
+  output wire        o_done,      // 运算完成单拍脉冲
+  output wire [31:0] o_quotient,  // 32 位商输出
+  output wire [15:0] o_remainder  // 16 位余数输出
 );
   logic        busy_q;
   logic        done_q;
@@ -25,35 +26,49 @@ module conv_serial_divmod (
   logic [31:0] quot_q;
   logic [16:0] rem_q;
   logic [15:0] div_q;
+  logic [17:0] div_3x_q; // 预寄存 3*div_q，用于单级并行 Radix-4 试商
 
-  logic [16:0] rem_s1_shift;
-  logic        sub_s1_ge;
-  logic [16:0] rem_after_s1;
-  logic [16:0] rem_s2_shift;
-  logic        sub_s2_ge;
-  logic [16:0] rem_after_s2;
+  logic [18:0] r2_val;
+  logic [18:0] diff_1x;
+  logic [18:0] diff_2x;
+  logic [18:0] diff_3x;
+  logic [1:0]  q_bits_nxt;
+  logic [16:0] rem_nxt;
 
   always_comb begin
-    rem_s1_shift = {rem_q[15:0], quot_q[31]};
-    sub_s1_ge    = (rem_s1_shift >= {1'b0, div_q});
-    rem_after_s1 = sub_s1_ge ? (rem_s1_shift - {1'b0, div_q}) : rem_s1_shift;
+    r2_val  = {1'b0, rem_q[15:0], quot_q[31:30]};
+    diff_1x = r2_val - {3'b000, div_q};
+    diff_2x = r2_val - {2'b00, div_q, 1'b0};
+    diff_3x = r2_val - {1'b0, div_3x_q};
 
-    rem_s2_shift = {rem_after_s1[15:0], quot_q[30]};
-    sub_s2_ge    = (rem_s2_shift >= {1'b0, div_q});
-    rem_after_s2 = sub_s2_ge ? (rem_s2_shift - {1'b0, div_q}) : rem_s2_shift;
+    if (!diff_3x[18]) begin
+      q_bits_nxt = 2'b11;
+      rem_nxt    = diff_3x[16:0];
+    end else if (!diff_2x[18]) begin
+      q_bits_nxt = 2'b10;
+      rem_nxt    = diff_2x[16:0];
+    end else if (!diff_1x[18]) begin
+      q_bits_nxt = 2'b01;
+      rem_nxt    = diff_1x[16:0];
+    end else begin
+      q_bits_nxt = 2'b00;
+      rem_nxt    = r2_val[16:0];
+    end
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      busy_q <= 1'b0;
-      done_q <= 1'b0;
-      step_q <= 5'd0;
-      quot_q <= 32'd0;
-      rem_q  <= 17'd0;
-      div_q  <= 16'd1;
+      busy_q   <= 1'b0;
+      done_q   <= 1'b0;
+      step_q   <= 5'd0;
+      quot_q   <= 32'd0;
+      rem_q    <= 17'd0;
+      div_q    <= 16'd1;
+      div_3x_q <= 18'd3;
     end else begin
       done_q <= 1'b0;
       if (i_start) begin
+        div_3x_q <= {2'b00, i_divisor} + {1'b0, i_divisor, 1'b0};
         if ((i_divisor == 16'd0) || (i_dividend < {16'd0, i_divisor})) begin
           busy_q <= 1'b0;
           done_q <= 1'b1;
@@ -74,8 +89,8 @@ module conv_serial_divmod (
           div_q  <= i_divisor;
         end
       end else if (busy_q) begin
-        quot_q <= {quot_q[29:0], sub_s1_ge, sub_s2_ge};
-        rem_q  <= rem_after_s2;
+        quot_q <= {quot_q[29:0], q_bits_nxt};
+        rem_q  <= rem_nxt;
         if (step_q == 5'd1) begin
           busy_q <= 1'b0;
           done_q <= 1'b1;

@@ -150,11 +150,20 @@ module bias_loader_buffer #(
   logic [GROUP_ADDR_W-1:0] current_word_base;
   logic [GROUP_ADDR_W-1:0] scalar_word_base;
   logic scalar_bank;
-  logic [GROUP_ADDR_W-1:0] scalar_request_word;
-  logic scalar_request_bank;
+  logic [GROUP_ADDR_W-1:0] scalar_cont_word;
   logic [WORD_INDEX_W-1:0] scalar_half_q;
+  logic [WORD_INDEX_W-1:0] scalar_start_word_half;
+  logic [WORD_INDEX_W-1:0] scalar_cont_word_half;
   logic [WORD_INDEX_W-1:0] scalar_word_half;
-  logic [BANK_ADDR_W-1:0]  scalar_word_addr;
+  logic [BANK_ADDR_W-1:0]  scalar_start_word_addr;
+  logic [BANK_ADDR_W-1:0]  scalar_cont_word_addr;
+  logic [RAM_ADDR_W-1:0]   scalar_start_ram_addr;
+  logic [RAM_ADDR_W-1:0]   scalar_cont_ram_addr;
+  logic [RAM_ADDR_W-1:0]   ws_ram_addr;
+  logic                    rd_coll_scalar_start;
+  logic                    rd_coll_scalar_cont;
+  logic                    rd_coll_ws;
+  logic                    rd_collision;
   logic [BANK_ADDR_W-1:0]  ws_first_addr;
   logic [BANK_ADDR_W-1:0]  ws_next_addr;
   logic [RAM_ADDR_W-1:0]   read_address;
@@ -273,9 +282,7 @@ module bias_loader_buffer #(
       scalar_bank      <= active_bank;
     end
   end
-  assign scalar_request_word = group_read_start ? current_word_base :
-      scalar_word_base + group_read_idx;
-  assign scalar_request_bank = group_read_start ? active_bank : scalar_bank;
+  assign scalar_cont_word = scalar_word_base + group_read_idx;
 
   //! 2. Synchronous Storage
   //! ----------------------
@@ -332,22 +339,27 @@ module bias_loader_buffer #(
   endgenerate
 
   // 两个 bank 分别承担装载和执行，按字节写入并同步读取。
-  // u_storage 已启用 p_no_change_collision=1'b1，同址写入时由存储器内部统一抑制读使能并保持输出，
-  // 无需在外部重复构建 4 路比较器与 4-state case(^...) 冗余组合树。
+  // 三路候选读地址与写地址并行比较，再由 is_mode/group_read_start 在末级单 LUT 选择同址抑制，
+  // 避免 group_read_start 经过地址选择后再串行进入存储器内部地址比较器压迫 BRAM ENARDEN 建立时间。
   logic storage_i_wr_en, storage_i_rd_en;
   logic [RAM_ADDR_W-1:0] storage_i_wr_addr, storage_i_rd_addr;
   logic [RAM_WIDTH-1:0]  storage_i_wr_data, storage_o_rd_data;
   logic [RAM_BYTES-1:0]  storage_i_wr_mask;
-  assign storage_i_wr_en   = |write_enable;
-  assign storage_i_wr_addr = write_address;
-  assign storage_i_wr_data = write_data;
-  assign storage_i_wr_mask = write_enable;
-  assign storage_i_rd_en   = read_enable;
-  assign storage_i_rd_addr = read_address;
-  assign read_data         = storage_o_rd_data;
+  assign storage_i_wr_en      = |write_enable;
+  assign storage_i_wr_addr    = write_address;
+  assign storage_i_wr_data    = write_data;
+  assign storage_i_wr_mask    = write_enable;
+  assign rd_coll_scalar_start = storage_i_wr_en && (scalar_start_ram_addr == write_address);
+  assign rd_coll_scalar_cont  = storage_i_wr_en && (scalar_cont_ram_addr == write_address);
+  assign rd_coll_ws           = storage_i_wr_en && (ws_ram_addr == write_address);
+  assign rd_collision         = is_mode ?
+      (group_read_start ? rd_coll_scalar_start : rd_coll_scalar_cont) : rd_coll_ws;
+  assign storage_i_rd_en      = read_enable && !rd_collision;
+  assign storage_i_rd_addr    = read_address;
+  assign read_data            = storage_o_rd_data;
   regfile #(
       .p_data_width(RAM_WIDTH), .p_depth(2*(1<<BANK_ADDR_W)),
-      .p_addr_width(RAM_ADDR_W), .p_write_unit(8), .p_no_change_collision(1'b1)
+      .p_addr_width(RAM_ADDR_W), .p_write_unit(8), .p_no_change_collision(1'b0)
   ) u_storage (
       .clk(clk), .i_wr_en(storage_i_wr_en), .i_wr_addr(storage_i_wr_addr),
       .i_wr_data(storage_i_wr_data), .i_wr_mask(storage_i_wr_mask),
@@ -365,16 +377,23 @@ module bias_loader_buffer #(
   generate
     if (WORDS_PER_READ_POW2) begin : g_scalar_div_pow2
       if (WORDS_PER_READ > 1) begin : g_scalar_shift
-        assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word >> WORD_INDEX_W);
-        assign scalar_word_half = scalar_request_word[WORD_INDEX_W-1:0];
+        assign scalar_start_word_addr = BANK_ADDR_W'(current_word_base >> WORD_INDEX_W);
+        assign scalar_start_word_half = current_word_base[WORD_INDEX_W-1:0];
+        assign scalar_cont_word_addr  = BANK_ADDR_W'(scalar_cont_word >> WORD_INDEX_W);
+        assign scalar_cont_word_half  = scalar_cont_word[WORD_INDEX_W-1:0];
       end else begin : g_scalar_direct
-        assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word);
-        assign scalar_word_half = '0;
+        assign scalar_start_word_addr = BANK_ADDR_W'(current_word_base);
+        assign scalar_start_word_half = '0;
+        assign scalar_cont_word_addr  = BANK_ADDR_W'(scalar_cont_word);
+        assign scalar_cont_word_half  = '0;
       end
     end else begin : g_scalar_div_gen
-      assign scalar_word_addr = BANK_ADDR_W'(scalar_request_word / GROUP_ADDR_W'(WORDS_PER_READ));
-      assign scalar_word_half = WORD_INDEX_W'(scalar_request_word % GROUP_ADDR_W'(WORDS_PER_READ));
+      assign scalar_start_word_addr = BANK_ADDR_W'(current_word_base / GROUP_ADDR_W'(WORDS_PER_READ));
+      assign scalar_start_word_half = WORD_INDEX_W'(current_word_base % GROUP_ADDR_W'(WORDS_PER_READ));
+      assign scalar_cont_word_addr  = BANK_ADDR_W'(scalar_cont_word / GROUP_ADDR_W'(WORDS_PER_READ));
+      assign scalar_cont_word_half  = WORD_INDEX_W'(scalar_cont_word % GROUP_ADDR_W'(WORDS_PER_READ));
     end
+    assign scalar_word_half = group_read_start ? scalar_start_word_half : scalar_cont_word_half;
 
     if (READS_PER_BLOCK_POW2) begin : g_ws_addr_pow2
       if (READS_PER_BLOCK > 1) begin : g_ws_addr_shift
@@ -406,9 +425,12 @@ module bias_loader_buffer #(
   endgenerate
 
   // 首次读取直接选择块起点，后续地址独立递增，资格判断只选择最终地址。
+  assign scalar_start_ram_addr = {active_bank, scalar_start_word_addr};
+  assign scalar_cont_ram_addr  = {scalar_bank, scalar_cont_word_addr};
+  assign ws_ram_addr           = ws_read_start ?
+      {active_bank, ws_first_addr} : {ws_cache_bank, ws_next_addr};
   assign read_address = is_mode ?
-      {scalar_request_bank, scalar_word_addr} :
-      (ws_read_start ? {active_bank, ws_first_addr} : {ws_cache_bank, ws_next_addr});
+      (group_read_start ? scalar_start_ram_addr : scalar_cont_ram_addr) : ws_ram_addr;
   always_ff @(posedge clk) begin
     if (is_mode && !init_cfg)
       scalar_half_q <= scalar_word_half;

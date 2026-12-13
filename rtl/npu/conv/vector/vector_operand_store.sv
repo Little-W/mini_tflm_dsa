@@ -1266,8 +1266,11 @@ module vector_engine_operand_store #(
   assign accumulator_bias_write = accumulator_init_fire && accumulator_bias_selected;
   assign accumulator_constant_write = accumulator_init_fire && !accumulator_bias_selected;
   assign accumulator_commit_index = depthwise ? dw_commit_index : compute_index;
+  localparam bit p_fold_add_into_pe_mux = (p_pe_count >= p_add_lanes) && ((p_pe_count % p_add_lanes) == 0);
   for (genvar lane = 0; lane < p_pe_count; lane++) begin : g_acc_lane_mux
+    localparam int p_add_lane = lane % p_add_lanes;
     assign acc_lane_write_data[lane] =
+        (p_fold_add_into_pe_mux && i_add_vec_acc_we) ? i_add_vec_acc_wdata[p_add_lane] :
         i_zo_ema_write_en ? {16'd0, i_zo_ema_write_data} :
         i_soft_exp_write_en ? i_soft_exp_write_data :
         (({32{accumulator_compute_fire}} & pe_result[lane]) |
@@ -1294,7 +1297,8 @@ module vector_engine_operand_store #(
     wire entry_lo_we = scalar_entry_we || add_vec_entry_we || result_write_enable[entry] || write_enable;
     wire entry_use_bias = !scalar_entry_we && !add_vec_entry_we && accumulator_bias_write;
     wire entry_use_result = !scalar_entry_we && !add_vec_entry_we && result_write_enable[entry];
-    wire [31:0] entry_wdata = add_vec_entry_we ? i_add_vec_acc_wdata[p_add_lane_idx] : acc_lane_write_data[p_lane_index];
+    wire [31:0] entry_wdata = p_fold_add_into_pe_mux ? acc_lane_write_data[p_lane_index] :
+        (add_vec_entry_we ? i_add_vec_acc_wdata[p_add_lane_idx] : acc_lane_write_data[p_lane_index]);
     always_ff @(posedge clk) begin
       if (rst_n && entry_hi_we) begin
         acc_buf[entry][31:8] <= entry_use_bias ?

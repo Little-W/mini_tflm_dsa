@@ -1188,40 +1188,44 @@ module vector_engine #(
   assign o_vec_add_max        = c.activation_max;
   assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s1 || add_wb_s2);
   assign add_vec_wb_base      = ADD_LANES_POW2 ?
-      TILE_INDEX_W'(add_wb_grp << ADD_LANE_SHIFT) :
+      (TILE_INDEX_W'(add_wb_grp) << ADD_LANE_SHIFT) :
       TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
 
+  localparam int ADD_GRP_W = (ADD_GROUPS <= 1) ? 1 : $clog2(ADD_GROUPS);
+  wire [ADD_GRP_W-1:0] add_s1_grp_sel    = add_s1_grp[ADD_GRP_W-1:0];
+  wire [ADD_GRP_W-1:0] add_s2_grp_sel    = add_s2_grp[ADD_GRP_W-1:0];
+  wire [ADD_GRP_W-1:0] add_wb_s1_grp_sel = add_wb_s1_grp[ADD_GRP_W-1:0];
+  wire signed [8:0]    add_s01_offset    = add_launch_s0 ?
+      $signed(c.add.input1_offset[8:0]) : $signed(c.add.input2_offset[8:0]);
+
   for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
+    // 显式按组切片（TILE=16, ADD_LANES=4 时为 4:1 LUT6 单级多路器），避免 16:1 宽多路器膨胀。
+    logic signed [15:0] rhs_grp_slice [ADD_GROUPS];
+    logic signed [31:0] acc_grp_slice [ADD_GROUPS];
+    for (genvar grp = 0; grp < ADD_GROUPS; grp++) begin : g_add_grp_slice
+      assign rhs_grp_slice[grp] = rhs_buf[grp * ADD_LANES + lane];
+      assign acc_grp_slice[grp] = acc_buf[grp * ADD_LANES + lane];
+    end
     wire [4:0] lhs_elem_idx = ADD_LANES_POW2 ?
         ((add_s0_grp << ADD_LANE_SHIFT) + 5'(lane)) :
         (add_s0_grp * 5'(ADD_LANES) + 5'(lane));
     wire [$clog2(PE_COUNT)-1:0] lhs_pe_idx = PE_COUNT_POW2 ?
         lhs_elem_idx[$clog2(PE_COUNT)-1:0] :
-        $clog2(PE_COUNT)'(lhs_elem_idx % PE_COUNT);
-    wire [$clog2(TILE)-1:0] rhs_idx = ADD_LANES_POW2 ?
-        $clog2(TILE)'((add_s1_grp << ADD_LANE_SHIFT) + 5'(lane)) :
-        $clog2(TILE)'(add_s1_grp * 5'(ADD_LANES) + 5'(lane));
-    wire [$clog2(TILE)-1:0] s2_acc_idx = ADD_LANES_POW2 ?
-        $clog2(TILE)'((add_s2_grp << ADD_LANE_SHIFT) + 5'(lane)) :
-        $clog2(TILE)'(add_s2_grp * 5'(ADD_LANES) + 5'(lane));
-    wire [$clog2(TILE)-1:0] wb_s1_acc_idx = ADD_LANES_POW2 ?
-        $clog2(TILE)'((add_wb_s1_grp << ADD_LANE_SHIFT) + 5'(lane)) :
-        $clog2(TILE)'(add_wb_s1_grp * 5'(ADD_LANES) + 5'(lane));
-    wire signed [15:0] lhs_raw = input_lane[lhs_pe_idx];
-    wire signed [15:0] rhs_raw = rhs_buf[rhs_idx];
-    wire signed [8:0] lhs_s8_off = $signed({lhs_raw[7], lhs_raw[7:0]}) +
-                                   $signed(c.add.input1_offset[8:0]);
-    wire signed [8:0] rhs_s8_off = $signed({rhs_raw[7], rhs_raw[7:0]}) +
-                                   $signed(c.add.input2_offset[8:0]);
-    wire signed [31:0] lhs_val = add_s16 ? {{16{lhs_raw[15]}}, lhs_raw} :
-                                           {{23{lhs_s8_off[8]}}, lhs_s8_off};
-    wire signed [31:0] rhs_val = add_s16 ? {{16{rhs_raw[15]}}, rhs_raw} :
-                                           {{23{rhs_s8_off[8]}}, rhs_s8_off};
-    assign o_vec_add_value[lane]   = add_launch_s0 ? lhs_val :
-                                     add_launch_s1 ? rhs_val : acc_buf[s2_acc_idx];
-    assign add_vec_acc_wdata[lane] = add_wb_s0 ? i_vec_add_rounded[lane] :
-                                     add_wb_s1 ? (acc_buf[wb_s1_acc_idx] + i_vec_add_rounded[lane]) :
-                                     (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]});
+        $clog2(PE_COUNT)'(lhs_elem_idx % 5'(PE_COUNT));
+    wire signed [15:0] lhs_raw   = input_lane[lhs_pe_idx];
+    wire signed [15:0] rhs_raw   = rhs_grp_slice[add_s1_grp_sel];
+    wire signed [31:0] acc_s2    = acc_grp_slice[add_s2_grp_sel];
+    wire signed [31:0] acc_wb_s1 = acc_grp_slice[add_wb_s1_grp_sel];
+    // add_launch_s0 与 add_launch_s1 互斥，共享单路 9-bit 偏移加法器与符号扩展。
+    wire signed [15:0] s01_raw   = add_launch_s0 ? lhs_raw : rhs_raw;
+    wire signed [8:0]  s01_s8    = $signed({s01_raw[7], s01_raw[7:0]}) + add_s01_offset;
+    wire signed [31:0] s01_val   = add_s16 ? {{16{s01_raw[15]}}, s01_raw} :
+                                             {{23{s01_s8[8]}}, s01_s8};
+    assign o_vec_add_value[lane] = (add_launch_s0 || add_launch_s1) ? s01_val : acc_s2;
+    // 合并 add_wb_s0 (0 + rounded) 与 add_wb_s1 (acc + rounded) 为单加法器 + 2:1 多路器。
+    wire signed [31:0] wb_sum    = (add_wb_s1 ? acc_wb_s1 : 32'sd0) + i_vec_add_rounded[lane];
+    assign add_vec_acc_wdata[lane] = add_wb_s2 ?
+        (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]}) : wb_sum;
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
   // 在 DW_EXECUTE 且 s16_initialized 为高时，s16_initialize 与快照请求恒为零；
@@ -1438,6 +1442,8 @@ module vector_engine #(
   logic       zo_chunk_active;
   logic       zo_chunk_active_q;
   logic       zo_sr_step_pulse;
+  logic       zo_l1_pipe_valid_q;
+  logic [15:0] zo_l1_pipe_abs_q;
   logic [TILE-1:0] zo_rwh_z_tile;
 
   assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
@@ -1462,10 +1468,10 @@ module vector_engine #(
     zo_m_decay = i_zo_ema_nodecay ?
                  $signed({zo_m_cur[15], zo_m_cur}) :
                  ($signed({zo_m_cur[15], zo_m_cur}) - $signed({{4{zo_m_cur[15]}}, zo_m_cur[15:3]}));
-    zo_m_delta = zo_z_tile_q[compute_index[$clog2(TILE)-1:0]] ?
-                 $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8}) :
-                 -$signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
-    zo_m_sum   = zo_m_decay + zo_m_delta;
+    // 直接按符号位执行单级加/减，消除前置取反 CARRY4 链。
+    zo_m_delta = $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
+    zo_m_sum   = zo_z_tile_q[compute_index[$clog2(TILE)-1:0]] ?
+                 (zo_m_decay + zo_m_delta) : (zo_m_decay - zo_m_delta);
     if (!zo_chunk_active_q) begin
       zo_m_new = zo_m_cur;
     end else if (zo_m_sum > 17'sd32767) begin
@@ -1482,11 +1488,13 @@ module vector_engine #(
   end
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      zo_z_tile_q       <= '0;
-      zo_l1_abs_acc_q   <= 32'd0;
-      zo_cls_cnt_q      <= 4'd0;
-      zo_tile_cnt_q     <= 2'd0;
-      zo_chunk_active_q <= 1'b1;
+      zo_z_tile_q        <= '0;
+      zo_l1_pipe_valid_q <= 1'b0;
+      zo_l1_pipe_abs_q   <= 16'd0;
+      zo_l1_abs_acc_q    <= 32'd0;
+      zo_cls_cnt_q       <= 4'd0;
+      zo_tile_cnt_q      <= 2'd0;
+      zo_chunk_active_q  <= 1'b1;
     end else begin
       if (i_zo_seed_load || (state == IDLE)) begin
         zo_cls_cnt_q  <= 4'd0;
@@ -1503,9 +1511,21 @@ module vector_engine #(
         zo_chunk_active_q <= zo_chunk_active;
         if (zo_ema) zo_z_tile_q <= zo_rwh_z_tile;
       end
-      if (i_zo_seed_load) zo_l1_abs_acc_q <= 32'd0;
-      else if (zo_ema_write_en && zo_chunk_active_q)
-        zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_m_abs};
+      // 两级流水累加 L1 范数（Stage 1 寄存 zo_m_abs，Stage 2 累加至 zo_l1_abs_acc_q），
+      // 彻底打断 decay/delta -> clamp -> abs -> 32-bit acc 三级串联进位链；
+      // EXECUTE_COMMIT 后经 WRITE_PREP -> VECTOR_NEXT -> DONE 至少 4 拍，末项在 o_done 前自动排空。
+      if (i_zo_seed_load) begin
+        zo_l1_pipe_valid_q <= 1'b0;
+        zo_l1_abs_acc_q    <= 32'd0;
+      end else begin
+        zo_l1_pipe_valid_q <= zo_ema_write_en && zo_chunk_active_q;
+        if (zo_ema_write_en && zo_chunk_active_q) begin
+          zo_l1_pipe_abs_q <= zo_m_abs;
+        end
+        if (zo_l1_pipe_valid_q) begin
+          zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_l1_pipe_abs_q};
+        end
+      end
     end
   end
   zo_clz24 u_zo_clz24 (.i_val(zo_l1_abs_acc_q[29:6]), .o_clz(o_zo_clz_k));

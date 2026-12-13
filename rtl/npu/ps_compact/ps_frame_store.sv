@@ -262,8 +262,10 @@
     logic prepare_state_eligible;
     logic prepare_start, prepare_state_selected, prepare_read_state_selected;
     always_comb begin
-        frame_valid_after_complete = frame_valid;
-        frame_valid_after_complete[frame_id_q] = !frame_final_q;
+        for (int f = 0; f < FRAME_COUNT; f++) begin
+            frame_valid_after_complete[f] =
+                (frame_id_q == FRAME_ID_BITS'(f)) ? !frame_final_q : frame_valid[f];
+        end
     end
     // 当前帧完成资格先独立形成，容量状态只在接收事件末端参与选择。
     assign prepare_state_eligible = prepare_state_selected;

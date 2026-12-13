@@ -425,13 +425,20 @@ assign cfg_stream_offset = cfg_stream_is_mode ? i_rhs_zp :
         assign cfg_stream_compact = (p_ia_compact_enable != 0) && (p_ia_data_width == 16) &&
             cfg_stream_source_s8 && ($signed(cfg_stream_offset) >= -127) &&
             ($signed(cfg_stream_offset) <= 128);
-assign cfg_ps_row_tiles_s0 = (configuration.stream_k >> p_size_shift) +
-            p_reg_width'((configuration.stream_k & p_reg_width'(p_size-1)) != 0);
-assign cfg_ps_col_tiles_s0 = (configuration.stream_m >> p_size_shift) +
-            p_reg_width'((configuration.stream_m & p_reg_width'(p_size-1)) != 0);
-assign cfg_ps_r_s0 = configuration.ia_reuse < cfg_ps_row_tiles_s0 ?
+wire [p_reg_width-1:0] cfg_ps_row_floor_s0 = configuration.stream_k >> p_size_shift;
+wire                   cfg_ps_row_rem_s0   = (configuration.stream_k & p_reg_width'(p_size-1)) != 0;
+wire [p_reg_width-1:0] cfg_ps_col_floor_s0 = configuration.stream_m >> p_size_shift;
+wire                   cfg_ps_col_rem_s0   = (configuration.stream_m & p_reg_width'(p_size-1)) != 0;
+assign cfg_ps_row_tiles_s0 = cfg_ps_row_floor_s0 + p_reg_width'(cfg_ps_row_rem_s0);
+assign cfg_ps_col_tiles_s0 = cfg_ps_col_floor_s0 + p_reg_width'(cfg_ps_col_rem_s0);
+// 直接与移位后的整除商比较，消除“32位加一 -> 32位比较”的串行进位链。
+assign cfg_ps_r_s0 = (cfg_ps_row_rem_s0 ?
+            (configuration.ia_reuse <= cfg_ps_row_floor_s0) :
+            (configuration.ia_reuse < cfg_ps_row_floor_s0)) ?
             configuration.ia_reuse : cfg_ps_row_tiles_s0;
-assign cfg_ps_w_s0 = configuration.w_reuse < cfg_ps_col_tiles_s0 ?
+assign cfg_ps_w_s0 = (cfg_ps_col_rem_s0 ?
+            (configuration.w_reuse <= cfg_ps_col_floor_s0) :
+            (configuration.w_reuse < cfg_ps_col_floor_s0)) ?
             configuration.w_reuse : cfg_ps_col_tiles_s0;
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
@@ -798,7 +805,8 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 if (o_cfg_valid_q_int[0] && !o_cfg_valid_q_int[1]) begin
                     o_cfg_valid_q_int[1] <= 1'b1;
                     o_cfg_valid_q_int[0] <= 1'b0;
-                    cfg_ps_rows_s1 <= p_ps_row_count_width'(((cfg_ps_r_s0 + 1) << p_size_shift) - 1);
+                    // ((R + 1) << p_size_shift) - 1 等价于低 p_size_shift 位全 1 拼接，消除尾级加减法进位链。
+                    cfg_ps_rows_s1 <= p_ps_row_count_width'({cfg_ps_r_s0, {p_size_shift{1'b1}}});
                     cfg_ps_frames_s1 <= p_ps_frame_count_width'(cfg_ps_w_s0 + 1);
                 end
                 if (i_cfg_start_event) begin
