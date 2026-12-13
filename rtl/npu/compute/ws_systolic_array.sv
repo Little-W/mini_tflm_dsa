@@ -83,13 +83,9 @@ module ws_systolic_array #(
                     assign stationary_value = weight_pipe[row-1][column];
                     assign partial_sum = sum_pipe[row-1][column];
                 end
-                // Break long vertical B-cascade chains every 4 rows without FPGA pragmas:
-                // exchange-on-commit on rows 4, 8, 12 keeps weight_prefetch in standard FFs
-                // while preserving identical cycle-exact weights under full-block loading.
                 ws_systolic_cell #(
                     .DATA_IN_WIDTH(DATA_IN_WIDTH), .WEIGHT_WIDTH(WEIGHT_WIDTH),
-                    .ACC_WIDTH(ACC_WIDTH),
-                    .p_exchange_weights(p_exchange_weights || ((row > 0) && ((row % 4) == 0)))
+                    .ACC_WIDTH(ACC_WIDTH), .p_exchange_weights(p_exchange_weights)
                 ) ws_cell (
                     .clk(clk), .commit_weight(row_commit_weight),
                     .store_weight_req(store_weight_req_col[column] && row_load_enable),
