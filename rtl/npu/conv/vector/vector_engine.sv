@@ -1195,9 +1195,6 @@ module vector_engine #(
   wire [ADD_GRP_W-1:0] add_s1_grp_sel    = add_s1_grp[ADD_GRP_W-1:0];
   wire [ADD_GRP_W-1:0] add_s2_grp_sel    = add_s2_grp[ADD_GRP_W-1:0];
   wire [ADD_GRP_W-1:0] add_wb_s1_grp_sel = add_wb_s1_grp[ADD_GRP_W-1:0];
-  wire signed [8:0]    add_s01_offset    = add_launch_s0 ?
-      $signed(c.add.input1_offset[8:0]) : $signed(c.add.input2_offset[8:0]);
-
   for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
     // 显式按组切片（TILE=16, ADD_LANES=4 时为 4:1 LUT6 单级多路器），避免 16:1 宽多路器膨胀。
     logic signed [15:0] rhs_grp_slice [ADD_GROUPS];
@@ -1216,12 +1213,13 @@ module vector_engine #(
     wire signed [15:0] rhs_raw   = rhs_grp_slice[add_s1_grp_sel];
     wire signed [31:0] acc_s2    = acc_grp_slice[add_s2_grp_sel];
     wire signed [31:0] acc_wb_s1 = acc_grp_slice[add_wb_s1_grp_sel];
-    // add_launch_s0 与 add_launch_s1 互斥，共享单路 9-bit 偏移加法器与符号扩展。
-    wire signed [15:0] s01_raw   = add_launch_s0 ? lhs_raw : rhs_raw;
-    wire signed [8:0]  s01_s8    = $signed({s01_raw[7], s01_raw[7:0]}) + add_s01_offset;
-    wire signed [31:0] s01_val   = add_s16 ? {{16{s01_raw[15]}}, s01_raw} :
-                                             {{23{s01_s8[8]}}, s01_s8};
-    assign o_vec_add_value[lane] = (add_launch_s0 || add_launch_s1) ? s01_val : acc_s2;
+    // 并行计算 lhs/rhs 9-bit 偏移加法，消除 RAMD32 -> CARRY4 前的 LUT6 多路器级联。
+    wire signed [8:0]  lhs_s8    = $signed({lhs_raw[7], lhs_raw[7:0]}) + $signed(c.add.input1_offset[8:0]);
+    wire signed [8:0]  rhs_s8    = $signed({rhs_raw[7], rhs_raw[7:0]}) + $signed(c.add.input2_offset[8:0]);
+    wire signed [31:0] s0_val    = add_s16 ? {{16{lhs_raw[15]}}, lhs_raw} : {{23{lhs_s8[8]}}, lhs_s8};
+    wire signed [31:0] s1_val    = add_s16 ? {{16{rhs_raw[15]}}, rhs_raw} : {{23{rhs_s8[8]}}, rhs_s8};
+    assign o_vec_add_value[lane] = add_launch_s0 ? s0_val :
+                                   add_launch_s1 ? s1_val : acc_s2;
     // 合并 add_wb_s0 (0 + rounded) 与 add_wb_s1 (acc + rounded) 为单加法器 + 2:1 多路器。
     wire signed [31:0] wb_sum    = (add_wb_s1 ? acc_wb_s1 : 32'sd0) + i_vec_add_rounded[lane];
     assign add_vec_acc_wdata[lane] = add_wb_s2 ?

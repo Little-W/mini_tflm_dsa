@@ -260,9 +260,9 @@ module conv_windowed_cache #(
 
   // 写数据到 RAM 时（fill_st_q == FILL_DATA && span_rsp_valid）暂停新读以杜绝 SDP RAM 读写冲突
   assign span_req_valid = (fill_st_q == FILL_REQ);
+  // 仅在返回缓冲满且下游反压时于末拍背压，切断 l1_addr_q -> l1_matches_pf_fill -> AXI rready/arvalid 关键路径
   assign span_rsp_ready = (fill_st_q == FILL_DATA) &&
-                          !(span_rsp_last && fill_serves_demand && (fill_started_demand_q || fill_any_err) &&
-                            rsp_valid_q && !rsp_ready);
+                          !(span_rsp_last && rsp_valid_q && !rsp_ready);
   assign fill_beat_fire = (fill_st_q == FILL_DATA) && span_rsp_valid && span_rsp_ready;
   assign fill_complete  = fill_beat_fire && span_rsp_last;
   assign fill_any_err   = fill_err_q || span_rsp_error;

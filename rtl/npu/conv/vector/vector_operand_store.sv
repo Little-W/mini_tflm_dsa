@@ -649,9 +649,15 @@ module vector_engine_operand_store #(
       (state==vector_engine_control_pkg::ADD_CLAMP || state==vector_engine_control_pkg::ADD_STORE ? p_input_index_w'(compute_index+1'b1) : '0) :
       i_zo_ema ? p_input_index_w'(compute_index) :
       p_input_index_w'(soft_input_index);
-  assign input_bank_read_row = i_zo_upd || i_zo_ema || softmax_s8 ?
-      p_input_row_width'(input_scalar_index>>$clog2(p_input_banks)) :
-      p_input_row_width'(input_vector_base>>$clog2(p_input_banks));
+  // 在行空间直接计算分布式 RAM 读行号（input_read_base 低位对齐到 p_input_banks），缩短 active -> RAMD32/ADDRA 关键路径。
+  localparam int p_bank_row_shift = (p_input_banks > 1) ? $clog2(p_input_banks) : 0;
+  wire [p_input_row_width-1:0] rd_compute_row = p_input_row_width'(compute_index >> p_bank_row_shift);
+  wire [p_input_row_width-1:0] rd_spatial_row = p_input_row_width'(input_read_base >> p_bank_row_shift) + rd_compute_row;
+  wire [p_input_row_width-1:0] rd_pool_row      = p_input_row_width'(((p_input_index_w+1)'(pool_input_index) + (p_input_index_w+1)'(compute_index)) >> p_bank_row_shift);
+  wire [p_input_row_width-1:0] rd_scalar_row  = p_input_row_width'(input_scalar_index >> p_bank_row_shift);
+  assign input_bank_read_row = (i_zo_upd || i_zo_ema || softmax_s8) ? rd_scalar_row :
+      (state == vector_engine_control_pkg::EXECUTE && global_pool) ? rd_pool_row :
+      (spatial && !global_pool) ? rd_spatial_row : rd_compute_row;
   // ZO_UPD 在结果限幅周期准备下一项，ZO_EMA 在 EXECUTE 周期保存当前项，Softmax 在读取状态等待寄存数据。
   if (p_input_bank_storage) begin : g_add_input_prepare
     always_ff @(posedge clk) begin
