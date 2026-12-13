@@ -984,12 +984,20 @@ module vector_engine_control #(
   assign tap_last_increment = i_tap_last_increment;
   assign o_pe_op = pe_op;
   localparam int p_add_groups = p_tile / p_add_lanes;
-  wire [4:0] add_last_grp = 5'((active - p_active_count_w'(1)) / p_active_count_w'(p_add_lanes));
+  localparam bit p_add_lanes_pow2 = (p_add_lanes > 0) && ((p_add_lanes & (p_add_lanes - 1)) == 0);
+  localparam int p_add_lane_shift = (p_add_lanes > 1) ? $clog2(p_add_lanes) : 0;
+  wire [p_active_count_w-1:0] add_active_m1 = active - p_active_count_w'(1);
+  wire [4:0] add_last_grp = p_add_lanes_pow2 ?
+      5'(add_active_m1 >> p_add_lane_shift) :
+      5'(add_active_m1 / p_active_count_w'(p_add_lanes));
   wire [4:0] add_vec_done_step = 5'(14 + p_add_groups) + add_last_grp;
   wire [4:0] add_vec_next_step = add_vec_step_q + 5'd1;
+  wire [4:0] add_vec_next_elem = p_add_lanes_pow2 ?
+      (add_vec_next_step << p_add_lane_shift) :
+      (add_vec_next_step * 5'(p_add_lanes));
   wire [p_tile_index_w-1:0] add_vec_next_cidx =
       (add_vec_next_step < 5'(p_add_groups)) &&
-      ((add_vec_next_step * 5'(p_add_lanes)) >= 5'(p_pe_count)) ?
+      (add_vec_next_elem >= 5'(p_pe_count)) ?
       p_tile_index_w'(p_pe_count) : '0;
   assign o_add_vec_step = add_vec_step_q;
   assign o_reduce_acc = reduce_acc;

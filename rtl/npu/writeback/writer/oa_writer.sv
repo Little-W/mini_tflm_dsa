@@ -130,8 +130,7 @@ module oa_writer #(
     // 仅在 output_mask 全 1 时允许合入缓冲，读出阶段直接输出全 1 字节掩码，省去冗余掩码阵列。
     logic [BUS_WIDTH-1:0]     vce_coal_data_q [0:VCE_COAL_DEPTH-1];
     logic [REG_WIDTH-1:0]     vce_coal_base_q;
-    logic [REG_WIDTH-1:0]     vce_coal_next_q;
-    logic [REG_WIDTH-1:0]     vce_coal_prev_q;
+    logic [REG_WIDTH-1:0]     vce_coal_expect_addr_q; /* 预选下一拍期望连续地址（消除 vce_addr_contig 前置 32-bit 选通级） */
     logic                     vce_coal_next_same_4k_q;
     logic [VCE_COAL_CNT_W-1:0] vce_coal_cnt_q;
     logic [VCE_COAL_CNT_W-1:0] vce_coal_rd_idx_q;
@@ -171,17 +170,17 @@ module oa_writer #(
         (output_mask == {BYTE_PER_BEAT{1'b1}});
     assign vce_coal_empty      = (vce_coal_cnt_q == VCE_COAL_CNT_W'(0));
     assign vce_coal_full       = (vce_coal_cnt_q == VCE_COAL_CNT_W'(VCE_COAL_DEPTH));
-    // 当 vce_addr_contig 成立时，beat 0 比较 i_vce_addr == vce_coal_next_q，
-    // beat 1 比较 i_vce_addr == vce_coal_prev_q（等价于 i_vce_addr + BYTE_PER_BEAT == vce_coal_next_q）。
+    // vce_coal_expect_addr_q 在上一拍吸收时已按 vce_cur_is_last 预选为 vce_next_addr_w 或 vce_cur_addr。
     assign vce_same_4k_page    = vce_coal_next_same_4k_q;
-    assign vce_addr_contig     = (i_vce_addr == (vce_pix_beat_q ? vce_coal_prev_q : vce_coal_next_q));
+    assign vce_addr_contig     = (i_vce_addr == vce_coal_expect_addr_q);
     assign vce_can_append      = vce_beat_eligible && !vce_coal_full &&
                                  (vce_coal_empty || (vce_addr_contig && vce_same_4k_page));
     assign vce_need_flush      = !vce_coal_empty &&
                                  (vce_coal_full || i_vce_flush || !i_vce_mode ||
                                   (i_vce_beat_valid && !vce_can_append));
     assign vce_in_idle_or_done = (state == S_IDLE) || (state == S_DONE);
-    assign vce_absorb_fire     = vce_in_idle_or_done && !vce_need_flush &&
+    // 当 vce_can_append && i_vce_mode 成立时 !vce_need_flush 等价于 (vce_coal_empty || !i_vce_flush)，省去一级组合串联。
+    assign vce_absorb_fire     = vce_in_idle_or_done && (vce_coal_empty || !i_vce_flush) &&
                                  i_vce_mode && i_vce_beat_valid && vce_can_append;
     assign vce_coal_rd_valid   = vce_coal_draining_q && (vce_coal_rd_idx_q < vce_coal_cnt_q);
     assign vce_coal_rd_ptr     = vce_coal_rd_idx_q[VCE_COAL_IDX_W-1:0];
@@ -563,8 +562,7 @@ module oa_writer #(
             vce_wr_done_r             <= 1'b0;
             vce_wr_tag_r              <= 1'b0;
             vce_coal_base_q           <= '0;
-            vce_coal_next_q           <= '0;
-            vce_coal_prev_q           <= '0;
+            vce_coal_expect_addr_q    <= '0;
             vce_coal_next_same_4k_q   <= 1'b0;
             vce_coal_cnt_q            <= '0;
             vce_coal_rd_idx_q         <= '0;
@@ -578,8 +576,7 @@ module oa_writer #(
             if (init_cfg) begin
                 vce_active_q              <= 1'b0;
                 vce_coal_base_q           <= '0;
-                vce_coal_next_q           <= '0;
-                vce_coal_prev_q           <= '0;
+                vce_coal_expect_addr_q    <= '0;
                 vce_coal_next_same_4k_q   <= 1'b0;
                 vce_coal_cnt_q            <= '0;
                 vce_coal_rd_idx_q         <= '0;
@@ -626,8 +623,7 @@ module oa_writer #(
                             if (vce_coal_empty) begin
                                 vce_coal_base_q <= vce_cur_addr;
                             end
-                            vce_coal_prev_q         <= vce_cur_addr;
-                            vce_coal_next_q         <= vce_next_addr_w;
+                            vce_coal_expect_addr_q  <= vce_cur_is_last ? vce_next_addr_w : vce_cur_addr;
                             vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
                             vce_coal_cnt_q          <= vce_coal_cnt_q + VCE_COAL_CNT_W'(1);
                             if (vce_cur_is_last) begin
@@ -744,8 +740,7 @@ module oa_writer #(
                             if (vce_coal_empty) begin
                                 vce_coal_base_q <= vce_cur_addr;
                             end
-                            vce_coal_prev_q         <= vce_cur_addr;
-                            vce_coal_next_q         <= vce_next_addr_w;
+                            vce_coal_expect_addr_q  <= vce_cur_is_last ? vce_next_addr_w : vce_cur_addr;
                             vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
                             vce_coal_cnt_q          <= vce_coal_cnt_q + VCE_COAL_CNT_W'(1);
                             if (vce_cur_is_last) begin

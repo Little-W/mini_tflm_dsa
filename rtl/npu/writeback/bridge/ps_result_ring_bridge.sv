@@ -140,6 +140,7 @@ module ps_result_ring_bridge #(
     logic [3:0]             is_slot_last_row_q [TILE_SLOTS];
     logic                   is_inplace_any_q;
     logic                   inplace_busy_q; // 预寄存原地覆写忙标志（与 ws/is 状态同拍更新，切断 run_vector 组合路径）
+    logic [SLOT_W:0]        is_free_slots_q;     // 已寄存 IS 空闲分块槽位数（替代组合 popcount 树）
     logic [SLOT_W:0]        is_free_slots_eff_q;
 
     // VCE DW_CONV_2D 独立 2 项直通队列（旁路 Shared PS SRAM，消除端口争用与单项阻塞）
@@ -352,8 +353,10 @@ module ps_result_ring_bridge #(
     end
 
     // 同拍预计算次态（严格保持与主状态寄存器 0-cycle-delta 比特等价）
-    wire logic ws_wr_inc = gemm_wr_fire && !i_is_mode;
-    wire logic ws_rd_inc = o_fetch_grant && !o_fetch_is_dw && !i_is_mode && i_fetch_row_done;
+    wire logic ws_wr_inc    = gemm_wr_fire && !i_is_mode;
+    wire logic ws_rd_inc    = o_fetch_grant && !o_fetch_is_dw && !i_is_mode && i_fetch_row_done;
+    wire logic is_slot_push = gemm_wr_fire && i_is_mode && (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1)));
+    wire logic is_slot_pop  = o_fetch_grant && !o_fetch_is_dw && i_is_mode && i_fetch_row_done;
 
     logic [PTR_W-1:0]      free_rows_n;
     logic [PTR_W-1:0]      ws_inplace_cnt_n;
@@ -411,12 +414,11 @@ module ps_result_ring_bridge #(
         is_inplace_any_n = (|(is_slot_ready_n & is_slot_inplace_n)) ||
                            (is_wr_active_n && is_slot_inplace_n[is_wr_slot_n]);
 
-        is_free_slots_n = '0;
-        for (int s = 0; s < TILE_SLOTS; s++) begin
-            if (!is_slot_ready_n[s]) begin
-                is_free_slots_n = is_free_slots_n + (SLOT_W + 1)'(1);
-            end
-        end
+        case ({is_slot_push, is_slot_pop})
+            2'b10:   is_free_slots_n = is_free_slots_q - (SLOT_W + 1)'(1);
+            2'b01:   is_free_slots_n = is_free_slots_q + (SLOT_W + 1)'(1);
+            default: is_free_slots_n = is_free_slots_q;
+        endcase
         is_free_slots_eff_n = (is_wr_active_n && (is_free_slots_n != '0)) ?
             (is_free_slots_n - (SLOT_W + 1)'(1)) : is_free_slots_n;
     end
@@ -444,6 +446,7 @@ module ps_result_ring_bridge #(
             is_slot_inplace_q    <= '0;
             is_inplace_any_q     <= 1'b0;
             inplace_busy_q       <= 1'b0;
+            is_free_slots_q      <= (SLOT_W + 1)'(TILE_SLOTS);
             is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
             for (int s = 0; s < TILE_SLOTS; s++) begin
                 is_slot_base_q[s]     <= '0;
@@ -484,6 +487,7 @@ module ps_result_ring_bridge #(
             is_slot_inplace_q    <= '0;
             is_inplace_any_q     <= 1'b0;
             inplace_busy_q       <= 1'b0;
+            is_free_slots_q      <= (SLOT_W + 1)'(TILE_SLOTS);
             is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
@@ -550,6 +554,7 @@ module ps_result_ring_bridge #(
             // IS 槽位与原地覆写忙标志预计算寄存器同拍更新
             is_inplace_any_q     <= is_inplace_any_n;
             inplace_busy_q       <= (i_is_mode && !i_dw_enable) ? is_inplace_any_n : (ws_inplace_cnt_n != '0);
+            is_free_slots_q      <= is_free_slots_n;
             is_free_slots_eff_q  <= is_free_slots_eff_n;
 
             // 读指针与响应对齐更新

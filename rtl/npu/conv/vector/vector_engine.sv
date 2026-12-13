@@ -1150,8 +1150,14 @@ module vector_engine #(
 
   // 并行 ADD_S8 / ADD_S16 直接复用 vec_requant 的 ADD_LANES 路 requant_compute_lane（支持 4/8 通道自动适配）。
   localparam int ADD_GROUPS = TILE / ADD_LANES;
+  localparam bit ADD_LANES_POW2 = (ADD_LANES > 0) && ((ADD_LANES & (ADD_LANES - 1)) == 0);
+  localparam int ADD_LANE_SHIFT = (ADD_LANES > 1) ? $clog2(ADD_LANES) : 0;
+  localparam bit PE_COUNT_POW2  = (PE_COUNT > 0) && ((PE_COUNT & (PE_COUNT - 1)) == 0);
   wire add_s16 = add_s8 && c.vector_s16;
-  wire [4:0] add_last_grp = 5'((active - ACTIVE_COUNT_W'(1)) / ACTIVE_COUNT_W'(ADD_LANES));
+  wire [ACTIVE_COUNT_W-1:0] add_active_m1 = active - ACTIVE_COUNT_W'(1);
+  wire [4:0] add_last_grp = ADD_LANES_POW2 ?
+      5'(add_active_m1 >> ADD_LANE_SHIFT) :
+      5'(add_active_m1 / ACTIVE_COUNT_W'(ADD_LANES));
   wire add_in_mult = add_s8 && (state == ADD_MULT);
 
   wire add_launch_s0 = (add_vec_step <= add_last_grp);
@@ -1161,12 +1167,13 @@ module vector_engine #(
   wire add_wb_s1     = (add_vec_step >= 5'(6 + ADD_GROUPS)) && (add_vec_step <= (5'(6 + ADD_GROUPS) + add_last_grp));
   wire add_wb_s2     = (add_vec_step >= 5'(14 + ADD_GROUPS)) && (add_vec_step <= (5'(14 + ADD_GROUPS) + add_last_grp));
 
-  wire [4:0] add_s0_grp = add_vec_step;
-  wire [4:0] add_s1_grp = add_vec_step - 5'(ADD_GROUPS);
-  wire [4:0] add_s2_grp = add_vec_step - 5'(7 + ADD_GROUPS);
-  wire [4:0] add_wb_grp = add_wb_s0 ? (add_vec_step - 5'd6) :
-                          add_wb_s1 ? (add_vec_step - 5'(6 + ADD_GROUPS)) :
-                                      (add_vec_step - 5'(14 + ADD_GROUPS));
+  wire [4:0] add_s0_grp    = add_vec_step;
+  wire [4:0] add_s1_grp    = add_vec_step - 5'(ADD_GROUPS);
+  wire [4:0] add_s2_grp    = add_vec_step - 5'(7 + ADD_GROUPS);
+  wire [4:0] add_wb_s1_grp = add_vec_step - 5'(6 + ADD_GROUPS);
+  wire [4:0] add_wb_grp    = add_wb_s0 ? (add_vec_step - 5'd6) :
+                             add_wb_s1 ? add_wb_s1_grp :
+                                         (add_vec_step - 5'(14 + ADD_GROUPS));
 
   assign o_vec_add_en         = add_in_mult;
   assign o_vec_add_valid      = add_in_mult && (add_launch_s0 || add_launch_s1 || add_launch_s2);
@@ -1180,13 +1187,26 @@ module vector_engine #(
   assign o_vec_add_min        = c.activation_min;
   assign o_vec_add_max        = c.activation_max;
   assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s1 || add_wb_s2);
-  assign add_vec_wb_base      = TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
+  assign add_vec_wb_base      = ADD_LANES_POW2 ?
+      TILE_INDEX_W'(add_wb_grp << ADD_LANE_SHIFT) :
+      TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
 
   for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
-    wire [$clog2(PE_COUNT)-1:0] lhs_pe_idx = $clog2(PE_COUNT)'((add_s0_grp * 5'(ADD_LANES) + 5'(lane)) % PE_COUNT);
-    wire [$clog2(TILE)-1:0]     rhs_idx    = $clog2(TILE)'(add_s1_grp * 5'(ADD_LANES) + 5'(lane));
-    wire [$clog2(TILE)-1:0]     s2_acc_idx = $clog2(TILE)'(add_s2_grp * 5'(ADD_LANES) + 5'(lane));
-    wire [$clog2(TILE)-1:0]     wb_acc_idx = $clog2(TILE)'(add_wb_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [4:0] lhs_elem_idx = ADD_LANES_POW2 ?
+        ((add_s0_grp << ADD_LANE_SHIFT) + 5'(lane)) :
+        (add_s0_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [$clog2(PE_COUNT)-1:0] lhs_pe_idx = PE_COUNT_POW2 ?
+        lhs_elem_idx[$clog2(PE_COUNT)-1:0] :
+        $clog2(PE_COUNT)'(lhs_elem_idx % PE_COUNT);
+    wire [$clog2(TILE)-1:0] rhs_idx = ADD_LANES_POW2 ?
+        $clog2(TILE)'((add_s1_grp << ADD_LANE_SHIFT) + 5'(lane)) :
+        $clog2(TILE)'(add_s1_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [$clog2(TILE)-1:0] s2_acc_idx = ADD_LANES_POW2 ?
+        $clog2(TILE)'((add_s2_grp << ADD_LANE_SHIFT) + 5'(lane)) :
+        $clog2(TILE)'(add_s2_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [$clog2(TILE)-1:0] wb_s1_acc_idx = ADD_LANES_POW2 ?
+        $clog2(TILE)'((add_wb_s1_grp << ADD_LANE_SHIFT) + 5'(lane)) :
+        $clog2(TILE)'(add_wb_s1_grp * 5'(ADD_LANES) + 5'(lane));
     wire signed [15:0] lhs_raw = input_lane[lhs_pe_idx];
     wire signed [15:0] rhs_raw = rhs_buf[rhs_idx];
     wire signed [8:0] lhs_s8_off = $signed({lhs_raw[7], lhs_raw[7:0]}) +
@@ -1200,7 +1220,7 @@ module vector_engine #(
     assign o_vec_add_value[lane]   = add_launch_s0 ? lhs_val :
                                      add_launch_s1 ? rhs_val : acc_buf[s2_acc_idx];
     assign add_vec_acc_wdata[lane] = add_wb_s0 ? i_vec_add_rounded[lane] :
-                                     add_wb_s1 ? (acc_buf[wb_acc_idx] + i_vec_add_rounded[lane]) :
+                                     add_wb_s1 ? (acc_buf[wb_s1_acc_idx] + i_vec_add_rounded[lane]) :
                                      (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]});
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
