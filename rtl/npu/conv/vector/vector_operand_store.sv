@@ -236,6 +236,7 @@ module vector_engine_operand_store #(
   parameter int p_bus_width = 32,
   parameter int p_dma_size = 4*p_tile,
   parameter int p_pe_count = (p_tile < 16) ? p_tile : 16,
+  parameter int p_add_lanes = p_pe_count,
   parameter int p_window_lanes = (p_pe_count >= 16) ? 16 : (p_bus_width / 8),
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
@@ -357,7 +358,10 @@ module vector_engine_operand_store #(
   output wire signed [15:0] o_add_input_saved16,
   input wire i_soft_exp_write_en,
   input wire [$clog2(p_tile)-1:0] i_soft_exp_write_index,
-  input wire signed [31:0] i_soft_exp_write_data
+  input wire signed [31:0] i_soft_exp_write_data,
+  input wire i_add_vec_acc_we,
+  input wire [p_tile_index_w-1:0] i_add_vec_wb_base,
+  input wire signed [31:0] i_add_vec_acc_wdata [p_add_lanes]
 );
   logic [$clog2(p_tile)-1:0] win_rsp_col;
   logic signed [15:0] win_rsp_data [p_window_lanes];
@@ -641,17 +645,17 @@ module vector_engine_operand_store #(
     else if (spatial && !global_pool)
       input_vector_base = (p_input_index_w+1)'(input_read_base) + (p_input_index_w+1)'(compute_index);
   end
-  assign input_scalar_index = (add_s8 || i_zo_upd) ?
+  assign input_scalar_index = i_zo_upd ?
       (state==vector_engine_control_pkg::ADD_CLAMP || state==vector_engine_control_pkg::ADD_STORE ? p_input_index_w'(compute_index+1'b1) : '0) :
       i_zo_ema ? p_input_index_w'(compute_index) :
       p_input_index_w'(soft_input_index);
-  assign input_bank_read_row = add_s8 || i_zo_upd || i_zo_ema || softmax_s8 ?
+  assign input_bank_read_row = i_zo_upd || i_zo_ema || softmax_s8 ?
       p_input_row_width'(input_scalar_index>>$clog2(p_input_banks)) :
       p_input_row_width'(input_vector_base>>$clog2(p_input_banks));
-  // Add/ZO_UPD 在结果限幅周期准备下一项，ZO_EMA 在 EXECUTE 周期保存当前项，Softmax 在读取状态等待寄存数据。
+  // ZO_UPD 在结果限幅周期准备下一项，ZO_EMA 在 EXECUTE 周期保存当前项，Softmax 在读取状态等待寄存数据。
   if (p_input_bank_storage) begin : g_add_input_prepare
     always_ff @(posedge clk) begin
-      if (add_s8 || softmax_s8) add_input_saved <= input_scalar_data[7:0];
+      if (softmax_s8) add_input_saved <= input_scalar_data[7:0];
       if (i_zo_upd || i_zo_ema) add_input_saved16 <= input_scalar_data;
     end
   end else begin : g_add_input_prepare_general
@@ -1273,27 +1277,32 @@ module vector_engine_operand_store #(
   for (genvar entry=0;entry<p_tile;entry++) begin : g_accumulator_write
     localparam int p_lane_index = entry % p_pe_count;
     localparam int p_group_base = entry - p_lane_index;
+    localparam int p_add_lane_idx = entry % p_add_lanes;
+    localparam int p_add_grp_base = entry - p_add_lane_idx;
     logic compute_write;
     logic write_enable;
     // 字节输出在当前累加项已完成全部读取后更新低字节。
     wire zo_ema_entry_we = i_zo_ema_write_en && (i_zo_ema_write_index == p_tile_index_w'(entry));
     wire soft_exp_entry_we = i_soft_exp_write_en && (i_soft_exp_write_index == $clog2(p_tile)'(entry));
+    wire add_vec_entry_we = i_add_vec_acc_we && active_lane_mask[entry] &&
+        (i_add_vec_wb_base == p_tile_index_w'(p_add_grp_base));
     wire scalar_entry_we = zo_ema_entry_we || soft_exp_entry_we;
     assign compute_write = accumulator_compute_fire && active_lane_mask[entry] &&
         (accumulator_commit_index == p_tile_index_w'(p_group_base));
     assign write_enable = compute_write || accumulator_init_fire;
-    wire entry_hi_we = scalar_entry_we || write_enable;
-    wire entry_lo_we = scalar_entry_we || result_write_enable[entry] || write_enable;
-    wire entry_use_bias = !scalar_entry_we && accumulator_bias_write;
-    wire entry_use_result = !scalar_entry_we && result_write_enable[entry];
+    wire entry_hi_we = scalar_entry_we || add_vec_entry_we || write_enable;
+    wire entry_lo_we = scalar_entry_we || add_vec_entry_we || result_write_enable[entry] || write_enable;
+    wire entry_use_bias = !scalar_entry_we && !add_vec_entry_we && accumulator_bias_write;
+    wire entry_use_result = !scalar_entry_we && !add_vec_entry_we && result_write_enable[entry];
+    wire [31:0] entry_wdata = add_vec_entry_we ? i_add_vec_acc_wdata[p_add_lane_idx] : acc_lane_write_data[p_lane_index];
     always_ff @(posedge clk) begin
       if (rst_n && entry_hi_we) begin
         acc_buf[entry][31:8] <= entry_use_bias ?
-            bias_buf[entry][31:8] : acc_lane_write_data[p_lane_index][31:8];
+            bias_buf[entry][31:8] : entry_wdata[31:8];
       end
       if (rst_n && entry_lo_we) begin
         acc_buf[entry][7:0] <= entry_use_result ? result_write_data[entry] :
-            entry_use_bias ? bias_buf[entry][7:0] : acc_lane_write_data[p_lane_index][7:0];
+            entry_use_bias ? bias_buf[entry][7:0] : entry_wdata[7:0];
       end
     end
     always_ff @(posedge clk) begin

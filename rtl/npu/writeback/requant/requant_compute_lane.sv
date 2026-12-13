@@ -53,7 +53,7 @@ module requant_compute_lane #(
     input  wire logic signed [31:0] i_scalar_min         = 32'sd0,
     input  wire logic signed [31:0] i_scalar_max         = 32'sd0,
     output wire logic signed [63:0]      o_scalar_product,
-    output wire logic signed [33:0]      o_scalar_comb_rounded,
+    output wire logic signed [31:0]      o_rounded,
     output wire logic signed [7:0]       o_scalar_floor_s8,
     output wire logic signed [7:0]       o_scalar_shift_rounded_s8,
     output wire logic signed [7:0]       o_scalar_clamped_s8
@@ -269,16 +269,8 @@ module requant_compute_lane #(
     endgenerate
 
     assign o_scalar_product          = p_enable_scalar_bypass ? product_o_product : 64'sd0;
-    // Split 34-bit +1 into three parallel segments (12/11/11 = 3 CARRY4s) for xc7 depth <= 10.
-    wire logic [11:0] scalar_comb_s0_p1   = shift_o_comb_quotient[11:0]  + 12'd1;
-    wire logic [10:0] scalar_comb_s1_p1   = shift_o_comb_quotient[22:12] + 11'd1;
-    wire logic [10:0] scalar_comb_s2_p1   = shift_o_comb_quotient[33:23] + 11'd1;
-    wire logic        scalar_comb_s0_full = &shift_o_comb_quotient[11:0];
-    wire logic        scalar_comb_s1_full = &shift_o_comb_quotient[22:12];
-    assign o_scalar_comb_rounded     = p_enable_scalar_bypass ?
-        $signed({(shift_o_comb_increment && scalar_comb_s0_full && scalar_comb_s1_full) ? scalar_comb_s2_p1 : shift_o_comb_quotient[33:23],
-                 (shift_o_comb_increment && scalar_comb_s0_full) ? scalar_comb_s1_p1 : shift_o_comb_quotient[22:12],
-                 shift_o_comb_increment ? scalar_comb_s0_p1 : shift_o_comb_quotient[11:0]}) : 34'sd0;
+    assign o_rounded                 = rounded_q[31:0];
+    wire logic _unused_shift_comb    = &{1'b0, shift_o_comb_quotient, shift_o_comb_increment};
     assign o_scalar_floor_s8         = p_enable_scalar_bypass ? shift_o_quotient[7:0] : 8'sd0;
     assign o_scalar_shift_rounded_s8 = p_enable_scalar_bypass ?
         (shift_o_quotient[7:0] + 8'(shift_o_increment)) : 8'sd0;

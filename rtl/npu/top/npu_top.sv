@@ -771,10 +771,21 @@ module npu_top #(
     logic signed [31:0] vec_scalar_min;
     logic signed [31:0] vec_scalar_max;
     logic signed [63:0] vec_scalar_product;
-    logic signed [33:0] vec_scalar_comb_rounded;
     logic signed [7:0]  vec_scalar_floor_s8;
     logic signed [7:0]  vec_scalar_shift_rounded_s8;
     logic signed [7:0]  vec_scalar_clamped_s8;
+    logic               vec_add_en;
+    logic               vec_add_valid;
+    logic               vec_add_s16;
+    logic signed [31:0] vec_add_value [REQUANT_COMPUTE_LANES];
+    logic signed [31:0] vec_add_multiplier;
+    logic [5:0]         vec_add_shift;
+    logic signed [31:0] vec_add_offset;
+    logic signed [31:0] vec_add_min;
+    logic signed [31:0] vec_add_max;
+    logic signed [31:0] vec_add_rounded [REQUANT_COMPUTE_LANES];
+    logic signed [7:0]  vec_add_s8      [REQUANT_COMPUTE_LANES];
+    logic signed [15:0] vec_add_s16_out [REQUANT_COMPUTE_LANES];
 
     vector_subsystem #(
         .p_vector_capable(VECTOR_ENGINE_CAPABLE),
@@ -783,6 +794,7 @@ module npu_top #(
         .p_dma_size(SHARED_DMA_SIZE),
         .p_ia_data_width(IA_DATA_WIDTH),
         .p_pe_count(VECTOR_PE_COUNT),
+        .p_add_lanes(REQUANT_COMPUTE_LANES),
         .p_window_lanes(WINDOW_LANES),
         .p_shared_storage_enable(SHARED_RAM_ENABLED),
         .p_shared_storage_addr_width(SHARED_IA_ADDR_WIDTH),
@@ -937,10 +949,21 @@ module npu_top #(
         .o_vec_scalar_min(vec_scalar_min),
         .o_vec_scalar_max(vec_scalar_max),
         .i_vec_scalar_product(vec_scalar_product),
-        .i_vec_scalar_comb_rounded(vec_scalar_comb_rounded),
         .i_vec_scalar_floor_s8(vec_scalar_floor_s8),
         .i_vec_scalar_shift_rounded_s8(vec_scalar_shift_rounded_s8),
-        .i_vec_scalar_clamped_s8(vec_scalar_clamped_s8)
+        .i_vec_scalar_clamped_s8(vec_scalar_clamped_s8),
+        .o_vec_add_en(vec_add_en),
+        .o_vec_add_valid(vec_add_valid),
+        .o_vec_add_s16(vec_add_s16),
+        .o_vec_add_value(vec_add_value),
+        .o_vec_add_multiplier(vec_add_multiplier),
+        .o_vec_add_shift(vec_add_shift),
+        .o_vec_add_offset(vec_add_offset),
+        .o_vec_add_min(vec_add_min),
+        .o_vec_add_max(vec_add_max),
+        .i_vec_add_rounded(vec_add_rounded),
+        .i_vec_add_s8(vec_add_s8),
+        .i_vec_add_s16(vec_add_s16_out)
     );
 
     logic ps_capacity_fault;
@@ -1716,10 +1739,21 @@ module npu_top #(
         .i_vec_scalar_min(vec_scalar_min),
         .i_vec_scalar_max(vec_scalar_max),
         .o_vec_scalar_product(vec_scalar_product),
-        .o_vec_scalar_comb_rounded(vec_scalar_comb_rounded),
         .o_vec_scalar_floor_s8(vec_scalar_floor_s8),
         .o_vec_scalar_shift_rounded_s8(vec_scalar_shift_rounded_s8),
         .o_vec_scalar_clamped_s8(vec_scalar_clamped_s8),
+        .i_vec_add_en(vec_add_en),
+        .i_vec_add_valid(vec_add_valid),
+        .i_vec_add_s16(vec_add_s16),
+        .i_vec_add_value(vec_add_value),
+        .i_vec_add_multiplier(vec_add_multiplier),
+        .i_vec_add_shift(vec_add_shift),
+        .i_vec_add_offset(vec_add_offset),
+        .i_vec_add_min(vec_add_min),
+        .i_vec_add_max(vec_add_max),
+        .o_vec_add_rounded(vec_add_rounded),
+        .o_vec_add_s8(vec_add_s8),
+        .o_vec_add_s16(vec_add_s16_out),
         .o_load_quant_req(load_quant_req),
         .i_load_quant_granted(load_quant_granted),
         .o_quant_params_valid(quant_params_valid),

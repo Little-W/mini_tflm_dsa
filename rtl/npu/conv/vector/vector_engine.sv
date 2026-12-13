@@ -65,6 +65,7 @@ module vector_engine #(
   parameter int BUS_WIDTH = 32,
   parameter int DMA_SIZE = 4*TILE,
   parameter int PE_COUNT = (TILE < 16) ? TILE : 16,
+  parameter int ADD_LANES = PE_COUNT,
   parameter int WINDOW_LANES = (PE_COUNT >= 16) ? 16 : (BUS_WIDTH / 8),
   parameter bit SHARED_STORAGE_ENABLE = 1'b0,
   parameter int SHARED_STORAGE_ADDR_WIDTH = 12,
@@ -232,10 +233,22 @@ module vector_engine #(
   output wire signed [31:0]      o_scalar_req_min,
   output wire signed [31:0]      o_scalar_req_max,
   input wire signed [63:0] i_scalar_rsp_product,
-  input wire signed [33:0] i_scalar_rsp_comb_rounded,
   input wire signed [7:0]  i_scalar_rsp_floor_s8,
   input wire signed [7:0]  i_scalar_rsp_shift_rounded_s8,
-  input wire signed [7:0]  i_scalar_rsp_clamped_s8
+  input wire signed [7:0]  i_scalar_rsp_clamped_s8,
+  // 共享 vec_requant 8 通道并行 ADD_S8 / ADD_S16 接口
+  output wire o_vec_add_en,
+  output wire o_vec_add_valid,
+  output wire o_vec_add_s16,
+  output wire signed [31:0] o_vec_add_value [ADD_LANES],
+  output wire signed [31:0] o_vec_add_multiplier,
+  output wire [5:0]         o_vec_add_shift,
+  output wire signed [31:0] o_vec_add_offset,
+  output wire signed [31:0] o_vec_add_min,
+  output wire signed [31:0] o_vec_add_max,
+  input wire signed [31:0]  i_vec_add_rounded [ADD_LANES],
+  input wire signed [7:0]   i_vec_add_s8      [ADD_LANES],
+  input wire signed [15:0]  i_vec_add_s16     [ADD_LANES]
 );
   import vector_engine_pkg::*;
   import vector_engine_control_pkg::*;
@@ -335,7 +348,6 @@ module vector_engine #(
   logic [31:0] position_offset_next;
   logic [31:0] pool_byte_offset_next;
   logic [31:0] vector_offset_next;
-  logic signed [31:0] add_input_sum;
   logic signed [15:0] input_buf [DMA_SIZE];
   logic signed [15:0] rhs_buf [TILE];
   logic [7:0] input_softmax_data;
@@ -363,12 +375,11 @@ module vector_engine #(
   logic signed [15:0] pe_b [PE_COUNT];
   logic signed [31:0] pe_acc [PE_COUNT];
   logic signed [31:0] pe_result [PE_COUNT];
-  logic [1:0] add_stage;
-  logic [5:0] add_right;
-  logic signed [31:0] add_multiplier;
+  logic [4:0] add_vec_step;
   logic signed [31:0] add_operand;
-  logic signed [31:0] add_scaled_a;
-  logic signed [31:0] add_rounded;
+  logic add_vec_acc_we;
+  logic [TILE_INDEX_W-1:0] add_vec_wb_base;
+  logic signed [31:0] add_vec_acc_wdata [ADD_LANES];
   logic signed [31:0] reduce_acc;
   logic signed [31:0] reduce_next;
   logic signed [17:0] input_y;
@@ -518,12 +529,6 @@ module vector_engine #(
   wire signed [15:0] rhs_lane [PE_COUNT];
   wire signed [7:0] weight_lane [PE_COUNT];
   wire signed [31:0] accum_lane [PE_COUNT];
-  wire signed [7:0] add_first_lhs;
-  wire signed [7:0] add_next_lhs;
-  wire signed [7:0] add_rhs;
-  wire signed [8:0] add_first_lhs_offset;
-  wire signed [8:0] add_next_lhs_offset;
-  wire signed [8:0] add_rhs_offset;
   logic [TILE_INDEX_W-1:0] serial_acc_read_index;
   logic signed [31:0] serial_acc_read_data;
   logic signed [31:0] softmax_i_exp_rdata;
@@ -540,7 +545,6 @@ module vector_engine #(
   logic signed [31:0] params_o_multiplier;
   logic [5:0] params_o_right_shift;
   wire [5:0] rounding_amount;
-  wire signed [31:0] rounding_result;
   wire signed [7:0]  avg_clamped_s8;
   logic result_background_write;
   logic [TILE_INDEX_W-1:0] result_background_index;
@@ -577,6 +581,7 @@ module vector_engine #(
     .p_bus_width(BUS_WIDTH),
     .p_dma_size(DMA_SIZE),
     .p_pe_count(PE_COUNT),
+    .p_add_lanes(ADD_LANES),
     .p_window_lanes(WINDOW_LANES),
     .p_shared_storage_enable(SHARED_STORAGE_ENABLE),
     .p_shared_storage_addr_width(SHARED_STORAGE_ADDR_WIDTH),
@@ -691,9 +696,7 @@ module vector_engine #(
     .i_tap_last_zero(tap_last_zero),
     .i_tap_last_increment(tap_last_increment),
     .o_pe_op(pe_op),
-    .o_add_stage(add_stage),
-    .o_add_scaled_a(add_scaled_a),
-    .o_add_rounded(add_rounded),
+    .o_add_vec_step(add_vec_step),
     .o_reduce_acc(reduce_acc),
     .i_reduce_next(reduce_next),
     .o_input_y(input_y),
@@ -772,8 +775,7 @@ module vector_engine #(
     .i_pool_read_complete_saved(pool_read_complete_saved),
     .i_position_next(position_next),
     .i_write_origin_next(write_origin_next),
-    .i_serial_acc_read_data(serial_acc_read_data),
-    .i_rounding_result(rounding_result)
+    .i_serial_acc_read_data(serial_acc_read_data)
   );
   vector_engine_address #(
     .p_registered_read_phase(1'b1),
@@ -877,14 +879,11 @@ module vector_engine #(
     .o_position_offset_next(position_offset_next),
     .o_pool_byte_offset_next(pool_byte_offset_next),
     .o_vector_offset_next(vector_offset_next),
-    .o_add_input_sum(add_input_sum),
     .o_parameter_row_last_fire(parameter_row_last_fire),
     .o_parameter_three_rows(parameter_three_rows),
     .o_parameter_two_rows(parameter_two_rows),
     .i_shared_weight_write_pending(shared_weight_write_pending),
     .i_tap_last_modulo(tap_last_modulo),
-    .i_add_scaled_a(add_scaled_a),
-    .i_add_rounded(add_rounded),
     .i_input_y(input_y),
     .i_input_x(input_x),
     .i_input_origin_x(input_origin_x),
@@ -953,6 +952,7 @@ module vector_engine #(
     .p_bus_width(BUS_WIDTH),
     .p_dma_size(DMA_SIZE),
     .p_pe_count(PE_COUNT),
+    .p_add_lanes(ADD_LANES),
     .p_window_lanes(WINDOW_LANES),
     .p_shared_storage_enable(SHARED_STORAGE_ENABLE),
     .p_shared_storage_addr_width(SHARED_STORAGE_ADDR_WIDTH),
@@ -1034,6 +1034,9 @@ module vector_engine #(
     .i_result_write_enable(result_write_enable),
     .i_result_write_data(result_write_data),
     .i_pe_result(pe_result),
+    .i_add_vec_acc_we(add_vec_acc_we),
+    .i_add_vec_wb_base(add_vec_wb_base),
+    .i_add_vec_acc_wdata(add_vec_acc_wdata),
     .i_global_pool(global_pool),
     .i_kernel_count(kernel_count),
     .i_q_issue(s16_dw_active ? TILE_INDEX_W'(i_s16_param_index) : '0),
@@ -1083,7 +1086,7 @@ module vector_engine #(
     // ZO_EMA 写回最多 2*TILE 字节（TILE/2 个 32 位字），高半字无需门控清零。
     if (word_index < TILE/2) begin : g_zo_ema_pack
       wire [31:0] zo_ema_word = {acc_buf[2*word_index+1][15:0], acc_buf[2*word_index][15:0]};
-      assign writeback_words[32*word_index+:32] = zo_ema ? zo_ema_word : word_value;
+      assign writeback_words[32*word_index+:32] = (zo_ema || (add_s8 && c.vector_s16)) ? zo_ema_word : word_value;
     end else begin : g_normal_only
       assign writeback_words[32*word_index+:32] = word_value;
     end
@@ -1145,13 +1148,60 @@ module vector_engine #(
   end
   assign pool_response_fire = state==POOL_LOAD_WAIT && rd_valid[0];
 
-  always_comb begin
-    add_multiplier = add_stage==0 ? c.add.input1_multiplier :
-                     add_stage==1 ? c.add.input2_multiplier : c.add.output_multiplier;
-    // 公共左移量合入输入除数，保留完整定点商，每级只执行一次最近偶数舍入。
-    add_right = add_stage==0 ? 6'(31-c.add.input1_shift-c.add.left_shift) :
-                add_stage==1 ? 6'(31-c.add.input2_shift-c.add.left_shift) :
-                               6'(31-c.add.output_shift);
+  // 并行 ADD_S8 / ADD_S16 直接复用 vec_requant 的 ADD_LANES 路 requant_compute_lane（支持 4/8 通道自动适配）。
+  localparam int ADD_GROUPS = TILE / ADD_LANES;
+  wire add_s16 = add_s8 && c.vector_s16;
+  wire [4:0] add_last_grp = 5'((active - ACTIVE_COUNT_W'(1)) / ACTIVE_COUNT_W'(ADD_LANES));
+  wire add_in_mult = add_s8 && (state == ADD_MULT);
+
+  wire add_launch_s0 = (add_vec_step <= add_last_grp);
+  wire add_launch_s1 = (add_vec_step >= 5'(ADD_GROUPS)) && (add_vec_step <= (5'(ADD_GROUPS) + add_last_grp));
+  wire add_launch_s2 = (add_vec_step >= 5'(7 + ADD_GROUPS)) && (add_vec_step <= (5'(7 + ADD_GROUPS) + add_last_grp));
+  wire add_wb_s0     = (add_vec_step >= 5'd6) && (add_vec_step <= (5'd6 + add_last_grp));
+  wire add_wb_s1     = (add_vec_step >= 5'(6 + ADD_GROUPS)) && (add_vec_step <= (5'(6 + ADD_GROUPS) + add_last_grp));
+  wire add_wb_s2     = (add_vec_step >= 5'(14 + ADD_GROUPS)) && (add_vec_step <= (5'(14 + ADD_GROUPS) + add_last_grp));
+
+  wire [4:0] add_s0_grp = add_vec_step;
+  wire [4:0] add_s1_grp = add_vec_step - 5'(ADD_GROUPS);
+  wire [4:0] add_s2_grp = add_vec_step - 5'(7 + ADD_GROUPS);
+  wire [4:0] add_wb_grp = add_wb_s0 ? (add_vec_step - 5'd6) :
+                          add_wb_s1 ? (add_vec_step - 5'(6 + ADD_GROUPS)) :
+                                      (add_vec_step - 5'(14 + ADD_GROUPS));
+
+  assign o_vec_add_en         = add_in_mult;
+  assign o_vec_add_valid      = add_in_mult && (add_launch_s0 || add_launch_s1 || add_launch_s2);
+  assign o_vec_add_s16        = add_s16;
+  assign o_vec_add_multiplier = add_launch_s0 ? c.add.input1_multiplier :
+                                add_launch_s1 ? c.add.input2_multiplier : c.add.output_multiplier;
+  assign o_vec_add_shift      = add_launch_s0 ? 6'(31 - c.add.input1_shift - c.add.left_shift) :
+                                add_launch_s1 ? 6'(31 - c.add.input2_shift - c.add.left_shift) :
+                                                6'(31 - c.add.output_shift);
+  assign o_vec_add_offset     = (add_launch_s2 && !add_s16) ? c.output_offset : 32'sd0;
+  assign o_vec_add_min        = c.activation_min;
+  assign o_vec_add_max        = c.activation_max;
+  assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s1 || add_wb_s2);
+  assign add_vec_wb_base      = TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
+
+  for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
+    wire [$clog2(PE_COUNT)-1:0] lhs_pe_idx = $clog2(PE_COUNT)'((add_s0_grp * 5'(ADD_LANES) + 5'(lane)) % PE_COUNT);
+    wire [$clog2(TILE)-1:0]     rhs_idx    = $clog2(TILE)'(add_s1_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [$clog2(TILE)-1:0]     s2_acc_idx = $clog2(TILE)'(add_s2_grp * 5'(ADD_LANES) + 5'(lane));
+    wire [$clog2(TILE)-1:0]     wb_acc_idx = $clog2(TILE)'(add_wb_grp * 5'(ADD_LANES) + 5'(lane));
+    wire signed [15:0] lhs_raw = input_lane[lhs_pe_idx];
+    wire signed [15:0] rhs_raw = rhs_buf[rhs_idx];
+    wire signed [8:0] lhs_s8_off = $signed({lhs_raw[7], lhs_raw[7:0]}) +
+                                   $signed(c.add.input1_offset[8:0]);
+    wire signed [8:0] rhs_s8_off = $signed({rhs_raw[7], rhs_raw[7:0]}) +
+                                   $signed(c.add.input2_offset[8:0]);
+    wire signed [31:0] lhs_val = add_s16 ? {{16{lhs_raw[15]}}, lhs_raw} :
+                                           {{23{lhs_s8_off[8]}}, lhs_s8_off};
+    wire signed [31:0] rhs_val = add_s16 ? {{16{rhs_raw[15]}}, rhs_raw} :
+                                           {{23{rhs_s8_off[8]}}, rhs_s8_off};
+    assign o_vec_add_value[lane]   = add_launch_s0 ? lhs_val :
+                                     add_launch_s1 ? rhs_val : acc_buf[s2_acc_idx];
+    assign add_vec_acc_wdata[lane] = add_wb_s0 ? i_vec_add_rounded[lane] :
+                                     add_wb_s1 ? (acc_buf[wb_acc_idx] + i_vec_add_rounded[lane]) :
+                                     (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]});
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
   // 在 DW_EXECUTE 且 s16_initialized 为高时，s16_initialize 与快照请求恒为零；
@@ -1359,18 +1409,6 @@ module vector_engine #(
     assign o_s16_pool_cancel=1'b0;
   end
 
-  logic [ADD_INDEX_WIDTH-1:0] add_next_input_index;
-  assign add_next_input_index = ADD_INDEX_WIDTH'(compute_index)+ADD_INDEX_WIDTH'(1);
-  assign add_first_lhs = p_input_bank_storage ? add_input_saved : input_buf[0][7:0];
-  assign add_next_lhs = p_input_bank_storage ? add_input_saved :
-      input_buf[INPUT_INDEX_W'(add_next_input_index)][7:0];
-  assign add_rhs = rhs_buf[ADD_INDEX_WIDTH'(compute_index)][7:0];
-  // 有效 S8 操作数加上 [-127,128] 内的偏移，结果范围为 [-255,255]。
-  assign add_first_lhs_offset = $signed({add_first_lhs[7],add_first_lhs})+$signed(c.add.input1_offset[8:0]);
-  assign add_next_lhs_offset = $signed({add_next_lhs[7],add_next_lhs})+$signed(c.add.input1_offset[8:0]);
-  assign add_rhs_offset = $signed({add_rhs[7],add_rhs})+$signed(c.add.input2_offset[8:0]);
-  // 加载、舍入和求和周期分别准备下一次乘法操作数。
-  // 输出缩放阶段所需的和也保存在同一个寄存器中。
   // LCV-QZO / ORCA-QZO Phase 1 (ZO_EMA: RWH + 无衰减微批累积 + 按类掩码) 与 Phase 2 (SR) 控制
   logic [3:0] zo_cls_cnt_q;
   logic [1:0] zo_tile_cnt_q;
@@ -1454,18 +1492,10 @@ module vector_engine #(
   assign o_zo_l1_abs_acc = zo_l1_abs_acc_q;
 
   always_ff @(posedge clk) begin
-    if(state==LOAD_WAIT && load_kind==LD_B && read_done_q && add_s8)
-      add_operand<=32'(add_first_lhs_offset);
-    else if(state==LOAD_WAIT && load_kind==LD_B && read_done_q && zo_upd)
+    if(state==LOAD_WAIT && load_kind==LD_B && read_done_q && zo_upd)
       add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[0]));
-    else if(state==ADD_ROUND_WAIT && add_stage==0)
-      add_operand<=32'(add_rhs_offset);
-    else if(state==ADD_SUM)
-      add_operand<=add_input_sum;
     else if(state==ADD_STORE && !writeback_busy && compute_index+1<active && zo_upd)
       add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[INPUT_INDEX_W'(compute_index+1'b1)]));
-    else if(state==ADD_STORE && !writeback_busy && compute_index+1<active)
-      add_operand<=32'(add_next_lhs_offset);
   end
 
   // 标量量化、平均池化和向量归约共用累加数组的串行读取端口。
@@ -1553,11 +1583,11 @@ module vector_engine #(
   assign multiplier_a=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_input_magnitude)) : $signed({24'd0,avg_estimate_q})) :
       zo_upd ? (zo_chunk_active_q ? add_operand : 32'sd0) :
-      add_s8 ? add_operand : softmax_s8 ? soft_mul_a : 32'sd0;
+      softmax_s8 ? soft_mul_a : 32'sd0;
   assign multiplier_b=avg_pool ?
       (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
       zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
-      add_s8 ? add_multiplier : softmax_s8 ? soft_mul_b : 32'sd0;
+      softmax_s8 ? soft_mul_b : 32'sd0;
 
   assign soft_lut_req_ready=state==SOFT_LUT_REQ && rd_granted;
   assign soft_lut_rsp_valid=state==SOFT_LUT_WAIT && read_done_q;
@@ -1594,7 +1624,7 @@ module vector_engine #(
 
   // 标量舍入与激活配置（内部独立路径与外部 vec_requant lane 0 旁路共用）
   // 外部标量量化器直接消费 o_scalar_req_* 端口。
-  assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : add_s8 ? add_right : avg_shift;
+  assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : avg_shift;
   assign activation_cfg_output_offset = zo_upd ?
       $signed({{24{rhs_buf[compute_index[$clog2(TILE)-1:0]][7]}}, rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0]}) :
       c.output_offset;
@@ -1602,7 +1632,7 @@ module vector_engine #(
   assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
 
   assign o_scalar_req_en         = !depthwise &&
-      (add_s8 || avg_pool || softmax_s8 || zo_upd) && (state != IDLE);
+      (avg_pool || softmax_s8 || zo_upd) && (state != IDLE);
   assign o_scalar_req_shift_only = avg_pool && avg_power_two;
   assign o_scalar_req_value      = o_scalar_req_shift_only ? serial_acc_read_data : multiplier_a;
   assign o_scalar_req_multiplier = multiplier_b;
@@ -1628,9 +1658,8 @@ module vector_engine #(
       ((state == AVG_POWER_CLAMP) ? i_scalar_rsp_shift_rounded_s8 : avg_signed_q[7:0]);
 
   assign multiplier_product = i_scalar_rsp_product;
-  assign rounding_result    = i_scalar_rsp_comb_rounded[31:0];
 
-  wire logic _unused_scalar_ext = &{1'b0, p_use_external_scalar_requant, i_scalar_rsp_comb_rounded[33:32]};
+  wire logic _unused_scalar_ext = &{1'b0, p_use_external_scalar_requant};
 
   // 标量限幅先保存字节结果，存储写使能仅选择已经完成的数值。
   always_ff @(posedge clk) begin

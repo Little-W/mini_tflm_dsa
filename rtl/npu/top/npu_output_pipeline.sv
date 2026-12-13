@@ -18,7 +18,10 @@ module npu_output_pipeline #(
     parameter int unsigned p_requant_compute_lanes = 32'd4,
     parameter bit          p_shared_ram_enabled    = 1'b1,
     parameter int unsigned p_ps_addr_width         = 32'd12,
-    parameter int unsigned p_ring_rows             = 32'd64
+    parameter int unsigned p_ring_rows             = 32'd64,
+    localparam int unsigned p_bus_lane_cap         = (p_bus_width / 32'd8),
+    localparam int unsigned p_eff_compute_lanes    =
+        (p_requant_compute_lanes > p_bus_lane_cap) ? p_bus_lane_cap : p_requant_compute_lanes
 ) (
     input  wire logic clk,
     input  wire logic rst_n,
@@ -112,10 +115,23 @@ module npu_output_pipeline #(
     input  wire logic signed [31:0] i_vec_scalar_min        = '0,
     input  wire logic signed [31:0] i_vec_scalar_max        = '0,
     output wire signed [63:0]      o_vec_scalar_product,
-    output wire signed [33:0]      o_vec_scalar_comb_rounded,
     output wire signed [7:0]       o_vec_scalar_floor_s8,
     output wire signed [7:0]       o_vec_scalar_shift_rounded_s8,
     output wire signed [7:0]       o_vec_scalar_clamped_s8,
+
+    // VCE 8 通道并行 ADD_S8 / ADD_S16 复用接口
+    input  wire logic               i_vec_add_en            = 1'b0,
+    input  wire logic               i_vec_add_valid         = 1'b0,
+    input  wire logic               i_vec_add_s16           = 1'b0,
+    input  wire logic signed [31:0] i_vec_add_value [p_eff_compute_lanes],
+    input  wire logic signed [31:0] i_vec_add_multiplier    = 32'sd0,
+    input  wire logic [5:0]         i_vec_add_shift         = 6'd0,
+    input  wire logic signed [31:0] i_vec_add_offset        = 32'sd0,
+    input  wire logic signed [31:0] i_vec_add_min           = 32'sd0,
+    input  wire logic signed [31:0] i_vec_add_max           = 32'sd0,
+    output wire signed [31:0]       o_vec_add_rounded [p_eff_compute_lanes],
+    output wire signed [7:0]        o_vec_add_s8      [p_eff_compute_lanes],
+    output wire signed [15:0]       o_vec_add_s16     [p_eff_compute_lanes],
 
     // 量化参数 DMA 读接口
     output wire o_load_quant_req,
@@ -148,9 +164,6 @@ module npu_output_pipeline #(
 );
     // 默认收敛至 4-lane（与 npu_top REQUANT_COMPUTE_LANES=4 对齐），兼顾吞吐与写回通路面积：
     // 4-lane 下 ps_result_ring_bridge 自动关闭 2-line 4x8 IS 缓存，vec_requant 量化通道与 IS 参数 bank 减半。
-    localparam int unsigned p_bus_lane_cap = (p_bus_width / 32'd8);
-    localparam int unsigned p_eff_compute_lanes =
-        (p_requant_compute_lanes > p_bus_lane_cap) ? p_bus_lane_cap : p_requant_compute_lanes;
 
     wire logic requant_in_clear = i_exec_init_requant || i_ps_capacity_fault;
     wire logic requant_init_cfg = i_exec_init_requant && !i_run_vector;
@@ -335,10 +348,19 @@ module npu_output_pipeline #(
         .i_vec_scalar_min              (i_vec_scalar_min),
         .i_vec_scalar_max              (i_vec_scalar_max),
         .o_vec_scalar_product          (o_vec_scalar_product),
-        .o_vec_scalar_comb_rounded     (o_vec_scalar_comb_rounded),
         .o_vec_scalar_floor_s8         (o_vec_scalar_floor_s8),
         .o_vec_scalar_shift_rounded_s8 (o_vec_scalar_shift_rounded_s8),
         .o_vec_scalar_clamped_s8       (o_vec_scalar_clamped_s8),
+        .i_vec_add_en                  (i_vec_add_en),
+        .i_vec_add_valid               (i_vec_add_valid),
+        .i_vec_add_s16                 (i_vec_add_s16),
+        .i_vec_add_value               (i_vec_add_value),
+        .i_vec_add_multiplier          (i_vec_add_multiplier),
+        .i_vec_add_shift               (i_vec_add_shift),
+        .i_vec_add_offset              (i_vec_add_offset),
+        .i_vec_add_min                 (i_vec_add_min),
+        .i_vec_add_max                 (i_vec_add_max),
+        .o_vec_add_rounded             (o_vec_add_rounded),
         .o_out_valid                   (rq_out_valid),
         .i_out_ready                   (rq_out_ready),
         .o_out_s8                      (rq_out_s8),
@@ -350,6 +372,8 @@ module npu_output_pipeline #(
         .o_out_dw_tag                  (rq_out_dw_tag),
         .o_out_half_lanes              (rq_out_half_lanes)
     );
+    assign o_vec_add_s8  = rq_out_s8;
+    assign o_vec_add_s16 = rq_out_s16;
 
     // 3. 0-BRAM 1-beat 打包与直连握手
     requant_to_oa_packer #(

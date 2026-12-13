@@ -249,14 +249,11 @@ module vector_engine_address #(
   output wire [31:0] o_position_offset_next, // 下一输出空间位置的线性字节偏移。
   output wire [31:0] o_pool_byte_offset_next, // 下一池化输入批次的字节偏移。
   output wire [31:0] o_vector_offset_next, // 下一向量分块相对输入起点的元素偏移。
-  output wire signed [31:0] o_add_input_sum, // 八位加法两路缩放输入相加后的中间结果。
   output wire o_parameter_row_last_fire, // 本拍参数返回数据结束当前参数数组行。
   output wire o_parameter_three_rows, // 偏置、乘数和移位数组能够用三行连续描述符读取。
   output wire o_parameter_two_rows, // 乘数和移位数组能够用两行连续描述符读取。
   input wire i_shared_weight_write_pending, // 共享权重存储仍有等待完成的写入。
   input wire i_tap_last_modulo, // 随卷积核位置保存的末项标志。
-  input wire signed [31:0] i_add_scaled_a, // 已保存的第一路八位加法输入缩放值。
-  input wire signed [31:0] i_add_rounded, // 已保存的八位加法缩放舍入中间结果。
   input wire signed [17:0] i_input_y, // 当前计算对应的有符号输入纵坐标。
   input wire signed [17:0] i_input_x, // 当前计算对应的有符号输入横坐标。
   input wire signed [17:0] i_input_origin_x, // 当前输出窗口起点的有符号输入横坐标。
@@ -402,15 +399,12 @@ module vector_engine_address #(
   logic [31:0] position_offset_next;
   logic [31:0] pool_byte_offset_next;
   logic [31:0] vector_offset_next;
-  logic signed [31:0] add_input_sum;
   logic parameter_row_last_fire;
   logic parameter_row_complete;
   logic parameter_three_rows;
   logic parameter_two_rows;
   logic shared_weight_write_pending;
   logic tap_last_modulo;
-  logic signed [31:0] add_scaled_a;
-  logic signed [31:0] add_rounded;
   logic signed [17:0] input_y;
   logic signed [17:0] input_x;
   logic signed [17:0] input_origin_x;
@@ -554,14 +548,11 @@ module vector_engine_address #(
   assign o_position_offset_next = position_offset_next;
   assign o_pool_byte_offset_next = pool_byte_offset_next;
   assign o_vector_offset_next = vector_offset_next;
-  assign o_add_input_sum = add_input_sum;
   assign o_parameter_row_last_fire = parameter_row_last_fire;
   assign o_parameter_three_rows = parameter_three_rows;
   assign o_parameter_two_rows = parameter_two_rows;
   assign shared_weight_write_pending = i_shared_weight_write_pending;
   assign tap_last_modulo = i_tap_last_modulo;
-  assign add_scaled_a = i_add_scaled_a;
-  assign add_rounded = i_add_rounded;
   assign input_y = i_input_y;
   assign input_x = i_input_x;
   assign input_origin_x = i_input_origin_x;
@@ -751,7 +742,6 @@ module vector_engine_address #(
   assign pool_byte_offset_next = pool_byte_offset + 32'(channels);
   assign vector_offset_next = vector_offset + 32'(active);
   assign window_request_offset = fetch_tap_offset + {16'd0, channel_base};
-  assign add_input_sum = add_scaled_a + add_rounded;
 
   // 输入扫描和预取扫描各自并行准备坐标；状态只选择已完成的计算结果。
   assign coordinate_step_i_value[0] = $unsigned(input_x);
@@ -1304,7 +1294,7 @@ module vector_engine_address #(
         write_main_offset = position_offset;
         write_channel_offset = channel_base;
       end
-    end else if (i_zo_ema) begin
+    end else if (i_zo_ema || (i_add_s8 && c.vector_s16)) begin
       write_address_offset = vector_offset << 1;
       write_main_offset = vector_offset << 1;
     end else if (i_vector_hadamard) begin

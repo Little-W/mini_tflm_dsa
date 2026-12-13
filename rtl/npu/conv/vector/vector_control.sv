@@ -168,16 +168,17 @@ module vector_config_check #(
       if (cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.input_base[0]==0;
       if (binary_vector && cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.rhs_base[0]==0;
       if (softmax_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 && soft_depth!=16'd0 && soft_depth<=16'(TILE) && cfg.rhs_base[1:0]==0;
-      if (add_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 &&
-        input_offset_valid(cfg.add.input1_offset) &&
-        input_offset_valid(cfg.add.input2_offset) &&
+      if (add_s8) static_fields_ok=static_fields_ok &&
         cfg.add.input1_multiplier>=0 && cfg.add.input2_multiplier>=0 && cfg.add.output_multiplier>=0 &&
         shift_valid(cfg.add.input1_shift, 1'b0) &&
         shift_valid(cfg.add.input2_shift, 1'b0) &&
         left_shift_valid(cfg.add.left_shift) &&
         shift_valid(cfg.add.output_shift, 1'b1) &&
-        output_offset_ok &&
-        activation_range_ok;
+        (cfg.vector_s16 ?
+          (!cfg.output_base[0] && cfg.add.input1_offset==32'sd0 && cfg.add.input2_offset==32'sd0 &&
+           cfg.output_offset==32'sd0 && activation_range_s16_ok) :
+          (input_offset_valid(cfg.add.input1_offset) && input_offset_valid(cfg.add.input2_offset) &&
+           output_offset_ok && activation_range_ok));
     end
   end
   // 静态字段提前检查，乘积和末坐标在各自计算阶段完成后检查。
@@ -243,10 +244,10 @@ module vector_config_check #(
               (zo_any || cfg.vector_s16) ? {cfg.length[30:0], 1'b0} : cfg.length;
           input_bytes_ovf<=!softmax_s8 && (zo_any || cfg.vector_s16) && cfg.length[31];
           output_bytes_val<=softmax_s8 ? 32'(soft_total_bytes) :
-              zo_ema ? {cfg.length[30:0], 1'b0} :
+              (zo_ema || (add_s8 && cfg.vector_s16)) ? {cfg.length[30:0], 1'b0} :
               (zo_upd || add_s8) ? cfg.length :
               cfg.op==VEC_HADAMARD ? {cfg.length[29:0], 2'b00} : 32'd4;
-          output_bytes_ovf<=!softmax_s8 && (zo_ema ? cfg.length[31] :
+          output_bytes_ovf<=!softmax_s8 && ((zo_ema || (add_s8 && cfg.vector_s16)) ? cfg.length[31] :
               (zo_upd || add_s8) ? 1'b0 :
               cfg.op==VEC_HADAMARD ? (|cfg.length[31:30]) : 1'b0);
           state<=FIELDS;
@@ -488,6 +489,7 @@ module vector_engine_control #(
   parameter int p_bus_width = 32,
   parameter int p_dma_size = 4*p_tile,
   parameter int p_pe_count = (p_tile < 16) ? p_tile : 16,
+  parameter int p_add_lanes = p_pe_count,
   parameter int p_window_lanes = (p_pe_count >= 16) ? 16 : (p_bus_width / 8),
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
@@ -606,9 +608,7 @@ module vector_engine_control #(
   input wire i_tap_last_zero, // 卷积核位置归零后即为末项的条件。
   input wire i_tap_last_increment, // 卷积核位置递增一次后成为末项的条件。
   output wire [2:0] o_pe_op, // 当前计算单元使用的乘加或极值操作码。
-  output wire [1:0] o_add_stage, // 八位量化加法当前的缩放计算阶段。
-  output wire signed [31:0] o_add_scaled_a, // 已保存的第一路八位加法输入缩放值。
-  output wire signed [31:0] o_add_rounded, // 已保存的八位加法缩放舍入中间结果。
+  output wire [4:0] o_add_vec_step, // 并行 ADD_S8/ADD_S16 当前流水步数。
   output wire signed [31:0] o_reduce_acc, // 已保存的当前串行归约累计值。
   input wire signed [31:0] i_reduce_next, // 归约计算单元生成的下一累计值。
   output wire signed [17:0] o_input_y, // 当前计算对应的有符号输入纵坐标。
@@ -688,7 +688,6 @@ module vector_engine_control #(
   input wire [31:0] i_position_next, // 当前线性输出位置加一后的结果。
   input wire [31:0] i_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire signed [31:0] i_serial_acc_read_data, // 当前串行归约或量化读取的累加结果。
-  input wire signed [31:0] i_rounding_result, // 右移舍入模块返回的截断后计算结果。
   input wire [1:0] i_zo_vpu_mode,
   output wire o_zo_ema,
   output wire o_zo_upd
@@ -799,9 +798,7 @@ module vector_engine_control #(
   logic tap_last_zero;
   logic tap_last_increment;
   logic [2:0] pe_op;
-  logic [1:0] add_stage;
-  logic signed [31:0] add_scaled_a;
-  logic signed [31:0] add_rounded;
+  logic [4:0] add_vec_step_q;
   logic signed [31:0] reduce_acc;
   logic signed [31:0] reduce_next;
   logic signed [17:0] input_y;
@@ -883,7 +880,6 @@ module vector_engine_control #(
   logic [31:0] position_next;
   logic [31:0] write_origin_next;
   logic signed [31:0] serial_acc_read_data;
-  logic signed [31:0] rounding_result;
 
   // 端口与内部保存值之间使用显式连续连接。
   assign start = i_start;
@@ -987,9 +983,15 @@ module vector_engine_control #(
   assign tap_last_zero = i_tap_last_zero;
   assign tap_last_increment = i_tap_last_increment;
   assign o_pe_op = pe_op;
-  assign o_add_stage = add_stage;
-  assign o_add_scaled_a = add_scaled_a;
-  assign o_add_rounded = add_rounded;
+  localparam int p_add_groups = p_tile / p_add_lanes;
+  wire [4:0] add_last_grp = 5'((active - p_active_count_w'(1)) / p_active_count_w'(p_add_lanes));
+  wire [4:0] add_vec_done_step = 5'(14 + p_add_groups) + add_last_grp;
+  wire [4:0] add_vec_next_step = add_vec_step_q + 5'd1;
+  wire [p_tile_index_w-1:0] add_vec_next_cidx =
+      (add_vec_next_step < 5'(p_add_groups)) &&
+      ((add_vec_next_step * 5'(p_add_lanes)) >= 5'(p_pe_count)) ?
+      p_tile_index_w'(p_pe_count) : '0;
+  assign o_add_vec_step = add_vec_step_q;
   assign o_reduce_acc = reduce_acc;
   assign reduce_next = i_reduce_next;
   assign o_input_y = input_y;
@@ -1071,7 +1073,6 @@ module vector_engine_control #(
   assign position_next = i_position_next;
   assign write_origin_next = i_write_origin_next;
   assign serial_acc_read_data = i_serial_acc_read_data;
-  assign rounding_result = i_rounding_result;
 
 
   logic [p_tap_count_w-1:0] ky;
@@ -1143,7 +1144,7 @@ module vector_engine_control #(
       depthwise <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::DW_S8);
       add_s8 <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::ADD_S8);
       softmax_s8 <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::SOFTMAX_S8);
-      byte_output <= (i_zo_vpu_mode == 2'b10) || ((i_zo_vpu_mode == 2'b00) && (cfg.op <= vector_engine_pkg::MINPOOL_S8 || cfg.op == vector_engine_pkg::ADD_S8 || cfg.op == vector_engine_pkg::SOFTMAX_S8));
+      byte_output <= (i_zo_vpu_mode == 2'b10) || ((i_zo_vpu_mode == 2'b00) && (cfg.op <= vector_engine_pkg::MINPOOL_S8 || (cfg.op == vector_engine_pkg::ADD_S8 && !cfg.vector_s16) || cfg.op == vector_engine_pkg::SOFTMAX_S8));
       binary_vector <= (i_zo_vpu_mode == 2'b10) || ((i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::VEC_DOT || cfg.op == vector_engine_pkg::VEC_HADAMARD || cfg.op == vector_engine_pkg::ADD_S8));
       avg_pool <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::AVGPOOL_S8);
       max_pool <= (i_zo_vpu_mode == 2'b00) && (cfg.op == vector_engine_pkg::MAXPOOL_S8);
@@ -1522,7 +1523,16 @@ module vector_engine_control #(
         end
       end
       vector_engine_control_pkg::ADD_MULT: begin
-        next_state = vector_engine_control_pkg::ADD_DRAIN;
+        if (add_s8) begin
+          if (add_vec_step_q == add_vec_done_step) begin
+            next_state = vector_engine_control_pkg::WRITE_PREP;
+          end else begin
+            compute_index_we = 1'b1;
+            next_compute_index = add_vec_next_cidx;
+          end
+        end else begin
+          next_state = vector_engine_control_pkg::ADD_DRAIN;
+        end
       end
       vector_engine_control_pkg::ADD_DRAIN: begin
         if (add_multiply_wait) next_state = vector_engine_control_pkg::ADD_ROUND;
@@ -1531,12 +1541,7 @@ module vector_engine_control #(
         next_state = vector_engine_control_pkg::ADD_ROUND_WAIT;
       end
       vector_engine_control_pkg::ADD_ROUND_WAIT: begin
-        if (add_stage == 0) next_state = vector_engine_control_pkg::ADD_MULT;
-        else if (add_stage == 1) next_state = vector_engine_control_pkg::ADD_SUM;
-        else next_state = vector_engine_control_pkg::ADD_CLAMP;
-      end
-      vector_engine_control_pkg::ADD_SUM: begin
-        next_state = vector_engine_control_pkg::ADD_MULT;
+        next_state = vector_engine_control_pkg::ADD_CLAMP;
       end
       vector_engine_control_pkg::ADD_CLAMP: begin
         next_state = vector_engine_control_pkg::ADD_STORE;
@@ -1692,7 +1697,7 @@ module vector_engine_control #(
       input_x<=0;input_origin_x<=0;input_origin_y<=0;
       vector_offset<=0;soft_rows_rem<=16'd0;{compute_pool_group,compute_index}<=compute_index_value(0);quant_index<=0;reduce_index<=0;
       reduce_acc<=0; param_bad_seen<=0;load_completion_error<=1'b0;
-      add_stage<=0;add_multiply_wait<=0;add_scaled_a<=0;add_rounded<=0;
+      add_vec_step_q<=5'd0;add_multiply_wait<=0;
       read_bank<=0;wf_bank<=0;
       window_received<=0;soft_lut_data<=0;soft_lut_index_q<=0;avg_negative<=0;
       fetch_position<=0;fetch_tap<=0;fetch_ox<=0;fetch_kx<=0;
@@ -1787,7 +1792,7 @@ module vector_engine_control #(
         vector_engine_control_pkg::LOAD_VERIFY: begin
           if (!(load_completion_error || param_bad_seen) &&
               load_kind==vector_engine_control_pkg::LD_B) begin
-            add_stage<=zo_upd ? 2'd2 : 2'd0;
+            add_vec_step_q<=5'd0;
           end
         end
         vector_engine_control_pkg::OUTPUT_INIT: begin
@@ -1867,25 +1872,21 @@ module vector_engine_control #(
         end
         vector_engine_control_pkg::ADD_MULT: begin
           add_multiply_wait<=0;
+          if (add_s8) begin
+            if (add_vec_step_q == add_vec_done_step) begin
+              add_vec_step_q<=5'd0;
+              write_origin<=write_origin_next;
+              write_total_q<=c.vector_s16 ? (p_write_total_w'(active) << 1) : p_write_total_w'(active);
+            end else begin
+              add_vec_step_q<=add_vec_step_q + 5'd1;
+            end
+          end
         end
         vector_engine_control_pkg::ADD_DRAIN: if (!add_multiply_wait) begin
           add_multiply_wait<=1;
         end
-        vector_engine_control_pkg::ADD_ROUND_WAIT: begin
-          if (add_stage==0) begin
-            add_scaled_a<=rounding_result;
-            add_stage<=1;
-          end else begin
-            add_rounded<=rounding_result;
-          end
-        end
-        vector_engine_control_pkg::ADD_SUM: begin
-          add_stage<=2;
-        end
         vector_engine_control_pkg::ADD_STORE: if (!writeback_busy) begin
-          if (compute_index_has_more) begin
-            add_stage<=zo_upd ? 2'd2 : 2'd0;
-          end else begin
+          if (!compute_index_has_more) begin
             write_origin<=write_origin_next;write_total_q<=p_write_total_w'(active);
           end
         end

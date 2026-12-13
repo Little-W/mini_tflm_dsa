@@ -102,10 +102,21 @@ module vec_requant #(
     input  wire logic signed [31:0] i_vec_scalar_min        = '0,
     input  wire logic signed [31:0] i_vec_scalar_max        = '0,
     output wire logic signed [63:0]      o_vec_scalar_product,
-    output wire logic signed [33:0]      o_vec_scalar_comb_rounded,
     output wire logic signed [7:0]       o_vec_scalar_floor_s8,
     output wire logic signed [7:0]       o_vec_scalar_shift_rounded_s8,
     output wire logic signed [7:0]       o_vec_scalar_clamped_s8,
+
+    // vector_engine 8 通道并行 ADD_S8 / ADD_S16 复用接口（与矩阵/DW/S16/标量严格互斥）
+    input  wire logic               i_vec_add_en            = 1'b0,
+    input  wire logic               i_vec_add_valid         = 1'b0,
+    input  wire logic               i_vec_add_s16           = 1'b0,
+    input  wire logic signed [31:0] i_vec_add_value [p_compute_lanes],
+    input  wire logic signed [31:0] i_vec_add_multiplier    = 32'sd0,
+    input  wire logic [5:0]         i_vec_add_shift         = 6'd0,
+    input  wire logic signed [31:0] i_vec_add_offset        = 32'sd0,
+    input  wire logic signed [31:0] i_vec_add_min           = 32'sd0,
+    input  wire logic signed [31:0] i_vec_add_max           = 32'sd0,
+    output wire logic signed [31:0] o_vec_add_rounded [p_compute_lanes],
 
     // 下游窄流直连握手接口（对接 requant_to_oa_packer）
     output wire logic                    o_out_valid,
@@ -966,20 +977,25 @@ module vec_requant #(
 
     wire logic lane_en     = s16_busy_q ? s16_step : pipe_advance;
     wire logic lane_clear  = init_cfg || (i_s16_flush && s16_busy_q);
-    wire logic lane0_en    = i_vec_scalar_en ? 1'b1 : lane_en;
-    wire logic lane0_clear = i_vec_scalar_en ? 1'b0 : lane_clear;
+    wire logic lane_en_eff    = i_vec_add_en ? 1'b1 : lane_en;
+    wire logic lane_clear_eff = i_vec_add_en ? 1'b0 : lane_clear;
+    wire logic lane0_en       = (i_vec_scalar_en || i_vec_add_en) ? 1'b1 : lane_en;
+    wire logic lane0_clear    = (i_vec_scalar_en || i_vec_add_en) ? 1'b0 : lane_clear;
 
-    // 共享 bounds 移位链（全部 8 路 lane 复用，含 lane 0 S16 宽模式，省去 544 FF / 97 SRL16E）
+    // 共享 bounds 移位链（全部 8 路 lane 复用，含 lane 0 S16 宽模式与 ADD_S8/S16 并行模式）
     wire logic s16_data_sel_top = ENABLE_S16 && (s16_busy_q || (i_s16_req_valid && !in_beat_valid));
     logic signed [31:0] ser_offset_pipe_q [p_stages-2];
     logic signed [31:0] ser_min_pipe_q    [p_stages-1];
     logic signed [31:0] ser_max_pipe_q    [p_stages-1];
 
     always_ff @(posedge clk) begin
-        if (rst_n && lane_en && !lane_clear) begin
-            ser_offset_pipe_q[0] <= (s16_data_sel_top || in_beat_s16) ? 32'sd0 : in_beat_offset;
-            ser_min_pipe_q[0]    <= s16_data_sel_top ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min;
-            ser_max_pipe_q[0]    <= s16_data_sel_top ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max;
+        if (rst_n && lane_en_eff && !lane_clear_eff) begin
+            ser_offset_pipe_q[0] <= i_vec_add_en ? (i_vec_add_s16 ? 32'sd0 : i_vec_add_offset) :
+                ((s16_data_sel_top || in_beat_s16) ? 32'sd0 : in_beat_offset);
+            ser_min_pipe_q[0]    <= i_vec_add_en ? i_vec_add_min :
+                (s16_data_sel_top ? {{16{i_s16_req_minimum[15]}}, i_s16_req_minimum} : in_beat_min);
+            ser_max_pipe_q[0]    <= i_vec_add_en ? i_vec_add_max :
+                (s16_data_sel_top ? {{16{i_s16_req_maximum[15]}}, i_s16_req_maximum} : in_beat_max);
             for (int st = 1; st < p_stages-2; st++) ser_offset_pipe_q[st] <= ser_offset_pipe_q[st-1];
             for (int st = 1; st < p_stages-1; st++) begin
                 ser_min_pipe_q[st] <= ser_min_pipe_q[st-1];
@@ -1037,7 +1053,7 @@ module vec_requant #(
         logic signed [6:0]  lane_i_wide_shift;
 
         logic signed [63:0] lane_scalar_product;
-        logic signed [33:0] lane_scalar_comb_rounded;
+        logic signed [31:0] lane_o_rounded;
         logic signed [7:0]  lane_scalar_floor_s8;
         logic signed [7:0]  lane_scalar_shift_rounded_s8;
         logic signed [7:0]  lane_scalar_clamped_s8;
@@ -1049,18 +1065,24 @@ module vec_requant #(
             wire logic s16_data_sel = ENABLE_S16 && (s16_busy_q || (i_s16_req_valid && !in_beat_valid));
             assign lane_i_en             = lane0_en;
             assign lane_i_clear          = lane0_clear;
-            assign lane_i_value          = i_vec_scalar_en ? i_vec_scalar_value : lane_val_eff;
-            assign lane_i_valid          = i_vec_scalar_en ? 1'b0 : (s16_sel || (!s16_busy_q && in_beat_valid));
-            assign lane_i_lane_enable    = i_vec_scalar_en ? 1'b1 : (s16_data_sel ? 1'b1 : in_beat_mask[0]);
-            assign lane_i_s16            = i_vec_scalar_en ? 1'b0 : (s16_data_sel ? 1'b1 : in_beat_s16);
-            assign lane_i_multiplier     = i_vec_scalar_en ? i_vec_scalar_multiplier :
-                (s16_data_sel ? i_s16_req_multiplier : lane_mul_eff);
-            assign lane_i_amount         = i_vec_scalar_en ? {1'b0, i_vec_scalar_shift} :
-                (s16_data_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff);
+            assign lane_i_value          = i_vec_add_en ? i_vec_add_value[0] :
+                (i_vec_scalar_en ? i_vec_scalar_value : lane_val_eff);
+            assign lane_i_valid          = i_vec_add_en ? i_vec_add_valid :
+                (i_vec_scalar_en ? 1'b0 : (s16_sel || (!s16_busy_q && in_beat_valid)));
+            assign lane_i_lane_enable    = (i_vec_add_en || i_vec_scalar_en) ? 1'b1 :
+                (s16_data_sel ? 1'b1 : in_beat_mask[0]);
+            assign lane_i_s16            = i_vec_add_en ? i_vec_add_s16 :
+                (i_vec_scalar_en ? 1'b0 : (s16_data_sel ? 1'b1 : in_beat_s16));
+            assign lane_i_multiplier     = i_vec_add_en ? i_vec_add_multiplier :
+                (i_vec_scalar_en ? i_vec_scalar_multiplier :
+                (s16_data_sel ? i_s16_req_multiplier : lane_mul_eff));
+            assign lane_i_amount         = i_vec_add_en ? {1'b0, i_vec_add_shift} :
+                (i_vec_scalar_en ? {1'b0, i_vec_scalar_shift} :
+                (s16_data_sel ? 7'(15 - $signed(i_s16_req_shift)) : lane_amt_eff));
             assign lane_i_dst_offset     = ser_offset_pipe_q[p_stages-3];
             assign lane_i_activation_min = ser_min_pipe_q[p_stages-2];
             assign lane_i_activation_max = ser_max_pipe_q[p_stages-2];
-            assign lane_i_wide_mode      = i_vec_scalar_en ? 1'b0 : s16_data_sel;
+            assign lane_i_wide_mode      = (i_vec_add_en || i_vec_scalar_en) ? 1'b0 : s16_data_sel;
             assign lane_i_wide_value     = i_s16_req_value;
             assign lane_i_wide_shift     = i_s16_req_shift;
 
@@ -1069,19 +1091,18 @@ module vec_requant #(
             assign s16_lane_result = lane_o_s16[0];
 
             assign o_vec_scalar_product          = lane_scalar_product;
-            assign o_vec_scalar_comb_rounded     = lane_scalar_comb_rounded;
             assign o_vec_scalar_floor_s8         = lane_scalar_floor_s8;
             assign o_vec_scalar_shift_rounded_s8 = lane_scalar_shift_rounded_s8;
             assign o_vec_scalar_clamped_s8       = lane_scalar_clamped_s8;
         end else begin : g_lane_n
-            assign lane_i_en             = lane_en;
-            assign lane_i_clear          = lane_clear;
-            assign lane_i_value          = lane_val_eff;
-            assign lane_i_valid          = !s16_busy_q && in_beat_valid;
-            assign lane_i_lane_enable    = in_beat_mask[lane];
-            assign lane_i_s16            = in_beat_s16;
-            assign lane_i_multiplier     = lane_mul_eff;
-            assign lane_i_amount         = lane_amt_eff;
+            assign lane_i_en             = lane_en_eff;
+            assign lane_i_clear          = lane_clear_eff;
+            assign lane_i_value          = i_vec_add_en ? i_vec_add_value[lane] : lane_val_eff;
+            assign lane_i_valid          = i_vec_add_en ? i_vec_add_valid : (!s16_busy_q && in_beat_valid);
+            assign lane_i_lane_enable    = i_vec_add_en ? 1'b1 : in_beat_mask[lane];
+            assign lane_i_s16            = i_vec_add_en ? i_vec_add_s16 : in_beat_s16;
+            assign lane_i_multiplier     = i_vec_add_en ? i_vec_add_multiplier : lane_mul_eff;
+            assign lane_i_amount         = i_vec_add_en ? {1'b0, i_vec_add_shift} : lane_amt_eff;
             assign lane_i_dst_offset     = ser_offset_pipe_q[p_stages-3];
             assign lane_i_activation_min = ser_min_pipe_q[p_stages-2];
             assign lane_i_activation_max = ser_max_pipe_q[p_stages-2];
@@ -1090,7 +1111,7 @@ module vec_requant #(
             assign lane_i_wide_shift     = 7'sd0;
 
             wire logic _unused_scalar_n = &{1'b0,
-                lane_scalar_product, lane_scalar_comb_rounded,
+                lane_scalar_product,
                 lane_scalar_floor_s8, lane_scalar_shift_rounded_s8,
                 lane_scalar_clamped_s8
             };
@@ -1131,18 +1152,19 @@ module vec_requant #(
             .i_scalar_min              ((lane == 0) ? i_vec_scalar_min        : 32'sd0),
             .i_scalar_max              ((lane == 0) ? i_vec_scalar_max        : 32'sd0),
             .o_scalar_product          (lane_scalar_product),
-            .o_scalar_comb_rounded     (lane_scalar_comb_rounded),
+            .o_rounded                 (lane_o_rounded),
             .o_scalar_floor_s8         (lane_scalar_floor_s8),
             .o_scalar_shift_rounded_s8 (lane_scalar_shift_rounded_s8),
             .o_scalar_clamped_s8       (lane_scalar_clamped_s8)
         );
 
-        assign o_out_s8[lane]  = lane_o_s8[lane];
-        assign o_out_s16[lane] = lane_o_s16[lane];
+        assign o_out_s8[lane]          = lane_o_s8[lane];
+        assign o_out_s16[lane]         = lane_o_s16[lane];
+        assign o_vec_add_rounded[lane] = lane_o_rounded;
     end
 
     // 下游窄流输出
-    assign o_out_valid     = pipe_valid_q[p_stages-1] && !s16_busy_q;
+    assign o_out_valid     = pipe_valid_q[p_stages-1] && !s16_busy_q && !i_vec_add_en;
     assign o_out_mask      = pipe_mask_q[p_stages-1];
     assign o_out_s16_mode  = pipe_s16_q[p_stages-1];
     assign o_out_row_last = pipe_row_last_q[p_stages-1];

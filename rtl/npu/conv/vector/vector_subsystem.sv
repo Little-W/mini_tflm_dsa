@@ -286,6 +286,7 @@ module vector_subsystem #(
   parameter int p_dma_size = 4 * p_tile,
   parameter int p_ia_data_width = 16,
   parameter int p_pe_count = (p_tile < 16) ? p_tile : 16,
+  parameter int p_add_lanes = p_pe_count,
   parameter int p_window_lanes = (p_pe_count >= 16) ? 16 : (p_bus_width / 8),
   parameter bit p_shared_storage_enable = 1'b0,
   parameter int p_shared_storage_addr_width = 12,
@@ -459,10 +460,21 @@ module vector_subsystem #(
   output wire signed [31:0]      o_vec_scalar_min,
   output wire signed [31:0]      o_vec_scalar_max,
   input wire signed [63:0] i_vec_scalar_product,
-  input wire signed [33:0] i_vec_scalar_comb_rounded,
   input wire signed [7:0]  i_vec_scalar_floor_s8,
   input wire signed [7:0]  i_vec_scalar_shift_rounded_s8,
-  input wire signed [7:0]  i_vec_scalar_clamped_s8
+  input wire signed [7:0]  i_vec_scalar_clamped_s8,
+  output wire o_vec_add_en,
+  output wire o_vec_add_valid,
+  output wire o_vec_add_s16,
+  output wire signed [31:0] o_vec_add_value [p_add_lanes],
+  output wire signed [31:0] o_vec_add_multiplier,
+  output wire [5:0]         o_vec_add_shift,
+  output wire signed [31:0] o_vec_add_offset,
+  output wire signed [31:0] o_vec_add_min,
+  output wire signed [31:0] o_vec_add_max,
+  input wire signed [31:0]  i_vec_add_rounded [p_add_lanes],
+  input wire signed [7:0]   i_vec_add_s8      [p_add_lanes],
+  input wire signed [15:0]  i_vec_add_s16     [p_add_lanes]
 );
   localparam int p_bus_bytes = p_bus_width / 8;
 
@@ -865,6 +877,7 @@ module vector_subsystem #(
         .SHARED_STORAGE_ENABLE     (p_shared_storage_enable),
         .SHARED_STORAGE_ADDR_WIDTH (p_shared_storage_addr_width),
         .PE_COUNT                  (p_pe_count),
+        .ADD_LANES                 (p_add_lanes),
         .MAX_TAPS                  (p_max_taps),
         .POOL_MAX_TAPS             (p_pool_max_taps),
         .p_use_external_scalar_requant (p_use_external_scalar_requant),
@@ -1019,12 +1032,34 @@ module vector_subsystem #(
         .o_scalar_req_min         (o_vec_scalar_min),
         .o_scalar_req_max         (o_vec_scalar_max),
         .i_scalar_rsp_product          (i_vec_scalar_product),
-        .i_scalar_rsp_comb_rounded     (i_vec_scalar_comb_rounded),
         .i_scalar_rsp_floor_s8         (i_vec_scalar_floor_s8),
         .i_scalar_rsp_shift_rounded_s8 (i_vec_scalar_shift_rounded_s8),
-        .i_scalar_rsp_clamped_s8       (i_vec_scalar_clamped_s8)
+        .i_scalar_rsp_clamped_s8       (i_vec_scalar_clamped_s8),
+        .o_vec_add_en                  (o_vec_add_en),
+        .o_vec_add_valid               (o_vec_add_valid),
+        .o_vec_add_s16                 (o_vec_add_s16),
+        .o_vec_add_value               (o_vec_add_value),
+        .o_vec_add_multiplier          (o_vec_add_multiplier),
+        .o_vec_add_shift               (o_vec_add_shift),
+        .o_vec_add_offset              (o_vec_add_offset),
+        .o_vec_add_min                 (o_vec_add_min),
+        .o_vec_add_max                 (o_vec_add_max),
+        .i_vec_add_rounded             (i_vec_add_rounded),
+        .i_vec_add_s8                  (i_vec_add_s8),
+        .i_vec_add_s16                 (i_vec_add_s16)
       );
     end else begin : g_no_vector_engine
+      assign o_vec_add_en         = 1'b0;
+      assign o_vec_add_valid      = 1'b0;
+      assign o_vec_add_s16        = 1'b0;
+      assign o_vec_add_multiplier = '0;
+      assign o_vec_add_shift      = '0;
+      assign o_vec_add_offset     = '0;
+      assign o_vec_add_min        = '0;
+      assign o_vec_add_max        = '0;
+      for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_no_vec_add_val
+        assign o_vec_add_value[lane] = '0;
+      end
       assign o_vec_scalar_en         = 1'b0;
       assign o_vec_scalar_shift_only = 1'b0;
       assign o_vec_scalar_value      = '0;
