@@ -990,7 +990,8 @@ module vector_engine_control #(
   wire [4:0] add_last_grp = p_add_lanes_pow2 ?
       5'(add_active_m1 >> p_add_lane_shift) :
       5'(add_active_m1 / p_active_count_w'(p_add_lanes));
-  wire [4:0] add_vec_done_step = 5'(14 + p_add_groups) + add_last_grp;
+  // 含 vector_engine 到 vec_requant 的 1 拍输出边界寄存器（s0/s1 写回 +1 拍，s2 发射与写回 +2 拍）。
+  wire [4:0] add_vec_done_step = 5'(16 + p_add_groups) + add_last_grp;
   wire [4:0] add_vec_next_step = add_vec_step_q + 5'd1;
   wire [4:0] add_vec_next_elem = p_add_lanes_pow2 ?
       (add_vec_next_step << p_add_lane_shift) :

@@ -1159,31 +1159,69 @@ module vector_engine #(
       5'(add_active_m1 >> ADD_LANE_SHIFT) :
       5'(add_active_m1 / ACTIVE_COUNT_W'(ADD_LANES));
   wire add_in_mult = add_s8 && (state == ADD_MULT);
+  wire [4:0] add_done_step = 5'(16 + ADD_GROUPS) + add_last_grp;
 
+  // 在 vector_engine -> vec_requant 边界插入 1 拍输出寄存器，彻底切断 active_reg -> RAMD32 -> DSP48E1/A 跨模块组合链。
   wire add_launch_s0 = (add_vec_step <= add_last_grp);
   wire add_launch_s1 = (add_vec_step >= 5'(ADD_GROUPS)) && (add_vec_step <= (5'(ADD_GROUPS) + add_last_grp));
-  wire add_launch_s2 = (add_vec_step >= 5'(7 + ADD_GROUPS)) && (add_vec_step <= (5'(7 + ADD_GROUPS) + add_last_grp));
-  wire add_wb_s0     = (add_vec_step >= 5'd6) && (add_vec_step <= (5'd6 + add_last_grp));
-  wire add_wb_s1     = (add_vec_step >= 5'(6 + ADD_GROUPS)) && (add_vec_step <= (5'(6 + ADD_GROUPS) + add_last_grp));
-  wire add_wb_s2     = (add_vec_step >= 5'(14 + ADD_GROUPS)) && (add_vec_step <= (5'(14 + ADD_GROUPS) + add_last_grp));
+  wire add_launch_s2 = (add_vec_step >= 5'(8 + ADD_GROUPS)) && (add_vec_step <= (5'(8 + ADD_GROUPS) + add_last_grp));
+  wire add_wb_s0     = (add_vec_step >= 5'd7) && (add_vec_step <= (5'd7 + add_last_grp));
+  wire add_wb_s1     = (add_vec_step >= 5'(7 + ADD_GROUPS)) && (add_vec_step <= (5'(7 + ADD_GROUPS) + add_last_grp));
+  wire add_wb_s2     = (add_vec_step >= 5'(16 + ADD_GROUPS)) && (add_vec_step <= (5'(16 + ADD_GROUPS) + add_last_grp));
 
   wire [4:0] add_s0_grp    = add_vec_step;
   wire [4:0] add_s1_grp    = add_vec_step - 5'(ADD_GROUPS);
-  wire [4:0] add_s2_grp    = add_vec_step - 5'(7 + ADD_GROUPS);
-  wire [4:0] add_wb_s1_grp = add_vec_step - 5'(6 + ADD_GROUPS);
-  wire [4:0] add_wb_grp    = add_wb_s0 ? (add_vec_step - 5'd6) :
+  wire [4:0] add_s2_grp    = add_vec_step - 5'(8 + ADD_GROUPS);
+  wire [4:0] add_wb_s1_grp = add_vec_step - 5'(7 + ADD_GROUPS);
+  wire [4:0] add_wb_grp    = add_wb_s0 ? (add_vec_step - 5'd7) :
                              add_wb_s1 ? add_wb_s1_grp :
-                                         (add_vec_step - 5'(14 + ADD_GROUPS));
+                                         (add_vec_step - 5'(16 + ADD_GROUPS));
 
-  assign o_vec_add_en         = add_in_mult;
-  assign o_vec_add_valid      = add_in_mult && (add_launch_s0 || add_launch_s1 || add_launch_s2);
-  assign o_vec_add_s16        = add_s16;
-  assign o_vec_add_multiplier = add_launch_s0 ? c.add.input1_multiplier :
-                                add_launch_s1 ? c.add.input2_multiplier : c.add.output_multiplier;
-  assign o_vec_add_shift      = add_launch_s0 ? 6'(31 - c.add.input1_shift - c.add.left_shift) :
-                                add_launch_s1 ? 6'(31 - c.add.input2_shift - c.add.left_shift) :
-                                                6'(31 - c.add.output_shift);
-  assign o_vec_add_offset     = (add_launch_s2 && !add_s16) ? c.output_offset : 32'sd0;
+  wire add_launch_any_d = add_in_mult && (add_launch_s0 || add_launch_s1 || add_launch_s2);
+  wire signed [31:0] add_mul_d = add_launch_s0 ? c.add.input1_multiplier :
+                                 add_launch_s1 ? c.add.input2_multiplier : c.add.output_multiplier;
+  wire [5:0] add_shift_d       = add_launch_s0 ? 6'(31 - c.add.input1_shift - c.add.left_shift) :
+                                 add_launch_s1 ? 6'(31 - c.add.input2_shift - c.add.left_shift) :
+                                                 6'(31 - c.add.output_shift);
+  wire signed [31:0] add_offset_d = (add_launch_s2 && !add_s16) ? c.output_offset : 32'sd0;
+  logic signed [31:0] add_value_d [ADD_LANES];
+
+  logic               vec_add_en_q;
+  logic               vec_add_valid_q;
+  logic               vec_add_s16_q;
+  logic signed [31:0] vec_add_value_q [ADD_LANES];
+  logic signed [31:0] vec_add_multiplier_q;
+  logic [5:0]         vec_add_shift_q;
+  logic signed [31:0] vec_add_offset_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      vec_add_en_q    <= 1'b0;
+      vec_add_valid_q <= 1'b0;
+    end else begin
+      vec_add_en_q    <= add_in_mult && (add_vec_step != add_done_step);
+      vec_add_valid_q <= add_launch_any_d;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (add_launch_any_d) begin
+      vec_add_s16_q        <= add_s16;
+      vec_add_multiplier_q <= add_mul_d;
+      vec_add_shift_q      <= add_shift_d;
+      vec_add_offset_q     <= add_offset_d;
+      for (int lane_i = 0; lane_i < ADD_LANES; lane_i++) begin
+        vec_add_value_q[lane_i] <= add_value_d[lane_i];
+      end
+    end
+  end
+
+  assign o_vec_add_en         = vec_add_en_q;
+  assign o_vec_add_valid      = vec_add_valid_q;
+  assign o_vec_add_s16        = vec_add_s16_q;
+  assign o_vec_add_multiplier = vec_add_multiplier_q;
+  assign o_vec_add_shift      = vec_add_shift_q;
+  assign o_vec_add_offset     = vec_add_offset_q;
   assign o_vec_add_min        = c.activation_min;
   assign o_vec_add_max        = c.activation_max;
   assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s1 || add_wb_s2);
@@ -1218,8 +1256,9 @@ module vector_engine #(
     wire signed [8:0]  rhs_s8    = $signed({rhs_raw[7], rhs_raw[7:0]}) + $signed(c.add.input2_offset[8:0]);
     wire signed [31:0] s0_val    = add_s16 ? {{16{lhs_raw[15]}}, lhs_raw} : {{23{lhs_s8[8]}}, lhs_s8};
     wire signed [31:0] s1_val    = add_s16 ? {{16{rhs_raw[15]}}, rhs_raw} : {{23{rhs_s8[8]}}, rhs_s8};
-    assign o_vec_add_value[lane] = add_launch_s0 ? s0_val :
+    assign add_value_d[lane]     = add_launch_s0 ? s0_val :
                                    add_launch_s1 ? s1_val : acc_s2;
+    assign o_vec_add_value[lane] = vec_add_value_q[lane];
     // 合并 add_wb_s0 (0 + rounded) 与 add_wb_s1 (acc + rounded) 为单加法器 + 2:1 多路器。
     wire signed [31:0] wb_sum    = (add_wb_s1 ? acc_wb_s1 : 32'sd0) + i_vec_add_rounded[lane];
     assign add_vec_acc_wdata[lane] = add_wb_s2 ?
