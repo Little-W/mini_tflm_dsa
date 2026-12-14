@@ -41,6 +41,9 @@ LAYER_CONV2D = 1
 LAYER_MAXPOOL2D = 2
 LAYER_FC = 3
 LAYER_SOFTMAX = 4
+LAYER_DWCONV2D = 5
+LAYER_AVGPOOL2D = 6
+LAYER_CONV_ADD_FUSED = 7
 
 # Hardware constants (must match dsa_accel.h / dsa_conv.h / dsa_vector.h / dsa_memory.h / dsa_cmd_stream.h)
 SCRATCHPAD_BASE = 0xF0000000
@@ -96,10 +99,17 @@ NPU_REG_CONV_INPUT_OFFSET = 0x098
 
 NPU_REG_VECTOR_OP = 0x0B0
 NPU_REG_VECTOR_LENGTH = 0x0B4
+NPU_REG_VECTOR_ADD_INPUT1_MULT = 0x0CC
+NPU_REG_VECTOR_ADD_INPUT2_MULT = 0x0D4
 
 NPU_REG_IA_BANKS = 0x108
 NPU_REG_SHARED_SCRATCH_BANKS = 0x118
 NPU_REG_PS_CONTROL = 0x120
+NPU_REG_FUSE_CTRL = 0x15C
+NPU_REG_FUSE_RHS_BASE = 0x160
+NPU_REG_FUSE_ZP = 0x164
+NPU_REG_FUSE_OUT_MULT = 0x168
+NPU_REG_FUSE_OUT_SHIFT = 0x16C
 
 # NPU_REG_CTRL bits
 NPU_CTRL_START = 1 << 0
@@ -112,6 +122,8 @@ NPU_CTRL_VECTOR_ENGINE = 1 << 8
 NPU_CTRL_RHS_TILE_PACKED = 1 << 10
 
 # Vector opcodes
+DSA_VECTOR_OP_DW_S8 = 0
+DSA_VECTOR_OP_AVGPOOL_S8 = 1
 DSA_VECTOR_OP_MAXPOOL_S8 = 2
 DSA_VECTOR_OP_SOFTMAX_S8 = 10
 
@@ -344,10 +356,26 @@ class CompilerConfig:
 
 
 @dataclass
+class AddParams:
+    input1_offset: int
+    input2_offset: int
+    input1_multiplier: int
+    input1_shift: int
+    input2_multiplier: int
+    input2_shift: int
+    left_shift: int
+    output_multiplier: int
+    output_shift: int
+    output_offset: int
+    activation_min: int = -128
+    activation_max: int = 127
+
+
+@dataclass
 class LayerIR:
     idx: int
     name: str
-    kind: int  # LAYER_CONV2D / LAYER_MAXPOOL2D / LAYER_FC / LAYER_SOFTMAX
+    kind: int  # LAYER_CONV2D / LAYER_MAXPOOL2D / LAYER_FC / LAYER_SOFTMAX / LAYER_DWCONV2D / LAYER_AVGPOOL2D / LAYER_CONV_ADD_FUSED
     in_h: int
     in_w: int
     in_c: int
@@ -372,6 +400,17 @@ class LayerIR:
     filter_data: bytes = b""
     bias_data: bytes = b""
     filter_scales: Tuple[float, ...] = ()
+    pre_packed_filter: bool = False
+    pre_mults: Optional[Tuple[int, ...]] = None
+    pre_shifts: Optional[Tuple[int, ...]] = None
+    add_params: Optional[AddParams] = None
+    softmax_lut: Optional[Tuple[int, ...]] = None
+    in_loc_override: Optional[Tuple[str, int]] = None
+    in2_loc_override: Optional[Tuple[str, int]] = None
+    out_loc_override: Optional[Tuple[str, int]] = None
+    scratch_banks_override: Optional[int] = None
+    dilation_h: int = 1
+    dilation_w: int = 1
 
     @property
     def in_bytes(self) -> int:
@@ -438,14 +477,14 @@ def _min_overlap_footprint(layer: LayerIR, r_reuse: int = 1, is_mode: int = 0) -
     a_in, a_out = layer.in_bytes, layer.out_bytes
     if layer.kind in (LAYER_FC, LAYER_SOFTMAX):
         return a_in + a_out
-    if layer.kind == LAYER_MAXPOOL2D:
+    if layer.kind in (LAYER_MAXPOOL2D, LAYER_DWCONV2D, LAYER_AVGPOOL2D):
         if layer.out_h == 1 and layer.out_w == 1:
             return a_in + a_out
         halo_rows = max(1, layer.k_h - layer.pad_top)
         raw_margin = (halo_rows * layer.in_w + layer.k_w + 4) * layer.in_c + 256
         margin = ceil_div(raw_margin, layer.in_c) * layer.in_c
         return (a_in if a_out <= a_in else a_out) + margin
-    if layer.kind == LAYER_CONV2D:
+    if layer.kind in (LAYER_CONV2D, LAYER_CONV_ADD_FUSED):
         if is_mode:
             t_c = ceil_div(layer.out_c, TILE_SIZE)
             if ceil_div(t_c, max(1, r_reuse)) > 1:
@@ -656,7 +695,32 @@ def compile_graph_v2(
     offchip_scratch_bytes = 0
     layer_scratch_banks: List[int] = [0] * n_layers
 
-    if cfg.enable_unified_sram and len(edge_sizes) > 0 and max_scratch_banks > 0:
+    has_dag_overrides = any(
+        l.in_loc_override is not None or l.out_loc_override is not None or l.in2_loc_override is not None
+        for l in layers
+    )
+    if has_dag_overrides:
+        arena_end = 0
+        for i, l in enumerate(layers):
+            if l.in_loc_override and l.in_loc_override[0] == "ARENA":
+                arena_end = max(arena_end, l.in_loc_override[1] + l.in_bytes)
+            if l.in2_loc_override and l.in2_loc_override[0] == "ARENA":
+                arena_end = max(arena_end, l.in2_loc_override[1] + l.out_bytes)
+            if l.out_loc_override and l.out_loc_override[0] == "ARENA":
+                arena_end = max(arena_end, l.out_loc_override[1] + l.out_bytes)
+            if l.scratch_banks_override is not None:
+                layer_scratch_banks[i] = l.scratch_banks_override
+            else:
+                hw = 0
+                if l.in_loc_override and l.in_loc_override[0] == "SRAM":
+                    hw = max(hw, l.in_loc_override[1] + l.in_bytes)
+                if l.in2_loc_override and l.in2_loc_override[0] == "SRAM":
+                    hw = max(hw, l.in2_loc_override[1] + l.out_bytes)
+                if l.out_loc_override and l.out_loc_override[0] == "SRAM":
+                    hw = max(hw, l.out_loc_override[1] + l.out_bytes)
+                layer_scratch_banks[i] = min(max_scratch_banks, ceil_div(hw, cfg.bank_bytes))
+        offchip_scratch_bytes = align_up(arena_end, 64)
+    elif cfg.enable_unified_sram and len(edge_sizes) > 0 and max_scratch_banks > 0:
         if disjoint_total <= max_scratch_bytes:
             # All intermediate activations fit disjointly in unified SRAM!
             slot_a = 0
@@ -753,20 +817,35 @@ def compile_graph_v2(
         if reloc_kind is not None:
             relocs.append((idx, reloc_kind, reloc_off))
 
+    def resolve_loc(loc: str, off: int) -> Tuple[int, Optional[int], int, str]:
+        if loc == "RELOC_IN":
+            return 0, RELOC_GRAPH_IN, off, "GRAPH_IN" if off == 0 else f"GRAPH_IN+0x{off:x}"
+        if loc == "RELOC_OUT":
+            return 0, RELOC_GRAPH_OUT, off, "GRAPH_OUT" if off == 0 else f"GRAPH_OUT+0x{off:x}"
+        if loc == "SRAM":
+            return SCRATCHPAD_BASE + off, None, 0, f"SRAM+0x{off:04x}"
+        if loc == "ARENA":
+            return 0, RELOC_SCRATCH_ARENA, off, f"ARENA+0x{off:04x}"
+        raise ValueError(f"Unknown loc kind: {loc}")
+
     def resolve_io(is_input: bool, layer_idx: int) -> Tuple[int, Optional[int], int, str]:
+        layer_obj = layers[layer_idx]
         if is_input:
+            if layer_obj.in_loc_override is not None:
+                return resolve_loc(*layer_obj.in_loc_override)
             if layer_idx == 0:
                 return 0, RELOC_GRAPH_IN, 0, "GRAPH_IN"
             loc, off = edge_placement[layer_idx - 1]
         else:
+            if layer_obj.out_loc_override is not None:
+                return resolve_loc(*layer_obj.out_loc_override)
             if layer_idx == n_layers - 1:
                 return 0, RELOC_GRAPH_OUT, 0, "GRAPH_OUT"
             loc, off = edge_placement[layer_idx]
-        if loc == "SRAM":
-            return SCRATCHPAD_BASE + off, None, 0, f"SRAM+0x{off:04x}"
-        return 0, RELOC_SCRATCH_ARENA, off, f"ARENA+0x{off:04x}"
+        return resolve_loc(loc, off)
 
     cur_scratch_banks: Optional[int] = None
+    fuse_active: bool = False
 
     for i, layer in enumerate(layers):
         in_val, in_reloc, in_roff, in_loc = resolve_io(True, i)
@@ -784,13 +863,18 @@ def compile_graph_v2(
             emit_reg(NPU_REG_SHARED_SCRATCH_BANKS, sc_banks)
             cur_scratch_banks = sc_banks
 
-        if layer.kind == LAYER_CONV2D:
+        if fuse_active and layer.kind != LAYER_CONV_ADD_FUSED:
+            emit_reg(NPU_REG_FUSE_CTRL, 0)
+            fuse_active = False
+
+        if layer.kind in (LAYER_CONV2D, LAYER_CONV_ADD_FUSED):
+            is_fused = layer.kind == LAYER_CONV_ADD_FUSED
             rows = layer.out_h * layer.out_w
             n_depth = layer.k_h * layer.k_w * layer.in_c
             out_c = layer.out_c
 
-            # Pack weights offline
-            if cfg.rhs_tile_packed:
+            # Pack weights offline (unless already pre-packed)
+            if cfg.rhs_tile_packed and not layer.pre_packed_filter:
                 w_bytes = pack_rhs_weights_s8(layer.filter_data, out_c, n_depth)
             else:
                 w_bytes = layer.filter_data
@@ -800,15 +884,19 @@ def compile_graph_v2(
             if len(layer.bias_data) > 0:
                 bias_off = append_blob(layer.bias_data, 16)
 
-            # Precompute per-channel mult & shift offline
-            mults = []
-            shifts = []
-            for c in range(out_c):
-                w_scale = layer.filter_scales[c] if layer.per_channel else layer.filter_scales[0]
-                eff_scale = float(layer.in_scale) * float(w_scale) / float(layer.out_scale)
-                m, s = quantize_multiplier(eff_scale)
-                mults.append(m)
-                shifts.append(s)
+            # Precompute per-channel mult & shift offline (or use provided exact values)
+            if layer.pre_mults is not None and layer.pre_shifts is not None:
+                mults = list(layer.pre_mults)
+                shifts = list(layer.pre_shifts)
+            else:
+                mults = []
+                shifts = []
+                for c in range(out_c):
+                    w_scale = layer.filter_scales[c] if layer.per_channel else layer.filter_scales[0]
+                    eff_scale = float(layer.in_scale) * float(w_scale) / float(layer.out_scale)
+                    m, s = quantize_multiplier(eff_scale)
+                    mults.append(m)
+                    shifts.append(s)
             mult_off = append_blob(struct.pack(f"<{out_c}i", *mults), 16)
             shift_off = append_blob(struct.pack(f"<{out_c}i", *shifts), 16)
 
@@ -825,7 +913,8 @@ def compile_graph_v2(
             )
 
             # Exact register sequence matching dsa_cmd_builder_emit_prepared (37 regs)
-            burst_cnt = 37
+            # or dsa_cmd_builder_emit_conv_add_fused (44 regs)
+            burst_cnt = 44 if is_fused else 37
             cmds.append(cmd_burst_next(burst_cnt))
             emit_reg(NPU_REG_IA_BANKS, plan.ia_banks)
             emit_reg(NPU_REG_PS_CONTROL, plan.ps_control)
@@ -867,6 +956,31 @@ def compile_graph_v2(
             emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
             emit_reg(NPU_REG_CONV_INPUT_BASE, in_val, in_reloc, in_roff)
 
+            if is_fused:
+                assert layer.add_params is not None
+                assert layer.in2_loc_override is not None
+                in2_val, in2_reloc, in2_roff, _ = resolve_loc(*layer.in2_loc_override)
+                ap = layer.add_params
+                fuse_ctrl = (
+                    1
+                    | ((ap.output_offset & 0xFF) << 8)
+                    | ((ap.activation_min & 0xFF) << 16)
+                    | ((ap.activation_max & 0xFF) << 24)
+                )
+                fuse_zp = (ap.input1_offset & 0x1FF) | ((ap.input2_offset & 0x1FF) << 16)
+                s0 = (31 - ap.input1_shift - ap.left_shift) & 0x3F
+                s1 = (31 - ap.input2_shift - ap.left_shift) & 0x3F
+                s2 = (31 - ap.output_shift) & 0x3F
+                fuse_shift = s0 | (s1 << 8) | (s2 << 16)
+                emit_reg(NPU_REG_VECTOR_ADD_INPUT1_MULT, u32(ap.input1_multiplier))
+                emit_reg(NPU_REG_VECTOR_ADD_INPUT2_MULT, u32(ap.input2_multiplier))
+                emit_reg(NPU_REG_FUSE_RHS_BASE, in2_val, in2_reloc, in2_roff)
+                emit_reg(NPU_REG_FUSE_ZP, u32(fuse_zp))
+                emit_reg(NPU_REG_FUSE_OUT_MULT, u32(ap.output_multiplier))
+                emit_reg(NPU_REG_FUSE_OUT_SHIFT, u32(fuse_shift))
+                emit_reg(NPU_REG_FUSE_CTRL, u32(fuse_ctrl))
+                fuse_active = True
+
             ctrl = (
                 NPU_CTRL_START
                 | NPU_CTRL_CFG_16BITS_IA
@@ -884,7 +998,7 @@ def compile_graph_v2(
                 CompiledLayerSummary(
                     idx=i,
                     name=layer.name,
-                    kind_name="CONV2D",
+                    kind_name="CONV_ADD" if is_fused else "CONV2D",
                     in_loc=in_loc,
                     out_loc=out_loc,
                     scratch_banks=sc_banks,
@@ -901,19 +1015,63 @@ def compile_graph_v2(
                 )
             )
 
-        elif layer.kind == LAYER_MAXPOOL2D:
+        elif layer.kind in (LAYER_MAXPOOL2D, LAYER_AVGPOOL2D, LAYER_DWCONV2D):
             # Exact register sequence matching dsa_prepare_spatial_s8 (24 regs)
+            is_dw = layer.kind == LAYER_DWCONV2D
+            if is_dw:
+                vop = DSA_VECTOR_OP_DW_S8
+                k_name = "DWCONV2D"
+                filter_off = append_blob(layer.filter_data, 16)
+                bias_off = append_blob(layer.bias_data, 16) if len(layer.bias_data) > 0 else None
+                if layer.pre_mults is not None and layer.pre_shifts is not None:
+                    mults = list(layer.pre_mults)
+                    shifts = list(layer.pre_shifts)
+                else:
+                    mults = []
+                    shifts = []
+                    for c in range(layer.in_c):
+                        w_scale = layer.filter_scales[c] if layer.per_channel else layer.filter_scales[0]
+                        eff_scale = float(layer.in_scale) * float(w_scale) / float(layer.out_scale)
+                        m, s = quantize_multiplier(eff_scale)
+                        mults.append(m)
+                        shifts.append(s)
+                mult_off = append_blob(struct.pack(f"<{layer.in_c}i", *mults), 16)
+                shift_off = append_blob(struct.pack(f"<{layer.in_c}i", *shifts), 16)
+                dst_zp = layer.out_zp
+                in_off_zp = -layer.in_zp
+                ctrl_val = NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE | NPU_CTRL_PER_CHANNEL
+            else:
+                vop = DSA_VECTOR_OP_AVGPOOL_S8 if layer.kind == LAYER_AVGPOOL2D else DSA_VECTOR_OP_MAXPOOL_S8
+                k_name = "AVGPOOL2D" if layer.kind == LAYER_AVGPOOL2D else "MAXPOOL2D"
+                filter_off = None
+                bias_off = None
+                mult_off = None
+                shift_off = None
+                dst_zp = 0
+                in_off_zp = 0
+                ctrl_val = NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE
+
             cmds.append(cmd_burst_next(24))
-            emit_reg(NPU_REG_RHS_BASE, 0)
-            emit_reg(NPU_REG_BIAS_BASE, 0)
-            emit_reg(NPU_REG_Q_MULT, 0)
-            emit_reg(NPU_REG_Q_SHIFT, 0)
+            if filter_off is not None:
+                emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
+            else:
+                emit_reg(NPU_REG_RHS_BASE, 0)
+            if bias_off is not None:
+                emit_reg(NPU_REG_BIAS_BASE, 0, RELOC_WEIGHTS_BLOB, bias_off)
+            else:
+                emit_reg(NPU_REG_BIAS_BASE, 0)
+            if mult_off is not None:
+                emit_reg(NPU_REG_Q_MULT, 0, RELOC_WEIGHTS_BLOB, mult_off)
+                emit_reg(NPU_REG_Q_SHIFT, 0, RELOC_WEIGHTS_BLOB, shift_off)
+            else:
+                emit_reg(NPU_REG_Q_MULT, 0)
+                emit_reg(NPU_REG_Q_SHIFT, 0)
             emit_reg(NPU_REG_LHS_ZP, 0)
             emit_reg(NPU_REG_RHS_ZP, 0)
-            emit_reg(NPU_REG_DST_ZP, 0)
+            emit_reg(NPU_REG_DST_ZP, u32(dst_zp))
             emit_reg(NPU_REG_ACT_MIN, u32(layer.act_min))
             emit_reg(NPU_REG_ACT_MAX, u32(layer.act_max))
-            emit_reg(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_MAXPOOL_S8)
+            emit_reg(NPU_REG_VECTOR_OP, vop)
             emit_reg(NPU_REG_VECTOR_LENGTH, 0)
             emit_reg(NPU_REG_CONV_INPUT_HW, conv_pair(layer.in_h, layer.in_w))
             emit_reg(NPU_REG_CONV_CHANNELS, conv_pair(layer.in_c, layer.in_c))
@@ -921,19 +1079,19 @@ def compile_graph_v2(
             emit_reg(NPU_REG_CONV_KERNEL_HW, conv_pair(layer.k_h, layer.k_w))
             emit_reg(NPU_REG_CONV_OUTPUT_HW, conv_pair(layer.out_h, layer.out_w))
             emit_reg(NPU_REG_CONV_STRIDE_HW, conv_pair(layer.stride_h, layer.stride_w))
-            emit_reg(NPU_REG_CONV_DILATION_HW, conv_pair(1, 1))
+            emit_reg(NPU_REG_CONV_DILATION_HW, conv_pair(layer.dilation_h, layer.dilation_w))
             emit_reg(NPU_REG_CONV_PADDING_HW, conv_pair(layer.pad_top, layer.pad_left))
-            emit_reg(NPU_REG_CONV_INPUT_OFFSET, 0)
+            emit_reg(NPU_REG_CONV_INPUT_OFFSET, u32(in_off_zp))
             emit_reg(NPU_REG_LHS_BASE, in_val, in_reloc, in_roff)
             emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
             emit_reg(NPU_REG_CONV_INPUT_BASE, in_val, in_reloc, in_roff)
-            emit_reg(NPU_REG_CTRL, NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE)
+            emit_reg(NPU_REG_CTRL, ctrl_val)
 
             summaries.append(
                 CompiledLayerSummary(
                     idx=i,
                     name=layer.name,
-                    kind_name="MAXPOOL2D",
+                    kind_name=k_name,
                     in_loc=in_loc,
                     out_loc=out_loc,
                     scratch_banks=sc_banks,
@@ -955,7 +1113,7 @@ def compile_graph_v2(
             depth = layer.in_c
             out_c = layer.out_c
 
-            if cfg.rhs_tile_packed:
+            if cfg.rhs_tile_packed and not layer.pre_packed_filter:
                 w_bytes = pack_rhs_weights_s8(layer.filter_data, out_c, depth)
             else:
                 w_bytes = layer.filter_data
@@ -977,6 +1135,11 @@ def compile_graph_v2(
                 shift_off = append_blob(struct.pack(f"<{out_c}i", *shifts), 16)
                 imm_mult = 0
                 imm_shift = 0
+            elif layer.pre_mults is not None and layer.pre_shifts is not None:
+                imm_mult = layer.pre_mults[0]
+                imm_shift = layer.pre_shifts[0]
+                mult_off = -1
+                shift_off = -1
             else:
                 eff_scale = float(layer.in_scale) * float(layer.filter_scales[0]) / float(layer.out_scale)
                 imm_mult, imm_shift = quantize_multiplier(eff_scale)
@@ -1061,7 +1224,7 @@ def compile_graph_v2(
             )
 
         elif layer.kind == LAYER_SOFTMAX:
-            lut = populate_softmax_vce_table(layer.beta, layer.in_scale)
+            lut = list(layer.softmax_lut) if layer.softmax_lut is not None else populate_softmax_vce_table(layer.beta, layer.in_scale)
             lut_off = append_blob(struct.pack("<256i", *lut), 4)
             encoded_len = ((layer.in_h if layer.in_h > 1 else 0) << 16) | (layer.in_c & 0xFFFF)
 
