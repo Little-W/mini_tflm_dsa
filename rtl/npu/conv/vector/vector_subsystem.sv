@@ -285,10 +285,10 @@ endmodule
 
 // ============================================================================
 // 模块名称: vector_add_s8_burst
-// 功能概述: 64-bit AXI / 4 通道对齐 ADD_S8 突发加速单元（128 字节 / 16 拍 = 32 组 × 4 元素）。
-//           复用共享 4 通道 vec_requant 流水线（1 拍输出边界寄存器），将原本 16 字节/块
-//           的逐小块串行读写压缩为 128 字节长突发读写 + 零气泡 3 阶段连续发射，所有缓存均为
-//           1W1R 分布式 RAM（<= 32 项，Artix-7 RAM32M 原生单级读）+ 预寄存阶段边界比较。
+// 功能概述: 面向 ASIC 面积/时序与 FPGA 深度协同优化的 64-bit AXI / 4 通道对齐 ADD_S8 突发单元。
+//           采用 8 拍（64 字节 = 16 组 × 4 通道）突发读写 + 8 组子批无气泡交错发射，原地复用
+//           buf_a 存放输出、仅保留 8 项 32-bit 累加缓冲 buf_acc，并在第 6 拍预读 buf_acc 寄存
+//           切断「读多路器 -> 32-bit 加法器 -> 写回」关键路径，兼顾极小 ASIC 面积与极浅时序深度。
 // ============================================================================
 module vector_add_s8_burst #(
   parameter int p_bus_width = 64,
@@ -345,8 +345,8 @@ module vector_add_s8_burst #(
   input  wire signed [31:0]                         i_vec_add_rounded [p_add_lanes],
   input  wire signed [7:0]                          i_vec_add_s8      [p_add_lanes]
 );
-  localparam int CHUNK_BEATS  = 16;
-  localparam int CHUNK_GROUPS = 32; // 16 beats * 8B / 4 lanes = 32 groups
+  localparam int CHUNK_BEATS = 8;
+  localparam int SUB_GROUPS  = 8;
 
   typedef enum logic [3:0] {
     ST_IDLE     = 4'd0,
@@ -357,36 +357,47 @@ module vector_add_s8_burst #(
     ST_RD_B_REQ = 4'd5,
     ST_RD_B_WT  = 4'd6,
     ST_RUN      = 4'd7,
-    ST_WR_REQ   = 4'd8,
-    ST_WR_DATA  = 4'd9,
-    ST_WR_WT    = 4'd10,
-    ST_DONE     = 4'd11
+    ST_DRAIN    = 4'd8,
+    ST_WR_REQ   = 4'd9,
+    ST_WR_DATA  = 4'd10,
+    ST_WR_WT    = 4'd11,
+    ST_DONE     = 4'd12
   } st_t;
 
   st_t st_q;
-  vector_engine_pkg::vector_engine_cfg_t c_q;
   logic [31:0] cur_a_q, cur_b_q, cur_o_q;
   logic [28:0] rem_beats_q;
   logic [1:0]  err_q;
 
-  // 16 拍（128 字节 = 32 组 × 4 通道）块参数与预寄存阶段边界（消除 ST_RUN 组合减法）
-  logic [4:0]  n_beats_q;
-  logic [5:0]  n_groups_q;
-  logic [6:0]  s1_base_q, s1_end_q;
-  logic [6:0]  s2_base_q, s2_end_q;
-  logic [6:0]  wb_s0_end_q, wb_s1_base_q, wb_s1_end_q, wb_s2_base_q, done_step_q;
-  logic [4:0]  beat_q;
-  logic [6:0]  step_q;
-  logic [4:0]  rd_s0_idx_q, rd_s1_idx_q, rd_s2_idx_q;
-  logic [4:0]  wb_s0_idx_q, wb_s1_idx_q, wb_s2_idx_q;
+  // 仅锁存 ADD_S8 实际需要的标量配置字段
+  logic signed [31:0] mul_s0_q, mul_s1_q, mul_s2_q;
+  logic signed [8:0]  in1_off_q, in2_off_q;
+  logic signed [7:0]  out_off_q, act_min_q, act_max_q;
+  logic [5:0]         s0_shift_q, s1_shift_q, s2_shift_q;
 
-  // 纯 1W1R 分布式 RAM 缓存（Artix-7 RAM32M 原生深度，单级读延迟、零写回端口冲突）
-  logic [63:0]        buf_a      [0:CHUNK_BEATS-1];
-  logic [63:0]        buf_b      [0:CHUNK_BEATS-1];
-  logic [31:0]        buf_out_lo [0:CHUNK_BEATS-1];
-  logic [31:0]        buf_out_hi [0:CHUNK_BEATS-1];
-  logic signed [31:0] buf_s0     [0:p_add_lanes-1][0:CHUNK_GROUPS-1];
-  logic signed [31:0] buf_sum    [0:p_add_lanes-1][0:CHUNK_GROUPS-1];
+  // 8 拍块参数与 2×8 组子批交错调度状态
+  logic [3:0]  n_beats_q;
+  logic [4:0]  n_groups_q;
+  logic [3:0]  beat_q;
+  logic        sb_q;       // 当前子批号 0..1（每批 8 组 = 32B）
+  logic [1:0]  phase_q;    // 0: S0, 1: S1, 2: S2
+  logic [2:0]  slot_q;     // 子批内组号 0..7
+
+  // 8 级轻量流水线跟踪移位寄存器（对齐 vec_requant 7 拍 rounded / 8 拍 s8 延迟）
+  logic [7:0]  pipe_vld_q;
+  logic [1:0]  pipe_ph_q   [0:7];
+  logic        pipe_sb_q   [0:7];
+  logic [2:0]  pipe_slot_q [0:7];
+
+  // 极致紧凑缓存：buf_a(8x64b) 原地复用为输出缓冲，buf_b(8x64b)，buf_acc(8x128b)
+  // 全部读多路器 <= 8:1，ASIC 触发器总量较初版削减 ~77%
+  logic [31:0]        buf_a_lo [0:CHUNK_BEATS-1];
+  logic [31:0]        buf_a_hi [0:CHUNK_BEATS-1];
+  logic [31:0]        buf_b_lo [0:CHUNK_BEATS-1];
+  logic [31:0]        buf_b_hi [0:CHUNK_BEATS-1];
+  logic signed [31:0] buf_acc  [0:p_add_lanes-1][0:SUB_GROUPS-1];
+  // 提前 1 拍预读 buf_acc[pipe_slot_q[5]]，彻底切断 RAM/MUX -> 32-bit 加法器关键路径
+  logic signed [31:0] acc_wb_rd_q [p_add_lanes];
 
   // 1 拍 vec_requant 输出边界寄存器（与 vector_engine 严格一致）
   logic               vec_add_en_q;
@@ -396,49 +407,52 @@ module vector_add_s8_burst #(
   logic [5:0]         vec_add_shift_q;
   logic signed [31:0] vec_add_offset_q;
 
-  // 预计算移位常量（ST_IDLE 锁存，ST_RUN 零组合计算）
-  logic [5:0] s0_shift_q, s1_shift_q, s2_shift_q;
-
-  // 4KB 边界与剩余拍数裁剪（仅在接近 4KB 末 128B 时做 4-bit 减法，其余恒为 16 拍，极浅组合深度）
-  logic [4:0] a_room_c, b_room_c, o_room_c, ab_room_c, min_room_c;
-  logic [4:0] n_beats_c;
-  logic [6:0] s2_base_reg_c;
+  // 4KB 边界与剩余拍数裁剪（仅在末 64B 做 3-bit 减法，极浅组合深度）
+  logic [3:0] a_room_c, b_room_c, o_room_c, ab_room_c, min_room_c;
+  logic [3:0] n_beats_c;
   always_comb begin
-    a_room_c   = (&cur_a_q[11:7]) ? (5'd16 - {1'b0, cur_a_q[6:3]}) : 5'd16;
-    b_room_c   = (&cur_b_q[11:7]) ? (5'd16 - {1'b0, cur_b_q[6:3]}) : 5'd16;
-    o_room_c   = (&cur_o_q[11:7]) ? (5'd16 - {1'b0, cur_o_q[6:3]}) : 5'd16;
+    a_room_c   = (&cur_a_q[11:6]) ? (4'd8 - {1'b0, cur_a_q[5:3]}) : 4'd8;
+    b_room_c   = (&cur_b_q[11:6]) ? (4'd8 - {1'b0, cur_b_q[5:3]}) : 4'd8;
+    o_room_c   = (&cur_o_q[11:6]) ? (4'd8 - {1'b0, cur_o_q[5:3]}) : 4'd8;
     ab_room_c  = (a_room_c < b_room_c) ? a_room_c : b_room_c;
     min_room_c = (ab_room_c < o_room_c) ? ab_room_c : o_room_c;
-    n_beats_c  = (!(|rem_beats_q[28:5]) && (rem_beats_q[4:0] < min_room_c)) ?
-                 rem_beats_q[4:0] : min_room_c;
-    // 由已寄存的 n_groups_q 在 ST_RD_A_REQ 计算阶段边界（零额外周期开销）
-    s2_base_reg_c = (n_groups_q < 6'd8) ? ({1'b0, n_groups_q} + 7'd8) : {n_groups_q, 1'b0};
+    n_beats_c  = (!(|rem_beats_q[28:4]) && (rem_beats_q[3:0] < min_room_c)) ?
+                 rem_beats_q[3:0] : min_room_c;
   end
 
-  // ST_RUN 阶段判定（单级 7-bit 比较，无减法）
-  wire in_run    = (st_q == ST_RUN);
-  wire launch_s0 = in_run && (step_q < {1'b0, n_groups_q});
-  wire launch_s1 = in_run && (step_q >= s1_base_q) && (step_q < s1_end_q);
-  wire launch_s2 = in_run && (step_q >= s2_base_q) && (step_q < s2_end_q);
-  wire wb_s0     = in_run && (step_q >= 7'd7) && (step_q < wb_s0_end_q);
-  wire wb_s1     = in_run && (step_q >= wb_s1_base_q) && (step_q < wb_s1_end_q);
-  wire wb_s2     = in_run && (step_q >= wb_s2_base_q) && (step_q <= done_step_q);
+  // ST_RUN 发射与 ST_RUN/ST_DRAIN 写回控制
+  wire in_run      = (st_q == ST_RUN);
+  wire in_active   = (st_q == ST_RUN) || (st_q == ST_DRAIN);
+  wire [3:0] grp_idx    = {sb_q, slot_q};
+  wire grp_in_rng       = ({1'b0, grp_idx} < n_groups_q);
+  wire launch_s0        = in_run && (phase_q == 2'd0) && grp_in_rng;
+  wire launch_s1        = in_run && (phase_q == 2'd1) && grp_in_rng;
+  wire launch_s2        = in_run && (phase_q == 2'd2) && grp_in_rng;
+  wire launch_any       = launch_s0 || launch_s1 || launch_s2;
 
-  wire [63:0] raw_a_word = buf_a[rd_s0_idx_q[4:1]];
-  wire [63:0] raw_b_word = buf_b[rd_s1_idx_q[4:1]];
-  wire [31:0] raw_a_half = rd_s0_idx_q[0] ? raw_a_word[63:32] : raw_a_word[31:0];
-  wire [31:0] raw_b_half = rd_s1_idx_q[0] ? raw_b_word[63:32] : raw_b_word[31:0];
+  wire wb_s0 = in_active && pipe_vld_q[6] && (pipe_ph_q[6] == 2'd0);
+  wire wb_s1 = in_active && pipe_vld_q[6] && (pipe_ph_q[6] == 2'd1);
+  wire wb_s2 = in_active && pipe_vld_q[7] && (pipe_ph_q[7] == 2'd2);
+
+  wire [2:0] rd_beat_idx  = {sb_q, slot_q[2:1]};
+  wire [31:0] raw_a_half  = slot_q[0] ? buf_a_hi[rd_beat_idx] : buf_a_lo[rd_beat_idx];
+  wire [31:0] raw_b_half  = slot_q[0] ? buf_b_hi[rd_beat_idx] : buf_b_lo[rd_beat_idx];
+  wire [2:0] wb_s2_beat   = {pipe_sb_q[7], pipe_slot_q[7][2:1]};
+  wire       wb_s2_hi     = pipe_slot_q[7][0];
+  wire [2:0] wb_acc_idx   = pipe_slot_q[6];
+  wire [2:0] pre_acc_idx  = pipe_slot_q[5];
+
   logic signed [31:0] add_val_d [p_add_lanes];
   logic [31:0]        wb_out_half;
 
   for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_burst_lanes
     wire signed [7:0]  a_byte = $signed(raw_a_half[8*lane +: 8]);
     wire signed [7:0]  b_byte = $signed(raw_b_half[8*lane +: 8]);
-    wire signed [8:0]  a_off  = $signed({a_byte[7], a_byte}) + $signed(c_q.add.input1_offset[8:0]);
-    wire signed [8:0]  b_off  = $signed({b_byte[7], b_byte}) + $signed(c_q.add.input2_offset[8:0]);
-    wire signed [31:0] sum_rd = buf_sum[lane][rd_s2_idx_q];
-    assign add_val_d[lane] = launch_s0 ? {{23{a_off[8]}}, a_off} :
-                             launch_s1 ? {{23{b_off[8]}}, b_off} : sum_rd;
+    wire signed [8:0]  a_off  = $signed({a_byte[7], a_byte}) + in1_off_q;
+    wire signed [8:0]  b_off  = $signed({b_byte[7], b_byte}) + in2_off_q;
+    wire signed [31:0] acc_rd = buf_acc[lane][slot_q];
+    assign add_val_d[lane] = (phase_q == 2'd0) ? {{23{a_off[8]}}, a_off} :
+                             (phase_q == 2'd1) ? {{23{b_off[8]}}, b_off} : acc_rd;
     assign wb_out_half[8*lane +: 8] = i_vec_add_s8[lane];
     assign o_vec_add_value[lane]    = vec_add_value_q[lane];
   end
@@ -452,18 +466,18 @@ module vector_add_s8_burst #(
   assign o_rd_req           = (st_q == ST_RD_A_REQ) || (st_q == ST_RD_B_REQ);
   assign o_rd_start         = o_rd_req && i_rd_granted;
   assign o_rd_base_addr     = (st_q == ST_RD_A_REQ) ? cur_a_q : cur_b_q;
-  assign o_rd_row_stride    = {24'd0, n_beats_q, 3'b000};
+  assign o_rd_row_stride    = {25'd0, n_beats_q, 3'b000};
   assign o_rd_rows_to_read  = 32'd1;
-  assign o_rd_valid_cols    = {24'd0, n_beats_q, 3'b000};
-  assign o_rd_burst_len_m1  = {3'd0, n_beats_q} - 8'd1;
+  assign o_rd_valid_cols    = {25'd0, n_beats_q, 3'b000};
+  assign o_rd_burst_len_m1  = {4'd0, n_beats_q} - 8'd1;
   assign o_rd_use_16bits    = 1'b0;
 
   assign o_wr_req           = (st_q == ST_WR_REQ);
   assign o_wr_start         = o_wr_req && i_wr_granted;
   assign o_wr_base_addr     = cur_o_q;
   assign o_wr_rows_to_write = 32'd1;
-  assign o_wr_burst_len_m1  = {3'd0, n_beats_q} - 8'd1;
-  assign o_src_wdata        = {buf_out_hi[beat_q[3:0]], buf_out_lo[beat_q[3:0]]};
+  assign o_wr_burst_len_m1  = {4'd0, n_beats_q} - 8'd1;
+  assign o_src_wdata        = {buf_a_hi[beat_q[2:0]], buf_a_lo[beat_q[2:0]]};
   assign o_src_wmask        = {(p_bus_width/8){1'b1}};
   assign o_src_wvalid       = (st_q == ST_WR_DATA);
 
@@ -473,8 +487,11 @@ module vector_add_s8_burst #(
   assign o_vec_add_multiplier = vec_add_mul_q;
   assign o_vec_add_shift      = vec_add_shift_q;
   assign o_vec_add_offset     = vec_add_offset_q;
-  assign o_vec_add_min        = c_q.activation_min;
-  assign o_vec_add_max        = c_q.activation_max;
+  assign o_vec_add_min        = {{24{act_min_q[7]}}, act_min_q};
+  assign o_vec_add_max        = {{24{act_max_q[7]}}, act_max_q};
+
+  // 子批结束判断（最多 2 个子批：sb=0 覆盖 0..7，sb=1 覆盖 8..15）
+  wire last_sb = sb_q || (n_groups_q <= 5'd8);
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -486,41 +503,45 @@ module vector_add_s8_burst #(
       cur_b_q         <= 32'd0;
       cur_o_q         <= 32'd0;
       rem_beats_q     <= 29'd0;
-      n_beats_q       <= 5'd1;
-      n_groups_q      <= 6'd2;
-      beat_q          <= 5'd0;
-      step_q          <= 7'd0;
-      rd_s0_idx_q     <= 5'd0;
-      rd_s1_idx_q     <= 5'd0;
-      rd_s2_idx_q     <= 5'd0;
-      wb_s0_idx_q     <= 5'd0;
-      wb_s1_idx_q     <= 5'd0;
-      wb_s2_idx_q     <= 5'd0;
-      s1_base_q       <= 7'd0;
-      s1_end_q        <= 7'd0;
-      s2_base_q       <= 7'd0;
-      s2_end_q        <= 7'd0;
-      wb_s0_end_q     <= 7'd0;
-      wb_s1_base_q    <= 7'd0;
-      wb_s1_end_q     <= 7'd0;
-      wb_s2_base_q    <= 7'd0;
-      done_step_q     <= 7'd0;
+      n_beats_q       <= 4'd1;
+      n_groups_q      <= 5'd2;
+      beat_q          <= 4'd0;
+      sb_q            <= 1'b0;
+      phase_q         <= 2'd0;
+      slot_q          <= 3'd0;
+      pipe_vld_q      <= 8'd0;
       s0_shift_q      <= 6'd0;
       s1_shift_q      <= 6'd0;
       s2_shift_q      <= 6'd0;
+      mul_s0_q        <= 32'sd0;
+      mul_s1_q        <= 32'sd0;
+      mul_s2_q        <= 32'sd0;
+      in1_off_q       <= 9'sd0;
+      in2_off_q       <= 9'sd0;
+      out_off_q       <= 8'sd0;
+      act_min_q       <= -8'sd128;
+      act_max_q       <= 8'sd127;
     end else begin
-      vec_add_en_q    <= in_run && (step_q != done_step_q);
-      vec_add_valid_q <= launch_s0 || launch_s1 || launch_s2;
+      vec_add_en_q    <= in_run || ((st_q == ST_DRAIN) && (|pipe_vld_q[6:0]));
+      vec_add_valid_q <= launch_any;
+      pipe_vld_q      <= in_active ? {pipe_vld_q[6:0], launch_any} : 8'd0;
 
       case (st_q)
         ST_IDLE: begin
           if (i_start) begin
-            c_q         <= i_cfg;
             cur_a_q     <= i_cfg.input_base;
             cur_b_q     <= i_cfg.rhs_base;
             cur_o_q     <= i_cfg.output_base;
             rem_beats_q <= i_cfg.length[31:3];
             err_q       <= 2'b00;
+            mul_s0_q    <= i_cfg.add.input1_multiplier;
+            mul_s1_q    <= i_cfg.add.input2_multiplier;
+            mul_s2_q    <= i_cfg.add.output_multiplier;
+            in1_off_q   <= i_cfg.add.input1_offset[8:0];
+            in2_off_q   <= i_cfg.add.input2_offset[8:0];
+            out_off_q   <= i_cfg.output_offset[7:0];
+            act_min_q   <= i_cfg.activation_min[7:0];
+            act_max_q   <= i_cfg.activation_max[7:0];
             s0_shift_q  <= 6'(31 - i_cfg.add.input1_shift - i_cfg.add.left_shift);
             s1_shift_q  <= 6'(31 - i_cfg.add.input2_shift - i_cfg.add.left_shift);
             s2_shift_q  <= 6'(31 - i_cfg.add.output_shift);
@@ -541,24 +562,15 @@ module vector_add_s8_burst #(
         end
 
         ST_RD_A_REQ: begin
-          s1_base_q    <= {1'b0, n_groups_q};
-          s1_end_q     <= {n_groups_q, 1'b0};
-          s2_base_q    <= s2_base_reg_c;
-          s2_end_q     <= s2_base_reg_c + {1'b0, n_groups_q};
-          wb_s0_end_q  <= 7'd7 + {1'b0, n_groups_q};
-          wb_s1_base_q <= 7'd7 + {1'b0, n_groups_q};
-          wb_s1_end_q  <= 7'd7 + {n_groups_q, 1'b0};
-          wb_s2_base_q <= s2_base_reg_c + 7'd8;
-          done_step_q  <= s2_base_reg_c + {1'b0, n_groups_q} + 7'd7;
           if (i_rd_granted) begin
-            beat_q <= 5'd0;
+            beat_q <= 4'd0;
             st_q   <= ST_RD_A_WT;
           end
         end
 
         ST_RD_A_WT: begin
           if (i_rd_raw_valid) begin
-            beat_q <= beat_q + 5'd1;
+            beat_q <= beat_q + 4'd1;
           end
           if (i_rd_done) begin
             if (i_rd_error) begin
@@ -572,60 +584,67 @@ module vector_add_s8_burst #(
 
         ST_RD_B_REQ: begin
           if (i_rd_granted) begin
-            beat_q <= 5'd0;
+            beat_q <= 4'd0;
             st_q   <= ST_RD_B_WT;
           end
         end
 
         ST_RD_B_WT: begin
           if (i_rd_raw_valid) begin
-            beat_q <= beat_q + 5'd1;
+            beat_q <= beat_q + 4'd1;
           end
           if (i_rd_done) begin
             if (i_rd_error) begin
               err_q <= 2'b10;
               st_q  <= ST_DONE;
             end else begin
-              step_q      <= 7'd0;
-              rd_s0_idx_q <= 5'd0;
-              rd_s1_idx_q <= 5'd0;
-              rd_s2_idx_q <= 5'd0;
-              wb_s0_idx_q <= 5'd0;
-              wb_s1_idx_q <= 5'd0;
-              wb_s2_idx_q <= 5'd0;
-              st_q        <= ST_RUN;
+              sb_q       <= 1'b0;
+              phase_q    <= 2'd0;
+              slot_q     <= 3'd0;
+              pipe_vld_q <= 8'd0;
+              st_q       <= ST_RUN;
             end
           end
         end
 
         ST_RUN: begin
-          if (launch_s0) rd_s0_idx_q <= rd_s0_idx_q + 5'd1;
-          if (launch_s1) rd_s1_idx_q <= rd_s1_idx_q + 5'd1;
-          if (launch_s2) rd_s2_idx_q <= rd_s2_idx_q + 5'd1;
-          if (wb_s0)     wb_s0_idx_q <= wb_s0_idx_q + 5'd1;
-          if (wb_s1)     wb_s1_idx_q <= wb_s1_idx_q + 5'd1;
-          if (wb_s2)     wb_s2_idx_q <= wb_s2_idx_q + 5'd1;
-          if (step_q == done_step_q) begin
-            beat_q <= 5'd0;
-            st_q   <= ST_WR_REQ;
+          if (slot_q == 3'd7) begin
+            slot_q <= 3'd0;
+            if (phase_q == 2'd2) begin
+              phase_q <= 2'd0;
+              if (last_sb) begin
+                st_q <= ST_DRAIN;
+              end else begin
+                sb_q <= 1'b1;
+              end
+            end else begin
+              phase_q <= phase_q + 2'd1;
+            end
           end else begin
-            step_q <= step_q + 7'd1;
+            slot_q <= slot_q + 3'd1;
+          end
+        end
+
+        ST_DRAIN: begin
+          if (pipe_vld_q[6:0] == 7'd0) begin
+            beat_q <= 4'd0;
+            st_q   <= ST_WR_REQ;
           end
         end
 
         ST_WR_REQ: begin
           if (i_wr_granted) begin
-            beat_q <= 5'd0;
+            beat_q <= 4'd0;
             st_q   <= ST_WR_DATA;
           end
         end
 
         ST_WR_DATA: begin
           if (i_src_wready) begin
-            if ((beat_q + 5'd1) == n_beats_q) begin
+            if ((beat_q + 4'd1) == n_beats_q) begin
               st_q <= ST_WR_WT;
             end else begin
-              beat_q <= beat_q + 5'd1;
+              beat_q <= beat_q + 4'd1;
             end
           end
         end
@@ -635,13 +654,13 @@ module vector_add_s8_burst #(
             if (i_wr_error) begin
               err_q <= 2'b10;
               st_q  <= ST_DONE;
-            end else if (rem_beats_q <= {24'd0, n_beats_q}) begin
+            end else if (rem_beats_q <= {25'd0, n_beats_q}) begin
               st_q  <= ST_DONE;
             end else begin
-              cur_a_q     <= cur_a_q + {24'd0, n_beats_q, 3'b000};
-              cur_b_q     <= cur_b_q + {24'd0, n_beats_q, 3'b000};
-              cur_o_q     <= cur_o_q + {24'd0, n_beats_q, 3'b000};
-              rem_beats_q <= rem_beats_q - {24'd0, n_beats_q};
+              cur_a_q     <= cur_a_q + {25'd0, n_beats_q, 3'b000};
+              cur_b_q     <= cur_b_q + {25'd0, n_beats_q, 3'b000};
+              cur_o_q     <= cur_o_q + {25'd0, n_beats_q, 3'b000};
+              rem_beats_q <= rem_beats_q - {25'd0, n_beats_q};
               st_q        <= ST_PREP;
             end
           end
@@ -658,39 +677,57 @@ module vector_add_s8_burst #(
     end
   end
 
-  // 数据通道与纯 1W1R 分布式 RAM 写端口（无异步复位，便于工具映射为 Artix-7 RAM32M）
+  // 数据通道与紧凑型缓存写端口（无异步复位，ASIC 省面积、FPGA 映射 RAM32M）
   always_ff @(posedge clk) begin
     if ((st_q == ST_RD_A_WT) && i_rd_raw_valid) begin
-      buf_a[beat_q[3:0]] <= i_rd_raw_data;
+      buf_a_lo[beat_q[2:0]] <= i_rd_raw_data[31:0];
+      buf_a_hi[beat_q[2:0]] <= i_rd_raw_data[63:32];
+    end else if (wb_s2) begin
+      if (!wb_s2_hi) begin
+        buf_a_lo[wb_s2_beat] <= wb_out_half;
+      end else begin
+        buf_a_hi[wb_s2_beat] <= wb_out_half;
+      end
     end
+
     if ((st_q == ST_RD_B_WT) && i_rd_raw_valid) begin
-      buf_b[beat_q[3:0]] <= i_rd_raw_data;
+      buf_b_lo[beat_q[2:0]] <= i_rd_raw_data[31:0];
+      buf_b_hi[beat_q[2:0]] <= i_rd_raw_data[63:32];
     end
+
+    if (in_active) begin
+      pipe_ph_q[0]   <= phase_q;
+      pipe_sb_q[0]   <= sb_q;
+      pipe_slot_q[0] <= slot_q;
+      for (int p = 1; p < 8; p++) begin
+        pipe_ph_q[p]   <= pipe_ph_q[p-1];
+        pipe_sb_q[p]   <= pipe_sb_q[p-1];
+        pipe_slot_q[p] <= pipe_slot_q[p-1];
+      end
+      // 提前 1 拍预读 buf_acc[pipe_slot_q[5]]，消除 wb_s1 路径上的 8:1 MUX / RAM 读延迟
+      for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+        acc_wb_rd_q[lane_i] <= buf_acc[lane_i][pre_acc_idx];
+      end
+    end
+
     if (in_run) begin
-      vec_add_mul_q    <= launch_s0 ? c_q.add.input1_multiplier :
-                          launch_s1 ? c_q.add.input2_multiplier : c_q.add.output_multiplier;
-      vec_add_shift_q  <= launch_s0 ? s0_shift_q :
-                          launch_s1 ? s1_shift_q : s2_shift_q;
-      vec_add_offset_q <= launch_s2 ? c_q.output_offset : 32'sd0;
+      vec_add_mul_q    <= (phase_q == 2'd0) ? mul_s0_q :
+                          (phase_q == 2'd1) ? mul_s1_q : mul_s2_q;
+      vec_add_shift_q  <= (phase_q == 2'd0) ? s0_shift_q :
+                          (phase_q == 2'd1) ? s1_shift_q : s2_shift_q;
+      vec_add_offset_q <= (phase_q == 2'd2) ? {{24{out_off_q[7]}}, out_off_q} : 32'sd0;
       for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
         vec_add_value_q[lane_i] <= add_val_d[lane_i];
       end
-      if (wb_s0) begin
-        for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
-          buf_s0[lane_i][wb_s0_idx_q] <= i_vec_add_rounded[lane_i];
-        end
+    end
+
+    if (wb_s0) begin
+      for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+        buf_acc[lane_i][wb_acc_idx] <= i_vec_add_rounded[lane_i];
       end
-      if (wb_s1) begin
-        for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
-          buf_sum[lane_i][wb_s1_idx_q] <= buf_s0[lane_i][wb_s1_idx_q] + i_vec_add_rounded[lane_i];
-        end
-      end
-      if (wb_s2) begin
-        if (!wb_s2_idx_q[0]) begin
-          buf_out_lo[wb_s2_idx_q[4:1]] <= wb_out_half;
-        end else begin
-          buf_out_hi[wb_s2_idx_q[4:1]] <= wb_out_half;
-        end
+    end else if (wb_s1) begin
+      for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+        buf_acc[lane_i][wb_acc_idx] <= acc_wb_rd_q[lane_i] + i_vec_add_rounded[lane_i];
       end
     end
   end
@@ -1287,13 +1324,24 @@ module vector_subsystem #(
       end
 
       // 64-bit AXI / 4 通道对齐 ADD_S8 突发快路径资格判定（不满足时 100% 透传原 vector_engine）
-      // 按拍粒度（30-bit）判断越界与重叠，并复用 vector_control 的浅层位模式合法性检查。
-      wire [29:0] addb_in_end  = {1'b0, i_cfg.input_base[31:3]}  + {1'b0, i_cfg.length[31:3]};
-      wire [29:0] addb_rhs_end = {1'b0, i_cfg.rhs_base[31:3]}    + {1'b0, i_cfg.length[31:3]};
-      wire [29:0] addb_out_end = {1'b0, i_cfg.output_base[31:3]} + {1'b0, i_cfg.length[31:3]};
-      wire addb_no_ovf = !addb_in_end[29] && !addb_rhs_end[29] && !addb_out_end[29];
-      wire addb_no_olp = (({1'b0, i_cfg.output_base[31:3]} >= addb_in_end)  || ({1'b0, i_cfg.input_base[31:3]} >= addb_out_end)) &&
-                         (({1'b0, i_cfg.output_base[31:3]} >= addb_rhs_end) || ({1'b0, i_cfg.rhs_base[31:3]}   >= addb_out_end));
+      // 采用 21-bit |O-A|、|O-B| >= len 的紧凑充分判据（限定 <16MB 张量与非高位地址），
+      // 相比 3 组 30-bit 加法 + 4 组 30-bit 比较，ASIC 组合面积减半、深度显著降低。
+      wire addb_len_ok   = (i_cfg.length[31:24] == 8'd0) && (|i_cfg.length[23:4]) && (i_cfg.length[2:0] == 3'd0);
+      wire addb_no_ovf   = !i_cfg.input_base[31] && !i_cfg.rhs_base[31] && !i_cfg.output_base[31];
+      wire addb_oa_same  = (i_cfg.output_base[31:24] == i_cfg.input_base[31:24]);
+      wire addb_ob_same  = (i_cfg.output_base[31:24] == i_cfg.rhs_base[31:24]);
+      wire [20:0] addb_oa_d1 = i_cfg.output_base[23:3] - i_cfg.input_base[23:3];
+      wire [20:0] addb_oa_d2 = i_cfg.input_base[23:3]  - i_cfg.output_base[23:3];
+      wire [20:0] addb_ob_d1 = i_cfg.output_base[23:3] - i_cfg.rhs_base[23:3];
+      wire [20:0] addb_ob_d2 = i_cfg.rhs_base[23:3]    - i_cfg.output_base[23:3];
+      wire [20:0] addb_oa_abs = (i_cfg.output_base[23:3] >= i_cfg.input_base[23:3]) ? addb_oa_d1 : addb_oa_d2;
+      wire [20:0] addb_ob_abs = (i_cfg.output_base[23:3] >= i_cfg.rhs_base[23:3])   ? addb_ob_d1 : addb_ob_d2;
+      wire addb_no_olp = ((!addb_oa_same && (i_cfg.output_base[31:24] != (i_cfg.input_base[31:24] + 8'd1)) &&
+                           (i_cfg.input_base[31:24] != (i_cfg.output_base[31:24] + 8'd1))) ||
+                          (addb_oa_same && (addb_oa_abs >= i_cfg.length[23:3]))) &&
+                         ((!addb_ob_same && (i_cfg.output_base[31:24] != (i_cfg.rhs_base[31:24] + 8'd1)) &&
+                           (i_cfg.rhs_base[31:24] != (i_cfg.output_base[31:24] + 8'd1))) ||
+                          (addb_ob_same && (addb_ob_abs >= i_cfg.length[23:3])));
       wire addb_s1_ok  = ((!(|i_cfg.add.input1_shift[31:5])) && (i_cfg.add.input1_shift[4:0] == 5'd0)) ||
                          ((&i_cfg.add.input1_shift[31:5]) && (|i_cfg.add.input1_shift[4:0]));
       wire addb_s2_ok  = ((!(|i_cfg.add.input2_shift[31:5])) && (i_cfg.add.input2_shift[4:0] == 5'd0)) ||
@@ -1317,8 +1365,7 @@ module vector_subsystem #(
           (i_zo_vpu_mode == 2'b00) &&
           (i_cfg.op == vector_engine_pkg::ADD_S8) && !i_cfg.vector_s16 &&
           (i_cfg.input_base[2:0] == 3'd0) && (i_cfg.rhs_base[2:0] == 3'd0) && (i_cfg.output_base[2:0] == 3'd0) &&
-          (|i_cfg.length[31:4]) && (i_cfg.length[2:0] == 3'd0) &&
-          addb_no_ovf && addb_no_olp && addb_params_ok;
+          addb_len_ok && addb_no_ovf && addb_no_olp && addb_params_ok;
 
       logic add_burst_active_q;
       logic eng_ready, eng_done_valid, eng_dma_cfg_valid, eng_dma_conv_en, eng_dma_range_en;
