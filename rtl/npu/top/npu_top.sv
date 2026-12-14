@@ -75,6 +75,14 @@ module npu_top #(
     input wire [REG_WIDTH-1:0] cfg_col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
     input wire [31:0] cfg_ps_control = 32'd0, // 部分和容量及存储格式控制字段。
     input wire [31:0] cfg_shared_ia_banks = 32'd0, // 为输入激活分配的共享存储分组数。
+    input wire [31:0] cfg_shared_scratch_banks = 32'd0, // 分配给跨层 Scratchpad 的顶部物理存储块数。
+    input wire        i_sp_rd_en = 1'b0, // 统一 Scratchpad 128 位同步读使能。
+    input wire [15:0] i_sp_rd_addr = 16'd0, // 统一 Scratchpad 128 位字读地址。
+    output wire [127:0] o_sp_rd_data, // 统一 Scratchpad 同步返回的 128 位读数据。
+    input wire        i_sp_wr_en = 1'b0, // 统一 Scratchpad 128 位写使能。
+    input wire [15:0] i_sp_wr_addr = 16'd0, // 统一 Scratchpad 128 位字写地址。
+    input wire [127:0] i_sp_wr_data = 128'd0, // 统一 Scratchpad 128 位写数据。
+    input wire [15:0] i_sp_wr_mask = 16'd0, // 统一 Scratchpad 16 位逐字节写掩码。
     input wire        cfg_zo_perturb_en = 1'b0,
     input wire [1:0]  cfg_zo_vpu_mode = 2'b00,
     input wire        zo_seed_load_pulse = 1'b0,
@@ -251,7 +259,7 @@ module npu_top #(
     localparam int unsigned OA_BANK_LIMIT =
     (OA_FIFO_BANKS_MAX == 0) ? OA_AUTO_BANK_LIMIT : OA_FIFO_BANKS_MAX;
     localparam int unsigned OUT_RING_MAX_PS_ROWS = (p_fixed_ps_channels && SHARED_RAM_ENABLED) ?
-    (4 * (SHARED_BANK_BYTES / 64)) : 64;
+    ((SHARED_BANK_BYTES >= 8192) ? (SHARED_BANK_BYTES / 64) : (4 * (SHARED_BANK_BYTES / 64))) : 64;
     localparam int unsigned OUT_RING_TARGET_ROWS = IA_REUSE_NUM_MAX * SIZE;
     localparam int unsigned OUT_RING_ROWS = (p_fixed_ps_channels && SHARED_RAM_ENABLED) ?
     ((OUT_RING_TARGET_ROWS <= OUT_RING_MAX_PS_ROWS) ?
@@ -333,7 +341,8 @@ module npu_top #(
     assign o_zo_lfsr_state = zo_lfsr_state;
     localparam bit S16_SPATIAL_ALLOWED = ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE &&
         SHARED_RAM_ENABLED && (SIZE == 16) && (VECTOR_PE_COUNT == 8) &&
-        (BUS_WIDTH == 64) && (WINDOW_LANES == 8) && (SHARED_PHYSICAL_BANKS == 7);
+        (BUS_WIDTH == 64) && (WINDOW_LANES == 8) &&
+        (SHARED_PHYSICAL_BANKS >= 6) && (SHARED_PHYSICAL_BANKS <= 9);
     s16_spatial_qualification #(.p_enabled(ENABLE_VECTOR_S16_SPATIAL), .p_vector_capable(VECTOR_ENGINE_CAPABLE),
         .p_shared_capable(SHARED_RAM_ENABLED), .p_tile(SIZE), .p_pe_count(VECTOR_PE_COUNT),
         .p_bus_width(BUS_WIDTH), .p_window_lanes(WINDOW_LANES), .p_shared_banks(SHARED_PHYSICAL_BANKS))
@@ -1329,8 +1338,10 @@ module npu_top #(
             vector_shared_store_o_ia_write_data : ia_ram_shared_write_data;
         // 顶部 64 行作为统一结果池（ps_result_ring_bridge），上游 ps_buffer / vector_shared_store 享有 1-bit 严格优先仲裁。
         localparam int unsigned PS_ROWS_PER_BANK_SHIFT = $clog2(SHARED_BANK_BYTES / 64);
+        wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] cfg_scratch_banks_eff =
+            cfg_shared_scratch_banks[SHARED_PHYSICAL_BANKS_WIDTH-1:0];
         wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] active_ps_banks_live =
-            SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - ram_i_cfg_ia_banks;
+            SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - cfg_scratch_banks_eff - ram_i_cfg_ia_banks;
         // 固定 4 通道模式下多 K 最终拍原地覆写 PS 行、单 K / VCE 独占 PS SRAM 从 0 地址起循环使用，无需顶部预留。
         assign out_ring_base_addr = (p_fixed_ps_channels && !run_vector) ? '0 :
             ((SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
@@ -1377,6 +1388,7 @@ module npu_top #(
         ) u_vector_shared_store (
             .clk(clk), .rst_n(core_rst_n),
             .i_cfg_valid(vector_shared_store_i_cfg_valid), .i_cfg_ia_banks(vector_shared_store_i_cfg_ia_banks),
+            .i_cfg_scratch_banks(cfg_scratch_banks_eff),
             .i_enable(vector_shared_store_i_enable), .i_flush(vector_shared_store_i_flush),
             .o_idle(vector_shared_store_o_idle), .o_ps_idle(vector_shared_store_o_ps_idle), .o_error(vector_shared_store_o_error),
             .i_weight_read_en(vector_shared_store_i_weight_read_en),
@@ -1413,13 +1425,17 @@ module npu_top #(
                 .clk(clk), .rst_n(core_rst_n),
                 .i_access_enable(ram_access_en),
                 .i_cfg_valid(ram_i_cfg_valid), .i_cfg_ia_banks(ram_i_cfg_ia_banks),
+                .i_cfg_scratch_banks(cfg_scratch_banks_eff),
                 .o_capacity_fault(ram_o_capacity_fault),
                 .i_ia_read_en(ram_i_ia_read_en), .i_ia_read_addr(ram_i_ia_read_addr), .o_ia_read_data(ram_o_ia_read_data),
                 .i_ia_write_en(ram_i_ia_write_en), .i_ia_write_addr(ram_i_ia_write_addr),
                 .i_ia_write_data(ram_i_ia_write_data), .i_ia_write_mask(ram_i_ia_write_mask),
                 .i_ia_shared_write_data(ram_i_ia_shared_write_data),
                 .i_ps_read_en(ram_i_ps_read_en), .i_ps_read_addr(ram_i_ps_read_addr), .o_ps_read_data(ram_o_ps_read_data),
-                .i_ps_write_en(ram_i_ps_write_en), .i_ps_write_addr(ram_i_ps_write_addr), .i_ps_write_data(ram_i_ps_write_data)
+                .i_ps_write_en(ram_i_ps_write_en), .i_ps_write_addr(ram_i_ps_write_addr), .i_ps_write_data(ram_i_ps_write_data),
+                .i_sp_rd_en(i_sp_rd_en), .i_sp_rd_addr(i_sp_rd_addr[SHARED_IA_ADDR_WIDTH-1:0]), .o_sp_rd_data(o_sp_rd_data),
+                .i_sp_wr_en(i_sp_wr_en), .i_sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
+                .i_sp_wr_data(i_sp_wr_data), .i_sp_wr_mask(i_sp_wr_mask)
             );
         end else begin : g_rotating
             ia_ps_shared_ram #(
@@ -1428,12 +1444,16 @@ module npu_top #(
             ) u_ram (
                 .clk(clk), .rst_n(core_rst_n),
                 .cfg_valid(ram_i_cfg_valid), .cfg_ia_banks(ram_i_cfg_ia_banks),
+                .cfg_scratch_banks(cfg_scratch_banks_eff),
                 .capacity_fault(ram_o_capacity_fault),
                 .ia_read_en(ram_i_ia_read_en), .ia_read_addr(ram_i_ia_read_addr), .ia_read_data(ram_o_ia_read_data),
                 .ia_write_en(ram_i_ia_write_en), .ia_write_addr(ram_i_ia_write_addr),
                 .ia_write_data(ram_i_ia_write_data), .ia_write_mask(ram_i_ia_write_mask),
                 .ps_read_en(ram_i_ps_read_en), .ps_read_addr(ram_i_ps_read_addr), .ps_read_data(ram_o_ps_read_data),
-                .ps_write_en(ram_i_ps_write_en), .ps_write_addr(ram_i_ps_write_addr), .ps_write_data(ram_i_ps_write_data)
+                .ps_write_en(ram_i_ps_write_en), .ps_write_addr(ram_i_ps_write_addr), .ps_write_data(ram_i_ps_write_data),
+                .sp_rd_en(i_sp_rd_en), .sp_rd_addr(i_sp_rd_addr[SHARED_IA_ADDR_WIDTH-1:0]), .sp_rd_data(o_sp_rd_data),
+                .sp_wr_en(i_sp_wr_en), .sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
+                .sp_wr_data(i_sp_wr_data), .sp_wr_mask(i_sp_wr_mask)
             );
         end
     end else begin : g_fixed_ia_ps
@@ -1452,6 +1472,7 @@ module npu_top #(
         assign out_ps_ram_rd_busy = 1'b0;
         assign out_ps_ram_wr_busy = 1'b0;
         assign out_ps_ram_rd_data = '{default: '0};
+        assign o_sp_rd_data = 128'd0;
     end endgenerate
 
     //========================================
@@ -1528,6 +1549,7 @@ module npu_top #(
         .i_cfg_row_groups(cfg_row_groups),
         .i_cfg_row_tail_tiles(cfg_row_tail_tiles),
         .i_cfg_shared_ia_banks(cfg_shared_ia_banks),
+        .i_cfg_scratch_banks(cfg_shared_scratch_banks[SHARED_PHYSICAL_BANKS_WIDTH-1:0]),
         .i_cfg_vector_enable(cfg_vector_enable),
         .i_cfg_w_reuse_num(cfg_w_reuse_num),
         .clk(clk),
@@ -1908,7 +1930,7 @@ module s16_spatial_qualification #(
   output wire o_allowed // 当前完整参数组合允许十六位空间运算。
 );
   assign o_allowed=p_enabled && p_vector_capable && p_shared_capable && p_tile==16 && p_pe_count==8 &&
-      p_bus_width==64 && p_window_lanes==8 && p_shared_banks==7;
+      p_bus_width==64 && p_window_lanes==8 && (p_shared_banks>=6 && p_shared_banks<=9);
 endmodule
 
 // ---- Folded from rtl/npu/top/npu_task_accept_qualify.sv ----

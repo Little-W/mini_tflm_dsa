@@ -53,6 +53,7 @@ module npu_task_configuration #(
     input wire [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
     input wire [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
     input wire [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
+    input wire [p_shared_physical_banks_width-1:0] i_cfg_scratch_banks = '0, // 分配给跨层 Scratchpad 的顶部存储块数。
     input wire i_cfg_start_event, // 本周期接收任务配置的事件。
     input wire [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
     input wire clk, // 模块工作时钟。
@@ -399,18 +400,26 @@ assign conv_syntax_invalid = (!CONV_CORE_SUPPORTED ||
          !conv_group_within_input ||
          $signed(i_conv_cfg_q.input_offset) < -127 || $signed(i_conv_cfg_q.input_offset) > 128);
 assign conv_config_invalid = i_run_conv && conv_validation_invalid;
+localparam int unsigned p_min_ps_banks = p_fixed_ps_channels ? 32'd1 : 32'd4;
+localparam int unsigned p_max_ia_banks_lim = (p_shared_physical_banks >= 8) ? 32'd4 : 32'd2;
+wire [31:0] effective_shared_banks = (p_shared_ram_enabled && (32'(i_cfg_scratch_banks) < 32'(p_shared_physical_banks))) ?
+        (32'(p_shared_physical_banks) - 32'(i_cfg_scratch_banks)) : 32'(p_shared_physical_banks);
 assign requested_shared_ia_banks = i_cfg_shared_ia_banks == 0 ?
-        (p_shared_ram_enabled && !cfg_stream_compact ? 32'd2 : 32'd1) : i_cfg_shared_ia_banks;
+        ((p_shared_ram_enabled && !cfg_stream_compact && (effective_shared_banks >= (32'd2 + p_min_ps_banks))) ? 32'd2 : 32'd1) :
+        i_cfg_shared_ia_banks;
 assign requested_ps_bank_count = p_shared_ram_enabled ?
-        (requested_shared_ia_banks < p_shared_physical_banks ?
-         32'(p_shared_physical_banks) - requested_shared_ia_banks : 32'd1) : 32'd4;
+        (requested_shared_ia_banks < effective_shared_banks ?
+         effective_shared_banks - requested_shared_ia_banks : 32'd1) : 32'd4;
 assign requested_allocation_invalid = p_shared_ram_enabled &&
-        (requested_shared_ia_banks == 0 || requested_shared_ia_banks > p_shared_physical_banks - 4 ||
+        (effective_shared_banks < (32'd1 + p_min_ps_banks) ||
+         requested_shared_ia_banks == 0 ||
+         requested_shared_ia_banks > p_max_ia_banks_lim ||
+         (requested_shared_ia_banks + p_min_ps_banks) > effective_shared_banks ||
          (requested_shared_ia_banks != 1 && requested_shared_ia_banks != 2 && requested_shared_ia_banks != 4));
 assign o_active_ia_cache_blocks = p_shared_ram_enabled ?
         o_shared_ia_banks_q_int * (p_shared_bank_bytes / 512) : 32'(p_ia_cache_blocks);
 assign active_ps_pool_bytes = p_shared_ram_enabled ?
-        32'(p_shared_total_bytes) - o_shared_ia_banks_q_int * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
+        32'(active_ps_bank_count_q) * 32'(p_shared_bank_bytes) : 32'(p_ps_pool_bytes);
 assign o_active_ps_bank_count = p_shared_ram_enabled ? 32'(active_ps_bank_count_q) : 32'd4;
 // 为统一输出池（ps_result_ring_bridge，64 行）预留 Shared PS SRAM 顶部空间，避免与 ps_frame_store 重叠。
 assign o_active_ps_bank_depth = p_shared_ram_enabled ?
@@ -449,7 +458,7 @@ assign cfg_ps_w_s0 = (cfg_ps_col_rem_s0 ?
             end else if (i_vector_start_fire && p_shared_ram_enabled) begin
                 o_shared_ia_banks_q_int <= 32'(p_vector_shared_ia_banks);
                 active_ps_bank_count_q <= p_shared_physical_banks_width'(
-                    p_shared_physical_banks - p_vector_shared_ia_banks);
+                    effective_shared_banks - 32'(p_vector_shared_ia_banks));
                 shared_allocation_invalid_q <= 1'b0;
             end else if (i_cfg_start_event) begin
                 // 配置接收时并行保存分配结果，后续容量检查直接使用寄存结果。
@@ -651,7 +660,8 @@ assign ps_config_word_cap = ps_config_force_raw ? 3'd4 :
             (i_ps_control_q[5:4] == 2'd2 || ps_s24_bound_s2) ? 3'd3 : 3'd4;
         // 每帧的数据轮流写入已分配的物理存储银行，各活动帧分别预留银行内的最大用量。
 assign ps_long_capacity_fits_calc = !ps_cross_k_required ||
-            (32'(ps_config_word_cap) <= o_active_ps_bank_count &&
+            ((p_fixed_ps_channels ? (o_active_ps_bank_count >= 32'd1) :
+                                    (32'(ps_config_word_cap) <= o_active_ps_bank_count)) &&
              ps_long_bank_capacity_fits &&
              (!p_shared_ram_enabled || 64'(ps_rows_frames) <= 64'(p_shared_ps_directory_rows)));
         always_ff @(posedge clk) begin
@@ -738,9 +748,10 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2_int ?
 assign ps_capacity_config_invalid_calc = (p_size == 16) &&
             (o_shared_allocation_invalid || active_ps_pool_bytes < 64 ||
              ((active_ps_pool_bytes % 64) != 0) ||
-             (p_shared_ram_enabled && !configuration.compact && o_shared_ia_banks_q_int < 2) ||
+             (p_shared_ram_enabled && !configuration.compact && (p_shared_bank_bytes < 8192) && o_shared_ia_banks_q_int < 2) ||
              (ps_cross_k_required && (!ps_admission_bank_capacity_fits ||
-                                      32'(ps_config_word_cap) > o_active_ps_bank_count)) ||
+                                      (p_fixed_ps_channels ? (o_active_ps_bank_count == 32'd0) :
+                                                             (32'(ps_config_word_cap) > o_active_ps_bank_count)))) ||
              (!o_use_frame_commands_s2_int && !ps_long_capacity_fits));
     end else begin : g_ps_raw
         wire ps_configuration_invalid = p_ps_storage_rows != 0 &&
@@ -958,41 +969,37 @@ module ps_capacity_limits #(
 
     localparam int p_frame_codes = 1 << p_frames_width;
     localparam int p_bank_words = (p_bank_bytes / 16 > p_reserved_bank_words) ? (p_bank_bytes / 16 - p_reserved_bank_words) : 0;
-    localparam int p_bank_count0 = p_total_banks - 1;
-    localparam int p_bank_count1 = p_total_banks - 2;
-    localparam int p_bank_count2 = p_total_banks - 4;
+    localparam int p_max_ps_banks = (p_total_banks > 1) ? (p_total_banks - 1) : 1;
 
-    logic [2:0] bank_select;
+    logic [p_max_ps_banks-1:0] bank_select;
     logic bank_valid;
     logic [p_rows_width-1:0] row_limit_table [0:p_frame_codes-1];
     logic [p_rows_width-1:0] frame_row_limit;
     logic [p_rows_width-1:0] admission_row_limit;
     logic [31:0] admission_tile_limit;
 
-    assign bank_select[0] = (i_bank_count == 32'(p_bank_count0));
-    assign bank_select[1] = (i_bank_count == 32'(p_bank_count1));
-    assign bank_select[2] = (i_bank_count == 32'(p_bank_count2));
+    for (genvar bk = 1; bk <= p_max_ps_banks; bk++) begin : g_bank_sel
+        assign bank_select[bk-1] = (i_bank_count == 32'(bk));
+    end
     assign bank_valid = |bank_select;
 
-    //! 1. 每个帧数对应的常量行数上限
-    //! -----------------------------
+    //! 1. 每个帧数对应的常量行数上限（支持 1 .. p_total_banks-1 动态 PS 块数）
+    //! ------------------------------------------------------------------------
 
-    // 每行占用四个 128 位存储字，物理存储块轮流接收连续的数据字。
-    // ceil(4*rows/banks)*frames <= depth 等价于
-    // rows <= floor(banks*floor(depth/frames)/4)，除法均在参数展开时求值。
     assign row_limit_table[0] = '0;
     for (genvar frame_count = 1; frame_count < p_frame_codes; frame_count++) begin : g_frame_limit
-        localparam int p_limit0 = (p_bank_count0 * (p_bank_words / frame_count)) / 4;
-        localparam int p_limit1 = (p_bank_count1 * (p_bank_words / frame_count)) / 4;
-        localparam int p_limit2 = (p_bank_count2 * (p_bank_words / frame_count)) / 4;
-        localparam int p_rows0 = (p_limit0 < p_max_rows) ? p_limit0 : p_max_rows;
-        localparam int p_rows1 = (p_limit1 < p_max_rows) ? p_limit1 : p_max_rows;
-        localparam int p_rows2 = (p_limit2 < p_max_rows) ? p_limit2 : p_max_rows;
-
-        assign row_limit_table[frame_count] =
-            ({p_rows_width{bank_select[0]}} & p_rows_width'(p_rows0)) |
-            ({p_rows_width{bank_select[1]}} & p_rows_width'(p_rows1)) |
-            ({p_rows_width{bank_select[2]}} & p_rows_width'(p_rows2));
+        logic [p_rows_width-1:0] bank_rows [0:p_max_ps_banks-1];
+        for (genvar bk = 1; bk <= p_max_ps_banks; bk++) begin : g_bk_lim
+            localparam int p_lim = (bk * (p_bank_words / frame_count)) / 4;
+            localparam int p_cap = (p_lim < p_max_rows) ? p_lim : p_max_rows;
+            assign bank_rows[bk-1] = {p_rows_width{bank_select[bk-1]}} & p_rows_width'(p_cap);
+        end
+        always_comb begin
+            row_limit_table[frame_count] = '0;
+            for (int bk = 0; bk < p_max_ps_banks; bk++) begin
+                row_limit_table[frame_count] = row_limit_table[frame_count] | bank_rows[bk];
+            end
+        end
     end
     assign frame_row_limit = row_limit_table[i_frames];
     // 零个活动帧及索引零的空存储项沿用配置检查中的空集合结果。

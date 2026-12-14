@@ -254,6 +254,21 @@ static inline void dsa_cmd_patch_data(uint64_t *cmds, uint32_t idx, uint32_t reg
     cmds[idx] = (cmds[idx] & 0xFFFFFFFF00000000ull) | (uint64_t)reg_data;
 }
 
+/* Dynamically repartition unified 64 KiB SRAM (0..6 top banks to Scratchpad; remainder to IA/PS). */
+static inline int dsa_cmd_builder_emit_sram_scratch_banks(
+    dsa_cmd_builder_t *b,
+    uint32_t scratch_banks,
+    uint32_t ia_banks,
+    int emit_wait_idle)
+{
+    uint32_t need = (emit_wait_idle ? 1u : 0u) + 1u + (ia_banks ? 1u : 0u);
+    if (!b || b->count + need > b->capacity) return 0;
+    if (emit_wait_idle && !dsa_cmd_builder_push(b, dsa_cmd_wait_idle())) return 0;
+    if (!dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_SHARED_SCRATCH_BANKS, scratch_banks))) return 0;
+    if (ia_banks && !dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_IA_BANKS, ia_banks))) return 0;
+    return 1;
+}
+
 static inline int dsa_cmd_stream_supported(void)
 {
     return (dsa_reg_read(NPU_REG_CMD_STATUS) & NPU_CMD_STATUS_PRESENT) != 0u;

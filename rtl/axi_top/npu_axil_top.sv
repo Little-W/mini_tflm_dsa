@@ -194,6 +194,8 @@
     wire [REG_WIDTH-1:0] cfg_col_tail_tiles_reg;
     wire [31:0] cfg_ps_control_reg;
     wire [31:0] cfg_shared_ia_banks_reg;
+    wire [31:0] cfg_shared_scratch_banks_reg;
+    wire [31:0] cfg_shared_scratch_bytes_reg;
     wire        cfg_zo_perturb_en_reg;
     wire [1:0]  cfg_zo_vpu_mode_reg;
     wire        zo_seed_load_pulse_reg;
@@ -234,7 +236,7 @@
     localparam int MATRIX_OUTPUT_BANKS_RAW = PS_FRAME_COUNT*MATRIX_R_MAX < MATRIX_SHARED_R_MAX ?
         MATRIX_SHARED_R_MAX : PS_FRAME_COUNT*MATRIX_R_MAX;
     localparam int OUT_RING_MAX_PS_ROWS = (p_fixed_ps_channels && SHARED_CAPABLE) ?
-        (4 * (SHARED_BANK_BYTES / 64)) : 64;
+        ((SHARED_BANK_BYTES >= 8192) ? (SHARED_BANK_BYTES / 64) : (4 * (SHARED_BANK_BYTES / 64))) : 64;
     localparam int OUT_RING_TARGET_ROWS = MATRIX_SHARED_R_MAX * SIZE;
     localparam int OUT_RING_ROWS = (p_fixed_ps_channels && SHARED_CAPABLE) ?
         ((OUT_RING_TARGET_ROWS <= OUT_RING_MAX_PS_ROWS) ?
@@ -340,13 +342,22 @@
     wire npu_core_calc_start;
     wire npu_done_fire;
     wire npu_axi_idle;
+    localparam int SP_BRIDGE_ADDR_W = (SHARED_TOTAL_BYTES > 16) ? $clog2(SHARED_TOTAL_BYTES / 16) : 1;
+    wire                        sp_sram_rd_en;
+    wire [SP_BRIDGE_ADDR_W-1:0] sp_sram_rd_addr;
+    wire [127:0]                sp_sram_rd_data;
+    wire                        sp_sram_wr_en;
+    wire [SP_BRIDGE_ADDR_W-1:0] sp_sram_wr_addr;
+    wire [127:0]                sp_sram_wr_data;
+    wire [15:0]                 sp_sram_wr_mask;
     wire s16_start_ready, s16_terminal, s16_dma_idle, s16_bridge_idle, s16_internal_idle, s16_core_reset;
     wire s16_range_event, s16_bus_event, s16_abort_event, s16_task_active;
     wire [4:0] s16_status;
     localparam bit S16_SPATIAL_ALLOWED = ENABLE_VECTOR_S16_SPATIAL && VECTOR_ENGINE_CAPABLE && SHARED_CAPABLE &&
         (SIZE == 16) && (VECTOR_PE_COUNT == 8) && (BUS_WIDTH == 64) &&
         ((VECTOR_PE_COUNT >= 16 ? 16 : BUS_WIDTH / 8) == 8) &&
-        ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) == 7);
+        ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) >= 6) &&
+        ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) <= 9);
     generate
         if (S16_SPATIAL_ALLOWED) begin : g_s16_status
             wire s16_track_start = cfg_vector_enable_reg && !cfg_conv_enable_reg && cfg_vector_s16_reg &&
@@ -379,6 +390,8 @@
             assign npu_clk_gate_en = (|npu_clk_reset_warmup_q) ||
                                      npu_clk_req_q ||
                                      calc_start_pulse ||
+                                     sp_sram_rd_en ||
+                                     sp_sram_wr_en ||
                                      npu_start_pending_q ||
                                      npu_busy ||
                                      !npu_axi_idle ||
@@ -501,12 +514,21 @@
     npu_local_sram_router #(
         .AXI_ADDR_WIDTH(AXI_ADDR_WIDTH),
         .BUS_WIDTH(BUS_WIDTH),
-        .ENABLE_LOCAL_SRAM(1'b1),
-        .LOCAL_SRAM_BYTES(65536),
-        .LOCAL_BASE_ADDR(32'hF000_0000)
+        .ENABLE_LOCAL_SRAM(SHARED_CAPABLE),
+        .LOCAL_SRAM_BYTES(SHARED_CAPABLE ? SHARED_TOTAL_BYTES : 0),
+        .LOCAL_BASE_ADDR(32'hF000_0000),
+        .SP_ADDR_WIDTH(SP_BRIDGE_ADDR_W)
     ) u_npu_local_sram_router (
         .clk(clk),
         .rst_n(rst_n),
+        .i_local_sram_bytes(cfg_shared_scratch_bytes_reg),
+        .o_sp_rd_en(sp_sram_rd_en),
+        .o_sp_rd_addr(sp_sram_rd_addr),
+        .i_sp_rd_data(sp_sram_rd_data),
+        .o_sp_wr_en(sp_sram_wr_en),
+        .o_sp_wr_addr(sp_sram_wr_addr),
+        .o_sp_wr_data(sp_sram_wr_data),
+        .o_sp_wr_mask(sp_sram_wr_mask),
         .s_axi_arvalid(int_m_axi_arvalid),
         .s_axi_arready(int_m_axi_arready),
         .s_axi_araddr(int_m_axi_araddr),
@@ -585,6 +607,8 @@
         .CONV_CACHE_BYTES(CONV_CACHE_SETS * CONV_CACHE_WAYS * CONV_LINE_BYTES),
         .SHARED_TOTAL_BYTES(SHARED_CAPABLE ? SHARED_TOTAL_BYTES : 0),
         .SHARED_BANK_BYTES(SHARED_CAPABLE ? SHARED_BANK_BYTES : 0),
+        .SHARED_MIN_PS_BANKS(p_fixed_ps_channels ? 1 : 4),
+        .LOCAL_SRAM_DEFAULT_BANKS((SHARED_CAPABLE && (SHARED_BANK_BYTES == 8192) && ((SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) >= 8)) ? 6 : 0),
         .SHARED_IA_BANK_MASK(SHARED_IA_BANK_MASK),
         .PS_DIRECTORY_ROWS(SHARED_CAPABLE ? 1024 : 0)
     ) u_npu_axil_reg_if (
@@ -631,6 +655,8 @@
         .cfg_col_tail_tiles(cfg_col_tail_tiles_reg),
         .cfg_ps_control(cfg_ps_control_reg),
         .cfg_shared_ia_banks(cfg_shared_ia_banks_reg),
+        .cfg_shared_scratch_banks(cfg_shared_scratch_banks_reg),
+        .cfg_shared_scratch_bytes(cfg_shared_scratch_bytes_reg),
         .lhs_base(lhs_base_reg),
         .rhs_base(rhs_base_reg),
         .dst_base(dst_base_reg),
@@ -797,6 +823,14 @@
         .cfg_col_tail_tiles(cfg_col_tail_tiles_reg),
         .cfg_ps_control(cfg_ps_control_reg),
         .cfg_shared_ia_banks(cfg_shared_ia_banks_reg),
+        .cfg_shared_scratch_banks(cfg_shared_scratch_banks_reg),
+        .i_sp_rd_en(sp_sram_rd_en),
+        .i_sp_rd_addr(16'(sp_sram_rd_addr)),
+        .o_sp_rd_data(sp_sram_rd_data),
+        .i_sp_wr_en(sp_sram_wr_en),
+        .i_sp_wr_addr(16'(sp_sram_wr_addr)),
+        .i_sp_wr_data(sp_sram_wr_data),
+        .i_sp_wr_mask(sp_sram_wr_mask),
         .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
         .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
         .zo_seed_load_pulse(zo_seed_load_pulse_reg),

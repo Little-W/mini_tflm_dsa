@@ -79,7 +79,8 @@
     localparam int p_cursor_bits = (EXTERNAL_RAM != 0 && p_fixed_ps_channels) ? RAM_ADDR_BITS : BANK_ADDR_BITS+1;
     logic [p_cursor_bits-1:0] read_cursor, write_cursor;
     reg [ROTATION_BITS-1:0] read_rotation,write_rotation;
-    wire configuration_valid=cfg_pool_bank_count>=4 && cfg_pool_bank_count<=BANKS &&
+    localparam integer MIN_POOL_BANKS = (EXTERNAL_RAM != 0 && p_fixed_ps_channels) ? 1 : 4;
+    wire configuration_valid=cfg_pool_bank_count>=MIN_POOL_BANKS && cfg_pool_bank_count<=BANKS &&
         cfg_pool_bank_words>0 && cfg_pool_bank_words<=BANK_DEPTH &&
         cfg_directory_stride>0 && cfg_directory_stride<=MAX_FRAME_ROWS;
     wire configure_start=cfg_valid && !command_present && frame_empty_q;

@@ -63,7 +63,8 @@ module npu_matrix_engine #(
     input wire i_cfg_rhs_tile_packed, // 右操作数采用分块打包存储。
     input wire [p_reg_width-1:0] i_cfg_row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
     input wire [p_reg_width-1:0] i_cfg_row_tail_tiles, // 最后一个流式维度分组的有效分块数。
-    input wire [31:0] i_cfg_shared_ia_banks, // 为输入激活分配的共享存储分组数。
+    input wire [31:0] i_cfg_shared_ia_banks,
+    input wire [p_shared_physical_banks_width-1:0] i_cfg_scratch_banks = '0, // 为输入激活分配的共享存储分组数。
     input wire i_cfg_vector_enable, // 启用向量计算任务。
     input wire [p_reg_width-1:0] i_cfg_w_reuse_num, // 驻留操作数分块的复用数量。
     input wire clk, // 模块工作时钟。
@@ -254,7 +255,7 @@ module npu_matrix_engine #(
     localparam int unsigned OA_BANK_LIMIT =
     (p_oa_fifo_banks_max == 0) ? OA_AUTO_BANK_LIMIT : p_oa_fifo_banks_max;
     localparam int unsigned OUT_RING_MAX_PS_ROWS = (p_fixed_ps_channels && p_shared_ram_enabled) ?
-    (4 * (p_shared_bank_bytes / 64)) : 64;
+    ((p_shared_bank_bytes >= 8192) ? (p_shared_bank_bytes / 64) : (4 * (p_shared_bank_bytes / 64))) : 64;
     localparam int unsigned OUT_RING_TARGET_ROWS = IA_REUSE_NUM_MAX * p_size;
     localparam int unsigned OUT_RING_ROWS = (p_fixed_ps_channels && p_shared_ram_enabled) ?
     ((OUT_RING_TARGET_ROWS <= OUT_RING_MAX_PS_ROWS) ?
@@ -1334,6 +1335,7 @@ typedef struct packed {
         .i_cfg_row_groups(i_cfg_row_groups),
         .i_cfg_row_tail_tiles(i_cfg_row_tail_tiles),
         .i_cfg_shared_ia_banks(i_cfg_shared_ia_banks),
+        .i_cfg_scratch_banks(i_cfg_scratch_banks),
         .i_cfg_start_event(cfg_start_event),
         .i_cfg_w_reuse_num(i_cfg_w_reuse_num),
         .clk(clk),

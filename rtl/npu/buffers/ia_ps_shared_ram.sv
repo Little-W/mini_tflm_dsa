@@ -44,6 +44,7 @@ module ia_ps_shared_ram #(
     input wire                       rst_n,                // 低有效异步复位
     input wire                       cfg_valid,            // 共享存储分配配置有效脉冲
     input wire [BANK_COUNT_BITS-1:0] cfg_ia_banks,         // 分配给 IA 区的物理存储块数量（合法值 1/2/4）
+    input wire [BANK_COUNT_BITS-1:0] cfg_scratch_banks = '0, // 分配给跨层 Scratchpad 的顶部物理存储块数
     output wire                            capacity_fault,       // 容量配置非法、越界访问或端口冲突故障锁存标志
     input wire [1:0]                 ia_read_en,           // 2 路 IA 通道读使能
     input wire [1:0]                 ia_write_en,          // 2 路 IA 通道写使能
@@ -57,7 +58,14 @@ module ia_ps_shared_ram #(
     input wire [PS_ADDR_BITS-1:0]    ps_read_addr  [0:3],  // 4 路 PS 通道 128 位字读地址
     input wire [PS_ADDR_BITS-1:0]    ps_write_addr [0:3],  // 4 路 PS 通道 128 位字写地址
     output wire      [127:0]               ps_read_data  [0:3],  // 4 路 PS 通道同步返回的 128 位读数据
-    input wire [127:0]               ps_write_data [0:3]   // 4 路 PS 通道 128 位写数据
+    input wire [127:0]               ps_write_data [0:3],  // 4 路 PS 通道 128 位写数据
+    input wire                       sp_rd_en = 1'b0,      // 跨层 Scratchpad 128 位同步读使能
+    input wire [IA_ADDR_BITS-1:0]    sp_rd_addr = '0,      // 跨层 Scratchpad 128 位字读地址
+    output wire [127:0]              sp_rd_data,           // 跨层 Scratchpad 同步返回的 128 位读数据
+    input wire                       sp_wr_en = 1'b0,      // 跨层 Scratchpad 128 位写使能
+    input wire [IA_ADDR_BITS-1:0]    sp_wr_addr = '0,      // 跨层 Scratchpad 128 位字写地址
+    input wire [127:0]               sp_wr_data = 128'd0,  // 跨层 Scratchpad 128 位写数据
+    input wire [15:0]                sp_wr_mask = 16'd0    // 跨层 Scratchpad 16 位逐字节写掩码
 );
     // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
     logic capacity_fault_int;
@@ -103,10 +111,23 @@ module ia_ps_shared_ram #(
 
     //! 1. 全局配置译码、地址拆分与输入侧全局故障预检测
     //! ------------------------------------------------
+    localparam int p_sp_bank_bits = (IA_ADDR_BITS > p_row_bits) ? (IA_ADDR_BITS - p_row_bits) : 1;
+    wire [BANK_COUNT_BITS-1:0] avail_banks =
+        (cfg_scratch_banks < BANK_COUNT_BITS'(p_banks)) ?
+        (BANK_COUNT_BITS'(p_banks) - cfg_scratch_banks) : '0;
+    wire [p_sp_bank_bits-1:0] sp_rd_rel_bank = sp_rd_addr[IA_ADDR_BITS-1:p_row_bits];
+    wire [p_row_bits-1:0]     sp_rd_row      = sp_rd_addr[p_row_bits-1:0];
+    wire [p_sp_bank_bits-1:0] sp_wr_rel_bank = sp_wr_addr[IA_ADDR_BITS-1:p_row_bits];
+    wire [p_row_bits-1:0]     sp_wr_row      = sp_wr_addr[p_row_bits-1:0];
+    logic [p_banks-1:0] bank_is_scratch;
+    assign bank_is_scratch[0] = 1'b0;
+    for (genvar sb = 1; sb < p_banks; sb++) begin : g_scratch_mask
+        assign bank_is_scratch[sb] = (BANK_COUNT_BITS'(p_banks - 1 - sb) < cfg_scratch_banks);
+    end
     assign valid_configuration = ((cfg_ia_banks == BANK_COUNT_BITS'(1)) ||
                                   (cfg_ia_banks == BANK_COUNT_BITS'(2)) ||
                                   (cfg_ia_banks == BANK_COUNT_BITS'(4))) &&
-                                 (int'(cfg_ia_banks) < p_banks);
+                                 (cfg_ia_banks < avail_banks);
     assign access_enabled = configured && !capacity_fault_int && !cfg_valid;
 
     // ia_banks_q 仅在合法配置（1/2/4）下更新且复位为 1，天然独热编码，直接按位引出以消除 3 位译码开销。
@@ -171,14 +192,14 @@ module ia_ps_shared_ram #(
             end
 
             assign ps_read_range[port_index] =
-                (cfg_ia_is_1 && (int'(ps_read_bank_off[port_index]) < (p_banks - 1))) ||
-                (cfg_ia_is_2 && (int'(ps_read_bank_off[port_index]) < (p_banks - 2))) ||
-                (cfg_ia_is_4 && (int'(ps_read_bank_off[port_index]) < (p_banks - 4)));
+                (cfg_ia_is_1 && (int'(ps_read_bank_off[port_index]) < (int'(avail_banks) - 1))) ||
+                (cfg_ia_is_2 && (int'(ps_read_bank_off[port_index]) < (int'(avail_banks) - 2))) ||
+                (cfg_ia_is_4 && (int'(ps_read_bank_off[port_index]) < (int'(avail_banks) - 4)));
 
             assign ps_write_range[port_index] =
-                (cfg_ia_is_1 && (int'(ps_write_bank_off[port_index]) < (p_banks - 1))) ||
-                (cfg_ia_is_2 && (int'(ps_write_bank_off[port_index]) < (p_banks - 2))) ||
-                (cfg_ia_is_4 && (int'(ps_write_bank_off[port_index]) < (p_banks - 4)));
+                (cfg_ia_is_1 && (int'(ps_write_bank_off[port_index]) < (int'(avail_banks) - 1))) ||
+                (cfg_ia_is_2 && (int'(ps_write_bank_off[port_index]) < (int'(avail_banks) - 2))) ||
+                (cfg_ia_is_4 && (int'(ps_write_bank_off[port_index]) < (int'(avail_banks) - 4)));
 
             always_comb begin
                 if (cfg_ia_is_1) begin
@@ -499,12 +520,17 @@ module ia_ps_shared_ram #(
             logic [127:0]          ram_i_wr_data, ram_o_rd_data;
             logic [15:0]           ram_i_wr_mask;
 
-            assign ram_i_wr_en     = write_en[bank];
-            assign ram_i_wr_addr   = write_addr[bank];
-            assign ram_i_wr_data   = write_data[bank];
-            assign ram_i_wr_mask   = write_mask[bank];
-            assign ram_i_rd_en     = read_en[bank];
-            assign ram_i_rd_addr   = read_addr[bank];
+            localparam int p_sp_rel_b = p_banks - 1 - bank;
+            wire sp_b_en = (bank > 0) && bank_is_scratch[bank];
+            wire sp_b_rd = sp_b_en && sp_rd_en && (sp_rd_rel_bank == p_sp_bank_bits'(p_sp_rel_b));
+            wire sp_b_wr = sp_b_en && sp_wr_en && (sp_wr_rel_bank == p_sp_bank_bits'(p_sp_rel_b));
+
+            assign ram_i_wr_en     = sp_b_en ? sp_b_wr    : write_en[bank];
+            assign ram_i_wr_addr   = sp_b_en ? sp_wr_row  : write_addr[bank];
+            assign ram_i_wr_data   = sp_b_en ? sp_wr_data : write_data[bank];
+            assign ram_i_wr_mask   = sp_b_en ? sp_wr_mask : write_mask[bank];
+            assign ram_i_rd_en     = sp_b_en ? sp_b_rd    : read_en[bank];
+            assign ram_i_rd_addr   = sp_b_en ? sp_rd_row  : read_addr[bank];
             assign read_data[bank] = ram_o_rd_data;
 
 `ifdef ASIC_SRAM
@@ -554,6 +580,17 @@ module ia_ps_shared_ram #(
         end
     end
 `endif
+
+    logic [p_bank_bits-1:0] sp_rd_phys_bank_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            sp_rd_phys_bank_q <= '0;
+        end else if (sp_rd_en) begin
+            sp_rd_phys_bank_q <= p_bank_bits'(p_banks - 1) - p_bank_bits'(sp_rd_rel_bank);
+        end
+    end
+    assign sp_rd_data = read_data[sp_rd_phys_bank_q];
+
 endmodule
 
 // ---- Folded from rtl/npu/buffers/shared/shared_ram_read_mux.sv ----

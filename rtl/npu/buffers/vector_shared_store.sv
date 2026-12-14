@@ -15,6 +15,7 @@ module vector_shared_store #(
     input wire rst_n /* 低有效复位 */,
     input wire i_cfg_valid /* 接收本次向量任务的共享存储分配配置 */,
     input wire [p_bank_count_width-1:0] i_cfg_ia_banks /* 分配给向量权重数据的输入存储块数 */,
+    input wire [p_bank_count_width-1:0] i_cfg_scratch_banks = '0 /* 分配给跨层 Scratchpad 的顶部物理存储块数 */,
     input wire i_enable /* 允许向量通路独占当前共享存储端口 */,
     input wire i_flush /* 清除向量存储接口的有效状态及错误状态 */,
     output wire o_idle /* 全部向量存储访问及其响应已经完成 */,
@@ -62,10 +63,14 @@ module vector_shared_store #(
     localparam int p_banks = p_total_bytes / p_bank_bytes;
     localparam int p_rows = p_bank_bytes / 16;
     localparam int p_row_bits = $clog2(p_rows);
+    localparam int p_chunk_rows = p_rows / 4;
+    localparam int p_chunk_bits = $clog2(p_chunk_rows);
+    localparam int p_min_ps_banks = p_fixed_ps_channels ? 1 : 4;
     localparam int p_address_groups = (p_addr_width + 2) / 3;
 
     logic configured;
     logic [p_addr_width-1:0] ia_word_limit;
+    logic [p_addr_width-1:0] ps_word_limit;
     logic cfg_legal, access_en, access_err_fire;
     logic weight_write_req, any_req;
     logic weight_read_range, weight_write_range;
@@ -79,10 +84,16 @@ module vector_shared_store #(
     //! 1. 配置检查与访问判定
     //! ----------------------
 
-    // PS 固定使用四个独立端口，因此每种分配都必须保留至少四个 PS 存储块。
+    wire [p_bank_count_width-1:0] avail_banks =
+        (i_cfg_scratch_banks < p_bank_count_width'(p_banks)) ?
+        (p_bank_count_width'(p_banks) - i_cfg_scratch_banks) : '0;
+    wire [p_bank_count_width-1:0] cfg_ps_banks =
+        (i_cfg_ia_banks < avail_banks) ? (avail_banks - i_cfg_ia_banks) : '0;
+    // 固定通道模式每块已含 4 条 128-bit 通道，最少仅需 1 块 PS；轮转模式最少需 4 块 PS。
     assign cfg_legal = (i_cfg_ia_banks == p_bank_count_width'(1) ||
         i_cfg_ia_banks == p_bank_count_width'(2) || i_cfg_ia_banks == p_bank_count_width'(4)) &&
-        i_cfg_ia_banks <= p_bank_count_width'(p_banks - 4);
+        (avail_banks >= p_bank_count_width'(1 + p_min_ps_banks)) &&
+        (i_cfg_ia_banks <= (avail_banks - p_bank_count_width'(p_min_ps_banks)));
     assign access_en = i_enable && configured && !i_cfg_valid && !i_flush && !o_error_int;
     // 有效位与掩码同拍保存，晚到的掩码无需再次参与请求资格归并。
     always_comb begin
@@ -96,8 +107,8 @@ module vector_shared_store #(
     assign any_req = i_weight_read_en || weight_write_req || i_ps_read_en || i_ps_write_en;
     assign weight_read_range = i_weight_read_addr < ia_word_limit;
     assign weight_write_range = i_weight_write_addr < ia_word_limit;
-    assign ps_read_range = i_ps_read_addr < p_addr_width'(p_rows);
-    assign ps_write_range = i_ps_write_addr < p_addr_width'(p_rows);
+    assign ps_read_range = i_ps_read_addr < ps_word_limit;
+    assign ps_write_range = i_ps_write_addr < ps_word_limit;
 
     // 地址比较按三对位并行求值，访问资格只参与最后的冲突判断。
     for (genvar group_index = 0; group_index < p_address_groups; group_index++) begin : g_address_equal
@@ -159,6 +170,7 @@ module vector_shared_store #(
         if (!rst_n) begin
             configured <= 1'b0;
             ia_word_limit <= '0;
+            ps_word_limit <= p_addr_width'(p_rows);
             o_error_int <= 1'b0;
         end else if (i_flush) begin
             configured <= 1'b0;
@@ -166,6 +178,8 @@ module vector_shared_store #(
         end else if (i_cfg_valid) begin
             configured <= cfg_legal;
             ia_word_limit <= p_addr_width'(i_cfg_ia_banks) << p_row_bits;
+            ps_word_limit <= p_fixed_ps_channels ?
+                (p_addr_width'(cfg_ps_banks) << p_chunk_bits) : p_addr_width'(p_rows);
             o_error_int <= !cfg_legal;
         end else if (access_err_fire) begin
             o_error_int <= 1'b1;

@@ -27,6 +27,8 @@ module npu_axil_reg_if #(
     parameter int unsigned CONV_CACHE_BYTES = 4096,
     parameter int unsigned SHARED_TOTAL_BYTES = 0,
     parameter int unsigned SHARED_BANK_BYTES = 0,
+    parameter int unsigned SHARED_MIN_PS_BANKS = 1,
+    parameter int unsigned LOCAL_SRAM_DEFAULT_BANKS = 0,
     parameter logic [31:0] SHARED_IA_BANK_MASK = 0,
     parameter int unsigned PS_DIRECTORY_ROWS = 0
 ) (
@@ -79,6 +81,8 @@ module npu_axil_reg_if #(
     output wire [REG_WIDTH-1:0]        cfg_col_tail_tiles /* 最后一个驻留维度分组的有效分块数。 */,
     output wire [31:0]                 cfg_ps_control /* 部分和帧调度控制字。 */,
     output wire [31:0]                 cfg_shared_ia_banks /* 分配给输入激活的共享存储块数量。 */,
+    output wire [31:0]                 cfg_shared_scratch_banks /* 分配给跨层 Scratchpad 的顶部存储块数量。 */,
+    output wire [31:0]                 cfg_shared_scratch_bytes /* 当前跨层 Scratchpad 有效字节容量。 */,
 
     output wire [REG_WIDTH-1:0]        lhs_base /* 左操作数起始字节地址。 */,
     output wire [REG_WIDTH-1:0]        rhs_base /* 右操作数起始字节地址。 */,
@@ -212,7 +216,9 @@ module npu_axil_reg_if #(
     localparam logic [6:0] REG_SHARED_IA_BANKS    = 7'h42; // 0x108
     localparam logic [6:0] REG_SHARED_IA_BANK_MASK = 7'h43; // 0x10c, read-only
     localparam logic [6:0] REG_PS_DIRECTORY_ROWS  = 7'h44; // 0x110, read-only
-    localparam logic [6:0] REG_VECTOR_S16_STATUS  = 7'h45; // 0x114, read-only
+    localparam logic [6:0] REG_VECTOR_S16_STATUS    = 7'h45; // 0x114, read-only
+    localparam logic [6:0] REG_SHARED_SCRATCH_BANKS = 7'h46; // 0x118, R/W (0..MAX_SCRATCH_BANKS)
+    localparam logic [6:0] REG_SHARED_SCRATCH_BYTES = 7'h47; // 0x11c, read-only
     localparam logic [6:0] REG_PS_CONTROL         = 7'h48; // 0x120
     localparam logic [6:0] REG_PS_CAPS            = 7'h49; // 0x124, read-only
     localparam logic [6:0] REG_PS_POOL_BYTES      = 7'h4d; // 0x134, read-only
@@ -272,7 +278,14 @@ module npu_axil_reg_if #(
     logic [REG_WIDTH-1:0]              cfg_col_groups_int;
     logic [REG_WIDTH-1:0]              cfg_col_tail_tiles_int;
     logic [31:0]                       cfg_ps_control_int;
+    localparam int unsigned SHARED_PHYSICAL_BANKS_REG = (SHARED_CAPABLE && SHARED_BANK_BYTES != 0) ?
+        (SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) : 0;
+    localparam int unsigned LOCAL_SRAM_MAX_BANKS = (SHARED_PHYSICAL_BANKS_REG > (1 + SHARED_MIN_PS_BANKS)) ?
+        (SHARED_PHYSICAL_BANKS_REG - 1 - SHARED_MIN_PS_BANKS) : 0;
+    localparam int unsigned LOCAL_SRAM_RST_BANKS = (LOCAL_SRAM_DEFAULT_BANKS <= LOCAL_SRAM_MAX_BANKS) ?
+        LOCAL_SRAM_DEFAULT_BANKS : LOCAL_SRAM_MAX_BANKS;
     logic [p_shared_count_width-1:0]   cfg_shared_ia_banks_q;
+    logic [4:0]                        cfg_shared_scratch_banks_q;
     logic [REG_WIDTH-1:0]              lhs_base_int;
     logic [REG_WIDTH-1:0]              rhs_base_int;
     logic [REG_WIDTH-1:0]              dst_base_int;
@@ -423,6 +436,8 @@ module npu_axil_reg_if #(
     assign cfg_col_tail_tiles        = cfg_col_tail_tiles_int;
     assign cfg_ps_control            = cfg_ps_control_int;
     assign cfg_shared_ia_banks       = 32'(cfg_shared_ia_banks_q);
+    assign cfg_shared_scratch_banks  = SHARED_CAPABLE ? 32'(cfg_shared_scratch_banks_q) : 32'd0;
+    assign cfg_shared_scratch_bytes  = SHARED_CAPABLE ? (32'(cfg_shared_scratch_banks_q) * 32'(SHARED_BANK_BYTES)) : 32'd0;
     assign lhs_base                  = lhs_base_int;
     assign rhs_base                  = rhs_base_int;
     assign dst_base                  = dst_base_int;
@@ -500,7 +515,16 @@ module npu_axil_reg_if #(
                                          !(wr_strb[1] && (|wr_data[15:8]))  &&
                                          !(wr_strb[0] && (|wr_data[7:5]));
     wire shared_allocation_valid = SHARED_CAPABLE && shared_ia_upper_zero &&
-                                   SHARED_IA_BANK_MASK[shared_ia_banks_next_lo];
+                                   SHARED_IA_BANK_MASK[shared_ia_banks_next_lo] &&
+                                   ((32'(shared_ia_banks_next_lo) + 32'(cfg_shared_scratch_banks_q) + 32'(SHARED_MIN_PS_BANKS)) <= 32'(SHARED_PHYSICAL_BANKS_REG));
+
+    wire [4:0] scratch_banks_next_lo = wr_strb[0] ? wr_data[4:0] : cfg_shared_scratch_banks_q;
+    wire       scratch_upper_zero    = !(wr_strb[3] && (|wr_data[31:24])) &&
+                                       !(wr_strb[2] && (|wr_data[23:16])) &&
+                                       !(wr_strb[1] && (|wr_data[15:8]))  &&
+                                       !(wr_strb[0] && (|wr_data[7:5]));
+    wire scratch_allocation_valid    = SHARED_CAPABLE && scratch_upper_zero &&
+                                       (32'(scratch_banks_next_lo) <= 32'(LOCAL_SRAM_MAX_BANKS));
 
     assign s_axil_awready = !awvalid_q && !bvalid_q;
     assign s_axil_wready  = !wvalid_q && !bvalid_q;
@@ -607,10 +631,28 @@ module npu_axil_reg_if #(
     wire [31:0] shadow_rd_word    = rd_shadow_valid ? shadow_rd_raw : shadow_rd_default;
 `endif
 
+    wire [31:0] shared_scratch_bytes = SHARED_CAPABLE ?
+        (32'(cfg_shared_scratch_banks_q) * 32'(SHARED_BANK_BYTES)) : 32'd0;
+    wire [31:0] effective_shared_banks = SHARED_CAPABLE ?
+        (32'(SHARED_PHYSICAL_BANKS_REG) - 32'(cfg_shared_scratch_banks_q)) : 32'd0;
+    wire [31:0] effective_shared_total_bytes = SHARED_CAPABLE ?
+        (32'(SHARED_TOTAL_BYTES) - shared_scratch_bytes) : 32'd0;
+    // 8 KiB 物理块下 1 块已提供 8 KiB IA（ia_reuse=8，匹配 128 行输出环上限）；限制广播掩码避免旧驱动调度超环深的 ia_reuse
+    localparam bit SHARED_IA_MULTI_BANK_OK = (SHARED_BANK_BYTES < 8192);
+    wire [31:0] effective_shared_ia_mask = SHARED_CAPABLE ? {
+        27'd0,
+        (SHARED_IA_MULTI_BANK_OK && SHARED_IA_BANK_MASK[4] && ((32'd4 + 32'(cfg_shared_scratch_banks_q) + 32'(SHARED_MIN_PS_BANKS)) <= 32'(SHARED_PHYSICAL_BANKS_REG))),
+        1'b0,
+        (SHARED_IA_MULTI_BANK_OK && SHARED_IA_BANK_MASK[2] && ((32'd2 + 32'(cfg_shared_scratch_banks_q) + 32'(SHARED_MIN_PS_BANKS)) <= 32'(SHARED_PHYSICAL_BANKS_REG))),
+        (SHARED_IA_BANK_MASK[1] && ((32'd1 + 32'(cfg_shared_scratch_banks_q) + 32'(SHARED_MIN_PS_BANKS)) <= 32'(SHARED_PHYSICAL_BANKS_REG))),
+        1'b0
+    } : 32'd0;
+    wire        effective_shared_mode_en = SHARED_CAPABLE && (SHARED_BANK_BYTES < 8192) && (effective_shared_banks >= 32'd6);
+    wire [31:0] effective_ps_caps = {PS_CAPS[31:5], (PS_CAPS[4] && effective_shared_mode_en), PS_CAPS[3:0]};
     wire [31:0] shared_ia_bytes = SHARED_CAPABLE ?
         (32'(cfg_shared_ia_banks_q) * 32'(SHARED_BANK_BYTES)) : 32'(IA_CACHE_BYTES);
     wire [31:0] shared_ps_bytes = SHARED_CAPABLE ?
-        (32'(SHARED_TOTAL_BYTES) - shared_ia_bytes) : 32'(PS_POOL_BYTES);
+        (32'(SHARED_TOTAL_BYTES) - shared_scratch_bytes - shared_ia_bytes) : 32'(PS_POOL_BYTES);
 
     // AXI-Lite 读回多路复用（FPGA 模式下纯 RW 寄存器全部收敛至 shadow_ram，仅保留极小规模状态/只读能力字直读）
     logic [AXIL_DATA_WIDTH-1:0] read_data_next;
@@ -699,13 +741,15 @@ module npu_axil_reg_if #(
                 REG_AXI_DATA_BITS:     read_data_next = AXI_DATA_BITS;
                 REG_VECTOR_S16_CAPS:   read_data_next = {30'd0, {2{VECTOR_S16_SPATIAL_CAPABLE}}};
                 REG_ID:                read_data_next = NPU_ID;
-                REG_SHARED_TOTAL_BYTES: read_data_next = SHARED_CAPABLE ? 32'(SHARED_TOTAL_BYTES) : 32'd0;
+                REG_SHARED_TOTAL_BYTES: read_data_next = effective_shared_total_bytes;
                 REG_SHARED_BANK_BYTES: read_data_next = SHARED_CAPABLE ? 32'(SHARED_BANK_BYTES) : 32'd0;
                 REG_SHARED_IA_BANKS:   read_data_next = 32'(cfg_shared_ia_banks_q);
-                REG_SHARED_IA_BANK_MASK: read_data_next = SHARED_CAPABLE ? SHARED_IA_BANK_MASK : 32'd0;
+                REG_SHARED_IA_BANK_MASK: read_data_next = effective_shared_ia_mask;
                 REG_PS_DIRECTORY_ROWS: read_data_next = SHARED_CAPABLE ? 32'(PS_DIRECTORY_ROWS) : 32'd0;
-                REG_VECTOR_S16_STATUS: read_data_next = {27'd0, s16_task_status};
-                REG_PS_CAPS:           read_data_next = PS_CAPS;
+                REG_VECTOR_S16_STATUS:    read_data_next = {27'd0, s16_task_status};
+                REG_SHARED_SCRATCH_BANKS: read_data_next = SHARED_CAPABLE ? 32'(cfg_shared_scratch_banks_q) : 32'd0;
+                REG_SHARED_SCRATCH_BYTES: read_data_next = shared_scratch_bytes;
+                REG_PS_CAPS:           read_data_next = effective_ps_caps;
                 REG_PS_POOL_BYTES:     read_data_next = shared_ps_bytes;
                 REG_IA_CACHE_BYTES:    read_data_next = shared_ia_bytes;
                 REG_IM2COL_CACHE_BYTES: read_data_next = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
@@ -802,6 +846,7 @@ module npu_axil_reg_if #(
             cfg_col_tail_tiles_int        <= '0;
             cfg_ps_control_int            <= 32'd0;
             cfg_shared_ia_banks_q         <= SHARED_CAPABLE ? p_shared_count_width'(1) : '0;
+            cfg_shared_scratch_banks_q    <= SHARED_CAPABLE ? 5'(LOCAL_SRAM_RST_BANKS) : 5'd0;
             calc_start_int                <= 1'b0;
             cfg_zo_perturb_en_int         <= 1'b0;
             cfg_zo_vpu_mode_int           <= 2'b00;
@@ -877,7 +922,8 @@ module npu_axil_reg_if #(
                 bresp_err_q <= ((npu_busy_q || i_cmd_busy) && !axil_wr_is_status && !axil_wr_is_cmd_status) ||
                                (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_CTRL) && axil_wr_strb[0] && axil_wr_data[0] && !npu_sa_ready) ||
                                axil_cmd_start_reject ||
-                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid);
+                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid) ||
+                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_SCRATCH_BANKS) && !scratch_allocation_valid);
 
                 // STATUS / CMD_STATUS W1C 在任务执行期间保持可用
                 if (axil_wr_is_status && axil_wr_strb[0] && axil_wr_data[2]) begin
@@ -1175,6 +1221,14 @@ module npu_axil_reg_if #(
                     REG_SHARED_IA_BANKS: begin
                         if (shared_allocation_valid) begin
                             cfg_shared_ia_banks_q <= shared_ia_banks_next_lo[p_shared_count_width-1:0];
+                        end
+                    end
+                    REG_SHARED_SCRATCH_BANKS: begin
+                        if (scratch_allocation_valid) begin
+                            cfg_shared_scratch_banks_q <= scratch_banks_next_lo;
+                            if ((32'(cfg_shared_ia_banks_q) + 32'(scratch_banks_next_lo) + 32'(SHARED_MIN_PS_BANKS)) > 32'(SHARED_PHYSICAL_BANKS_REG)) begin
+                                cfg_shared_ia_banks_q <= p_shared_count_width'(1);
+                            end
                         end
                     end
                     REG_PS_CONTROL: begin

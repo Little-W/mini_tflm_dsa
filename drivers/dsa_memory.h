@@ -7,7 +7,9 @@
 #define NPU_REG_SHARED_BANK_BYTES  0x104u
 #define NPU_REG_IA_BANKS           0x108u
 #define NPU_REG_IA_BANK_MASK       0x10cu
-#define NPU_REG_PS_DIRECTORY_ROWS  0x110u
+#define NPU_REG_PS_DIRECTORY_ROWS    0x110u
+#define NPU_REG_SHARED_SCRATCH_BANKS 0x118u
+#define NPU_REG_SHARED_SCRATCH_BYTES 0x11cu
 #define NPU_REG_PS_CONTROL         0x120u
 #define NPU_REG_PS_CAPS            0x124u
 #define NPU_REG_PS_COMMANDS        0x128u
