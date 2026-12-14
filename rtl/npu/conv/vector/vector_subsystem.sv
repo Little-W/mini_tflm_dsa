@@ -282,6 +282,420 @@ endmodule
 // 向量子系统：统一封装 vector_engine、s16_bias_loader、s16_dw_backend、
 // S16 偏置字节偏移计数 FSM（rst_n 域）、s16_ps_drain_ready 延迟拍（core_rst_n 域）
 // 以及 S8/S16 部分和 SRAM 与 DMA 写回复用逻辑。
+
+// ============================================================================
+// 模块名称: vector_add_s8_burst
+// 功能概述: 64-bit AXI / 4 通道对齐 ADD_S8 突发加速单元（128 字节 / 16 拍 = 32 组 × 4 元素）。
+//           复用共享 4 通道 vec_requant 流水线（1 拍输出边界寄存器），将原本 16 字节/块
+//           的逐小块串行读写压缩为 128 字节长突发读写 + 零气泡 3 阶段连续发射，所有缓存均为
+//           1W1R 分布式 RAM（<= 32 项，Artix-7 RAM32M 原生单级读）+ 预寄存阶段边界比较。
+// ============================================================================
+module vector_add_s8_burst #(
+  parameter int p_bus_width = 64,
+  parameter int p_add_lanes = 4
+) (
+  input  wire                                       clk,
+  input  wire                                       rst_n,
+  input  wire                                       i_start,
+  input  wire vector_engine_pkg::vector_engine_cfg_t i_cfg,
+  output wire                                       o_ready,
+  output wire                                       o_done_valid,
+  input  wire                                       i_done_ready,
+  output wire [1:0]                                 o_error,
+
+  output wire                                       o_dma_cfg_valid,
+  input  wire                                       i_dma_cfg_ready,
+
+  output wire                                       o_rd_req,
+  output wire                                       o_rd_start,
+  input  wire                                       i_rd_granted,
+  output wire [31:0]                                o_rd_base_addr,
+  output wire [31:0]                                o_rd_row_stride,
+  output wire [31:0]                                o_rd_rows_to_read,
+  output wire [31:0]                                o_rd_valid_cols,
+  output wire [7:0]                                 o_rd_burst_len_m1,
+  output wire                                       o_rd_use_16bits,
+  input  wire                                       i_rd_done,
+  input  wire                                       i_rd_error,
+  input  wire [p_bus_width-1:0]                     i_rd_raw_data,
+  input  wire                                       i_rd_raw_valid,
+
+  output wire                                       o_wr_req,
+  output wire                                       o_wr_start,
+  input  wire                                       i_wr_granted,
+  output wire [31:0]                                o_wr_base_addr,
+  output wire [31:0]                                o_wr_rows_to_write,
+  output wire [7:0]                                 o_wr_burst_len_m1,
+  output wire [p_bus_width-1:0]                     o_src_wdata,
+  output wire [p_bus_width/8-1:0]                   o_src_wmask,
+  output wire                                       o_src_wvalid,
+  input  wire                                       i_src_wready,
+  input  wire                                       i_wr_done,
+  input  wire                                       i_wr_error,
+
+  output wire                                       o_vec_add_en,
+  output wire                                       o_vec_add_valid,
+  output wire                                       o_vec_add_s16,
+  output wire signed [31:0]                         o_vec_add_value [p_add_lanes],
+  output wire signed [31:0]                         o_vec_add_multiplier,
+  output wire [5:0]                                 o_vec_add_shift,
+  output wire signed [31:0]                         o_vec_add_offset,
+  output wire signed [31:0]                         o_vec_add_min,
+  output wire signed [31:0]                         o_vec_add_max,
+  input  wire signed [31:0]                         i_vec_add_rounded [p_add_lanes],
+  input  wire signed [7:0]                          i_vec_add_s8      [p_add_lanes]
+);
+  localparam int CHUNK_BEATS  = 16;
+  localparam int CHUNK_GROUPS = 32; // 16 beats * 8B / 4 lanes = 32 groups
+
+  typedef enum logic [3:0] {
+    ST_IDLE     = 4'd0,
+    ST_CFG      = 4'd1,
+    ST_PREP     = 4'd2,
+    ST_RD_A_REQ = 4'd3,
+    ST_RD_A_WT  = 4'd4,
+    ST_RD_B_REQ = 4'd5,
+    ST_RD_B_WT  = 4'd6,
+    ST_RUN      = 4'd7,
+    ST_WR_REQ   = 4'd8,
+    ST_WR_DATA  = 4'd9,
+    ST_WR_WT    = 4'd10,
+    ST_DONE     = 4'd11
+  } st_t;
+
+  st_t st_q;
+  vector_engine_pkg::vector_engine_cfg_t c_q;
+  logic [31:0] cur_a_q, cur_b_q, cur_o_q;
+  logic [28:0] rem_beats_q;
+  logic [1:0]  err_q;
+
+  // 16 拍（128 字节 = 32 组 × 4 通道）块参数与预寄存阶段边界（消除 ST_RUN 组合减法）
+  logic [4:0]  n_beats_q;
+  logic [5:0]  n_groups_q;
+  logic [6:0]  s1_base_q, s1_end_q;
+  logic [6:0]  s2_base_q, s2_end_q;
+  logic [6:0]  wb_s0_end_q, wb_s1_base_q, wb_s1_end_q, wb_s2_base_q, done_step_q;
+  logic [4:0]  beat_q;
+  logic [6:0]  step_q;
+  logic [4:0]  rd_s0_idx_q, rd_s1_idx_q, rd_s2_idx_q;
+  logic [4:0]  wb_s0_idx_q, wb_s1_idx_q, wb_s2_idx_q;
+
+  // 纯 1W1R 分布式 RAM 缓存（Artix-7 RAM32M 原生深度，单级读延迟、零写回端口冲突）
+  logic [63:0]        buf_a      [0:CHUNK_BEATS-1];
+  logic [63:0]        buf_b      [0:CHUNK_BEATS-1];
+  logic [31:0]        buf_out_lo [0:CHUNK_BEATS-1];
+  logic [31:0]        buf_out_hi [0:CHUNK_BEATS-1];
+  logic signed [31:0] buf_s0     [0:p_add_lanes-1][0:CHUNK_GROUPS-1];
+  logic signed [31:0] buf_sum    [0:p_add_lanes-1][0:CHUNK_GROUPS-1];
+
+  // 1 拍 vec_requant 输出边界寄存器（与 vector_engine 严格一致）
+  logic               vec_add_en_q;
+  logic               vec_add_valid_q;
+  logic signed [31:0] vec_add_value_q [p_add_lanes];
+  logic signed [31:0] vec_add_mul_q;
+  logic [5:0]         vec_add_shift_q;
+  logic signed [31:0] vec_add_offset_q;
+
+  // 预计算移位常量（ST_IDLE 锁存，ST_RUN 零组合计算）
+  logic [5:0] s0_shift_q, s1_shift_q, s2_shift_q;
+
+  // 4KB 边界与剩余拍数裁剪（仅在接近 4KB 末 128B 时做 4-bit 减法，其余恒为 16 拍，极浅组合深度）
+  logic [4:0] a_room_c, b_room_c, o_room_c, ab_room_c, min_room_c;
+  logic [4:0] n_beats_c;
+  logic [6:0] s2_base_reg_c;
+  always_comb begin
+    a_room_c   = (&cur_a_q[11:7]) ? (5'd16 - {1'b0, cur_a_q[6:3]}) : 5'd16;
+    b_room_c   = (&cur_b_q[11:7]) ? (5'd16 - {1'b0, cur_b_q[6:3]}) : 5'd16;
+    o_room_c   = (&cur_o_q[11:7]) ? (5'd16 - {1'b0, cur_o_q[6:3]}) : 5'd16;
+    ab_room_c  = (a_room_c < b_room_c) ? a_room_c : b_room_c;
+    min_room_c = (ab_room_c < o_room_c) ? ab_room_c : o_room_c;
+    n_beats_c  = (!(|rem_beats_q[28:5]) && (rem_beats_q[4:0] < min_room_c)) ?
+                 rem_beats_q[4:0] : min_room_c;
+    // 由已寄存的 n_groups_q 在 ST_RD_A_REQ 计算阶段边界（零额外周期开销）
+    s2_base_reg_c = (n_groups_q < 6'd8) ? ({1'b0, n_groups_q} + 7'd8) : {n_groups_q, 1'b0};
+  end
+
+  // ST_RUN 阶段判定（单级 7-bit 比较，无减法）
+  wire in_run    = (st_q == ST_RUN);
+  wire launch_s0 = in_run && (step_q < {1'b0, n_groups_q});
+  wire launch_s1 = in_run && (step_q >= s1_base_q) && (step_q < s1_end_q);
+  wire launch_s2 = in_run && (step_q >= s2_base_q) && (step_q < s2_end_q);
+  wire wb_s0     = in_run && (step_q >= 7'd7) && (step_q < wb_s0_end_q);
+  wire wb_s1     = in_run && (step_q >= wb_s1_base_q) && (step_q < wb_s1_end_q);
+  wire wb_s2     = in_run && (step_q >= wb_s2_base_q) && (step_q <= done_step_q);
+
+  wire [63:0] raw_a_word = buf_a[rd_s0_idx_q[4:1]];
+  wire [63:0] raw_b_word = buf_b[rd_s1_idx_q[4:1]];
+  wire [31:0] raw_a_half = rd_s0_idx_q[0] ? raw_a_word[63:32] : raw_a_word[31:0];
+  wire [31:0] raw_b_half = rd_s1_idx_q[0] ? raw_b_word[63:32] : raw_b_word[31:0];
+  logic signed [31:0] add_val_d [p_add_lanes];
+  logic [31:0]        wb_out_half;
+
+  for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_burst_lanes
+    wire signed [7:0]  a_byte = $signed(raw_a_half[8*lane +: 8]);
+    wire signed [7:0]  b_byte = $signed(raw_b_half[8*lane +: 8]);
+    wire signed [8:0]  a_off  = $signed({a_byte[7], a_byte}) + $signed(c_q.add.input1_offset[8:0]);
+    wire signed [8:0]  b_off  = $signed({b_byte[7], b_byte}) + $signed(c_q.add.input2_offset[8:0]);
+    wire signed [31:0] sum_rd = buf_sum[lane][rd_s2_idx_q];
+    assign add_val_d[lane] = launch_s0 ? {{23{a_off[8]}}, a_off} :
+                             launch_s1 ? {{23{b_off[8]}}, b_off} : sum_rd;
+    assign wb_out_half[8*lane +: 8] = i_vec_add_s8[lane];
+    assign o_vec_add_value[lane]    = vec_add_value_q[lane];
+  end
+
+  // DMA 与顶层端口输出
+  assign o_ready            = (st_q == ST_IDLE);
+  assign o_done_valid       = (st_q == ST_DONE);
+  assign o_error            = err_q;
+  assign o_dma_cfg_valid    = (st_q == ST_CFG);
+
+  assign o_rd_req           = (st_q == ST_RD_A_REQ) || (st_q == ST_RD_B_REQ);
+  assign o_rd_start         = o_rd_req && i_rd_granted;
+  assign o_rd_base_addr     = (st_q == ST_RD_A_REQ) ? cur_a_q : cur_b_q;
+  assign o_rd_row_stride    = {24'd0, n_beats_q, 3'b000};
+  assign o_rd_rows_to_read  = 32'd1;
+  assign o_rd_valid_cols    = {24'd0, n_beats_q, 3'b000};
+  assign o_rd_burst_len_m1  = {3'd0, n_beats_q} - 8'd1;
+  assign o_rd_use_16bits    = 1'b0;
+
+  assign o_wr_req           = (st_q == ST_WR_REQ);
+  assign o_wr_start         = o_wr_req && i_wr_granted;
+  assign o_wr_base_addr     = cur_o_q;
+  assign o_wr_rows_to_write = 32'd1;
+  assign o_wr_burst_len_m1  = {3'd0, n_beats_q} - 8'd1;
+  assign o_src_wdata        = {buf_out_hi[beat_q[3:0]], buf_out_lo[beat_q[3:0]]};
+  assign o_src_wmask        = {(p_bus_width/8){1'b1}};
+  assign o_src_wvalid       = (st_q == ST_WR_DATA);
+
+  assign o_vec_add_en         = vec_add_en_q;
+  assign o_vec_add_valid      = vec_add_valid_q;
+  assign o_vec_add_s16        = 1'b0;
+  assign o_vec_add_multiplier = vec_add_mul_q;
+  assign o_vec_add_shift      = vec_add_shift_q;
+  assign o_vec_add_offset     = vec_add_offset_q;
+  assign o_vec_add_min        = c_q.activation_min;
+  assign o_vec_add_max        = c_q.activation_max;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      st_q            <= ST_IDLE;
+      err_q           <= 2'b00;
+      vec_add_en_q    <= 1'b0;
+      vec_add_valid_q <= 1'b0;
+      cur_a_q         <= 32'd0;
+      cur_b_q         <= 32'd0;
+      cur_o_q         <= 32'd0;
+      rem_beats_q     <= 29'd0;
+      n_beats_q       <= 5'd1;
+      n_groups_q      <= 6'd2;
+      beat_q          <= 5'd0;
+      step_q          <= 7'd0;
+      rd_s0_idx_q     <= 5'd0;
+      rd_s1_idx_q     <= 5'd0;
+      rd_s2_idx_q     <= 5'd0;
+      wb_s0_idx_q     <= 5'd0;
+      wb_s1_idx_q     <= 5'd0;
+      wb_s2_idx_q     <= 5'd0;
+      s1_base_q       <= 7'd0;
+      s1_end_q        <= 7'd0;
+      s2_base_q       <= 7'd0;
+      s2_end_q        <= 7'd0;
+      wb_s0_end_q     <= 7'd0;
+      wb_s1_base_q    <= 7'd0;
+      wb_s1_end_q     <= 7'd0;
+      wb_s2_base_q    <= 7'd0;
+      done_step_q     <= 7'd0;
+      s0_shift_q      <= 6'd0;
+      s1_shift_q      <= 6'd0;
+      s2_shift_q      <= 6'd0;
+    end else begin
+      vec_add_en_q    <= in_run && (step_q != done_step_q);
+      vec_add_valid_q <= launch_s0 || launch_s1 || launch_s2;
+
+      case (st_q)
+        ST_IDLE: begin
+          if (i_start) begin
+            c_q         <= i_cfg;
+            cur_a_q     <= i_cfg.input_base;
+            cur_b_q     <= i_cfg.rhs_base;
+            cur_o_q     <= i_cfg.output_base;
+            rem_beats_q <= i_cfg.length[31:3];
+            err_q       <= 2'b00;
+            s0_shift_q  <= 6'(31 - i_cfg.add.input1_shift - i_cfg.add.left_shift);
+            s1_shift_q  <= 6'(31 - i_cfg.add.input2_shift - i_cfg.add.left_shift);
+            s2_shift_q  <= 6'(31 - i_cfg.add.output_shift);
+            st_q        <= ST_CFG;
+          end
+        end
+
+        ST_CFG: begin
+          if (i_dma_cfg_ready) begin
+            st_q <= ST_PREP;
+          end
+        end
+
+        ST_PREP: begin
+          n_beats_q  <= n_beats_c;
+          n_groups_q <= {n_beats_c, 1'b0};
+          st_q       <= ST_RD_A_REQ;
+        end
+
+        ST_RD_A_REQ: begin
+          s1_base_q    <= {1'b0, n_groups_q};
+          s1_end_q     <= {n_groups_q, 1'b0};
+          s2_base_q    <= s2_base_reg_c;
+          s2_end_q     <= s2_base_reg_c + {1'b0, n_groups_q};
+          wb_s0_end_q  <= 7'd7 + {1'b0, n_groups_q};
+          wb_s1_base_q <= 7'd7 + {1'b0, n_groups_q};
+          wb_s1_end_q  <= 7'd7 + {n_groups_q, 1'b0};
+          wb_s2_base_q <= s2_base_reg_c + 7'd8;
+          done_step_q  <= s2_base_reg_c + {1'b0, n_groups_q} + 7'd7;
+          if (i_rd_granted) begin
+            beat_q <= 5'd0;
+            st_q   <= ST_RD_A_WT;
+          end
+        end
+
+        ST_RD_A_WT: begin
+          if (i_rd_raw_valid) begin
+            beat_q <= beat_q + 5'd1;
+          end
+          if (i_rd_done) begin
+            if (i_rd_error) begin
+              err_q <= 2'b10;
+              st_q  <= ST_DONE;
+            end else begin
+              st_q <= ST_RD_B_REQ;
+            end
+          end
+        end
+
+        ST_RD_B_REQ: begin
+          if (i_rd_granted) begin
+            beat_q <= 5'd0;
+            st_q   <= ST_RD_B_WT;
+          end
+        end
+
+        ST_RD_B_WT: begin
+          if (i_rd_raw_valid) begin
+            beat_q <= beat_q + 5'd1;
+          end
+          if (i_rd_done) begin
+            if (i_rd_error) begin
+              err_q <= 2'b10;
+              st_q  <= ST_DONE;
+            end else begin
+              step_q      <= 7'd0;
+              rd_s0_idx_q <= 5'd0;
+              rd_s1_idx_q <= 5'd0;
+              rd_s2_idx_q <= 5'd0;
+              wb_s0_idx_q <= 5'd0;
+              wb_s1_idx_q <= 5'd0;
+              wb_s2_idx_q <= 5'd0;
+              st_q        <= ST_RUN;
+            end
+          end
+        end
+
+        ST_RUN: begin
+          if (launch_s0) rd_s0_idx_q <= rd_s0_idx_q + 5'd1;
+          if (launch_s1) rd_s1_idx_q <= rd_s1_idx_q + 5'd1;
+          if (launch_s2) rd_s2_idx_q <= rd_s2_idx_q + 5'd1;
+          if (wb_s0)     wb_s0_idx_q <= wb_s0_idx_q + 5'd1;
+          if (wb_s1)     wb_s1_idx_q <= wb_s1_idx_q + 5'd1;
+          if (wb_s2)     wb_s2_idx_q <= wb_s2_idx_q + 5'd1;
+          if (step_q == done_step_q) begin
+            beat_q <= 5'd0;
+            st_q   <= ST_WR_REQ;
+          end else begin
+            step_q <= step_q + 7'd1;
+          end
+        end
+
+        ST_WR_REQ: begin
+          if (i_wr_granted) begin
+            beat_q <= 5'd0;
+            st_q   <= ST_WR_DATA;
+          end
+        end
+
+        ST_WR_DATA: begin
+          if (i_src_wready) begin
+            if ((beat_q + 5'd1) == n_beats_q) begin
+              st_q <= ST_WR_WT;
+            end else begin
+              beat_q <= beat_q + 5'd1;
+            end
+          end
+        end
+
+        ST_WR_WT: begin
+          if (i_wr_done) begin
+            if (i_wr_error) begin
+              err_q <= 2'b10;
+              st_q  <= ST_DONE;
+            end else if (rem_beats_q <= {24'd0, n_beats_q}) begin
+              st_q  <= ST_DONE;
+            end else begin
+              cur_a_q     <= cur_a_q + {24'd0, n_beats_q, 3'b000};
+              cur_b_q     <= cur_b_q + {24'd0, n_beats_q, 3'b000};
+              cur_o_q     <= cur_o_q + {24'd0, n_beats_q, 3'b000};
+              rem_beats_q <= rem_beats_q - {24'd0, n_beats_q};
+              st_q        <= ST_PREP;
+            end
+          end
+        end
+
+        ST_DONE: begin
+          if (i_done_ready) begin
+            st_q <= ST_IDLE;
+          end
+        end
+
+        default: st_q <= ST_IDLE;
+      endcase
+    end
+  end
+
+  // 数据通道与纯 1W1R 分布式 RAM 写端口（无异步复位，便于工具映射为 Artix-7 RAM32M）
+  always_ff @(posedge clk) begin
+    if ((st_q == ST_RD_A_WT) && i_rd_raw_valid) begin
+      buf_a[beat_q[3:0]] <= i_rd_raw_data;
+    end
+    if ((st_q == ST_RD_B_WT) && i_rd_raw_valid) begin
+      buf_b[beat_q[3:0]] <= i_rd_raw_data;
+    end
+    if (in_run) begin
+      vec_add_mul_q    <= launch_s0 ? c_q.add.input1_multiplier :
+                          launch_s1 ? c_q.add.input2_multiplier : c_q.add.output_multiplier;
+      vec_add_shift_q  <= launch_s0 ? s0_shift_q :
+                          launch_s1 ? s1_shift_q : s2_shift_q;
+      vec_add_offset_q <= launch_s2 ? c_q.output_offset : 32'sd0;
+      for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+        vec_add_value_q[lane_i] <= add_val_d[lane_i];
+      end
+      if (wb_s0) begin
+        for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+          buf_s0[lane_i][wb_s0_idx_q] <= i_vec_add_rounded[lane_i];
+        end
+      end
+      if (wb_s1) begin
+        for (int lane_i = 0; lane_i < p_add_lanes; lane_i++) begin
+          buf_sum[lane_i][wb_s1_idx_q] <= buf_s0[lane_i][wb_s1_idx_q] + i_vec_add_rounded[lane_i];
+        end
+      end
+      if (wb_s2) begin
+        if (!wb_s2_idx_q[0]) begin
+          buf_out_lo[wb_s2_idx_q[4:1]] <= wb_out_half;
+        end else begin
+          buf_out_hi[wb_s2_idx_q[4:1]] <= wb_out_half;
+        end
+      end
+    end
+  end
+endmodule
+
 module vector_subsystem #(
   parameter bit p_vector_capable = 1'b1,
   parameter int p_tile = 16,
@@ -872,6 +1286,167 @@ module vector_subsystem #(
         assign dw_rd_data_s16[lane] = 16'($signed(i_dw_rd_data[lane]));
       end
 
+      // 64-bit AXI / 4 通道对齐 ADD_S8 突发快路径资格判定（不满足时 100% 透传原 vector_engine）
+      // 按拍粒度（30-bit）判断越界与重叠，并复用 vector_control 的浅层位模式合法性检查。
+      wire [29:0] addb_in_end  = {1'b0, i_cfg.input_base[31:3]}  + {1'b0, i_cfg.length[31:3]};
+      wire [29:0] addb_rhs_end = {1'b0, i_cfg.rhs_base[31:3]}    + {1'b0, i_cfg.length[31:3]};
+      wire [29:0] addb_out_end = {1'b0, i_cfg.output_base[31:3]} + {1'b0, i_cfg.length[31:3]};
+      wire addb_no_ovf = !addb_in_end[29] && !addb_rhs_end[29] && !addb_out_end[29];
+      wire addb_no_olp = (({1'b0, i_cfg.output_base[31:3]} >= addb_in_end)  || ({1'b0, i_cfg.input_base[31:3]} >= addb_out_end)) &&
+                         (({1'b0, i_cfg.output_base[31:3]} >= addb_rhs_end) || ({1'b0, i_cfg.rhs_base[31:3]}   >= addb_out_end));
+      wire addb_s1_ok  = ((!(|i_cfg.add.input1_shift[31:5])) && (i_cfg.add.input1_shift[4:0] == 5'd0)) ||
+                         ((&i_cfg.add.input1_shift[31:5]) && (|i_cfg.add.input1_shift[4:0]));
+      wire addb_s2_ok  = ((!(|i_cfg.add.input2_shift[31:5])) && (i_cfg.add.input2_shift[4:0] == 5'd0)) ||
+                         ((&i_cfg.add.input2_shift[31:5]) && (|i_cfg.add.input2_shift[4:0]));
+      wire addb_so_ok  = ((!(|i_cfg.add.output_shift[31:5])) && (i_cfg.add.output_shift[4:0] != 5'd31)) ||
+                         ((&i_cfg.add.output_shift[31:5]) && (|i_cfg.add.output_shift[4:0]));
+      wire addb_ls_ok  = !(|i_cfg.add.left_shift[31:5]) && (i_cfg.add.left_shift[4:0] <= 5'd22);
+      wire addb_o1_ok  = (i_cfg.add.input1_offset[31:7] == 25'd0) || (&i_cfg.add.input1_offset[31:7]) || (i_cfg.add.input1_offset == 32'sd128);
+      wire addb_o2_ok  = (i_cfg.add.input2_offset[31:7] == 25'd0) || (&i_cfg.add.input2_offset[31:7]) || (i_cfg.add.input2_offset == 32'sd128);
+      wire addb_oo_ok  = (i_cfg.output_offset[31:7] == 25'd0) || (&i_cfg.output_offset[31:7]);
+      wire addb_amin_ok = (i_cfg.activation_min[31:7] == 25'd0) || (&i_cfg.activation_min[31:7]);
+      wire addb_amax_ok = (i_cfg.activation_max[31:7] == 25'd0) || (&i_cfg.activation_max[31:7]);
+      wire addb_act_ok  = addb_amin_ok && addb_amax_ok && ($signed(i_cfg.activation_min[7:0]) <= $signed(i_cfg.activation_max[7:0]));
+      wire addb_params_ok =
+          !i_cfg.add.input1_multiplier[31] &&
+          !i_cfg.add.input2_multiplier[31] &&
+          !i_cfg.add.output_multiplier[31] &&
+          addb_s1_ok && addb_s2_ok && addb_so_ok && addb_ls_ok &&
+          addb_o1_ok && addb_o2_ok && addb_oo_ok && addb_act_ok;
+      wire add_burst_eligible = (p_bus_width == 64) && (p_add_lanes == 4) &&
+          (i_zo_vpu_mode == 2'b00) &&
+          (i_cfg.op == vector_engine_pkg::ADD_S8) && !i_cfg.vector_s16 &&
+          (i_cfg.input_base[2:0] == 3'd0) && (i_cfg.rhs_base[2:0] == 3'd0) && (i_cfg.output_base[2:0] == 3'd0) &&
+          (|i_cfg.length[31:4]) && (i_cfg.length[2:0] == 3'd0) &&
+          addb_no_ovf && addb_no_olp && addb_params_ok;
+
+      logic add_burst_active_q;
+      logic eng_ready, eng_done_valid, eng_dma_cfg_valid, eng_dma_conv_en, eng_dma_range_en;
+      logic [1:0] eng_error;
+      logic eng_rd_req, eng_rd_start, eng_rd_use_16bits;
+      logic [31:0] eng_rd_base_addr, eng_rd_row_stride, eng_rd_rows_to_read, eng_rd_valid_cols;
+      logic [7:0] eng_rd_burst_len_m1;
+      logic eng_wr_req, eng_wr_start, eng_src_wvalid;
+      logic [31:0] eng_wr_base_addr, eng_wr_rows_to_write;
+      logic [7:0] eng_wr_burst_len_m1;
+      logic [p_bus_width-1:0] eng_src_wdata;
+      logic [p_bus_bytes-1:0] eng_src_wmask;
+      logic eng_vec_add_en, eng_vec_add_valid, eng_vec_add_s16;
+      logic signed [31:0] eng_vec_add_value [p_add_lanes];
+      logic signed [31:0] eng_vec_add_multiplier, eng_vec_add_offset, eng_vec_add_min, eng_vec_add_max;
+      logic [5:0] eng_vec_add_shift;
+
+      logic ab_ready, ab_done_valid, ab_dma_cfg_valid;
+      logic [1:0] ab_error;
+      logic ab_rd_req, ab_rd_start, ab_rd_use_16bits;
+      logic [31:0] ab_rd_base_addr, ab_rd_row_stride, ab_rd_rows_to_read, ab_rd_valid_cols;
+      logic [7:0] ab_rd_burst_len_m1;
+      logic ab_wr_req, ab_wr_start, ab_src_wvalid;
+      logic [31:0] ab_wr_base_addr, ab_wr_rows_to_write;
+      logic [7:0] ab_wr_burst_len_m1;
+      logic [p_bus_width-1:0] ab_src_wdata;
+      logic [p_bus_bytes-1:0] ab_src_wmask;
+      logic ab_vec_add_en, ab_vec_add_valid, ab_vec_add_s16;
+      logic signed [31:0] ab_vec_add_value [p_add_lanes];
+      logic signed [31:0] ab_vec_add_multiplier, ab_vec_add_offset, ab_vec_add_min, ab_vec_add_max;
+      logic [5:0] ab_vec_add_shift;
+
+      always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          add_burst_active_q <= 1'b0;
+        end else if (i_start && eng_ready && ab_ready && add_burst_eligible) begin
+          add_burst_active_q <= 1'b1;
+        end else if (add_burst_active_q && ab_done_valid && i_done_ready) begin
+          add_burst_active_q <= 1'b0;
+        end
+      end
+
+      vector_add_s8_burst #(
+        .p_bus_width (p_bus_width),
+        .p_add_lanes (p_add_lanes)
+      ) u_add_s8_burst (
+        .clk                  (clk),
+        .rst_n                (core_rst_n),
+        .i_start              (i_start && eng_ready && add_burst_eligible),
+        .i_cfg                (i_cfg),
+        .o_ready              (ab_ready),
+        .o_done_valid         (ab_done_valid),
+        .i_done_ready         (i_done_ready),
+        .o_error              (ab_error),
+        .o_dma_cfg_valid      (ab_dma_cfg_valid),
+        .i_dma_cfg_ready      (dma_cfg_ready_eff),
+        .o_rd_req             (ab_rd_req),
+        .o_rd_start           (ab_rd_start),
+        .i_rd_granted         (i_dw_rd_granted),
+        .o_rd_base_addr       (ab_rd_base_addr),
+        .o_rd_row_stride      (ab_rd_row_stride),
+        .o_rd_rows_to_read    (ab_rd_rows_to_read),
+        .o_rd_valid_cols      (ab_rd_valid_cols),
+        .o_rd_burst_len_m1    (ab_rd_burst_len_m1),
+        .o_rd_use_16bits      (ab_rd_use_16bits),
+        .i_rd_done            (i_dw_rd_done),
+        .i_rd_error           (i_dw_rd_error),
+        .i_rd_raw_data        (i_dw_rd_raw_data),
+        .i_rd_raw_valid       (i_dw_rd_raw_valid),
+        .o_wr_req             (ab_wr_req),
+        .o_wr_start           (ab_wr_start),
+        .i_wr_granted         (i_dw_wr_granted),
+        .o_wr_base_addr       (ab_wr_base_addr),
+        .o_wr_rows_to_write   (ab_wr_rows_to_write),
+        .o_wr_burst_len_m1    (ab_wr_burst_len_m1),
+        .o_src_wdata          (ab_src_wdata),
+        .o_src_wmask          (ab_src_wmask),
+        .o_src_wvalid         (ab_src_wvalid),
+        .i_src_wready         (i_dw_src_wready),
+        .i_wr_done            (i_dw_wr_done),
+        .i_wr_error           (i_dw_wr_error),
+        .o_vec_add_en         (ab_vec_add_en),
+        .o_vec_add_valid      (ab_vec_add_valid),
+        .o_vec_add_s16        (ab_vec_add_s16),
+        .o_vec_add_value      (ab_vec_add_value),
+        .o_vec_add_multiplier (ab_vec_add_multiplier),
+        .o_vec_add_shift      (ab_vec_add_shift),
+        .o_vec_add_offset     (ab_vec_add_offset),
+        .o_vec_add_min        (ab_vec_add_min),
+        .o_vec_add_max        (ab_vec_add_max),
+        .i_vec_add_rounded    (i_vec_add_rounded),
+        .i_vec_add_s8         (i_vec_add_s8)
+      );
+
+      assign o_ready                 = eng_ready && ab_ready;
+      assign o_done_valid            = add_burst_active_q ? ab_done_valid : eng_done_valid;
+      assign o_error                 = add_burst_active_q ? ab_error : eng_error;
+      assign o_dma_cfg_valid         = add_burst_active_q ? ab_dma_cfg_valid : eng_dma_cfg_valid;
+      assign o_dma_conv_enable       = add_burst_active_q ? 1'b0 : eng_dma_conv_en;
+      assign o_dma_range_enable      = add_burst_active_q ? 1'b0 : eng_dma_range_en;
+      assign o_dw_rd_req             = add_burst_active_q ? ab_rd_req : eng_rd_req;
+      assign o_dw_rd_start           = add_burst_active_q ? ab_rd_start : eng_rd_start;
+      assign o_dw_rd_base_addr       = add_burst_active_q ? ab_rd_base_addr : eng_rd_base_addr;
+      assign o_dw_rd_row_stride      = add_burst_active_q ? ab_rd_row_stride : eng_rd_row_stride;
+      assign o_dw_rd_rows_to_read    = add_burst_active_q ? ab_rd_rows_to_read : eng_rd_rows_to_read;
+      assign o_dw_rd_valid_cols      = add_burst_active_q ? ab_rd_valid_cols : eng_rd_valid_cols;
+      assign o_dw_rd_burst_len_m1    = add_burst_active_q ? ab_rd_burst_len_m1 : eng_rd_burst_len_m1;
+      assign o_dw_rd_use_16bits      = add_burst_active_q ? ab_rd_use_16bits : eng_rd_use_16bits;
+      assign engine_wr_req           = add_burst_active_q ? ab_wr_req : eng_wr_req;
+      assign engine_wr_start         = add_burst_active_q ? ab_wr_start : eng_wr_start;
+      assign engine_wr_base_addr     = add_burst_active_q ? ab_wr_base_addr : eng_wr_base_addr;
+      assign engine_wr_rows_to_write = add_burst_active_q ? ab_wr_rows_to_write : eng_wr_rows_to_write;
+      assign engine_wr_burst_len_m1  = add_burst_active_q ? ab_wr_burst_len_m1 : eng_wr_burst_len_m1;
+      assign engine_src_wdata        = add_burst_active_q ? ab_src_wdata : eng_src_wdata;
+      assign engine_src_wmask        = add_burst_active_q ? ab_src_wmask : eng_src_wmask;
+      assign engine_src_wvalid       = add_burst_active_q ? ab_src_wvalid : eng_src_wvalid;
+      assign o_vec_add_en            = add_burst_active_q ? ab_vec_add_en : eng_vec_add_en;
+      assign o_vec_add_valid         = add_burst_active_q ? ab_vec_add_valid : eng_vec_add_valid;
+      assign o_vec_add_s16           = add_burst_active_q ? ab_vec_add_s16 : eng_vec_add_s16;
+      assign o_vec_add_multiplier    = add_burst_active_q ? ab_vec_add_multiplier : eng_vec_add_multiplier;
+      assign o_vec_add_shift         = add_burst_active_q ? ab_vec_add_shift : eng_vec_add_shift;
+      assign o_vec_add_offset        = add_burst_active_q ? ab_vec_add_offset : eng_vec_add_offset;
+      assign o_vec_add_min           = add_burst_active_q ? ab_vec_add_min : eng_vec_add_min;
+      assign o_vec_add_max           = add_burst_active_q ? ab_vec_add_max : eng_vec_add_max;
+      for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_vec_add_mux
+        assign o_vec_add_value[lane] = add_burst_active_q ? ab_vec_add_value[lane] : eng_vec_add_value[lane];
+      end
+
       vector_engine #(
         .BUS_WIDTH                 (p_bus_width),
         .TILE                      (p_tile),
@@ -888,12 +1463,12 @@ module vector_subsystem #(
       ) u_engine (
         .clk                      (clk),
         .rst_n                    (core_rst_n),
-        .start                    (i_start),
+        .start                    (i_start && ab_ready && !add_burst_eligible),
         .cfg                      (i_cfg),
-        .ready                    (o_ready),
-        .done_valid               (o_done_valid),
+        .ready                    (eng_ready),
+        .done_valid               (eng_done_valid),
         .done_ready               (i_done_ready),
-        .error                    (o_error),
+        .error                    (eng_error),
         .o_weight_read_en         (o_weight_read_en),
         .o_weight_read_addr       (o_weight_read_addr),
         .i_weight_read_valid      (i_weight_read_valid),
@@ -942,10 +1517,10 @@ module vector_subsystem #(
         .o_s16_pool_channel       (s16_pool_channel),
         .o_s16_pool_data          (s16_pool_data),
         .o_s16_pool_cancel        (s16_pool_cancel),
-        .dma_cfg_valid            (o_dma_cfg_valid),
+        .dma_cfg_valid            (eng_dma_cfg_valid),
         .dma_cfg_ready            (dma_cfg_ready_eff),
-        .dma_conv_enable          (o_dma_conv_enable),
-        .dma_range_enable         (o_dma_range_enable),
+        .dma_conv_enable          (eng_dma_conv_en),
+        .dma_range_enable         (eng_dma_range_en),
         .dma_conv_cfg             (o_dma_conv_cfg),
         .dma_range_base           (o_dma_range_base),
         .dma_range_end            (o_dma_range_end),
@@ -978,15 +1553,15 @@ module vector_subsystem #(
         .quant_req_count          (o_dw_quant_req_count),
         .quant_rsp_valid          (i_dw_quant_rsp_valid),
         .quant_rsp_tag            (i_dw_quant_rsp_tag),
-        .rd_req                   (o_dw_rd_req),
-        .rd_start                 (o_dw_rd_start),
+        .rd_req                   (eng_rd_req),
+        .rd_start                 (eng_rd_start),
         .rd_granted               (i_dw_rd_granted),
-        .rd_base_addr             (o_dw_rd_base_addr),
-        .rd_row_stride            (o_dw_rd_row_stride),
-        .rd_rows_to_read          (o_dw_rd_rows_to_read),
-        .rd_valid_cols            (o_dw_rd_valid_cols),
-        .rd_burst_len_m1          (o_dw_rd_burst_len_m1),
-        .rd_use_16bits            (o_dw_rd_use_16bits),
+        .rd_base_addr             (eng_rd_base_addr),
+        .rd_row_stride            (eng_rd_row_stride),
+        .rd_rows_to_read          (eng_rd_rows_to_read),
+        .rd_valid_cols            (eng_rd_valid_cols),
+        .rd_burst_len_m1          (eng_rd_burst_len_m1),
+        .rd_use_16bits            (eng_rd_use_16bits),
         .rd_busy                  (i_dw_rd_busy),
         .rd_done                  (i_dw_rd_done),
         .rd_error                 (i_dw_rd_error),
@@ -995,15 +1570,15 @@ module vector_subsystem #(
         .rd_col_base              (i_dw_rd_col_base),
         .rd_raw_data              (i_dw_rd_raw_data),
         .rd_raw_valid             (i_dw_rd_raw_valid),
-        .wr_req                   (engine_wr_req),
-        .wr_start                 (engine_wr_start),
+        .wr_req                   (eng_wr_req),
+        .wr_start                 (eng_wr_start),
         .wr_granted               (i_dw_wr_granted),
-        .wr_base_addr             (engine_wr_base_addr),
-        .wr_rows_to_write         (engine_wr_rows_to_write),
-        .wr_burst_len_m1          (engine_wr_burst_len_m1),
-        .src_wdata                (engine_src_wdata),
-        .src_wmask                (engine_src_wmask),
-        .src_wvalid               (engine_src_wvalid),
+        .wr_base_addr             (eng_wr_base_addr),
+        .wr_rows_to_write         (eng_wr_rows_to_write),
+        .wr_burst_len_m1          (eng_wr_burst_len_m1),
+        .src_wdata                (eng_src_wdata),
+        .src_wmask                (eng_src_wmask),
+        .src_wvalid               (eng_src_wvalid),
         .src_wready               (i_dw_src_wready),
         .wr_busy                  (i_dw_wr_busy),
         .wr_done                  (i_dw_wr_done),
@@ -1038,15 +1613,15 @@ module vector_subsystem #(
         .i_scalar_rsp_floor_s8         (i_vec_scalar_floor_s8),
         .i_scalar_rsp_shift_rounded_s8 (i_vec_scalar_shift_rounded_s8),
         .i_scalar_rsp_clamped_s8       (i_vec_scalar_clamped_s8),
-        .o_vec_add_en                  (o_vec_add_en),
-        .o_vec_add_valid               (o_vec_add_valid),
-        .o_vec_add_s16                 (o_vec_add_s16),
-        .o_vec_add_value               (o_vec_add_value),
-        .o_vec_add_multiplier          (o_vec_add_multiplier),
-        .o_vec_add_shift               (o_vec_add_shift),
-        .o_vec_add_offset              (o_vec_add_offset),
-        .o_vec_add_min                 (o_vec_add_min),
-        .o_vec_add_max                 (o_vec_add_max),
+        .o_vec_add_en                  (eng_vec_add_en),
+        .o_vec_add_valid               (eng_vec_add_valid),
+        .o_vec_add_s16                 (eng_vec_add_s16),
+        .o_vec_add_value               (eng_vec_add_value),
+        .o_vec_add_multiplier          (eng_vec_add_multiplier),
+        .o_vec_add_shift               (eng_vec_add_shift),
+        .o_vec_add_offset              (eng_vec_add_offset),
+        .o_vec_add_min                 (eng_vec_add_min),
+        .o_vec_add_max                 (eng_vec_add_max),
         .i_vec_add_rounded             (i_vec_add_rounded),
         .i_vec_add_s8                  (i_vec_add_s8),
         .i_vec_add_s16                 (i_vec_add_s16)
