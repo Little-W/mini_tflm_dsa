@@ -115,6 +115,41 @@ static inline int dsa_cmd_builder_emit_prepared(
     return 1;
 }
 
+static inline int dsa_cmd_builder_emit_add_s8(
+    dsa_cmd_builder_t *b, const dsa_prepared_add_s8_t *p,
+    uint32_t input1_addr, uint32_t input2_addr, uint32_t output_addr,
+    uint32_t *out_lhs_idx, uint32_t *out_rhs_idx, uint32_t *out_dst_idx)
+{
+    if (!b || !p || p->valid != DSA_PREPARED_VALID || !p->length) return 0;
+    if (b->count + 21u > b->capacity) return 0;
+    dsa_cmd_builder_push(b, dsa_cmd_burst_next(20u));
+    if (out_lhs_idx) *out_lhs_idx = b->count;
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_LHS_BASE, input1_addr));
+    if (out_rhs_idx) *out_rhs_idx = b->count;
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_RHS_BASE, input2_addr));
+    if (out_dst_idx) *out_dst_idx = b->count;
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_DST_BASE, output_addr));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_BIAS_BASE, 0u));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_Q_MULT, (uint32_t)p->quantization.output_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_Q_SHIFT, (uint32_t)p->quantization.output_shift));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_LHS_ZP, (uint32_t)p->quantization.input1_offset));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_RHS_ZP, (uint32_t)p->quantization.input2_offset));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_DST_ZP, (uint32_t)p->output_offset));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_ACT_MIN, (uint32_t)p->activation_min));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_ACT_MAX, (uint32_t)p->activation_max));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_OP, DSA_VECTOR_OP_ADD_S8));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_LENGTH, p->length));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT1_MULT, (uint32_t)p->quantization.input1_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT1_SHIFT, (uint32_t)p->quantization.input1_shift));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT2_MULT, (uint32_t)p->quantization.input2_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT2_SHIFT, (uint32_t)p->quantization.input2_shift));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_LEFT_SHIFT, (uint32_t)p->quantization.left_shift));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_CONV_INPUT_BASE, input1_addr));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(
+        NPU_REG_CTRL, NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE));
+    return 1;
+}
+
 static inline int dsa_cmd_builder_emit_softmax(
     dsa_cmd_builder_t *b, const dsa_softmax_plan_t *plan, uint32_t num_rows,
     uint32_t input_addr, uint32_t output_addr,
