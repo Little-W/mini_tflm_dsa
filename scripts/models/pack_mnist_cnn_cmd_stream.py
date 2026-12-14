@@ -1,18 +1,35 @@
 #!/usr/bin/env python3
-"""Offline Ethos-U-style packer: compiles mnist_cnn_int8.tflite (8 ops) into
-a single-op TFLite FlatBuffer containing 1 NPU_CMD_STREAM custom op.
+"""Offline Ethos-U-style NPUC compiler: compiles mnist_cnn_int8.tflite (8 ops)
+into a single-op TFLite FlatBuffer containing 1 NPU_CMD_STREAM custom op.
+
+Supports:
+  - NPUC v2 (default): precomputes unified 64 KiB SRAM partitioning, tiling,
+    pre-packed weights, quantization/softmax LUTs, and the full 64-bit Plan C
+    hardware command stream + relocation table appended into the constant blob.
+  - NPUC v1 (--version 1): legacy runtime-prepared 92-byte layer descriptors.
 """
 from __future__ import annotations
 
+import argparse
 import struct
 from pathlib import Path
+import sys
 import flatbuffers
 
-MAGIC_NPUC = 0x4E505543
-LAYER_CONV2D = 1
-LAYER_MAXPOOL2D = 2
-LAYER_FC = 3
-LAYER_SOFTMAX = 4
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from npuc_compiler import (
+    CompilerConfig,
+    LAYER_CONV2D,
+    LAYER_FC,
+    LAYER_MAXPOOL2D,
+    LAYER_SOFTMAX,
+    LayerIR,
+    MAGIC_NPUC,
+    compile_graph_v2,
+)
 
 BUF_GRAPH_IN = 0
 BUF_SCRATCH = 1
@@ -102,7 +119,8 @@ def compute_padding_same(in_size: int, stride: int, filter_size: int, out_size: 
     return total_pad // 2
 
 
-def parse_and_pack(src_tflite: Path):
+def parse_tflite_graph(src_tflite: Path):
+    """Parse a sequential TFLite FlatBuffer into (graph_in, graph_out, layers_ir, tensors, ops_raw)."""
     raw = src_tflite.read_bytes()
     root = FbTable(raw, struct.unpack_from("<I", raw, 0)[0])
 
@@ -137,18 +155,6 @@ def parse_and_pack(src_tflite: Path):
             "zps": zps,
         })
 
-    # Constant blob (4-byte aligned segments for weights, biases, per-channel float scales)
-    blob = bytearray()
-
-    def append_blob(payload: bytes, align: int = 4) -> int:
-        pad = align_up(len(blob), align) - len(blob)
-        if pad:
-            blob.extend(b"\x00" * pad)
-        off = len(blob)
-        blob.extend(payload)
-        return off
-
-    # Extract compute ops (skip zero-copy RESHAPE)
     ops_raw = []
     for i in range(sg.vec_len(3)):
         op = sg.vec_table(3, i)
@@ -160,60 +166,17 @@ def parse_and_pack(src_tflite: Path):
             continue
         ops_raw.append((bc, ins, outs, opt))
 
-    # Ping-pong scratch arena sizing across intermediate outputs (layers 0..N-2)
-    even_max = 0
-    odd_max = 0
-    for idx, (bc, ins, outs, opt) in enumerate(ops_raw):
-        if idx < len(ops_raw) - 1:
-            out_shape = tensors[outs[0]]["shape"]
-            nbytes = 1
-            for d in out_shape:
-                nbytes *= d
-            if idx % 2 == 0:
-                even_max = max(even_max, nbytes)
-            else:
-                odd_max = max(odd_max, nbytes)
-
-    slot_a_off = 0
-    slot_b_off = align_up(even_max, 64)
-    scratch_bytes = align_up(slot_b_off + odd_max, 64)
-
-    # Pack 92-byte NpuCmdStreamLayerDesc records
-    layer_records = bytearray()
+    layers_ir: list[LayerIR] = []
     for idx, (bc, ins, outs, opt) in enumerate(ops_raw):
         in_t = tensors[ins[0]]
         out_t = tensors[outs[0]]
-
-        if idx == 0:
-            in_buf_kind, in_off = BUF_GRAPH_IN, 0
-        else:
-            in_buf_kind = BUF_SCRATCH
-            in_off = slot_a_off if ((idx - 1) % 2 == 0) else slot_b_off
-
-        if idx == len(ops_raw) - 1:
-            out_buf_kind, out_off = BUF_GRAPH_OUT, 0
-        else:
-            out_buf_kind = BUF_SCRATCH
-            out_off = slot_a_off if (idx % 2 == 0) else slot_b_off
-
-        filter_off = 0xFFFFFFFF
-        bias_off = 0xFFFFFFFF
-        scale_off = 0xFFFFFFFF
-        in_h = in_w = in_c = out_c = 1
-        k_h = k_w = out_h = out_w = 1
-        stride_h = stride_w = 1
-        pad_top = pad_left = 0
         in_zp = int(in_t["zps"][0]) if in_t["zps"] else 0
         out_zp = int(out_t["zps"][0]) if out_t["zps"] else 0
-        filter_zp = 0
-        act_min, act_max = -128, 127
         in_scale = float(in_t["scales"][0]) if in_t["scales"] else 1.0
         out_scale = float(out_t["scales"][0]) if out_t["scales"] else 1.0
-        beta = 1.0
-        per_channel = 0
+        act_min, act_max = -128, 127
 
         if bc == BUILTIN_CONV_2D:
-            kind = LAYER_CONV2D
             filt_t = tensors[ins[1]]
             bias_t = tensors[ins[2]] if len(ins) > 2 and ins[2] >= 0 else None
             _, in_h, in_w, in_c = in_t["shape"]
@@ -223,21 +186,42 @@ def parse_and_pack(src_tflite: Path):
             stride_w = opt.get_i32(1, 1)
             stride_h = opt.get_i32(2, 1)
             fused_act = opt.get_u8(3, ACT_NONE)
-            if padding == 0:  # SAME
-                pad_top = compute_padding_same(in_h, stride_h, k_h, out_h)
-                pad_left = compute_padding_same(in_w, stride_w, k_w, out_w)
+            pad_top = compute_padding_same(in_h, stride_h, k_h, out_h) if padding == 0 else 0
+            pad_left = compute_padding_same(in_w, stride_w, k_w, out_w) if padding == 0 else 0
             if fused_act == ACT_RELU:
                 act_min = max(-128, out_zp)
-            filter_off = append_blob(filt_t["data"], 4)
-            if bias_t is not None and len(bias_t["data"]) > 0:
-                bias_off = append_blob(bias_t["data"], 4)
-            per_channel = 1 if len(filt_t["scales"]) > 1 else 0
-            scale_bytes = struct.pack(f"<{len(filt_t['scales'])}f", *filt_t["scales"])
-            scale_off = append_blob(scale_bytes, 4)
-            filter_zp = int(filt_t["zps"][0]) if filt_t["zps"] else 0
+            layers_ir.append(
+                LayerIR(
+                    idx=idx,
+                    name=f"L{idx}_conv{k_h}x{k_w}_{in_c}to{out_c}",
+                    kind=LAYER_CONV2D,
+                    in_h=in_h,
+                    in_w=in_w,
+                    in_c=in_c,
+                    out_h=out_h,
+                    out_w=out_w,
+                    out_c=out_c,
+                    k_h=k_h,
+                    k_w=k_w,
+                    stride_h=stride_h,
+                    stride_w=stride_w,
+                    pad_top=pad_top,
+                    pad_left=pad_left,
+                    in_zp=in_zp,
+                    out_zp=out_zp,
+                    filter_zp=int(filt_t["zps"][0]) if filt_t["zps"] else 0,
+                    act_min=act_min,
+                    act_max=act_max,
+                    in_scale=in_scale,
+                    out_scale=out_scale,
+                    per_channel=1 if len(filt_t["scales"]) > 1 else 0,
+                    filter_data=filt_t["data"],
+                    bias_data=bias_t["data"] if (bias_t is not None and len(bias_t["data"]) > 0) else b"",
+                    filter_scales=tuple(filt_t["scales"]),
+                )
+            )
 
         elif bc == BUILTIN_MAX_POOL_2D:
-            kind = LAYER_MAXPOOL2D
             _, in_h, in_w, in_c = in_t["shape"]
             _, out_h, out_w, out_c = out_t["shape"]
             padding = opt.get_u8(0, 0)
@@ -246,67 +230,194 @@ def parse_and_pack(src_tflite: Path):
             k_w = opt.get_i32(3, 2)
             k_h = opt.get_i32(4, 2)
             fused_act = opt.get_u8(5, ACT_NONE)
-            if padding == 0:  # SAME
-                pad_top = compute_padding_same(in_h, stride_h, k_h, out_h)
-                pad_left = compute_padding_same(in_w, stride_w, k_w, out_w)
+            pad_top = compute_padding_same(in_h, stride_h, k_h, out_h) if padding == 0 else 0
+            pad_left = compute_padding_same(in_w, stride_w, k_w, out_w) if padding == 0 else 0
             if fused_act == ACT_RELU:
                 act_min = max(-128, out_zp)
+            layers_ir.append(
+                LayerIR(
+                    idx=idx,
+                    name=f"L{idx}_maxpool{k_h}x{k_w}_{out_h}x{out_w}x{out_c}",
+                    kind=LAYER_MAXPOOL2D,
+                    in_h=in_h,
+                    in_w=in_w,
+                    in_c=in_c,
+                    out_h=out_h,
+                    out_w=out_w,
+                    out_c=out_c,
+                    k_h=k_h,
+                    k_w=k_w,
+                    stride_h=stride_h,
+                    stride_w=stride_w,
+                    pad_top=pad_top,
+                    pad_left=pad_left,
+                    in_zp=in_zp,
+                    out_zp=out_zp,
+                    act_min=act_min,
+                    act_max=act_max,
+                    in_scale=in_scale,
+                    out_scale=out_scale,
+                )
+            )
 
         elif bc == BUILTIN_FULLY_CONNECTED:
-            kind = LAYER_FC
             filt_t = tensors[ins[1]]
             bias_t = tensors[ins[2]] if len(ins) > 2 and ins[2] >= 0 else None
             out_c, depth = filt_t["shape"]
             batches = 1
             for d in in_t["shape"][:-1]:
                 batches *= d
-            in_h = batches
-            in_c = depth
             fused_act = opt.get_u8(0, ACT_NONE)
             if fused_act == ACT_RELU:
                 act_min = max(-128, out_zp)
-            filter_off = append_blob(filt_t["data"], 4)
-            if bias_t is not None and len(bias_t["data"]) > 0:
-                bias_off = append_blob(bias_t["data"], 4)
-            per_channel = 1 if len(filt_t["scales"]) > 1 else 0
-            scale_bytes = struct.pack(f"<{len(filt_t['scales'])}f", *filt_t["scales"])
-            scale_off = append_blob(scale_bytes, 4)
-            filter_zp = int(filt_t["zps"][0]) if filt_t["zps"] else 0
+            layers_ir.append(
+                LayerIR(
+                    idx=idx,
+                    name=f"L{idx}_fc_{depth}to{out_c}",
+                    kind=LAYER_FC,
+                    in_h=batches,
+                    in_w=1,
+                    in_c=depth,
+                    out_h=batches,
+                    out_w=1,
+                    out_c=out_c,
+                    in_zp=in_zp,
+                    out_zp=out_zp,
+                    filter_zp=int(filt_t["zps"][0]) if filt_t["zps"] else 0,
+                    act_min=act_min,
+                    act_max=act_max,
+                    in_scale=in_scale,
+                    out_scale=out_scale,
+                    per_channel=1 if len(filt_t["scales"]) > 1 else 0,
+                    filter_data=filt_t["data"],
+                    bias_data=bias_t["data"] if (bias_t is not None and len(bias_t["data"]) > 0) else b"",
+                    filter_scales=tuple(filt_t["scales"]),
+                )
+            )
 
         elif bc == BUILTIN_SOFTMAX:
-            kind = LAYER_SOFTMAX
             in_c = in_t["shape"][-1]
             out_c = out_t["shape"][-1]
             batches = 1
             for d in in_t["shape"][:-1]:
                 batches *= d
-            in_h = batches
             beta = opt.get_f32(0, 1.0)
+            layers_ir.append(
+                LayerIR(
+                    idx=idx,
+                    name=f"L{idx}_softmax_{in_c}",
+                    kind=LAYER_SOFTMAX,
+                    in_h=batches,
+                    in_w=1,
+                    in_c=in_c,
+                    out_h=batches,
+                    out_w=1,
+                    out_c=out_c,
+                    in_zp=in_zp,
+                    out_zp=out_zp,
+                    in_scale=in_scale,
+                    out_scale=out_scale,
+                    beta=beta,
+                )
+            )
         else:
             raise ValueError(f"Unsupported op builtin code: {bc}")
 
+    graph_in = tensors[0]
+    graph_out = tensors[ops_raw[-1][2][0]]
+    return graph_in, graph_out, layers_ir
+
+
+def pack_v1_from_ir(layers_ir: list[LayerIR]):
+    """Legacy NPUC v1 packer (92-byte layer descriptors prepared on RV32IM)."""
+    blob = bytearray()
+
+    def append_blob(payload: bytes, align: int = 4) -> int:
+        pad = align_up(len(blob), align) - len(blob)
+        if pad:
+            blob.extend(b"\x00" * pad)
+        off = len(blob)
+        blob.extend(payload)
+        return off
+
+    even_max = 0
+    odd_max = 0
+    for idx, layer in enumerate(layers_ir):
+        if idx < len(layers_ir) - 1:
+            if idx % 2 == 0:
+                even_max = max(even_max, layer.out_bytes)
+            else:
+                odd_max = max(odd_max, layer.out_bytes)
+
+    slot_a_off = 0
+    slot_b_off = align_up(even_max, 64)
+    scratch_bytes = align_up(slot_b_off + odd_max, 64)
+
+    layer_records = bytearray()
+    for idx, layer in enumerate(layers_ir):
+        if idx == 0:
+            in_buf_kind, in_off = BUF_GRAPH_IN, 0
+        else:
+            in_buf_kind = BUF_SCRATCH
+            in_off = slot_a_off if ((idx - 1) % 2 == 0) else slot_b_off
+
+        if idx == len(layers_ir) - 1:
+            out_buf_kind, out_off = BUF_GRAPH_OUT, 0
+        else:
+            out_buf_kind = BUF_SCRATCH
+            out_off = slot_a_off if (idx % 2 == 0) else slot_b_off
+
+        filter_off = 0xFFFFFFFF
+        bias_off = 0xFFFFFFFF
+        scale_off = 0xFFFFFFFF
+        if layer.filter_data:
+            filter_off = append_blob(layer.filter_data, 4)
+        if layer.bias_data:
+            bias_off = append_blob(layer.bias_data, 4)
+        if layer.filter_scales:
+            scale_bytes = struct.pack(f"<{len(layer.filter_scales)}f", *layer.filter_scales)
+            scale_off = append_blob(scale_bytes, 4)
+
         rec = struct.pack(
             "<IIIIIIIIHHHHHHHHHHHHiiiiifffI",
-            kind, in_buf_kind, in_off, out_buf_kind, out_off,
-            filter_off, bias_off, scale_off,
-            in_h, in_w, in_c, out_c,
-            k_h, k_w, out_h, out_w,
-            stride_h, stride_w, pad_top, pad_left,
-            in_zp, out_zp, filter_zp, act_min, act_max,
-            in_scale, out_scale, beta, per_channel,
+            layer.kind,
+            in_buf_kind,
+            in_off,
+            out_buf_kind,
+            out_off,
+            filter_off,
+            bias_off,
+            scale_off,
+            layer.in_h,
+            layer.in_w,
+            layer.in_c,
+            layer.out_c,
+            layer.k_h,
+            layer.k_w,
+            layer.out_h,
+            layer.out_w,
+            layer.stride_h,
+            layer.stride_w,
+            layer.pad_top,
+            layer.pad_left,
+            layer.in_zp,
+            layer.out_zp,
+            layer.filter_zp,
+            layer.act_min,
+            layer.act_max,
+            layer.in_scale,
+            layer.out_scale,
+            layer.beta,
+            layer.per_channel,
         )
         assert len(rec) == 92
         layer_records.extend(rec)
 
-    header = struct.pack("<IIII", MAGIC_NPUC, 1, len(ops_raw), scratch_bytes)
-    custom_options = bytes(header + layer_records)
-
-    graph_in = tensors[0]
-    graph_out = tensors[ops_raw[-1][2][0]]
-    return graph_in, graph_out, bytes(blob), custom_options, len(ops_raw), scratch_bytes
+    header = struct.pack("<IIII", MAGIC_NPUC, 1, len(layers_ir), scratch_bytes)
+    return bytes(blob), bytes(header + layer_records), scratch_bytes
 
 
-def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: bytes) -> bytes:
+def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: bytes, desc: str) -> bytes:
     """Build a valid TFLite v3 FlatBuffer with 1 NPU_CMD_STREAM custom op."""
     b = flatbuffers.Builder(len(blob) + len(custom_options) + 4096)
 
@@ -323,7 +434,6 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
             for z in reversed(zps):
                 b.PrependInt64(z)
             zp_vec = b.EndVector()
-        # QuantizationParameters: 0:min, 1:max, 2:scale, 3:zero_point
         b.StartObject(6)
         if sc_vec is not None:
             b.PrependUOffsetTRelativeSlot(2, sc_vec, 0)
@@ -337,7 +447,6 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
         for d in reversed(shape):
             b.PrependInt32(d)
         shape_vec = b.EndVector()
-        # Tensor: 0:shape, 1:type, 2:buffer, 3:name, 4:quantization
         b.StartObject(8)
         b.PrependUOffsetTRelativeSlot(0, shape_vec, 0)
         b.PrependUint8Slot(1, ttype, 0)
@@ -347,22 +456,29 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
             b.PrependUOffsetTRelativeSlot(4, quant_off, 0)
         return b.EndObject()
 
-    def make_buffer(payload: bytes):
-        data_off = b.CreateByteVector(payload) if payload else 0
-        # Buffer: 0:data
+    def make_buffer(payload: bytes, align: int = 4):
+        if payload:
+            if align > 4:
+                b.StartVector(1, len(payload), align)
+                b.head = b.head - len(payload)
+                b.Bytes[b.head : b.head + len(payload)] = payload
+                data_off = b.EndVector()
+            else:
+                data_off = b.CreateByteVector(payload)
+        else:
+            data_off = 0
         b.StartObject(1)
         if data_off:
             b.PrependUOffsetTRelativeSlot(0, data_off, 0)
         return b.EndObject()
 
     # Buffers: 0=empty, 1=input(empty), 2=const_blob, 3=output(empty)
-    buf_offs = [make_buffer(b""), make_buffer(b""), make_buffer(blob), make_buffer(b"")]
+    buf_offs = [make_buffer(b""), make_buffer(b""), make_buffer(blob, align=16), make_buffer(b"")]
     b.StartVector(4, len(buf_offs), 4)
     for off in reversed(buf_offs):
         b.PrependUOffsetTRelative(off)
     buffers_vec = b.EndVector()
 
-    # OperatorCode: 0:deprecated_builtin_code(u8), 1:custom_code(str), 2:version(i32), 3:builtin_code(i32)
     cc_off = b.CreateString("NPU_CMD_STREAM")
     b.StartObject(4)
     b.PrependUint8Slot(0, BUILTIN_OP_CUSTOM, 0)
@@ -374,7 +490,6 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
     b.PrependUOffsetTRelative(opcode_off)
     opcodes_vec = b.EndVector()
 
-    # Tensors: 0=input, 1=const_blob, 2=output
     q_in = make_quant(graph_in["scales"], graph_in["zps"])
     q_out = make_quant(graph_out["scales"], graph_out["zps"])
     t0 = make_tensor(graph_in["shape"], TENSOR_TYPE_INT8, 1, "input", q_in)
@@ -385,7 +500,6 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
         b.PrependUOffsetTRelative(t)
     tensors_vec = b.EndVector()
 
-    # Operator: 0:opcode_index, 1:inputs, 2:outputs, 5:custom_options, 6:custom_options_format
     b.StartVector(4, 2, 4)
     b.PrependInt32(1)
     b.PrependInt32(0)
@@ -417,7 +531,6 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
     sg_outs = b.EndVector()
 
     sg_name = b.CreateString("main")
-    # SubGraph: 0:tensors, 1:inputs, 2:outputs, 3:operators, 4:name
     b.StartObject(5)
     b.PrependUOffsetTRelativeSlot(0, tensors_vec, 0)
     b.PrependUOffsetTRelativeSlot(1, sg_ins, 0)
@@ -430,8 +543,7 @@ def build_single_op_tflite(graph_in, graph_out, blob: bytes, custom_options: byt
     b.PrependUOffsetTRelative(sg_off)
     sgs_vec = b.EndVector()
 
-    desc_off = b.CreateString("Plan C single-op NPU_CMD_STREAM MNIST CNN")
-    # Model: 0:version, 1:operator_codes, 2:subgraphs, 3:description, 4:buffers
+    desc_off = b.CreateString(desc)
     b.StartObject(6)
     b.PrependUint32Slot(0, 3, 0)
     b.PrependUOffsetTRelativeSlot(1, opcodes_vec, 0)
@@ -467,23 +579,93 @@ def write_c_array(tflite_bytes: bytes, out_h: Path, out_cc: Path):
 
 
 def main():
+    ap = argparse.ArgumentParser(
+        description="Offline Ethos-U-style NPUC compiler for mnist_cnn_int8.tflite"
+    )
+    ap.add_argument("--version", type=int, choices=(1, 2), default=2, help="NPUC format version (default: 2)")
+    ap.add_argument("--ext-read-latency", type=int, default=8, help="External AXI RAM read latency in cycles")
+    ap.add_argument("--total-sram-bytes", type=int, default=65536, help="Total unified on-chip SRAM bytes")
+    ap.add_argument("--bank-bytes", type=int, default=8192, help="Unified SRAM bank granularity in bytes")
+    ap.add_argument(
+        "--enable-unified-sram",
+        dest="enable_unified_sram",
+        action="store_true",
+        default=True,
+        help="Enable unified 64 KiB SRAM Scratchpad/IA/PS dynamic partitioning (default: enabled)",
+    )
+    ap.add_argument(
+        "--disable-unified-sram",
+        dest="enable_unified_sram",
+        action="store_false",
+        help="Disable unified SRAM Scratchpad placement (spill activations to off-chip arena)",
+    )
+    args = ap.parse_args()
+
     repo = Path(__file__).resolve().parents[2]
     model_dir = repo / "drivers/tflm/models/mnist_cnn"
     src = model_dir / "mnist_cnn_int8.tflite"
-    graph_in, graph_out, blob, copt, num_layers, scratch_bytes = parse_and_pack(src)
-    packed = build_single_op_tflite(graph_in, graph_out, blob, copt)
     out_tflite = model_dir / "mnist_cnn_cmd_stream.tflite"
+
+    graph_in, graph_out, layers_ir = parse_tflite_graph(src)
+
+    if args.version == 1:
+        blob, copt, scratch_bytes = pack_v1_from_ir(layers_ir)
+        packed = build_single_op_tflite(
+            graph_in, graph_out, blob, copt, "Plan C v1 single-op NPU_CMD_STREAM MNIST CNN"
+        )
+        out_tflite.write_bytes(packed)
+        write_c_array(
+            packed,
+            model_dir / "mnist_cnn_cmd_stream_model_data.h",
+            model_dir / "mnist_cnn_cmd_stream_model_data.cc",
+        )
+        print(
+            f"[OK] NPUC v1 packed {src.name} ({src.stat().st_size}B) -> {out_tflite.name} "
+            f"({len(packed)}B): layers={len(layers_ir)}, const_blob={len(blob)}B, "
+            f"custom_options={len(copt)}B, scratch={scratch_bytes}B"
+        )
+        return
+
+    cfg = CompilerConfig(
+        ext_read_latency=args.ext_read_latency,
+        total_sram_bytes=args.total_sram_bytes,
+        bank_bytes=args.bank_bytes,
+        enable_unified_sram=args.enable_unified_sram,
+    )
+    blob, copt, summaries, num_cmds, num_relocs, offchip_scratch = compile_graph_v2(layers_ir, cfg)
+    packed = build_single_op_tflite(
+        graph_in, graph_out, blob, copt, "Plan C v2 precompiled NPU_CMD_STREAM MNIST CNN"
+    )
     out_tflite.write_bytes(packed)
     write_c_array(
         packed,
         model_dir / "mnist_cnn_cmd_stream_model_data.h",
         model_dir / "mnist_cnn_cmd_stream_model_data.cc",
     )
+
     print(
-        f"[OK] Packed {src.name} ({src.stat().st_size}B) -> {out_tflite.name} "
-        f"({len(packed)}B): layers={num_layers}, const_blob={len(blob)}B, "
-        f"custom_options={len(copt)}B, scratch={scratch_bytes}B"
+        f"[OK] NPUC v2 compiled {src.name} ({src.stat().st_size}B) -> {out_tflite.name} ({len(packed)}B)"
     )
+    print(
+        f"     ext_read_latency={cfg.ext_read_latency} cyc, unified_sram={cfg.enable_unified_sram}, "
+        f"sram={cfg.total_sram_bytes}B ({cfg.total_banks}x{cfg.bank_bytes}B)"
+    )
+    print(
+        f"     layers={len(summaries)}, prebaked_cmds={num_cmds} ({num_cmds * 8}B), "
+        f"relocs={num_relocs} ({num_relocs * 8}B), const_blob={len(blob)}B, "
+        f"custom_options={len(copt)}B, offchip_scratch={offchip_scratch}B"
+    )
+    print(
+        "     Idx | Layer                     | In          -> Out         | "
+        "Scr/IA/PS (PS_rows) | Flow R/W G_r/G_c | ps_ctrl | Cmds"
+    )
+    for s in summaries:
+        print(
+            f"     {s.idx:3d} | {s.name:<25s} | {s.in_loc:<11s} -> {s.out_loc:<11s} | "
+            f"{s.scratch_banks:2d} /{s.ia_banks:2d} /{s.ps_banks:2d} ({s.ps_rows_cap:4d})    | "
+            f"{s.mode:<4s} {s.ia_reuse:2d}/{s.w_reuse:<2d} {s.row_groups:2d}/{s.col_groups:<2d}   | "
+            f"0x{s.ps_control:02x}    | {s.cmd_count:4d}"
+        )
 
 
 if __name__ == "__main__":

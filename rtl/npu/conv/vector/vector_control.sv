@@ -50,14 +50,15 @@ module vector_config_check #(
   typedef enum logic [3:0] {IDLE,CALCULATE,CAPTURE,FIELDS,
     RANGE_SELECT,RANGE_ADD,RANGE_COMPARE,COMPLETE} state_t;
   state_t state;
-  logic [2:0] phase,range_index;
+  logic [3:0] phase;
+  logic [2:0] range_index;
   logic [31:0] input_pixels,multiply_a;
   logic [15:0] multiply_b;
   logic [31:0] multiply_low,multiply_high;
   logic        mul_high_step;
   wire  [15:0] mul_op_a = mul_high_step ? multiply_a[31:16] : multiply_a[15:0];
   wire  [31:0] mul_prod = mul_op_a * multiply_b;
-  wire         phase_needs_high_mul = (phase >= 3'd3) && (phase <= 3'd5);
+  wire         phase_needs_high_mul = ((phase >= 4'd3) && (phase <= 4'd5)) || (phase == 4'd9);
   logic [31:0] product_upper;
   wire [47:0] product_q={product_upper,multiply_low[15:0]};
   logic [15:0] range_dimension, range_padding;
@@ -79,6 +80,9 @@ module vector_config_check #(
   logic selected_bytes_overflow,range_bytes_overflow_q;
   logic selected_enable,range_enable_q,range_size_ok;
   logic [32:0] range_end_q,output_end_q;
+  logic [32:0] range_delta_q;
+  logic [31:0] safe_margin_pixels, safe_margin_bytes_q;
+  logic safe_margin_ovf_q;
   logic range_before_output, output_before_range;
   // 两个完整三十三位端点原生比较，利用 FPGA 进位链节省 LUT。
   assign range_before_output = ({1'b0, cfg.output_base} >= range_end_q);
@@ -103,6 +107,29 @@ module vector_config_check #(
   assign depthwise=!zo_any && (cfg.op==DW_S8);
   assign add_s8=!zo_any && (cfg.op==ADD_S8);
   assign softmax_s8=!zo_any && (cfg.op==SOFTMAX_S8);
+  wire spatial_stride_zero_margin =
+      (cfg.image.stride_h >= 16'd2) && (cfg.image.stride_w >= 16'd2) &&
+      (cfg.image.pad_top < cfg.image.stride_h) && (cfg.image.pad_left < cfg.image.stride_w);
+  wire output_le_range = !range_delta_q[32];
+  wire [31:0] range_delta_val = range_delta_q[31:0];
+  wire exact_inplace = output_le_range && (range_delta_val == 32'd0);
+  wire [16:0] spatial_c_bytes = cfg.vector_s16 ? {cfg.image.input_c, 1'b0} : {1'b0, cfg.image.input_c};
+  wire [16:0] spatial_c_bytes_m1 = spatial_c_bytes - 17'd1;
+  wire spatial_c_bytes_pow2 = (spatial_c_bytes != 17'd0) && ((spatial_c_bytes & spatial_c_bytes_m1) == 17'd0);
+  wire spatial_delta_c_aligned = (range_delta_val == safe_margin_bytes_q) ||
+      (spatial_c_bytes_pow2 && ((range_delta_val[16:0] & spatial_c_bytes_m1) == 17'd0));
+  wire zo_overlap_ok =
+      ((zo_ema && range_index == 3'd1) || (zo_upd && range_index == 3'd2)) && exact_inplace;
+  wire add_overlap_ok =
+      add_s8 && (range_index == 3'd1 || range_index == 3'd2) && output_le_range;
+  wire softmax_overlap_ok =
+      softmax_s8 && (range_index == 3'd1) && output_le_range;
+  wire spatial_overlap_ok =
+      spatial && (range_index == 3'd1) && output_le_range &&
+      (cfg.image.output_w <= cfg.image.input_w) && !safe_margin_ovf_q &&
+      (range_delta_val >= safe_margin_bytes_q) &&
+      ((cfg.image.input_c <= 16'(TILE)) || spatial_delta_c_aligned);
+  wire safe_overlap_ok = zo_overlap_ok || add_overlap_ok || softmax_overlap_ok || spatial_overlap_ok;
   localparam int SOFT_DEPTH_W = $clog2(TILE + 1);
   wire [15:0] soft_depth = cfg.length[15:0];
   wire [15:0] soft_rows = (cfg.length[31:16] == 16'd0) ? 16'd1 : cfg.length[31:16];
@@ -123,12 +150,14 @@ module vector_config_check #(
       5: begin multiply_a=position_count_int;multiply_b=cfg.image.input_c;end
       6: begin multiply_a={16'd0,last_output_y};multiply_b=cfg.image.stride_h;end
       7: begin multiply_a={16'd0,last_output_x};multiply_b=cfg.image.stride_w;end
+      8: begin multiply_a={16'd0,cfg.image.pad_top};multiply_b=cfg.image.input_w;end
+      9: begin multiply_a=safe_margin_pixels;multiply_b=cfg.image.input_c;end
       default: ;
     endcase
   end
   // 纵、横坐标按乘积阶段共用范围检查器，分别保存检查结果。
-  assign range_dimension = phase == 3'd6 ? cfg.image.input_h : cfg.image.input_w;
-  assign range_padding = phase == 3'd6 ? cfg.image.pad_top : cfg.image.pad_left;
+  assign range_dimension = phase == 4'd6 ? cfg.image.input_h : cfg.image.input_w;
+  assign range_padding = phase == 4'd6 ? cfg.image.pad_top : cfg.image.pad_left;
   assign range_limit_sum = {1'b0, range_dimension_saved} + {1'b0, range_padding_saved};
   assign output_coordinate_in_range = !(|product_q[47:17]) && (range_limit_sum > product_q[16:0]);
   wire output_offset_ok = output_offset_valid(cfg.output_offset);
@@ -232,6 +261,7 @@ module vector_config_check #(
       input_bytes_val<=32'd0;output_bytes_val<=32'd0;weight_bytes_val<=32'd0;
       input_bytes_ovf<=1'b0;output_bytes_ovf<=1'b0;weight_bytes_ovf<=1'b0;
       range_enable_q<=0;range_size_ok<=0;output_end_q<=0;
+      safe_margin_pixels<=32'd0;safe_margin_bytes_q<=32'd0;safe_margin_ovf_q<=1'b0;
       kernel_limit_ok_q<=0;
     end else case (state)
       IDLE: if (start) begin
@@ -257,7 +287,7 @@ module vector_config_check #(
       CALCULATE: begin
         if (!mul_high_step) begin
           // 核尺寸乘积已在前一阶段保存，提前记录配置上限检查结果。
-          if (phase==3'd1) kernel_limit_ok_q <= (kernel_count_int <= 32'(depthwise ? MAX_TAPS : POOL_MAX_TAPS));
+          if (phase==4'd1) kernel_limit_ok_q <= (kernel_count_int <= 32'(depthwise ? MAX_TAPS : POOL_MAX_TAPS));
           if (phase_needs_high_mul) begin
             mul_high_step <= 1'b1;
           end else begin
@@ -285,9 +315,21 @@ module vector_config_check #(
             output_bytes_val<=cfg.vector_s16 ? {product_q[30:0], 1'b0} : product_q[31:0];
             output_bytes_ovf<=(|product_q[47:32]) || (cfg.vector_s16 && product_q[31]);
           end
+          8: begin
+            safe_margin_pixels<=product_q[31:0]+{16'd0,cfg.image.pad_left};
+          end
+          9: begin
+            if (spatial_stride_zero_margin) begin
+              safe_margin_bytes_q<=32'd0;
+              safe_margin_ovf_q<=1'b0;
+            end else begin
+              safe_margin_bytes_q<=cfg.vector_s16 ? {product_q[30:0], 1'b0} : product_q[31:0];
+              safe_margin_ovf_q<=(|product_q[47:32]) || (cfg.vector_s16 && product_q[31]);
+            end
+          end
           default: ;
         endcase
-        if (phase==7) state<=FIELDS;
+        if (phase==4'd9) state<=FIELDS;
         else begin phase<=phase+1'b1;state<=CALCULATE;end
       end
       FIELDS: if (!fields_ok) begin error_int<=1;state<=COMPLETE;end
@@ -302,8 +344,7 @@ module vector_config_check #(
       end
       RANGE_COMPARE: begin
         if (range_enable_q && (!range_size_ok || range_end_q[32] ||
-            (range_index!=0 && !(range_before_output || output_before_range) &&
-             !(((zo_ema && range_index==3'd1) || (zo_upd && range_index==3'd2)) && (range_base_q == cfg.output_base))))) begin
+            (range_index!=0 && !(range_before_output || output_before_range) && !safe_overlap_ok))) begin
           error_int<=1;state<=COMPLETE;
         end else begin
           if (range_index==0) output_end_q<=range_end_q;
@@ -333,8 +374,8 @@ module vector_config_check #(
         end
         CAPTURE: begin
           case (phase)
-            3'd6: output_y_in_range <= output_coordinate_in_range;
-            3'd7: output_x_in_range <= output_coordinate_in_range;
+            4'd6: output_y_in_range <= output_coordinate_in_range;
+            4'd7: output_x_in_range <= output_coordinate_in_range;
             default: begin end
           endcase
         end
@@ -346,6 +387,7 @@ module vector_config_check #(
         RANGE_ADD: begin
           range_end_q[7:0] <= range_end_low;
           range_end_q[32:8] <= range_end_high;
+          range_delta_q <= {1'b0, range_base_q} - {1'b0, cfg.output_base};
         end
         default: begin end
       endcase

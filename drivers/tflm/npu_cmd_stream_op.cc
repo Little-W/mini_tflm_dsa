@@ -65,6 +65,94 @@ TfLiteStatus AddPatch(PatchSite* list, uint32_t* count, uint32_t cmd_idx,
   return kTfLiteOk;
 }
 
+// Fast-path NPUC v2 Prepare: ZERO on-chip layer scheduling, tiling search,
+// weight packing, quantization math, or command-stream synthesis.
+// Simply copies the pre-baked 64-bit Plan C command stream from the appended
+// model blob and patches the compact NpuCmdReloc table.
+TfLiteStatus PrepareV2(TfLiteContext* context, TfLiteNode* node, OpData* data,
+                       const uint8_t* raw_opt, size_t opt_size,
+                       const uint8_t* blob, size_t blob_size) {
+  if (opt_size < sizeof(NpuCmdStreamPlanHeaderV2)) {
+    return kTfLiteError;
+  }
+  NpuCmdStreamPlanHeaderV2 hdr2 = {};
+  memcpy(&hdr2, raw_opt, sizeof(hdr2));
+  if (hdr2.magic != kPlanMagic || hdr2.version != kPlanVersionV2 ||
+      hdr2.num_layers == 0u || hdr2.num_cmds == 0u) {
+    return kTfLiteError;
+  }
+  if (hdr2.blob_header_off > blob_size ||
+      blob_size - hdr2.blob_header_off < sizeof(NpuCmdStreamBlobHeaderV2)) {
+    return kTfLiteError;
+  }
+
+  const uint8_t* v2_base = blob + hdr2.blob_header_off;
+  const size_t v2_avail = blob_size - hdr2.blob_header_off;
+  NpuCmdStreamBlobHeaderV2 bhdr = {};
+  memcpy(&bhdr, v2_base, sizeof(bhdr));
+  if (bhdr.magic != kPlanMagic || bhdr.version != kPlanVersionV2 ||
+      bhdr.num_cmds != hdr2.num_cmds || bhdr.num_relocs != hdr2.num_relocs) {
+    return kTfLiteError;
+  }
+
+  const size_t reloc_bytes = static_cast<size_t>(bhdr.num_relocs) * sizeof(NpuCmdReloc);
+  const size_t cmd_bytes = static_cast<size_t>(bhdr.num_cmds) * sizeof(uint64_t);
+  if (bhdr.reloc_off > v2_avail || v2_avail - bhdr.reloc_off < reloc_bytes ||
+      bhdr.cmd_off > v2_avail || v2_avail - bhdr.cmd_off < cmd_bytes) {
+    return kTfLiteError;
+  }
+
+  uint32_t scratch_base = 0u;
+  if (bhdr.scratch_bytes > 0u) {
+    void* scratch_raw =
+        context->AllocatePersistentBuffer(context, bhdr.scratch_bytes + 64u);
+    TF_LITE_ENSURE(context, scratch_raw != nullptr);
+    scratch_base = static_cast<uint32_t>(
+        AlignUp(reinterpret_cast<uintptr_t>(scratch_raw), 64u));
+  }
+
+  void* cmd_raw = context->AllocatePersistentBuffer(context, cmd_bytes + 8u);
+  TF_LITE_ENSURE(context, cmd_raw != nullptr);
+  data->cmds = reinterpret_cast<uint64_t*>(
+      AlignUp(reinterpret_cast<uintptr_t>(cmd_raw), 8u));
+  memcpy(data->cmds, v2_base + bhdr.cmd_off, cmd_bytes);
+
+  const uint32_t blob_base = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(blob));
+  const uint8_t* reloc_ptr = v2_base + bhdr.reloc_off;
+  for (uint32_t i = 0u; i < bhdr.num_relocs; ++i) {
+    NpuCmdReloc r = {};
+    memcpy(&r, reloc_ptr + static_cast<size_t>(i) * sizeof(NpuCmdReloc), sizeof(r));
+    if (r.cmd_idx >= bhdr.num_cmds) {
+      return kTfLiteError;
+    }
+    switch (r.target_kind) {
+      case kRelocWeightsBlob:
+        dsa_cmd_patch_data(data->cmds, r.cmd_idx, blob_base + r.offset);
+        break;
+      case kRelocScratchArena:
+        dsa_cmd_patch_data(data->cmds, r.cmd_idx, scratch_base + r.offset);
+        break;
+      case kRelocGraphIn:
+        TF_LITE_ENSURE_STATUS(
+            AddPatch(data->in_patches, &data->in_patch_count, r.cmd_idx, r.offset));
+        break;
+      case kRelocGraphOut:
+        TF_LITE_ENSURE_STATUS(
+            AddPatch(data->out_patches, &data->out_patch_count, r.cmd_idx, r.offset));
+        break;
+      default:
+        return kTfLiteError;
+    }
+  }
+
+  data->cmd_count = bhdr.num_cmds;
+  data->eval_input = micro::GetEvalInput(context, node, 0);
+  data->eval_output = micro::GetEvalOutput(context, node, 0);
+  TF_LITE_ENSURE(context, data->eval_input != nullptr &&
+                              data->eval_output != nullptr);
+  return kTfLiteOk;
+}
+
 TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   if (!dsa_cmd_stream_supported()) {
     return kTfLiteError;
@@ -81,16 +169,10 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   memset(data, 0, sizeof(OpData));
 
   const auto* raw_opt = static_cast<const uint8_t*>(node->custom_initial_data);
+  const size_t opt_size = static_cast<size_t>(node->custom_initial_data_size);
   NpuCmdStreamPlanHeader hdr = {};
   memcpy(&hdr, raw_opt, sizeof(hdr));
-  if (hdr.magic != kPlanMagic || hdr.version != kPlanVersion ||
-      hdr.num_layers == 0u) {
-    return kTfLiteError;
-  }
-  const size_t expected_opt_size =
-      sizeof(NpuCmdStreamPlanHeader) +
-      static_cast<size_t>(hdr.num_layers) * sizeof(NpuCmdStreamLayerDesc);
-  if (static_cast<size_t>(node->custom_initial_data_size) < expected_opt_size) {
+  if (hdr.magic != kPlanMagic || hdr.num_layers == 0u) {
     return kTfLiteError;
   }
 
@@ -100,10 +182,34 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   TF_LITE_ENSURE(context, const_blob_tensor != nullptr);
   const uint8_t* blob =
       reinterpret_cast<const uint8_t*>(const_blob_tensor->data.raw_const);
-  TF_LITE_ENSURE(context, blob != nullptr);
+  const size_t blob_size = const_blob_tensor->bytes;
+  if (blob == nullptr) {
+    micro_context->DeallocateTempTfLiteTensor(const_blob_tensor);
+    return kTfLiteError;
+  }
 
-  // Allocate persistent 64-byte-aligned ping-pong scratch buffer for
-  // intermediate layer activations.
+  if (hdr.version == kPlanVersionV2) {
+    const TfLiteStatus st =
+        PrepareV2(context, node, data, raw_opt, opt_size, blob, blob_size);
+    micro_context->DeallocateTempTfLiteTensor(const_blob_tensor);
+    return st;
+  }
+
+  if (hdr.version != kPlanVersion) {
+    micro_context->DeallocateTempTfLiteTensor(const_blob_tensor);
+    return kTfLiteError;
+  }
+
+  const size_t expected_opt_size =
+      sizeof(NpuCmdStreamPlanHeader) +
+      static_cast<size_t>(hdr.num_layers) * sizeof(NpuCmdStreamLayerDesc);
+  if (opt_size < expected_opt_size) {
+    micro_context->DeallocateTempTfLiteTensor(const_blob_tensor);
+    return kTfLiteError;
+  }
+
+  // Legacy v1 path: allocate persistent 64-byte-aligned ping-pong scratch
+  // buffer and prepare every layer on-chip.
   uint32_t scratch_base = 0u;
   if (hdr.scratch_bytes > 0u) {
     void* scratch_raw =

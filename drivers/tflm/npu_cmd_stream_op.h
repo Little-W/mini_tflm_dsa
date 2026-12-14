@@ -12,6 +12,7 @@ namespace npu_cmd_stream {
 
 constexpr uint32_t kPlanMagic = 0x4E505543u;  // "NPUC"
 constexpr uint32_t kPlanVersion = 1u;
+constexpr uint32_t kPlanVersionV2 = 2u;
 
 constexpr uint32_t kLayerConv2d = 1u;
 constexpr uint32_t kLayerMaxPool2d = 2u;
@@ -21,6 +22,15 @@ constexpr uint32_t kLayerSoftmax = 4u;
 constexpr uint32_t kBufGraphIn = 0u;
 constexpr uint32_t kBufScratch = 1u;
 constexpr uint32_t kBufGraphOut = 2u;
+
+// NPUC v2 relocation target kinds (0xF000_0000 Scratchpad needs no relocation).
+constexpr uint8_t kRelocGraphIn = 0u;
+constexpr uint8_t kRelocGraphOut = 1u;
+constexpr uint8_t kRelocWeightsBlob = 2u;
+constexpr uint8_t kRelocScratchArena = 3u;
+
+constexpr uint32_t kV2FlagUnifiedSram = 1u << 0;
+constexpr uint32_t kV2FlagRhsTilePacked = 1u << 1;
 
 struct NpuCmdStreamPlanHeader {
   uint32_t magic;
@@ -61,10 +71,47 @@ struct NpuCmdStreamLayerDesc {
   uint32_t per_channel;
 };
 
+// NPUC v2 custom_options header (shares 16-byte prefix with v1 header).
+struct NpuCmdStreamPlanHeaderV2 {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t num_layers;
+  uint32_t scratch_bytes;
+  uint32_t blob_header_off;
+  uint32_t num_cmds;
+  uint32_t num_relocs;
+  uint32_t flags;
+};
+
+// NPUC v2 embedded header appended directly to the model's constant blob
+// immediately followed by NpuCmdReloc[num_relocs] and uint64_t cmd_words[num_cmds].
+struct NpuCmdStreamBlobHeaderV2 {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t num_layers;
+  uint32_t num_cmds;
+  uint32_t num_relocs;
+  uint32_t reloc_off;
+  uint32_t cmd_off;
+  uint32_t scratch_bytes;
+};
+
+struct NpuCmdReloc {
+  uint16_t cmd_idx;
+  uint8_t target_kind;
+  uint8_t reserved;
+  uint32_t offset;
+};
+
 static_assert(sizeof(NpuCmdStreamPlanHeader) == 16,
               "NpuCmdStreamPlanHeader size mismatch");
 static_assert(sizeof(NpuCmdStreamLayerDesc) == 92,
               "NpuCmdStreamLayerDesc size mismatch");
+static_assert(sizeof(NpuCmdStreamPlanHeaderV2) == 32,
+              "NpuCmdStreamPlanHeaderV2 size mismatch");
+static_assert(sizeof(NpuCmdStreamBlobHeaderV2) == 32,
+              "NpuCmdStreamBlobHeaderV2 size mismatch");
+static_assert(sizeof(NpuCmdReloc) == 8, "NpuCmdReloc size mismatch");
 
 // Standard TFLM custom op registration for "NPU_CMD_STREAM".
 const TFLMRegistration* Register_NPU_CMD_STREAM();
