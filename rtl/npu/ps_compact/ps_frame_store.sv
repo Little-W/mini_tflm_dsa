@@ -698,7 +698,12 @@
             end
             if(complete_now)begin
                 frame_complete_q<=1;command_present<=0;command_accepted<=0;
-                frame_valid[frame_id_q]<=!frame_final_q;frame_lengths[frame_id_q]<=frame_final_q ? 0 : frame_rows_q;
+                for (int f = 0; f < FRAME_COUNT; f++) begin
+                    if (frame_id_q == FRAME_ID_BITS'(f)) begin
+                        frame_valid[f]   <= !frame_final_q;
+                        frame_lengths[f] <= frame_final_q ? '0 : frame_rows_q;
+                    end
+                end
                 frame_empty_q <= frame_valid_after_complete == '0;
             end
             // 完成拍使用当前写地址，随后命令从自身计数与地址开始。

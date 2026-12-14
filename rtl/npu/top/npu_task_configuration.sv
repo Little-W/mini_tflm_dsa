@@ -302,9 +302,12 @@ module npu_task_configuration #(
     logic [31:0] rhs_extent_m;
     logic [31:0] rhs_extent_n;
     logic [31:0] rhs_extent_n_next, rhs_extent_m_next;
-    logic [47:0] rhs_product_upper;
-    logic [63:0] rhs_product_diagonal_next;
-    logic [63:0] rhs_product_diagonal;
+    logic [16:0] rhs_ll_lh_lo_q;
+    logic [17:0] rhs_mid_lo_q;
+    logic [17:0] rhs_hi_lo_q;
+    logic [16:0] rhs_seg2_sum;
+    logic [15:0] rhs_seg3_c0, rhs_seg3_c1, rhs_seg3_final;
+    logic [63:0] rhs_product_final;
     logic [31:0] rhs_product_hh;
     logic [31:0] rhs_product_hl;
     logic [31:0] rhs_product_lh;
@@ -324,11 +327,14 @@ module npu_task_configuration #(
     assign o_conv_range_base[2] = i_use_per_channel ? 32'(i_q_mult_pt) : 32'd0;
     assign o_conv_range_base[3] = i_use_per_channel ? 32'(i_q_shift_pt) : 32'd0;
     // 各段算术保留原有宽度，准备相位只选择对应的完整结果。
-    // 四个部分积在同一使能边沿归并，低半字保留独立来源。
-    assign rhs_product_upper = {rhs_product_hh, rhs_product_ll[31:16]} +
-        {16'd0, rhs_product_lh} + {16'd0, rhs_product_hl};
-    // 直接合并四个部分积高位并复用 4 个 16x16 乘法器跨配置相位分时计算（省 7 DSP 与死交叉寄存）。
-    assign rhs_product_diagonal_next = {rhs_product_upper, rhs_product_ll[15:0]};
+    // 四个部分积沿既有配置流水边界分段归并，并在相位 1 以 16 位进位选择完成高位合成（0 周期开销）。
+    assign rhs_seg2_sum   = {1'b0, rhs_hi_lo_q[15:0]} + {15'd0, rhs_mid_lo_q[17:16]};
+    assign rhs_seg3_c0    = rhs_product_hh[31:16] + {14'd0, rhs_hi_lo_q[17:16]};
+    assign rhs_seg3_c1    = rhs_product_hh[31:16] + {14'd0, rhs_hi_lo_q[17:16]} + 16'd1;
+    assign rhs_seg3_final = rhs_seg2_sum[16] ? rhs_seg3_c1 : rhs_seg3_c0;
+    assign rhs_product_final = {
+        rhs_seg3_final, rhs_seg2_sum[15:0], rhs_mid_lo_q[15:0], rhs_product_ll[15:0]
+    };
     assign conv_input_high_merged = conv_input_high[31:16] + 16'(conv_input_middle_q[16]);
     assign conv_input_middle_sum = {1'b0, conv_input_low[31:16]} +
         {1'b0, conv_input_high[15:0]};
@@ -500,19 +506,22 @@ assign cfg_ps_w_s0 = (cfg_ps_col_rem_s0 ?
                 conv_input_high <= cfg_mul_p[1];
                 rhs_product_hl <= cfg_mul_p[2];
                 rhs_product_hh <= cfg_mul_p[3];
+                rhs_ll_lh_lo_q <= {1'b0, rhs_product_ll[31:16]} + {1'b0, rhs_product_lh[15:0]};
             end
             if (o_cfg_valid_q_int[2]) begin
                 case (cfg_capacity_phase)
                     3'd0: begin
-                        // 在相位 0 完成剩余 3 组乘法并归并 RHS 部分积与输入中段进位。
+                        // 在相位 0 完成剩余 3 组乘法并分段归并 RHS 部分积与输入中段进位。
                         conv_kernel_low <= cfg_mul_p[0];
                         conv_kernel_high <= cfg_mul_p[1];
                         conv_output_area <= cfg_mul_p[2];
-                        rhs_product_diagonal <= rhs_product_diagonal_next;
+                        rhs_mid_lo_q <= {1'b0, rhs_ll_lh_lo_q} + {2'b00, rhs_product_hl[15:0]};
+                        rhs_hi_lo_q  <= {2'b00, rhs_product_hh[15:0]} +
+                            {2'b00, rhs_product_lh[31:16]} + {2'b00, rhs_product_hl[31:16]};
                         conv_input_middle_q <= conv_input_middle_sum;
                     end
                     3'd1: begin
-                        rhs_allocation_bytes <= rhs_product_diagonal <<
+                        rhs_allocation_bytes <= rhs_product_final <<
                             (i_run_rhs_tile_packed ? (2 * p_size_shift) : 0);
                         conv_input_bytes <= {
                             conv_input_high_merged,

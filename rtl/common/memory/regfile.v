@@ -53,15 +53,13 @@ module regfile #(
     //! ------------------
 
     // 只接收合法地址和明确有效的写入分段，未知控制与行为数组的 if 语义相同。
-    always_comb begin
-        accepted_write_mask = '0;
-        if (i_wr_en) begin
-            if ({1'b0, i_wr_addr} < (p_addr_width+1)'(p_depth)) begin
-                for (int segment = 0; segment < p_segments; segment++) begin
-                    if (i_wr_mask[segment]) begin
-                        accepted_write_mask[segment] = 1'b1;
-                    end
-                end
+    wire write_addr_valid = ({1'b0, i_wr_addr} < (p_addr_width+1)'(p_depth));
+    for (genvar segment = 0; segment < p_segments; segment++) begin : g_accepted_write_mask
+        always_comb begin
+            if (i_wr_en && write_addr_valid && i_wr_mask[segment]) begin
+                accepted_write_mask[segment] = 1'b1;
+            end else begin
+                accepted_write_mask[segment] = 1'b0;
             end
         end
     end
@@ -205,13 +203,11 @@ module regfile #(
     (* ram_style = p_ram_style *) logic [p_data_width-1:0] mem [0:p_depth-1];
 
     // 写入掩码独立控制每个分段，未选中的分段保留原值。
-    always_ff @(posedge clk) begin
-        if (i_wr_en) begin
-            for (int segment = 0; segment < p_data_width/p_write_unit; segment++) begin
-                if (i_wr_mask[segment]) begin
-                    mem[i_wr_addr][segment*p_write_unit +: p_write_unit] <=
-                        i_wr_data[segment*p_write_unit +: p_write_unit];
-                end
+    for (genvar segment = 0; segment < p_segments; segment++) begin : g_mem_write
+        always_ff @(posedge clk) begin
+            if (i_wr_en && i_wr_mask[segment]) begin
+                mem[i_wr_addr][segment*p_write_unit +: p_write_unit] <=
+                    i_wr_data[segment*p_write_unit +: p_write_unit];
             end
         end
     end

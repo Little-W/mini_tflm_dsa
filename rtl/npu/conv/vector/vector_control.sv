@@ -1028,12 +1028,9 @@ module vector_engine_control #(
   localparam int p_add_groups = p_tile / p_add_lanes;
   localparam bit p_add_lanes_pow2 = (p_add_lanes > 0) && ((p_add_lanes & (p_add_lanes - 1)) == 0);
   localparam int p_add_lane_shift = (p_add_lanes > 1) ? $clog2(p_add_lanes) : 0;
-  wire [p_active_count_w-1:0] add_active_m1 = active - p_active_count_w'(1);
-  wire [4:0] add_last_grp = p_add_lanes_pow2 ?
-      5'(add_active_m1 >> p_add_lane_shift) :
-      5'(add_active_m1 / p_active_count_w'(p_add_lanes));
+  logic [4:0] add_vec_done_step_q;
   // 含 vector_engine 到 vec_requant 的 1 拍输出边界寄存器（s0/s1 写回 +1 拍，s2 发射与写回 +2 拍）。
-  wire [4:0] add_vec_done_step = 5'(16 + p_add_groups) + add_last_grp;
+  wire [4:0] add_vec_done_step = add_vec_done_step_q;
   wire [4:0] add_vec_next_step = add_vec_step_q + 5'd1;
   wire [4:0] add_vec_next_elem = p_add_lanes_pow2 ?
       (add_vec_next_step << p_add_lane_shift) :
@@ -1309,13 +1306,12 @@ module vector_engine_control #(
   assign fetch_tap_inc1 = fetch_tap + p_tap_count_w'(1);
   assign compute_index_inc1 = compute_index + p_tile_index_w'(1);
   assign compute_index_inc_pe = compute_index + p_tile_index_w'(p_pe_count);
-  assign compute_index_has_more =
-      ({1'b0, compute_index} + (p_tile_index_w+1)'(1)) < (p_tile_index_w+1)'(active);
-  assign compute_index_pe_has_more =
-      (32'(compute_index) + 32'(p_pe_count)) < 32'(active);
+  logic [p_active_count_w-1:0] active_m1_q;
+  logic [p_active_count_w-1:0] active_mpe_q;
+  assign compute_index_has_more    = (p_active_count_w'(compute_index) < active_m1_q);
+  assign compute_index_pe_has_more = (p_active_count_w'(compute_index) < active_mpe_q);
   assign quant_index_inc1 = quant_index + p_tile_index_w'(1);
-  assign quant_index_has_more =
-      ({1'b0, quant_index} + (p_tile_index_w+1)'(1)) < (p_tile_index_w+1)'(active);
+  assign quant_index_has_more      = (p_active_count_w'(quant_index) < active_m1_q);
   assign kx_inc1 = kx + p_tap_count_w'(1);
   assign ky_inc1 = ky + p_tap_count_w'(1);
   assign valid_taps_inc1 = valid_taps + p_tap_count_w'(1);
@@ -1746,9 +1742,9 @@ module vector_engine_control #(
       taps<=0; tap_last_modulo<=1'b0; {active_lane_mask,active}<=active_count_value(0); channel_base<=0; position<=0;
       ox<=0;oy<=0;kx<=0;ky<=0;tap<=0;load_tap<=0;valid_taps<=0;
       input_x<=0;input_origin_x<=0;input_origin_y<=0;
-      vector_offset<=0;soft_rows_rem<=16'd0;{compute_pool_group,compute_index}<=compute_index_value(0);quant_index<=0;reduce_index<=0;
+      vector_offset<=0;soft_rows_rem<=16'd0;{compute_pool_group,compute_index}<=compute_index_value(0);active_m1_q<='0;active_mpe_q<='0;quant_index<=0;reduce_index<=0;
       reduce_acc<=0; param_bad_seen<=0;load_completion_error<=1'b0;
-      add_vec_step_q<=5'd0;add_multiply_wait<=0;
+      add_vec_step_q<=5'd0;add_vec_done_step_q<=5'(16 + p_add_groups);add_multiply_wait<=0;
       read_bank<=0;wf_bank<=0;
       window_received<=0;soft_lut_data<=0;soft_lut_index_q<=0;avg_negative<=0;
       fetch_position<=0;fetch_tap<=0;fetch_ox<=0;fetch_kx<=0;
@@ -1762,7 +1758,15 @@ module vector_engine_control #(
     end else begin
       {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid,rd_req,ready,done_valid,state}<=vector_engine_control_pkg::state_control_value(next_state);
       if (load_kind_we) {load_read_select,load_kind}<=vector_engine_control_pkg::load_control_value(next_load_kind);
-      if (active_we) {active_lane_mask,active}<=active_count_value(next_active);
+      if (active_we) begin
+        {active_lane_mask,active}<=active_count_value(next_active);
+        active_m1_q  <= (next_active == '0) ? '0 : (next_active - p_active_count_w'(1));
+        active_mpe_q <= (next_active > p_active_count_w'(p_pe_count)) ?
+            (next_active - p_active_count_w'(p_pe_count)) : '0;
+        add_vec_done_step_q <= 5'(16 + p_add_groups) + (p_add_lanes_pow2 ?
+            5'((next_active - p_active_count_w'(1)) >> p_add_lane_shift) :
+            5'((next_active - p_active_count_w'(1)) / p_active_count_w'(p_add_lanes)));
+      end
       if (compute_index_we) {compute_pool_group,compute_index}<=compute_index_value(next_compute_index);
 
       if (softmax_s8) begin

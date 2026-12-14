@@ -269,8 +269,9 @@ module ps_result_ring_bridge #(
         end
     end
 
-    // WS 原地覆写 RLE 段队列控制与读地址重建
-    wire logic [SEG_PTR_W-1:0]       seg_tail_idx       = seg_wr_ptr_q - SEG_PTR_W'(1);
+    // WS 原地覆写 RLE 段队列控制与读地址重建（预寄存 seg_tail_idx_q 消除 seg_wr_ptr_q - 1 进位链）
+    logic [SEG_PTR_W-1:0]            seg_tail_idx_q;
+    wire logic [SEG_PTR_W-1:0]       seg_tail_idx       = seg_tail_idx_q;
     wire logic                       ws_inplace_wr      = gemm_wr_fire && !i_is_mode && i_gemm_inplace_valid;
     wire logic                       ws_non_inplace_wr  = gemm_wr_fire && !i_is_mode && !i_gemm_inplace_valid;
     wire logic                       ws_rd_is_seg_end   = (ws_rd_idx == seg_end_ptr_q[seg_rd_ptr_q]);
@@ -279,7 +280,7 @@ module ps_result_ring_bridge #(
     wire logic                       seg_pop            = ws_inplace_rd_done && ws_rd_is_seg_end;
     // seg_can_extend_base 不依赖 i_fetch_req / seg_pop，将 seg_pop 隔离在末级单级 LUT
     wire logic                       seg_can_extend_base = seg_wr_open_q && (seg_cnt_q != '0) &&
-        (wr_addr_eff == seg_wr_expect_addr_q) &&
+        (i_gemm_inplace_addr == seg_wr_expect_addr_q) &&
         (ws_wr_idx != seg_start_ptr_q[seg_tail_idx]);
     wire logic                       seg_push_no_pop    = ws_inplace_wr && !seg_can_extend_base;
     wire logic                       seg_push           = seg_push_no_pop || (ws_inplace_wr && seg_pop && seg_cnt_eq1_q);
@@ -448,24 +449,42 @@ module ps_result_ring_bridge #(
         is_wr_row_n       = is_wr_row_q;
         if (gemm_wr_fire && i_is_mode) begin
             if (is_wr_row_q == 4'd0) begin
-                is_slot_inplace_n[is_wr_slot_q] = i_gemm_inplace_valid;
+                for (int s = 0; s < TILE_SLOTS; s++) begin
+                    if (is_wr_slot_q == SLOT_W'(s)) begin
+                        is_slot_inplace_n[s] = i_gemm_inplace_valid;
+                    end
+                end
             end
             if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
-                is_slot_ready_n[is_wr_slot_q] = 1'b1;
-                is_wr_slot_n                  = is_wr_slot_q + SLOT_W'(1);
-                is_wr_row_n                   = 4'd0;
+                for (int s = 0; s < TILE_SLOTS; s++) begin
+                    if (is_wr_slot_q == SLOT_W'(s)) begin
+                        is_slot_ready_n[s] = 1'b1;
+                    end
+                end
+                is_wr_slot_n = is_wr_slot_q + SLOT_W'(1);
+                is_wr_row_n  = 4'd0;
             end else begin
                 is_wr_row_n = is_wr_row_q + 4'd1;
             end
         end
         if (o_fetch_grant && !o_fetch_is_dw && i_is_mode && i_fetch_row_done) begin
-            is_slot_ready_n[is_rd_slot_q]   = 1'b0;
-            is_slot_inplace_n[is_rd_slot_q] = 1'b0;
+            for (int s = 0; s < TILE_SLOTS; s++) begin
+                if (is_rd_slot_q == SLOT_W'(s)) begin
+                    is_slot_ready_n[s]   = 1'b0;
+                    is_slot_inplace_n[s] = 1'b0;
+                end
+            end
         end
 
         is_wr_active_n   = (is_wr_row_n != 4'd0);
-        is_inplace_any_n = (|(is_slot_ready_n & is_slot_inplace_n)) ||
-                           (is_wr_active_n && is_slot_inplace_n[is_wr_slot_n]);
+        is_inplace_any_n = (|(is_slot_ready_n & is_slot_inplace_n));
+        if (is_wr_active_n) begin
+            for (int s = 0; s < TILE_SLOTS; s++) begin
+                if (is_wr_slot_n == SLOT_W'(s) && is_slot_inplace_n[s]) begin
+                    is_inplace_any_n = 1'b1;
+                end
+            end
+        end
 
         case ({is_slot_push, is_slot_pop})
             2'b10:   is_free_slots_n = is_free_slots_q - (SLOT_W + 1)'(1);
@@ -490,6 +509,7 @@ module ps_result_ring_bridge #(
             ws_seg_ready_q       <= 1'b1;
             seg_cnt_eq1_q        <= 1'b0;
             seg_wr_ptr_q         <= '0;
+            seg_tail_idx_q       <= '1;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
             seg_wr_open_q        <= 1'b0;
@@ -537,6 +557,7 @@ module ps_result_ring_bridge #(
             ws_seg_ready_q       <= 1'b1;
             seg_cnt_eq1_q        <= 1'b0;
             seg_wr_ptr_q         <= '0;
+            seg_tail_idx_q       <= '1;
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
             seg_wr_open_q        <= 1'b0;
@@ -564,20 +585,22 @@ module ps_result_ring_bridge #(
             if (gemm_wr_fire) begin
                 if (i_is_mode) begin
                     if (is_wr_row_q == 4'd0) begin
-                        is_slot_base_q[is_wr_slot_q]    <= wr_addr_eff;
-                        is_slot_inplace_q[is_wr_slot_q] <= i_gemm_inplace_valid;
+                        is_slot_base_q[is_wr_slot_q] <= wr_addr_eff;
                     end
                     is_slot_last_row_q[is_wr_slot_q] <= is_wr_row_q;
                     if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
-                        is_slot_ready_q[is_wr_slot_q] <= 1'b1;
-                        is_wr_slot_q                  <= is_wr_slot_q + SLOT_W'(1);
-                        is_wr_row_q                   <= 4'd0;
+                        is_wr_slot_q <= is_wr_slot_q + SLOT_W'(1);
+                        is_wr_row_q  <= 4'd0;
                     end else begin
                         is_wr_row_q <= is_wr_row_q + 4'd1;
                     end
                 end else begin
-                    ws_row_inplace_q[ws_wr_idx] <= i_gemm_inplace_valid;
-                    wr_ptr_q                    <= wr_ptr_q + PTR_W'(1);
+                    for (int r = 0; r < p_ring_rows; r++) begin
+                        if (ws_wr_idx == ROW_W'(r)) begin
+                            ws_row_inplace_q[r] <= i_gemm_inplace_valid;
+                        end
+                    end
+                    wr_ptr_q <= wr_ptr_q + PTR_W'(1);
                 end
             end
 
@@ -597,9 +620,10 @@ module ps_result_ring_bridge #(
             // WS 原地覆写 RLE 段队列指针与状态更新
             if (ws_inplace_wr) begin
                 seg_wr_open_q        <= 1'b1;
-                seg_wr_expect_addr_q <= wr_addr_eff + p_ps_addr_width'(1);
+                seg_wr_expect_addr_q <= i_gemm_inplace_addr + p_ps_addr_width'(1);
                 if (seg_push) begin
-                    seg_wr_ptr_q <= seg_wr_ptr_q + SEG_PTR_W'(1);
+                    seg_tail_idx_q <= seg_wr_ptr_q;
+                    seg_wr_ptr_q   <= seg_wr_ptr_q + SEG_PTR_W'(1);
                 end
             end else if (ws_non_inplace_wr) begin
                 seg_wr_open_q <= 1'b0;
@@ -649,6 +673,8 @@ module ps_result_ring_bridge #(
             end
 
             // IS 槽位与原地覆写忙标志预计算寄存器同拍更新
+            is_slot_ready_q      <= is_slot_ready_n;
+            is_slot_inplace_q    <= is_slot_inplace_n;
             is_inplace_any_q     <= is_inplace_any_n;
             inplace_busy_q       <= (i_is_mode && !i_dw_enable) ? is_inplace_any_n : ws_inplace_nonzero_n;
             is_free_slots_q      <= is_free_slots_n;
@@ -672,9 +698,7 @@ module ps_result_ring_bridge #(
                     end
                 end else if (i_is_mode) begin
                     if (i_fetch_row_done) begin
-                        is_slot_ready_q[is_rd_slot_q]   <= 1'b0;
-                        is_slot_inplace_q[is_rd_slot_q] <= 1'b0;
-                        is_rd_slot_q                    <= is_rd_slot_q + SLOT_W'(1);
+                        is_rd_slot_q <= is_rd_slot_q + SLOT_W'(1);
                     end
                 end else begin
                     if (i_fetch_row_done) begin

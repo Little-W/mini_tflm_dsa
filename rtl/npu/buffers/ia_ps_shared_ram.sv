@@ -325,9 +325,15 @@ module ia_ps_shared_ram #(
                 assign rd_any_raw = |ps_rd_req;
                 assign wr_any_raw = |ps_wr_req;
 
-                assign read_addr[bank]  = ps_read_addr[ps_rd_sel][p_row_bits-1:0];
-                assign write_addr[bank] = ps_write_addr[ps_wr_sel_ctrl][p_row_bits-1:0];
-                assign write_data[bank] = ps_write_data[ps_wr_sel_data];
+                assign read_addr[bank]  = ps_rd_sel[1] ?
+                    (ps_rd_sel[0] ? ps_read_addr[3][p_row_bits-1:0]  : ps_read_addr[2][p_row_bits-1:0]) :
+                    (ps_rd_sel[0] ? ps_read_addr[1][p_row_bits-1:0]  : ps_read_addr[0][p_row_bits-1:0]);
+                assign write_addr[bank] = ps_wr_sel_ctrl[1] ?
+                    (ps_wr_sel_ctrl[0] ? ps_write_addr[3][p_row_bits-1:0] : ps_write_addr[2][p_row_bits-1:0]) :
+                    (ps_wr_sel_ctrl[0] ? ps_write_addr[1][p_row_bits-1:0] : ps_write_addr[0][p_row_bits-1:0]);
+                assign write_data[bank] = ps_wr_sel_data[1] ?
+                    (ps_wr_sel_data[0] ? ps_write_data[3] : ps_write_data[2]) :
+                    (ps_wr_sel_data[0] ? ps_write_data[1] : ps_write_data[0]);
                 assign write_mask[bank] = 16'hFFFF;
 
                 assign same_row      = (read_addr[bank] == write_addr[bank]);
@@ -387,10 +393,16 @@ module ia_ps_shared_ram #(
                 assign rd_any_raw = ia_bank ? ia_rd_any : ps_rd_any;
                 assign wr_any_raw = ia_bank ? ia_wr_any : ps_wr_any;
 
-                // PS 4:1（1 LUT6/bit）+ 角色与 IA 2:1 合并（1 LUT5/bit），总计仅 2 LUT/bit
-                assign ps_rd_row_mux    = ps_read_addr[ps_rd_sel][p_row_bits-1:0];
-                assign ps_wr_row_mux    = ps_write_addr[ps_wr_sel_ctrl][p_row_bits-1:0];
-                assign ps_wr_data_mux   = ps_write_data[ps_wr_sel_data];
+                // PS 4:1（1 LUT6/bit）+ 角色与 IA 2:1 合并（1 LUT5/bit），显式多路选择避免 sv2v 乘法器综合
+                assign ps_rd_row_mux    = ps_rd_sel[1] ?
+                    (ps_rd_sel[0] ? ps_read_addr[3][p_row_bits-1:0]  : ps_read_addr[2][p_row_bits-1:0]) :
+                    (ps_rd_sel[0] ? ps_read_addr[1][p_row_bits-1:0]  : ps_read_addr[0][p_row_bits-1:0]);
+                assign ps_wr_row_mux    = ps_wr_sel_ctrl[1] ?
+                    (ps_wr_sel_ctrl[0] ? ps_write_addr[3][p_row_bits-1:0] : ps_write_addr[2][p_row_bits-1:0]) :
+                    (ps_wr_sel_ctrl[0] ? ps_write_addr[1][p_row_bits-1:0] : ps_write_addr[0][p_row_bits-1:0]);
+                assign ps_wr_data_mux   = ps_wr_sel_data[1] ?
+                    (ps_wr_sel_data[0] ? ps_write_data[3] : ps_write_data[2]) :
+                    (ps_wr_sel_data[0] ? ps_write_data[1] : ps_write_data[0]);
                 assign read_addr[bank]  = ia_bank ? (ia_rd_sel ? ia_read_row[1]   : ia_read_row[0])   : ps_rd_row_mux;
                 assign write_addr[bank] = ia_bank ? (ia_wr_sel ? ia_write_row[1]  : ia_write_row[0])  : ps_wr_row_mux;
                 assign write_data[bank] = ia_bank ? (ia_wr_sel ? ia_write_data[1] : ia_write_data[0]) : ps_wr_data_mux;

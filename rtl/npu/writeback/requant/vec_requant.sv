@@ -193,6 +193,10 @@ module vec_requant #(
             last_col_tile        <= '0;
             last_row_need_r      <= 5'd0;
             last_col_need_r      <= 5'd0;
+            last_row_m1_r        <= 4'd0;
+            last_col_m1_r        <= 4'd0;
+            last_row_batch_r     <= 2'd0;
+            last_col_batch_r     <= 2'd0;
         end else if (init_cfg) begin
             s16_mode             <= ENABLE_S16 && cfg_s16;
             serial_per_channel_q <= cfg_per_channel;
@@ -212,6 +216,14 @@ module vec_requant #(
                 ((k[VLEN_SHIFT-1:0] == '0) ? 5'(VLEN) : 5'(k[VLEN_SHIFT-1:0]));
             last_col_need_r      <= (m == 32'd0) ? 5'd0 :
                 ((m[VLEN_SHIFT-1:0] == '0) ? 5'(VLEN) : 5'(m[VLEN_SHIFT-1:0]));
+            last_row_m1_r        <= (k == 32'd0) ? 4'd0 :
+                ((k[VLEN_SHIFT-1:0] == '0) ? 4'(VLEN - 1) : 4'(k[VLEN_SHIFT-1:0] - 1'b1));
+            last_col_m1_r        <= (m == 32'd0) ? 4'd0 :
+                ((m[VLEN_SHIFT-1:0] == '0) ? 4'(VLEN - 1) : 4'(m[VLEN_SHIFT-1:0] - 1'b1));
+            last_row_batch_r     <= (k == 32'd0) ? 2'd0 :
+                ((k[VLEN_SHIFT-1:0] == '0) ? 2'((VLEN - 1) >> LANE_SHIFT) : 2'((k[VLEN_SHIFT-1:0] - 1'b1) >> LANE_SHIFT));
+            last_col_batch_r     <= (m == 32'd0) ? 2'd0 :
+                ((m[VLEN_SHIFT-1:0] == '0) ? 2'((VLEN - 1) >> LANE_SHIFT) : 2'((m[VLEN_SHIFT-1:0] - 1'b1) >> LANE_SHIFT));
         end
     end
 
@@ -243,17 +255,16 @@ module vec_requant #(
     logic load_quant_req_q, quant_params_valid_q;
     logic [7:0] cmd_burst_len_m1_r;
 
-    logic cur_last_row_tile, cur_last_col_tile, cur_last_row_in_group, unused_last_col_group;
-    requant_group_last #(.p_tile_width(TILE_CNT_W)) u_group_last (
-        .i_row(tile_row), .i_last_row(last_row_tile), .i_mask(ia_reuse_mask_tile_r),
-        .o_last_tile(cur_last_row_tile), .o_last_group(cur_last_row_in_group)
-    );
-    requant_group_last #(.p_tile_width(TILE_CNT_W)) u_column_last (
-        .i_row(tile_col), .i_last_row(last_col_tile), .i_mask('0),
-        .o_last_tile(cur_last_col_tile), .o_last_group(unused_last_col_group)
-    );
+    logic [3:0] last_row_m1_r, last_col_m1_r;
+    logic [1:0] last_row_batch_r, last_col_batch_r;
+    logic cur_last_row_tile_q, cur_last_col_tile_q, cur_last_row_in_group_q;
+    wire logic cur_last_row_tile     = cur_last_row_tile_q;
+    wire logic cur_last_col_tile     = cur_last_col_tile_q;
+    wire logic cur_last_row_in_group = cur_last_row_in_group_q;
+    logic next_last_row_tile, next_last_col_tile, next_last_row_in_group, unused_last_col_group;
 
-    assign reuse_group_base_row = tile_row & ~ia_reuse_mask_tile_r;
+    tile_idx_t reuse_group_base_row_q;
+    assign reuse_group_base_row = reuse_group_base_row_q;
     assign row_offset_in_group  = tile_row & ia_reuse_mask_tile_r;
 
     logic [31:0] reuse_group_row_start, reuse_group_capacity;
@@ -566,8 +577,13 @@ module vec_requant #(
                             s16_tag_q    <= s16_tag_pipe[p_stages-1];
                         end
                     end
-                    if (s16_response_fire) s16_tags_q[o_s16_rsp_tag] <= 1'b0;
-                    if (s16_accept)        s16_tags_q[i_s16_req_tag] <= 1'b1;
+                    for (int t = 0; t < 32; t++) begin
+                        if (s16_accept && (i_s16_req_tag == 5'(t))) begin
+                            s16_tags_q[t] <= 1'b1;
+                        end else if (s16_response_fire && (o_s16_rsp_tag == 5'(t))) begin
+                            s16_tags_q[t] <= 1'b0;
+                        end
+                    end
                     case ({s16_accept, s16_response_fire})
                         2'b10: s16_count_q <= s16_count_q + 6'd1;
                         2'b01: s16_count_q <= s16_count_q - 6'd1;
@@ -611,10 +627,15 @@ module vec_requant #(
     logic       pipe_advance;
 
     // 当前分块的有效输出行数与列数（IS 模式下已由 bridge 转置：行=lane_need_cur，列=rows_need_cur）
-    wire logic [4:0] gemm_out_rows = is_mode_r ? 5'(lane_need_cur) : 5'(rows_need_cur);
     wire logic [4:0] gemm_out_cols = is_mode_r ? 5'(rows_need_cur) : 5'(lane_need_cur);
-    wire logic [1:0] gemm_last_batch    = (gemm_out_cols == 5'd0) ? 2'd0 : 2'((gemm_out_cols - 5'd1) >> LANE_SHIFT);
-    wire logic [3:0] gemm_last_row      = (gemm_out_rows == 5'd0) ? 4'd0 : 4'(gemm_out_rows - 5'd1);
+    localparam logic [3:0] FULL_TILE_M1    = 4'(VLEN - 1);
+    localparam logic [1:0] FULL_TILE_BATCH = 2'((VLEN - 1) >> LANE_SHIFT);
+    wire logic [3:0] cur_row_m1   = !has_tiles_r ? 4'd0 : (cur_last_row_tile ? last_row_m1_r    : FULL_TILE_M1);
+    wire logic [3:0] cur_col_m1   = !has_tiles_r ? 4'd0 : (cur_last_col_tile ? last_col_m1_r    : FULL_TILE_M1);
+    wire logic [1:0] cur_row_bt   = !has_tiles_r ? 2'd0 : (cur_last_row_tile ? last_row_batch_r : FULL_TILE_BATCH);
+    wire logic [1:0] cur_col_bt   = !has_tiles_r ? 2'd0 : (cur_last_col_tile ? last_col_batch_r : FULL_TILE_BATCH);
+    wire logic [1:0] gemm_last_batch = is_mode_r ? cur_row_bt : cur_col_bt;
+    wire logic [3:0] gemm_last_row   = is_mode_r ? cur_col_m1 : cur_row_m1;
     wire logic [1:0] dw_last_batch      = (i_fetch_dw_count == 5'd0) ? 2'd0 : 2'((i_fetch_dw_count - 5'd1) >> LANE_SHIFT);
 
     wire logic gemm_params_ready = !cfg_per_channel_eff || quant_params_valid;
@@ -824,20 +845,46 @@ module vec_requant #(
         end
     end
 
+    // 预计算下一分块边界标志并与 tile_row/tile_col 同拍寄存（0 周期开销，彻底打断 tile_col -> gemm_last_batch -> state 路径）
+    requant_group_last #(.p_tile_width(TILE_CNT_W)) u_group_last_next (
+        .i_row(tile_row_adv_next), .i_last_row(last_row_tile), .i_mask(ia_reuse_mask_tile_r),
+        .o_last_tile(next_last_row_tile), .o_last_group(next_last_row_in_group)
+    );
+    requant_group_last #(.p_tile_width(TILE_CNT_W)) u_column_last_next (
+        .i_row(tile_col_adv_next), .i_last_row(last_col_tile), .i_mask('0),
+        .o_last_tile(next_last_col_tile), .o_last_group(unused_last_col_group)
+    );
+
+    wire logic init_single_row_tile = (num_row_tiles_next <= tile_idx_t'(1));
+    wire logic init_single_col_tile = (num_col_tiles_next <= tile_idx_t'(1));
+    wire logic init_single_group    = (ia_reuse_num_in <= 32'd1);
+
     // 分块坐标独立寄存（将 i_fetch_grant 隔离在末级 CE 门控，缩短 18 级关键路径尾部）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            tile_row <= '0;
-            tile_col <= '0;
+            tile_row                <= '0;
+            tile_col                <= '0;
+            reuse_group_base_row_q  <= '0;
+            cur_last_row_tile_q     <= 1'b1;
+            cur_last_col_tile_q     <= 1'b1;
+            cur_last_row_in_group_q <= 1'b1;
         end else if (init_cfg) begin
-            tile_row <= '0;
-            tile_col <= '0;
+            tile_row                <= '0;
+            tile_col                <= '0;
+            reuse_group_base_row_q  <= '0;
+            cur_last_row_tile_q     <= init_single_row_tile;
+            cur_last_col_tile_q     <= init_single_col_tile;
+            cur_last_row_in_group_q <= init_single_row_tile || init_single_group;
         end else begin
             if (i_fetch_grant && tile_adv_ready_pre) begin
-                tile_row <= tile_row_adv_next;
+                tile_row                <= tile_row_adv_next;
+                reuse_group_base_row_q  <= tile_row_adv_next & ~ia_reuse_mask_tile_r;
+                cur_last_row_tile_q     <= next_last_row_tile;
+                cur_last_row_in_group_q <= next_last_row_in_group;
             end
             if (i_fetch_grant && tile_col_adv_en_pre) begin
-                tile_col <= tile_col_adv_next;
+                tile_col            <= tile_col_adv_next;
+                cur_last_col_tile_q <= next_last_col_tile;
             end
         end
     end

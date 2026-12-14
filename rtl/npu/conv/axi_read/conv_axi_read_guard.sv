@@ -151,6 +151,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     wire direct_last = direct_mode && m_rvalid && s_rready && m_rlast;
     logic [BUS_BYTES-1:0] allocation_mask [4];
     logic [3:0] allocation_has_byte;
+    logic [3:0] before_end_present_q, overlapping_present_q;
+    logic [BUS_BYTES-1:0] lane_onehot;
     logic allowed_word_has_byte;
     // Accepted AXI words and the internal word cursor are bus aligned.
     // Share the word-address comparisons across every byte in each range.
@@ -183,13 +185,12 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         // 状态更新使用区间是否含有字节的条件，字节掩码独立保存到数据返回阶段。
         // 低位范围继续由逐字节比较归并，保留未知输入的四态行为。
         // 字内边界与完整字范围并行判断，再合并为状态推进条件。
-        logic before_end_present, overlapping_present;
         logic allocation_before_end, allocation_at_end;
-        assign before_end_present = |before_end_byte_mask;
-        assign overlapping_present = |overlapping_byte_mask;
+        wire _unused_byte_masks = &{1'b0, before_end_byte_mask, overlapping_byte_mask};
         assign allocation_before_end = before_end_word && (after_base_word || at_base_word);
         assign allocation_at_end = at_end_word &&
-            ((after_base_word && before_end_present) || (at_base_word && overlapping_present));
+            ((after_base_word && before_end_present_q[allocation]) ||
+             (at_base_word && overlapping_present_q[allocation]));
         assign allocation_has_byte[allocation] = base_present &&
             (allocation_before_end || allocation_at_end);
     end
@@ -255,7 +256,13 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     assign fast_legal = direct_legal && (!enable || s_bypass_guard || (|fast_allocation));
     always_comb begin
         lane = '0;
-        for (int b=BUS_BYTES-1; b>=0; b--) if(pending_mask[b]) lane=BUS_SHIFT'(b);
+        lane_onehot = '0;
+        for (int b=BUS_BYTES-1; b>=0; b--) begin
+            if (pending_mask[b]) begin
+                lane = BUS_SHIFT'(b);
+                lane_onehot = BUS_BYTES'(1) << b;
+            end
+        end
         whole_word = &pending_mask;
     end
     // 字节偏移只影响地址低位；上部地址提前加一，低位进位仅选择已经计算的结果。
@@ -328,10 +335,17 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             state <= IDLE; addr_q <= '0; len_q <= '0; beat_q <= '0;
             word_q <= '0; pending_mask <= '0; error_q <= 1'b0; bypass_q <= 1'b0;
             direct_outstanding <= '0;
+            before_end_present_q <= 4'b0;
+            overlapping_present_q <= 4'b0;
             for (int i=0;i<4;i++) begin base_q[i]<='0; end_q[i]<='0; end
         end else begin
             if (cfg_valid) begin
-                for (int i=0;i<4;i++) begin base_q[i]<=cfg_base[i]; end_q[i]<=cfg_end[i]; end
+                for (int i=0;i<4;i++) begin
+                    base_q[i] <= cfg_base[i];
+                    end_q[i]  <= cfg_end[i];
+                    before_end_present_q[i]  <= (cfg_end[i][BUS_SHIFT-1:0] != '0);
+                    overlapping_present_q[i] <= (cfg_base[i][BUS_SHIFT-1:0] < cfg_end[i][BUS_SHIFT-1:0]);
+                end
             end
             case ({direct_ar,direct_last})
                 2'b10: direct_outstanding <= direct_outstanding + 1'b1;
@@ -357,9 +371,13 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                     if (whole_word) begin
                         word_q <= m_rdata; pending_mask <= '0; state <= OUT;
                     end else begin
-                        word_q[8*lane +: 8] <= m_rdata[8*lane +: 8];
-                        pending_mask <= pending_mask & ~(BUS_BYTES'(1) << lane);
-                        state <= (pending_mask & ~(BUS_BYTES'(1) << lane)) == 0 ? OUT : WORD_AR;
+                        for (int b = 0; b < BUS_BYTES; b++) begin
+                            if (lane_onehot[b]) begin
+                                word_q[b*8 +: 8] <= m_rdata[b*8 +: 8];
+                            end
+                        end
+                        pending_mask <= pending_mask & ~lane_onehot;
+                        state <= (pending_mask & ~lane_onehot) == '0 ? OUT : WORD_AR;
                     end
                 end
                 OUT: if (s_rready) begin
