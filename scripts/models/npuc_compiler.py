@@ -466,9 +466,11 @@ class CompiledLayerSummary:
 # Unified SRAM partition & tiling solver (matches gempact_tiling.h & RTL)
 # ---------------------------------------------------------------------------
 
-def _legal_ia_banks(total_banks: int, scratch_banks: int) -> List[int]:
-    """Legal IA bank counts in RTL: power-of-2 in {1, 2, 4} leaving >= 1 PS bank."""
+def _legal_ia_banks(total_banks: int, scratch_banks: int, bank_bytes: int = 8192) -> List[int]:
+    """Legal IA bank counts in RTL: with 8 KiB banks, 1 bank already fills the 128-row output ring."""
     max_ia = total_banks - scratch_banks - 1
+    if bank_bytes >= 8192:
+        return [1] if max_ia >= 1 else []
     return [b for b in (1, 2, 4) if b <= max_ia]
 
 
@@ -523,14 +525,21 @@ def solve_gemm_tiling(
     in_onchip: bool,
     out_onchip: bool,
     is_conv: bool = False,
+    in_h: int = 0,
+    in_w: int = 0,
+    in_c: int = 0,
+    out_w: int = 0,
+    k_h: int = 1,
+    stride_h: int = 1,
 ) -> TilingPlan:
     """Solve optimal (ia_banks, ps_banks, dataflow, ia_reuse, w_reuse, ps_control)
-    for a Conv2D or FC layer given scratch_banks and external AXI read latency."""
+    for a Conv2D or FC/Pointwise-GEMM layer given scratch_banks and external AXI read latency."""
     k_t = ceil_div(depth, TILE_SIZE)
     lat = cfg.ext_read_latency
-    best: Optional[TilingPlan] = None
+    best_raw: Optional[TilingPlan] = None
+    best_sliced: Optional[TilingPlan] = None
 
-    for ia_banks in _legal_ia_banks(cfg.total_banks, scratch_banks):
+    for ia_banks in _legal_ia_banks(cfg.total_banks, scratch_banks, cfg.bank_bytes):
         ps_banks = cfg.total_banks - scratch_banks - ia_banks
         ia_bytes = ia_banks * cfg.bank_bytes
         ps_bytes = ps_banks * cfg.bank_bytes
@@ -562,48 +571,76 @@ def solve_gemm_tiling(
                     col_groups = ceil_div(tc, w)
                     col_tail = (tc % w) if (tc % w) else w
 
-                    # RAW PS payload check (DSA_PS_FORCE_RAW=1 -> 64B/row)
+                    # RAW PS payload check (DSA_PS_FORCE_RAW=1 -> 64B/row).
+                    # Prefer non-sliced RAW (0x1); SLICE_16 (0x7) is strictly a last-resort fallback.
                     ps_control = DSA_PS_CTRL_RAW
+                    is_sliced = False
                     sliced_pen = 0
                     if k_t > 1:
                         payload_bytes = rows_grp * w * TILE_SIZE * 4
                         if payload_bytes > ps_bytes or (rows_grp * w > PS_DIR_ROWS):
-                            # Check 16-row sliced frame mode
                             slice_rows = min(rows_grp, 16)
                             if slice_rows * w * TILE_SIZE * 4 > ps_bytes:
                                 continue
                             ps_control = DSA_PS_CTRL_RAW | DSA_PS_CTRL_FRAME | DSA_PS_CTRL_SLICE_16
-                            sliced_pen = ceil_div(rows_grp, slice_rows) * 16 * tc * k_t
+                            is_sliced = True
+                            num_slices = ceil_div(rows_grp, slice_rows)
+                            sliced_pen = (num_slices - 1) * row_groups * (rows_grp * w * 8 + tc * k_t * 32)
 
-                    # Cycle cost model incorporating ext_read_latency and hardware pipeline overheads
-                    # (aligned with dsa_memory_schedule.h & gempact_tiling.h)
+                    # Cycle cost model incorporating ext_read_latency, 4 KiB im2col cache,
+                    # and hardware pipeline overheads (aligned with dsa_memory_schedule.h & RTL).
                     frames = row_groups * tc * k_t
-                    # Array stream + systolic fill + weight-shift per frame + per-group setup
-                    group_setup = row_groups * col_groups * (16 + (lat * 2 if per_channel else 0))
-                    # In WS mode, each row_group reloads stationary weights and per-channel quant params;
-                    # in Conv2D IS mode, im2col generates 16-row stationary windows with extra DMA setup.
-                    # In Conv2D IS mode, im2col runs on the stationary side (tc * k_t separate
-                    # 16-row windows), incurring per-window im2col generation + DMA latency.
-                    im2col_is_pen = (
-                        tc * k_t * (TILE_SIZE * min(TILE_SIZE, depth) + 4 * lat)
-                        if (is_conv and is_mode)
+                    # Per-group setup + per-channel param service overhead
+                    param_passes = 1 if is_mode else row_groups
+                    group_setup = row_groups * col_groups * 16 + (
+                        (row_groups if is_mode else row_groups * ceil_div(cols, TILE_SIZE)) * 12
+                        if per_channel
                         else 0
                     )
-                    array_cyc = (sr + (TILE_SIZE - 1) * row_groups) * tc * k_t + frames * 16 + sliced_pen + im2col_is_pen
+
+                    # Hardware im2col 4 KiB cache footprint model (for HW_CONV layers):
+                    # Across the K-loop, kernel row taps are traversed sequentially, so the active
+                    # working set in the 4 KiB im2col cache is out_rows_span * stride_h input rows.
+                    im2col_miss_cyc = 0
+                    if is_conv and in_h > 0 and in_w > 0 and in_c > 0 and out_w > 0:
+                        positions = min(rows, (w if is_mode else r) * TILE_SIZE)
+                        out_rows_span = ceil_div(positions, out_w)
+                        in_rows_span = min(in_h, out_rows_span * stride_h)
+                        im2col_footprint = in_rows_span * in_w * in_c
+                        if im2col_footprint > IM2COL_CACHE_BYTES and k_t > 1:
+                            overflow_frac = (im2col_footprint - IM2COL_CACHE_BYTES) / float(im2col_footprint)
+                            lhs_rounds_conv = row_groups if is_mode else col_groups
+                            im2col_miss_cyc = int(rows * depth * lhs_rounds_conv * overflow_frac * 0.5)
+
+                    # Stationary 16-bit im2col shift overhead in HW_CONV IS mode (~2 cyc/frame)
+                    im2col_is_shift_cyc = (frames * 2) if (is_conv and is_mode) else 0
+                    array_cyc = (
+                        (sr + (TILE_SIZE - 1) * row_groups) * tc * k_t
+                        + frames * 16
+                        + sliced_pen
+                        + im2col_miss_cyc
+                        + im2col_is_shift_cyc
+                    )
                     requant_cyc = rows * ceil_div(cols, TILE_SIZE) * 4
 
                     # Operand traffic
                     lhs_rounds = row_groups if is_mode else col_groups
                     rhs_rounds = col_groups if is_mode else row_groups
-                    lhs_bytes_total = rows * depth * lhs_rounds
+                    if is_conv and in_h > 0 and in_w > 0 and in_c > 0:
+                        # Hardware im2col reads 8-bit source pixels through the 4 KiB cache
+                        lhs_bytes_total = in_h * in_w * in_c * lhs_rounds
+                    else:
+                        lhs_bytes_total = rows * depth * lhs_rounds
                     rhs_bytes_total = cols * depth * rhs_rounds
-                    param_passes = 1 if is_mode else row_groups
                     param_bytes = cols * 12 * param_passes
 
                     # Weights & params are always in external AXI RAM.
-                    # In WS mode, packed RHS tiles are fetched in 256B bursts by the weight loader.
-                    # In IS mode, RHS is streamed through the IA loader in 16B tile-row bursts.
-                    wt_burst_bytes = 16 if is_mode else (256 if cfg.rhs_tile_packed else min(256, max(16, depth)))
+                    # WS weight_loader fetches packed 16x16 RHS tiles in 256B bursts;
+                    # IS streams RHS through ia_loader (~64B effective burst).
+                    if cfg.rhs_tile_packed:
+                        wt_burst_bytes = 64 if is_mode else 256
+                    else:
+                        wt_burst_bytes = min(256, max(16, depth))
                     wt_cyc = ceil_div(rhs_bytes_total + param_bytes, AXI_BUS_BYTES) + (
                         (ceil_div(rhs_bytes_total, wt_burst_bytes) + param_passes * 3) * lat
                     )
@@ -622,17 +659,15 @@ def solve_gemm_tiling(
                             ceil_div(out_bytes, 64) * max(1, lat // 2)
                         )
 
-                    # Multi-K PS inplace_busy boundary stall (for k_t==1, requant_cyc already models drain)
+                    # Ring-buffer drain tail: vec_requant overlaps with next group's K-accumulation;
+                    # only the final group's drain tail or k_t < 4 rate gap is exposed.
                     if k_t == 1:
                         stall_cyc = 0
                     else:
-                        drain_cyc = 4 * w * rows_grp
-                        can_pp = ps_bytes >= 2 * w * rows_grp * 64
-                        overlap_cyc = (k_t if can_pp else 1) * w * (rows_grp + 16)
-                        stall_cyc = max(0, row_groups * col_groups - 1) * max(0, drain_cyc - overlap_cyc)
+                        drain_gap = max(0, 4 * w * rows_grp - k_t * w * (rows_grp + 16))
+                        stall_cyc = drain_gap
 
                     total_cyc = max(max(array_cyc, requant_cyc), wt_cyc + act_r_cyc + act_w_cyc) + stall_cyc + group_setup
-                    # Small tie-breaker preferring fewer frames and WS over IS on equal cycles
                     cand = TilingPlan(
                         is_mode=is_mode,
                         ia_reuse=r,
@@ -648,14 +683,25 @@ def solve_gemm_tiling(
                         ps_rows_cap=ps_rows_cap,
                         est_cycles=total_cyc,
                     )
-                    if best is None or (cand.est_cycles, frames, cand.is_mode, -cand.ps_banks) < (
-                        best.est_cycles,
-                        best.row_groups * ceil_div(rows if best.is_mode else cols, TILE_SIZE) * k_t,
-                        best.is_mode,
-                        -best.ps_banks,
-                    ):
-                        best = cand
+                    key = (cand.est_cycles, cand.is_mode, frames, -cand.ps_banks)
+                    if not is_sliced:
+                        if best_raw is None or key < (
+                            best_raw.est_cycles,
+                            best_raw.is_mode,
+                            best_raw.row_groups * ceil_div(rows if best_raw.is_mode else cols, TILE_SIZE) * k_t,
+                            -best_raw.ps_banks,
+                        ):
+                            best_raw = cand
+                    else:
+                        if best_sliced is None or key < (
+                            best_sliced.est_cycles,
+                            best_sliced.is_mode,
+                            best_sliced.row_groups * ceil_div(rows if best_sliced.is_mode else cols, TILE_SIZE) * k_t,
+                            -best_sliced.ps_banks,
+                        ):
+                            best_sliced = cand
 
+    best = best_raw if best_raw is not None else best_sliced
     assert best is not None, f"No legal tiling found for ({rows}, {depth}, {cols}) with scratch_banks={scratch_banks}"
     return best
 
@@ -856,15 +902,20 @@ def compile_graph_v2(
 
         cmd_start = len(cmds)
 
-        # Configure unified SRAM scratch_banks if enabled and changed
+        # VCE-only layers do not use IA/PS banks; avoid unnecessary scratch_banks shrinks on VCE layers.
+        is_vce_layer = layer.kind in (LAYER_MAXPOOL2D, LAYER_AVGPOOL2D, LAYER_DWCONV2D, LAYER_SOFTMAX)
+        if is_vce_layer and cur_scratch_banks is not None and sc_banks < cur_scratch_banks:
+            sc_banks = cur_scratch_banks
+
+        # Prefix regs folded into this layer's BURST_NEXT (previous layer's START=1 already
+        # puts npu_cmd_fetcher through ST_WAIT_NPU until NPU + AXI are idle, so no WAIT_IDLE needed).
+        prefix_regs: List[Tuple[int, int]] = []
         if cfg.enable_unified_sram and cur_scratch_banks != sc_banks:
-            if cur_scratch_banks is not None:
-                cmds.append(cmd_wait_idle())
-            emit_reg(NPU_REG_SHARED_SCRATCH_BANKS, sc_banks)
+            prefix_regs.append((NPU_REG_SHARED_SCRATCH_BANKS, sc_banks))
             cur_scratch_banks = sc_banks
 
         if fuse_active and layer.kind != LAYER_CONV_ADD_FUSED:
-            emit_reg(NPU_REG_FUSE_CTRL, 0)
+            prefix_regs.append((NPU_REG_FUSE_CTRL, 0))
             fuse_active = False
 
         if layer.kind in (LAYER_CONV2D, LAYER_CONV_ADD_FUSED):
@@ -872,6 +923,22 @@ def compile_graph_v2(
             rows = layer.out_h * layer.out_w
             n_depth = layer.k_h * layer.k_w * layer.in_c
             out_c = layer.out_c
+
+            # Contiguous pointwise 1x1 stride-1 pad-0 Conv2D bypasses HW im2col (16-bit IA)
+            # and executes directly as an 8-bit GEMM (matches DSA_NN_POINTWISE_DIRECT in v1).
+            is_pointwise_direct = (
+                layer.k_h == 1
+                and layer.k_w == 1
+                and layer.stride_h == 1
+                and layer.stride_w == 1
+                and layer.dilation_h == 1
+                and layer.dilation_w == 1
+                and layer.pad_top == 0
+                and layer.pad_left == 0
+                and layer.out_h == layer.in_h
+                and layer.out_w == layer.in_w
+                and rows <= 65535
+            )
 
             # Pack weights offline (unless already pre-packed)
             if cfg.rhs_tile_packed and not layer.pre_packed_filter:
@@ -909,52 +976,94 @@ def compile_graph_v2(
                 cfg=cfg,
                 in_onchip=in_onchip,
                 out_onchip=out_onchip,
-                is_conv=True,
+                is_conv=not is_pointwise_direct,
+                in_h=layer.in_h,
+                in_w=layer.in_w,
+                in_c=layer.in_c,
+                out_w=layer.out_w,
+                k_h=layer.k_h,
+                stride_h=layer.stride_h,
             )
 
-            # Exact register sequence matching dsa_cmd_builder_emit_prepared (37 regs)
-            # or dsa_cmd_builder_emit_conv_add_fused (44 regs)
-            burst_cnt = 44 if is_fused else 37
-            cmds.append(cmd_burst_next(burst_cnt))
-            emit_reg(NPU_REG_IA_BANKS, plan.ia_banks)
-            emit_reg(NPU_REG_PS_CONTROL, plan.ps_control)
-            emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
-            if bias_off is not None:
-                emit_reg(NPU_REG_BIAS_BASE, 0, RELOC_WEIGHTS_BLOB, bias_off)
+            if is_pointwise_direct:
+                # 8-bit direct GEMM (26 regs, or 33 if fused with ADD_S8)
+                burst_cnt = (33 if is_fused else 26) + len(prefix_regs)
+                cmds.append(cmd_burst_next(burst_cnt))
+                for p_reg, p_val in prefix_regs:
+                    emit_reg(p_reg, p_val)
+                emit_reg(NPU_REG_IA_BANKS, plan.ia_banks)
+                emit_reg(NPU_REG_PS_CONTROL, plan.ps_control)
+                emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
+                if bias_off is not None:
+                    emit_reg(NPU_REG_BIAS_BASE, 0, RELOC_WEIGHTS_BLOB, bias_off)
+                else:
+                    emit_reg(NPU_REG_BIAS_BASE, 0)
+                emit_reg(NPU_REG_K, rows)
+                emit_reg(NPU_REG_N, n_depth)
+                emit_reg(NPU_REG_M, out_c)
+                emit_reg(NPU_REG_LHS_STRIDE_B, n_depth)
+                emit_reg(NPU_REG_RHS_STRIDE_B, n_depth)
+                emit_reg(NPU_REG_DST_STRIDE_B, out_c)
+                emit_reg(NPU_REG_LHS_ZP, u32(-layer.in_zp))
+                emit_reg(NPU_REG_RHS_ZP, u32(-layer.filter_zp))
+                emit_reg(NPU_REG_DST_ZP, u32(layer.out_zp))
+                emit_reg(NPU_REG_Q_MULT, 0, RELOC_WEIGHTS_BLOB, mult_off)
+                emit_reg(NPU_REG_Q_SHIFT, 0, RELOC_WEIGHTS_BLOB, shift_off)
+                emit_reg(NPU_REG_ACT_MIN, u32(layer.act_min))
+                emit_reg(NPU_REG_ACT_MAX, u32(layer.act_max))
+                emit_reg(NPU_REG_IA_REUSE, plan.ia_reuse)
+                emit_reg(NPU_REG_W_REUSE, plan.w_reuse)
+                emit_reg(NPU_REG_ROW_GROUPS, plan.row_groups)
+                emit_reg(NPU_REG_ROW_TAIL_TILES, plan.row_tail_tiles)
+                emit_reg(NPU_REG_COL_GROUPS, plan.col_groups)
+                emit_reg(NPU_REG_COL_TAIL_TILES, plan.col_tail_tiles)
+                emit_reg(NPU_REG_LHS_BASE, in_val, in_reloc, in_roff)
+                emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
             else:
-                emit_reg(NPU_REG_BIAS_BASE, 0)
-            emit_reg(NPU_REG_K, rows)
-            emit_reg(NPU_REG_N, n_depth)
-            emit_reg(NPU_REG_M, out_c)
-            emit_reg(NPU_REG_LHS_STRIDE_B, ceil_div(n_depth, TILE_SIZE) * TILE_SIZE * 2)
-            emit_reg(NPU_REG_RHS_STRIDE_B, n_depth)
-            emit_reg(NPU_REG_DST_STRIDE_B, out_c)
-            emit_reg(NPU_REG_LHS_ZP, 0)
-            emit_reg(NPU_REG_RHS_ZP, 0)
-            emit_reg(NPU_REG_DST_ZP, u32(layer.out_zp))
-            emit_reg(NPU_REG_Q_MULT, 0, RELOC_WEIGHTS_BLOB, mult_off)
-            emit_reg(NPU_REG_Q_SHIFT, 0, RELOC_WEIGHTS_BLOB, shift_off)
-            emit_reg(NPU_REG_ACT_MIN, u32(layer.act_min))
-            emit_reg(NPU_REG_ACT_MAX, u32(layer.act_max))
-            emit_reg(NPU_REG_IA_REUSE, plan.ia_reuse)
-            emit_reg(NPU_REG_W_REUSE, plan.w_reuse)
-            emit_reg(NPU_REG_ROW_GROUPS, plan.row_groups)
-            emit_reg(NPU_REG_ROW_TAIL_TILES, plan.row_tail_tiles)
-            emit_reg(NPU_REG_COL_GROUPS, plan.col_groups)
-            emit_reg(NPU_REG_COL_TAIL_TILES, plan.col_tail_tiles)
-            emit_reg(NPU_REG_DATAFLOW, plan.is_mode)
-            emit_reg(NPU_REG_CONV_INPUT_HW, conv_pair(layer.in_h, layer.in_w))
-            emit_reg(NPU_REG_CONV_CHANNELS, conv_pair(layer.in_c, layer.in_c))
-            emit_reg(NPU_REG_CONV_GROUP_OFFSET, 0)
-            emit_reg(NPU_REG_CONV_KERNEL_HW, conv_pair(layer.k_h, layer.k_w))
-            emit_reg(NPU_REG_CONV_OUTPUT_HW, conv_pair(layer.out_h, layer.out_w))
-            emit_reg(NPU_REG_CONV_STRIDE_HW, conv_pair(layer.stride_h, layer.stride_w))
-            emit_reg(NPU_REG_CONV_DILATION_HW, conv_pair(1, 1))
-            emit_reg(NPU_REG_CONV_PADDING_HW, conv_pair(layer.pad_top, layer.pad_left))
-            emit_reg(NPU_REG_CONV_INPUT_OFFSET, u32(-layer.in_zp))
-            emit_reg(NPU_REG_LHS_BASE, in_val, in_reloc, in_roff)
-            emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
-            emit_reg(NPU_REG_CONV_INPUT_BASE, in_val, in_reloc, in_roff)
+                # Hardware im2col Conv2D (37 regs, or 44 if fused with ADD_S8)
+                burst_cnt = (44 if is_fused else 37) + len(prefix_regs)
+                cmds.append(cmd_burst_next(burst_cnt))
+                for p_reg, p_val in prefix_regs:
+                    emit_reg(p_reg, p_val)
+                emit_reg(NPU_REG_IA_BANKS, plan.ia_banks)
+                emit_reg(NPU_REG_PS_CONTROL, plan.ps_control)
+                emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
+                if bias_off is not None:
+                    emit_reg(NPU_REG_BIAS_BASE, 0, RELOC_WEIGHTS_BLOB, bias_off)
+                else:
+                    emit_reg(NPU_REG_BIAS_BASE, 0)
+                emit_reg(NPU_REG_K, rows)
+                emit_reg(NPU_REG_N, n_depth)
+                emit_reg(NPU_REG_M, out_c)
+                emit_reg(NPU_REG_LHS_STRIDE_B, ceil_div(n_depth, TILE_SIZE) * TILE_SIZE * 2)
+                emit_reg(NPU_REG_RHS_STRIDE_B, n_depth)
+                emit_reg(NPU_REG_DST_STRIDE_B, out_c)
+                emit_reg(NPU_REG_LHS_ZP, 0)
+                emit_reg(NPU_REG_RHS_ZP, 0)
+                emit_reg(NPU_REG_DST_ZP, u32(layer.out_zp))
+                emit_reg(NPU_REG_Q_MULT, 0, RELOC_WEIGHTS_BLOB, mult_off)
+                emit_reg(NPU_REG_Q_SHIFT, 0, RELOC_WEIGHTS_BLOB, shift_off)
+                emit_reg(NPU_REG_ACT_MIN, u32(layer.act_min))
+                emit_reg(NPU_REG_ACT_MAX, u32(layer.act_max))
+                emit_reg(NPU_REG_IA_REUSE, plan.ia_reuse)
+                emit_reg(NPU_REG_W_REUSE, plan.w_reuse)
+                emit_reg(NPU_REG_ROW_GROUPS, plan.row_groups)
+                emit_reg(NPU_REG_ROW_TAIL_TILES, plan.row_tail_tiles)
+                emit_reg(NPU_REG_COL_GROUPS, plan.col_groups)
+                emit_reg(NPU_REG_COL_TAIL_TILES, plan.col_tail_tiles)
+                emit_reg(NPU_REG_DATAFLOW, plan.is_mode)
+                emit_reg(NPU_REG_CONV_INPUT_HW, conv_pair(layer.in_h, layer.in_w))
+                emit_reg(NPU_REG_CONV_CHANNELS, conv_pair(layer.in_c, layer.in_c))
+                emit_reg(NPU_REG_CONV_GROUP_OFFSET, 0)
+                emit_reg(NPU_REG_CONV_KERNEL_HW, conv_pair(layer.k_h, layer.k_w))
+                emit_reg(NPU_REG_CONV_OUTPUT_HW, conv_pair(layer.out_h, layer.out_w))
+                emit_reg(NPU_REG_CONV_STRIDE_HW, conv_pair(layer.stride_h, layer.stride_w))
+                emit_reg(NPU_REG_CONV_DILATION_HW, conv_pair(1, 1))
+                emit_reg(NPU_REG_CONV_PADDING_HW, conv_pair(layer.pad_top, layer.pad_left))
+                emit_reg(NPU_REG_CONV_INPUT_OFFSET, u32(-layer.in_zp))
+                emit_reg(NPU_REG_LHS_BASE, in_val, in_reloc, in_roff)
+                emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
+                emit_reg(NPU_REG_CONV_INPUT_BASE, in_val, in_reloc, in_roff)
 
             if is_fused:
                 assert layer.add_params is not None
@@ -981,13 +1090,9 @@ def compile_graph_v2(
                 emit_reg(NPU_REG_FUSE_CTRL, u32(fuse_ctrl))
                 fuse_active = True
 
-            ctrl = (
-                NPU_CTRL_START
-                | NPU_CTRL_CFG_16BITS_IA
-                | NPU_CTRL_PER_CHANNEL
-                | NPU_CTRL_IRQ_ENABLE
-                | NPU_CTRL_HW_CONV
-            )
+            ctrl = NPU_CTRL_START | NPU_CTRL_PER_CHANNEL | NPU_CTRL_IRQ_ENABLE
+            if not is_pointwise_direct:
+                ctrl |= NPU_CTRL_CFG_16BITS_IA | NPU_CTRL_HW_CONV
             if plan.is_mode:
                 ctrl |= NPU_CTRL_DATAFLOW_IS
             if cfg.rhs_tile_packed:
@@ -998,7 +1103,7 @@ def compile_graph_v2(
                 CompiledLayerSummary(
                     idx=i,
                     name=layer.name,
-                    kind_name="CONV_ADD" if is_fused else "CONV2D",
+                    kind_name="CONV_ADD" if is_fused else ("PW_GEMM" if is_pointwise_direct else "CONV2D"),
                     in_loc=in_loc,
                     out_loc=out_loc,
                     scratch_banks=sc_banks,
@@ -1051,7 +1156,9 @@ def compile_graph_v2(
                 in_off_zp = 0
                 ctrl_val = NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE
 
-            cmds.append(cmd_burst_next(24))
+            cmds.append(cmd_burst_next(24 + len(prefix_regs)))
+            for p_reg, p_val in prefix_regs:
+                emit_reg(p_reg, p_val)
             if filter_off is not None:
                 emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
             else:
@@ -1159,7 +1266,9 @@ def compile_graph_v2(
             )
 
             # Exact register sequence matching dsa_prepare_matmul_s8 (26 regs)
-            cmds.append(cmd_burst_next(26))
+            cmds.append(cmd_burst_next(26 + len(prefix_regs)))
+            for p_reg, p_val in prefix_regs:
+                emit_reg(p_reg, p_val)
             emit_reg(NPU_REG_IA_BANKS, plan.ia_banks)
             emit_reg(NPU_REG_PS_CONTROL, plan.ps_control)
             emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, filter_off)
@@ -1228,7 +1337,9 @@ def compile_graph_v2(
             lut_off = append_blob(struct.pack("<256i", *lut), 4)
             encoded_len = ((layer.in_h if layer.in_h > 1 else 0) << 16) | (layer.in_c & 0xFFFF)
 
-            cmds.append(cmd_burst_next(6))
+            cmds.append(cmd_burst_next(6 + len(prefix_regs)))
+            for p_reg, p_val in prefix_regs:
+                emit_reg(p_reg, p_val)
             emit_reg(NPU_REG_LHS_BASE, in_val, in_reloc, in_roff)
             emit_reg(NPU_REG_RHS_BASE, 0, RELOC_WEIGHTS_BLOB, lut_off)
             emit_reg(NPU_REG_DST_BASE, out_val, out_reloc, out_roff)
