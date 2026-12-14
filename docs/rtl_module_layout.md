@@ -1,59 +1,100 @@
 # NPU 模块组织与流水信号
 
+## 模块层次总览
+
+NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总线搬运五个层次组织，顶层由 `npu_axil_top` 封装寄存器接口、硬件命令流取指器、片上暂存区路由器与计算顶层 `npu_top`。
+
+![NPU 硬件模块层次与数据通路对应关系](figures/module_hierarchy_overview.png)
+
 ## 文件组织
 
-设计源文件分别定义一个模块或一个 package。NPU 源文件按实际职责划分，物理行数包括端口、注释、空行和模块主体，最长 NPU 文件为 1,500 行。
+设计源文件按功能域划分目录，部分紧密耦合的小型辅助模块已合并至所属子系统文件中以减少跨文件接口开销。下表列出主要 RTL 源文件的真实路径、职责分工与物理行数（含端口声明、注释与空行）。
+
+### 顶层封装与 AXI 控制面
 
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
-| `rtl/npu/top/npu_top.sv` | 任务接收、矩阵与向量选择、共享接口和完成状态 | 1,488 |
-| `rtl/npu/top/npu_task_configuration.sv` | 配置流水、容量计算、输出分组与资源预留 | 990 |
-| `rtl/npu/top/npu_matrix_engine.sv` | 帧调度、操作数加载和阵列计算 | 1,384 |
-| `rtl/npu/top/npu_output_pipeline.sv` | 偏置分组、量化、输出 FIFO 和写回请求 | 620 |
-| `rtl/npu/top/npu_operand_cache_bridge.sv` | 操作数缓存的任务范围和读取接口 | 177 |
-| `rtl/npu/conv/conv_im2col_frontend.sv` | 前端接口、任务状态与子模块连接 | 1,485 |
-| `rtl/npu/conv/conv_im2col_geometry.sv` | 配置几何、边界及地址步长计算 | 1,406 |
-| `rtl/npu/conv/conv_im2col_descriptor.sv` | 窗口描述符及相关状态 | 1,500 |
-| `rtl/npu/conv/conv_im2col_stream.sv` | 输出数据流、窗口位置和接收状态 | 1,496 |
-| `rtl/npu/conv/conv_im2col_prefetch.sv` | 预取位置、通道及有效条件 | 473 |
-| `rtl/npu/conv/conv_im2col_frontend_pkg.sv` | 前端状态类型和公共定义 | 32 |
-| `rtl/npu/conv/vector_engine.sv` | 向量算术、结果槽位和写回组装 | 1,492 |
-| `rtl/npu/conv/vector_engine_control.sv` | 任务状态、循环位置、计算阶段和错误排空 | 1,120 |
-| `rtl/npu/conv/vector_engine_address.sv` | 坐标、窗口请求、DMA 地址和范围检查 | 1,222 |
-| `rtl/npu/conv/vector_engine_operand_store.sv` | 输入、权重、偏置、量化参数和累加结果存储 | 1,031 |
-| `rtl/npu/conv/vector_engine_control_pkg.sv` | 向量状态类型和状态资格函数 | 55 |
-| `rtl/npu/dma/cache/conv_windowed_cache.sv` | 窗口缓存请求、替换、回填和响应 | 1,430 |
-| `rtl/npu/dma/cache/conv_cache_metadata_way.sv` | 每路缓存元数据的存储与读写 | 479 |
-| `rtl/npu/writeback/vec_requant.sv` | 量化参数访问、输入顺序、分时计算和输出组装 | 1,354 |
-| `rtl/npu/control/ps_window_scheduler.sv` | 帧命令调度、存储预留和位置预测流水 | 798 |
-| `rtl/npu/buffers/ps_buffer_wide_fifo.sv` | 帧数据保存、长度队列和同步回放 | 212 |
-| `rtl/npu/writeback/vec_s8_to_fifo_linear.sv` | 八位行向量保存和线性总线输出 | 231 |
-| `rtl/npu/writeback/vec_s8_fifo_row_ram.sv` | 输出 FIFO 的同步行存储接口 | 53 |
-| `rtl/npu/ps_compact/ps_raw_address.sv` | 线性位置的常量除法商和余数 | 27 |
+| `rtl/axi_top/npu_axil_top.sv` | 连接 AXI-Lite 配置接口、命令流取指器、片上暂存区路由器与 NPU 计算顶层，提供时钟门控与中断输出 | 967 |
+| `rtl/axi_top/npu_axil_reg_if.sv` | 实现 AXI-Lite 寄存器读写、任务配置锁存、硬件能力上报、执行状态反馈与中断控制 | 1,331 |
+| `rtl/axi_top/npu_cmd_fetcher.sv` | 硬件命令流取指器，通过 AXI4 突发读从共享内存拉取 64 位寄存器配置命令并写入内部寄存器端口 | 271 |
+| `rtl/axi_top/npu_local_sram_router.sv` | 片上统一暂存区 AXI4 地址拦截与 64 位/128 位总线桥接，命中局部地址段时直连共享 SRAM 端口，其余地址直通外部总线 | 435 |
+
+### 计算顶层与矩阵路径
+
+| 文件 | 职责 | 行数 |
+| --- | --- | ---: |
+| `rtl/npu/top/npu_top.sv` | 任务接收与中止状态机、矩阵与向量子系统选择、统一共享存储例化、DMA 仲裁互连与完成握手 | 1,973 |
+| `rtl/npu/top/npu_task_configuration.sv` | 任务配置流水、分块容量计算、输出分组边界与资源预留 | 1,020 |
+| `rtl/npu/top/npu_matrix_engine.sv` | 帧级调度、输入/权重/偏置操作数加载控制与脉动阵列计算驱动 | 1,621 |
+| `rtl/npu/top/npu_output_pipeline.sv` | 封装结果环形桥接、主动拉取重量化、窄流打包、写回残差融合与统一输出写回 | 573 |
+| `rtl/npu/top/npu_operand_cache_bridge.sv` | 操作数读取缓存的任务范围约束与访问接口桥接 | 195 |
+| `rtl/npu/control/ps_window_scheduler.sv` | 帧命令调度、部分和存储预留与位置预测流水 | 964 |
+
+### 写回、量化与算子融合
+
+| 文件 | 职责 | 行数 |
+| --- | --- | ---: |
+| `rtl/npu/writeback/bridge/ps_result_ring_bridge.sv` | 共享部分和 SRAM 统一结果池、并发水位线控制、输入驻留模式转置读取与深度可分离卷积双槽直通队列 | 747 |
+| `rtl/npu/writeback/requant/vec_requant.sv` | 主动窄拉取重量化引擎，按计算通道并行度从结果桥接流水取数，统一服务矩阵计算、深度可分离卷积与向量标量/加法复用 | 1,244 |
+| `rtl/npu/writeback/packer/requant_to_oa_packer.sv` | 无块随机存储器单拍打包器，将窄通道量化结果组装为对齐总线宽度的直连数据拍 | 321 |
+| `rtl/npu/writeback/fusion/npu_fusion_add.sv` | 写回流式残差融合单元（`Conv2D + ADD_S8`），预取残差分支并分时复用重量化加法通路，未使能时零周期旁路 | 452 |
+| `rtl/npu/writeback/writer/oa_writer.sv` | 统一输出激活写回控制器，按二维行列布局生成带字节掩码的 DMA 写回命令，同时支持矩阵与向量引擎写回 | 786 |
+
+### 片上共享存储与缓冲
+
+| 文件 | 职责 | 行数 |
+| --- | --- | ---: |
+| `rtl/npu/buffers/ia_ps_channel_ram.sv` | 三路动态分区统一片上 SRAM（输入激活、四通道条带化部分和与跨层暂存区），配置期完成物理存储体互斥划分 | 706 |
+| `rtl/npu/buffers/ia_ps_shared_ram.sv` | 输入激活与部分和共享片上存储阵列，提供两端口输入激活与四端口部分和的动态分体仲裁与低深度读返回复用 | 687 |
+| `rtl/npu/buffers/vector_shared_store.sv` | 向量引擎独占任务期间的共享存储适配器，复用输入激活区存放权重并复用四通道部分和端口存放 INT32 结果行 | 251 |
+| `rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv` | 部分和宽位宽先入先出队列、帧长度记录与同步回放控制 | 256 |
+
+### 卷积展开前端与向量计算子系统
+
+| 文件 | 职责 | 行数 |
+| --- | --- | ---: |
+| `rtl/npu/conv/im2col/conv_im2col_frontend.sv` | 硬件图像转列前端顶层，协调几何步长、窗口描述符准备、输出数据流与预取控制 | 1,653 |
+| `rtl/npu/conv/conv_im2col_frontend_pkg.sv` | 图像转列前端状态类型与公共结构体定义 | 32 |
+| `rtl/npu/conv/vector/vector_subsystem.sv` | 向量计算子系统顶层，整合向量引擎、16 位偏置加载器、16 位深度可分离卷积后端与 8 位加法突发写回 | 1,835 |
+| `rtl/npu/conv/vector/vector_engine.sv` | 向量算术数据通路、规约运算单元、结果槽位管理与写回组装 | 1,920 |
+| `rtl/npu/conv/vector/vector_control.sv` | 向量任务配置与范围检查、循环位置推进、计算阶段状态机与错误排空控制 | 2,011 |
+| `rtl/npu/conv/vector/vector_address.sv` | 空间坐标边界、窗口读取请求资格、DMA 地址生成与区间合法性校验 | 1,316 |
+| `rtl/npu/conv/vector/vector_operand_store.sv` | 向量输入窗口、权重、量化参数及累加结果的片上缓冲与存储体映射 | 1,328 |
+| `rtl/npu/conv/vector_engine_control_pkg.sv` | 向量控制状态类型与状态资格辅助函数 | 55 |
+
+### DMA 搬运与窗口缓存
+
+| 文件 | 职责 | 行数 |
+| --- | --- | ---: |
+| `rtl/npu/dma/block/axi_block_dma_arbiter.sv` | AXI 块搬运前端仲裁器，仲裁输入激活、权重、偏置、量化参数与向量读取请求，并与输出写回通道并行共享 DMA | 786 |
+| `rtl/npu/dma/block/axi_dual_block_dma.sv` | 统一矩阵块读取与硬件图像转列双模式 DMA，集成窗口请求队列、读写地址范围保护、跨页拆分与独立写回通道 | 790 |
+| `rtl/npu/dma/block/axi_linear_block_dma.sv` | 线性二维块搬运引擎与 AXI 写突发 4 KiB 页边界拆分保护单元，负责在途事务跟踪与元素解包 | 1,513 |
+| `rtl/npu/dma/cache/conv_windowed_cache.sv` | 卷积窗口组相联数据缓存，负责命中查询、替换策略、缺失回填与保序响应 | 665 |
 
 每个子模块拥有明确的状态和运算职责。模块接口使用具名连接，新增接口的输入、输出及实例边界信号分别使用 `i_`、`o_` 和实例名称前缀。组合与时序逻辑采用 `assign`、`always_comb` 和 `always_ff`，接口明确描述位宽、符号和数组维度。
 
 ## 分层结构
 
-顶层保存任务边界及共享接口，子模块分别拥有配置、运行状态、存储接口和数据运算，小模块实现独立比较、加法、选择与格式转换。每个 RTL 文件只定义一个模块或一个 package；公共算术模块也按这个规则组织。
+顶层保存任务边界及共享接口，子模块分别拥有配置、运行状态、存储接口和数据运算，辅助模块实现独立比较、加法、选择与格式转换。
 
 | 上层模块 | 主要子模块 | 职责划分 |
 | --- | --- | --- |
-| `npu_top` | `npu_task_configuration`、`npu_matrix_engine`、`vector_engine` | 配置接收、矩阵计算和向量计算 |
-| `conv_im2col_frontend` | `conv_im2col_geometry`、`conv_im2col_descriptor`、`conv_im2col_stream` | 配置几何、描述符准备和输入数据流 |
-| `conv_im2col_frontend` | `conv_im2col_runtime_registers`、`conv_im2col_state_control`、`conv_im2col_request_index` | 运行寄存器、状态推进和请求索引 |
-| `conv_im2col_descriptor` | `conv_descriptor_addresses`、`conv_descriptor_commit`、`conv_descriptor_extent`、`conv_descriptor_position` | 描述符地址、提交字段、范围及连续位置 |
-| `conv_im2col_stream` | `conv_im2col_stream_control`、`conv_im2col_request_control`、`conv_tile_group_low`、`conv_descriptor_group_context` | 输出资格、缓存请求、通道低段和高段范围关系 |
-| `conv_windowed_cache` | `conv_cache_request_path`、`conv_cache_metadata_way`、`conv_cache_rank_table` | 查询与响应计算、每路元数据和替换次序 |
-| `vector_engine` | `vector_engine_control`、`vector_engine_address`、`vector_engine_operand_store`、`vector_activation_clamp` | 状态、地址、操作数存储和激活范围 |
+| `npu_axil_top` | `npu_axil_reg_if`、`npu_cmd_fetcher`、`npu_local_sram_router`、`npu_top` | 寄存器接口、命令流取指、片上暂存区路由与计算顶层封装 |
+| `npu_top` | `npu_matrix_engine`、`npu_output_pipeline`、`vector_subsystem`、`axi_block_dma_arbiter`、`ia_ps_channel_ram`（或 `ia_ps_shared_ram`）、`vector_shared_store` | 矩阵计算、输出写回、向量子系统、共享 DMA 仲裁与统一片上存储 |
+| `npu_matrix_engine` | `npu_task_configuration`、`ps_window_scheduler`、`compute_core`、`ia_loader`、`kernel_loader`、`bias_loader` | 任务配置、帧调度、脉动阵列计算与操作数加载 |
+| `npu_output_pipeline` | `ps_result_ring_bridge`、`vec_requant`、`requant_to_oa_packer`、`npu_fusion_add`、`oa_writer` | 结果环形池、主动窄拉取量化、单拍打包、残差融合与统一写回 |
+| `axi_block_dma_arbiter` | `axi_dual_block_dma`（含 `axi_linear_block_dma`、`axi_write_page_guard`、`conv_im2col_frontend`、`conv_window_queue`） | 读客户端仲裁、线性与图像展开双模搬运及写通道页边界保护 |
+| `vector_subsystem` | `vector_engine`、`s16_bias_loader`、`s16_dw_backend`、`vector_add_s8_burst` | 向量计算执行、16 位偏置与深度卷积后端及 8 位加法突发写回 |
+| `vector_engine` | `vector_engine_control`、`vector_engine_address`、`vector_engine_operand_store`、`vector_reduce_alu` | 状态机控制、地址生成、操作数存储与规约算术 |
+| `conv_im2col_frontend` | `conv_im2col_control`、`conv_im2col_descriptor_stages`、`conv_im2col_request`、`conv_im2col_stream_groups`、`conv_windowed_cache` | 状态控制、描述符分阶段准备、缓存请求索引、通道分组与窗口缓存 |
 
-模块头说明职责和状态行为，端口声明逐项附有中文功能注释。数组下标及 packed 字段的含义在定义或连接处说明。普通算术表达式和存储数组由综合器推断实现资源。`use_dsp`、`ram_style` 等推断属性用于描述综合选择；设计源文件不实例化 LUT、BRAM 或 DSP 原语。
+模块头说明职责和状态行为，端口声明逐项附有中文功能注释。数组下标及 packed 字段的含义在定义或连接处说明。普通算术表达式和存储数组由综合器推断实现资源。`use_dsp`、`ram_style` 等推断属性用于描述综合选择；除 FPGA 顶层时钟门控 `BUFGCE` 条件编译分支外，计算与存储源文件不直接实例化底层原语。
 
 ## 请求与状态计算
 
 `conv_im2col_request_index` 将十个描述符来源的像素位置和输入行坐标组成 packed 数组，共用描述符内部选择。随后与下一输出行、下一卷积核位置和当前像素三个来源一起完成请求选择。完整窗口索引保持共享移位计算。
 
-`conv_descriptor_position` 在分块接收边沿保存后续位置。`conv_descriptor_group_context` 随通道和配置的原有更新事件保存三位高段范围关系，低段比较继续使用当前输入列数。新寄存器保存重复使用的派生值，输入接收、输出有效及完成事件沿用原有时刻。
+`conv_descriptor_position` 在分块接收边沿保存后续位置。`conv_descriptor_group_context` 随通道和配置的原有更新事件保存三位高段范围关系，低段比较继续使用当前输入列数。寄存派生值减少重复组合计算，输入接收、输出有效及完成事件沿用原有拍序。
 
 `conv_cache_lookup_valid_select` 为队首请求、普通输入、需求缺失和预览请求分别完成有效位读取与同周期写入转发，再按来源选择结果。缓存容量、替换状态、返回队列和请求接收规则由上层缓存模块维护。
 
@@ -76,15 +117,15 @@
 | `conv_im2col_prefetch` | `channel_q`（两项）、`reference_q`、`reference_retire_q` | 两个阶段的预取通道、参考请求字段及参考缓存释放计数 |
 | `conv_im2col_prefetch` | `accepted_coordinate_q`、`projected_coordinate_q`、`output_coordinate_q`（各两项） | 各上下文的横纵坐标，下标 0、1 分别表示横轴、纵轴 |
 
-算术中间结果的位宽或数值含义不同时分别声明，例如有符号乘积、移位后的商和舍入结果。这样可以直接检查截断位置、符号扩展和进位处理。
+算术中间结果的位宽或数值含义不同时分别声明，例如有符号乘积、移位后的商和舍入结果，便于检查截断位置、符号扩展和进位处理。
 
-## 量化运算
+## 量化与写回流水线
 
-矩阵结果经 `npu_output_pipeline.u_vec_requant` 进入 `requant_compute_lane`。逐张量参数广播至各通道，逐通道参数按元素索引读取，INT8 与 INT16 由模式输入选择。控制、存储、通用乘法和移位分别使用独立文件。
+矩阵累加结果先经 `npu_output_pipeline.u_ps_result_ring_bridge` 写入共享部分和 SRAM 顶部环形区，再由 `vec_requant` 按 `REQUANT_COMPUTE_LANES = 4`（128 位对齐四路 32 位元素）主动发起窄拉取进入 `requant_compute_lane`。逐张量参数广播至各通道，逐通道参数按元素索引读取，INT8 与 INT16 由模式输入选择。
 
-该单通道量化流水线为七个使能边沿：乘法三个阶段、移位两个阶段、舍入与偏移一个阶段、裁剪与输出一个阶段。生产矩阵路径使用两个算术通道分时处理 16 个元素，使用 256 行输入缓冲容量。
+单通道量化流水线包含七个使能边沿：乘法三个阶段、移位两个阶段、舍入与偏移一个阶段、裁剪与输出一个阶段。量化输出经 `requant_to_oa_packer` 组装为对齐总线宽度的单拍数据流；若启用 F1-A 写回残差融合，`npu_fusion_add` 通过空闲读 DMA 通道预取残差分支并分时复用 `vec_requant` 的四路加法通路完成 `Conv2D + ADD_S8` 融合，否则以零周期组合路径直通至 `oa_writer`。
 
-向量 DW 仅在 `SHARED_QUANT_ENABLE=1` 时通过 `quant_req_*` 接口进入同一个 `vec_requant` 实例；顶层要求 `REQUANT_COMPUTE_LANES == SIZE` 才启用该方式。在两个矩阵量化通道的配置中，DW 复用向量引擎本地的 `vector_scalar_multiplier` 和 `vector_round_shift`，并由 `q_right`、`q_index` 和 `q_valid` 保存流水状态。`ADD_S8`、`AVGPOOL_S8` 和 `SOFTMAX_S8` 也按各自算法复用本地标量运算资源。详细接口和数值语义见 [统一量化运算](unified_requant.md)。
+向量引擎执行深度可分离卷积时，通过独立双槽直通队列旁路共享部分和 SRAM 端口争用，并直接复用 `vec_requant` 的参数缓存与窄拉取量化通道；向量标量旁路与并行 `ADD_S8`/`ADD_S16` 同样复用 `vec_requant` 的算术资源。详细接口和数值语义见 [统一量化运算](unified_requant.md)。
 
 ## 构建与检查
 
@@ -97,4 +138,4 @@ python3 verif/fpga/cases/fpga_integration/run.py --out build/fpga_integration --
 python3 verif/asic/integration/run.py --out build/asic_integration --verilator verilator --jobs 1
 ```
 
-文件组织检查覆盖模块与文件名称、重复定义、NPU 文件长度、资源选择标志、显式 FPGA 原语和生产入口依赖，并单独记录资源推断属性。物理行数包括端口、注释、空行和模块主体，NPU 文件按不超过 1,500 行检查。独立 PicoRV32 主核源文件为 2,222 行，其辅助模块分别使用独立文件。
+文件组织检查覆盖模块与文件名称、重复定义、资源选择标志、原语使用规范与生产入口依赖，并单独记录资源推断属性。
