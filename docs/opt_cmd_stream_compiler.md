@@ -15,8 +15,8 @@
 | 位域范围 | 位宽 | 字段名称 | 功能说明 |
 | :--- | :--- | :--- | :--- |
 | `[63:62]` | 2 位 | `cmd_op` | 操作码，定义 4 种基础控制与写入动作 |
-| `[61:44]` | 18 位 | 保留位 | 预留扩展空间，当前硬件不解析 |
-| `[43:32]` | 12 位 | `cmd_offset` | 寄存器字节偏移地址，仅 `cmd_offset[11:9] == 3'b000` 为合法区间 |
+| `[61:44]` | 18 位 | 保留位 | 预留扩展空间，当前硬件置零不解析 |
+| `[43:32]` | 12 位 | `cmd_offset` | 寄存器字节偏移地址，仅 `cmd_offset[11:9] == 3'b000` 为合法区间，索引取 `[40:34]`（即 `cmd_offset[8:2]`） |
 | `[31:0]` | 32 位 | `cmd_data` | 32 位寄存器写入数据，或在 `BURST_NEXT` 指令中以低 8 位携带突发条数 |
 
 指令集共定义 4 种操作码，在 `rtl/axi_top/npu_cmd_fetcher.sv` 与 `drivers/dsa_cmd_stream.h` 中保持一致：
@@ -25,6 +25,16 @@
 2. `WAIT_IDLE`（编码 `2'b01`）：显式要求提取器在当前读突发结束后等待加速器主体与内部 AXI4 接口空闲，常用于在动态调整统一片上静态随机存取存储器（SRAM）分区寄存器 `NPU_REG_SHARED_SCRATCH_BANKS` 之前建立执行栅栏。
 3. `END`（编码 `2'b10`）：标记命令流正常结束，提取器在当前读突发最后一拍到达后拉高完成脉冲 `o_cmd_done_pulse` 并返回空闲状态。
 4. `BURST_NEXT`（编码 `2'b11`）：指示下一次 AXI4 读突发连续拉取的命令条数，条数取自 `cmd_data[7:0]`（当数值为 0 时按 1 条处理），用于将单层全部寄存器配置合并为一次突发读事务。
+
+结合 `drivers/dsa_cmd_stream.h` 中的编码函数 `dsa_cmd_encode(op, reg_offset, reg_data)` 与 `npu_cmd_fetcher.sv` 的组合译码逻辑，下表给出 5 条典型 64 位命令字的十六进制编码与逐字段硬件译码结果。
+
+| 指令场景 | 64 位十六进制编码 | `[63:62]` `cmd_op` | `[43:32]` `cmd_offset`（`[43:41]` / `[40:34]` / `[33:32]`） | `[31:0]` `cmd_data` | 硬件译码与内部动作 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 突发长度前导（37 条配置） | `0xC000_0000_0000_0025` | `2'b11` (`CMD_BURST_NEXT`) | `12'h000`（不参与写译码） | `32'h0000_0025`（十进制 `37`） | `o_reg_wr_valid = 0`；锁存 `next_burst_cmds_q <= 8'd37`，为下一层连续突发读取声明拍数 |
+| 写 `0x118` 共享存储重分区寄存器（分配 4 块即 32 KiB Scratchpad） | `0x0000_0118_0000_0004` | `2'b00` (`CMD_WRITE_REG`) | `12'h118`（`3'b000` 合法 / `7'h46` / `2'b00`） | `32'h0000_0004`（4 个 8 KiB 存储块） | `cmd_in_range = 1`、`cmd_is_start = 0`；驱动 `o_reg_wr_valid = 1`、`o_reg_wr_idx = 7'h46`、`o_reg_wr_data = 4`，`npu_axil_reg_if` 更新 `cfg_shared_scratch_banks_q` 与 `cfg_shared_scratch_bytes` |
+| 写 `NPU_REG_CTRL` 启动硬件卷积层（`START \| PER_CHANNEL \| IRQ_ENABLE \| HW_CONV \| RHS_TILE_PACKED`） | `0x0000_0000_0000_0455` | `2'b00` (`CMD_WRITE_REG`) | `12'h000`（`3'b000` 合法 / `7'h00` / `2'b00`） | `32'h0000_0455`（bit0/2/4/6/10 置 1） | `cmd_in_range = 1` 且 `cmd_offset[8:2] == 7'h00`、`cmd_data[0] == 1`，判定 `cmd_is_start = 1`；驱动 `o_reg_wr_valid = 1` 触发 `calc_start` 与 `npu_busy_q <= 1`，同时置位 `wait_npu_after_burst_q` 与 `check_npu_err_q`，屏蔽同突发后续拍执行 |
+| 显式同步屏障 `WAIT_IDLE` | `0x4000_0000_0000_0000` | `2'b01` (`CMD_WAIT_IDLE`) | `12'h000`（忽略） | `32'h0000_0000`（忽略） | `o_reg_wr_valid = 0`；置位 `wait_npu_after_burst_q <= 1` 与 `check_npu_err_q <= 1`，屏蔽本突发后续拍，待 `m_axi_rlast` 拍切入 `ST_WAIT_NPU` 并释放 `o_axi_active = 0` |
+| 命令流结束 `END` | `0x8000_0000_0000_0000` | `2'b10` (`CMD_END`) | `12'h000`（忽略） | `32'h0000_0000`（忽略） | `o_reg_wr_valid = 0`；置位 `end_after_burst_q <= 1` 并屏蔽本突发后续拍，在 `m_axi_rlast` 拍拉高 `o_cmd_done_pulse = 1` 并返回 `ST_IDLE` |
 
 ### BURST_NEXT 合并提交与 AXI4 突发读机制
 
@@ -39,7 +49,11 @@
 
 ### 硬件状态机与资源开销
 
-命令流提取器采用 5 状态有限状态机实现取指、解码与层间同步控制：
+命令流提取器采用 5 状态有限状态机实现取指、解码与层间同步控制，其状态转移、命令译码与全局反压数据流如下图所示。
+
+![命令流提取状态机与全局反压数据流](figures/cmd_fetcher_backpressure_flow.png)
+
+5 个状态的具体行为如下：
 
 1. `ST_IDLE`：监听来自寄存器接口的启动脉冲 `i_start_pulse`。若命令总数为 0 或基地址未按 8 字节对齐（`|i_base_addr[2:0]` 为真），则直接记录配置错误码 `ERR_BAD_CFG`（`2'b11`）并输出完成脉冲；校验通过后锁存基地址与命令总数，跳转至 `ST_WAIT_NPU`。
 2. `ST_WAIT_NPU`：持续监测 `npu_ready_for_fetch` 条件，即加速器处于空闲态（`!i_npu_busy`）、脉动阵列就绪（`i_npu_sa_ready`）、计算引擎 AXI4 主接口空闲（`i_core_axi_idle`）且无挂起启动请求（`!i_npu_start_pending`）。该握手条件确保命令流提取器与计算引擎分时复用，避免在算子计算期间争抢 AXI4 读通道带宽。就绪后，状态机首先检查上一层是否存在任务执行错误（`check_npu_err_q && i_npu_last_err != 2'b00`），有误则置错误码 `ERR_NPU_TASK`（`2'b01`）并返回 `ST_IDLE`；若剩余命令数归零则正常结束；否则进入 `ST_AR_PREP`。
@@ -48,6 +62,23 @@
 5. `ST_R_DATA`：逐拍接收读数据，若 `m_axi_rresp != 2'b00` 则锁存总线错误标志 `bus_err_q`；对无错误的命令字执行解码与寄存器写入。当 `m_axi_rlast` 到达时，按总线错误（上报 `ERR_AXI_BUS = 2'b10`）、结束标志、等待加速器空闲、剩余命令数归零以及继续下一轮突发的优先级完成状态转移。
 
 由于状态机复用现有内部寄存器写端口且不含片上指令缓存阵列，该模块的综合资源开销紧凑：在 ASIC 逻辑综合下增加 `+1.22 kGE` 面积，触发器总量为 `74` 个；在 Xilinx Artix-7 FPGA 器件综合与布局布线评估中，其组合逻辑深度为 10 级，满足 120 MHz 系统时钟约束而不引入新的关键路径。
+
+### AXI4 总线归属权移交与端到端反压传递机制
+
+在 `rtl/axi_top/npu_axil_top.sv` 中，命令流提取器与计算引擎 DMA 共享同一套内部 AXI4 读通道（`int_m_axi_ar*` 与 `int_m_axi_r*`），写通道（`int_m_axi_aw*`/`w*`/`b*`）则始终直连计算引擎。两套机制共同保障高负载下的零通道争抢与无丢数流控：
+
+1. **`o_axi_active` 总线归属权移交与防死锁约束**：
+   - **严格互斥选通**：`npu_cmd_fetcher` 仅在 `ST_AR_REQ` 与 `ST_R_DATA` 两个状态拉高 `o_axi_active`（顶层信号 `cmd_axi_active`）。当 `cmd_axi_active = 1` 时，`npu_axil_top` 将 `int_m_axi_ar*`/`r*` 切换至取指器，同时将送往计算引擎的 `core_m_axi_arready` 与 `core_m_axi_rvalid` 强制清零；当 `cmd_axi_active = 0` 时，读通道完全交还计算引擎 DMA，取指器侧 `cmd_m_axi_arready` 与 `cmd_m_axi_rvalid` 强制清零。此外，外部总线锁定提示 `m_axi_arlock` 由 `(npu_busy || cmd_axi_active)` 共同驱动。
+   - **移交前排空检查**：取指器从 `ST_WAIT_NPU` 夺取读通道前，必须满足 `npu_ready_for_fetch = !i_npu_busy && i_npu_sa_ready && i_core_axi_idle && !i_npu_start_pending`。其中 `npu_axi_idle` 监测 `!core_m_axi_arvalid && !m_axi_awvalid && !m_axi_wvalid && !core_m_axi_rready && !m_axi_bready && !core_m_axi_rvalid && !m_axi_bvalid`，确保计算引擎所有在途读写事务已全部归零，不会出现读响应错配到取指器的现象。
+   - **启动后即时让权与过渡拍保护**：当取指器在 `ST_R_DATA` 译码到写 `NPU_REG_CTRL[0] = 1`（`cmd_is_start = 1`）或 `CMD_WAIT_IDLE` 时，立即置位 `wait_npu_after_burst_q`，屏蔽同突发后续拍执行，并在 `m_axi_rlast` 拍切回 `ST_WAIT_NPU`、拉低 `o_axi_active = 0`。与此同时，`npu_axil_top` 在 `calc_start_pulse` 当拍置位 `npu_start_pending_q = 1`（并在启用门控时钟时经历 1 拍 `npu_start_warmup_q` 唤醒），在 `npu_busy` 生效前的过渡窗口持续拉低 `npu_ready_for_fetch`。该双向约束消除了取指器与 DMA 争抢 AXI 通道及读写互等死锁的可能。
+
+2. **外部 AXI4 写反压的端到端逐级传递**：
+   当外部 AXI4 互连或 DDR 控制器因带宽饱和拉低 `m_ext_axi_awready = 0` 或 `m_ext_axi_wready = 0` 时，反压信号沿写回链路逐级向上传播直至冻结命令流预取，全链路无数据丢失：
+   - **路由与写 DMA 层（`npu_local_sram_router` → `axi_block_dma_arbiter` / `axi_dual_block_dma`）**：外部 `m_ext_axi_awready = 0` 或 `m_ext_axi_wready = 0`（或 8 深度在途写队列满 `wr_q_full = 1`）使路由器拉低 `s_axi_awready` / `s_axi_wready`；DMA 内部两项写数据缓冲 `u_write_data_buffer` 填满后拉低 `wr_src_wready`，经仲裁器输出 `oa_src_wready = 0`（向量写时为 `dw_src_wready = 0`），并维持 `wr_dma_busy = 1`。
+   - **写回控制器与残差融合层（`oa_writer` → `npu_fusion_add`）**：`oa_writer` 采样到 `dma_src_wready = 0` 后，在 `S_WRITE` 状态立即拉低 `output_ready`（即 `fuse_out_ready = 0`），同时保持 `oa_calc_over = 0` 与 `o_vce_idle = 0`，阻止顶层产生任务完成事件。`npu_fusion_add` 在 `ST_OUT` 状态收到 `i_out_ready = 0` 后停止递增输出拍计数 `out_beat_q`，维持 `o_fuse_hold_fetch = 1`；若处于旁路模式或 `ST_COLLECT` 缓冲满（`collect_full = 1`），则同步拉低 `o_in_ready`（即 `pk_out_ready = 0`）。
+   - **打包器与重量化流水线层（`requant_to_oa_packer` → `vec_requant`）**：打包器内置 1 项 Skid Buffer（`skid_valid_q`），吸收当前在途 1 拍后将 `o_in_ready`（`rq_out_ready`）拉低为 `0`。`vec_requant` 通过 `pipe_advance = !o_out_valid || i_out_ready` 同步冻结全部 7 级计算流水线，同时受 `rq_out_ready = 0` 或 `fuse_hold_fetch = 1` 约束停止发出 `o_fetch_req`，并拉低 `o_s16_quant_ready = 0`；输入侧 `skid_valid_q` 负责兜底吸收此前已发出的 1 周期同步 SRAM 读响应。
+   - **结果池与计算阵列层（`ps_result_ring_bridge` → `npu_matrix_engine` → `npu_top`）**：下游停止取数使共享 PS SRAM 环形结果池空闲行数不足，`ps_result_ring_bridge` 拉低 `o_group_ready = 0`（向量通路拉低 `o_dw_ready = 0`）并维持 `o_inplace_busy = 1`。`npu_matrix_engine` 检测到 `i_requant_group_ready = 0`、`i_out_inplace_busy = 1` 或 `!i_oa_calc_over` 后暂停新分块派发，维持 `o_ctrl_sa_ready = 0` 与 `o_controller_done_valid = 0`，使 `npu_top` 保持 `done_valid = 0` 与 `sa_ready = 0`。
+   - **寄存器接口与命令流屏障层（`npu_axil_reg_if` → `npu_cmd_fetcher`）**：由于 `npu_done_valid = 0`，`npu_axil_reg_if` 持续维持 `npu_busy_q = 1`；`npu_cmd_fetcher` 因 `i_npu_busy = 1` 阻塞在 `ST_WAIT_NPU`（对应隐式启动屏障或显式 `WAIT_IDLE` 屏障）且保持 `o_axi_active = 0`，直至外部写通道恢复、全部写回数据排空并触发任务完成握手后，才重新获取读总线并发起下一层取指。
 
 ## NPUC v2 离线编译器架构与指令流预烘焙
 

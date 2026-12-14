@@ -26,6 +26,10 @@ TARGET_DOCS = [
     DOCS_DIR / "opt_src_dst_overlap.md",
     DOCS_DIR / "opt_cmd_stream_compiler.md",
     DOCS_DIR / "timing_scenarios.md",
+    DOCS_DIR / "block_dma_im2col.md",
+    DOCS_DIR / "unified_requant.md",
+    DOCS_DIR / "fpga_optimization_handoff.md",
+    DOCS_DIR / "asic_synthesis.md",
     REPO / "drivers" / "registers_v2.md",
 ]
 

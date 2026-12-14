@@ -8,9 +8,11 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 
 ## 文件组织
 
-设计源文件按功能域划分目录，部分紧密耦合的小型辅助模块已合并至所属子系统文件中以减少跨文件接口开销。下表列出主要 RTL 源文件的真实路径、职责分工与物理行数（含端口声明、注释与空行）。
+设计源文件按功能域划分目录，部分紧密耦合的小型辅助模块已合并至所属子系统文件中以减少跨文件接口开销。下表列出主要 RTL 源文件的真实路径、职责分工与物理行数（含端口声明、注释与空行），并在各子系统下标注对应的微架构数据流图、时序图与实例图。
 
 ### 顶层封装与 AXI 控制面
+
+- 对应插图：[统一 64 KiB NPU 架构图](figures/unified_64k_npu_arch.png)、[命令流取指状态机与全链路反压数据流图](figures/cmd_fetcher_backpressure_flow.png)、[命令流取指与动态 SRAM 重分区时序图](figures/timing_cmd_fetcher_repartition.png)、[NPUC v2 离线编译与命令流重定位流程图](figures/npuc_v2_compiler_flow.png)。
 
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
@@ -20,6 +22,8 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 | `rtl/axi_top/npu_local_sram_router.sv` | 片上统一暂存区 AXI4 地址拦截与 64 位/128 位总线桥接，命中局部地址段时直连共享 SRAM 端口，其余地址直通外部总线 | 435 |
 
 ### 计算顶层与矩阵路径
+
+- 对应插图：[NPU 硬件模块层次总图](figures/module_hierarchy_overview.png)、[16×16 DiP 脉动阵列与矩阵引擎微架构数据流图](figures/systolic_array_dip_dataflow.png)。
 
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
@@ -32,6 +36,8 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 
 ### 写回、量化与算子融合
 
+- 对应插图：[重量化流水线与矩阵/向量双引擎交互微架构数据流图](figures/requant_matrix_vce_interaction.png)、[F1-A Conv2D 与 ADD_S8 写回融合数据通路图](figures/f1a_conv_add_fusion.png)、[F1-A 写回流水融合时序图](figures/timing_f1a_fusion_pipeline.png)。
+
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
 | `rtl/npu/writeback/bridge/ps_result_ring_bridge.sv` | 共享部分和 SRAM 统一结果池、并发水位线控制、输入驻留模式转置读取与深度可分离卷积双槽直通队列 | 747 |
@@ -42,6 +48,8 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 
 ### 片上共享存储与缓冲
 
+- 对应插图：[统一 64 KiB SRAM 8-Bank 交叉开关与三路并发微架构图](figures/unified_sram_bank_crossbar_detail.png)、[动态三路分区与安全地址重叠机制图](figures/src_dst_overlap_sram.png)、[片上存储路由仲裁与 Zero-WAR 地址重叠时序图](figures/timing_sram_router_overlap.png)。
+
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
 | `rtl/npu/buffers/ia_ps_channel_ram.sv` | 三路动态分区统一片上 SRAM（输入激活、四通道条带化部分和与跨层暂存区），配置期完成物理存储体互斥划分 | 706 |
@@ -50,6 +58,8 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 | `rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv` | 部分和宽位宽先入先出队列、帧长度记录与同步回放控制 | 256 |
 
 ### 卷积展开前端与向量计算子系统
+
+- 对应插图：[Im2Col 微架构数据流与 Conv2D / ConvDW 逐步展开流程图](figures/im2col_dataflow_and_examples.png)、[标准 3×3 Conv2D 方格展开实例图](figures/im2col_conv2d_grid_walkthrough.png)、[16-PE VCE 向量计算引擎微架构与多算子数据流图](figures/vce_16pe_dataflow_detail.png)、[VCE 算子族总览与硬件数据通路复用架构图](figures/vce_operator_matrix_and_modes.png)。
 
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
@@ -64,6 +74,8 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 
 ### DMA 搬运与窗口缓存
 
+- 对应插图：[双路块 DMA、Im2Col 地址生成与 AXI4 读保护微架构数据流图](figures/dma_im2col_read_guard_detail.png)、[Window Cache 微架构数据流与 3×3 滑动窗口复用实例流程图](figures/window_cache_dataflow_and_walkthrough.png)、[3×3 滑动窗口缓存槽位方格推演图](figures/window_cache_grid_walkthrough.png)。
+
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
 | `rtl/npu/dma/block/axi_block_dma_arbiter.sv` | AXI 块搬运前端仲裁器，仲裁输入激活、权重、偏置、量化参数与向量读取请求，并与输出写回通道并行共享 DMA | 786 |
@@ -72,6 +84,20 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 | `rtl/npu/dma/cache/conv_windowed_cache.sv` | 卷积窗口组相联数据缓存，负责命中查询、替换策略、缺失回填与保序响应 | 665 |
 
 每个子模块拥有明确的状态和运算职责。模块接口使用具名连接，新增接口的输入、输出及实例边界信号分别使用 `i_`、`o_` 和实例名称前缀。组合与时序逻辑采用 `assign`、`always_comb` 和 `always_ff`，接口明确描述位宽、符号和数组维度。
+
+## 子系统插图导航
+
+下表汇总各硬件子系统对应的微架构数据流图、周期时序图与方格实例推演图，便于对照 RTL 源码快速定位数据通路与控制交互关系。
+
+| 硬件子系统 | 微架构数据流图 | 时序图 / 方格实例图 | 解读文档 |
+| --- | --- | --- | --- |
+| 顶层封装与 AXI 控制面 | [unified_64k_npu_arch.png](figures/unified_64k_npu_arch.png)、[cmd_fetcher_backpressure_flow.png](figures/cmd_fetcher_backpressure_flow.png)、[npuc_v2_compiler_flow.png](figures/npuc_v2_compiler_flow.png) | [timing_cmd_fetcher_repartition.png](figures/timing_cmd_fetcher_repartition.png) | [硬件架构](architecture.md)、[硬件命令流与离线编译器](opt_cmd_stream_compiler.md) |
+| 计算顶层与矩阵路径 | [module_hierarchy_overview.png](figures/module_hierarchy_overview.png)、[systolic_array_dip_dataflow.png](figures/systolic_array_dip_dataflow.png) | — | [硬件架构](architecture.md)、[NPU 模块组织与流水信号](rtl_module_layout.md) |
+| 写回、量化与算子融合 | [requant_matrix_vce_interaction.png](figures/requant_matrix_vce_interaction.png)、[f1a_conv_add_fusion.png](figures/f1a_conv_add_fusion.png) | [timing_f1a_fusion_pipeline.png](figures/timing_f1a_fusion_pipeline.png) | [统一量化运算](unified_requant.md)、[算子融合优化](opt_operator_fusion.md) |
+| 片上共享存储与缓冲 | [unified_sram_bank_crossbar_detail.png](figures/unified_sram_bank_crossbar_detail.png)、[src_dst_overlap_sram.png](figures/src_dst_overlap_sram.png) | [timing_sram_router_overlap.png](figures/timing_sram_router_overlap.png) | [共享片上存储映射](shared_ram_mapping.md)、[VCE 源与目的地址重叠优化](opt_src_dst_overlap.md) |
+| 卷积展开前端（Im2Col） | [im2col_dataflow_and_examples.png](figures/im2col_dataflow_and_examples.png) | [im2col_conv2d_grid_walkthrough.png](figures/im2col_conv2d_grid_walkthrough.png) | [block_dma 统一矩阵与 im2col 接口](block_dma_im2col.md)、[im2col 前端说明](im2col_frontend.md) |
+| 向量计算子系统（16-PE VCE） | [vce_16pe_dataflow_detail.png](figures/vce_16pe_dataflow_detail.png)、[vce_operator_matrix_and_modes.png](figures/vce_operator_matrix_and_modes.png) | [dw_pool_architecture.png](figures/dw_pool_architecture.png) | [向量计算引擎](vector_engine.md) |
+| DMA 搬运与窗口缓存 | [dma_im2col_read_guard_detail.png](figures/dma_im2col_read_guard_detail.png)、[window_cache_dataflow_and_walkthrough.png](figures/window_cache_dataflow_and_walkthrough.png) | [window_cache_grid_walkthrough.png](figures/window_cache_grid_walkthrough.png) | [block_dma 统一矩阵与 im2col 接口](block_dma_im2col.md)、[调度与窗口缓存](scheduling_and_window_cache.md) |
 
 ## 分层结构
 

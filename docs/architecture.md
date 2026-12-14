@@ -114,7 +114,33 @@ flowchart TD
 
 ## DiP 脉动计算阵列
 
-计算阵列每周期接收一个完整输入行。第 `p` 行、第 `q` 列的处理单元将输入数据传递至下一行的前一列，第 0 列传递至下一行的最后一列；等价地，下一行第 `q` 列读取上一行第 `(q + 1) mod SIZE` 列的数据，部分和沿同一列向下传递。权重加载器为处理单元 `(p, q)` 提供 `B[(p + q) mod SIZE, q]`。这一循环旋转使各列按各自的归约顺序计算同一输入行，全部列在 `SIZE` 个处理单元周期后同时输出结果。控制信息随数据行经过固定长度的寄存器管线同步推进。
+`npu_matrix_engine` 围绕 16×16 对角输入传播（DiP）权重驻留脉动阵列（`ws_systolic_array.sv`，共 256 个乘加处理单元）组织矩阵乘与卷积展开计算。矩阵引擎从前端调度、权重对角预加载、输入激活齐发、单个处理单元乘加到右侧跨 K 分块部分和累加与窄流水写回的完整微架构数据流如下图所示（可编辑源文件位于 `figures/systolic_array_dip_dataflow.drawio`）。
+
+![16×16 DiP 脉动阵列与矩阵引擎微架构数据流](figures/systolic_array_dip_dataflow.png)
+
+### 脉动阵列数据流机制
+
+1. **权重驻留预加载与对角重排**：`kernel_loader` 通过 AXI4 块 DMA 读取权重（支持 4 级预取，WS 模式下可选注入零阶优化片上随机扰动 `i_zo_lfsr_z`），经 `kernel_loader_buffer`（2 个逻辑预取槽与 3 个物理存储槽，每列独立 1R1W 同步存储）送入两级 4 选 1 桶形旋转网络 `kernel_column_select4`。旋转网络按 `B[(row + col) mod 16][col]` 规则生成对角序 16 列权重 `weight_in[0..15]`；连续 16 个时钟周期拉高 `store_weight_req`，将权重经 `weight_prefetch` 链自顶向下压入阵列各行，并在末拍触发 `weight_commit` 完成工作权重切换。
+2. **输入激活整行齐发与对角环形传递**：`ia_loader` 从 `ia_ps_channel_ram` 的输入激活物理分区双端口读出 128 位数据，紧凑 INT8 模式下完成符号扩展与输入零点校正（`cfg_compact_offset` / `lhs_zp`），每周期单拍齐发 16 列元素 `ia_out[0..15]` 与 `ia_row_valid` 直接送入阵列第 0 行，省去传统脉动阵列所需的 120 级三角偏斜与反偏斜寄存器链。进入阵列后，第 `p` 行、第 `q` 列的处理单元接收上一行右邻列寄存输出 `data_pipe[p - 1][(q + 1) mod 16]`（第 0 列元素 `data_pipe[p - 1][0]` 环形回绕至第 `p` 行第 15 列），使每列按循环归约顺序与驻留权重 `B[(p + q) mod 16][q]` 精确配对，16 列在同一输出周期齐拍流出结果。
+3. **处理单元内部乘加与列向传递**：单个处理单元 `ws_systolic_cell.sv` 保留独立综合边界，内部包含 `weight_prefetch`、`weight_active`、`data_reg` 与 32 位输出重定时寄存器 `sum_out_reg`（综合时自然吸收至 FPGA `DSP48E1` 的 `PREG`，消除独立输入部分和触发器）。每拍执行有符号乘加 `mac_result = data_reg * weight_active + sum_in`（支持 INT8×INT8 与 INT16×INT8，累加位宽 32 位），乘加结果经 `sum_out_reg` 沿同列垂直向下传递至 `PE[p + 1, q]`；输入激活经 `data_reg` 锁存后直连 `data_out` 传向下一行左邻列。由于 `sum_out_reg` 重定时于输出端，`ws_systolic_array.sv` 在第 0 行入口为累加初值 `sum_in[0..15]` 插入 1 拍补拍寄存器 `sum_in_d1[0..15]`，使整阵固定流水延迟为 `SIZE + 1 = 17` 拍；`compute_core.sv` 同步维护 17 拍元数据移位链 `row_valid_pipe[16:0]`、`row_final_pipe[16:0]` 与 `row_last_pipe[16:0]`，确保控制标志与底部输出 `systolic_sum[0..15]`（16 × INT32 = 512 位/拍）逐拍对齐。
+4. **`ps_frame_store.sv` 多 K-tile 跨块累加**：当归约维度 `K > 16` 时，矩阵引擎沿 K 维拆分为多个 `K = 16` 分块并在 `bias_mux` 与 `ps_frame_store.sv` 之间构成跨块累加回路。首个 K 分块（`frame_init = 1`、`bias_sleep = 0`）由 `bias_mux` 选择 `bias_loader` 锁存的 `compute_bias_in[0..15]` 送入阵列顶行作为累加初值；阵列底部流出的中间部分和（`!frame_final`）经 `ps_buffer` 与 `ps_frame_store.sv` 按 4 通道 128 位并发写入 `ia_ps_channel_ram` 部分和分区，同时在 16 项物理帧槽目录（`frame_lengths`、`frame_valid`）中登记帧长并向控制器输出 `ps_frame_ready` 与 `ps_frame_pressure`。进入后续 K 分块（`!frame_init`、`bias_sleep = 1`）时，`ps_frame_store.sv` 响应 `replay_trigger` 从 4 个部分和通道同步读回 512 位部分和至 4 项解码 FIFO（`DECODE_FIFO_ROWS = 4`），按拍输出 `replay_data[511:0]` 经 `ps_data_out[0..15]` 送回 `bias_mux` 作为下一轮阵列顶行累加初值。执行最后一个 K 分块（`frame_final = 1`）时，部分和旁路帧写回并同步生成原地覆写地址 `acc_inplace_valid` 与 `acc_inplace_addr`，经 `compute_core.sv` 末级输出寄存器（`acc_data_out[0..15]`、`acc_data_valid`）隔离后送入 `ps_result_ring_bridge`。
+
+### 16×16 分块多 K-tile 计算示例（`M = 16, N = 16, K = 64`）
+
+以权重驻留模式下单个输出分块 $C_{16	imes 16} = A_{16	imes 64} \cdot B_{64	imes 16} + \mathrm{bias}_{16}$ 为例，归约维度 $K = 64$ 被 `ps_window_scheduler` 拆分为 4 个连续的 $K = 16$ 分块（记为 $t \in \{0, 1, 2, 3\}$，分别覆盖归约区间 $k \in [0,15], [16,31], [32,47], [48,63]$），在共享帧槽 `frame_id = 0` 中占用 16 行 × 64 字节 = 1024 字节部分和空间（4 个 128 位通道每通道 16 字）。各阶段执行时序与数据路径如下表所示：
+
+| K 分块序号 | 归约范围 $k$ | 帧与偏置控制 | 阵列顶行累加初值 `sum_in[0..15]` | 阵列底部输出 `systolic_sum[0..15]`（延迟 17 拍） | `ps_frame_store` 动作 |
+| --- | --- | --- | --- | --- | --- |
+| K-tile 0 | $[0, 15]$ | `frame_init=1`, `frame_final=0`, `bias_sleep=0` | `bias_in[0..15]`（INT32 偏置） | $P^{(0)}[i, j] = \mathrm{bias}[j] + \sum_{k=0}^{15} A[i, k] B[k, j]$ | 4 通道 128 位并行写入帧槽 0（共 16 行） |
+| K-tile 1 | $[16, 31]$ | `frame_init=0`, `frame_final=0`, `bias_sleep=1` | `ps_data_out[0..15]`（回放 $P^{(0)}$） | $P^{(1)}[i, j] = P^{(0)}[i, j] + \sum_{k=16}^{31} A[i, k] B[k, j]$ | 预取回放帧槽 0 并在 17 拍后写回更新 $P^{(1)}$ |
+| K-tile 2 | $[32, 47]$ | `frame_init=0`, `frame_final=0`, `bias_sleep=1` | `ps_data_out[0..15]`（回放 $P^{(1)}$） | $P^{(2)}[i, j] = P^{(1)}[i, j] + \sum_{k=32}^{47} A[i, k] B[k, j]$ | 预取回放帧槽 0 并在 17 拍后写回更新 $P^{(2)}$ |
+| K-tile 3 | $[48, 63]$ | `frame_init=0`, `frame_final=1`, `bias_sleep=1` | `ps_data_out[0..15]`（回放 $P^{(2)}$） | $C[i, j] = P^{(2)}[i, j] + \sum_{k=48}^{63} A[i, k] B[k, j]$ | 预取回放后旁路帧写回，送入 `ps_result_ring_bridge` |
+
+以 K-tile 0 中输出第 0 行的前两列 $P^{(0)}[0, 0]$ 与 $P^{(0)}[0, 1]$ 为例说明阵列内部 DiP 对角配对与齐拍流出过程：
+
+1. **权重预加载与提交**：计算开始前，`kernel_loader` 连续 16 拍将对角重排后的权重块 $B[0..15, 0..15]$ 压入 `weight_prefetch`：第 0 列处理单元 `PE[p, 0]` 驻留 $B[p, 0]$（$p = 0, 1, \dots, 15$），第 1 列处理单元 `PE[p, 1]` 驻留 $B[(p + 1) mod 16, 1]$（即 `PE[0, 1]` 存 $B[1, 1]$，……，`PE[14, 1]` 存 $B[15, 1]$，`PE[15, 1]` 存 $B[0, 1]$）。第 16 拍末触发 `weight_commit`，同时下一块 K-tile 1 的权重可在新计算推进期间并行写入 `weight_prefetch` 以隐藏加载延迟。
+2. **逐拍对角传播与列向累加**：在拍 $T = 0$，输入行向量 $A[0, 0..15]$ 齐发进入第 0 行，`bias_in[0..15]` 经 `sum_in_d1` 补拍对齐。拍 $T = 1$ 时，`PE[0, 0]` 计算 $\mathrm{bias}[0] + A[0, 0]\cdot B[0, 0]$，`PE[0, 1]` 计算 $\mathrm{bias}[1] + A[0, 1]\cdot B[1, 1]$；拍 $T = 2$ 时，输入激活向左下角移动一列（`PE[1, 0]` 接收来自 `PE[0, 1]` 的 $A[0, 1]$ 并乘以 $B[1, 0]$，`PE[1, 1]` 接收来自 `PE[0, 2]` 的 $A[0, 2]$ 并乘以 $B[2, 1]$），而部分和沿原列下传累加；至拍 $T = 16$，经环形回绕到达第 15 行的输入元素完成各自最后一拍乘加（`PE[15, 0]` 累加 $A[0, 15]\cdot B[15, 0]$，`PE[15, 1]` 累加 $A[0, 0]\cdot B[0, 1]$）。
+3. **齐拍流出与跨块流水**：拍 $T = 17$ 时，16 列完整 INT32 部分和 $P^{(0)}[0, 0..15]$ 在底部 `systolic_sum[0..15]` 同时有效流出；随后的 15 个时钟周期内（$T = 18 \dots 32$），第 1 行至第 15 行结果逐拍连续流出并写入 `ps_frame_store` 帧槽 0。经过 K-tile 1、K-tile 2 两轮回放累加以及 K-tile 3 最终归约后，完整 16 × 16 矩阵的 INT32 最终累加结果（含偏置）每拍 16 个元素连续进入 `compute_core` 末级寄存器与 `ps_result_ring_bridge`，再由 `vec_requant` 按 4 通道主动拉取完成重量化与写回。
 
 ### 逐行权重选择
 

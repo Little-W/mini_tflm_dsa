@@ -10,43 +10,80 @@
 2. **中部部分和区（Bank `ia_layout_banks` 至 `p_banks - 1 - cfg_scratch_banks`）**：扣除底部输入激活区与顶部跨层暂存区后的剩余物理存储体全部划归部分和存储。在固定通道实现中，除 Bank 0 外的每个物理存储体进一步切分为 4 个 128 位 × `p_chunk_rows` 并行段（8 KiB 存储体对应 4 × 128 行），直接支撑 512 位宽部分和行单周期并行读写；在轮转实现中，部分和按高位相对块号顺序映射至对应物理存储体。
 3. **顶部跨层暂存区（Bank `p_banks - cfg_scratch_banks` 至 `p_banks - 1`）**：跨层暂存区采用**自顶向下映射**规则，逻辑相对块号 `sp_rel_bank = 0` 映射至最高编号物理块 `p_banks - 1`（8 块配置下为 Bank 7），`sp_rel_bank = 1` 映射至 Bank 6，一般地，物理块 `sb`（`1 <= sb < p_banks`）归属暂存区的条件为 `(p_banks - 1 - sb) < cfg_scratch_banks`，且 Bank 0 恒不划入暂存区。
 
-自顶向下映射使跨层暂存区的低偏移地址区间固定驻留在高编号物理存储体中。当神经网络推理进入中后段通道数增大的卷积层时，软件通过寄存器将 `cfg_scratch_banks` 由 6 调降至 4，位于低地址 32 KiB 区间 `[0xF000_0000, 0xF000_8000)` 内的活跃特征图继续保持在 Bank 7 至 Bank 4，无需任何片上数据搬移，而被释放的 Bank 2 与 Bank 3 立即并入中间部分和区，使部分和容量从 8 KiB 扩展至 24 KiB。
+自顶向下映射使跨层暂存区的低偏移地址区间固定驻留在高编号物理存储体中。当神经网络推理进入中后段通道数增大的卷积层时，软件通过寄存器将 `cfg_scratch_banks` 由 6 调降至 4，位于低地址 32 KiB 区间 `[0xF000_0000, 0xF000_8000)` 内的活跃特征图继续保持在 Bank 7 至 Bank 4，无需任何片上数据搬移，而被释放的 Bank 2 与 Bank 3 立即并入底部共享池（例如并入部分和区使部分和容量从 8 KiB 扩展至 24 KiB，或按需为 IA 与 PS 各分配 2 块）。
 
-![源与目的地址安全重叠及动态静态随机存取存储器分区](figures/src_dst_overlap_sram.png)
+![统一 64 KiB SRAM 8-Bank 交叉开关与三路并发微架构](figures/unified_sram_bank_crossbar_detail.png)
 
-### 动态边界控制寄存器
+### 动态边界控制寄存器与物理交叉开关译码机制
 
-软件通过 AXI-Lite 控制寄存器组动态调整顶部跨层暂存区与底部输入激活/部分和区之间的物理边界：
+软件通过 [`npu_axil_reg_if.sv`](../rtl/axi_top/npu_axil_reg_if.sv) 中的 AXI-Lite 控制寄存器组动态调整顶部跨层暂存区与底部输入激活/部分和区之间的物理边界：
 
 | 寄存器名 | 字节偏移 | 访问属性 | 功能说明 |
 | --- | --- | --- | --- |
-| `REG_SHARED_TOTAL_BYTES` | `0x100` | 只读 | 共享物理存储池总字节容量（默认 65536） |
+| `REG_SHARED_TOTAL_BYTES` | `0x100` | 只读 | 扣除顶部暂存区后可供输入激活与部分和使用的有效共享总字节容量（`SHARED_TOTAL_BYTES - shared_scratch_bytes`，`scratch_banks = 0` 时为 65536） |
 | `REG_SHARED_BANK_BYTES` | `0x104` | 只读 | 单个物理存储体字节容量（FPGA 与统一 64 KiB 配置为 8192） |
 | `REG_SHARED_IA_BANKS` | `0x108` | 读/写 | 当前分配给输入激活区的物理存储体数量（合法值 1、2 或 4） |
 | `REG_SHARED_IA_BANK_MASK` | `0x10c` | 只读 | 在当前 `REG_SHARED_SCRATCH_BANKS` 约束下允许配置的输入激活块数位掩码 |
-| `REG_SHARED_SCRATCH_BANKS` | `0x118` | 读/写 | 分配给顶部跨层暂存区的物理存储体数量，对应 C 宏 `NPU_REG_SHARED_SCRATCH_BANKS` |
+| `REG_SHARED_SCRATCH_BANKS` | `0x118` | 读/写 | 分配给顶部跨层暂存区的物理存储体数量（合法值 `0..6`），对应 C 宏 `NPU_REG_SHARED_SCRATCH_BANKS` |
 | `REG_SHARED_SCRATCH_BYTES` | `0x11c` | 只读 | 当前生效的跨层暂存区字节容量（`cfg_shared_scratch_banks_q * SHARED_BANK_BYTES`） |
+| `REG_PS_POOL_BYTES` | `0x134` | 只读 | 扣除顶部暂存区与输入激活区后当前可供部分和使用的字节容量 |
+| `REG_IA_CACHE_BYTES` | `0x138` | 只读 | 当前分配给输入激活区的字节容量（`cfg_shared_ia_banks_q * SHARED_BANK_BYTES`） |
 
-在 `npu_axil_reg_if.sv` 中，配置合法性要求扣除顶部暂存区后的可用存储体数 `avail_banks = p_banks - cfg_scratch_banks` 满足 `cfg_ia_banks + cfg_scratch_banks + SHARED_MIN_PS_BANKS <= p_banks`（固定四通道模式下 `SHARED_MIN_PS_BANKS = 1`，轮转模式下为 4）。在 8 × 8 KiB 配置下，`REG_SHARED_SCRATCH_BANKS` 合法取值为 `0..6`（对应 0 至 48 KiB 暂存区容量），复位时按参数 `LOCAL_SRAM_RST_BANKS` 初始化（典型默认 6 块 48 KiB 暂存区，保留 1 块输入激活与 1 块部分和）。若软件增大 `REG_SHARED_SCRATCH_BANKS` 导致与当前 `REG_SHARED_IA_BANKS` 之和超出可用存储体上限，硬件在同一写周期内自动将 `cfg_shared_ia_banks_q` 回退为 1；当 `REG_SHARED_SCRATCH_BANKS` 写为 0 时，本地地址拦截关闭，全部 64 KiB 容量归输入激活与部分和共用。在硬件命令流模式下，驱动通过 `WAIT_IDLE` 指令等待前一层流水排空后顺序写入 `0x118` 与 `0x108`，完成无搬移跨层重分区。
+在 `npu_axil_reg_if.sv` 中，硬件对 `0x118`（`REG_SHARED_SCRATCH_BANKS`）与 `0x108`（`REG_SHARED_IA_BANKS`）的写入实施严格合法性校验：
+
+- **配额上限与错误应答**：扣除顶部暂存区后的可用存储体数 `avail_banks = p_banks - cfg_scratch_banks` 必须满足 `cfg_ia_banks + cfg_scratch_banks + SHARED_MIN_PS_BANKS <= p_banks`（固定四通道模式下 `SHARED_MIN_PS_BANKS = 1`，轮转模式下为 4）。在 8 × 8 KiB 配置下，`0x118` 的合法取值范围为 `0..6`（对应 0 至 48 KiB 暂存区容量），复位时按 `LOCAL_SRAM_RST_BANKS` 初始化（默认 6 块 48 KiB 暂存区，保留 1 块输入激活与 1 块部分和）。若在 NPU 忙（`npu_busy_q || i_cmd_busy`）期间写入，或写入值超出上限，接口返回 AXI-Lite `SLVERR`（`2'b10`）并保持原配置不变。
+- **自动回退联动**：当软件增大 `0x118` 且新值与当前 `cfg_shared_ia_banks_q` 之和超出 `p_banks - SHARED_MIN_PS_BANKS` 时，硬件在同一写周期内自动将 `cfg_shared_ia_banks_q` 回退为 `1`，避免出现短暂的非法边界态。在硬件命令流模式下，驱动通过 `WAIT_IDLE` 指令等待前一层流水排空后顺序写入 `0x118` 与 `0x108`，完成无搬移跨层重分区。
+
+`0x118` 与 `0x108` 输出的 `i_cfg_scratch_banks` 与 `i_cfg_ia_banks` 接入 `ia_ps_channel_ram.sv` 后，直接驱动物理 Bank 0 至 Bank 7 的三级交叉开关译码：
+
+1. **顶部 Scratchpad 直通译码（`bank_is_scratch[7:0]`）**：`bank_is_scratch[0]` 恒为 `0`，对物理块 `b = 1..7` 生成 `bank_is_scratch[b] = ((7 - b) < i_cfg_scratch_banks)`。当 `sp_bank_en = bank_is_scratch[b]` 为高时，该物理块的 4 个 128 位 × 128 行子段完全旁路 IA/PS 仲裁。12 位 Scratchpad 字地址 `i_sp_{rd,wr}_addr[11:0]` 按位拆解为：高 3 位 `sp_rel_bank = addr[11:9]`（经 `phys_b = 7 - sp_rel_bank` 自顶向下命中物理块）、中 2 位 `sp_chunk = addr[8:7]`（选通块内 4 个并行 128 位子段之一）、低 7 位 `sp_row = addr[6:0]`（索引子段内 128 行）。
+2. **底部 IA 双口交织译码（`Bank 0..(ia_layout_banks - 1)`）**：对 `b < p_max_ia_banks` 生成 `ia_selected = !sp_bank_en && (b < ia_layout_banks)`。`ia_layout_banks = 1` 时仅占用 Bank 0 并启用奇偶双 4 KiB 子体拆分（按 `row[0]` 分流，2 路 IA 端口访问不同奇偶行时零冲突）；`ia_layout_banks = 2` 时按 `addr[0]` 在 Bank 0 与 Bank 1 间 2 路低位交织；`ia_layout_banks = 4` 时按 `addr[1:0]` 在 Bank 0 至 Bank 3 间 4 路低位交织。
+3. **中部 PS 四通道并行译码（`Bank ia_layout_banks..(avail_banks - 1)`）**：部分和上限 `ps_bank_limit = avail_banks - ia_layout_banks`。4 路部分和端口（`channel = 0..3`）地址高段 `ps_{rd,wr}_hi = addr[11:7]` 与物理块偏移比对：满足 `!bank_is_scratch[b] && (ps_hi == b - ia_layout_banks)` 时命中物理块 `b`，4 个通道同时直连该物理块内的 4 个 128 位子段（`row = addr[6:0]`，写掩码恒为 `16'hFFFF`），单周期提供 512 位部分和读写带宽。
+
+### 典型分区配置对照与三路零冲突并发访存过程
+
+下表对照两种典型运行分区——`scratch_banks = 4`（32 KiB 暂存区 + 32 KiB 底部共享池，展示 `ia_banks = 2` 与 `ia_banks = 1` 两种底部细分）与 `scratch_banks = 6`（复位默认，48 KiB 暂存区 + 16 KiB 底部共享池，`ia_banks = 1`）下的寄存器读回值、物理 Bank 归属与向量任务复用映射：
+
+| 对比维度 | 实例 A1：`scratch_banks = 4, ia_banks = 2`（32 KiB + 32 KiB，与上图高亮一致） | 实例 A2：`scratch_banks = 4, ia_banks = 1`（中后段深通道卷积推荐） | 实例 B：`scratch_banks = 6, ia_banks = 1`（复位默认，48 KiB + 16 KiB） |
+| --- | --- | --- | --- |
+| `0x118` / `0x108` 配置值 | `4` / `2`（`avail_banks = 4`） | `4` / `1`（`avail_banks = 4`） | `6` / `1`（`avail_banks = 2`，唯一合法 IA 块数） |
+| `0x11C` / `0x100` / `0x138` / `0x134` 读回 | `0x8000` / `0x8000` / `0x4000` / `0x4000` | `0x8000` / `0x8000` / `0x2000` / `0x6000` | `0xC000` / `0x4000` / `0x2000` / `0x2000` |
+| `bank_is_scratch[7:0]` 位图 | `8'b1111_0000` | `8'b1111_0000` | `8'b1111_1100` |
+| Scratchpad 物理块与地址窗 | **Bank 7..4**（`sp_rel = 0..3`），`[0xF000_0000, 0xF000_8000)` | **Bank 7..4**（`sp_rel = 0..3`），`[0xF000_0000, 0xF000_8000)` | **Bank 7..2**（`sp_rel = 0..5`），`[0xF000_0000, 0xF000_C000)` |
+| PS 物理块与容量 | **Bank 3..2**（`ps_off = 1, 0`），16 KiB（256 × 512b 行） | **Bank 3..1**（`ps_off = 2, 1, 0`），24 KiB（384 × 512b 行） | **Bank 1**（`ps_off = 0`），8 KiB（128 × 512b 行） |
+| IA 物理块与交织模式 | **Bank 1..0**，16 KiB（`addr[0]` 2 路低位交织） | **Bank 0**，8 KiB（奇偶双 4 KiB 子体拆分） | **Bank 0**，8 KiB（奇偶双 4 KiB 子体拆分） |
+| VCE 向量任务复用映射 | 权重占 IA 口 0（**Bank 0..1**），累加占 PS 四口（**Bank 2..3**），顶部 **Bank 7..4** 持续直通 | 权重占 IA 口 0（**Bank 0**），累加占 PS 四口（**Bank 1..3**），顶部 **Bank 7..4** 持续直通 | 权重占 IA 口 0（**Bank 0**），累加占 PS 四口（**Bank 1**），顶部 **Bank 7..2** 持续直通 |
+| 三路物理块集合互斥关系 | `{7,6,5,4} ∩ {3,2} ∩ {1,0} = ∅` | `{7,6,5,4} ∩ {3,2,1} ∩ {0} = ∅` | `{7,6,5,4,3,2} ∩ {1} ∩ {0} = ∅` |
+
+在上述两种配置下，任意时钟周期内的三路并发访存过程均实现物理隔离与零仲裁气泡：
+
+- **实例 A1（`scratch_banks = 4, ia_banks = 2`）单拍三路并发**：在同一时钟上升沿，① `npu_local_sram_router` 拦截对 `0xF000_2040` 的片上读事务，将 64 位拍地址 `0x408` 右移 1 位得到 128 位字地址 `12'h204`（`sp_rel = 1`、`chunk = 0`、`row = 4`），直连物理 **Bank 6** 的子段 0，并锁存 `sp_rd_phys_bank_q = 6`、`sp_rd_chunk_q = 0`；② `ps_frame_store` 对逻辑行 `ps_off = 0, row = 12` 发起 4 通道 512 位部分和累加读写，命中物理 **Bank 2** 内部 4 个并行子段，锁存 `ps_return_select_q[3:0] = 2`；③ `ia_loader` 通过双 IA 端口同时读取偶数与奇数逻辑字，按 `addr[0]` 分别命中物理 **Bank 0** 与 **Bank 1**，向 16 × 16 脉动阵列喂送输入激活。三路访问落在完全不相交的物理 Bank 集合，各自 1R1W 端口同步触发，下一拍经 `o_sp_rd_data`、`o_ps_read_data[3:0]` 与 `o_ia_read_data[1:0]` 独立返回。
+- **实例 B（`scratch_banks = 6, ia_banks = 1`）单拍三路并发**：当网络前段需要 48 KiB 暂存区容纳高分辨率激活时，① `npu_local_sram_router` 拦截对高地址段 `0xF000_A080` 的写事务，对应 128 位字地址 `12'hA08`（`sp_rel = 5`、`chunk = 0`、`row = 8`），经 `phys_b = 7 - 5 = 2` 零等待写入物理 **Bank 2**；② `ps_frame_store`（或向量模式下的 `vector_shared_store`）对物理 **Bank 1** 内的 4 个并行子段执行 512 位部分和读写；③ `ia_loader`（或 VCE 权重端口）访问物理 **Bank 0**，双端口按 `row[0]` 分别命中奇偶两个 4 KiB 子体。从实例 B 切换至实例 A1/A2 时，位于 `[0xF000_0000, 0xF000_8000)` 的活跃特征图始终驻留在物理 **Bank 7..4**，仅释放 **Bank 2..3** 划归底部共享池，实现跨层零数据搬移重分区。
+
+![源与目的地址安全重叠及动态静态随机存取存储器分区](figures/src_dst_overlap_sram.png)
 
 ## 本地地址窗路由与位宽桥接
 
 [`npu_local_sram_router.sv`](../rtl/axi_top/npu_local_sram_router.sv) 部署在 NPU 合并 AXI4 主端口（`s_axi_*`）与外部 AXI4 互联总线（`m_ext_axi_*`）之间，直接桥接至 `npu_top` 内部唯一 64 KiB 统一共享存储池的 128 位跨层暂存区端口。
 
-### 地址拦截规则
+### `0xF000_0000` 地址拦截规则
 
-模块默认参数为 `BUS_WIDTH = 64`、`LOCAL_SRAM_BYTES = 65536`、`LOCAL_BASE_ADDR = 32'hF000_0000`。有效窗口长度 `eff_sram_bytes` 取动态输入 `i_local_sram_bytes` 与 `LOCAL_SRAM_BYTES` 的较小值，窗口上界为 `local_end_addr = LOCAL_BASE_ADDR + eff_sram_bytes`。每笔 AXI4 读地址（`s_axi_araddr`）与写地址（`s_axi_awaddr`）均由组合函数 `is_local_addr` 判定：
+模块默认参数为 `BUS_WIDTH = 64`、`LOCAL_SRAM_BYTES = 65536`、`LOCAL_BASE_ADDR = 32'hF000_0000`。有效窗口长度 `eff_sram_bytes` 取动态输入 `i_local_sram_bytes`（来自 `0x11C`）与 `LOCAL_SRAM_BYTES` 的较小值，窗口上界为 `local_end_addr = LOCAL_BASE_ADDR + eff_sram_bytes`。每笔 AXI4 读地址（`s_axi_araddr`）与写地址（`s_axi_awaddr`）均由组合函数 `is_local_addr` 判定：
 
-- 仅当 `eff_sram_bytes != 0` 且 `LOCAL_BASE_ADDR <= addr < local_end_addr` 时判定命中本地暂存区；
+- 仅当 `eff_sram_bytes != 0` 且 `LOCAL_BASE_ADDR <= addr < local_end_addr` 时判定命中本地暂存区（例如 `scratch_banks = 4` 时拦截 `[0xF000_0000, 0xF000_8000)`，`scratch_banks = 6` 时拦截 `[0xF000_0000, 0xF000_C000)`）；
 - 命中事务由本地桥接通道直接处理，不向外部 AXI4 总线发出 `m_ext_axi_arvalid` 或 `m_ext_axi_awvalid`；
-- 未命中事务零气泡直通外部 AXI4 总线；当 `ENABLE_LOCAL_SRAM = 0`、`LOCAL_SRAM_BYTES = 0` 或运行时 `i_local_sram_bytes = 0` 时，全部访问均透传至外部主存。
+- 未命中事务零气泡直通外部 AXI4 总线；当 `ENABLE_LOCAL_SRAM = 0`、`LOCAL_SRAM_BYTES = 0` 或运行时 `i_local_sram_bytes = 0`（`0x118` 写为 `0`）时，全部访问均透传至外部主存。
 
-### 顺序读写队列与位宽转换
+### 顺序读写队列与 64b↔128b 位宽桥接原理
 
-路由器在写路径与读路径分别维护深度为 8 的顺序事务队列（`WR_Q_DEPTH = 8`、`RD_Q_DEPTH = 8`），以保证本地暂存区事务与外部主存事务严格按 AXI4 发出顺序返回响应：
+路由器在写路径与读路径分别维护深度为 8 的顺序事务队列（`WR_Q_DEPTH = 8`、`RD_Q_DEPTH = 8`），确保混合发出本地暂存区事务与外部主存事务时，读数据通道与写响应通道严格遵循 AXI4 顺序返回语义。在 64 位总线配置下，每拍字节偏移为 `BEAT_SHIFT = $clog2(8) = 3`，64 位拍地址宽度 `SRAM_ADDR_W = 13`（取 `addr[15:3]`），对应统一存储池 12 位 128 位字地址 `SP_ADDR_WIDTH = 12`（取拍地址高 12 位 `[12:1]`）：
 
-- **写路径（64 位至 128 位扩展，零等待突发写）**：写地址握手后记录 `wr_q_local` 与 64 位拍基址 `s_axi_awaddr[BEAT_SHIFT +: SRAM_ADDR_W]`。本地写数据拍直接置高 `s_axi_wready` 接收数据，并按 64 位拍地址自增 `wr_w_beat_addr`；送往统一存储池的 128 位字地址取 `wr_w_beat_addr[SRAM_ADDR_W-1:1]`，写数据复制为 `{s_axi_wdata, s_axi_wdata}`，16 位字节掩码依据最低位 `wr_w_beat_addr[0]` 生成 `{s_axi_wstrb, 8'h00}`（高 64 位半字）或 `{8'h00, s_axi_wstrb}`（低 64 位半字）。末拍写入完成后，本地写响应计数器 `wr_local_b_cnt_q` 递增并按队首顺序返回 `2'b00`（`OKAY`）。
-- **读路径（128 位至 64 位截选，单周期同步读）**：读地址握手后记录 `rd_q_local`、起始拍地址与突发长度 `s_axi_arlen`。状态机在队首命中本地暂存区时连续驱动 `o_sp_rd_en` 与 128 位字地址 `sram_raddr[SRAM_ADDR_W-1:1]`，并在同拍将低位半字选择标志 `sram_raddr[0]` 寄存至 `loc_r_lane_q`；下一时钟周期根据 `loc_r_lane_q` 从 `i_sp_rd_data` 中选出 `[127:64]` 或 `[63:0]` 驱动 `s_axi_rdata`，同时支持连续本地读突发无缝衔接。
+- **写路径（64 位至 128 位扩展，零等待突发写）**：写地址握手后将 `aw_is_local` 与起始 64 位拍地址 `s_axi_awaddr[15:3]` 压入写队列。队首命中本地暂存区时，路由器直接置高 `s_axi_wready = 1'b1` 零等待接收写数据拍，并随每拍自增 `wr_w_beat_addr`。桥接层通过如下组合映射驱动统一存储池写端口：
+  - 128 位字地址：`o_sp_wr_addr = wr_w_beat_addr[12:1]`；
+  - 128 位写数据复制：`o_sp_wr_data = {s_axi_wdata, s_axi_wdata}`；
+  - 16 位逐字节写掩码：`o_sp_wr_mask = wr_w_beat_addr[0] ? {s_axi_wstrb, 8'h00} : {8'h00, s_axi_wstrb}`（偶拍写入低 8 字节，奇拍写入高 8 字节，不干扰同一 128 位字的另一半）。
+  末拍（`s_axi_wlast`）写入完成后，本地写响应计数 `wr_local_b_cnt_q` 递增并按队首顺序返回 `s_axi_bresp = 2'b00`（`OKAY`）。
+- **读路径（128 位至 64 位截选，单周期同步读）**：读地址握手后将 `ar_is_local`、起始 64 位拍地址与突发长度 `s_axi_arlen` 压入读队列。队首命中本地暂存区时，读状态机驱动 `o_sp_rd_en = 1'b1` 与 `o_sp_rd_addr = sram_raddr[12:1]`，同时在同拍将半字选择位 `sram_raddr[0]` 寄存至 `loc_r_lane_q`；下一时钟周期统一存储池同步返回 128 位数据 `i_sp_rd_data`，路由器直接按 `loc_r_lane_q ? i_sp_rd_data[127:64] : i_sp_rd_data[63:0]` 选通 64 位返回 `s_axi_rdata`，并支持连续本地读突发零气泡衔接。
 
 ![三路共享静态随机存取存储器仲裁与地址重叠时序](figures/timing_sram_router_overlap.png)
 
