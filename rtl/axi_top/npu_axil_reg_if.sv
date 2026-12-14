@@ -132,6 +132,17 @@ module npu_axil_reg_if #(
     output wire [15:0]                  o_cmd_count /* 命令流命令条数。 */,
     output wire                         o_cmd_start_pulse /* 命令流启动单拍脉冲。 */,
     output wire [1:0]                   o_npu_last_err /* 最近一次 NPU 核心错误码。 */,
+    output wire                         cfg_fuse_add_en,
+    output wire [31:0]                  cfg_fuse_rhs_base,
+    output wire signed [8:0]            cfg_fuse_in1_zp,
+    output wire signed [8:0]            cfg_fuse_in2_zp,
+    output wire signed [7:0]            cfg_fuse_out_zp,
+    output wire signed [7:0]            cfg_fuse_act_min,
+    output wire signed [7:0]            cfg_fuse_act_max,
+    output wire signed [31:0]           cfg_fuse_out_mult,
+    output wire [5:0]                   cfg_fuse_s0_shift,
+    output wire [5:0]                   cfg_fuse_s1_shift,
+    output wire [5:0]                   cfg_fuse_s2_shift,
 
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */
@@ -214,6 +225,11 @@ module npu_axil_reg_if #(
     localparam logic [6:0] REG_CMD_BASE_ADDR      = 7'h54; // 0x150, R/W
     localparam logic [6:0] REG_CMD_CTRL           = 7'h55; // 0x154, R/W + W1P[0]
     localparam logic [6:0] REG_CMD_STATUS         = 7'h56; // 0x158, RO + W1C[2]
+    localparam logic [6:0] REG_FUSE_CTRL          = 7'h57; // 0x15c, R/W
+    localparam logic [6:0] REG_FUSE_RHS_BASE      = 7'h58; // 0x160, R/W
+    localparam logic [6:0] REG_FUSE_ZP            = 7'h59; // 0x164, R/W
+    localparam logic [6:0] REG_FUSE_OUT_MULT      = 7'h5a; // 0x168, R/W
+    localparam logic [6:0] REG_FUSE_OUT_SHIFT     = 7'h5b; // 0x16c, R/W
 
     localparam logic [REG_WIDTH-1:0] NPU_ID          = 32'h4e50_5531;
     localparam logic [31:0]          ZO_SEED_RESET   = 32'h2468_ACE1;
@@ -332,9 +348,31 @@ module npu_axil_reg_if #(
     logic                              cmd_irq_en_q;
     logic                              cmd_start_pulse_q;
     logic                              cmd_done_sticky_q;
+    logic                              cfg_fuse_add_en_q;
+    logic [31:0]                       cfg_fuse_rhs_base_q;
+    logic signed [8:0]                 cfg_fuse_in1_zp_q;
+    logic signed [8:0]                 cfg_fuse_in2_zp_q;
+    logic signed [7:0]                 cfg_fuse_out_zp_q;
+    logic signed [7:0]                 cfg_fuse_act_min_q;
+    logic signed [7:0]                 cfg_fuse_act_max_q;
+    logic signed [31:0]                cfg_fuse_out_mult_q;
+    logic [5:0]                        cfg_fuse_s0_shift_q;
+    logic [5:0]                        cfg_fuse_s1_shift_q;
+    logic [5:0]                        cfg_fuse_s2_shift_q;
 
     // 输出端口显式连续赋值
     assign calc_start                = calc_start_int;
+    assign cfg_fuse_add_en           = cfg_fuse_add_en_q;
+    assign cfg_fuse_rhs_base         = cfg_fuse_rhs_base_q;
+    assign cfg_fuse_in1_zp           = cfg_fuse_in1_zp_q;
+    assign cfg_fuse_in2_zp           = cfg_fuse_in2_zp_q;
+    assign cfg_fuse_out_zp           = cfg_fuse_out_zp_q;
+    assign cfg_fuse_act_min          = cfg_fuse_act_min_q;
+    assign cfg_fuse_act_max          = cfg_fuse_act_max_q;
+    assign cfg_fuse_out_mult         = cfg_fuse_out_mult_q;
+    assign cfg_fuse_s0_shift         = cfg_fuse_s0_shift_q;
+    assign cfg_fuse_s1_shift         = cfg_fuse_s1_shift_q;
+    assign cfg_fuse_s2_shift         = cfg_fuse_s2_shift_q;
     assign cfg_conv_enable           = cfg_conv_enable_int;
     assign cfg_vector_enable         = cfg_vector_enable_int;
     assign cfg_vector_op             = cfg_vector_op_int;
@@ -675,6 +713,11 @@ module npu_axil_reg_if #(
                 REG_ZO_CLZ_STAT:       read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
                 REG_CMD_BASE_ADDR:     read_data_next = cmd_base_addr_q;
                 REG_CMD_CTRL:          read_data_next = {cmd_count_q, 14'd0, cmd_irq_en_q, 1'b0};
+                REG_FUSE_CTRL:         read_data_next = {cfg_fuse_act_max_q, cfg_fuse_act_min_q, cfg_fuse_out_zp_q, 7'd0, cfg_fuse_add_en_q};
+                REG_FUSE_RHS_BASE:     read_data_next = cfg_fuse_rhs_base_q;
+                REG_FUSE_ZP:           read_data_next = {7'd0, cfg_fuse_in2_zp_q, 7'd0, cfg_fuse_in1_zp_q};
+                REG_FUSE_OUT_MULT:     read_data_next = cfg_fuse_out_mult_q;
+                REG_FUSE_OUT_SHIFT:    read_data_next = {10'd0, cfg_fuse_s2_shift_q, 2'd0, cfg_fuse_s1_shift_q, 2'd0, cfg_fuse_s0_shift_q};
                 REG_CMD_STATUS:        read_data_next = {i_cmd_rem, 10'd0, 1'b1, i_cmd_err, cmd_done_sticky_q,
                                                          i_cmd_busy, (!i_cmd_busy && !npu_busy_q && npu_sa_ready)};
                 default:               read_data_next = '0;
@@ -783,6 +826,17 @@ module npu_axil_reg_if #(
             cmd_irq_en_q                  <= 1'b0;
             cmd_start_pulse_q             <= 1'b0;
             cmd_done_sticky_q             <= 1'b0;
+            cfg_fuse_add_en_q             <= 1'b0;
+            cfg_fuse_rhs_base_q           <= 32'd0;
+            cfg_fuse_in1_zp_q             <= 9'sd0;
+            cfg_fuse_in2_zp_q             <= 9'sd0;
+            cfg_fuse_out_zp_q             <= 8'sd0;
+            cfg_fuse_act_min_q            <= -8'sd128;
+            cfg_fuse_act_max_q            <= 8'sd127;
+            cfg_fuse_out_mult_q           <= 32'sd0;
+            cfg_fuse_s0_shift_q           <= 6'd0;
+            cfg_fuse_s1_shift_q           <= 6'd0;
+            cfg_fuse_s2_shift_q           <= 6'd0;
         end else begin
             calc_start_int         <= 1'b0;
             zo_seed_load_pulse_int <= 1'b0;
@@ -1154,6 +1208,35 @@ module npu_axil_reg_if #(
                         if (wr_strb[1]) cfg_zo_seed_int[15:8]  <= wr_data[15:8];
                         if (wr_strb[2]) cfg_zo_seed_int[23:16] <= wr_data[23:16];
                         if (wr_strb[3]) cfg_zo_seed_int[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_CTRL: begin
+                        if (wr_strb[0]) cfg_fuse_add_en_q  <= wr_data[0];
+                        if (wr_strb[1]) cfg_fuse_out_zp_q  <= $signed(wr_data[15:8]);
+                        if (wr_strb[2]) cfg_fuse_act_min_q <= $signed(wr_data[23:16]);
+                        if (wr_strb[3]) cfg_fuse_act_max_q <= $signed(wr_data[31:24]);
+                    end
+                    REG_FUSE_RHS_BASE: begin
+                        if (wr_strb[0]) cfg_fuse_rhs_base_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_rhs_base_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_rhs_base_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_rhs_base_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_ZP: begin
+                        if (wr_strb[0]) cfg_fuse_in1_zp_q[7:0] <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_in1_zp_q[8]   <= wr_data[8];
+                        if (wr_strb[2]) cfg_fuse_in2_zp_q[7:0] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_in2_zp_q[8]   <= wr_data[24];
+                    end
+                    REG_FUSE_OUT_MULT: begin
+                        if (wr_strb[0]) cfg_fuse_out_mult_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_out_mult_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_out_mult_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_out_mult_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_OUT_SHIFT: begin
+                        if (wr_strb[0]) cfg_fuse_s0_shift_q <= wr_data[5:0];
+                        if (wr_strb[1]) cfg_fuse_s1_shift_q <= wr_data[13:8];
+                        if (wr_strb[2]) cfg_fuse_s2_shift_q <= wr_data[21:16];
                     end
                     REG_ZO_SCALAR: begin
                         if (wr_strb[0]) cfg_zo_diff_i8_int        <= wr_data[7:0];

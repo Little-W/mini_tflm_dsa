@@ -335,6 +335,7 @@ module axi_linear_block_dma #(
     input wire [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
     input wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
     input wire rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
+    input wire rd_bypass_guard = 1'b0,
     input wire signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
     output wire rd_busy /* 块读取：块传输正在执行 */,
     output wire rd_done /* 块读取：本次块传输完成 */,
@@ -358,6 +359,7 @@ module axi_linear_block_dma #(
     // AXI4 主设备读地址通道
     output wire m_axi_arvalid /* 存储侧 AXI：读地址请求有效 */,
     input wire m_axi_arready /* 存储侧 AXI：可接收读地址请求 */,
+    output wire m_axi_ar_bypass_guard,
     output wire [  REG_WIDTH-1:0] m_axi_araddr /* 存储侧 AXI：读突发首字节地址 */,
     output wire [            7:0] m_axi_arlen /* 存储侧 AXI：读突发传输拍数减一 */,
     output wire [            2:0] m_axi_arsize /* 存储侧 AXI：每个读数据拍字节数的二进制对数 */,
@@ -511,6 +513,7 @@ module axi_linear_block_dma #(
     assign rd_context_increment = rd_context_count + context_count_t'(1);
     assign rd_context_decrement = rd_context_count - context_count_t'(1);
     logic rd_issue_active;
+    logic rd_bypass_guard_q;
     logic [ADDR_LSB-1:0] rd_cfg_base_off;
     logic [REG_WIDTH-1:0] rd_cfg_row_stride;
     row_count_t rd_cfg_rows;
@@ -648,6 +651,7 @@ module axi_linear_block_dma #(
     assign m_axi_arburst = 2'b01;
     assign rd_arvalid_int = rd_arvalid_r && rd_outs_has_space_q;
     assign m_axi_arvalid = rd_arvalid_int;
+    assign m_axi_ar_bypass_guard = rd_bypass_guard_q;
     assign m_axi_araddr = rd_araddr_r;
     assign m_axi_arlen = rd_arlen_r;
     assign m_axi_rready = rd_active;
@@ -822,6 +826,7 @@ module axi_linear_block_dma #(
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_issue_active <= 1'b0;
+            rd_bypass_guard_q <= 1'b0;
             rd_issue_phase <= RD_ISSUE_IDLE;
             rd_arvalid_r <= 1'b0;
             rd_araddr_r <= '0;
@@ -836,6 +841,7 @@ module axi_linear_block_dma #(
             rd_merge_hi_q <= '0;
         end else if (rd_accept_start) begin
             rd_issue_active <= 1'b1;
+            rd_bypass_guard_q <= rd_bypass_guard;
             rd_issue_phase <= rd_merge_need_mul ? RD_ISSUE_MERGE_LO : RD_ISSUE_LIMIT;
             rd_arvalid_r <= 1'b0;
             rd_issue_all_rows_q <= 1'b0;

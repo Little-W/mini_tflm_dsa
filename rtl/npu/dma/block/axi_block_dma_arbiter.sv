@@ -629,6 +629,7 @@
     logic [8-1:0] rd_dma_burst_len_m1_q;
     logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_dma_slot_id_q;
     logic rd_dma_use_16bits_q;
+    logic rd_dma_bypass_guard_q;
     logic signed [DATA_WIDTH-1:0] rd_dma_lhs_zp_q;
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -646,6 +647,7 @@
             rd_dma_burst_len_m1_q <= '0;
             rd_dma_slot_id_q <= '0;
             rd_dma_use_16bits_q <= '0;
+            rd_dma_bypass_guard_q <= 1'b0;
             rd_dma_lhs_zp_q <= '0;
         end else begin
             // Abort releases the registered descriptor before DMA acceptance.
@@ -666,6 +668,7 @@
                 rd_dma_burst_len_m1_q <= rd_dma_burst_len_m1;
                 rd_dma_slot_id_q <= rd_dma_slot_id;
                 rd_dma_use_16bits_q <= rd_dma_use_16bits;
+                rd_dma_bypass_guard_q <= (rd_command_client == C_DW);
                 rd_dma_lhs_zp_q <= rd_dma_lhs_zp;
             end
         end
@@ -726,6 +729,7 @@
         .rd_slot_id         (rd_dma_slot_id_q),
         .rd_use_16bits      (rd_dma_use_16bits_q),
         .rd_lhs_zp          (rd_dma_lhs_zp_q),
+        .rd_bypass_guard    (rd_dma_bypass_guard_q),
         .rd_busy            (rd_dma_busy),
         .rd_done            (rd_dma_done),
         .rd_finish_beat     (),

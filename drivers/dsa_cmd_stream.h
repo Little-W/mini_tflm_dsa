@@ -16,6 +16,14 @@ extern "C" {
 #define DSA_CMD_OP_END        2u
 #define DSA_CMD_OP_BURST_NEXT 3u
 
+#ifndef NPU_REG_FUSE_CTRL
+#define NPU_REG_FUSE_CTRL      0x15cu
+#define NPU_REG_FUSE_RHS_BASE  0x160u
+#define NPU_REG_FUSE_ZP        0x164u
+#define NPU_REG_FUSE_OUT_MULT  0x168u
+#define NPU_REG_FUSE_OUT_SHIFT 0x16cu
+#endif
+
 #ifndef DSA_CMD_STREAM_TIMEOUT
 #define DSA_CMD_STREAM_TIMEOUT 4000000u
 #endif
@@ -170,6 +178,69 @@ static inline int dsa_cmd_builder_emit_softmax(
     dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_OP, DSA_SOFTMAX_OPCODE));
     dsa_cmd_builder_push(b, dsa_cmd_write_reg(
         NPU_REG_CTRL, NPU_CTRL_START | NPU_CTRL_IRQ_ENABLE | NPU_CTRL_VECTOR_ENGINE));
+    return 1;
+}
+
+static inline int dsa_cmd_builder_emit_fuse_disable(dsa_cmd_builder_t *b)
+{
+    if (!b || b->count + 1u > b->capacity) return 0;
+    return dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_CTRL, 0u));
+}
+
+static inline int dsa_cmd_builder_emit_conv_add_fused(
+    dsa_cmd_builder_t *b, const dsa_prepared_t *p_conv,
+    const dsa_prepared_add_s8_t *p_add,
+    uint32_t input_addr, uint32_t rhs_addr, uint32_t output_addr,
+    uint32_t *out_lhs_idx, uint32_t *out_conv_in_idx, uint32_t *out_dst_idx)
+{
+    uint32_t i;
+    uint32_t burst_cmds;
+    uint32_t has_mem_policy;
+    uint32_t fuse_ctrl, fuse_zp, fuse_shift;
+    uint32_t s0, s1, s2;
+    if (!b || !p_conv || p_conv->valid != DSA_PREPARED_VALID ||
+        !p_add || p_add->valid != DSA_PREPARED_VALID) return 0;
+    has_mem_policy = (p_conv->memory_policy_valid && !(p_conv->ctrl & NPU_CTRL_VECTOR_ENGINE)) ? 1u : 0u;
+    burst_cmds = p_conv->register_count + 10u + (p_conv->spatial ? 1u : 0u) +
+                 (has_mem_policy ? (1u + (p_conv->ia_bank_count ? 1u : 0u)) : 0u);
+    if (b->count + burst_cmds + 1u > b->capacity) return 0;
+    if (!dsa_cmd_builder_push(b, dsa_cmd_burst_next(burst_cmds))) return 0;
+    if (has_mem_policy) {
+        if (p_conv->ia_bank_count) {
+            dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_IA_BANKS, p_conv->ia_bank_count));
+        }
+        dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_PS_CONTROL, p_conv->ps_control));
+    }
+    for (i = 0u; i < p_conv->register_count; ++i) {
+        dsa_cmd_builder_push(b, dsa_cmd_write_reg(p_conv->registers[i].offset,
+                                                  p_conv->registers[i].value));
+    }
+    if (out_lhs_idx) *out_lhs_idx = b->count;
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_LHS_BASE, input_addr));
+    if (out_dst_idx) *out_dst_idx = b->count;
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_DST_BASE, output_addr));
+    if (p_conv->spatial) {
+        if (out_conv_in_idx) *out_conv_in_idx = b->count;
+        dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_CONV_INPUT_BASE, input_addr));
+    }
+    fuse_ctrl = 1u |
+                (((uint32_t)(uint8_t)p_add->output_offset) << 8) |
+                (((uint32_t)(uint8_t)p_add->activation_min) << 16) |
+                (((uint32_t)(uint8_t)p_add->activation_max) << 24);
+    fuse_zp = (((uint32_t)p_add->quantization.input1_offset) & 0x1FFu) |
+              ((((uint32_t)p_add->quantization.input2_offset) & 0x1FFu) << 16);
+    s0 = (uint32_t)(31 - p_add->quantization.input1_shift - p_add->quantization.left_shift) & 0x3Fu;
+    s1 = (uint32_t)(31 - p_add->quantization.input2_shift - p_add->quantization.left_shift) & 0x3Fu;
+    s2 = (uint32_t)(31 - p_add->quantization.output_shift) & 0x3Fu;
+    fuse_shift = s0 | (s1 << 8) | (s2 << 16);
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT1_MULT, (uint32_t)p_add->quantization.input1_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_VECTOR_ADD_INPUT2_MULT, (uint32_t)p_add->quantization.input2_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_RHS_BASE, rhs_addr));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_ZP, fuse_zp));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_OUT_MULT, (uint32_t)p_add->quantization.output_multiplier));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_OUT_SHIFT, fuse_shift));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_FUSE_CTRL, fuse_ctrl));
+    dsa_cmd_builder_push(b, dsa_cmd_write_reg(NPU_REG_CTRL, p_conv->ctrl));
     return 1;
 }
 

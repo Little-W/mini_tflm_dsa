@@ -91,6 +91,19 @@ module npu_top #(
     input wire signed [7:0]  cfg_zo_diff_i8 = 8'sd0,
     input wire signed [15:0] cfg_zo_neg_lr_q8 = 16'sd0,
     input wire        i_lbist_en = 1'b0,
+    input wire        cfg_fuse_add_en = 1'b0,
+    input wire [31:0] cfg_fuse_rhs_base = 32'd0,
+    input wire signed [8:0]  cfg_fuse_in1_zp = 9'sd0,
+    input wire signed [8:0]  cfg_fuse_in2_zp = 9'sd0,
+    input wire signed [7:0]  cfg_fuse_out_zp = 8'sd0,
+    input wire signed [7:0]  cfg_fuse_act_min = -8'sd128,
+    input wire signed [7:0]  cfg_fuse_act_max = 8'sd127,
+    input wire signed [31:0] cfg_fuse_in1_mult = 32'sd0,
+    input wire signed [31:0] cfg_fuse_in2_mult = 32'sd0,
+    input wire signed [31:0] cfg_fuse_out_mult = 32'sd0,
+    input wire [5:0]  cfg_fuse_s0_shift = 6'd0,
+    input wire [5:0]  cfg_fuse_s1_shift = 6'd0,
+    input wire [5:0]  cfg_fuse_s2_shift = 6'd0,
     output wire [4:0]      zo_clz_k_out,
     output wire [31:0]     zo_l1_abs_acc,
     output wire [31:0]     o_zo_lfsr_state,
@@ -717,6 +730,13 @@ module npu_top #(
     logic [$clog2(SHARED_DMA_SIZE)-1:0] dw_rd_col_base;
     logic [BUS_WIDTH-1:0] dw_rd_raw_data;
     logic dw_rd_raw_valid;
+    logic        fuse_dw_rd_req;
+    logic        fuse_dw_rd_start;
+    logic [31:0] fuse_dw_rd_base_addr;
+    logic [31:0] fuse_dw_rd_row_stride;
+    logic [31:0] fuse_dw_rd_rows_to_read;
+    logic [31:0] fuse_dw_rd_valid_cols;
+    logic [7:0]  fuse_dw_rd_burst_len_m1;
 
     logic dw_wr_req;
     logic dw_wr_granted;
@@ -1082,10 +1102,15 @@ module npu_top #(
         .win_req_valid,.win_req_ready,.win_req_p0,.win_req_q0,.win_req_cols,.win_req_tag,
         .win_rsp_valid,.win_rsp_ready,.win_rsp_tag,.win_rsp_col,.win_rsp_data,.win_rsp_mask,
         .win_rsp_last,.win_rsp_error,.win_busy,
-        .dw_req(dw_rd_req && !abort_pending), .dw_granted(dw_rd_granted), .dw_start(dw_rd_start),
-        .dw_base_addr(dw_rd_base_addr), .dw_row_stride(dw_rd_row_stride),
-        .dw_rows_to_read(dw_rd_rows_to_read), .dw_valid_cols(dw_rd_valid_cols),
-        .dw_burst_len_m1(dw_rd_burst_len_m1), .dw_use_16bits(dw_rd_use_16bits),
+        .dw_req((run_vector ? dw_rd_req : fuse_dw_rd_req) && !abort_pending),
+        .dw_granted(dw_rd_granted),
+        .dw_start(run_vector ? dw_rd_start : fuse_dw_rd_start),
+        .dw_base_addr(run_vector ? dw_rd_base_addr : fuse_dw_rd_base_addr),
+        .dw_row_stride(run_vector ? dw_rd_row_stride : fuse_dw_rd_row_stride),
+        .dw_rows_to_read(run_vector ? dw_rd_rows_to_read : fuse_dw_rd_rows_to_read),
+        .dw_valid_cols(run_vector ? dw_rd_valid_cols : fuse_dw_rd_valid_cols),
+        .dw_burst_len_m1(run_vector ? dw_rd_burst_len_m1 : fuse_dw_rd_burst_len_m1),
+        .dw_use_16bits(run_vector ? dw_rd_use_16bits : 1'b0),
         .dw_busy(dw_rd_busy), .dw_done(dw_rd_done), .dw_error(dw_rd_error),
         .dw_data(vector_dma_data), .dw_valid(dw_rd_valid), .dw_col_base(dw_rd_col_base),
         .dw_raw_data(dw_rd_raw_data), .dw_raw_valid(dw_rd_raw_valid),
@@ -1776,7 +1801,32 @@ module npu_top #(
         .o_oa_dma_src_wvalid(oa_dma_src_wvalid),
         .i_oa_dma_src_wready(oa_dma_src_wready),
         .i_oa_dma_busy(oa_dma_busy),
-        .i_oa_dma_done(oa_dma_done)
+        .i_oa_dma_done(oa_dma_done),
+        .i_fuse_add_en(cfg_fuse_add_en),
+        .i_fuse_rhs_base(cfg_fuse_rhs_base),
+        .i_fuse_in1_zp(cfg_fuse_in1_zp),
+        .i_fuse_in2_zp(cfg_fuse_in2_zp),
+        .i_fuse_out_zp(cfg_fuse_out_zp),
+        .i_fuse_act_min(cfg_fuse_act_min),
+        .i_fuse_act_max(cfg_fuse_act_max),
+        .i_fuse_in1_mult(cfg_fuse_in1_mult),
+        .i_fuse_in2_mult(cfg_fuse_in2_mult),
+        .i_fuse_out_mult(cfg_fuse_out_mult),
+        .i_fuse_s0_shift(cfg_fuse_s0_shift),
+        .i_fuse_s1_shift(cfg_fuse_s1_shift),
+        .i_fuse_s2_shift(cfg_fuse_s2_shift),
+        .o_fuse_dw_rd_req(fuse_dw_rd_req),
+        .o_fuse_dw_rd_start(fuse_dw_rd_start),
+        .i_fuse_dw_rd_granted(dw_rd_granted && !run_vector),
+        .o_fuse_dw_rd_base_addr(fuse_dw_rd_base_addr),
+        .o_fuse_dw_rd_row_stride(fuse_dw_rd_row_stride),
+        .o_fuse_dw_rd_rows_to_read(fuse_dw_rd_rows_to_read),
+        .o_fuse_dw_rd_valid_cols(fuse_dw_rd_valid_cols),
+        .o_fuse_dw_rd_burst_len_m1(fuse_dw_rd_burst_len_m1),
+        .i_fuse_dw_rd_done(dw_rd_done && !run_vector),
+        .i_fuse_dw_rd_error(dw_rd_error && !run_vector),
+        .i_fuse_dw_rd_raw_data(dw_rd_raw_data),
+        .i_fuse_dw_rd_raw_valid(dw_rd_raw_valid && !run_vector)
     );
 
     npu_operand_cache_bridge #(

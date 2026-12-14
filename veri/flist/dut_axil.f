@@ -39,6 +39,7 @@
 +incdir+../../include
 +incdir+../../rtl/npu/ps_compact
 ../../rtl/axi_top/npu_cmd_fetcher.sv
+../../rtl/axi_top/npu_local_sram_router.sv
 ../../rtl/axi_top/npu_axil_reg_if.sv
 ../../rtl/axi_top/npu_axil_top.sv
 ../../rtl/axi_top/axil_top_with_ram.sv
@@ -87,6 +88,7 @@
 ../../rtl/npu/writeback/requant/vec_requant.sv
 ../../rtl/npu/writeback/bridge/ps_result_ring_bridge.sv
 ../../rtl/npu/writeback/packer/requant_to_oa_packer.sv
+../../rtl/npu/writeback/fusion/npu_fusion_add.sv
 ../../rtl/npu/writeback/requant/requant_shift_pipeline.sv
 ../../rtl/npu/writeback/requant/requant_shared_multiplier.sv
 ../../rtl/npu/writeback/requant/requant_compute_lane.sv

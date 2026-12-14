@@ -153,6 +153,7 @@ endmodule
     input wire [                     7:0] rd_burst_len_m1 /* 块读取：每行突发传输拍数减一 */,
     input wire [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_slot_id /* 块读取：读取结果写入的缓存槽号 */,
     input wire rd_use_16bits /* 块读取：输入元素采用16 位格式 */,
+    input wire rd_bypass_guard = 1'b0,
     input wire signed [          DATA_WIDTH-1:0] rd_lhs_zp /* 块读取：输入元素的有符号零点 */,
     output wire rd_busy /* 块读取：块传输正在执行 */,
     output wire rd_done /* 块读取：本次块传输完成 */,
@@ -249,7 +250,7 @@ endmodule
     logic linear_valid [LANES];
     logic linear_use_16bits;
 
-    logic linear_arvalid, linear_arready, linear_rvalid, linear_rready, linear_rlast;
+    logic linear_arvalid, linear_arready, linear_rvalid, linear_rready, linear_rlast, linear_ar_bypass_guard;
     logic [REG_WIDTH-1:0] linear_araddr;
     logic [BUS_WIDTH-1:0] linear_rdata;
     logic [7:0] linear_arlen;
@@ -586,14 +587,14 @@ endmodule
         .rd_tag, .rd_start_ready(linear_start_ready),
         .rd_response_tag(linear_response_tag), .rd_finish_tag(linear_finish_tag),
         .rd_base_addr, .rd_row_stride, .rd_rows_to_read, .rd_valid_cols,
-        .rd_burst_len_m1, .rd_slot_id, .rd_use_16bits, .rd_lhs_zp,
+        .rd_burst_len_m1, .rd_slot_id, .rd_use_16bits, .rd_bypass_guard, .rd_lhs_zp,
         .rd_busy(linear_busy), .rd_done(linear_done), .rd_finish_beat(linear_finish),
         .rd_error(linear_error),
         .wr_start, .wr_base_addr, .wr_row_stride, .wr_rows_to_write,
         .wr_burst_len_m1, .wr_busy, .wr_done, .wr_error,
         .src_wdata, .src_wmask, .src_wvalid, .src_wready,
         .m_axi_arvalid(linear_arvalid), .m_axi_arready(linear_arready),
-        .m_axi_araddr(linear_araddr), .m_axi_arlen(linear_arlen),
+        .m_axi_ar_bypass_guard(linear_ar_bypass_guard), .m_axi_araddr(linear_araddr), .m_axi_arlen(linear_arlen),
         .m_axi_arsize(linear_arsize), .m_axi_arburst(linear_arburst),
         .m_axi_rvalid(linear_rvalid), .m_axi_rready(linear_rready),
         .m_axi_rdata(linear_rdata), .m_axi_rresp(linear_rresp), .m_axi_rlast(linear_rlast),
@@ -680,14 +681,15 @@ endmodule
         logic [7:0] buffered_arlen;
         logic [2:0] buffered_arsize;
         logic [1:0] buffered_arburst;
+        logic buffered_ar_bypass_guard;
 
         // 完整读地址先进入寄存队列，分配范围和页边界检查从寄存输出开始。
-        dma_register_buffer #(.p_width(REG_WIDTH+13)) u_read_address_buffer (
+        dma_register_buffer #(.p_width(REG_WIDTH+14)) u_read_address_buffer (
             .clk, .rst_n,
             .i_valid(linear_arvalid), .o_ready(linear_arready),
-            .i_data({linear_araddr,linear_arlen,linear_arsize,linear_arburst}),
+            .i_data({linear_ar_bypass_guard,linear_araddr,linear_arlen,linear_arsize,linear_arburst}),
             .o_valid(buffered_arvalid), .i_ready(buffered_arready),
-            .o_data({buffered_araddr,buffered_arlen,buffered_arsize,buffered_arburst})
+            .o_data({buffered_ar_bypass_guard,buffered_araddr,buffered_arlen,buffered_arsize,buffered_arburst})
         );
         assign guard_idle = read_guard_core_idle && !buffered_arvalid;
 
@@ -696,6 +698,7 @@ endmodule
             .clk, .rst_n, .enable(job_read_guard), .cfg_valid(cfg_fire),
             .cfg_base(conv_range_base), .cfg_end(conv_range_end),
             .s_arvalid(buffered_arvalid), .s_arready(buffered_arready),
+            .s_bypass_guard(buffered_ar_bypass_guard),
             .s_araddr(buffered_araddr), .s_arlen(buffered_arlen),
             .s_arsize(buffered_arsize), .s_arburst(buffered_arburst),
             .s_rvalid(linear_rvalid), .s_rready(linear_rready),

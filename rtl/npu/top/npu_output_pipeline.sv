@@ -160,7 +160,34 @@ module npu_output_pipeline #(
     output wire o_oa_dma_src_wvalid,
     input  wire logic i_oa_dma_src_wready,
     input  wire logic i_oa_dma_busy,
-    input  wire logic i_oa_dma_done
+    input  wire logic i_oa_dma_done,
+
+    // F1-A: Writeback Streaming Residual Fusion (Conv2D + ADD_S8)
+    input  wire logic               i_fuse_add_en       = 1'b0,
+    input  wire logic [31:0]        i_fuse_rhs_base     = 32'd0,
+    input  wire logic signed [8:0]  i_fuse_in1_zp       = 9'sd0,
+    input  wire logic signed [8:0]  i_fuse_in2_zp       = 9'sd0,
+    input  wire logic signed [7:0]  i_fuse_out_zp       = 8'sd0,
+    input  wire logic signed [7:0]  i_fuse_act_min      = -8'sd128,
+    input  wire logic signed [7:0]  i_fuse_act_max      = 8'sd127,
+    input  wire logic signed [31:0] i_fuse_in1_mult     = 32'sd0,
+    input  wire logic signed [31:0] i_fuse_in2_mult     = 32'sd0,
+    input  wire logic signed [31:0] i_fuse_out_mult     = 32'sd0,
+    input  wire logic [5:0]         i_fuse_s0_shift     = 6'd0,
+    input  wire logic [5:0]         i_fuse_s1_shift     = 6'd0,
+    input  wire logic [5:0]         i_fuse_s2_shift     = 6'd0,
+    output wire                     o_fuse_dw_rd_req,
+    output wire                     o_fuse_dw_rd_start,
+    input  wire logic               i_fuse_dw_rd_granted = 1'b0,
+    output wire [31:0]              o_fuse_dw_rd_base_addr,
+    output wire [31:0]              o_fuse_dw_rd_row_stride,
+    output wire [31:0]              o_fuse_dw_rd_rows_to_read,
+    output wire [31:0]              o_fuse_dw_rd_valid_cols,
+    output wire [7:0]               o_fuse_dw_rd_burst_len_m1,
+    input  wire logic               i_fuse_dw_rd_done    = 1'b0,
+    input  wire logic               i_fuse_dw_rd_error   = 1'b0,
+    input  wire logic [p_bus_width-1:0] i_fuse_dw_rd_raw_data = '0,
+    input  wire logic               i_fuse_dw_rd_raw_valid = 1'b0
 );
     // 默认收敛至 4-lane（与 npu_top REQUANT_COMPUTE_LANES=4 对齐），兼顾吞吐与写回通路面积：
     // 4-lane 下 ps_result_ring_bridge 自动关闭 2-line 4x8 IS 缓存，vec_requant 量化通道与 IS 参数 bank 减半。
@@ -200,6 +227,26 @@ module npu_output_pipeline #(
     logic [p_bus_width-1:0]     pk_out_data;
     logic [p_bus_width/8-1:0]   pk_out_mask;
     logic                       pk_out_is_dw, pk_out_dw_tag;
+    logic                       fetch_tile_done, rq_pipe_busy;
+    logic                       fuse_hold_fetch;
+    logic                       fuse_tile_ready;
+    logic [31:0]                fuse_tile_offset, fuse_row_stride;
+    logic [4:0]                 fuse_tile_rows, fuse_beats_per_row;
+    logic                       fuse_out_valid, fuse_out_ready;
+    logic [p_bus_width-1:0]     fuse_out_data;
+    logic [p_bus_width/8-1:0]   fuse_out_mask;
+    logic                       fuse_out_is_dw, fuse_out_dw_tag;
+    logic                       fuse_vec_add_en, fuse_vec_add_valid;
+    logic signed [31:0]         fuse_vec_add_value [p_eff_compute_lanes];
+    logic signed [31:0]         vec_add_value_mux  [p_eff_compute_lanes];
+    always_comb begin
+        for (int i = 0; i < p_eff_compute_lanes; i++) begin
+            vec_add_value_mux[i] = i_run_vector ? i_vec_add_value[i] : fuse_vec_add_value[i];
+        end
+    end
+    logic signed [31:0]         fuse_vec_add_multiplier;
+    logic [5:0]                 fuse_vec_add_shift;
+    logic signed [31:0]         fuse_vec_add_offset, fuse_vec_add_min, fuse_vec_add_max;
     logic [31:0]                dw_lookup_addr;
     logic [4:0]                 dw_lookup_count;
 
@@ -300,13 +347,15 @@ module npu_output_pipeline #(
         .dma_burst_len_m1              (o_quant_dma_burst_len_m1),
         .dma_raw_data                  (i_quant_dma_raw_data),
         .dma_raw_valid                 (i_quant_dma_raw_valid),
-        .i_fetch_avail                 (fetch_avail),
+        .i_fetch_avail                 (fetch_avail && !(i_fuse_add_en && !i_run_vector && fuse_hold_fetch)),
         .i_fetch_is_dw                 (fetch_is_dw),
         .i_fetch_dw_count              (fetch_dw_count),
         .o_fetch_req                   (fetch_req),
         .o_fetch_row_sel               (fetch_row_sel),
         .o_fetch_batch_sel             (fetch_batch_sel),
         .o_fetch_row_done              (fetch_row_done),
+        .o_fetch_tile_done             (fetch_tile_done),
+        .o_pipe_busy                   (rq_pipe_busy),
         .i_fetch_grant                 (fetch_grant),
         .i_fetch_rsp_valid             (fetch_rsp_valid),
         .i_fetch_rsp_data              (fetch_rsp_data),
@@ -351,15 +400,15 @@ module npu_output_pipeline #(
         .o_vec_scalar_floor_s8         (o_vec_scalar_floor_s8),
         .o_vec_scalar_shift_rounded_s8 (o_vec_scalar_shift_rounded_s8),
         .o_vec_scalar_clamped_s8       (o_vec_scalar_clamped_s8),
-        .i_vec_add_en                  (i_vec_add_en),
-        .i_vec_add_valid               (i_vec_add_valid),
-        .i_vec_add_s16                 (i_vec_add_s16),
-        .i_vec_add_value               (i_vec_add_value),
-        .i_vec_add_multiplier          (i_vec_add_multiplier),
-        .i_vec_add_shift               (i_vec_add_shift),
-        .i_vec_add_offset              (i_vec_add_offset),
-        .i_vec_add_min                 (i_vec_add_min),
-        .i_vec_add_max                 (i_vec_add_max),
+        .i_vec_add_en                  (i_run_vector ? i_vec_add_en : fuse_vec_add_en),
+        .i_vec_add_valid               (i_run_vector ? i_vec_add_valid : fuse_vec_add_valid),
+        .i_vec_add_s16                 (i_run_vector ? i_vec_add_s16 : 1'b0),
+        .i_vec_add_value               (vec_add_value_mux),
+        .i_vec_add_multiplier          (i_run_vector ? i_vec_add_multiplier : fuse_vec_add_multiplier),
+        .i_vec_add_shift               (i_run_vector ? i_vec_add_shift : fuse_vec_add_shift),
+        .i_vec_add_offset              (i_run_vector ? i_vec_add_offset : fuse_vec_add_offset),
+        .i_vec_add_min                 (i_run_vector ? i_vec_add_min : fuse_vec_add_min),
+        .i_vec_add_max                 (i_run_vector ? i_vec_add_max : fuse_vec_add_max),
         .o_vec_add_rounded             (o_vec_add_rounded),
         .o_out_valid                   (rq_out_valid),
         .i_out_ready                   (rq_out_ready),
@@ -421,12 +470,12 @@ module npu_output_pipeline #(
         .ia_reuse_num      (i_ia_reuse_num_eff),
         .is_mode           (i_is_mode),
         .output_16bits     (i_run_16x8),
-        .output_valid      (pk_out_valid),
-        .output_ready      (pk_out_ready),
-        .output_mask       (pk_out_mask),
-        .output_data       (pk_out_data),
+        .output_valid      (fuse_out_valid),
+        .output_ready      (fuse_out_ready),
+        .output_mask       (fuse_out_mask),
+        .output_data       (fuse_out_data),
         .i_vce_mode        (i_run_vector),
-        .i_vce_beat_valid  (pk_out_valid && pk_out_is_dw),
+        .i_vce_beat_valid  (fuse_out_valid && fuse_out_is_dw),
         .i_vce_addr        (dw_lookup_addr),
         .i_vce_cols        (dw_lookup_count),
         .i_vce_tag         (pk_out_dw_tag),
@@ -445,7 +494,78 @@ module npu_output_pipeline #(
         .dma_src_wready    (i_oa_dma_src_wready),
         .dma_busy          (i_oa_dma_busy),
         .dma_done          (i_oa_dma_done),
+        .o_fuse_tile_ready    (fuse_tile_ready),
+        .o_fuse_tile_offset   (fuse_tile_offset),
+        .o_fuse_row_stride    (fuse_row_stride),
+        .o_fuse_tile_rows     (fuse_tile_rows),
+        .o_fuse_beats_per_row (fuse_beats_per_row),
         .oa_calc_over      (o_oa_calc_over)
+    );
+
+    // 3b. Writeback Streaming Residual Fusion (Conv2D + ADD_S8)
+    npu_fusion_add #(
+        .p_bus_width     (p_bus_width),
+        .p_compute_lanes (p_eff_compute_lanes)
+    ) u_npu_fusion_add (
+        .clk                  (clk),
+        .rst_n                (rst_n),
+        .i_init_oa            (i_exec_init_oa),
+        .i_run_vector         (i_run_vector),
+        .i_fuse_add_en        (i_fuse_add_en),
+        .i_fuse_rhs_base      (i_fuse_rhs_base),
+        .i_fuse_in1_zp        (i_fuse_in1_zp),
+        .i_fuse_in2_zp        (i_fuse_in2_zp),
+        .i_fuse_out_zp        (i_fuse_out_zp),
+        .i_fuse_act_min       (i_fuse_act_min),
+        .i_fuse_act_max       (i_fuse_act_max),
+        .i_fuse_in1_mult      (i_fuse_in1_mult),
+        .i_fuse_in2_mult      (i_fuse_in2_mult),
+        .i_fuse_out_mult      (i_fuse_out_mult),
+        .i_fuse_s0_shift      (i_fuse_s0_shift),
+        .i_fuse_s1_shift      (i_fuse_s1_shift),
+        .i_fuse_s2_shift      (i_fuse_s2_shift),
+        .i_tile_ready         (fuse_tile_ready),
+        .i_tile_offset        (fuse_tile_offset),
+        .i_row_stride         (fuse_row_stride),
+        .i_tile_rows          (fuse_tile_rows),
+        .i_tile_beats_per_row (fuse_beats_per_row),
+        .i_tile_fetch_last    (fetch_req && fetch_grant && !fetch_is_dw && fetch_tile_done),
+        .i_rq_pipe_busy       (rq_pipe_busy),
+        .o_fuse_hold_fetch    (fuse_hold_fetch),
+        .i_in_valid           (pk_out_valid),
+        .o_in_ready           (pk_out_ready),
+        .i_in_data            (pk_out_data),
+        .i_in_mask            (pk_out_mask),
+        .i_in_is_dw           (pk_out_is_dw),
+        .i_in_dw_tag          (pk_out_dw_tag),
+        .o_out_valid          (fuse_out_valid),
+        .i_out_ready          (fuse_out_ready),
+        .o_out_data           (fuse_out_data),
+        .o_out_mask           (fuse_out_mask),
+        .o_out_is_dw          (fuse_out_is_dw),
+        .o_out_dw_tag         (fuse_out_dw_tag),
+        .o_dw_rd_req          (o_fuse_dw_rd_req),
+        .o_dw_rd_start        (o_fuse_dw_rd_start),
+        .i_dw_rd_granted      (i_fuse_dw_rd_granted),
+        .o_dw_rd_base_addr    (o_fuse_dw_rd_base_addr),
+        .o_dw_rd_row_stride   (o_fuse_dw_rd_row_stride),
+        .o_dw_rd_rows_to_read (o_fuse_dw_rd_rows_to_read),
+        .o_dw_rd_valid_cols   (o_fuse_dw_rd_valid_cols),
+        .o_dw_rd_burst_len_m1 (o_fuse_dw_rd_burst_len_m1),
+        .i_dw_rd_done         (i_fuse_dw_rd_done),
+        .i_dw_rd_error        (i_fuse_dw_rd_error),
+        .i_dw_rd_raw_data     (i_fuse_dw_rd_raw_data),
+        .i_dw_rd_raw_valid    (i_fuse_dw_rd_raw_valid),
+        .o_vec_add_en         (fuse_vec_add_en),
+        .o_vec_add_valid      (fuse_vec_add_valid),
+        .o_vec_add_value      (fuse_vec_add_value),
+        .o_vec_add_multiplier (fuse_vec_add_multiplier),
+        .o_vec_add_shift      (fuse_vec_add_shift),
+        .o_vec_add_offset     (fuse_vec_add_offset),
+        .o_vec_add_min        (fuse_vec_add_min),
+        .o_vec_add_max        (fuse_vec_add_max),
+        .i_vec_add_rounded    (o_vec_add_rounded),
+        .i_vec_add_s8         (rq_out_s8)
     );
 
 endmodule

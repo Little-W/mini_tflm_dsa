@@ -55,6 +55,8 @@ module vec_requant #(
     output wire logic [3:0]              o_fetch_row_sel,
     output wire logic [1:0]              o_fetch_batch_sel,
     output wire logic                    o_fetch_row_done,
+    output wire logic                    o_fetch_tile_done,
+    output wire logic                    o_pipe_busy,
     input  wire logic               i_fetch_grant,
     input  wire logic               i_fetch_rsp_valid,
     input  wire logic signed [31:0] i_fetch_rsp_data [p_compute_lanes],
@@ -632,6 +634,7 @@ module vec_requant #(
 
     // WS/VCE 按行释放桥接读指针；IS 转置模式在整块最后 1 拍释放分块槽位
     assign o_fetch_row_done = (is_mode_r && !can_fetch_dw) ? fetch_is_tile_last : fetch_is_row_last;
+    assign o_fetch_tile_done = fetch_is_tile_last;
 
     // 预归约分块推进使能与次态坐标，使晚到的 i_fetch_grant 仅经末级单级 LUT 进入 tile_row/tile_col CE
     wire logic      tile_adv_ready_pre  = ((state == COMPUTE) ||
@@ -1037,6 +1040,7 @@ module vec_requant #(
     // 下游反压直接冻结整条 7 级流水线（气泡允许自然排空，避免假死锁）
     assign pipe_advance = !o_out_valid || i_out_ready;
     assign pipe_busy    = (|pipe_valid_q) || in_buf_valid_q || skid_valid_q || i_fetch_rsp_valid;
+    assign o_pipe_busy  = pipe_busy;
 
     wire logic lane_en     = s16_busy_q ? s16_step : pipe_advance;
     wire logic lane_clear  = init_cfg || (i_s16_flush && s16_busy_q);

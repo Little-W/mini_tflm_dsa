@@ -1369,7 +1369,7 @@ module vector_subsystem #(
       // 采用 21-bit |O-A|、|O-B| >= len 的紧凑充分判据（限定 <16MB 张量与非高位地址），
       // 相比 3 组 30-bit 加法 + 4 组 30-bit 比较，ASIC 组合面积减半、深度显著降低。
       wire addb_len_ok   = (i_cfg.length[31:24] == 8'd0) && (|i_cfg.length[23:4]) && (i_cfg.length[2:0] == 3'd0);
-      wire addb_no_ovf   = !i_cfg.input_base[31] && !i_cfg.rhs_base[31] && !i_cfg.output_base[31];
+      wire addb_no_ovf   = !(&i_cfg.input_base[31:24]) && !(&i_cfg.rhs_base[31:24]) && !(&i_cfg.output_base[31:24]);
       wire addb_oa_same  = (i_cfg.output_base[31:24] == i_cfg.input_base[31:24]);
       wire addb_ob_same  = (i_cfg.output_base[31:24] == i_cfg.rhs_base[31:24]);
       wire [20:0] addb_oa_d1 = i_cfg.output_base[23:3] - i_cfg.input_base[23:3];

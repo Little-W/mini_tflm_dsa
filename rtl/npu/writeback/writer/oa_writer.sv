@@ -51,6 +51,12 @@ module oa_writer #(
     input  wire logic                   dma_busy,          /* DMA 接口：块传输正在执行 */
     input  wire logic                   dma_done,          /* DMA 接口：本次块传输完成 */
 
+    output wire logic                 o_fuse_tile_ready,
+    output wire logic [REG_WIDTH-1:0] o_fuse_tile_offset,
+    output wire logic [REG_WIDTH-1:0] o_fuse_row_stride,
+    output wire logic [4:0]           o_fuse_tile_rows,
+    output wire logic [4:0]           o_fuse_beats_per_row,
+
     output wire logic oa_calc_over /* 当前任务的全部输出结果已经写回 */
 );
 
@@ -484,6 +490,12 @@ module oa_writer #(
     assign dma_burst_len_m1  = vce_active_q ? vce_burst_len_m1_q :
         (coalesced_tile_q ? coalesced_burst_len_m1_q :
          ((beats_per_row_cur_tile == '0) ? 8'd0 : (8'(beats_per_row_cur_tile) - 8'd1)));
+
+    assign o_fuse_tile_ready    = (state == S_IDLE) && !i_vce_mode && cfg_has_tiles && !cfg_lat_tick;
+    assign o_fuse_tile_offset   = tile_base_addr_cur - cfg_dst_base;
+    assign o_fuse_row_stride    = cfg_dst_row_stride_b;
+    assign o_fuse_tile_rows     = 5'(rows_valid_calc);
+    assign o_fuse_beats_per_row = 5'(beats_per_row_calc);
 
     assign write_done   = (state == S_WRITE) && dma_done && !dma_done_q;
     assign oa_calc_over = oa_calc_over_r;

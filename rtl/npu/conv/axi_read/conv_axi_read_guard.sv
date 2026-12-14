@@ -88,6 +88,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     input wire [31:0] cfg_base[4], // 四个允许读取区间的起始字节地址。
     input wire [32:0] cfg_end[4], // 四个读取区间的右端地址，不包含该地址。
     input wire s_arvalid /* 上游 AXI 接口：读地址请求有效。 */, output wire s_arready /* 上游 AXI 接口：能够接收读地址请求。 */,
+    input wire s_bypass_guard = 1'b0,
     input wire [ADDR_W-1:0] s_araddr, // 上游 AXI 接口：读事务起始字节地址。
     input wire [7:0] s_arlen, // 上游 AXI 接口：读突发的传输拍数减一。
     input wire [2:0] s_arsize, // 上游 AXI 接口：每拍读取字节数的二进制对数。
@@ -128,7 +129,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     logic [7:0] len_q, beat_q;
     logic [BUS_BYTES-1:0] pending_mask, allowed_mask;
     logic [BUS_SHIFT-1:0] lane;
-    logic whole_word, error_q;
+    logic whole_word, error_q, bypass_q;
     logic [DATA_W-1:0] word_q;
     logic fast_legal;
     logic [32:0] request_addr_ext;
@@ -192,9 +193,9 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         assign allocation_has_byte[allocation] = base_present &&
             (allocation_before_end || allocation_at_end);
     end
-    assign allowed_mask = (!enable && !addr_q[32] ? {BUS_BYTES{1'b1}} : {BUS_BYTES{1'b0}}) |
+    assign allowed_mask = ((!enable || bypass_q) && !addr_q[32] ? {BUS_BYTES{1'b1}} : {BUS_BYTES{1'b0}}) |
         allocation_mask[0] | allocation_mask[1] | allocation_mask[2] | allocation_mask[3];
-    assign allowed_word_has_byte = (!enable && !addr_q[32]) || (|allocation_has_byte);
+    assign allowed_word_has_byte = ((!enable || bypass_q) && !addr_q[32]) || (|allocation_has_byte);
 
     assign request_addr_ext = 33'(s_araddr);
     if (BUS_SHIFT <= 4) begin : g_page_range
@@ -251,7 +252,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     assign request_format_legal = s_arsize == 3'(BUS_SHIFT) &&
                                   s_arburst == 2'b01 && s_araddr[BUS_SHIFT-1:0] == 0;
     assign direct_legal = request_format_legal && request_page_fits;
-    assign fast_legal = direct_legal && (!enable || (|fast_allocation));
+    assign fast_legal = direct_legal && (!enable || s_bypass_guard || (|fast_allocation));
     always_comb begin
         lane = '0;
         for (int b=BUS_BYTES-1; b>=0; b--) if(pending_mask[b]) lane=BUS_SHIFT'(b);
@@ -325,7 +326,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= IDLE; addr_q <= '0; len_q <= '0; beat_q <= '0;
-            word_q <= '0; pending_mask <= '0; error_q <= 1'b0;
+            word_q <= '0; pending_mask <= '0; error_q <= 1'b0; bypass_q <= 1'b0;
             direct_outstanding <= '0;
             for (int i=0;i<4;i++) begin base_q[i]<='0; end_q[i]<='0; end
         end else begin
@@ -340,7 +341,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             if (enable || SPLIT_GEMM_4K) case (state)
                 IDLE: if (s_arvalid && s_arready_int) begin
                     if (!direct_mode || !fast_legal) begin
-                        addr_q <= 33'(s_araddr); len_q <= s_arlen; beat_q <= '0;
+                        addr_q <= 33'(s_araddr); len_q <= s_arlen; beat_q <= '0; bypass_q <= s_bypass_guard;
                         state <= fast_legal ? FAST_AR : PREP;
                     end
                 end
