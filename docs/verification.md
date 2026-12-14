@@ -1,10 +1,10 @@
-# 仿真与 FPGA
+# 仿真与 FPGA 验证说明
 
 以下命令在仓库根目录运行。首先执行 `git submodule update --init --recursive`，确保 PicoRV32 源码可用。
 
-## 验证目录与测试用例
+## 验证目录与测试用例管理
 
-验证继续使用现有 UVM 环境、模块级测试台和独立整数参考模型。UVM 环境位于 `veri/env/`，测试类及序列位于 `veri/test/`，接口和文件清单位于 `veri/interface/`、`veri/flist/`；模块级测试按功能归入 `verif/`，公共只读观察器位于 `verif/monitors/support/`。
+验证继续使用现有通用验证方法学（UVM）环境、模块级测试台和独立整数参考模型。UVM 环境位于 `veri/env/`，测试类及序列位于 `veri/test/`，接口和文件清单位于 `veri/interface/`、`veri/flist/`；模块级测试按功能归入 `verif/`，公共只读观察器位于 `verif/monitors/support/`。
 
 `verif/cases.json` 登记用例名称、测试入口、参数和超时时间，`verif/case_manager.py` 负责列出和运行已登记用例。每次执行使用独立构建目录，并记录命令、测试入口与清单的摘要、退出状态和日志；具体 RTL 与数据摘要由对应测试入口记录。`inventory` 递归列出测试入口，并标记实验、源码快照与生成目录供单独核查。登记前应核对实际参数、工具依赖、通过条件与输出位置。
 
@@ -23,7 +23,7 @@ python3 verif/case_manager.py run dma.shared --bus-width 64 --seed 1
 每个测试用例应明确以下内容：
 
 - 稳定且唯一的名称，以及对应模块或系统功能。
-- DUT 参数、时钟、复位、数据格式、种子和仿真器选项。
+- 被测设计（DUT）参数、时钟、复位、数据格式、种子和仿真器选项。
 - 激励、参考模型、预期结果数量及逐项比较方式。
 - 请求与响应握手、反压、错误、中止、恢复及完成时刻的检查。
 - 超时上限、成功标识及失败条件。
@@ -44,7 +44,7 @@ python3 verif/dma/abort/run.py dma_abort --verilator /path/to/verilator \
 |---|---|
 | `paths` | 构建路径、符号链接和清理范围检查 |
 | `environment` | 标准环境、嵌套文件清单、运行目录及工具调用检查 |
-| `dma` | 带 UBSan 的 DMA 中止与事务测试 |
+| `dma` | 带未定义行为检查器（UBSan）的 DMA 中止与事务测试 |
 | `dma-four-state` | XSim 四态窗口拼接、偏置完整性和真实共享 DMA，分别运行 32 位与 64 位总线 |
 | `conv`、`vector` | 现有卷积与向量回归 |
 | `tflm-build` | TFLM 与 NMSIS 小型实际编译及生成目录检查 |
@@ -52,7 +52,7 @@ python3 verif/dma/abort/run.py dma_abort --verilator /path/to/verilator \
 
 商业仿真器及其许可证必须可用，工具启动失败不计为测试通过。使用 `python3 verif/dma/window/run_four_state.py --list` 查看四态测试的名称、参数、源文件和通过条件。
 
-## 共享 IA/PS、DiP 与初始化配置
+## 共享 IA/PS、DiP 脉动阵列与初始化配置测试
 
 Verilator 检查使用统一 NPU 路径，并以独立整数模型比较输出。驱动、配置和原生接口测试可在主机执行。
 
@@ -65,15 +65,15 @@ make shared-memory-test VERILATOR=/path/to/verilator
 
 | 检查范围 | 内容与入口 |
 |---|---|
-| DiP | 完整行输入、对角传递、权重旋转、逐行选择与两组权重的重叠加载，见 [阵列测试](../verif/shared/cases/dip_array/README.md)和[权重测试](../verif/compute/dip_weights/README.md) |
-| 计算核心 | 生产 `compute_core`、多 K tile 的 INT32 中间和、PS 恢复与最终输出时序，见[计算核心测试](../verif/compute/core/README.md) |
-| 无损 PS | COPY、literal、Rice、Sparse128、frame 分配与逐行恢复，见 [PS 测试](../verif/ps/cases/ps_compression/README.md) |
-| 共享 bank | IA/PS 独立端口、同周期访问、字节写掩码、bank 分配、结构及物理映射，见[共享 RAM 映射](shared_ram_mapping.md) |
-| AUTO 驱动 | 物理 AXI 读写拍、请求开销、WS/IS、R/W、bank 分配、严格范围与输出容量，见[容量检查](../verif/capacity/cases/capacity/README.md) |
-| Prepared 接口 | 两套驱动 API、NMSIS 适配、arena 指针与软件回退，见 [TFLM 接口](../drivers/tflm/README.md) |
-| 重复 Invoke | 模型、权重、持久配置、arena 用量和规划计数保持稳定，见[生命周期测试](../verif/tflm/prepared_lifecycle/README.md) |
+| DiP 脉动阵列 | 完整行输入、对角传递、权重旋转、逐行选择与两组权重的重叠加载，见 [阵列测试](../verif/shared/cases/dip_array/README.md)和[权重测试](../verif/compute/dip_weights/README.md) |
+| 计算单元（`compute_core`） | 生产 `compute_core`、多 $K$ 分块的 INT32 中间和、部分和（PS）恢复与最终输出时序，见[计算单元测试](../verif/compute/core/README.md) |
+| 无损部分和存储（PS） | 拷贝（COPY）、字面量（literal）、Rice、Sparse128、帧（frame）分配与逐行恢复，见 [PS 测试](../verif/ps/cases/ps_compression/README.md) |
+| 共享存储块（bank） | 输入激活（IA）与 PS 独立端口、同周期访问、字节写掩码、bank 分配、结构及物理映射，见[共享 RAM 映射](shared_ram_mapping.md) |
+| 自动调度（AUTO）驱动 | 物理 AXI4 读写拍、请求开销、WS 与 IS 数据流、$R$ 与 $W$ 参数、bank 分配、严格范围与输出容量，见[容量检查](../verif/capacity/cases/capacity/README.md) |
+| 预编译（Prepared）接口 | 两套驱动应用接口、NMSIS 适配、arena 指针与软件回退，见 [TFLM 接口](../drivers/tflm/README.md) |
+| 重复推理调用（Invoke） | 模型、权重、持久配置、arena 用量和规划计数保持稳定，见[生命周期测试](../verif/tflm/prepared_lifecycle/README.md) |
 
-8 KiB bank 配置另行运行完整 NPU 的最大复用测试：
+8 KiB bank 配置另行运行 NPU 的最大复用测试：
 
 ```bash
 python3 verif/ps/shared_geometry/run.py \
@@ -81,22 +81,22 @@ python3 verif/ps/shared_geometry/run.py \
   --verilator /path/to/verilator --out build/shared_geometry
 ```
 
-该测试覆盖 WS/IS、S8 R64、S16 输入 R32、硬件 im2col、packed 尾部、连续 K 与 frame 调度。固定与随机 AXI 等待共 36 个用例，检查 753,232 个 INT32 结果。输出缓冲与寄存器能力报告分别检查，确保完整行组的输出均有存储空间。
+该测试覆盖 WS 与 IS 数据流、INT8 $R=64$、16 位输入 $R=32$、硬件 im2col、打包（packed）尾部、连续 $K$ 归约与帧（frame）调度。固定与随机 AXI4 等待共 36 个用例，检查 753,232 个 INT32 结果。输出缓冲与寄存器能力报告分别检查，确保行组的输出均有存储空间。
 
-## 逐行权重选择与计算核心
+## 逐行权重选择与计算单元测试
 
 阵列测试检查每个有效物理行的选择位和驻留权重，覆盖相邻组在不同物理行同时计算、选择与下一块加载同周期发生、加载空隙、输入空隙、连续选择及复位。权重加载测试使用生产 `kernel_loader_buffer`，逐项检查旋转后的权重和矩阵输出。
 
-计算核心测试直接实例化生产 `compute_core`，可通过 Verilator 的 SystemVerilog 时序模式运行：
+计算单元测试直接实例化生产 `compute_core`，可通过 Verilator 的 SystemVerilog 时序模式运行：
 
 ```bash
 python3 verif/compute/core/run.py --verilator /path/to/verilator \
   --out build/compute_core --jobs 1
 ```
 
-默认用例为 SIZE/K=4/15、8/27、16/51，均包含四个 K tile 和尾部零填充。SIZE=16 同时检查 FIFO 存储，以及同一个 codec 可执行文件中的 RAW32 和 adaptive。五个用例共检查 3,392 个中间累加值、2,544 个恢复值和 848 个最终输出值，并检查完成信号与矩阵行的位置。每项结果记录源码、可执行文件和日志的 SHA-256。
+默认用例为 `SIZE/K = 4/15`、`8/27`、`16/51`，均包含四个 $K$ 分块和尾部零填充。`SIZE = 16` 同时检查 FIFO 存储，以及同一个编解码器可执行文件中的 RAW32 与自适应压缩模式（adaptive）。五个用例共检查 3,392 个中间累加值、2,544 个恢复值和 848 个最终输出值，并检查完成信号与矩阵行的位置。每项结果记录源码、可执行文件和日志的 SHA-256 摘要。
 
-完整 NPU 的权重切换测试同时检查 RAW32 与 adaptive，记录选择权重时阵列中的有效行、相邻 IA 组的重叠、FIFO 占用及 AXI 等待。直接输出用例覆盖单 K tile 的 WS 任务、S8 输出、逐张量量化、零偏置地址和额外输出容量；其他用例覆盖 PS 更新、偏置、逐通道量化、IS、S16 输出与逐 frame 调度。
+NPU 的权重切换测试同时检查 RAW32 与自适应压缩模式，记录选择权重时阵列中的有效行、相邻 IA 组的重叠、FIFO 占用及 AXI4 等待。直接输出用例覆盖单 $K$ 分块的 WS 任务、INT8 输出、逐张量量化、零偏置地址和额外输出容量；其他用例覆盖 PS 更新、偏置、逐通道量化、IS 数据流、16 位输出与逐帧调度。
 
 ```bash
 python3 verif/vector/cases/weight_switch/run.py --out build/weight_switch/default \
@@ -113,28 +113,52 @@ python3 verif/vector/cases/weight_switch/run.py --out build/weight_switch/fpga \
 
 | 检查范围 | 运行数量 | 数值与状态检查 |
 |---|---:|---|
-| DiP 阵列与生产权重加载器 | 15 个阵列配置、4 个加载器配置 | 901,011 个输出值、4,198,095 次有效物理行的所选权重检查 |
-| 生产计算核心 | 5 个用例 | 3,392 个中间和、2,544 个恢复值、848 个最终输出 |
-| 完整 NPU | 默认 150 个、8 KiB bank 配置 36 个，共 186 个用例 | 1,725,496 个 INT32 累加值；输出、存储范围及错误完成状态分别检查 |
-| C5/C7 权重切换比较 | 默认 88 组、FPGA 92 组，共 180 组版本配对 | 两版共 360 次运行；固定与随机 AXI 等待、RAW32 与 adaptive 均覆盖 |
-| 完整网络 | 默认 32 次、FPGA 8 次，共 40 次 | 输出、逐层张量、模型与输入、PS 保存及恢复、初始化和 Invoke 周期 |
-| Dense | 26 次 | 3 种批量 64 配置及 5 个原始算子的两个输入，两种 PS 策略分别运行 |
-| PS 编码语料 | 24 份 trace、446,016 条记录 | 7,136,256 个恢复值；13 种候选合计检查 92,771,328 个恢复值 |
-| 容量展开 | 4 个配置 | 默认与 FPGA 分别运行 RAW32/adaptive，各配置的两种策略具有相同缓冲数组和完整状态量 |
+| DiP 脉动阵列与生产权重加载器 | 15 个阵列配置、4 个加载器配置 | 901,011 个输出值、4,198,095 次有效物理行的所选权重检查 |
+| 生产计算单元（`compute_core`） | 5 个用例 | 3,392 个中间和、2,544 个恢复值、848 个最终输出 |
+| NPU 整机 | 默认 150 个、8 KiB bank 配置 36 个，共 186 个用例 | 1,725,496 个 INT32 累加值；输出、存储范围及错误完成状态分别检查 |
+| C5 与 C7 权重切换比较 | 默认 88 组、FPGA 92 组，共 180 组版本配对 | 两版共 360 次运行；固定与随机 AXI4 等待、RAW32 与自适应压缩模式均覆盖 |
+| 完整网络 | 默认 32 次、FPGA 8 次，共 40 次 | 输出、逐层张量、模型与输入、PS 保存及恢复、初始化和推理调用（Invoke）周期 |
+| 全连接层（Dense） | 26 次 | 3 种批量 64 配置及 5 个原始算子的两个输入，两种 PS 策略分别运行 |
+| PS 编码语料 | 24 份执行轨迹（trace）、446,016 条记录 | 7,136,256 个恢复值；13 种候选合计检查 92,771,328 个恢复值 |
+| 容量展开 | 4 个配置 | 默认与 FPGA 分别运行 RAW32 与自适应压缩模式，各配置的两种策略具有相同缓冲数组和状态量 |
 
-权重切换的完整 NPU 测试中，C7 共观测到 2,104 个不同物理行同时使用两组权重的周期。阵列与加载器测试逐项核对有效物理行的输入、选择位及权重。具体任务的组间间隔和总周期见[性能测量](shared_ia_ps_performance.md)。
+权重切换的 NPU 整机测试中，C7 共观测到 2,104 个不同物理行同时使用两组权重的周期。阵列与加载器测试逐项核对有效物理行的输入、选择位及权重。具体任务的组间间隔和总周期见[性能测量](shared_ia_ps_performance.md)。
 
-## RAW32 与压缩模式比较
+## RAW32 与自适应压缩模式对比
 
-每个比较使用同一个 RTL 可执行文件、同一个固件 ELF、相同物理 RAM、相同模型和输入；在初始化前设置 RAW32 或 adaptive，并分别执行生产驱动 AUTO。记录配置、源码 SHA-256、模拟器与 ELF 摘要、硬件周期、CPU Invoke 周期和 PS 保存/恢复内容。
+每个比较使用同一个 RTL 可执行文件、同一个固件可执行文件（ELF）、相同物理 RAM、相同模型和输入；在初始化前设置 RAW32 或自适应压缩模式，并分别执行生产驱动 AUTO。记录配置、源码 SHA-256 摘要、模拟器与 ELF 摘要、硬件周期、处理器推理调用周期和 PS 保存与恢复内容。
 
-C7 测量包括2 KiB × 7 bank 的 32 次完整网络运行、FPGA 8 KiB × 7 bank 的 8 次完整网络 trace、三种物理配置下的批量 64 Dense，以及五个原始 Dense 的两个输入。结果及复现命令见[性能测量](shared_ia_ps_performance.md)和[当前结构化结果](measurements/row_weight_selection_20261116.json)。perf 与 trace 分别汇总，初始化成本与 Invoke 成本分别报告。每份性能结果使用其记录的实现源码、二进制和固件摘要识别测量版本。
+C7 测量包括 2 KiB × 7 bank 的 32 次完整网络运行、FPGA 8 KiB × 7 bank 的 8 次完整网络执行轨迹、三种物理配置下的批量 64 全连接层，以及五个原始全连接层的两个输入。结果及复现命令见[性能测量](shared_ia_ps_performance.md)和[当前结构化结果](measurements/row_weight_selection_20261116.json)。性能计数（perf）与执行轨迹（trace）分别汇总，初始化成本与推理调用成本分别报告。每份性能结果使用其记录的实现源码、二进制和固件摘要识别测量版本。
 
-2026-11-16 归档的 [C5 结果](measurements/shared_ia_ps_20261116.json)保留实现提交 `8b4c9d9b9711b52877d2a8959f548979ffd9dfee` 的测量。C7 的 40 次网络运行与对应 C5 运行具有相同的初始化、规划和 Invoke 周期，模型、输入、固件及 PS 保存内容也逐项相同。默认硬件的四组完整 NPU 检查另包含 150 个用例和 972,264 次 INT32 比较。
+2026-11-16 归档的 [C5 结果](measurements/shared_ia_ps_20261116.json)保留实现提交 `8b4c9d9b9711b52877d2a8959f548979ffd9dfee` 的测量。C7 的 40 次网络运行与对应 C5 运行具有相同的初始化、规划和推理调用周期，模型、输入、固件及 PS 保存内容也逐项相同。默认硬件的四组 NPU 整机检查另包含 150 个用例和 972,264 次 INT32 比较。
 
-分阶段导出包为各提交保存独立检查记录，包括 commit、tree、执行报告与 SHA-256。PS 接入、DiP、容量调度、TFLM arena、物理 RAM、测量工具和逐行权重选择分别提交。提交脚本逐阶段生成相应文件状态，并可在任一阶段结束或从已生成阶段继续。
+分阶段导出包为各提交保存独立检查记录，包括提交记录（commit）、目录树（tree）、执行报告与 SHA-256 摘要。PS 接入、DiP 脉动阵列、容量调度、TFLM arena、物理 RAM、测量工具和逐行权重选择分别提交。提交脚本逐阶段生成相应文件状态，并可在任一阶段结束或从已生成阶段继续。
 
-## VCS
+## 统一 64 KiB 共享存储、VCE 地址重叠与 NPUC v2 验证
+
+针对统一 64 KiB（8 × 8 KiB）三路动态分区 SRAM、VCE 源与目的地址安全重叠、F1-A 写回算子融合以及 Plan C 硬件命令流（NPUC v2），系统在 Verilator 与端到端 SoC 仿真环境中完成了分级数值校验与周期实测。
+
+### 模块级与系统级回归结果
+
+| 测试套件与入口 | 覆盖范围 | 验证结果 |
+|---|---|---|
+| 统一 64 KiB SRAM 与 VCE 地址重叠 Verilator 套件 | 三路动态 bank 分区（IA、PS、片上暂存区）、合法源与目的地址重叠读写以及非法边界越界拦截 | 37 项正向用例全部以零最低有效位（0-LSB）误差通过；9 项负向边界用例全部准确拒绝并返回错误状态 `err=2'b01` |
+| `verif/zo/run_zo_system_sim.py` | LCV-QZO-Int 端到端系统级 Verilator 仿真，覆盖指令流、内存路由与片上张量交互 | 全部用例通过，无数值偏差或超时 |
+| `verify_ops` | 矩阵、卷积、深度可分离卷积、池化、逐元素加法及写回融合等 15 项基础与融合算子的逐元素比对 | 15 项全部通过，最大误差 `max_lsb=0` |
+
+### NPUC v2 端到端推理与软硬件加速比汇总
+
+以下端到端结果在统一 64 KiB 共享 SRAM 与 Plan C 硬件命令流配置下测得，所有模型的推理输出均达到 0-LSB 逐元素精确一致。纯软件参考周期取自 [64 位 AXI 完整模型比较](fair_axi64_models.md) 中同一 PicoRV32 系统的实测平均值，软硬件加速比按纯软件参考周期除以 NPUC v2 `invoke` 周期计算。
+
+| 模型 | 纯软件参考周期 | NPUC v2 `invoke` 周期 | NPUC v2 `total` 周期 | 输出校验值 | 精度检查 | 软硬件加速比 |
+|---|---:|---:|---:|---|---|---:|
+| MNIST CNN | 23,032,972.5 | 29,115 | 2,156,014 | — | 0-LSB 误差通过 | 791.10× |
+| ResNet-8 (CIFAR-10) | 580,823,340 | 198,346 | 692,051 | `0x700b354c` | 0-LSB 误差通过 | 2,928.33× |
+| MobileNetV1 (VWW) | 475,962,258 | 471,120 | 1,205,027 | `0x7e436801` | 0-LSB 误差通过 | 1,010.28× |
+
+上述 `total` 周期包含系统启动、单自定义算子初始化准备以及推理过程；重复执行推理时仅消耗 `invoke` 周期。借助离线 NPUC v2 编译器的算子融合编排（包括 `Conv2D + ADD_S8` 写回融合、深度可分离卷积与平均池化调度）以及片上暂存区驻留，三个真实模型的推理周期较纯软件实现分别实现了 791.10 倍、2,928.33 倍与 1,010.28 倍的加速。
+
+## VCS 仿真入口
 
 ```bash
 make vcs-unit
@@ -144,7 +168,7 @@ make vcs-nmsis-abi
 make vcs-tflm
 ```
 
-`vcs-unit` 运行 DMA、部分和存储、计算核心和 NPU 顶层测试；`vcs-axil` 和 `vcs-soc` 运行 UVM 测试；`vcs-nmsis-abi` 运行驱动接口测试。`make vcs-pcr-soc` 运行统一路径 PS 压缩的 SoC 测试。构建产物和运行日志分别位于 `build/verification/vcs/unit/` 和 `build/verification/uvm/`。
+`vcs-unit` 运行 DMA、部分和存储、计算单元（`compute_core`）和 NPU 顶层测试；`vcs-axil` 和 `vcs-soc` 运行 UVM 测试；`vcs-nmsis-abi` 运行驱动接口测试。`make vcs-pcr-soc` 运行统一路径 PS 压缩的 SoC 测试。构建产物和运行日志分别位于 `build/verification/vcs/unit/` 和 `build/verification/uvm/`。
 
 可用 `SIZE`、`IA_CACHE_BLOCKS`、`PS_FRAME_COUNT`、`SEED` 等变量设置参数，使用 `make help` 查看入口。
 
@@ -152,7 +176,7 @@ make vcs-tflm
 
 [Python 模型说明](../veri/python_model/README.md)介绍 Verilator 后端的构建及逐周期比较。`veri/pcr_model/` 提供共享计算阵列与 PS 压缩的兼容构建入口，构建命令见 [TFLM 说明](../drivers/tflm/README.md)。
 
-## FPGA
+## FPGA 综合与验证入口
 
 Vivado 工程入口、器件和时钟参数见 [Vivado 工程说明](../fpga/vivado/tflm_ai_dsa_soc/README.md)。例如：
 
@@ -160,10 +184,10 @@ Vivado 工程入口、器件和时钟参数见 [Vivado 工程说明](../fpga/viv
 vivado -mode batch -source fpga/vivado/tflm_ai_dsa_soc/scripts/run_batch_synth.tcl
 ```
 
-FPGA 默认配置为 `config/npu_fpga.mk`，共享 bank 为 8 KiB。Yosys 实际映射检查覆盖 6、7、8、9 个 bank，对应 12、14、16、18 个 `RAMB36E1`，共享数据容量全部使用。测试命令及独立 parity 容量见[共享 RAM 映射](shared_ram_mapping.md)。
+FPGA 默认配置为 `config/npu_fpga.mk`，共享 bank 为 8 KiB。Yosys 实际映射检查覆盖 6、7、8、9 个 bank，对应 12、14、16、18 个 `RAMB36E1`，共享数据容量全部使用。测试命令及独立奇偶校验（parity）容量见[共享 RAM 映射](shared_ram_mapping.md)。
 
 Vivado 综合、布局布线和时序结果由上述工程流程生成。
 
-## ASIC
+## ASIC 综合与仿真入口
 
-SMIC40 标准单元、SRAM 宏、综合与功能仿真入口见 [ASIC 综合环境](../asic/README.md)。
+SMIC40 标准单元、SRAM 宏单元、综合与功能仿真入口见 [ASIC 综合环境](../asic/README.md)。

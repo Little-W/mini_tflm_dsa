@@ -1,0 +1,162 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T00:36:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="f1a-conv-add-fusion" name="F1-A Conv2D+ADD_S8 Fusion Datapath">
+    <mxGraphModel dx="1480" dy="840" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="840" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="F1-A 算子融合（Conv2D + ADD_S8）写回流水数据通路与访存对比" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1440" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="写回流水阶段并行预取 INT8 残差并融合加法与输出重量化，消除中间结果落盘，减少 50% 残差读写流量" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=12;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="48" width="1440" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_before" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="82" width="1440" height="168" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_before" value="融合前：两遍访存（Conv2D 与 VCE ADD_S8 分离执行）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="94" width="380" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_before" value="瓶颈：中间张量 Y_conv 多出 1 次写 + 1 次读，访存带宽开销翻倍" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="94" width="444" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_conv" value="Pass 1：Conv2D 计算&lt;br&gt;16×16 脉动阵列 +&lt;br&gt;vec_requant（INT8）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="138" width="200" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="b_mem1" value="Scratchpad / AXI4 存储&lt;br&gt;写回中间张量 Y_conv&lt;br&gt;（冗余落盘开销）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="322" y="138" width="204" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="b_vce" value="Pass 2：VCE ADD_S8&lt;br&gt;再次读取 Y_conv 与残差&lt;br&gt;执行逐元素加法与重量化" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="662" y="138" width="214" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="b_mem2" value="Scratchpad / AXI4 存储&lt;br&gt;写回最终输出张量 Z&lt;br&gt;（两遍访存结束）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="962" y="138" width="202" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="b_stat" value="两遍访存统计&lt;br&gt;读：残差 + Y_conv（2 次）&lt;br&gt;写：Y_conv + Z（2 次）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;dashed=1;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1192" y="138" width="252" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_after" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="268" width="1440" height="532" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_after" value="融合后：F1-A 写回流水单遍融合硬件数据通路（Conv2D + ADD_S8）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="280" width="460" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_after" value="收益：零中间落盘，单遍直写完成，减少 50% 残差读写流量" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="280" width="444" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grp_main" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="320" width="796" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl_main" value="主通路：脉动阵列计算与 Conv2D 逐通道重量化" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#4285F4;" vertex="1" parent="1">
+          <mxGeometry x="48" y="326" width="360" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m_sa" value="16×16 脉动阵列&lt;br&gt;INT8 × INT8 矩阵乘累加&lt;br&gt;输出 INT32 累加部分和" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="52" y="360" width="202" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="m_ring" value="ps_result_ring_bridge&lt;br&gt;INT32 部分和环形桥接输出&lt;br&gt;4 通道流式派发与背压控制" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="312" y="360" width="218" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="m_requant" value="Conv2D 逐通道 Q31 重量化&lt;br&gt;vec_requant（4 通道并行）&lt;br&gt;输出主路 Conv2D 特征数据" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="588" y="360" width="228" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grp_dma" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FBBC04;strokeWidth=1.5;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="512" width="796" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl_dma" value="并行 DMA 预取分支：残差张量读取、零点偏移校正与双路输入缩放" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="48" y="518" width="460" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="d_src" value="片上 Scratchpad /&lt;br&gt;外部 AXI4 存储&lt;br&gt;（INT8 残差张量源）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="52" y="552" width="180" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="d_dma" value="并行 DMA 预取引擎&lt;br&gt;FUSE_RHS_BASE (0x160)&lt;br&gt;流式读取 INT8 残差张量" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="290" y="552" width="226" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="d_zp_scale" value="零点偏移校正与双路输入缩放&lt;br&gt;FUSE_ZP (0x164)&lt;br&gt;INPUT1_MULT (0x0cc)&lt;br&gt;INPUT2_MULT (0x0d4)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="574" y="552" width="242" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grp_fuse" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.5;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="896" y="320" width="548" height="368" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl_fuse" value="F1-A 写回融合流水线（合并加法、输出重量化与单遍直写）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#34A853;" vertex="1" parent="1">
+          <mxGeometry x="910" y="326" width="420" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_add" value="合并逐元素加法器&lt;br&gt;Conv2D 主路 + 残差支路&lt;br&gt;（INT32 定点融合求和）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="914" y="360" width="234" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="f_benefit" value="F1-A 写回融合收益&lt;br&gt;• 消除中间张量 Y_conv 落盘&lt;br&gt;• 减少 50% 残差读写流量&lt;br&gt;• 省去 VCE 独立访存与启动" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;dashed=1;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="360" width="228" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="f_out_rq" value="输出重量化与激活钳位&lt;br&gt;FUSE_OUT_MULT (0x168)&lt;br&gt;FUSE_OUT_SHIFT (0x16c)&lt;br&gt;FUSE_CTRL (0x15c) 激活钳位" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="914" y="552" width="234" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="f_wb" value="单遍直接写回存储&lt;br&gt;片上 Scratchpad 或&lt;br&gt;外部 AXI4 存储&lt;br&gt;（直写最终 INT8 张量）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="552" width="228" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="csr_1" value="残差预取与零点 CSR&lt;br&gt;FUSE_RHS_BASE (0x160)&lt;br&gt;FUSE_ZP (0x164)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="704" width="334" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="csr_2" value="双路输入缩放 CSR&lt;br&gt;INPUT1_MULT (0x0cc)（Conv2D 主路）&lt;br&gt;INPUT2_MULT (0x0d4)（残差支路）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="392" y="704" width="334" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="csr_3" value="输出重量化与激活控制 CSR&lt;br&gt;FUSE_OUT_MULT (0x168) / SHIFT (0x16c)&lt;br&gt;FUSE_CTRL (0x15c)（融合使能与钳位）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="748" y="704" width="334" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="csr_4" value="单遍访存统计（F1-A 融合）&lt;br&gt;读：仅残差张量（1 次）&lt;br&gt;写：仅最终输出 Z（1 次，流量 -50%）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1104" y="704" width="340" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_b1" value="写 Y_conv" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#EA4335;strokeWidth=1.8;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="b_conv" target="b_mem1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b2" value="重读 Y_conv+残差" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#EA4335;strokeWidth=1.8;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="b_mem1" target="b_vce">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b3" value="写输出 Z" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#202124;strokeWidth=1.8;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="b_vce" target="b_mem2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_m1" value="INT32" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4285F4;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="m_sa" target="m_ring">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_m2" value="4 通道" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4285F4;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="m_ring" target="m_requant">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_m3" value="主路" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#4285F4;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.4;entryX=0;entryY=0.4;" edge="1" parent="1" source="m_requant" target="f_add">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_d1" value="INT8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#FBBC04;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d_src" target="d_dma">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d2" value="残差流" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#FBBC04;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="d_dma" target="d_zp_scale">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d3" value="残差支路" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#FBBC04;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.73;" edge="1" parent="1" source="d_zp_scale" target="f_add">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="864" y="611" />
+              <mxPoint x="864" y="446" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_f1" value="INT32 融合和" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#34A853;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="f_add" target="f_out_rq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_f2" value="INT8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#34A853;strokeWidth=2;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="f_out_rq" target="f_wb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

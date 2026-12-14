@@ -1,0 +1,258 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T00:30:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="src-dst-overlap-sram" name="Unified 64KiB SRAM Partition &amp; Safe Overlap">
+    <mxGraphModel dx="1420" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title_banner" value="统一 64 KiB 片上 SRAM 动态三路分区与安全地址重叠机制" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=2;fontColor=#202124;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1200" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="panel_a_bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="76" width="1200" height="352" as="geometry" />
+        </mxCell>
+        <mxCell id="panel_a_title" value="面板 A：统一 64 KiB（8 × 8 KiB 物理 Bank）三路动态分区切换" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#202124;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="84" width="1168" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m1_label" value="模式 1（默认高 SP）&lt;br&gt;16K IA/PS + 48K SP&lt;br&gt;cfg_scratch_banks = 6" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="122" width="176" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b0" value="Bank 0 (8K)&lt;br&gt;IA 激活区&lt;br&gt;低位交织" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="228" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b1" value="Bank 1 (8K)&lt;br&gt;PS 累加区&lt;br&gt;4 路端口" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="350" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b2" value="Bank 2 (8K)&lt;br&gt;SP 0xA000&lt;br&gt;弹性高尾" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="472" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b3" value="Bank 3 (8K)&lt;br&gt;SP 0x8000&lt;br&gt;弹性高尾" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="594" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b4" value="Bank 4 (8K)&lt;br&gt;SP 0x6000&lt;br&gt;[6000~7FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="716" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b5" value="Bank 5 (8K)&lt;br&gt;SP 0x4000&lt;br&gt;[4000~5FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="838" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b6" value="Bank 6 (8K)&lt;br&gt;SP 0x2000&lt;br&gt;[2000~3FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="960" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_b7" value="Bank 7 (8K)&lt;br&gt;SP 0x0000&lt;br&gt;顶部基址" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=2;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1082" y="122" width="114" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="reg_switch_box" value="NPU_REG_SHARED_SCRATCH_BANKS (0x118) 动态切换（6 ↔ 4）&lt;br&gt;推理间隙改写寄存器，Bank 2~3 在 SP 高尾与 IA/PS 间弹性切换" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="228" y="214" width="480" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="sp_persist_box" value="顶部 32 KiB Scratchpad（Bank 7 → Bank 4）低地址连续生存&lt;br&gt;逻辑地址 0x0000~0x7FFF 物理映射恒定，跨分区切换零搬移" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="716" y="214" width="480" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m2_label" value="模式 2（深通道卷积）&lt;br&gt;32K IA/PS + 32K SP&lt;br&gt;cfg_scratch_banks = 4" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="286" width="176" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b0" value="Bank 0 (8K)&lt;br&gt;IA 激活区&lt;br&gt;1/2/4 块可配" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="228" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b1" value="Bank 1 (8K)&lt;br&gt;IA 激活区&lt;br&gt;1/2/4 块可配" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="350" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b2" value="Bank 2 (8K)&lt;br&gt;PS 累加区&lt;br&gt;动态划入 PS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="472" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b3" value="Bank 3 (8K)&lt;br&gt;PS 累加区&lt;br&gt;动态划入 PS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="594" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b4" value="Bank 4 (8K)&lt;br&gt;SP 0x6000&lt;br&gt;[6000~7FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="716" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b5" value="Bank 5 (8K)&lt;br&gt;SP 0x4000&lt;br&gt;[4000~5FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="838" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b6" value="Bank 6 (8K)&lt;br&gt;SP 0x2000&lt;br&gt;[2000~3FFF]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="960" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_b7" value="Bank 7 (8K)&lt;br&gt;SP 0x0000&lt;br&gt;顶部基址" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=2;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1082" y="286" width="114" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="leg_ia" value="IA 激活缓冲" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="374" width="116" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_ps" value="PS 部分和缓冲" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="164" y="374" width="124" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_sp" value="Scratchpad 共享区" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="300" y="374" width="144" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_note" value="倒序锚定规则：Scratchpad 逻辑页 k 映射至物理 Bank (7 - k)，保证低地址张量在 48K ↔ 32K 切换时原地保活" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="458" y="374" width="738" height="34" as="geometry" />
+        </mxCell>
+
+        <mxCell id="edge_sw_b2_top" value="" style="endArrow=none;startArrow=classic;html=1;strokeColor=#FBBC04;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="529" y="190" as="sourcePoint" />
+            <mxPoint x="529" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sw_b2_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#FBBC04;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="529" y="262" as="sourcePoint" />
+            <mxPoint x="529" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sw_b3_top" value="" style="endArrow=none;startArrow=classic;html=1;strokeColor=#FBBC04;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="651" y="190" as="sourcePoint" />
+            <mxPoint x="651" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sw_b3_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#FBBC04;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="651" y="262" as="sourcePoint" />
+            <mxPoint x="651" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="edge_sp_b4_top" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="773" y="190" as="sourcePoint" />
+            <mxPoint x="773" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b4_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="773" y="262" as="sourcePoint" />
+            <mxPoint x="773" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b5_top" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="895" y="190" as="sourcePoint" />
+            <mxPoint x="895" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b5_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="895" y="262" as="sourcePoint" />
+            <mxPoint x="895" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b6_top" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1017" y="190" as="sourcePoint" />
+            <mxPoint x="1017" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b6_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1017" y="262" as="sourcePoint" />
+            <mxPoint x="1017" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b7_top" value="" style="endArrow=none;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1139" y="190" as="sourcePoint" />
+            <mxPoint x="1139" y="214" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge_sp_b7_bot" value="" style="endArrow=classic;startArrow=none;html=1;strokeColor=#34A853;strokeWidth=2;dashed=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1139" y="262" as="sourcePoint" />
+            <mxPoint x="1139" y="286" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="panel_b_bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="444" width="1200" height="416" as="geometry" />
+        </mxCell>
+        <mxCell id="panel_b_title" value="面板 B：MobileNetV1 L02 层 48 KiB 安全反向重叠与 vector_control.sv 区间检查" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#202124;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="36" y="452" width="1168" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tick_0000" value="0x0000 (0K)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#202124;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="228" y="486" width="100" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="tick_4000" value="0x4000 (16K)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="506" y="486" width="100" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="tick_7800" value="0x7800 (30K)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontColor=#EA4335;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="786" y="486" width="100" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="tick_9000" value="0x9000 (36K)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontColor=#EA4335;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="906" y="486" width="100" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="tick_c000" value="0xC000 (48K)" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;fontColor=#202124;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1096" y="486" width="108" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out_lbl" value="输出张量 (写)&lt;br&gt;[0x0000, 0x9000) · 36 KiB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="514" width="184" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="out_safe" value="输出独享写区 [0x0000, 0x7800) — 30 KiB（顺序写入，零冲突）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="236" y="514" width="600" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="out_ovl" value="安全重叠&lt;br&gt;6 KiB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=2;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="836" y="514" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="out_unused" value="写指针止于 0x9000（空闲 12 KiB）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="956" y="514" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="in_lbl" value="输入张量 (读)&lt;br&gt;[0x7800, 0xC000) · 18 KiB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="576" width="184" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="in_empty" value="低地址腾空区 [0x0000, 0x7800) — 30 KiB（输入高址摆放，为输出预留前瞻空间）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;dashed=1;fontColor=#202124;fontSize=11;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="236" y="576" width="600" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="in_ovl" value="已读释放&lt;br&gt;6 KiB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=2;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="836" y="576" width="120" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="in_tail" value="输入独享读区 [0x9000, 0xC000)&lt;br&gt;12 KiB" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="956" y="576" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ovl_frame" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#EA4335;strokeWidth=2;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="832" y="509" width="128" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="margin_callout" value="Zero-WAR 前瞻余量验证：输出追上输入读指针前仍有 9,216 字节（1,152 像素）安全前瞻余量&lt;br&gt;输入 18 KiB + 输出 36 KiB = 54 KiB → 借助 [0x7800, 0x9000) 6 KiB 安全反向重叠，零溢出装入 48 KiB Scratchpad" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="236" y="644" width="960" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="vc_card1_bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="36" y="708" width="372" height="136" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card1_hdr" value="vector_control.sv：ADD / SOFTMAX 判定" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontColor=#202124;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="36" y="708" width="372" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card1_txt" value="• 合法条件：output_base &lt;= input_base（Zero-WAR）&lt;br&gt;• 支持逐元素就地更新（exact_inplace）与反向重叠&lt;br&gt;• 适用算子：ADD_S8（src0/src1）与 SOFTMAX_S8&lt;br&gt;• 单调递增扫描确保写地址永不超前未读源数据" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="44" y="746" width="356" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="vc_card2_bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="434" y="708" width="372" height="136" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card2_hdr" value="vector_control.sv：POOL / DW_S8 滑窗检查" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontColor=#202124;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="434" y="708" width="372" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card2_txt" value="• 合法条件：output_base &lt;= input_base 且 output_w &lt;= input_w&lt;br&gt;• 余量门限：Δ = input_base - output_base &gt;= safe_margin&lt;br&gt;• 对齐约束：input_c &lt;= TILE 或 Δ 按通道字节数对齐&lt;br&gt;• L02 实例：Δ = 30 KiB，仍留 9,216 B（1,152 px）余量" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="442" y="746" width="356" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="vc_card3_bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="832" y="708" width="372" height="136" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card3_hdr" value="非法前向重叠拦截（err = 2'b01）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontColor=#202124;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="832" y="708" width="372" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="vc_card3_txt" value="• 拦截情形 1：output_base &gt; input_base 且与输入区间相交&lt;br&gt;• 拦截情形 2：反向重叠但 Δ &lt; safe_margin（窗口踩踏风险）&lt;br&gt;• 硬件响应：配置检查直接拒绝执行，状态码 err = 2'b01&lt;br&gt;• 防护效果：阻断任务启动，杜绝静默 WAR 数据损坏" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="840" y="746" width="356" height="92" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

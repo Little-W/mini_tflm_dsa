@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-15T00:35:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="unified_64k_npu_arch" name="Unified 64 KiB NPU SoC Architecture">
+    <mxGraphModel dx="1560" dy="880" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1560" pageHeight="880" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title_main" value="异构 SoC 与统一 64 KiB 片上存储 NPU 硬件架构" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="820" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="title_sub" value="PicoRV32 标量主控 · 64 位命令流提取器 · 8×8 KiB 三路共享 SRAM（0xF000_0000）· 16×16 DiP 脉动阵列与 F1-A 写回融合" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="48" width="980" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="leg_blue" value="控制 / CPU / 指令流" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.4;fontSize=10;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1028" y="24" width="122" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_green" value="统一 SRAM / 存储" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.4;fontSize=10;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="24" width="118" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_yellow" value="计算阵列 / VCE" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.4;fontSize=10;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1288" y="24" width="112" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="leg_red" value="AXI4 / F1-A 融合" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.4;fontSize=10;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1410" y="24" width="126" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="host_container" value="主控处理器子系统（Host SoC）" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.8;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="92" width="320" height="214" as="geometry" />
+        </mxCell>
+        <mxCell id="picorv32" value="PicoRV32（RV32IM 标量处理器）&#xa;任务调度、中断响应与寄存器配置" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.6;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="130" width="288" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="icache" value="1 KiB 片上指令缓存（I-Cache）&#xa;缓存高频固件指令，降低外部取指延迟" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.6;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="220" width="288" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="axi4_bus" value="64 位 AXI4 高带宽系统总线&#xa;多主仲裁：指令取指 · 命令流 · DMA 突发" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=2.2;align=center;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="358" width="320" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ext_mem" value="2 MiB 外部 AXI4 同步存储&#xa;64 位数据宽度 · 8 周期首拍延迟" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=2.0;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="494" width="320" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_mem_cmd" value="命令流程序区&#xa;64 位 NPU 指令序列与层间控制流" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="42" y="562" width="284" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_mem_wgt" value="神经网络权重与输入特征图&#xa;INT8 卷积核、偏置与定点量化系数" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="42" y="652" width="284" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_mem_out" value="输出特征图与残差写回区&#xa;推理结果回写与大容量外部缓冲" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="42" y="742" width="284" height="74" as="geometry" />
+        </mxCell>
+
+        <mxCell id="npu_container" value="统一 64 KiB 片上存储 NPU 加速器核心（Unified 64 KiB NPU Core）" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.8;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="434" y="92" width="1102" height="742" as="geometry" />
+        </mxCell>
+
+        <mxCell id="axilite_reg" value="AXI-Lite 32 位配置总线与控制寄存器组（含 0x118 分区控制寄存器）&#xa;配置张量维度、步长与量化参数，动态设定 64 KiB SRAM 三路分区边界与引擎启停" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;align=center;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="454" y="130" width="1062" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cmd_fetcher" value="npu_cmd_fetcher&#xa;64 位命令流提取器" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="454" y="274" width="284" height="198" as="geometry" />
+        </mxCell>
+        <mxCell id="cmd_isa" value="支持命令类型&#xa;WRITE_REG · WAIT_IDLE&#xa;END · BURST_NEXT" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="330" width="252" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="cmd_desc" value="零 CPU 干预自主调度&#xa;连续发射层间配置与同步指令" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="406" width="252" height="52" as="geometry" />
+        </mxCell>
+
+        <mxCell id="unified_sram" value="统一 64 KiB 三路共享 SRAM（8 × 8 KiB 物理 Bank，片上基址 0xF000_0000）&#xa;由 0x118 分区控制寄存器按网络层动态切分三路容量" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=2.0;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="816" y="274" width="700" height="198" as="geometry" />
+        </mxCell>
+        <mxCell id="sram_ia" value="输入激活缓冲（IA）&#xa;存储当前层输入特征图&#xa;并行供给 DiP 与 VCE" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.3;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="832" y="340" width="212" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="sram_ps" value="部分和存储（PS）&#xa;32 位高精度部分和累加&#xa;支持多通道分块读写" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.3;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="340" width="212" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="sram_sp" value="片上 Scratchpad 激活区&#xa;驻留残差分支与层间激活&#xa;减少片外往返访存" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.3;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1288" y="340" width="212" height="116" as="geometry" />
+        </mxCell>
+
+        <mxCell id="win_dma" value="4 KiB 窗口缓存与 DMA 引擎&#xa;高吞吐搬运与行窗口复用" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="454" y="544" width="284" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="dma_sub" value="64 位 AXI4 突发 DMA 引擎&#xa;承担权重、特征图读写搬运" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="602" width="252" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="wcache_sub" value="4 KiB 滑动窗口缓存&#xa;片上复用卷积窗口，降低带宽" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="668" width="252" height="56" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dip_array" value="16×16 DiP 脉动阵列&#xa;256 × INT8 MAC" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="816" y="544" width="220" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="dip_sub" value="对角输入（DiP）数据流&#xa;权重复用脉动乘累加&#xa;执行标准卷积与矩阵乘&#xa;输出 32 位部分和结果" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#FBBC04;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="828" y="602" width="196" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="vce_unit" value="16-PE 向量计算引擎&#xa;（VCE）" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="544" width="220" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="vce_sub" value="深度可分离卷积与池化&#xa;内置 vector_control&#xa;安全重叠检查机制&#xa;防护地址冲突与冒险" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#FBBC04;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1068" y="602" width="196" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f1a_unit" value="F1-A 写回流水融合单元&#xa;单拍后处理写回" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=2.0;align=center;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1296" y="544" width="220" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="f1a_sub" value="vec_requant 定点重映射&#xa;残差相加（Residual Add）&#xa;流水融合消除回环访存&#xa;直写 Scratchpad / 主存" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.2;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1308" y="602" width="196" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f1a_bus_caption" value="32 位部分和与向量计算结果汇入 F1-A 写回流水融合单元（vec_requant + 残差相加）" style="text;html=0;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=10.5;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="816" y="794" width="700" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_cpu_ic" value="" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4285F4;strokeWidth=1.6;startArrow=classic;endArrow=classic;" edge="1" parent="1" source="picorv32" target="icache">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_ic_axi" value="64 位指令取指" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=1.8;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="icache" target="axi4_bus">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_axi_mem" value="64 位同步读写" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.4;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="axi4_bus" target="ext_mem">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_cpu_axilite" value="32 位 AXI-Lite" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4285F4;strokeWidth=2.0;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.45;" edge="1" parent="1" source="picorv32" target="axilite_reg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_axi_cmd" value="64 位命令流" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.0;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.35;entryX=0;entryY=0.57;" edge="1" parent="1" source="axi4_bus" target="cmd_fetcher">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_cmd_reg" value="WRITE_REG / 寄存器发射" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#4285F4;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=0;entryX=0.1337;entryY=1;" edge="1" parent="1" source="cmd_fetcher" target="axilite_reg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_reg_sram" value="0x118 动态分区控制" style="edgeStyle=orthogonalEdgeStyle;dashed=1;strokeColor=#4285F4;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.6704;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="axilite_reg" target="unified_sram">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_axi_dma" value="64 位 DMA 突发" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.2;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.75;entryX=0;entryY=0.45;" edge="1" parent="1" source="axi4_bus" target="win_dma">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="390" y="421" />
+              <mxPoint x="390" y="632" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_dma_sram" value="片上搬运" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#34A853;strokeWidth=1.8;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.28;entryX=0;entryY=0.75;" edge="1" parent="1" source="win_dma" target="unified_sram">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="777" y="599" />
+              <mxPoint x="777" y="423" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_dma_dip" value="权重/窗口" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#34A853;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.68;entryX=0;entryY=0.68;" edge="1" parent="1" source="win_dma" target="dip_array">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sram_dip" value="IA / PS 数据流" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#34A853;strokeWidth=1.8;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.157;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="unified_sram" target="dip_array">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sram_vce" value="IA / PS 向量流" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#34A853;strokeWidth=1.8;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="unified_sram" target="vce_unit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_f1a_sp" value="残差读 / 融合写回" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.0;startArrow=classic;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=0;entryX=0.843;entryY=1;" edge="1" parent="1" source="f1a_unit" target="unified_sram">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_dip_f1a" value="" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.0;endArrow=classic;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="dip_array" target="f1a_unit">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="926" y="778" />
+              <mxPoint x="1406" y="778" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_vce_f1a" value="" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#EA4335;strokeWidth=2.0;endArrow=none;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1166" y="740" as="sourcePoint" />
+            <mxPoint x="1166" y="778" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
