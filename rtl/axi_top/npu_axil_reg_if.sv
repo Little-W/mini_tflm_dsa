@@ -121,6 +121,18 @@ module npu_axil_reg_if #(
     input  wire [4:0]                   zo_clz_k_out /* LCV-QZO CLZ24 动态移位量。 */,
     input  wire [31:0]                  zo_l1_abs_acc /* LCV-QZO 32 位 L1 累加值。 */,
 
+    input  wire                         i_cmd_wr_valid /* 命令流预取器内部寄存器写有效。 */,
+    input  wire [6:0]                   i_cmd_wr_idx /* 命令流预取器内部寄存器字索引。 */,
+    input  wire [31:0]                  i_cmd_wr_data /* 命令流预取器内部寄存器写数据。 */,
+    input  wire                         i_cmd_busy /* 命令流预取器执行中。 */,
+    input  wire                         i_cmd_done_pulse /* 命令流执行完成单拍脉冲。 */,
+    input  wire [1:0]                   i_cmd_err /* 命令流执行错误码。 */,
+    input  wire [15:0]                  i_cmd_rem /* 命令流剩余命令数。 */,
+    output wire [31:0]                  o_cmd_base_addr /* 命令流基地址。 */,
+    output wire [15:0]                  o_cmd_count /* 命令流命令条数。 */,
+    output wire                         o_cmd_start_pulse /* 命令流启动单拍脉冲。 */,
+    output wire [1:0]                   o_npu_last_err /* 最近一次 NPU 核心错误码。 */,
+
     output wire                         irq /* NPU 中断请求。 */,
     output wire                         npu_busy /* NPU 正在执行任务。 */
 );
@@ -199,6 +211,9 @@ module npu_axil_reg_if #(
     localparam logic [6:0] REG_ZO_SEED            = 7'h51; // 0x144, R/W (reset=0x2468_ACE1)
     localparam logic [6:0] REG_ZO_SCALAR          = 7'h52; // 0x148, R/W
     localparam logic [6:0] REG_ZO_CLZ_STAT        = 7'h53; // 0x14c, read-only
+    localparam logic [6:0] REG_CMD_BASE_ADDR      = 7'h54; // 0x150, R/W
+    localparam logic [6:0] REG_CMD_CTRL           = 7'h55; // 0x154, R/W + W1P[0]
+    localparam logic [6:0] REG_CMD_STATUS         = 7'h56; // 0x158, RO + W1C[2]
 
     localparam logic [REG_WIDTH-1:0] NPU_ID          = 32'h4e50_5531;
     localparam logic [31:0]          ZO_SEED_RESET   = 32'h2468_ACE1;
@@ -312,6 +327,11 @@ module npu_axil_reg_if #(
     logic                              done_sticky;
     logic                              npu_busy_q;
     logic [1:0]                        last_err_code;
+    logic [31:0]                       cmd_base_addr_q;
+    logic [15:0]                       cmd_count_q;
+    logic                              cmd_irq_en_q;
+    logic                              cmd_start_pulse_q;
+    logic                              cmd_done_sticky_q;
 
     // 输出端口显式连续赋值
     assign calc_start                = calc_start_int;
@@ -403,20 +423,37 @@ module npu_axil_reg_if #(
     wire w_accept  = s_axil_wvalid  && s_axil_wready;
     wire ar_accept = s_axil_arvalid && s_axil_arready;
 
-    wire [AXIL_DATA_WIDTH-1:0] wr_data = wdata_q;
-    wire [STRB_WIDTH-1:0]      wr_strb = wstrb_q;
+    wire [AXIL_DATA_WIDTH-1:0] axil_wr_data = wdata_q;
+    wire [STRB_WIDTH-1:0]      axil_wr_strb = wstrb_q;
     wire write_commit = !bvalid_q && awvalid_q && wvalid_q;
 
-    wire       wr_in_range  = aw_in_range_q;
-    wire [6:0] wr_idx       = aw_idx_q;
-    wire       rd_in_range  = (s_axil_araddr[13:9] == 5'b0);
-    wire [6:0] rd_idx       = s_axil_araddr[8:2];
+    wire       axil_wr_in_range = aw_in_range_q;
+    wire [6:0] axil_wr_idx      = aw_idx_q;
+    wire       rd_in_range      = (s_axil_araddr[13:9] == 5'b0);
+    wire [6:0] rd_idx           = s_axil_araddr[8:2];
+
+    wire axil_wr_is_status     = axil_wr_in_range && (axil_wr_idx == REG_STATUS);
+    wire axil_wr_is_cmd_status = axil_wr_in_range && (axil_wr_idx == REG_CMD_STATUS);
+    wire axil_wr_is_cmd_ctrl   = axil_wr_in_range && (axil_wr_idx == REG_CMD_CTRL);
+    wire axil_wr_is_cmd_base   = axil_wr_in_range && (axil_wr_idx == REG_CMD_BASE_ADDR);
+    wire axil_cmd_start_reject = axil_wr_is_cmd_ctrl && axil_wr_strb[0] && axil_wr_data[0] &&
+                                 (i_cmd_busy || npu_busy_q || !npu_sa_ready);
+
+    /* 命令流内部写端口与 AXI-Lite 写端口复用配置寄存器写通路 */
+    wire                       wr_in_range = i_cmd_wr_valid ? 1'b1          : axil_wr_in_range;
+    wire [6:0]                 wr_idx      = i_cmd_wr_valid ? i_cmd_wr_idx  : axil_wr_idx;
+    wire [AXIL_DATA_WIDTH-1:0] wr_data     = i_cmd_wr_valid ? i_cmd_wr_data : axil_wr_data;
+    wire [STRB_WIDTH-1:0]      wr_strb     = i_cmd_wr_valid ? 4'b1111       : axil_wr_strb;
 
     wire wr_is_ctrl        = wr_in_range && (wr_idx == REG_CTRL);
-    wire wr_is_status      = wr_in_range && (wr_idx == REG_STATUS);
     wire wr_ctrl_reject    = wr_is_ctrl && wr_strb[0] && wr_data[0] && !npu_sa_ready;
-    wire wr_cfg_en         = write_commit && !npu_busy_q && wr_in_range;
-    wire ctrl_start_commit = write_commit && !npu_busy_q && npu_sa_ready && wr_is_ctrl && wr_strb[0] && wr_data[0];
+    wire wr_cfg_en         = !npu_busy_q && (i_cmd_wr_valid || (write_commit && !i_cmd_busy && axil_wr_in_range));
+    wire ctrl_start_commit = wr_cfg_en && npu_sa_ready && wr_is_ctrl && wr_strb[0] && wr_data[0];
+
+    assign o_cmd_base_addr   = cmd_base_addr_q;
+    assign o_cmd_count       = cmd_count_q;
+    assign o_cmd_start_pulse = cmd_start_pulse_q;
+    assign o_npu_last_err    = last_err_code;
 
     // 精简共享银行配额合法性检查：直接基于低 5 位与高位非零字节判断，消除 32 位 apply_wstrb
     wire [4:0] shared_ia_banks_next_lo = wr_strb[0] ? wr_data[4:0] : 5'(cfg_shared_ia_banks_q);
@@ -439,7 +476,7 @@ module npu_axil_reg_if #(
 
     assign npu_done_ready = 1'b1;
     assign npu_busy       = npu_busy_q;
-    assign irq            = done_sticky && irq_enable;
+    assign irq            = (done_sticky && irq_enable) || (cmd_done_sticky_q && cmd_irq_en_q);
 
     wire [7:0] status_bits = {2'b0, 1'b1, last_err_code, done_sticky, npu_busy_q, npu_sa_ready};
 
@@ -491,7 +528,7 @@ module npu_axil_reg_if #(
 
     wire       wr_shadow_hit   = wr_in_range && is_shadow_reg(wr_idx);
     wire [5:0] wr_shadow_idx   = shadow_slot(wr_idx);
-    wire       shadow_wr_fire  = write_commit && !npu_busy_q && wr_shadow_hit;
+    wire       shadow_wr_fire  = wr_cfg_en && wr_shadow_hit;
     wire       shadow_first_wr = !shadow_written_q[wr_shadow_idx];
 
     // 写侧预掩码：确保影子 RAM 存储精确读回位形，读侧无需针对稀疏/W1P 字段额外译码
@@ -636,6 +673,10 @@ module npu_axil_reg_if #(
                 REG_IM2COL_CACHE_BYTES: read_data_next = CONV_CAPABLE ? 32'(CONV_CACHE_BYTES) : 32'd0;
                 // Bits [31:5] carry upper 27 bits of L1 abs acc; bits [4:0] carry CLZ24 k_int.
                 REG_ZO_CLZ_STAT:       read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
+                REG_CMD_BASE_ADDR:     read_data_next = cmd_base_addr_q;
+                REG_CMD_CTRL:          read_data_next = {cmd_count_q, 14'd0, cmd_irq_en_q, 1'b0};
+                REG_CMD_STATUS:        read_data_next = {i_cmd_rem, 10'd0, 1'b1, i_cmd_err, cmd_done_sticky_q,
+                                                         i_cmd_busy, (!i_cmd_busy && !npu_busy_q && npu_sa_ready)};
                 default:               read_data_next = '0;
             endcase
         end
@@ -737,9 +778,15 @@ module npu_axil_reg_if #(
             npu_busy_q                    <= 1'b0;
             done_sticky                   <= 1'b0;
             last_done_data_q              <= 2'b00;
+            cmd_base_addr_q               <= 32'd0;
+            cmd_count_q                   <= 16'd0;
+            cmd_irq_en_q                  <= 1'b0;
+            cmd_start_pulse_q             <= 1'b0;
+            cmd_done_sticky_q             <= 1'b0;
         end else begin
             calc_start_int         <= 1'b0;
             zo_seed_load_pulse_int <= 1'b0;
+            cmd_start_pulse_q      <= 1'b0;
 
             if (s_axil_bready && bvalid_q) begin
                 bvalid_q <= 1'b0;
@@ -772,15 +819,40 @@ module npu_axil_reg_if #(
                 wvalid_q  <= 1'b0;
                 bvalid_q  <= 1'b1;
 
-                // 仅在忙时写非 STATUS、空闲时非法启动或共享银行配额非法时返回 SLVERR (2'b10)
-                bresp_err_q <= (npu_busy_q && !wr_is_status) ||
-                               (!npu_busy_q && wr_ctrl_reject) ||
-                               (!npu_busy_q && wr_in_range && (wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid);
+                // 仅在忙时写非 STATUS/CMD_STATUS、空闲时非法启动或共享银行配额非法时返回 SLVERR (2'b10)
+                bresp_err_q <= ((npu_busy_q || i_cmd_busy) && !axil_wr_is_status && !axil_wr_is_cmd_status) ||
+                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_CTRL) && axil_wr_strb[0] && axil_wr_data[0] && !npu_sa_ready) ||
+                               axil_cmd_start_reject ||
+                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid);
 
-                // STATUS W1C 在任务执行期间保持可用
-                if (wr_is_status && wr_strb[0] && wr_data[2]) begin
+                // STATUS / CMD_STATUS W1C 在任务执行期间保持可用
+                if (axil_wr_is_status && axil_wr_strb[0] && axil_wr_data[2]) begin
                     done_sticky <= 1'b0;
                 end
+                if (axil_wr_is_cmd_status && axil_wr_strb[0] && axil_wr_data[2]) begin
+                    cmd_done_sticky_q <= 1'b0;
+                end
+
+                if (!npu_busy_q && !i_cmd_busy) begin
+                    if (axil_wr_is_cmd_base) begin
+                        if (axil_wr_strb[0]) cmd_base_addr_q[7:0]   <= axil_wr_data[7:0];
+                        if (axil_wr_strb[1]) cmd_base_addr_q[15:8]  <= axil_wr_data[15:8];
+                        if (axil_wr_strb[2]) cmd_base_addr_q[23:16] <= axil_wr_data[23:16];
+                        if (axil_wr_strb[3]) cmd_base_addr_q[31:24] <= axil_wr_data[31:24];
+                    end else if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
+                        if (axil_wr_strb[0]) cmd_irq_en_q <= axil_wr_data[1];
+                        if (axil_wr_strb[2]) cmd_count_q[7:0]  <= axil_wr_data[23:16];
+                        if (axil_wr_strb[3]) cmd_count_q[15:8] <= axil_wr_data[31:24];
+                        if (axil_wr_strb[0] && axil_wr_data[0]) begin
+                            cmd_start_pulse_q <= 1'b1;
+                            cmd_done_sticky_q <= 1'b0;
+                        end
+                    end
+                end
+            end
+
+            if (i_cmd_done_pulse) begin
+                cmd_done_sticky_q <= 1'b1;
             end
 
             if (wr_cfg_en) begin

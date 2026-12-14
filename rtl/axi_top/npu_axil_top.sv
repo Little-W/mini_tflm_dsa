@@ -260,6 +260,38 @@
     wire [REG_WIDTH-1:0] npu_top_m_axi_awaddr;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_araddr;
     wire [NPU_ADDR_WIDTH-1:0] npu_m_axi_awaddr;
+
+    /* 核心与命令流预取器共享只读 AXI 通道 */
+    wire                      core_m_axi_arvalid;
+    wire                      core_m_axi_arready;
+    wire [AXI_ADDR_WIDTH-1:0] core_m_axi_araddr;
+    wire [7:0]                core_m_axi_arlen;
+    wire [2:0]                core_m_axi_arsize;
+    wire [1:0]                core_m_axi_arburst;
+    wire                      core_m_axi_rvalid;
+    wire                      core_m_axi_rready;
+
+    wire                      cmd_axi_active;
+    wire                      cmd_m_axi_arvalid;
+    wire                      cmd_m_axi_arready;
+    wire [AXI_ADDR_WIDTH-1:0] cmd_m_axi_araddr;
+    wire [7:0]                cmd_m_axi_arlen;
+    wire [2:0]                cmd_m_axi_arsize;
+    wire [1:0]                cmd_m_axi_arburst;
+    wire                      cmd_m_axi_rvalid;
+    wire                      cmd_m_axi_rready;
+
+    wire                      cmd_wr_valid;
+    wire [6:0]                cmd_wr_idx;
+    wire [31:0]               cmd_wr_data;
+    wire                      cmd_busy;
+    wire                      cmd_done_pulse;
+    wire [1:0]                cmd_err;
+    wire [15:0]               cmd_rem;
+    wire [31:0]               cmd_base_addr;
+    wire [15:0]               cmd_count;
+    wire                      cmd_start_pulse;
+    wire [1:0]                npu_last_err;
     wire npu_core_clk;
     logic [1:0] npu_clk_reset_warmup_q;
     logic npu_clk_req_q;
@@ -300,9 +332,9 @@
     endgenerate
 
     assign npu_done_fire = npu_done_valid && npu_done_ready;
-    assign npu_axi_idle = !m_axi_arvalid && !m_axi_awvalid && !m_axi_wvalid &&
-                          !m_axi_rready && !m_axi_bready &&
-                          !m_axi_rvalid && !m_axi_bvalid;
+    assign npu_axi_idle = !core_m_axi_arvalid && !m_axi_awvalid && !m_axi_wvalid &&
+                          !core_m_axi_rready && !m_axi_bready &&
+                          !core_m_axi_rvalid && !m_axi_bvalid;
 
     generate
         if (ENABLE_CLOCK_GATING != 0) begin : g_npu_clock_gate
@@ -405,20 +437,32 @@
 
     generate
         if (AXI_ADDR_WIDTH > NPU_ADDR_WIDTH) begin : g_extend_npu_addr
-            assign m_axi_araddr = {{(AXI_ADDR_WIDTH - NPU_ADDR_WIDTH){1'b0}}, npu_m_axi_araddr};
-            assign m_axi_awaddr = {{(AXI_ADDR_WIDTH - NPU_ADDR_WIDTH){1'b0}}, npu_m_axi_awaddr};
+            assign core_m_axi_araddr = {{(AXI_ADDR_WIDTH - NPU_ADDR_WIDTH){1'b0}}, npu_m_axi_araddr};
+            assign m_axi_awaddr      = {{(AXI_ADDR_WIDTH - NPU_ADDR_WIDTH){1'b0}}, npu_m_axi_awaddr};
         end else if (AXI_ADDR_WIDTH == NPU_ADDR_WIDTH) begin : g_direct_npu_addr
-            assign m_axi_araddr = npu_m_axi_araddr;
-            assign m_axi_awaddr = npu_m_axi_awaddr;
+            assign core_m_axi_araddr = npu_m_axi_araddr;
+            assign m_axi_awaddr      = npu_m_axi_awaddr;
         end else begin : g_truncate_npu_addr
-            assign m_axi_araddr = npu_m_axi_araddr[AXI_ADDR_WIDTH-1:0];
-            assign m_axi_awaddr = npu_m_axi_awaddr[AXI_ADDR_WIDTH-1:0];
+            assign core_m_axi_araddr = npu_m_axi_araddr[AXI_ADDR_WIDTH-1:0];
+            assign m_axi_awaddr      = npu_m_axi_awaddr[AXI_ADDR_WIDTH-1:0];
         end
     endgenerate
 
+    assign m_axi_arvalid      = cmd_axi_active ? cmd_m_axi_arvalid : core_m_axi_arvalid;
+    assign m_axi_araddr       = cmd_axi_active ? cmd_m_axi_araddr  : core_m_axi_araddr;
+    assign m_axi_arlen        = cmd_axi_active ? cmd_m_axi_arlen   : core_m_axi_arlen;
+    assign m_axi_arsize       = cmd_axi_active ? cmd_m_axi_arsize  : core_m_axi_arsize;
+    assign m_axi_arburst      = cmd_axi_active ? cmd_m_axi_arburst : core_m_axi_arburst;
+    assign core_m_axi_arready = cmd_axi_active ? 1'b0              : m_axi_arready;
+    assign cmd_m_axi_arready  = cmd_axi_active ? m_axi_arready     : 1'b0;
+
+    assign m_axi_rready       = cmd_axi_active ? cmd_m_axi_rready  : core_m_axi_rready;
+    assign core_m_axi_rvalid  = cmd_axi_active ? 1'b0              : m_axi_rvalid;
+    assign cmd_m_axi_rvalid   = cmd_axi_active ? m_axi_rvalid      : 1'b0;
+
     assign m_axi_arcache = 4'b0011;
     assign m_axi_arprot  = 3'b000;
-    assign m_axi_arlock  = npu_busy ? 2'b01 : 2'b00;
+    assign m_axi_arlock  = (npu_busy || cmd_axi_active) ? 2'b01 : 2'b00;
     assign m_axi_awcache = 4'b0011;
     assign m_axi_awprot  = 3'b000;
     assign m_axi_awlock  = npu_busy ? 2'b01 : 2'b00;
@@ -527,8 +571,54 @@
         .cfg_zo_neg_lr_q8(cfg_zo_neg_lr_q8_reg),
         .zo_clz_k_out(zo_clz_k_out_w),
         .zo_l1_abs_acc(zo_l1_abs_acc_w),
+        .i_cmd_wr_valid(cmd_wr_valid),
+        .i_cmd_wr_idx(cmd_wr_idx),
+        .i_cmd_wr_data(cmd_wr_data),
+        .i_cmd_busy(cmd_busy),
+        .i_cmd_done_pulse(cmd_done_pulse),
+        .i_cmd_err(cmd_err),
+        .i_cmd_rem(cmd_rem),
+        .o_cmd_base_addr(cmd_base_addr),
+        .o_cmd_count(cmd_count),
+        .o_cmd_start_pulse(cmd_start_pulse),
+        .o_npu_last_err(npu_last_err),
         .irq(irq),
         .npu_busy(npu_busy)
+    );
+
+    npu_cmd_fetcher #(
+        .BUS_WIDTH(BUS_WIDTH),
+        .AXI_ADDR_WIDTH(AXI_ADDR_WIDTH)
+    ) u_npu_cmd_fetcher (
+        .clk(clk),
+        .rst_n(rst_n),
+        .i_start_pulse(cmd_start_pulse),
+        .i_base_addr(cmd_base_addr[AXI_ADDR_WIDTH-1:0]),
+        .i_cmd_count(cmd_count),
+        .i_npu_busy(npu_busy),
+        .i_npu_sa_ready(npu_sa_ready),
+        .i_core_axi_idle(npu_axi_idle),
+        .i_npu_start_pending(npu_start_pending_q),
+        .i_npu_last_err(npu_last_err),
+        .o_cmd_busy(cmd_busy),
+        .o_cmd_done_pulse(cmd_done_pulse),
+        .o_cmd_err(cmd_err),
+        .o_cmd_rem(cmd_rem),
+        .o_reg_wr_valid(cmd_wr_valid),
+        .o_reg_wr_idx(cmd_wr_idx),
+        .o_reg_wr_data(cmd_wr_data),
+        .o_axi_active(cmd_axi_active),
+        .m_axi_arvalid(cmd_m_axi_arvalid),
+        .m_axi_arready(cmd_m_axi_arready),
+        .m_axi_araddr(cmd_m_axi_araddr),
+        .m_axi_arlen(cmd_m_axi_arlen),
+        .m_axi_arsize(cmd_m_axi_arsize),
+        .m_axi_arburst(cmd_m_axi_arburst),
+        .m_axi_rvalid(cmd_m_axi_rvalid),
+        .m_axi_rready(cmd_m_axi_rready),
+        .m_axi_rdata(m_axi_rdata),
+        .m_axi_rresp(m_axi_rresp),
+        .m_axi_rlast(m_axi_rlast)
     );
 
     npu_top #(
@@ -630,14 +720,14 @@
         .rhs_col_stride_b(rhs_col_stride_b_reg),
         .act_min(act_min_reg),
         .act_max(act_max_reg),
-        .m_axi_arvalid(m_axi_arvalid),
-        .m_axi_arready(m_axi_arready),
+        .m_axi_arvalid(core_m_axi_arvalid),
+        .m_axi_arready(core_m_axi_arready),
         .m_axi_araddr(npu_top_m_axi_araddr),
-        .m_axi_arlen(m_axi_arlen),
-        .m_axi_arsize(m_axi_arsize),
-        .m_axi_arburst(m_axi_arburst),
-        .m_axi_rvalid(m_axi_rvalid),
-        .m_axi_rready(m_axi_rready),
+        .m_axi_arlen(core_m_axi_arlen),
+        .m_axi_arsize(core_m_axi_arsize),
+        .m_axi_arburst(core_m_axi_arburst),
+        .m_axi_rvalid(core_m_axi_rvalid),
+        .m_axi_rready(core_m_axi_rready),
         .m_axi_rdata(m_axi_rdata),
         .m_axi_rresp(m_axi_rresp),
         .m_axi_rlast(m_axi_rlast),

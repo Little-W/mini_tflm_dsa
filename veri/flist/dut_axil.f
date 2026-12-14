@@ -38,6 +38,7 @@
 ../../rtl/npu/dma/block/axi_block_dma_arbiter.sv
 +incdir+../../include
 +incdir+../../rtl/npu/ps_compact
+../../rtl/axi_top/npu_cmd_fetcher.sv
 ../../rtl/axi_top/npu_axil_reg_if.sv
 ../../rtl/axi_top/npu_axil_top.sv
 ../../rtl/axi_top/axil_top_with_ram.sv

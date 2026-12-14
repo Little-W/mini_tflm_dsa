@@ -34,7 +34,10 @@
 #define NPU_REG_ZO_CTRL      0x140u
 #define NPU_REG_ZO_SEED      0x144u
 #define NPU_REG_ZO_SCALAR    0x148u
-#define NPU_REG_ZO_CLZ_STAT  0x14Cu
+#define NPU_REG_ZO_CLZ_STAT   0x14Cu
+#define NPU_REG_CMD_BASE_ADDR 0x150u
+#define NPU_REG_CMD_CTRL      0x154u
+#define NPU_REG_CMD_STATUS    0x158u
 #define NPU_REG_IA_REUSE     0x054u
 #define NPU_REG_W_REUSE      0x058u
 #define NPU_REG_DATAFLOW     0x05Cu
@@ -56,6 +59,17 @@
 #define NPU_STATUS_BUSY      (1u << 1)
 #define NPU_STATUS_ERR_SHIFT 3u
 #define NPU_STATUS_ERR_MASK  (3u << NPU_STATUS_ERR_SHIFT)
+
+#define NPU_CMD_CTRL_START       (1u << 0)
+#define NPU_CMD_CTRL_IRQ_ENABLE  (1u << 1)
+#define NPU_CMD_CTRL_COUNT_SHIFT 16u
+
+#define NPU_CMD_STATUS_READY     (1u << 0)
+#define NPU_CMD_STATUS_BUSY      (1u << 1)
+#define NPU_CMD_STATUS_DONE      (1u << 2)
+#define NPU_CMD_STATUS_ERR_SHIFT 3u
+#define NPU_CMD_STATUS_ERR_MASK  (3u << NPU_CMD_STATUS_ERR_SHIFT)
+#define NPU_CMD_STATUS_PRESENT   (1u << 5)
 
 #define NPU_ZO_PERTURB_ENABLE (1u << 0)
 #define NPU_ZO_MODE_SHIFT     1u
