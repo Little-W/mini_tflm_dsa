@@ -604,6 +604,7 @@ module vec_requant #(
     // 主动 Fetch 调度与 1-Entry Skid Buffer
     // ----------------------------
     logic [3:0] fetch_row_q;
+    logic       in_buf_valid_q;
     logic       skid_valid_q;
     logic       pipe_advance;
 
@@ -910,7 +911,15 @@ module vec_requant #(
         end
     end
 
-    // 1-Entry 窄 Skid Buffer（仅在 !pipe_advance 且 i_fetch_rsp_valid 时暂存 1 拍）
+    // 2-Entry 全寄存输入缓冲（in_buf + skid，彻底消除 BRAM DOADO -> u_product 组合旁路）
+    logic signed [31:0]         in_buf_data_q [p_compute_lanes];
+    logic signed [31:0]         in_buf_mul_q  [p_compute_lanes];
+    logic [6:0]                 in_buf_amt_q  [p_compute_lanes];
+    logic [p_compute_lanes-1:0] in_buf_mask_q;
+    logic signed [31:0]         in_buf_offset_q, in_buf_min_q, in_buf_max_q;
+    logic                       in_buf_s16_q, in_buf_row_last_q;
+    logic                       in_buf_is_dw_q, in_buf_dw_tag_q;
+
     logic signed [31:0]         skid_data_q   [p_compute_lanes];
     logic signed [31:0]         skid_mul_q    [p_compute_lanes];
     logic [6:0]                 skid_amt_q    [p_compute_lanes];
@@ -919,47 +928,101 @@ module vec_requant #(
     logic                       skid_s16_q, skid_row_last_q;
     logic                       skid_is_dw_q, skid_dw_tag_q;
 
+    wire logic in_buf_take = !in_buf_valid_q || pipe_advance;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            skid_valid_q <= 1'b0;
+            in_buf_valid_q <= 1'b0;
+            skid_valid_q   <= 1'b0;
         end else if (init_cfg) begin
-            skid_valid_q <= 1'b0;
+            in_buf_valid_q <= 1'b0;
+            skid_valid_q   <= 1'b0;
         end else begin
-            if (skid_valid_q && pipe_advance) begin
-                skid_valid_q <= 1'b0;
-            end else if (!pipe_advance && i_fetch_rsp_valid) begin
+            if (in_buf_take) begin
+                if (skid_valid_q) begin
+                    in_buf_valid_q <= 1'b1;
+                    skid_valid_q   <= i_fetch_rsp_valid;
+                end else begin
+                    in_buf_valid_q <= i_fetch_rsp_valid;
+                    skid_valid_q   <= 1'b0;
+                end
+            end else if (i_fetch_rsp_valid) begin
                 skid_valid_q <= 1'b1;
             end
         end
     end
     always_ff @(posedge clk) begin
-        if (!pipe_advance && i_fetch_rsp_valid) begin
+        if (in_buf_take) begin
+            if (skid_valid_q) begin
+                for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                    in_buf_data_q[lane] <= skid_data_q[lane];
+                    in_buf_mul_q[lane]  <= skid_mul_q[lane];
+                    in_buf_amt_q[lane]  <= skid_amt_q[lane];
+                end
+                in_buf_mask_q     <= skid_mask_q;
+                in_buf_offset_q   <= skid_offset_q;
+                in_buf_min_q      <= skid_min_q;
+                in_buf_max_q      <= skid_max_q;
+                in_buf_s16_q      <= skid_s16_q;
+                in_buf_row_last_q <= skid_row_last_q;
+                in_buf_is_dw_q    <= skid_is_dw_q;
+                in_buf_dw_tag_q   <= skid_dw_tag_q;
+                if (i_fetch_rsp_valid) begin
+                    for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                        skid_data_q[lane] <= i_fetch_rsp_data[lane];
+                        skid_mul_q[lane]  <= rsp_mul_eff[lane];
+                        skid_amt_q[lane]  <= rsp_amt_eff[lane];
+                    end
+                    skid_mask_q     <= rsp_mask_eff;
+                    skid_offset_q   <= rsp_offset_eff;
+                    skid_min_q      <= rsp_min_eff;
+                    skid_max_q      <= rsp_max_eff;
+                    skid_s16_q      <= rsp_s16_q;
+                    skid_row_last_q <= rsp_row_last_q;
+                    skid_is_dw_q    <= i_fetch_rsp_is_dw;
+                    skid_dw_tag_q   <= i_dw_meta_tag;
+                end
+            end else if (i_fetch_rsp_valid) begin
+                for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                    in_buf_data_q[lane] <= i_fetch_rsp_data[lane];
+                    in_buf_mul_q[lane]  <= rsp_mul_eff[lane];
+                    in_buf_amt_q[lane]  <= rsp_amt_eff[lane];
+                end
+                in_buf_mask_q     <= rsp_mask_eff;
+                in_buf_offset_q   <= rsp_offset_eff;
+                in_buf_min_q      <= rsp_min_eff;
+                in_buf_max_q      <= rsp_max_eff;
+                in_buf_s16_q      <= rsp_s16_q;
+                in_buf_row_last_q <= rsp_row_last_q;
+                in_buf_is_dw_q    <= i_fetch_rsp_is_dw;
+                in_buf_dw_tag_q   <= i_dw_meta_tag;
+            end
+        end else if (i_fetch_rsp_valid) begin
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
                 skid_data_q[lane] <= i_fetch_rsp_data[lane];
                 skid_mul_q[lane]  <= rsp_mul_eff[lane];
                 skid_amt_q[lane]  <= rsp_amt_eff[lane];
             end
-            skid_mask_q      <= rsp_mask_eff;
-            skid_offset_q    <= rsp_offset_eff;
-            skid_min_q       <= rsp_min_eff;
-            skid_max_q       <= rsp_max_eff;
-            skid_s16_q       <= rsp_s16_q;
-            skid_row_last_q   <= rsp_row_last_q;
-            skid_is_dw_q      <= i_fetch_rsp_is_dw;
-            skid_dw_tag_q     <= i_dw_meta_tag;
+            skid_mask_q     <= rsp_mask_eff;
+            skid_offset_q   <= rsp_offset_eff;
+            skid_min_q      <= rsp_min_eff;
+            skid_max_q      <= rsp_max_eff;
+            skid_s16_q      <= rsp_s16_q;
+            skid_row_last_q <= rsp_row_last_q;
+            skid_is_dw_q    <= i_fetch_rsp_is_dw;
+            skid_dw_tag_q   <= i_dw_meta_tag;
         end
     end
 
-    // 送入 7 级量化流水的有效数据选择（Skid 优先，其次直通 SRAM 响应）
-    wire logic                  in_beat_valid    = skid_valid_q || i_fetch_rsp_valid;
-    wire logic [p_compute_lanes-1:0] in_beat_mask = skid_valid_q ? skid_mask_q      : rsp_mask_eff;
-    wire logic signed [31:0]    in_beat_offset   = skid_valid_q ? skid_offset_q    : rsp_offset_eff;
-    wire logic signed [31:0]    in_beat_min      = skid_valid_q ? skid_min_q       : rsp_min_eff;
-    wire logic signed [31:0]    in_beat_max      = skid_valid_q ? skid_max_q       : rsp_max_eff;
-    wire logic                  in_beat_s16      = skid_valid_q ? skid_s16_q       : rsp_s16_q;
-    wire logic                  in_beat_row_last   = skid_valid_q ? skid_row_last_q   : rsp_row_last_q;
-    wire logic                  in_beat_is_dw      = skid_valid_q ? skid_is_dw_q      : i_fetch_rsp_is_dw;
-    wire logic                  in_beat_dw_tag     = skid_valid_q ? skid_dw_tag_q     : i_dw_meta_tag;
+    // 送入 7 级量化流水的有效数据全部由本地寄存头槽 in_buf_*_q 驱动
+    wire logic                       in_beat_valid    = in_buf_valid_q;
+    wire logic [p_compute_lanes-1:0] in_beat_mask     = in_buf_mask_q;
+    wire logic signed [31:0]         in_beat_offset   = in_buf_offset_q;
+    wire logic signed [31:0]         in_beat_min      = in_buf_min_q;
+    wire logic signed [31:0]         in_beat_max      = in_buf_max_q;
+    wire logic                       in_beat_s16      = in_buf_s16_q;
+    wire logic                       in_beat_row_last = in_buf_row_last_q;
+    wire logic                       in_beat_is_dw    = in_buf_is_dw_q;
+    wire logic                       in_beat_dw_tag   = in_buf_dw_tag_q;
 
     // ----------------------------
     // 7 级共享计算流水线与边带元数据对齐
@@ -973,7 +1036,7 @@ module vec_requant #(
 
     // 下游反压直接冻结整条 7 级流水线（气泡允许自然排空，避免假死锁）
     assign pipe_advance = !o_out_valid || i_out_ready;
-    assign pipe_busy    = (|pipe_valid_q) || skid_valid_q || i_fetch_rsp_valid;
+    assign pipe_busy    = (|pipe_valid_q) || in_buf_valid_q || skid_valid_q || i_fetch_rsp_valid;
 
     wire logic lane_en     = s16_busy_q ? s16_step : pipe_advance;
     wire logic lane_clear  = init_cfg || (i_s16_flush && s16_busy_q);
@@ -1040,9 +1103,9 @@ module vec_requant #(
     logic signed [15:0] lane_o_s16 [p_compute_lanes];
 
     for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_compute_lane
-        wire logic signed [31:0] lane_val_eff = skid_valid_q ? skid_data_q[lane] : i_fetch_rsp_data[lane];
-        wire logic signed [31:0] lane_mul_eff = skid_valid_q ? skid_mul_q[lane]  : rsp_mul_eff[lane];
-        wire logic [6:0]         lane_amt_eff = skid_valid_q ? skid_amt_q[lane]  : rsp_amt_eff[lane];
+        wire logic signed [31:0] lane_val_eff = in_buf_data_q[lane];
+        wire logic signed [31:0] lane_mul_eff = in_buf_mul_q[lane];
+        wire logic [6:0]         lane_amt_eff = in_buf_amt_q[lane];
 
         logic               lane_i_en, lane_i_clear;
         logic               lane_i_valid, lane_i_lane_enable, lane_i_s16, lane_i_wide_mode;

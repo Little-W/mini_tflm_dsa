@@ -293,6 +293,10 @@ typedef struct packed {
     logic bias_switch;
     logic bias_valid;
     logic bias_zero_o_equal;
+    logic [31:0] frame_exec_bias_addr_q;
+    logic frame_exec_bias_zero_q;
+    logic bias_base_nonzero_comb;
+    logic controller_bias_base_nonzero_comb;
     logic bias_base_nonzero;
     logic controller_bias_base_nonzero;
     logic capture_compute_bias;
@@ -495,7 +499,7 @@ typedef struct packed {
                 else if (frame_command_start)
                     frame_cache_slot_base_q <= p_ia_cache_slot_w'(frame_cache_slot_base_calc);
             end
-            // 接收帧命令时保存尺寸、起始位置和首末帧标志，执行期间使用同一份参数。
+            // 接收帧命令时保存尺寸、起始位置、首末帧标志以及预计算偏置地址与零值标志。
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     frame_exec_rows <= '0;
@@ -504,6 +508,8 @@ typedef struct packed {
                     frame_exec_column <= '0;
                     frame_exec_init <= 1'b0;
                     frame_exec_final <= 1'b0;
+                    frame_exec_bias_addr_q <= 32'd0;
+                    frame_exec_bias_zero_q <= 1'b1;
                 end else if (frame_command_start) begin
                     frame_exec_rows <= frame_command_rows;
                     frame_exec_cols <= frame_command_cols;
@@ -511,6 +517,8 @@ typedef struct packed {
                     frame_exec_column <= frame_command_column;
                     frame_exec_init <= frame_command_init;
                     frame_exec_final <= frame_command_final;
+                    frame_exec_bias_addr_q <= bias_execution_address_o_address;
+                    frame_exec_bias_zero_q <= bias_zero_o_equal;
                 end
             end
         end else begin : g_no_frame_exec_regs
@@ -521,6 +529,8 @@ typedef struct packed {
             assign frame_exec_column       = '0;
             assign frame_exec_init         = 1'b0;
             assign frame_exec_final        = 1'b0;
+            assign frame_exec_bias_addr_q  = 32'd0;
+            assign frame_exec_bias_zero_q  = 1'b1;
         end endgenerate
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) operand_loader_flush_q <= 1'b0;
@@ -647,9 +657,9 @@ typedef struct packed {
         );
         assign bias_zero_groups[group_index] = group_zero;
     end
-    assign bias_base_nonzero = !(&bias_zero_groups);
+    assign bias_base_nonzero_comb = !(&bias_zero_groups);
     if (p_controller_bias_w == p_reg_width) begin : g_same_bias_width
-        assign controller_bias_base_nonzero = bias_base_nonzero;
+        assign controller_bias_base_nonzero_comb = bias_base_nonzero_comb;
     end else begin : g_controller_bias_width
         localparam int unsigned p_groups = (p_controller_bias_w + 5) / 6;
         logic [p_groups-1:0] visible_zero_groups;
@@ -663,11 +673,23 @@ typedef struct packed {
             );
             assign visible_zero_groups[group_index] = group_zero;
         end
-        assign controller_bias_base_nonzero = !(&visible_zero_groups);
+        assign controller_bias_base_nonzero_comb = !(&visible_zero_groups);
     end
+    // 寄存偏置非零标志（1 FF），消除 32-bit 组合归约驱动 66 扇出跨模块网络
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            bias_base_nonzero            <= 1'b0;
+            controller_bias_base_nonzero <= 1'b0;
+        end else begin
+            bias_base_nonzero            <= bias_base_nonzero_comb;
+            controller_bias_base_nonzero <= controller_bias_base_nonzero_comb;
+        end
+    end
+    // 在帧命令锁存拍预计算偏置字节地址与零值标志，切断 32-bit CARRY4 -> exec_bias_present -> BRAM ADDR 14 级路径
+    wire [31:0] frame_cmd_channel = o_is_mode ? frame_command_p0 : frame_command_column;
     assign bias_execution_address_i_base = i_bias_base;
-    assign bias_execution_address_i_channel = exec_channel;
-    assign exec_bias_address = bias_execution_address_o_address;
+    assign bias_execution_address_i_channel = frame_cmd_channel;
+    assign exec_bias_address = frame_exec_bias_addr_q;
     npu_bias_execution_address #(.p_base_width(p_reg_width)) u_bias_execution_address (
         .i_base(bias_execution_address_i_base), .i_channel(bias_execution_address_i_channel),
         .o_address(bias_execution_address_o_address)
@@ -675,17 +697,17 @@ typedef struct packed {
     assign exec_bias_base = o_frame_mode_q_int ?
             ((bias_base_nonzero && frame_exec_init) ?
                 exec_bias_address : 32'd0) : i_bias_base;
-    // 两种数据流的地址条件并行计算，模式选择在完整零值检查之后完成。
+    // 两种数据流的地址条件在帧命令锁存拍并行计算并寄存，执行期直接查寄存器。
     npu_bias_address_zero #(.p_width(p_controller_bias_w)) u_bias_zero (
         .i_base(p_controller_bias_w'(i_bias_base)),
-        .i_ws_channel(frame_exec_column), .i_is_channel(frame_exec_p0),
+        .i_ws_channel(frame_command_column), .i_is_channel(frame_command_p0),
         .i_is_mode(o_is_mode), .o_zero(bias_zero_o_equal),
         .o_issue()
     );
     npu_bias_presence u_bias_presence (
         .i_frame_mode(o_frame_mode_q_int), .i_base_nonzero(bias_base_nonzero),
         .i_frame_init(frame_exec_init),
-        .i_address_zero(bias_zero_o_equal),
+        .i_address_zero(frame_exec_bias_zero_q),
         .i_visible_base_nonzero(controller_bias_base_nonzero), .o_present(exec_bias_present),
         .o_frame_phase(exec_frame_bias_phase)
     );

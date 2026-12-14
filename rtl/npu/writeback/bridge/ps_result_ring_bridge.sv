@@ -140,6 +140,11 @@ module ps_result_ring_bridge #(
     logic [TILE_SLOTS-1:0]  is_slot_inplace_q;
     logic [p_ps_addr_width-1:0] is_slot_base_q [TILE_SLOTS];
     logic [3:0]             is_slot_last_row_q [TILE_SLOTS];
+    // 预寄存当前 IS 读槽位基址（拆分为低 4 位 + 高位/高位+1）与末行号，切断 is_rd_slot_q -> 12-bit CARRY4 -> BRAM EN 路径
+    logic [3:0]                 is_rd_base_lo_q;
+    logic [p_ps_addr_width-5:0] is_rd_base_hi_q;
+    logic [p_ps_addr_width-5:0] is_rd_base_hi_p1_q;
+    logic [3:0]                 is_rd_last_row_q;
     logic                   is_inplace_any_q;
     logic                   inplace_busy_q; // 预寄存原地覆写忙标志（与 ws/is 状态同拍更新，切断 run_vector 组合路径）
     logic [SLOT_W:0]        is_free_slots_q;     // 已寄存 IS 空闲分块槽位数（替代组合 popcount 树）
@@ -290,16 +295,24 @@ module ps_result_ring_bridge #(
     logic [3:0] ram_rd_en_pre;
     always_comb begin
         logic [3:0] is_rd_row_off;
+        logic [3:0] is_rd_row_eff;
+        logic [4:0] is_rd_lo_sum;
         is_rd_row_off = 4'd0;
+        is_rd_row_eff = 4'd0;
+        is_rd_lo_sum  = 5'd0;
         ram_rd_en_pre = 4'b0000;
         for (int b = 0; b < 4; b++) begin
             o_ram_rd_addr_int[b] = i_ring_base_addr;
         end
         for (int b = 0; b < 4; b++) begin
             is_rd_row_off = {is_sram_batch4, 2'(2'(b) - is_sram_g)};
+            is_rd_row_eff = (is_rd_row_off <= is_rd_last_row_q) ? is_rd_row_off : 4'd0;
+            is_rd_lo_sum  = {1'b0, is_rd_base_lo_q} + {1'b0, is_rd_row_eff};
             if (i_is_mode) begin
-                o_ram_rd_addr_int[b] = is_slot_base_q[is_rd_slot_q] +
-                    p_ps_addr_width'((is_rd_row_off <= is_slot_last_row_q[is_rd_slot_q]) ? is_rd_row_off : 4'd0);
+                o_ram_rd_addr_int[b] = {
+                    is_rd_lo_sum[4] ? is_rd_base_hi_p1_q : is_rd_base_hi_q,
+                    is_rd_lo_sum[3:0]
+                };
             end else begin
                 o_ram_rd_addr_int[b] = ws_rd_addr;
             end
@@ -494,6 +507,10 @@ module ps_result_ring_bridge #(
                 is_slot_base_q[s]     <= '0;
                 is_slot_last_row_q[s] <= 4'd0;
             end
+            is_rd_base_lo_q      <= 4'd0;
+            is_rd_base_hi_q      <= '0;
+            is_rd_base_hi_p1_q   <= (p_ps_addr_width - 4)'(1);
+            is_rd_last_row_q     <= 4'd0;
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
             dw_cnt_q             <= 2'd0;
@@ -533,6 +550,10 @@ module ps_result_ring_bridge #(
             inplace_busy_q       <= 1'b0;
             is_free_slots_q      <= (SLOT_W + 1)'(TILE_SLOTS);
             is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
+            is_rd_base_lo_q      <= 4'd0;
+            is_rd_base_hi_q      <= '0;
+            is_rd_base_hi_p1_q   <= (p_ps_addr_width - 4)'(1);
+            is_rd_last_row_q     <= 4'd0;
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
             dw_cnt_q             <= 2'd0;
@@ -602,6 +623,29 @@ module ps_result_ring_bridge #(
                     i_gemm_inplace_valid : ws_row_inplace_q[ws_rd_idx + ROW_W'(1)];
             end else if (ws_wr_inc && (ws_wr_idx == ws_rd_idx)) begin
                 ws_rd_inplace_q <= i_gemm_inplace_valid;
+            end
+
+            // 预寄存当前 IS 读槽位基址与末行号（与 is_slot_base_q/is_slot_last_row_q/is_rd_slot_q 0-cycle-delta 等价）
+            begin
+                logic [SLOT_W-1:0]          is_rd_slot_next_v;
+                logic [p_ps_addr_width-1:0] is_rd_base_next_v;
+                is_rd_slot_next_v = is_slot_pop ? (is_rd_slot_q + SLOT_W'(1)) : is_rd_slot_q;
+                if (gemm_wr_fire && i_is_mode && (is_wr_row_q == 4'd0) && (is_wr_slot_q == is_rd_slot_next_v)) begin
+                    is_rd_base_next_v  = wr_addr_eff;
+                    is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
+                    is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
+                    is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
+                end else if (is_slot_pop) begin
+                    is_rd_base_next_v  = is_slot_base_q[is_rd_slot_q + SLOT_W'(1)];
+                    is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
+                    is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
+                    is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
+                end
+                if (gemm_wr_fire && i_is_mode && (is_wr_slot_q == is_rd_slot_next_v)) begin
+                    is_rd_last_row_q <= is_wr_row_q;
+                end else if (is_slot_pop) begin
+                    is_rd_last_row_q <= is_slot_last_row_q[is_rd_slot_q + SLOT_W'(1)];
+                end
             end
 
             // IS 槽位与原地覆写忙标志预计算寄存器同拍更新

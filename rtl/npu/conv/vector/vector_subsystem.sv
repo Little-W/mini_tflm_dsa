@@ -1178,12 +1178,54 @@ module vector_subsystem #(
         .o_bias         (s16_loaded_bias)
       );
 
+      logic               backend_quant_req_valid;
+      logic               backend_quant_req_ready;
       logic signed [63:0] backend_quant_req_acc;
       logic [4:0]         backend_quant_req_tag;
-      // 延迟 64 位偏置累加：仅在单通道量化请求出口实例化 1 个 64 位加法器。
-      assign o_s16_quant_req_tag = backend_quant_req_tag;
-      assign o_s16_quant_req_acc = backend_quant_req_acc +
+      logic signed [31:0] backend_quant_req_multiplier;
+      logic signed [6:0]  backend_quant_req_shift;
+      logic signed [15:0] backend_quant_req_min, backend_quant_req_max;
+      logic               backend_quant_flush;
+      // 延迟 64 位偏置累加并单级寄存出口：切断 channel_reg -> 64-bit CARRY4 -> vec_requant 跨模块关键路径。
+      wire signed [63:0]  backend_quant_req_acc_sum = backend_quant_req_acc +
           (s16_bias_absent_q ? 64'sd0 : s16_loaded_bias[backend_quant_req_tag[3:0]]);
+
+      logic               s16_qreq_valid_q;
+      logic [4:0]         s16_qreq_tag_q;
+      logic signed [63:0] s16_qreq_acc_q;
+      logic signed [31:0] s16_qreq_mul_q;
+      logic signed [6:0]  s16_qreq_shift_q;
+      logic signed [15:0] s16_qreq_min_q, s16_qreq_max_q;
+
+      assign backend_quant_req_ready = !s16_qreq_valid_q || i_s16_quant_req_ready;
+      always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          s16_qreq_valid_q <= 1'b0;
+        end else if (backend_quant_flush) begin
+          s16_qreq_valid_q <= 1'b0;
+        end else if (backend_quant_req_ready) begin
+          s16_qreq_valid_q <= backend_quant_req_valid;
+        end
+      end
+      always_ff @(posedge clk) begin
+        if (backend_quant_req_valid && backend_quant_req_ready) begin
+          s16_qreq_tag_q   <= backend_quant_req_tag;
+          s16_qreq_acc_q   <= backend_quant_req_acc_sum;
+          s16_qreq_mul_q   <= backend_quant_req_multiplier;
+          s16_qreq_shift_q <= backend_quant_req_shift;
+          s16_qreq_min_q   <= backend_quant_req_min;
+          s16_qreq_max_q   <= backend_quant_req_max;
+        end
+      end
+
+      assign o_s16_quant_req_valid      = s16_qreq_valid_q;
+      assign o_s16_quant_req_tag        = s16_qreq_tag_q;
+      assign o_s16_quant_req_acc        = s16_qreq_acc_q;
+      assign o_s16_quant_req_multiplier = s16_qreq_mul_q;
+      assign o_s16_quant_req_shift      = s16_qreq_shift_q;
+      assign o_s16_quant_req_min        = s16_qreq_min_q;
+      assign o_s16_quant_req_max        = s16_qreq_max_q;
+      assign o_s16_quant_flush          = backend_quant_flush;
 
       s16_dw_backend #(
         .p_bus_width      (p_bus_width),
@@ -1228,21 +1270,21 @@ module vector_subsystem #(
         .i_ps_read_valid        (i_ps_read_valid),
         .i_ps_read_data         (i_ps_read_data),
         .i_ps_drain_ready       (s16_ps_drain_ready_q),
-        .o_quant_req_valid      (o_s16_quant_req_valid),
-        .i_quant_req_ready      (i_s16_quant_req_ready),
+        .o_quant_req_valid      (backend_quant_req_valid),
+        .i_quant_req_ready      (backend_quant_req_ready),
         .o_quant_req_tag        (backend_quant_req_tag),
         .o_quant_req_acc        (backend_quant_req_acc),
-        .o_quant_req_multiplier (o_s16_quant_req_multiplier),
-        .o_quant_req_shift      (o_s16_quant_req_shift),
-        .o_quant_req_min        (o_s16_quant_req_min),
-        .o_quant_req_max        (o_s16_quant_req_max),
+        .o_quant_req_multiplier (backend_quant_req_multiplier),
+        .o_quant_req_shift      (backend_quant_req_shift),
+        .o_quant_req_min        (backend_quant_req_min),
+        .o_quant_req_max        (backend_quant_req_max),
         .i_quant_rsp_valid      (i_s16_quant_rsp_valid),
         .o_quant_rsp_ready      (o_s16_quant_rsp_ready),
         .i_quant_rsp_tag        (i_s16_quant_rsp_tag),
         .i_quant_rsp_data       (i_s16_quant_rsp_data),
         .i_quant_rsp_error      (i_s16_quant_rsp_error),
-        .o_quant_flush          (o_s16_quant_flush),
-        .i_quant_idle           (i_s16_quant_idle),
+        .o_quant_flush          (backend_quant_flush),
+        .i_quant_idle           (i_s16_quant_idle && !s16_qreq_valid_q),
         .o_dw_wr_req            (backend_wr_req),
         .i_dw_wr_granted        (i_dw_wr_granted),
         .o_dw_wr_start          (backend_wr_start),
@@ -1367,6 +1409,16 @@ module vector_subsystem #(
           (i_cfg.input_base[2:0] == 3'd0) && (i_cfg.rhs_base[2:0] == 3'd0) && (i_cfg.output_base[2:0] == 3'd0) &&
           addb_len_ok && addb_no_ovf && addb_no_olp && addb_params_ok;
 
+      // 逐拍寄存 ADD_S8 突发资格判定（MMIO 配置在 i_start 前稳定，零额外周期切断 20 级启动级联）
+      logic add_burst_eligible_q;
+      always_ff @(posedge clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          add_burst_eligible_q <= 1'b0;
+        end else begin
+          add_burst_eligible_q <= add_burst_eligible;
+        end
+      end
+
       logic add_burst_active_q;
       logic eng_ready, eng_done_valid, eng_dma_cfg_valid, eng_dma_conv_en, eng_dma_range_en;
       logic [1:0] eng_error;
@@ -1401,7 +1453,7 @@ module vector_subsystem #(
       always_ff @(posedge clk or negedge core_rst_n) begin
         if (!core_rst_n) begin
           add_burst_active_q <= 1'b0;
-        end else if (i_start && eng_ready && ab_ready && add_burst_eligible) begin
+        end else if (i_start && eng_ready && ab_ready && add_burst_eligible_q) begin
           add_burst_active_q <= 1'b1;
         end else if (add_burst_active_q && ab_done_valid && i_done_ready) begin
           add_burst_active_q <= 1'b0;
@@ -1414,7 +1466,7 @@ module vector_subsystem #(
       ) u_add_s8_burst (
         .clk                  (clk),
         .rst_n                (core_rst_n),
-        .i_start              (i_start && eng_ready && add_burst_eligible),
+        .i_start              (i_start && eng_ready && add_burst_eligible_q),
         .i_cfg                (i_cfg),
         .o_ready              (ab_ready),
         .o_done_valid         (ab_done_valid),
@@ -1510,7 +1562,7 @@ module vector_subsystem #(
       ) u_engine (
         .clk                      (clk),
         .rst_n                    (core_rst_n),
-        .start                    (i_start && ab_ready && !add_burst_eligible),
+        .start                    (i_start && ab_ready && !add_burst_eligible_q),
         .cfg                      (i_cfg),
         .ready                    (eng_ready),
         .done_valid               (eng_done_valid),
