@@ -179,27 +179,19 @@ module vec_requant #(
         if (!rst_n) begin
             s16_mode             <= 1'b0;
             serial_per_channel_q <= 1'b0;
-            pt_multiplier_r      <= '0;
-            pt_shift_r           <= '0;
-            activation_min_r     <= '0;
-            activation_max_r     <= '0;
-            dst_offset_r         <= '0;
-            k_r                  <= '0;
-            ia_reuse_num_r       <= 32'd1;
             has_tiles_r          <= 1'b0;
-            ia_reuse_mask_tile_r <= '0;
             is_mode_r            <= 1'b0;
-            last_row_tile        <= '0;
-            last_col_tile        <= '0;
-            last_row_need_r      <= 5'd0;
-            last_col_need_r      <= 5'd0;
-            last_row_m1_r        <= 4'd0;
-            last_col_m1_r        <= 4'd0;
-            last_row_batch_r     <= 2'd0;
-            last_col_batch_r     <= 2'd0;
         end else if (init_cfg) begin
             s16_mode             <= ENABLE_S16 && cfg_s16;
             serial_per_channel_q <= cfg_per_channel;
+            has_tiles_r          <= (k != 32'd0) && (m != 32'd0);
+            is_mode_r            <= cfg_dataflow_mode_eff;
+        end
+    end
+
+    // Pure job-configuration payload registers loaded on init_cfg before use; no async reset.
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
             pt_multiplier_r      <= multiplier_in;
             pt_shift_r           <= shift_in;
             activation_min_r     <= activation_min_in;
@@ -207,9 +199,7 @@ module vec_requant #(
             dst_offset_r         <= dst_offset_in;
             k_r                  <= k;
             ia_reuse_num_r       <= (ia_reuse_num_in == 32'd0) ? 32'd1 : ia_reuse_num_in;
-            has_tiles_r          <= (k != 32'd0) && (m != 32'd0);
             ia_reuse_mask_tile_r <= (ia_reuse_num_in <= 32'd1) ? '0 : tile_idx_t'(ia_reuse_num_in - 32'd1);
-            is_mode_r            <= cfg_dataflow_mode_eff;
             last_row_tile        <= (num_row_tiles_next == '0) ? '0 : (num_row_tiles_next - tile_idx_t'(1));
             last_col_tile        <= (num_col_tiles_next == '0) ? '0 : (num_col_tiles_next - tile_idx_t'(1));
             last_row_need_r      <= (k == 32'd0) ? 5'd0 :
@@ -564,18 +554,12 @@ module vec_requant #(
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
-                    s16_tag_q <= '0; s16_error_q <= 1'b0; s16_result_q <= '0;
                 end else if (init_cfg || (i_s16_flush && s16_busy_q)) begin
                     s16_busy_q <= 1'b0; s16_response_q <= 1'b0; s16_tags_q <= '0; s16_count_q <= '0;
                 end else begin
                     if (s16_accept) s16_busy_q <= 1'b1;
                     if (s16_busy_q && s16_step) begin
                         s16_response_q <= s16_lane_valid;
-                        if (s16_lane_valid) begin
-                            s16_result_q <= s16_lane_result;
-                            s16_error_q  <= s16_lane_error;
-                            s16_tag_q    <= s16_tag_pipe[p_stages-1];
-                        end
                     end
                     for (int t = 0; t < 32; t++) begin
                         if (s16_accept && (i_s16_req_tag == 5'(t))) begin
@@ -590,6 +574,13 @@ module vec_requant #(
                         default: ;
                     endcase
                     if (s16_response_fire && s16_count_q == 6'd1 && !s16_accept) s16_busy_q <= 1'b0;
+                end
+            end
+            always_ff @(posedge clk) begin
+                if (s16_busy_q && s16_step && s16_lane_valid) begin
+                    s16_result_q <= s16_lane_result;
+                    s16_error_q  <= s16_lane_error;
+                    s16_tag_q    <= s16_tag_pipe[p_stages-1];
                 end
             end
             always_ff @(posedge clk) begin
@@ -689,47 +680,31 @@ module vec_requant #(
         end
     end
 
-    // 参数装载与分块坐标主状态机
+    // 参数装载与分块坐标主状态机（控制状态保留异步复位，数据/地址/计数器无异步复位）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state                 <= IDLE;
             load_phase            <= PH_MUL;
             quant_params_valid_q  <= 1'b0;
-            rd_beats_cnt          <= '0;
-            beats_expect          <= '0;
             cmd_busy              <= 1'b0;
             cmd_valid_r           <= 1'b0;
-            cmd_base_addr_r       <= '0;
-            cmd_burst_len_m1_r    <= '0;
-            cmd_beats_expect_r    <= '0;
             cmd_has_more_r        <= 1'b0;
             load_meta_valid       <= 1'b0;
-            quant_need_load_r     <= 32'd0;
-            quant_tile_idx_load_r <= '0;
             load_quant_req_q      <= 1'b0;
-            load_offset           <= 32'd0;
             all_tiles_done        <= 1'b0;
         end else if (init_cfg) begin
             state                 <= IDLE;
             load_phase            <= PH_MUL;
             quant_params_valid_q  <= cfg_per_channel_eff ? 1'b0 : 1'b1;
-            rd_beats_cnt          <= '0;
             cmd_busy              <= 1'b0;
             cmd_valid_r           <= 1'b0;
-            cmd_base_addr_r       <= '0;
-            cmd_burst_len_m1_r    <= '0;
-            cmd_beats_expect_r    <= '0;
             cmd_has_more_r        <= 1'b0;
             load_meta_valid       <= 1'b0;
-            quant_need_load_r     <= 32'd0;
-            quant_tile_idx_load_r <= '0;
             load_quant_req_q      <= 1'b0;
-            load_offset           <= 32'd0;
             all_tiles_done        <= 1'b0;
         end else begin
             case (state)
                 IDLE: begin
-                    rd_beats_cnt <= '0;
                     cmd_busy     <= 1'b0;
                     cmd_valid_r  <= 1'b0;
                     if (all_tiles_done) begin
@@ -738,7 +713,6 @@ module vec_requant #(
                         load_quant_req_q <= 1'b1;
                         if (load_quant_granted) begin
                             load_phase      <= PH_MUL;
-                            load_offset     <= 32'd0;
                             load_meta_valid <= 1'b0;
                             state           <= LOAD;
                         end
@@ -752,12 +726,11 @@ module vec_requant #(
                             if (!cfg_per_channel_eff || next_same_quant_group_cur) begin
                                 state <= COMPUTE;
                             end else begin
-                                load_quant_req_q   <= 1'b0;
-                                load_meta_valid    <= 1'b0;
-                                load_phase         <= PH_MUL;
-                                load_offset        <= 32'd0;
+                                load_quant_req_q     <= 1'b0;
+                                load_meta_valid      <= 1'b0;
+                                load_phase           <= PH_MUL;
                                 quant_params_valid_q <= 1'b0;
-                                state              <= LOAD;
+                                state                <= LOAD;
                             end
                         end
                     end else if (i_fetch_grant && !i_fetch_is_dw) begin
@@ -767,50 +740,35 @@ module vec_requant #(
 
                 LOAD: begin
                     if (!load_meta_valid) begin
-                        load_meta_valid       <= 1'b1;
-                        quant_need_load_r     <= quant_need_cur;
-                        quant_tile_idx_load_r <= quant_tile_idx_cur;
-                        load_offset           <= 32'd0;
-                        load_quant_req_q      <= 1'b1;
+                        load_meta_valid  <= 1'b1;
+                        load_quant_req_q <= 1'b1;
                     end else if (!cmd_busy) begin
                         if (!cmd_valid_r) begin
-                            cmd_valid_r        <= 1'b1;
-                            cmd_base_addr_r    <= dma_base_addr_cur;
-                            cmd_burst_len_m1_r <= burst_len_cur;
-                            cmd_beats_expect_r <= chunk_words;
-                            cmd_has_more_r     <= cmd_has_more_prepare;
-                            load_quant_req_q   <= 1'b1;
+                            cmd_valid_r      <= 1'b1;
+                            cmd_has_more_r   <= cmd_has_more_prepare;
+                            load_quant_req_q <= 1'b1;
                         end else begin
                             load_quant_req_q <= 1'b1;
                         end
                         if (dma_start_hskd) begin
-                            cmd_busy       <= 1'b1;
-                            cmd_valid_r    <= 1'b0;
+                            cmd_busy         <= 1'b1;
+                            cmd_valid_r      <= 1'b0;
                             load_quant_req_q <= 1'b0;
-                            rd_beats_cnt   <= '0;
-                            beats_expect   <= cmd_beats_expect_r;
                         end
                     end
 
                     if (rsp_hskd && cmd_busy) begin
-                        rd_beats_cnt <= rd_beats_cnt + VLEN_CNT_W'(PARAM_BANKS);
                         if ((rd_beats_cnt + VLEN_CNT_W'(PARAM_BANKS)) >= beats_expect) begin
                             cmd_busy <= 1'b0;
                             if (load_phase == PH_MUL) begin
-                                if (cmd_has_more_r) begin
-                                    load_offset <= load_next_offset;
-                                end else begin
-                                    load_phase  <= PH_SHIFT;
-                                    load_offset <= 32'd0;
+                                if (!cmd_has_more_r) begin
+                                    load_phase <= PH_SHIFT;
                                 end
                             end else begin
-                                if (cmd_has_more_r) begin
-                                    load_offset <= load_next_offset;
-                                end else begin
+                                if (!cmd_has_more_r) begin
                                     quant_params_valid_q <= 1'b1;
-                                    load_offset        <= 32'd0;
-                                    load_meta_valid    <= 1'b0;
-                                    state              <= IDLE;
+                                    load_meta_valid      <= 1'b0;
+                                    state                <= IDLE;
                                 end
                             end
                         end
@@ -829,12 +787,11 @@ module vec_requant #(
                             if (!cfg_per_channel_eff || next_same_quant_group_cur) begin
                                 state <= COMPUTE;
                             end else begin
-                                load_quant_req_q   <= 1'b0;
-                                load_meta_valid    <= 1'b0;
-                                load_phase         <= PH_MUL;
-                                load_offset        <= 32'd0;
+                                load_quant_req_q     <= 1'b0;
+                                load_meta_valid      <= 1'b0;
+                                load_phase           <= PH_MUL;
                                 quant_params_valid_q <= 1'b0;
-                                state              <= LOAD;
+                                state                <= LOAD;
                             end
                         end
                     end
@@ -842,6 +799,54 @@ module vec_requant #(
 
                 default: state <= IDLE;
             endcase
+        end
+    end
+
+    // DMA 参数装载数据/地址/计数器寄存器（在 LOAD 流程中加载，无需异步复位）
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
+            rd_beats_cnt          <= '0;
+            cmd_base_addr_r       <= '0;
+            cmd_burst_len_m1_r    <= '0;
+            cmd_beats_expect_r    <= '0;
+            quant_need_load_r     <= 32'd0;
+            quant_tile_idx_load_r <= '0;
+            load_offset           <= 32'd0;
+        end else if (state == IDLE) begin
+            rd_beats_cnt <= '0;
+            if (!all_tiles_done && cfg_per_channel_eff && has_tiles_r && !quant_params_valid && load_quant_granted) begin
+                load_offset <= 32'd0;
+            end else if (!all_tiles_done && !(cfg_per_channel_eff && has_tiles_r && !quant_params_valid) &&
+                         gemm_tile_advance && !final_tile_cur && cfg_per_channel_eff && !next_same_quant_group_cur) begin
+                load_offset <= 32'd0;
+            end
+        end else if (state == LOAD) begin
+            if (!load_meta_valid) begin
+                quant_need_load_r     <= quant_need_cur;
+                quant_tile_idx_load_r <= quant_tile_idx_cur;
+                load_offset           <= 32'd0;
+            end else if (!cmd_busy) begin
+                if (!cmd_valid_r) begin
+                    cmd_base_addr_r    <= dma_base_addr_cur;
+                    cmd_burst_len_m1_r <= burst_len_cur;
+                    cmd_beats_expect_r <= chunk_words;
+                end
+                if (dma_start_hskd) begin
+                    rd_beats_cnt <= '0;
+                    beats_expect <= cmd_beats_expect_r;
+                end
+            end
+
+            if (rsp_hskd && cmd_busy) begin
+                rd_beats_cnt <= rd_beats_cnt + VLEN_CNT_W'(PARAM_BANKS);
+                if ((rd_beats_cnt + VLEN_CNT_W'(PARAM_BANKS)) >= beats_expect) begin
+                    load_offset <= cmd_has_more_r ? load_next_offset : 32'd0;
+                end
+            end
+        end else if (state == COMPUTE) begin
+            if (gemm_tile_advance && !final_tile_cur && cfg_per_channel_eff && !next_same_quant_group_cur) begin
+                load_offset <= 32'd0;
+            end
         end
     end
 
@@ -859,32 +864,39 @@ module vec_requant #(
     wire logic init_single_col_tile = (num_col_tiles_next <= tile_idx_t'(1));
     wire logic init_single_group    = (ia_reuse_num_in <= 32'd1);
 
-    // 分块坐标独立寄存（将 i_fetch_grant 隔离在末级 CE 门控，缩短 18 级关键路径尾部）
+    // 分块坐标独立寄存（将 i_fetch_grant 隔离在末级 CE 门控，缩短关键路径尾部）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            tile_row                <= '0;
-            tile_col                <= '0;
-            reuse_group_base_row_q  <= '0;
             cur_last_row_tile_q     <= 1'b1;
             cur_last_col_tile_q     <= 1'b1;
             cur_last_row_in_group_q <= 1'b1;
         end else if (init_cfg) begin
-            tile_row                <= '0;
-            tile_col                <= '0;
-            reuse_group_base_row_q  <= '0;
             cur_last_row_tile_q     <= init_single_row_tile;
             cur_last_col_tile_q     <= init_single_col_tile;
             cur_last_row_in_group_q <= init_single_row_tile || init_single_group;
         end else begin
             if (i_fetch_grant && tile_adv_ready_pre) begin
-                tile_row                <= tile_row_adv_next;
-                reuse_group_base_row_q  <= tile_row_adv_next & ~ia_reuse_mask_tile_r;
                 cur_last_row_tile_q     <= next_last_row_tile;
                 cur_last_row_in_group_q <= next_last_row_in_group;
             end
             if (i_fetch_grant && tile_col_adv_en_pre) begin
-                tile_col            <= tile_col_adv_next;
                 cur_last_col_tile_q <= next_last_col_tile;
+            end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
+            tile_row               <= '0;
+            tile_col               <= '0;
+            reuse_group_base_row_q <= '0;
+        end else begin
+            if (i_fetch_grant && tile_adv_ready_pre) begin
+                tile_row               <= tile_row_adv_next;
+                reuse_group_base_row_q <= tile_row_adv_next & ~ia_reuse_mask_tile_r;
+            end
+            if (i_fetch_grant && tile_col_adv_en_pre) begin
+                tile_col <= tile_col_adv_next;
             end
         end
     end
@@ -909,10 +921,6 @@ module vec_requant #(
             rsp_row_last_q    <= 1'b0;
             rsp_s16_q         <= 1'b0;
             rsp_use_is_bank_q <= 1'b0;
-            for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                rsp_ws_mul_q[lane] <= '0;
-                rsp_ws_amt_q[lane] <= '0;
-            end
         end else if (init_cfg) begin
             rsp_gemm_mask_q   <= '0;
             rsp_row_last_q    <= 1'b0;
@@ -923,17 +931,46 @@ module vec_requant #(
             rsp_use_is_bank_q <= (!can_fetch_dw) && cfg_per_channel_eff && is_mode_r;
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
                 rsp_gemm_mask_q[lane] <= (ws_col_idx[lane] < gemm_out_cols);
-                if (can_fetch_dw) begin
-                    rsp_ws_mul_q[lane] <= i_dw_param_rd_slot ?
-                        dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])] : ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                    rsp_ws_amt_q[lane] <= i_dw_param_rd_slot ?
-                        {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]} : ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                end else if (!is_mode_r && cfg_per_channel_eff) begin
-                    rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                    rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                end else begin
-                    rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
-                    rsp_ws_amt_q[lane] <= pt_product_amount_r;
+            end
+        end
+    end
+
+    // Per-lane WS/DW parameter pipeline registers: pure data sampled on i_fetch_grant, no async reset.
+    if (VLEN == 2 * p_compute_lanes) begin : g_rsp_ws_2bank
+        for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_lane
+            wire logic signed [31:0] ws_mul_sel = fetch_batch_q[0] ? ws_mul_q[lane + p_compute_lanes] : ws_mul_q[lane];
+            wire logic [6:0]         ws_amt_sel = fetch_batch_q[0] ? ws_amt_q[lane + p_compute_lanes] : ws_amt_q[lane];
+            wire logic signed [31:0] dw1_mul_sel = fetch_batch_q[0] ? dw_mul_slot1_q[lane + p_compute_lanes] : dw_mul_slot1_q[lane];
+            wire logic [5:0]         dw1_amt_sel = fetch_batch_q[0] ? dw_amt_slot1_q[lane + p_compute_lanes] : dw_amt_slot1_q[lane];
+            always_ff @(posedge clk) begin
+                if (i_fetch_grant) begin
+                    if (can_fetch_dw && i_dw_param_rd_slot) begin
+                        rsp_ws_mul_q[lane] <= dw1_mul_sel;
+                        rsp_ws_amt_q[lane] <= {1'b0, dw1_amt_sel};
+                    end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
+                        rsp_ws_mul_q[lane] <= ws_mul_sel;
+                        rsp_ws_amt_q[lane] <= ws_amt_sel;
+                    end else begin
+                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
+                    end
+                end
+            end
+        end
+    end else begin : g_rsp_ws_gen
+        always_ff @(posedge clk) begin
+            if (i_fetch_grant) begin
+                for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                    if (can_fetch_dw && i_dw_param_rd_slot) begin
+                        rsp_ws_mul_q[lane] <= dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                        rsp_ws_amt_q[lane] <= {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]};
+                    end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
+                        rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                        rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    end else begin
+                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
+                    end
                 end
             end
         end
@@ -1000,53 +1037,27 @@ module vec_requant #(
             end
         end
     end
+    wire logic in_buf_load = in_buf_take && (skid_valid_q || i_fetch_rsp_valid);
+    wire logic skid_load   = i_fetch_rsp_valid && (!in_buf_take || skid_valid_q);
     always_ff @(posedge clk) begin
-        if (in_buf_take) begin
-            if (skid_valid_q) begin
-                for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                    in_buf_data_q[lane] <= skid_data_q[lane];
-                    in_buf_mul_q[lane]  <= skid_mul_q[lane];
-                    in_buf_amt_q[lane]  <= skid_amt_q[lane];
-                end
-                in_buf_mask_q     <= skid_mask_q;
-                in_buf_offset_q   <= skid_offset_q;
-                in_buf_min_q      <= skid_min_q;
-                in_buf_max_q      <= skid_max_q;
-                in_buf_s16_q      <= skid_s16_q;
-                in_buf_row_last_q <= skid_row_last_q;
-                in_buf_is_dw_q    <= skid_is_dw_q;
-                in_buf_dw_tag_q   <= skid_dw_tag_q;
-                if (i_fetch_rsp_valid) begin
-                    for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                        skid_data_q[lane] <= i_fetch_rsp_data[lane];
-                        skid_mul_q[lane]  <= rsp_mul_eff[lane];
-                        skid_amt_q[lane]  <= rsp_amt_eff[lane];
-                    end
-                    skid_mask_q     <= rsp_mask_eff;
-                    skid_offset_q   <= rsp_offset_eff;
-                    skid_min_q      <= rsp_min_eff;
-                    skid_max_q      <= rsp_max_eff;
-                    skid_s16_q      <= rsp_s16_q;
-                    skid_row_last_q <= rsp_row_last_q;
-                    skid_is_dw_q    <= i_fetch_rsp_is_dw;
-                    skid_dw_tag_q   <= i_dw_meta_tag;
-                end
-            end else if (i_fetch_rsp_valid) begin
-                for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                    in_buf_data_q[lane] <= i_fetch_rsp_data[lane];
-                    in_buf_mul_q[lane]  <= rsp_mul_eff[lane];
-                    in_buf_amt_q[lane]  <= rsp_amt_eff[lane];
-                end
-                in_buf_mask_q     <= rsp_mask_eff;
-                in_buf_offset_q   <= rsp_offset_eff;
-                in_buf_min_q      <= rsp_min_eff;
-                in_buf_max_q      <= rsp_max_eff;
-                in_buf_s16_q      <= rsp_s16_q;
-                in_buf_row_last_q <= rsp_row_last_q;
-                in_buf_is_dw_q    <= i_fetch_rsp_is_dw;
-                in_buf_dw_tag_q   <= i_dw_meta_tag;
+        if (in_buf_load) begin
+            for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                in_buf_data_q[lane] <= skid_valid_q ? skid_data_q[lane] : i_fetch_rsp_data[lane];
+                in_buf_mul_q[lane]  <= skid_valid_q ? skid_mul_q[lane]  : rsp_mul_eff[lane];
+                in_buf_amt_q[lane]  <= skid_valid_q ? skid_amt_q[lane]  : rsp_amt_eff[lane];
             end
-        end else if (i_fetch_rsp_valid) begin
+            in_buf_mask_q     <= skid_valid_q ? skid_mask_q     : rsp_mask_eff;
+            in_buf_offset_q   <= skid_valid_q ? skid_offset_q   : rsp_offset_eff;
+            in_buf_min_q      <= skid_valid_q ? skid_min_q      : rsp_min_eff;
+            in_buf_max_q      <= skid_valid_q ? skid_max_q      : rsp_max_eff;
+            in_buf_s16_q      <= skid_valid_q ? skid_s16_q      : rsp_s16_q;
+            in_buf_row_last_q <= skid_valid_q ? skid_row_last_q : rsp_row_last_q;
+            in_buf_is_dw_q    <= skid_valid_q ? skid_is_dw_q    : i_fetch_rsp_is_dw;
+            in_buf_dw_tag_q   <= skid_valid_q ? skid_dw_tag_q   : i_dw_meta_tag;
+        end
+    end
+    always_ff @(posedge clk) begin
+        if (skid_load) begin
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
                 skid_data_q[lane] <= i_fetch_rsp_data[lane];
                 skid_mul_q[lane]  <= rsp_mul_eff[lane];
@@ -1118,28 +1129,22 @@ module vec_requant #(
         end
     end
 
-    // 边带元数据 7 级流水对齐
+    // 边带元数据 7 级流水对齐（仅 pipe_valid_q 保留异步复位/清零，其余边带移位链可映射为 SRL16E）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            pipe_valid_q     <= '0;
-            pipe_s16_q       <= '0;
-            pipe_row_last_q   <= '0;
-            pipe_is_dw_q      <= '0;
-            pipe_dw_tag_q     <= '0;
-            for (int st = 0; st < p_stages; st++) begin
-                pipe_mask_q[st] <= '0;
-            end
+            pipe_valid_q <= '0;
         end else if (lane_clear) begin
-            pipe_valid_q    <= '0;
-            pipe_s16_q      <= '0;
-            pipe_row_last_q   <= '0;
-            pipe_is_dw_q      <= '0;
+            pipe_valid_q <= '0;
         end else if (pipe_advance && !s16_busy_q) begin
-            pipe_valid_q      <= {pipe_valid_q[p_stages-2:0],      in_beat_valid};
-            pipe_s16_q        <= {pipe_s16_q[p_stages-2:0],        in_beat_s16};
-            pipe_row_last_q   <= {pipe_row_last_q[p_stages-2:0],   in_beat_row_last};
-            pipe_is_dw_q      <= {pipe_is_dw_q[p_stages-2:0],      in_beat_is_dw};
-            pipe_dw_tag_q     <= {pipe_dw_tag_q[p_stages-2:0],     in_beat_dw_tag};
+            pipe_valid_q <= {pipe_valid_q[p_stages-2:0], in_beat_valid};
+        end
+    end
+    always_ff @(posedge clk) begin
+        if (pipe_advance && !s16_busy_q) begin
+            pipe_s16_q      <= {pipe_s16_q[p_stages-2:0],      in_beat_s16};
+            pipe_row_last_q <= {pipe_row_last_q[p_stages-2:0], in_beat_row_last};
+            pipe_is_dw_q    <= {pipe_is_dw_q[p_stages-2:0],    in_beat_is_dw};
+            pipe_dw_tag_q   <= {pipe_dw_tag_q[p_stages-2:0],   in_beat_dw_tag};
             pipe_mask_q[0]  <= in_beat_mask;
             for (int st = 1; st < p_stages; st++) begin
                 pipe_mask_q[st] <= pipe_mask_q[st-1];

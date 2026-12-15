@@ -55,15 +55,40 @@ report_utilization -file [file join $out_dir linked_utilization.rpt]
 report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose \
     -file [file join $out_dir linked_timing.rpt]
 
-opt_design
-place_design
-phys_opt_design
+# Congestion-aware implementation directives for dense Artix-7 NPU datapaths.
+# Avoids place_design -directive Explore packing LUT6/mux cones into East 32x32 Level-5 hotspots.
+set opt_directive "ExploreArea"
+set place_directive "AltSpreadLogic_high"
+set phys_opt_directive "AggressiveExplore"
+set route_directive "AlternateCLBRouting"
+if {[info exists ::env(VIVADO_OPT_DIRECTIVE)] && $::env(VIVADO_OPT_DIRECTIVE) ne ""} {
+    set opt_directive $::env(VIVADO_OPT_DIRECTIVE)
+}
+if {[info exists ::env(VIVADO_PLACE_DIRECTIVE)] && $::env(VIVADO_PLACE_DIRECTIVE) ne ""} {
+    set place_directive $::env(VIVADO_PLACE_DIRECTIVE)
+}
+if {[info exists ::env(VIVADO_PHYS_OPT_DIRECTIVE)] && $::env(VIVADO_PHYS_OPT_DIRECTIVE) ne ""} {
+    set phys_opt_directive $::env(VIVADO_PHYS_OPT_DIRECTIVE)
+}
+if {[info exists ::env(VIVADO_ROUTE_DIRECTIVE)] && $::env(VIVADO_ROUTE_DIRECTIVE) ne ""} {
+    set route_directive $::env(VIVADO_ROUTE_DIRECTIVE)
+}
+
+opt_design -directive $opt_directive
+place_design -directive $place_directive
+phys_opt_design -directive $phys_opt_directive
 write_checkpoint -force [file join $out_dir placed.dcp]
 report_utilization -file [file join $out_dir placed_utilization.rpt]
 report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose \
     -file [file join $out_dir placed_timing.rpt]
+if {[llength [info commands report_design_analysis]] > 0} {
+    report_design_analysis -congestion -complexity -file [file join $out_dir placed_congestion.rpt]
+}
 
-route_design
+route_design -directive $route_directive
+if {[llength [info commands report_design_analysis]] > 0} {
+    report_design_analysis -congestion -file [file join $out_dir routed_congestion.rpt]
+}
 write_checkpoint -force [file join $out_dir routed.dcp]
 report_route_status -file [file join $out_dir route_status.rpt]
 report_drc -file [file join $out_dir routed_drc.rpt]

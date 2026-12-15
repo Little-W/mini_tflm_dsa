@@ -191,13 +191,13 @@ module requant_shared_multiplier #(
                 cpa_s0[16] ? cpa_s1_1_ext[16:1] : cpa_s1_0[15:0],
                 cpa_s0[15:0]
             };
-        end else begin : g_cpa_28_20
-            // 28/20 carry-select (7 CARRY4s, depth <= 10) saves 4 bits of duplicated adder/mux per standard lane vs 24/24.
-            wire logic [28:0] cpa_lo  = {1'b0, csa_sum[27:0]} + {1'b0, csa_carry[27:0]};
-            wire logic [19:0] cpa_hi0 = csa_sum[47:28] + csa_carry[47:28];
-            wire logic [20:0] cpa_hi1_ext = {csa_sum[47:28], 1'b1} + {csa_carry[47:28], 1'b1};
+        end else begin : g_cpa_32_16
+            // 32/16 carry-select (8 CARRY4s, depth <= 12) cuts duplicated upper half to 16 bits per standard lane.
+            wire logic [32:0] cpa_lo  = {1'b0, csa_sum[31:0]} + {1'b0, csa_carry[31:0]};
+            wire logic [15:0] cpa_hi0 = csa_sum[47:32] + csa_carry[47:32];
+            wire logic [16:0] cpa_hi1_ext = {csa_sum[47:32], 1'b1} + {csa_carry[47:32], 1'b1};
             wire logic        _unused_cpa_hi1_lsb = cpa_hi1_ext[0];
-            assign upper_sum_fast = {cpa_lo[28] ? cpa_hi1_ext[20:1] : cpa_hi0, cpa_lo[27:0]};
+            assign upper_sum_fast = {cpa_lo[32] ? cpa_hi1_ext[16:1] : cpa_hi0, cpa_lo[31:0]};
         end
     endgenerate
     assign unused_upper_carry = 1'b0;
