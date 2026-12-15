@@ -194,32 +194,60 @@ module kernel_loader_buffer #(
         end else begin
             load_commit_int <= 1'b0;
             if (load_fire) begin
-                slot_reserved[wr_slot] <= 1'b1;
-                slot_loaded[wr_slot] <= 1'b0;
-                load_valid_cols[wr_slot] <= '0;
+                if (wr_slot) begin
+                    slot_reserved[1] <= 1'b1;
+                    slot_loaded[1] <= 1'b0;
+                    load_valid_cols[1] <= '0;
+                end else begin
+                    slot_reserved[0] <= 1'b1;
+                    slot_loaded[0] <= 1'b0;
+                    load_valid_cols[0] <= '0;
+                end
                 wr_slot <= ~wr_slot;
             end
             if (row_valid_q) begin
-                load_valid_cols[row_slot_q] <= row_count_nxt;
+                if (row_slot_q) begin
+                    load_valid_cols[1] <= row_count_nxt;
+                end else begin
+                    load_valid_cols[0] <= row_count_nxt;
+                end
             end
             // 完成指示与最后一行可以同时到达，行数使用本周期更新值。
             if (load_done_q) begin
                 load_commit_int <= 1'b1;
                 load_commit_slot_int <= done_slot_q;
-                slot_loaded[done_slot_q] <= 1'b1;
-                slot_valid_cols[done_slot_q] <= (row_valid_q && row_slot_q == done_slot_q) ?
-                    row_count_nxt : load_valid_cols[done_slot_q];
+                if (done_slot_q) begin
+                    slot_loaded[1] <= 1'b1;
+                    slot_valid_cols[1] <= (row_valid_q && row_slot_q) ?
+                        row_count_nxt : load_valid_cols[1];
+                end else begin
+                    slot_loaded[0] <= 1'b1;
+                    slot_valid_cols[0] <= (row_valid_q && !row_slot_q) ?
+                        row_count_nxt : load_valid_cols[0];
+                end
             end
             if (discard_fire) begin
-                slot_reserved[rd_slot] <= 1'b0;
-                slot_loaded[rd_slot] <= 1'b0;
+                if (rd_slot) begin
+                    slot_reserved[1] <= 1'b0;
+                    slot_loaded[1] <= 1'b0;
+                end else begin
+                    slot_reserved[0] <= 1'b0;
+                    slot_loaded[0] <= 1'b0;
+                end
                 rd_slot <= ~rd_slot;
             end
             if (send_pending) begin
-                slot_reserved[rd_slot] <= 1'b0;
-                slot_loaded[rd_slot] <= 1'b0;
-                active_storage <= slot_storage[rd_slot];
-                slot_storage[rd_slot] <= active_storage;
+                if (rd_slot) begin
+                    slot_reserved[1] <= 1'b0;
+                    slot_loaded[1] <= 1'b0;
+                    active_storage <= slot_storage[1];
+                    slot_storage[1] <= active_storage;
+                end else begin
+                    slot_reserved[0] <= 1'b0;
+                    slot_loaded[0] <= 1'b0;
+                    active_storage <= slot_storage[0];
+                    slot_storage[0] <= active_storage;
+                end
             end
             if (send_complete_event) begin
                 rd_slot <= ~rd_slot;
