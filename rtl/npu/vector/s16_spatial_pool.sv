@@ -43,6 +43,27 @@ module s16_avg_pool_pipelined #(
   logic [p_count_width-1:0] remainder_next;
   logic [32:0] sign_bits;
   logic signed [32:0] rounded_q, clamped_value;
+  logic [31:0] abs_sum_in, pow2_quotient_in;
+  logic pow2_divisor_in, pow2_inc_in;
+
+  assign abs_sum_in = i_sum[31] ? (~$unsigned(i_sum) + 32'd1) : $unsigned(i_sum);
+  always_comb begin
+    pow2_divisor_in  = 1'b0;
+    pow2_quotient_in = abs_sum_in;
+    pow2_inc_in      = 1'b0;
+    case (9'(i_count))
+      9'd1:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in;           pow2_inc_in = 1'b0; end
+      9'd2:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 1;      pow2_inc_in = abs_sum_in[0] && abs_sum_in[1]; end
+      9'd4:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 2;      pow2_inc_in = abs_sum_in[1] && (abs_sum_in[2] || abs_sum_in[0]); end
+      9'd8:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 3;      pow2_inc_in = abs_sum_in[2] && (abs_sum_in[3] || (|abs_sum_in[1:0])); end
+      9'd16:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 4;      pow2_inc_in = abs_sum_in[3] && (abs_sum_in[4] || (|abs_sum_in[2:0])); end
+      9'd32:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 5;      pow2_inc_in = abs_sum_in[4] && (abs_sum_in[5] || (|abs_sum_in[3:0])); end
+      9'd64:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 6;      pow2_inc_in = abs_sum_in[5] && (abs_sum_in[6] || (|abs_sum_in[4:0])); end
+      9'd128: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 7;      pow2_inc_in = abs_sum_in[6] && (abs_sum_in[7] || (|abs_sum_in[5:0])); end
+      9'd256: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 8;      pow2_inc_in = abs_sum_in[7] && (abs_sum_in[8] || (|abs_sum_in[6:0])); end
+      default: begin end
+    endcase
+  end
 
   assign o_ready = i_enable && !i_abort && state == IDLE;
   assign o_valid = !i_abort && state == RESULT;
@@ -93,7 +114,6 @@ module s16_avg_pool_pipelined #(
             o_data_int <= '0;
             state <= RESULT;
           end else begin
-            quotient <= i_sum[31] ? (~$unsigned(i_sum) + 32'd1) : $unsigned(i_sum);
             divisor <= i_count;
             remainder <= '0;
             bits_left <= 6'd32;
@@ -101,7 +121,14 @@ module s16_avg_pool_pipelined #(
             activation_min <= i_activation_min;
             activation_max <= i_activation_max;
             o_error_int <= 1'b0;
-            state <= DIVIDE;
+            if (pow2_divisor_in) begin
+              quotient <= pow2_quotient_in;
+              increment_q <= pow2_inc_in;
+              state <= SIGN;
+            end else begin
+              quotient <= abs_sum_in;
+              state <= DIVIDE;
+            end
           end
         end
         DIVIDE: begin

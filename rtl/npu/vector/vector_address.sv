@@ -273,6 +273,7 @@ module vector_engine_address #(
   input wire i_dw_group_last, // 当前深度卷积输入为本次通道分块的末组。
   input wire i_dw_tap_advance, // 深度卷积计算推进到下一卷积核位置。
   input wire i_dw_snapshot_fire, // 保存一个输出位置的完整深度卷积累加结果。
+  input wire i_dw_fold_fire, // 深度卷积末核位折叠推进脉冲。
   input wire [1:0] i_dw_shared_inflight, // 共享量化器中仍在处理的深度卷积请求数量。
   input wire i_writeback_busy, // 结果写回仍有待处理数据或事务。
   output wire o_avg_power_two, // 当前平均池化的除数为二的整数次幂。
@@ -904,7 +905,7 @@ module vector_engine_address #(
       dw_in_bounds <= origin_column_in_bounds && origin_row_in_bounds;
     end else if (state_dw_execute && dw_tap_advance && !tap_last_modulo) begin
       dw_in_bounds <= kernel_column_end ? next_row_valid : next_column_valid;
-    end else if (state_dw_finish && dw_snapshot_fire) begin
+    end else if ((state_dw_finish && dw_snapshot_fire) || i_dw_fold_fire) begin
       dw_in_bounds <= (ox == output_last_column) ? next_origin_row_valid : next_origin_column_valid;
     end else if (state == vector_engine_control_pkg::TAP_NEXT) begin
       dw_in_bounds <= next_window_valid;
@@ -941,9 +942,10 @@ module vector_engine_address #(
   // 深度卷积可在当前窗口消费前预约后续窗口，其余操作等待槽位释放。
   assign input_slot_release = dw_issue_fire && dw_group_last && (wf_bank == read_bank);
   // 槽位范围、预留和故障资格先并行完成，权重返回触发的发射只参与末级选择。
+  wire dw_pipe_mode = depthwise || (spatial && !global_pool && !c.vector_s16);
   assign window_request_idle = window_slot_available && !window_response_fault &&
-      !input_reserved[wf_bank] && (depthwise || !input_ready[wf_bank]);
-  assign window_request_release_enabled = window_slot_available && depthwise && !window_response_fault &&
+      !input_reserved[wf_bank] && (dw_pipe_mode || !input_ready[wf_bank]);
+  assign window_request_release_enabled = window_slot_available && dw_pipe_mode && !window_response_fault &&
       !input_reserved[wf_bank] && dw_group_last && (wf_bank == read_bank);
   vector_window_request_qualify u_window_request_qualify (
       .i_idle(window_request_idle), .i_release_enabled(window_request_release_enabled),
@@ -955,7 +957,7 @@ module vector_engine_address #(
   assign win_req_tag=wf_bank;
   // 末组操作数捕获后，就绪标志在边沿清空，随后才接收对应槽位的后续数据。
   // 错误响应和失败状态持续接收待完成请求，使任务能够排空窗口队列。
-  assign win_rsp_ready = !depthwise || !input_ready[win_rsp_tag] ||
+  assign win_rsp_ready = !dw_pipe_mode || !input_ready[win_rsp_tag] ||
       state_failed || win_rsp_error;
   assign window_request_fire=win_req_valid && win_req_ready;
   always_ff @(posedge clk or negedge rst_n) begin
@@ -1015,7 +1017,7 @@ module vector_engine_address #(
   for (genvar bank = 0; bank < 4; bank++) begin : g_input_reservation
     logic request_selected, release_selected;
     assign request_selected = window_slot_available && (wf_bank == 2'(bank)) &&
-        ((p_pe_count < 16 && depthwise) || (depthwise && !window_response_fault) ||
+        ((p_pe_count < 16 && dw_pipe_mode) || (dw_pipe_mode && !window_response_fault) ||
          !input_ready[bank] || input_slot_release);
     assign release_selected = input_reservations_clear ||
         (p_input_bank_storage ? window_response_last_q && window_response_tag == 2'(bank) :
