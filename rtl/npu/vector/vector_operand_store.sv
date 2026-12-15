@@ -96,14 +96,8 @@ module vector_quant_params #(
     //! 2. 当前量化通道的异步读取
     //! -------------------------
 
-    always_comb begin
-        read_data = '0;
-        for (int bank_index = 0; bank_index < p_banks; bank_index++) begin
-            if ((i_rd_index % p_read_index_width'(p_banks)) == p_read_index_width'(bank_index) &&
-                i_rd_index < p_read_index_width'(p_entries))
-                read_data = bank_read_data[bank_index];
-        end
-    end
+    assign read_data = (p_banks == 1) ? bank_read_data[0] :
+        bank_read_data[i_rd_index[(p_banks > 1 ? $clog2(p_banks) : 1)-1:0]];
     assign o_multiplier = $signed(read_data[31:0]);
     assign o_right_shift = read_data[37:32];
     for (genvar lane = 0; lane < p_entries; lane++) begin : g_parallel_output
@@ -595,11 +589,18 @@ module vector_engine_operand_store #(
 
   generate if (p_tile == 2*p_pe_count && (p_pe_count & (p_pe_count-1)) == 0) begin : g_compute_lane_banks
     localparam int p_group_bit = $clog2(p_pe_count);
+    logic dw_snap_s8, dw_snap_bias, dw_snap_pool;
+    logic signed [31:0] dw_snap_pool_init;
+    assign dw_snap_s8 = dw_snapshot_fire && !c.vector_s16;
+    assign dw_snap_bias = dw_snap_s8 && depthwise;
+    assign dw_snap_pool = dw_snap_s8 && !depthwise;
+    // S8 空间池化初值仅在 max_pool(-128) / min_pool(+127) / avg_pool(0) 三值间切换，直接由两位模式展开。
+    assign dw_snap_pool_init = $signed({{25{max_pool}}, {7{min_pool}}});
     for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
       assign rhs_lane[lane] = compute_index[p_group_bit] ?
           rhs_buf[p_pe_count+lane] : rhs_buf[lane];
-      assign accum_lane[lane] = (dw_snapshot_fire && !c.vector_s16) ?
-          (depthwise ? bias_buf[lane] : accumulator_init_data) :
+      assign accum_lane[lane] = dw_snap_bias ? bias_buf[lane] :
+          dw_snap_pool ? dw_snap_pool_init :
           (compute_index[p_group_bit] ? acc_buf[p_pe_count+lane] : acc_buf[lane]);
       if (p_shared_storage_enable) begin : g_shared_weight_select
         logic [8*p_tile-1:0] saved_weights, returned_weights;
@@ -1136,7 +1137,7 @@ module vector_engine_operand_store #(
           p_input_row_width'(load_index>>$clog2(p_input_banks));
 
       always_ff @(posedge clk) begin
-        if (rst_n && write_valid) mem[write_row] <= input_bank_data[bank];
+        if (write_valid) mem[write_row] <= input_bank_data[bank];
       end
       assign input_bank_read_data[bank] = mem[input_bank_read_row];
       // p_input_bank_storage==1 时顶层不再读取并行 o_input_buf，置零以使 mem 综合为分布式 RAM。
@@ -1203,8 +1204,8 @@ module vector_engine_operand_store #(
   for (genvar entry = 0; entry < p_tile; entry++) begin : g_bias_storage
     localparam int p_bank = entry % p_bias_words_per_beat;
     always_ff @(posedge clk) begin
-      if (rst_n && ((state == vector_engine_control_pkg::TILE_INIT) ||
-          (bias_bank_valid[p_bank] && (bias_bank_index[p_bank] == p_input_index_w'(entry))))) begin
+      if ((state == vector_engine_control_pkg::TILE_INIT) ||
+          (bias_bank_valid[p_bank] && (bias_bank_index[p_bank] == p_input_index_w'(entry)))) begin
         bias_buf[entry] <= $signed(bias_bank_data[p_bank]);
       end
     end
@@ -1272,24 +1273,33 @@ module vector_engine_operand_store #(
       else if (vector_min) accumulator_init_data = 32'sh7fff_ffff;
     end
   end
-  // 预归并全局标量写入与按通道共享的 PE 写数据，将 16 组 32 位累加器入口由 5/6 选 1 压缩至 2/3 选 1。
+  // 预归并全局标量/初值写入与按通道共享的 PE 写数据，将 8 路 5 选 1 压缩为单份标量预选 + 8 路 3 选 1。
   logic accumulator_bias_write, accumulator_constant_write;
   logic [p_tile_index_w-1:0] accumulator_commit_index;
+  logic scalar_or_const_sel;
+  logic [31:0] scalar_or_const_data;
   logic [31:0] acc_lane_write_data [p_pe_count];
   assign accumulator_bias_write = accumulator_init_fire && accumulator_bias_selected;
   assign accumulator_constant_write = accumulator_init_fire && !accumulator_bias_selected;
   assign accumulator_commit_index = dw_commit_vld ? dw_commit_index : compute_index;
+  assign scalar_or_const_sel = i_zo_ema_write_en || i_soft_exp_write_en || accumulator_constant_write;
+  assign scalar_or_const_data =
+      i_zo_ema_write_en ? {16'd0, i_zo_ema_write_data} :
+      i_soft_exp_write_en ? i_soft_exp_write_data :
+      accumulator_init_data;
   localparam bit p_fold_add_into_pe_mux = (p_pe_count >= p_add_lanes) && ((p_pe_count % p_add_lanes) == 0);
   for (genvar lane = 0; lane < p_pe_count; lane++) begin : g_acc_lane_mux
     localparam int p_add_lane = lane % p_add_lanes;
     assign acc_lane_write_data[lane] =
         (p_fold_add_into_pe_mux && i_add_vec_acc_we) ? i_add_vec_acc_wdata[p_add_lane] :
-        i_zo_ema_write_en ? {16'd0, i_zo_ema_write_data} :
-        i_soft_exp_write_en ? i_soft_exp_write_data :
-        (({32{accumulator_compute_fire}} & pe_result[lane]) |
-         ({32{accumulator_constant_write}} & accumulator_init_data));
+        scalar_or_const_sel ? scalar_or_const_data :
+        pe_result[lane];
   end
 
+  // ZO_EMA 与 Softmax 标量写入状态互斥，共享单组索引比较器；偏置初始化、量化结果写回与并行加亦处于互斥状态。
+  wire scalar_write_en = i_zo_ema_write_en || i_soft_exp_write_en;
+  wire [$clog2(p_tile)-1:0] scalar_write_index = i_zo_ema_write_en ?
+      i_zo_ema_write_index[$clog2(p_tile)-1:0] : i_soft_exp_write_index;
   for (genvar entry=0;entry<p_tile;entry++) begin : g_accumulator_write
     localparam int p_lane_index = entry % p_pe_count;
     localparam int p_group_base = entry - p_lane_index;
@@ -1298,32 +1308,28 @@ module vector_engine_operand_store #(
     logic compute_write;
     logic write_enable;
     // 字节输出在当前累加项已完成全部读取后更新低字节。
-    wire zo_ema_entry_we = i_zo_ema_write_en && (i_zo_ema_write_index == p_tile_index_w'(entry));
-    wire soft_exp_entry_we = i_soft_exp_write_en && (i_soft_exp_write_index == $clog2(p_tile)'(entry));
+    wire scalar_entry_we = scalar_write_en && (scalar_write_index == $clog2(p_tile)'(entry));
     wire add_vec_entry_we = i_add_vec_acc_we && active_lane_mask[entry] &&
         (i_add_vec_wb_base == p_tile_index_w'(p_add_grp_base));
-    wire scalar_entry_we = zo_ema_entry_we || soft_exp_entry_we;
     assign compute_write = accumulator_compute_fire && active_lane_mask[entry] &&
         (accumulator_commit_index == p_tile_index_w'(p_group_base));
     assign write_enable = compute_write || accumulator_init_fire;
     wire entry_hi_we = scalar_entry_we || add_vec_entry_we || write_enable;
-    wire entry_lo_we = scalar_entry_we || add_vec_entry_we || result_write_enable[entry] || write_enable;
-    wire entry_use_bias = !scalar_entry_we && !add_vec_entry_we && accumulator_bias_write;
-    wire entry_use_result = !scalar_entry_we && !add_vec_entry_we && result_write_enable[entry];
+    wire entry_lo_we = entry_hi_we || result_write_enable[entry];
     wire [31:0] entry_wdata = p_fold_add_into_pe_mux ? acc_lane_write_data[p_lane_index] :
         (add_vec_entry_we ? i_add_vec_acc_wdata[p_add_lane_idx] : acc_lane_write_data[p_lane_index]);
     always_ff @(posedge clk) begin
-      if (rst_n && entry_hi_we) begin
-        acc_buf[entry][31:8] <= entry_use_bias ?
+      if (entry_hi_we) begin
+        acc_buf[entry][31:8] <= accumulator_bias_write ?
             bias_buf[entry][31:8] : entry_wdata[31:8];
       end
-      if (rst_n && entry_lo_we) begin
-        acc_buf[entry][7:0] <= entry_use_result ? result_write_data[entry] :
-            entry_use_bias ? bias_buf[entry][7:0] : entry_wdata[7:0];
+      if (entry_lo_we) begin
+        acc_buf[entry][7:0] <= result_write_enable[entry] ? result_write_data[entry] :
+            accumulator_bias_write ? bias_buf[entry][7:0] : entry_wdata[7:0];
       end
     end
     always_ff @(posedge clk) begin
-      if (rst_n && state==vector_engine_control_pkg::LOAD_WAIT &&
+      if (state==vector_engine_control_pkg::LOAD_WAIT &&
           load_kind==vector_engine_control_pkg::LD_B && active_lane_mask[entry] &&
           rhs_write_valid[entry%p_bus_bytes] &&
           rhs_write_index[entry%p_bus_bytes]==(p_input_index_w+1)'(entry))

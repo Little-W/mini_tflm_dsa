@@ -254,9 +254,9 @@ module npu_task_configuration #(
     logic [p_reg_width-1:0] ext_ia_capacity;
     logic ext_ia_capacity_equal;
     logic ext_ia_capacity_less;
-    logic ext_r_legal;
+    logic ext_r_legal, ext_r_legal_q;
     logic [p_ia_reuse_w-1:0] ext_r_small;
-    logic ext_w_legal;
+    logic ext_w_legal, ext_w_legal_q;
     logic [p_w_reuse_w-1:0] ext_w_small;
     logic [1:0] frame_config_error_calc;
     logic [31:0] frame_slice_tiles_calc;
@@ -370,8 +370,8 @@ module npu_task_configuration #(
             cfg_mul_b[1] = i_conv_cfg_q.group_c;
             cfg_mul_a[2] = i_conv_cfg_q.output_h;
             cfg_mul_b[2] = i_conv_cfg_q.output_w;
-            cfg_mul_a[3] = 16'd0;
-            cfg_mul_b[3] = 16'd0;
+            cfg_mul_a[3] = 16'(ps_rows_bounded);
+            cfg_mul_b[3] = 16'(ps_frames_bounded);
         end
         for (int mi = 0; mi < 4; mi++) begin
             cfg_mul_p[mi] = cfg_mul_a[mi] * cfg_mul_b[mi];
@@ -394,10 +394,8 @@ assign conv_parameter_bytes_low = {30'(i_m), 2'b00};
     assign conv_shift_end_high = {1'b0, 8'(i_q_shift_pt >> 24)} +
         {1'b0, conv_parameter_bytes_low[31:24]} + 9'(conv_range_end_carry[3]);
     // 完整通道和值直接参与上限检查，各组进位并行归并。
-    unsigned_sum_le #(.p_width(16)) u_conv_group_range (
-        .i_a(i_conv_cfg_q.group_offset), .i_b(i_conv_cfg_q.group_c),
-        .i_limit(i_conv_cfg_q.input_c), .o_within(conv_group_within_input)
-    );
+    assign conv_group_within_input =
+        ({1'b0, i_conv_cfg_q.group_offset} + {1'b0, i_conv_cfg_q.group_c}) <= {1'b0, i_conv_cfg_q.input_c};
 assign conv_syntax_invalid = (!CONV_CORE_SUPPORTED ||
          (i_cfg_dataflow_mode && (p_enable_is_mode == 0 || p_kernel_data_width < 16)) ||
          !i_cfg_16bits_ia || i_cfg_16x8 || i_conv_cfg_q.input_s16 || i_run_lhs_tile_packed ||
@@ -603,10 +601,8 @@ assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_r
 assign ext_r_small = configuration.ia_reuse[p_ia_reuse_w-1:0];
 assign ext_w_small = configuration.w_reuse[p_w_reuse_w-1:0];
         assign ext_ia_capacity = configuration.compact ? o_active_ia_cache_blocks : o_active_ia_cache_blocks >> 1;
-        unsigned_compare #(.p_width(p_reg_width)) u_external_ia_capacity (
-            .i_a(ext_ia_capacity), .i_b(configuration.ia_reuse),
-            .o_less(ext_ia_capacity_less), .o_equal(ext_ia_capacity_equal)
-        );
+        assign ext_ia_capacity_less  = (ext_ia_capacity < configuration.ia_reuse);
+        assign ext_ia_capacity_equal = (ext_ia_capacity == configuration.ia_reuse);
 localparam bit p_allow_ia_reuse_25 = (p_ia_reuse_num_max >= 25);
 localparam bit p_allow_w_reuse_25  = (p_w_reuse_num_max >= 25);
 assign ext_r_legal = (configuration.ia_reuse >> p_ia_reuse_w)==0 && ext_r_small!=0 &&
@@ -619,10 +615,8 @@ assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0
 
         assign ps_unchecked_rows = CAP_ROWS_W'(ext_r_small) << p_size_shift;
         assign ps_unchecked_group_rows = 32'(ps_unchecked_rows);
-        unsigned_compare #(.p_width(32)) u_ps_stream_row_bound (
-            .i_a(configuration.stream_k), .i_b(ps_unchecked_group_rows),
-            .o_less(ps_stream_rows_less), .o_equal(ps_stream_rows_equal)
-        );
+        assign ps_stream_rows_less  = (configuration.stream_k < ps_unchecked_group_rows);
+        assign ps_stream_rows_equal = (configuration.stream_k == ps_unchecked_group_rows);
         // 行数比较与容量资格并行完成，非法配置在最终选择处生成零行数。
 assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
             CAP_ROWS_W'(configuration.stream_k) : CAP_ROWS_W'(ps_unchecked_group_rows);
@@ -637,16 +631,13 @@ assign ps_output_column_tiles = 64'(ps_column_sum >> p_size_shift);
         // 三十三位保存完整取整结果，分组加法限制配置到调度器的进位深度。
         assign column_sum_i_a = {1'b0, configuration.stream_m};
         assign column_sum_i_b = 33'(p_size - 1);
-        parallel_prefix_add #(.p_width(33)) u_column_sum (
-            .i_a(column_sum_i_a), .i_b(column_sum_i_b), .i_carry(1'b0),
-            .o_sum(ps_column_sum), .o_carry(unused_column_sum_carry)
-        );
+        assign {unused_column_sum_carry, ps_column_sum} = {1'b0, column_sum_i_a} + {1'b0, column_sum_i_b};
 assign ps_column_sum_overflow = 64'(configuration.stream_m) > (64'hffffffffffffffff - 64'(p_size - 1));
         // 先比较未取整的列数与窗口上界，取整结果只保留容量计数需要的低位。
         assign ps_frames_bounded_calc = (!ext_w_legal || ps_column_sum_overflow) ? '0 :
             (64'(configuration.stream_m) >= (64'(ext_w_small) << p_size_shift) ?
              CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(ps_output_column_tiles));
-assign ps_rows_frames = ps_rows_bounded * ps_frames_bounded;
+assign ps_rows_frames = (CAP_ROWS_W + CAP_FRAMES_W)'(cfg_mul_p[3]);
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
 assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
 assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
@@ -790,12 +781,9 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
             configuration.stream_k != 0 && configuration.stream_m != 0 &&
             configuration.stream_k <= (configuration.ia_reuse << p_size_shift) &&
             configuration.stream_m <= (configuration.w_reuse << p_size_shift);
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                configuration <= '0;
-                configuration.ia_reuse <= p_reg_width'(1);
-                configuration.w_reuse <= p_reg_width'(1);
-            end else if (i_cfg_start_event) begin
+        // 纯配置载荷在任务接收时同步装载，无需异步复位，削减 FDCE 与复位扇出。
+        always_ff @(posedge clk) begin
+            if (i_cfg_start_event) begin
                 configuration.is_mode <= cfg_stream_is_mode;
                 configuration.use16 <= cfg_16bits_ia_eff | i_cfg_16x8;
                 configuration.mode_16x8 <= i_cfg_16x8;
@@ -813,9 +801,6 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n) begin
                 o_cfg_valid_q_int <= '0;
-                cfg_ps_rows_s1 <= '0;
-                cfg_ps_frames_s1 <= '0;
-                cfg_ps_required_s2 <= '0;
             end else begin
                 if (o_cfg_stage2_fire) begin
                     o_cfg_valid_q_int[2] <= 1'b0;
@@ -823,39 +808,32 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 if (o_cfg_valid_q_int[1] && !o_cfg_valid_q_int[2]) begin
                     o_cfg_valid_q_int[2] <= 1'b1;
                     o_cfg_valid_q_int[1] <= 1'b0;
-                    cfg_ps_required_s2 <= p_ps_required_width'(cfg_ps_rows_s1) *
-                        p_ps_required_width'(cfg_ps_frames_s1);
                 end
                 if (o_cfg_valid_q_int[0] && !o_cfg_valid_q_int[1]) begin
                     o_cfg_valid_q_int[1] <= 1'b1;
                     o_cfg_valid_q_int[0] <= 1'b0;
-                    // ((R + 1) << p_size_shift) - 1 等价于低 p_size_shift 位全 1 拼接，消除尾级加减法进位链。
-                    cfg_ps_rows_s1 <= p_ps_row_count_width'({cfg_ps_r_s0, {p_size_shift{1'b1}}});
-                    cfg_ps_frames_s1 <= p_ps_frame_count_width'(cfg_ps_w_s0 + 1);
                 end
                 if (i_cfg_start_event) begin
                     o_cfg_valid_q_int[0] <= 1'b1;
                 end
             end
         end
+        always_ff @(posedge clk) begin
+            if (o_cfg_valid_q_int[1] && !o_cfg_valid_q_int[2]) begin
+                cfg_ps_required_s2 <= p_ps_required_width'(cfg_ps_rows_s1) *
+                    p_ps_required_width'(cfg_ps_frames_s1);
+            end
+            if (o_cfg_valid_q_int[0] && !o_cfg_valid_q_int[1]) begin
+                // ((R + 1) << p_size_shift) - 1 等价于低 p_size_shift 位全 1 拼接，消除尾级加减法进位链。
+                cfg_ps_rows_s1 <= p_ps_row_count_width'({cfg_ps_r_s0, {p_size_shift{1'b1}}});
+                cfg_ps_frames_s1 <= p_ps_frame_count_width'(cfg_ps_w_s0 + 1);
+            end
+        end
         // 使用已保存的任务配置计算物理槽号，帧命令接收时保存计算结果。
         // 输出预留覆盖阵列尾部、计算输出寄存和量化流水。
 
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                o_run_is_mode_int <= 1'b0;
-                o_run_use_16bits_int <= 1'b0;
-                o_run_16x8_int <= 1'b0;
-                o_run_compact_int <= 1'b0;
-                o_run_compact_offset_int <= '0;
-                o_run_k_int <= '0;
-                o_run_m_int <= '0;
-                o_run_n_int <= '0;
-                o_stream_k_int <= '0;
-                o_stream_m_int <= '0;
-                o_ia_reuse_num_eff_int <= p_reg_width'(1);
-                o_w_reuse_num_eff_int <= p_reg_width'(1);
-            end else if (o_cfg_stage2_fire) begin
+        always_ff @(posedge clk) begin
+            if (o_cfg_stage2_fire) begin
                 o_run_is_mode_int <= configuration.is_mode;
                 o_run_use_16bits_int <= configuration.use16;
                 o_run_16x8_int <= configuration.mode_16x8;
@@ -870,7 +848,13 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 o_w_reuse_num_eff_int <= configuration.w_reuse;
             end
         end
-assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal || !ext_w_legal ||
+        always_ff @(posedge clk) begin
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd0) begin
+                ext_r_legal_q <= ext_r_legal;
+                ext_w_legal_q <= ext_w_legal;
+            end
+        end
+assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal_q || !ext_w_legal_q ||
             ((p_oa_fifo_banks < p_ia_reuse_num_max) && !configuration.mode_16x8 &&
              configuration.ia_reuse > p_oa_fifo_banks) ||
             (configuration.mode_16x8 && configuration.ia_reuse > p_oa_s16_fifo_banks) ||
@@ -922,26 +906,10 @@ module npu_packed_extent #(
         p_size == (32'd1 << p_size_shift)) begin : g_power_of_two
         logic [31:0] complete_blocks;
         logic partial_block;
-        localparam int unsigned p_groups = (32+5)/6;
-        logic [p_groups-1:0] group_all;
-        // 完整块数与尾部非零标志并行形成，进位只经过输出需要的高位。
+        // 使用原生进位链完成对齐递增，避免 6 位手动前缀树在 FPGA 上膨胀 LUT。
         assign complete_blocks = 32'(64'(i_dimension) >> p_size_shift);
         assign partial_block = (64'(i_dimension) & (64'(p_size)-64'd1)) != 0;
-        for (genvar group = 0; group < p_groups; group++) begin : g_increment
-            localparam int unsigned p_first = 6*group;
-            localparam int unsigned p_bits = 32-p_first < 6 ? 32-p_first : 6;
-            logic all_bits;
-            logic carry_in, unused_carry;
-            assign all_bits = &complete_blocks[p_first+:p_bits];
-            assign group_all[group] = all_bits;
-            if (group == 0) begin : g_first
-                assign carry_in = partial_block;
-            end else begin : g_later
-                assign carry_in = partial_block && (&group_all[group-1:0]);
-            end
-            assign {unused_carry, packed_extent[p_first+:p_bits]} =
-                {1'b0, complete_blocks[p_first+:p_bits]}+(p_bits+1)'(carry_in);
-        end
+        assign packed_extent = complete_blocks + 32'(partial_block);
     end else begin : g_general_rounding
         logic [63:0] rounded_dimension;
         logic unused_round_carry;
