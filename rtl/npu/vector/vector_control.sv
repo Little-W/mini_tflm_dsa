@@ -473,6 +473,7 @@ module vector_tap_update_select (
   input wire i_dw_advance, // 深度卷积推进卷积核位置
   input wire i_tap_last_modulo, // 当前深度卷积位置为最后一个核位置
   input wire i_dw_snapshot, // 当前深度卷积输出快照已接收
+  input wire i_dw_fold_fire, // 深度卷积末核位折叠完成并推进至下一输出位置
   input wire i_position_more, // 当前通道组仍有后续输出位置
   input wire i_output_column_last, // 当前输出位置位于本行末列
   input wire i_compute_group_last, // 当前执行组为最后一组
@@ -501,9 +502,10 @@ module vector_tap_update_select (
       (i_state == vector_engine_control_pkg::TAP_NEXT && !i_tap_last_wide);
   assign advance = other_advance || (dw_advance_allowed && i_dw_advance);
   assign initialize = i_state == vector_engine_control_pkg::OUTPUT_INIT ||
-      (i_state == vector_engine_control_pkg::DW_FINISH && i_dw_snapshot);
-  assign output_position = i_state == vector_engine_control_pkg::DW_FINISH &&
-      i_dw_snapshot && i_position_more;
+      (i_state == vector_engine_control_pkg::DW_FINISH && i_dw_snapshot) ||
+      i_dw_fold_fire;
+  assign output_position = ((i_state == vector_engine_control_pkg::DW_FINISH &&
+      i_dw_snapshot) || i_dw_fold_fire) && i_position_more;
   assign weight_select[0] = i_state == vector_engine_control_pkg::CHECK_WAIT &&
       i_config_done && !i_config_error;
   assign weight_select[1] = initialize;
@@ -586,6 +588,7 @@ module vector_engine_control #(
   output wire o_state_output_init, // 控制器正在初始化当前输出分块。
   output wire o_state_vector_init, // 控制器正在初始化当前向量分块。
   output wire o_state_dw_finish, // 控制器正在完成当前深度卷积输出位置。
+  output wire o_dw_fold_fire, // 深度卷积末核位折叠推进脉冲。
   output wire o_window_fetch_phase, // 当前状态允许继续预取输入窗口。
   output wire o_state_soft_lut_read, // 控制器正在读取 Softmax 指数近似表。
   output wire o_state_pool_read, // 控制器正在读取池化输入数据。
@@ -1330,10 +1333,42 @@ module vector_engine_control #(
   logic [2:0][17:0] tap_y_data;
   logic [p_tap_count_w-1:0] tap_weight_value;
   logic [17:0] tap_y_value;
+  function automatic logic is_fast_avg_taps(input logic [p_tap_count_w-1:0] n);
+    logic [8:0] v;
+    v = 9'(n);
+    is_fast_avg_taps = v[0] ||
+        (v == 9'd2) || (v == 9'd4) || (v == 9'd8) || (v == 9'd16) ||
+        (v == 9'd32) || (v == 9'd64) || (v == 9'd128) || (v == 9'd256);
+  endfunction
+
+  function automatic logic is_fast_avg_taps_p1(input logic [p_tap_count_w-1:0] n);
+    logic [8:0] v;
+    v = 9'(n);
+    is_fast_avg_taps_p1 = !v[0] ||
+        (v == 9'd1) || (v == 9'd3) || (v == 9'd7) || (v == 9'd15) ||
+        (v == 9'd31) || (v == 9'd63) || (v == 9'd127) || (v == 9'd255);
+  endfunction
+
+  logic pool_win_pipe, global_pool_pipe;
+  logic valid_taps_fast_q, valid_taps_p1_fast_q;
+  logic [p_input_index_w:0] pool_pixels_m1_q;
+  logic pool_tap_fast_ok, pool_quant_fast_ok;
+  logic pool_pixel_has_more_live;
+  logic dw_s8_fold_fire;
+
+  assign pool_win_pipe = spatial && !depthwise && !global_pool && !c.vector_s16;
+  assign global_pool_pipe = global_pool && !c.vector_s16;
+  assign pool_tap_fast_ok = !avg_pool || (dw_in_bounds ? valid_taps_p1_fast_q : valid_taps_fast_q);
+  assign pool_quant_fast_ok = !avg_pool || valid_taps_fast_q;
+  assign pool_pixel_has_more_live = (pool_pixel != pool_pixels_m1_q);
+  assign dw_s8_fold_fire = (state == vector_engine_control_pkg::DW_EXECUTE) &&
+      !c.vector_s16 && (depthwise || pool_tap_fast_ok) &&
+      dw_tap_advance && tap_last_modulo && position_has_more && !tap_last_zero;
+  assign o_dw_fold_fire = dw_s8_fold_fire;
   vector_tap_update_select u_tap_update (
     .i_state(state), .i_config_done(config_check_done), .i_config_error(config_check_error),
     .i_dw_advance(dw_tap_advance), .i_tap_last_modulo(tap_last_modulo),
-    .i_dw_snapshot(dw_snapshot_fire), .i_position_more(position_has_more),
+    .i_dw_snapshot(dw_snapshot_fire), .i_dw_fold_fire(dw_s8_fold_fire), .i_position_more(position_has_more),
     .i_output_column_last(ox_is_last), .i_compute_group_last(compute_group_last_q),
     .i_global_pool(global_pool), .i_spatial(spatial), .i_tap_last_wide(tap_last_wide),
     .o_weight_select(tap_weight_select), .o_y_select(tap_y_select)
@@ -1471,17 +1506,23 @@ module vector_engine_control #(
         if (global_pool) begin
           next_state = vector_engine_control_pkg::POOL_LOAD_PREP;
         end else begin
-          next_state = depthwise ?
+          next_state = (depthwise || pool_win_pipe) ?
               vector_engine_control_pkg::DW_EXECUTE : vector_engine_control_pkg::TAP_CHECK;
         end
       end
       vector_engine_control_pkg::DW_EXECUTE: begin
-        if (dw_issue_fire) begin
+        if (dw_s8_fold_fire) begin
           compute_index_we = 1'b1;
-          next_compute_index = dw_group_last ? '0 : compute_index_inc_pe;
-        end
-        if (dw_tap_advance && tap_last_modulo) begin
-          next_state = vector_engine_control_pkg::DW_FINISH;
+          next_compute_index = '0;
+        end else begin
+          if (dw_issue_fire) begin
+            compute_index_we = 1'b1;
+            next_compute_index = dw_group_last ? '0 : compute_index_inc_pe;
+          end
+          if (dw_tap_advance && tap_last_modulo) begin
+            next_state = (depthwise || pool_tap_fast_ok) ?
+                vector_engine_control_pkg::DW_FINISH : vector_engine_control_pkg::TAP_NEXT;
+          end
         end
       end
       vector_engine_control_pkg::DW_FINISH: begin
@@ -1531,7 +1572,17 @@ module vector_engine_control #(
         end
       end
       vector_engine_control_pkg::EXECUTE: begin
-        if (((!vector_hadamard && !zo_ema) || !writeback_busy) && (!i_s16_pool_active || i_s16_pool_allow)) begin
+        if (global_pool_pipe) begin
+          if (compute_index_pe_has_more) begin
+            compute_index_we = 1'b1;
+            next_compute_index = compute_index_inc_pe;
+          end else if (pool_pixel_has_more_live) begin
+            compute_index_we = 1'b1;
+            next_compute_index = '0;
+          end else begin
+            next_state = vector_engine_control_pkg::EXECUTE_COMMIT;
+          end
+        end else if (((!vector_hadamard && !zo_ema) || !writeback_busy) && (!i_s16_pool_active || i_s16_pool_allow)) begin
           next_state = vector_engine_control_pkg::EXECUTE_COMMIT;
         end
       end
@@ -1616,7 +1667,9 @@ module vector_engine_control #(
         if (i_s16_pool_active) begin
           if (valid_taps == 0) next_state = vector_engine_control_pkg::FAILED;
           else if (i_s16_pool_done) next_state = vector_engine_control_pkg::OUTPUT_NEXT;
-        end else if (!writeback_busy) begin
+        end else if (global_pool_pipe && pool_quant_fast_ok) begin
+          next_state = vector_engine_control_pkg::DW_FINISH;
+        end else if (!writeback_busy && !dw_work_pending) begin
           if (avg_pool) begin
             next_state = (valid_taps == 0) ?
                 vector_engine_control_pkg::FAILED : vector_engine_control_pkg::AVG_START;
@@ -1672,8 +1725,8 @@ module vector_engine_control #(
         else next_state = vector_engine_control_pkg::DRAIN;
       end
       vector_engine_control_pkg::DRAIN_TILE: begin
-        if (!win_busy && input_reserved == 0 &&
-            (depthwise ? !dw_group_pending : !writeback_busy && !dw_work_pending)) begin
+        if (!win_busy && input_reserved == 0 && !writeback_busy &&
+            ((depthwise || (spatial && !c.vector_s16)) ? !dw_group_pending : !dw_work_pending)) begin
           next_state = vector_engine_control_pkg::TILE_INIT;
         end
       end
@@ -1745,6 +1798,7 @@ module vector_engine_control #(
       parameter_rows_remaining<=0;
       taps<=0; tap_last_modulo<=1'b0; {active_lane_mask,active}<=active_count_value(0); channel_base<=0; position<=0;
       ox<=0;oy<=0;kx<=0;ky<=0;tap<=0;load_tap<=0;valid_taps<=0;
+      valid_taps_fast_q<=1'b0;valid_taps_p1_fast_q<=1'b1;pool_pixels_m1_q<='0;
       input_x<=0;input_origin_x<=0;input_origin_y<=0;
       vector_offset<=0;soft_rows_rem<=16'd0;{compute_pool_group,compute_index}<=compute_index_value(0);active_m1_q<='0;active_mpe_q<='0;quant_index<=0;reduce_index<=0;
       reduce_acc<=0; param_bad_seen<=0;load_completion_error<=1'b0;
@@ -1856,25 +1910,51 @@ module vector_engine_control #(
         end
         vector_engine_control_pkg::OUTPUT_INIT: begin
           tap<=0;tap_last_modulo<=tap_last_zero;kx<=0;ky<=0;valid_taps<=0;
+          valid_taps_fast_q<=1'b0;valid_taps_p1_fast_q<=1'b1;
           input_x<=input_origin_x;
           if (global_pool) begin
-            valid_taps<=taps;pool_offset<=0;pool_taps_remaining<=taps;pool_byte_offset<=0;
+            valid_taps<=taps;
+            valid_taps_fast_q<=is_fast_avg_taps(taps);
+            valid_taps_p1_fast_q<=is_fast_avg_taps_p1(taps);
+            pool_offset<=0;pool_taps_remaining<=taps;pool_byte_offset<=0;
           end
         end
         vector_engine_control_pkg::DW_EXECUTE: begin
           if (dw_issue_fire && dw_group_last) begin
             read_bank<=read_bank_next;
           end
-          if (dw_tap_advance && !tap_last_modulo) begin
-            tap<=weight_tap_nxt;tap_last_modulo<=tap_last_increment;
-            input_x<=18'(next_window_x);
-            if (kernel_column_end) begin kx<=0;ky<=ky_inc1;end
-            else kx<=kx_inc1;
+          if (dw_s8_fold_fire) begin
+            tap<='0;tap_last_modulo<=tap_last_zero;kx<='0;ky<='0;
+            valid_taps<='0;valid_taps_fast_q<=1'b0;valid_taps_p1_fast_q<=1'b1;
+            position<=position_next;position_offset<=position_offset_next;
+            if (ox_is_last) begin
+              ox<=0;oy<=oy_next;
+              input_origin_x<=pad_x_neg_18;
+              input_x<=pad_x_neg_18;
+              input_origin_y<=18'($signed(coordinate_step_o_value[3]));
+            end else begin
+              ox<=ox_next;
+              input_origin_x<=18'($signed(coordinate_step_o_value[2]));
+              input_x<=18'($signed(coordinate_step_o_value[2]));
+            end
+          end else if (dw_tap_advance) begin
+            if (pool_win_pipe && dw_in_bounds) begin
+              valid_taps<=valid_taps_inc1;
+              valid_taps_fast_q<=valid_taps_p1_fast_q;
+              valid_taps_p1_fast_q<=is_fast_avg_taps_p1(valid_taps_inc1);
+            end
+            if (!tap_last_modulo) begin
+              tap<=weight_tap_nxt;tap_last_modulo<=tap_last_increment;
+              input_x<=18'(next_window_x);
+              if (kernel_column_end) begin kx<=0;ky<=ky_inc1;end
+              else kx<=kx_inc1;
+            end
           end
         end
         vector_engine_control_pkg::DW_FINISH: if (dw_snapshot_fire) begin
           tap<='0;tap_last_modulo<=tap_last_zero;kx<='0;ky<='0;
           if (position_has_more) begin
+            valid_taps<='0;valid_taps_fast_q<=1'b0;valid_taps_p1_fast_q<=1'b1;
             position<=position_next;position_offset<=position_offset_next;
             if (ox_is_last) begin
               ox<=0;oy<=oy_next;
@@ -1891,13 +1971,22 @@ module vector_engine_control #(
           end
         end
         vector_engine_control_pkg::POOL_LOAD_PREP: begin
-          pool_pixels<=pool_next_pixels;pool_received<=0;pool_pixel<=0;pool_input_index<=0;
+          pool_pixels<=pool_next_pixels;
+          pool_pixels_m1_q<=(pool_next_pixels == '0) ? '0 : (pool_next_pixels - (p_input_index_w+1)'(1));
+          pool_received<=0;pool_pixel<=0;pool_input_index<=0;
           pool_elements<=pool_next_elements;
           pool_row_columns<=channels==32'(active) ? pool_next_elements : (p_input_index_w+1)'(active);
           pool_row_remaining<=channels==32'(active) ? pool_next_elements : (p_input_index_w+1)'(active);
         end
         vector_engine_control_pkg::TAP_CHECK: if (dw_in_bounds) begin
           valid_taps<=valid_taps_inc1;
+        end
+        vector_engine_control_pkg::EXECUTE: begin
+          if (global_pool_pipe && !compute_index_pe_has_more && pool_pixel_has_more_live) begin
+            pool_byte_offset<=pool_byte_offset_next;
+            pool_pixel<=pool_pixel+1;
+            pool_input_index<=pool_input_index+(p_input_index_w+1)'(active);
+          end
         end
         vector_engine_control_pkg::EXECUTE_COMMIT: begin
           if (zo_ema) begin

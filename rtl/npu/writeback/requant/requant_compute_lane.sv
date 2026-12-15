@@ -304,23 +304,16 @@ module requant_compute_lane #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             valid_q         <= '0;
-            lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
             wide_mode_q     <= '0;
-            s8_q            <= '0;
-            s16_q           <= '0;
         end else if (i_clear) begin
             valid_q         <= '0;
-            lane_enable_q   <= '0;
             wide_error_s1_q <= 1'b0;
             wide_error_q    <= '0;
             wide_mode_q     <= '0;
-            s8_q            <= '0;
-            s16_q           <= '0;
         end else if (i_en) begin
-            valid_q       <= {valid_q[p_stages-2:0], i_valid};
-            lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
+            valid_q <= {valid_q[p_stages-2:0], i_valid};
             if (p_enable_wide) begin
                 wide_error_s1_q <= (i_valid && i_wide_mode) &&
                     ((i_wide_value[63:47] != {17{i_wide_value[47]}}) ||
@@ -333,6 +326,14 @@ module requant_compute_lane #(
                 wide_error_q    <= '0;
                 wide_mode_q     <= '0;
             end
+        end
+    end
+
+    // lane_enable_q and clamped output payloads are qualified by valid_q;
+    // omitting async reset lets lane_enable_q infer SRL16E and removes FDCE control-set fanout.
+    always_ff @(posedge clk) begin
+        if (i_en) begin
+            lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
             if (!lane_enable_q[p_stages-2] || wide_err_s6) begin
                 s8_q  <= '0;
                 s16_q <= '0;

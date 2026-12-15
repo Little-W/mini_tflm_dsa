@@ -1,10 +1,11 @@
 // -----------------------------------------------------------------------------
 // 模块文件: npu_cmd_fetcher.sv
-// 功能说明: NPU 64-bit 硬件命令流提取器（Ethos-U 风格自主顺序解码与分发）
+// 功能说明: NPU 64-bit 硬件命令流提取器（带分布式预取 FIFO 与批量突发取指）
 // -----------------------------------------------------------------------------
 `default_nettype none
 
-/* Ethos-U 风格硬件命令流预取器：通过 AXI4 突发读从共享内存拉取 64 位寄存器配置命令并写入内部寄存器端口。 */
+/* Ethos-U 风格硬件命令流预取器：通过批量 AXI4 突发读预取 64 位寄存器配置命令，
+   当前层命令直通下发，同突发内后续层命令缓存在分布式预取 FIFO 中以消除层间取指气泡。 */
 module npu_cmd_fetcher #(
     parameter int unsigned BUS_WIDTH      = 64,
     parameter int unsigned AXI_ADDR_WIDTH = 32
@@ -56,21 +57,25 @@ module npu_cmd_fetcher #(
     localparam logic [1:0] ERR_AXI_BUS    = 2'b10;
     localparam logic [1:0] ERR_BAD_CFG    = 2'b11;
 
-    localparam bit BUS_IS_64 = (BUS_WIDTH == 64);
+    localparam bit          BUS_IS_64      = (BUS_WIDTH == 64);
+    localparam int unsigned FIFO_AW        = 6;
+    localparam int unsigned FIFO_DEPTH     = (1 << FIFO_AW);
+    localparam logic [6:0]  MAX_BURST_CMDS = BUS_IS_64 ? 7'd64 : 7'd32;
 
     typedef enum logic [2:0] {
         ST_IDLE     = 3'd0,
         ST_WAIT_NPU = 3'd1,
         ST_AR_PREP  = 3'd2,
         ST_AR_REQ   = 3'd3,
-        ST_R_DATA   = 3'd4
+        ST_R_DATA   = 3'd4,
+        ST_EXEC     = 3'd5
     } state_t;
 
     state_t                      state_q;
     logic [AXI_ADDR_WIDTH-1:0]   addr_q;
-    logic [15:0]                 rem_q;
-    logic [7:0]                  next_burst_cmds_q;
-    logic [7:0]                  burst_cmds_q;
+    logic [15:0]                 fetch_rem_q;
+    logic [15:0]                 exec_rem_q;
+    logic [6:0]                  burst_cmds_q;
     logic                        check_npu_err_q;
     logic                        wait_npu_after_burst_q;
     logic                        end_after_burst_q;
@@ -82,32 +87,42 @@ module npu_cmd_fetcher #(
     logic [31:0]                 lo_word_q;
     logic                        beat_hi_q;
 
-    /* 计算本次突发的合法命令数：受限于剩余命令数、4KB 边界及 32 位总线最大拍数 */
-    wire [9:0] cmds_to_4kb = 10'd512 - {1'b0, addr_q[11:3]};
-    wire [7:0] max_4kb_cmds = (|cmds_to_4kb[9:8]) ? 8'd255 :
-                              ((cmds_to_4kb[7:0] == 8'd0) ? 8'd1 : cmds_to_4kb[7:0]);
-    wire [7:0] bus_cap_cmds = BUS_IS_64 ? 8'd255 : 8'd64;
-    wire [7:0] rem_cap_cmds = (|rem_q[15:8]) ? 8'd255 : rem_q[7:0];
-    wire [7:0] req_cmds_raw = (next_burst_cmds_q == 8'd0) ? 8'd1 : next_burst_cmds_q;
+    /* 分布式 RAM 命令预取 FIFO（64x64-bit，0 BRAM，异步读单拍发射） */
+    (* ram_style = "distributed" *) logic [63:0] fifo_mem [0:FIFO_DEPTH-1];
+    logic [FIFO_AW:0]            fifo_wr_ptr_q;
+    logic [FIFO_AW:0]            fifo_rd_ptr_q;
 
-    wire [7:0] cap_step1 = (req_cmds_raw < rem_cap_cmds) ? req_cmds_raw : rem_cap_cmds;
-    wire [7:0] cap_step2 = (cap_step1 < max_4kb_cmds)    ? cap_step1    : max_4kb_cmds;
-    wire [7:0] eff_burst_cmds = (cap_step2 < bus_cap_cmds) ? cap_step2 : bus_cap_cmds;
+    wire fifo_empty         = (fifo_wr_ptr_q == fifo_rd_ptr_q);
+    wire [FIFO_AW:0] fifo_rd_ptr_next = fifo_rd_ptr_q + 7'd1;
+    wire fifo_will_be_empty = (fifo_rd_ptr_next == fifo_wr_ptr_q);
+    wire [63:0] fifo_rd_word = fifo_mem[fifo_rd_ptr_q[FIFO_AW-1:0]];
 
-    /* 从当前 AXI R 拍解析 64 位命令字 */
-    wire        r_fire = (state_q == ST_R_DATA) && m_axi_rvalid;
-    wire        cmd_beat_valid = BUS_IS_64 ? r_fire : (r_fire && beat_hi_q);
-    wire [63:0] cmd_word = BUS_IS_64 ? 64'(m_axi_rdata) : {32'(m_axi_rdata), lo_word_q};
+    /* 简化后的突发长度计算：仅比较剩余未取命令数、4KB 边界与 64 条上限 */
+    wire       near_4kb_hi  = (&addr_q[11:9]);
+    wire [6:0] max_4kb_cmds = near_4kb_hi ? (7'd64 - {1'b0, addr_q[8:3]}) : 7'd64;
+    wire [6:0] rem_cap_cmds = (|fetch_rem_q[15:6]) ? 7'd64 : fetch_rem_q[6:0];
+    wire [6:0] cap_step1    = (rem_cap_cmds < max_4kb_cmds) ? rem_cap_cmds : max_4kb_cmds;
+    wire [6:0] eff_burst_cmds = (cap_step1 < MAX_BURST_CMDS) ? cap_step1 : MAX_BURST_CMDS;
 
-    wire [1:0]  cmd_op     = cmd_word[63:62];
-    wire [11:0] cmd_offset = cmd_word[43:32];
-    wire [31:0] cmd_data   = cmd_word[31:0];
+    /* 从 AXI R 拍或预取 FIFO 统一解码 64 位命令字 */
+    wire        r_fire         = (state_q == ST_R_DATA) && m_axi_rvalid;
+    wire        r_cmd_valid    = BUS_IS_64 ? r_fire : (r_fire && beat_hi_q);
+    wire [63:0] r_cmd_word     = BUS_IS_64 ? 64'(m_axi_rdata) : {32'(m_axi_rdata), lo_word_q};
+    wire        exec_from_fifo = (state_q == ST_EXEC);
 
-    wire        cmd_rresp_err = (m_axi_rresp != 2'b00);
-    wire        cmd_exec_ok   = cmd_beat_valid && !bus_err_q && !cmd_rresp_err &&
-                                !end_after_burst_q && !wait_npu_after_burst_q;
-    wire        cmd_in_range  = (cmd_offset[11:9] == 3'b000);
-    wire        cmd_is_start  = cmd_in_range && (cmd_offset[8:2] == 7'h00) && cmd_data[0];
+    wire [63:0] active_cmd_word = exec_from_fifo ? fifo_rd_word : r_cmd_word;
+    wire [1:0]  cmd_op          = active_cmd_word[63:62];
+    wire [11:0] cmd_offset      = active_cmd_word[43:32];
+    wire [31:0] cmd_data        = active_cmd_word[31:0];
+
+    wire        cmd_rresp_err   = (m_axi_rresp != 2'b00);
+    wire        r_exec_ok       = r_cmd_valid && !bus_err_q && !cmd_rresp_err &&
+                                  !end_after_burst_q && !wait_npu_after_burst_q;
+    wire        r_push_fifo     = r_cmd_valid && !bus_err_q && !cmd_rresp_err &&
+                                  !end_after_burst_q && wait_npu_after_burst_q;
+    wire        cmd_exec_ok     = exec_from_fifo || r_exec_ok;
+    wire        cmd_in_range    = (cmd_offset[11:9] == 3'b000);
+    wire        cmd_is_start    = cmd_in_range && (cmd_offset[8:2] == 7'h00) && cmd_data[0];
 
     wire        npu_ready_for_fetch = !i_npu_busy && i_npu_sa_ready &&
                                       i_core_axi_idle && !i_npu_start_pending;
@@ -121,24 +136,30 @@ module npu_cmd_fetcher #(
     assign o_cmd_busy       = (state_q != ST_IDLE);
     assign o_cmd_done_pulse = done_pulse_q;
     assign o_cmd_err        = err_q;
-    assign o_cmd_rem        = rem_q;
+    assign o_cmd_rem        = exec_rem_q;
 
     assign o_axi_active  = (state_q == ST_AR_REQ) || (state_q == ST_R_DATA);
     assign m_axi_arvalid = (state_q == ST_AR_REQ);
     assign m_axi_araddr  = addr_q;
-    assign m_axi_arlen   = BUS_IS_64 ? (burst_cmds_q - 8'd1)
-                                     : ({burst_cmds_q[6:0], 1'b0} - 8'd1);
+    assign m_axi_arlen   = BUS_IS_64 ? ({1'b0, burst_cmds_q} - 8'd1)
+                                     : ({burst_cmds_q, 1'b0} - 8'd1);
     assign m_axi_arsize  = BUS_IS_64 ? 3'b011 : 3'b010;
     assign m_axi_arburst = 2'b01;
     assign m_axi_rready  = (state_q == ST_R_DATA);
+
+    always_ff @(posedge clk) begin
+        if (r_push_fifo) begin
+            fifo_mem[fifo_wr_ptr_q[FIFO_AW-1:0]] <= r_cmd_word;
+        end
+    end
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state_q                <= ST_IDLE;
             addr_q                 <= '0;
-            rem_q                  <= 16'd0;
-            next_burst_cmds_q      <= 8'd1;
-            burst_cmds_q           <= 8'd1;
+            fetch_rem_q            <= 16'd0;
+            exec_rem_q             <= 16'd0;
+            burst_cmds_q           <= 7'd1;
             check_npu_err_q        <= 1'b0;
             wait_npu_after_burst_q <= 1'b0;
             end_after_burst_q      <= 1'b0;
@@ -147,6 +168,8 @@ module npu_cmd_fetcher #(
             err_q                  <= ERR_NONE;
             lo_word_q              <= 32'd0;
             beat_hi_q              <= 1'b0;
+            fifo_wr_ptr_q          <= '0;
+            fifo_rd_ptr_q          <= '0;
         end else begin
             done_pulse_q <= 1'b0;
 
@@ -158,15 +181,17 @@ module npu_cmd_fetcher #(
                             done_pulse_q <= 1'b1;
                         end else begin
                             addr_q                 <= i_base_addr;
-                            rem_q                  <= i_cmd_count;
-                            next_burst_cmds_q      <= 8'd1;
-                            burst_cmds_q           <= 8'd1;
+                            fetch_rem_q            <= i_cmd_count;
+                            exec_rem_q             <= i_cmd_count;
+                            burst_cmds_q           <= 7'd1;
                             check_npu_err_q        <= 1'b0;
                             wait_npu_after_burst_q <= 1'b0;
                             end_after_burst_q      <= 1'b0;
                             bus_err_q              <= 1'b0;
                             err_q                  <= ERR_NONE;
                             beat_hi_q              <= 1'b0;
+                            fifo_wr_ptr_q          <= '0;
+                            fifo_rd_ptr_q          <= '0;
                             state_q                <= ST_WAIT_NPU;
                         end
                     end
@@ -178,7 +203,9 @@ module npu_cmd_fetcher #(
                             err_q        <= ERR_NPU_TASK;
                             done_pulse_q <= 1'b1;
                             state_q      <= ST_IDLE;
-                        end else if (rem_q == 16'd0) begin
+                        end else if (!fifo_empty) begin
+                            state_q <= ST_EXEC;
+                        end else if (fetch_rem_q == 16'd0) begin
                             done_pulse_q <= 1'b1;
                             state_q      <= ST_IDLE;
                         end else begin
@@ -189,7 +216,6 @@ module npu_cmd_fetcher #(
 
                 ST_AR_PREP: begin
                     burst_cmds_q           <= eff_burst_cmds;
-                    next_burst_cmds_q      <= 8'd1;
                     wait_npu_after_burst_q <= 1'b0;
                     end_after_burst_q      <= 1'b0;
                     bus_err_q              <= 1'b0;
@@ -199,9 +225,9 @@ module npu_cmd_fetcher #(
 
                 ST_AR_REQ: begin
                     if (m_axi_arready) begin
-                        addr_q  <= addr_q + {{(AXI_ADDR_WIDTH-11){1'b0}}, burst_cmds_q, 3'b000};
-                        rem_q   <= rem_q - {8'd0, burst_cmds_q};
-                        state_q <= ST_R_DATA;
+                        addr_q      <= addr_q + {{(AXI_ADDR_WIDTH-10){1'b0}}, burst_cmds_q, 3'b000};
+                        fetch_rem_q <= fetch_rem_q - {9'd0, burst_cmds_q};
+                        state_q     <= ST_R_DATA;
                     end
                 end
 
@@ -218,7 +244,8 @@ module npu_cmd_fetcher #(
                             beat_hi_q <= ~beat_hi_q;
                         end
 
-                        if (cmd_exec_ok) begin
+                        if (r_exec_ok) begin
+                            exec_rem_q <= exec_rem_q - 16'd1;
                             case (cmd_op)
                                 CMD_WRITE_REG: begin
                                     if (cmd_is_start) begin
@@ -234,10 +261,12 @@ module npu_cmd_fetcher #(
                                     end_after_burst_q <= 1'b1;
                                 end
                                 CMD_BURST_NEXT: begin
-                                    next_burst_cmds_q <= (cmd_data[7:0] == 8'd0) ? 8'd1 : cmd_data[7:0];
+                                    /* 批量预取模式下作为单拍 NOP 跳过，保持流格式向后兼容 */
                                 end
                                 default: ;
                             endcase
+                        end else if (r_push_fifo) begin
+                            fifo_wr_ptr_q <= fifo_wr_ptr_q + 7'd1;
                         end
 
                         if (m_axi_rlast) begin
@@ -245,14 +274,14 @@ module npu_cmd_fetcher #(
                                 err_q        <= ERR_AXI_BUS;
                                 done_pulse_q <= 1'b1;
                                 state_q      <= ST_IDLE;
-                            end else if (end_after_burst_q || (cmd_exec_ok && (cmd_op == CMD_END))) begin
+                            end else if (end_after_burst_q || (r_exec_ok && (cmd_op == CMD_END))) begin
                                 done_pulse_q <= 1'b1;
                                 state_q      <= ST_IDLE;
                             end else if (wait_npu_after_burst_q ||
-                                         (cmd_exec_ok && ((cmd_op == CMD_WAIT_IDLE) ||
-                                                          ((cmd_op == CMD_WRITE_REG) && cmd_is_start)))) begin
+                                         (r_exec_ok && ((cmd_op == CMD_WAIT_IDLE) ||
+                                                        ((cmd_op == CMD_WRITE_REG) && cmd_is_start)))) begin
                                 state_q <= ST_WAIT_NPU;
-                            end else if (rem_q == 16'd0) begin
+                            end else if (fetch_rem_q == 16'd0) begin
                                 done_pulse_q <= 1'b1;
                                 state_q      <= ST_IDLE;
                             end else begin
@@ -262,6 +291,45 @@ module npu_cmd_fetcher #(
                     end
                 end
 
+                ST_EXEC: begin
+                    fifo_rd_ptr_q <= fifo_rd_ptr_next;
+                    exec_rem_q    <= exec_rem_q - 16'd1;
+
+                    case (cmd_op)
+                        CMD_END: begin
+                            done_pulse_q <= 1'b1;
+                            state_q      <= ST_IDLE;
+                        end
+                        CMD_WAIT_IDLE: begin
+                            check_npu_err_q <= 1'b1;
+                            state_q         <= ST_WAIT_NPU;
+                        end
+                        CMD_WRITE_REG: begin
+                            if (cmd_is_start) begin
+                                check_npu_err_q <= 1'b1;
+                                state_q         <= ST_WAIT_NPU;
+                            end else if (fifo_will_be_empty) begin
+                                if (fetch_rem_q == 16'd0) begin
+                                    done_pulse_q <= 1'b1;
+                                    state_q      <= ST_IDLE;
+                                end else begin
+                                    state_q <= ST_AR_PREP;
+                                end
+                            end
+                        end
+                        default: begin
+                            if (fifo_will_be_empty) begin
+                                if (fetch_rem_q == 16'd0) begin
+                                    done_pulse_q <= 1'b1;
+                                    state_q      <= ST_IDLE;
+                                end else begin
+                                    state_q <= ST_AR_PREP;
+                                end
+                            end
+                        end
+                    endcase
+                end
+
                 default: begin
                     state_q <= ST_IDLE;
                 end
@@ -269,7 +337,7 @@ module npu_cmd_fetcher #(
         end
     end
 
-    wire unused_cmd_bits = ^{cmd_word[61:44], cmd_offset[1:0], cmd_data[31:8]};
+    wire unused_cmd_bits = ^{active_cmd_word[61:44], cmd_offset[1:0], cmd_data[31:8], CMD_BURST_NEXT};
 
 endmodule
 `default_nettype wire

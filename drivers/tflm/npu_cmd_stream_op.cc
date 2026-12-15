@@ -15,6 +15,7 @@
 #include "tensorflow/lite/micro/kernels/nmsis_nn/prepared.h"
 #include "tensorflow/lite/micro/kernels/softmax_vce.h"
 #include "tensorflow/lite/micro/micro_context.h"
+#include "tensorflow/lite/schema/schema_generated.h"
 
 namespace tflite {
 namespace npu_cmd_stream {
@@ -41,6 +42,8 @@ struct OpData {
   const TfLiteEvalTensor* eval_input;
   TfLiteEvalTensor* eval_output;
 };
+
+OpData* g_last_prepared_op_data = nullptr;
 
 uintptr_t AlignUp(uintptr_t v, uintptr_t align) {
   return (v + align - 1u) & ~(align - 1u);
@@ -150,6 +153,7 @@ TfLiteStatus PrepareV2(TfLiteContext* context, TfLiteNode* node, OpData* data,
   data->eval_output = micro::GetEvalOutput(context, node, 0);
   TF_LITE_ENSURE(context, data->eval_input != nullptr &&
                               data->eval_output != nullptr);
+  g_last_prepared_op_data = data;
   return kTfLiteOk;
 }
 
@@ -440,11 +444,11 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   data->eval_output = micro::GetEvalOutput(context, node, 0);
   TF_LITE_ENSURE(context, data->eval_input != nullptr &&
                               data->eval_output != nullptr);
+  g_last_prepared_op_data = data;
   return kTfLiteOk;
 }
 
-TfLiteStatus Eval(TfLiteContext* /*context*/, TfLiteNode* node) {
-  auto* data = static_cast<OpData*>(node->user_data);
+inline void PatchAddressesIfChanged(OpData* data) {
   const uint32_t in_addr =
       static_cast<uint32_t>(reinterpret_cast<uintptr_t>(data->eval_input->data.raw));
   const uint32_t out_addr =
@@ -464,9 +468,17 @@ TfLiteStatus Eval(TfLiteContext* /*context*/, TfLiteNode* node) {
     }
     data->last_out_addr = out_addr;
   }
+}
 
+inline TfLiteStatus EvalOpData(OpData* data) {
+  PatchAddressesIfChanged(data);
   const uint32_t err = dsa_cmd_stream_execute(data->cmds, data->cmd_count);
   return (err == 0u) ? kTfLiteOk : kTfLiteError;
+}
+
+TfLiteStatus Eval(TfLiteContext* /*context*/, TfLiteNode* node) {
+  auto* data = static_cast<OpData*>(node->user_data);
+  return EvalOpData(data);
 }
 
 }  // namespace
@@ -477,6 +489,55 @@ const TFLMRegistration* Register_NPU_CMD_STREAM() {
   r.prepare = Prepare;
   r.invoke = Eval;
   return &r;
+}
+
+bool TryInitFastInvoke(const void* flatbuffer_model, FastInvokeHandle* handle) {
+  if (flatbuffer_model == nullptr || handle == nullptr) {
+    return false;
+  }
+  handle->op_data = nullptr;
+
+  const auto* model = static_cast<const tflite::Model*>(flatbuffer_model);
+  if (model->subgraphs() == nullptr || model->subgraphs()->size() != 1u ||
+      model->operator_codes() == nullptr) {
+    return false;
+  }
+  const tflite::SubGraph* sg = model->subgraphs()->Get(0);
+  if (sg == nullptr || sg->operators() == nullptr ||
+      sg->operators()->size() != 1u) {
+    return false;
+  }
+  const tflite::Operator* op = sg->operators()->Get(0);
+  if (op == nullptr || op->opcode_index() >= model->operator_codes()->size()) {
+    return false;
+  }
+  const tflite::OperatorCode* opcode =
+      model->operator_codes()->Get(op->opcode_index());
+  if (opcode == nullptr ||
+      opcode->builtin_code() != tflite::BuiltinOperator_CUSTOM ||
+      opcode->custom_code() == nullptr ||
+      strcmp(opcode->custom_code()->c_str(), "NPU_CMD_STREAM") != 0) {
+    return false;
+  }
+
+  OpData* data = g_last_prepared_op_data;
+  if (data == nullptr || data->cmds == nullptr || data->cmd_count == 0u ||
+      data->eval_input == nullptr || data->eval_output == nullptr) {
+    return false;
+  }
+  if (data->eval_input->data.raw != nullptr &&
+      data->eval_output->data.raw != nullptr) {
+    PatchAddressesIfChanged(data);
+  }
+  handle->op_data = data;
+  return true;
+}
+
+TfLiteStatus FastInvoke(const FastInvokeHandle& handle) {
+  if (handle.op_data == nullptr) {
+    return kTfLiteError;
+  }
+  return EvalOpData(static_cast<OpData*>(handle.op_data));
 }
 
 }  // namespace npu_cmd_stream

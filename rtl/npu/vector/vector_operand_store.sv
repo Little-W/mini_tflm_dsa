@@ -598,8 +598,9 @@ module vector_engine_operand_store #(
     for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
       assign rhs_lane[lane] = compute_index[p_group_bit] ?
           rhs_buf[p_pe_count+lane] : rhs_buf[lane];
-      assign accum_lane[lane] = compute_index[p_group_bit] ?
-          acc_buf[p_pe_count+lane] : acc_buf[lane];
+      assign accum_lane[lane] = (dw_snapshot_fire && !c.vector_s16) ?
+          (depthwise ? bias_buf[lane] : accumulator_init_data) :
+          (compute_index[p_group_bit] ? acc_buf[p_pe_count+lane] : acc_buf[lane]);
       if (p_shared_storage_enable) begin : g_shared_weight_select
         logic [8*p_tile-1:0] saved_weights, returned_weights;
         logic signed [7:0] saved_value, returned_value;
@@ -632,13 +633,15 @@ module vector_engine_operand_store #(
       end
       assign rhs_lane[lane]=rhs_value;
       assign weight_lane[lane]=weight_value;
-      assign accum_lane[lane]=accum_value;
+      assign accum_lane[lane]=(dw_snapshot_fire && !c.vector_s16) ?
+          (depthwise ? bias_buf[lane] : accumulator_init_data) : accum_value;
     end
   end else begin : g_compute_lane_fallback
     for (genvar lane=0;lane<p_pe_count;lane++) begin : g_lane
       assign rhs_lane[lane]=rhs_buf[compute_index+32'(lane)];
       assign weight_lane[lane]=weight_tap_data[compute_index+32'(lane)];
-      assign accum_lane[lane]=acc_buf[compute_index+32'(lane)];
+      assign accum_lane[lane]=(dw_snapshot_fire && !c.vector_s16) ?
+          (depthwise ? bias_buf[lane] : accumulator_init_data) : acc_buf[compute_index+32'(lane)];
     end
   end endgenerate
   // 向量与标量运算共用每个银行的读取端口，标量字节在独立边沿保存。
@@ -930,7 +933,7 @@ module vector_engine_operand_store #(
   end else begin : g_private_weights
     logic [31:0] weights_i_rd_tap;
     assign weights_i_rd_tap = state_weight_zero_address ? 32'd0 :
-        weight_tap_advance ? 32'(weight_tap_nxt) : 32'(tap);
+        weight_tap_advance ? (tap_last_modulo ? 32'd0 : 32'(weight_tap_nxt)) : 32'(tap);
     assign shared_weight_write_pending = 1'b0;
     vector_weight_store #(.p_channels(p_tile), .p_depth(p_max_taps)) u_weights (
         .clk(clk), .i_wr_en(weights_i_wr_en), .i_wr_tap(weights_i_wr_tap),
@@ -1258,7 +1261,7 @@ module vector_engine_operand_store #(
   assign accumulator_bias_selected = depthwise && !c.vector_s16 && (state_output_init || dw_snapshot_fire);
   always_comb begin
     accumulator_init_data = 32'sd0;
-    if (state_output_init) begin
+    if (state_output_init || dw_snapshot_fire) begin
       if (max_pool) begin
         if(c.vector_s16) accumulator_init_data = -32'sd32768;
         else accumulator_init_data = -32'sd128;
@@ -1275,7 +1278,7 @@ module vector_engine_operand_store #(
   logic [31:0] acc_lane_write_data [p_pe_count];
   assign accumulator_bias_write = accumulator_init_fire && accumulator_bias_selected;
   assign accumulator_constant_write = accumulator_init_fire && !accumulator_bias_selected;
-  assign accumulator_commit_index = depthwise ? dw_commit_index : compute_index;
+  assign accumulator_commit_index = dw_commit_vld ? dw_commit_index : compute_index;
   localparam bit p_fold_add_into_pe_mux = (p_pe_count >= p_add_lanes) && ((p_pe_count % p_add_lanes) == 0);
   for (genvar lane = 0; lane < p_pe_count; lane++) begin : g_acc_lane_mux
     localparam int p_add_lane = lane % p_add_lanes;

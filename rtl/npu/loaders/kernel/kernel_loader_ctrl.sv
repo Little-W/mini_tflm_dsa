@@ -83,7 +83,9 @@ module kernel_loader_ctrl #(
 
   localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
   localparam int unsigned CNT_W = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
+  localparam int unsigned ROW_CNT_W = $clog2(SIZE + 1);
   typedef logic [CNT_W-1:0] count_t;
+  typedef logic [ROW_CNT_W-1:0] row_count_t;
   // 任务总数覆盖三个遍历维度的乘积，计数宽度保留每个维度的完整范围。
   localparam int unsigned TOTAL_CNT_W = 3 * CNT_W;
   typedef logic [TOTAL_CNT_W-1:0] total_count_t;
@@ -98,8 +100,8 @@ module kernel_loader_ctrl #(
   count_t l2_groups_total;
   count_t repeat_total;
   count_t current_group_width;
-  count_t valid_n_rows;
-  count_t valid_m_cols;
+  row_count_t valid_n_rows;
+  row_count_t valid_m_cols;
   logic [REG_WIDTH-1:0] elem_bytes;
   count_t w_reuse_norm;
   count_t ia_reuse_norm;
@@ -108,10 +110,10 @@ module kernel_loader_ctrl #(
   count_t cfg_output_row_tiles_total;
   count_t cfg_l2_groups_total;
   count_t cfg_repeat_total;
-  count_t last_n_rows;
-  count_t last_m_cols;
-  count_t cfg_last_n_rows;
-  count_t cfg_last_m_cols;
+  row_count_t last_n_rows;
+  row_count_t last_m_cols;
+  row_count_t cfg_last_n_rows;
+  row_count_t cfg_last_m_cols;
   count_t cfg_group_tail_cols;
   count_t cfg_last_group_width;
   count_t first_group_width, first_tile_width, first_reuse_width;
@@ -220,43 +222,11 @@ module kernel_loader_ctrl #(
   assign column_offset_increment = col_addr_offset + col_addr_step;
   assign row_offset_increment = row_addr_offset + row_addr_step;
   assign group_column_increment = group_base_col + current_group_width;
-  // 16/16 carry-select split cuts the 32-bit group address increment carry chain in half.
-  if (REG_WIDTH > 8) begin : g_group_addr_csel
-    localparam int unsigned GA_LO_W = REG_WIDTH / 2;
-    localparam int unsigned GA_HI_W = REG_WIDTH - GA_LO_W;
-    wire logic [GA_LO_W:0]   ga_lo  = {1'b0, group_base_addr[GA_LO_W-1:0]} + {1'b0, group_addr_step_q[GA_LO_W-1:0]};
-    wire logic [GA_HI_W-1:0] ga_hi0 = group_base_addr[REG_WIDTH-1:GA_LO_W] + group_addr_step_q[REG_WIDTH-1:GA_LO_W];
-    wire logic [GA_HI_W-1:0] ga_hi1 = group_base_addr[REG_WIDTH-1:GA_LO_W] + group_addr_step_q[REG_WIDTH-1:GA_LO_W] + GA_HI_W'(1);
-    assign group_address_increment = {ga_lo[GA_LO_W] ? ga_hi1 : ga_hi0, ga_lo[GA_LO_W-1:0]};
-  end else begin : g_group_addr_flat
-    assign group_address_increment = group_base_addr + group_addr_step_q;
-  end
-  // Split-half borrow-select -1 and -2 for tile_cols_total to halve carry chain depth.
+  assign group_address_increment = group_base_addr + group_addr_step_q;
   count_t tile_cols_total_m1_fast, tile_cols_total_m2_fast, w_reuse_total_m2_fast;
-  if (CNT_W > 8) begin : g_tile_cols_fast_dec
-    localparam int unsigned TC_LO_W = CNT_W / 2;
-    localparam int unsigned TC_HI_W = CNT_W - TC_LO_W;
-    wire logic [TC_LO_W-1:0] tc_m1_lo   = tile_cols_total[TC_LO_W-1:0] - TC_LO_W'(1);
-    wire logic [TC_HI_W-1:0] tc_m1_hi   = tile_cols_total[CNT_W-1:TC_LO_W] - TC_HI_W'(1);
-    wire logic               tc_lo_zero = (tile_cols_total[TC_LO_W-1:0] == '0);
-    assign tile_cols_total_m1_fast = {tc_lo_zero ? tc_m1_hi : tile_cols_total[CNT_W-1:TC_LO_W], tc_m1_lo};
-
-    localparam int unsigned TC2_LO_W = (CNT_W - 1) / 2;
-    localparam int unsigned TC2_HI_W = (CNT_W - 1) - TC2_LO_W;
-    wire logic [TC2_LO_W-1:0] tc_m2_lo   = tile_cols_total[TC2_LO_W:1] - TC2_LO_W'(1);
-    wire logic [TC2_HI_W-1:0] tc_m2_hi   = tile_cols_total[CNT_W-1:TC2_LO_W+1] - TC2_HI_W'(1);
-    wire logic                tc2_lo_z   = (tile_cols_total[TC2_LO_W:1] == '0);
-    assign tile_cols_total_m2_fast = {tc2_lo_z ? tc_m2_hi : tile_cols_total[CNT_W-1:TC2_LO_W+1], tc_m2_lo, tile_cols_total[0]};
-
-    wire logic [TC2_LO_W-1:0] wr_m2_lo   = w_reuse_total[TC2_LO_W:1] - TC2_LO_W'(1);
-    wire logic [TC2_HI_W-1:0] wr_m2_hi   = w_reuse_total[CNT_W-1:TC2_LO_W+1] - TC2_HI_W'(1);
-    wire logic                wr2_lo_z   = (w_reuse_total[TC2_LO_W:1] == '0);
-    assign w_reuse_total_m2_fast = {wr2_lo_z ? wr_m2_hi : w_reuse_total[CNT_W-1:TC2_LO_W+1], wr_m2_lo, w_reuse_total[0]};
-  end else begin : g_tile_cols_flat_dec
-    assign tile_cols_total_m1_fast = tile_cols_total - count_t'(1);
-    assign tile_cols_total_m2_fast = tile_cols_total - count_t'(2);
-    assign w_reuse_total_m2_fast   = w_reuse_total - count_t'(2);
-  end
+  assign tile_cols_total_m1_fast = tile_cols_total - count_t'(1);
+  assign tile_cols_total_m2_fast = tile_cols_total - count_t'(2);
+  assign w_reuse_total_m2_fast   = w_reuse_total - count_t'(2);
   logic column_value_covers_limit, column_next_equals_limit;
   logic last_col_saved_q;
   logic column_two_ahead_equal;
@@ -269,8 +239,8 @@ module kernel_loader_ctrl #(
   logic [2:0] unused_cfg_round_carry;
   count_t cfg_normalized_tiles [2];
   logic [1:0] cfg_single_tile;
-  count_t normalized_n_rows, normalized_m_cols;
-  localparam count_t p_full_valid_count = count_t'(SIZE) == 0 ? count_t'(1) : count_t'(SIZE);
+  row_count_t normalized_n_rows, normalized_m_cols;
+  localparam row_count_t p_full_valid_count = row_count_t'(SIZE) == 0 ? row_count_t'(1) : row_count_t'(SIZE);
 
   assign cfg_dimension[0] = cfg_n;
   assign cfg_dimension[1] = cfg_m;
@@ -383,10 +353,10 @@ module kernel_loader_ctrl #(
     if (cfg_l2_groups_total == 0) cfg_l2_groups_total = count_t'(1);
     if (cfg_repeat_total == 0) cfg_repeat_total = count_t'(1);
 
-    cfg_last_n_rows = count_t'(cfg_n & REG_WIDTH'(SIZE - 1));
-    cfg_last_m_cols = count_t'(cfg_m & REG_WIDTH'(SIZE - 1));
-    if (cfg_last_n_rows == 0) cfg_last_n_rows = count_t'(SIZE);
-    if (cfg_last_m_cols == 0) cfg_last_m_cols = count_t'(SIZE);
+    cfg_last_n_rows = row_count_t'(cfg_n & REG_WIDTH'(SIZE - 1));
+    cfg_last_m_cols = row_count_t'(cfg_m & REG_WIDTH'(SIZE - 1));
+    if (cfg_last_n_rows == '0) cfg_last_n_rows = row_count_t'(SIZE);
+    if (cfg_last_m_cols == '0) cfg_last_m_cols = row_count_t'(SIZE);
 
     cfg_group_tail_cols = count_t'(cfg_col_tail_tiles);
     cfg_last_group_width = count_t'(cfg_col_tail_tiles);
@@ -416,22 +386,22 @@ module kernel_loader_ctrl #(
     // 尾项的零值规范化独立完成，晚到的尾部资格只选择完整有效行列数。
     normalized_n_rows = last_n_rows;
     normalized_m_cols = last_m_cols;
-    if (normalized_n_rows == 0) normalized_n_rows = count_t'(1);
-    if (normalized_m_cols == 0) normalized_m_cols = count_t'(1);
+    if (normalized_n_rows == '0) normalized_n_rows = row_count_t'(1);
+    if (normalized_m_cols == '0) normalized_m_cols = row_count_t'(1);
     case (row_last_equal_o_equal)
       1'b0: valid_n_rows = p_full_valid_count;
       1'b1: valid_n_rows = normalized_n_rows;
       default: begin
-        valid_n_rows = row_last_equal_o_equal ? last_n_rows : count_t'(SIZE);
-        if (valid_n_rows == 0) valid_n_rows = count_t'(1);
+        valid_n_rows = row_last_equal_o_equal ? last_n_rows : row_count_t'(SIZE);
+        if (valid_n_rows == '0) valid_n_rows = row_count_t'(1);
       end
     endcase
     case (column_last_equal_o_equal)
       1'b0: valid_m_cols = p_full_valid_count;
       1'b1: valid_m_cols = normalized_m_cols;
       default: begin
-        valid_m_cols = column_last_equal_o_equal ? last_m_cols : count_t'(SIZE);
-        if (valid_m_cols == 0) valid_m_cols = count_t'(1);
+        valid_m_cols = column_last_equal_o_equal ? last_m_cols : row_count_t'(SIZE);
+        if (valid_m_cols == '0) valid_m_cols = row_count_t'(1);
       end
     endcase
     elem_bytes = cfg_use_16bits ? REG_WIDTH'(2) : REG_WIDTH'(1);
@@ -518,19 +488,16 @@ module kernel_loader_ctrl #(
     end
   end
 
+  // 控制状态机与单比特边界标志保留异步复位（仅 ~25 个 FDCE）
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state               <= S_IDLE;
-      load_pending_q      <= 1'b0;
-      load_tile_row       <= '0;
-      load_repeat         <= '0;
-      load_l2             <= '0;
-      load_col_in_group   <= '0;
-      pending_loads       <= '0;
-      pending_sends       <= '0;
-      all_loads_done      <= 1'b0;
-      all_loads_issued    <= 1'b0;
-      issued_sat_q       <= 2'd0;
+      state                  <= S_IDLE;
+      load_pending_q         <= 1'b0;
+      pending_loads          <= '0;
+      pending_sends          <= '0;
+      all_loads_done         <= 1'b0;
+      all_loads_issued       <= 1'b0;
+      issued_sat_q           <= 2'd0;
       last_col_saved_q       <= 1'b1;
       last_row_saved_q       <= 1'b1;
       last_l2_saved_q        <= 1'b1;
@@ -541,62 +508,120 @@ module kernel_loader_ctrl #(
       current_group_single_q <= 1'b1;
       w_reuse_single_q       <= 1'b1;
       last_group_single_q    <= 1'b0;
-      tile_rows_total        <= count_t'(1);
-      tile_rows_total_m2     <= '0;
-      tile_cols_total        <= count_t'(1);
-      tile_cols_total_m1     <= '0;
-      l2_groups_total        <= count_t'(1);
-      l2_groups_total_m2     <= '0;
-      repeat_total           <= count_t'(1);
-      repeat_total_m2        <= '0;
-      last_n_rows            <= count_t'(SIZE);
-      last_m_cols            <= count_t'(SIZE);
-      current_group_width    <= count_t'(1);
-      current_group_width_m2 <= '0;
-      first_group_width_q    <= count_t'(1);
-      first_group_width_m2_q <= '0;
-      w_reuse_total          <= count_t'(1);
-      w_reuse_total_m2       <= '0;
-      last_group_width       <= count_t'(SIZE);
-      last_group_width_m2    <= '0;
-      base_addr_reg       <= '0;
-      col_addr_step       <= '0;
-      row_addr_step       <= REG_WIDTH'(SIZE);
-      group_addr_step_q     <= '0;
-      group_base_col      <= '0;
-      column_position_q   <= '0;
-      group_base_addr     <= '0;
-      row_addr_offset     <= '0;
-      col_addr_offset     <= '0;
-      row_base_address_q  <= '0;
-      dma_address_q       <= '0;
     end else if (clear) begin
-      // 配置清空当前遍历，下一配置接收边沿更新地址与各维度计数。
-      state<=S_IDLE;
-      load_pending_q<=1'b0;
-      all_loads_done<=1'b0;
-      all_loads_issued<=1'b0;
+      state            <= S_IDLE;
+      load_pending_q   <= 1'b0;
+      all_loads_done   <= 1'b0;
+      all_loads_issued <= 1'b0;
     end else begin
       case (state)
         S_IDLE: begin
           load_pending_q <= 1'b0;
           if (cfg_valid) begin
+            pending_loads    <= '0;
+            pending_sends    <= '0;
+            all_loads_done   <= 1'b0;
+            all_loads_issued <= 1'b0;
+            issued_sat_q     <= 2'd0;
+            last_col_saved_q <= 1'b1;
+            last_row_saved_q <= cfg_single_tile[0];
+            state            <= S_INIT;
+          end
+        end
+
+        S_INIT: begin
+          current_group_single_q <= first_group_single_next;
+          first_group_single_q   <= first_group_single_next;
+          last_col_saved_q       <= first_group_single_next;
+          tile_rows_single_q     <= (tile_rows_total == count_t'(1));
+          l2_single_q            <= (l2_groups_total == count_t'(1));
+          last_l2_saved_q        <= (l2_groups_total == count_t'(1));
+          last_repeat_saved_q    <= (repeat_total == count_t'(1));
+          w_reuse_single_q       <= (w_reuse_total <= count_t'(1));
+          last_group_single_q    <= (last_group_width <= count_t'(1));
+          state                  <= S_RUN;
+          load_pending_q         <= !all_loads_issued;
+        end
+
+        S_RUN: begin
+          case ({dma_start_int, load_done})
+            2'b10: pending_loads <= pending_loads + 2'd1;
+            2'b01: pending_loads <= pending_loads - 2'd1;
+            default: ;
+          endcase
+          case ({dma_start_int, buf_weight_sending_done})
+            2'b10: pending_sends <= pending_sends + 2'd1;
+            2'b01: pending_sends <= pending_sends - 2'd1;
+            default: ;
+          endcase
+          if (load_done && final_load_done) begin
+            all_loads_done <= 1'b1;
+          end
+          if (dma_start_int) begin
+            if (issued_sat_q != 2'd2) issued_sat_q <= issued_sat_q + 2'd1;
+            if (last_col_in_group && last_tile_row && last_l2_group && last_repeat) begin
+              all_loads_issued <= 1'b1;
+              load_pending_q   <= 1'b0;
+            end
+            if (!last_col_in_group) begin
+              last_col_saved_q <= column_two_ahead_equal;
+            end else begin
+              last_col_saved_q <= current_group_single_q;
+            end
+            if (advance_row) begin
+              last_row_saved_q <= (!last_tile_row) ? row_two_ahead_equal : tile_rows_single_q;
+            end
+            if (advance_group) begin
+              if (!last_l2_group) begin
+                last_l2_saved_q        <= l2_two_ahead_equal;
+                current_group_single_q <= following_group_below_limit ? w_reuse_single_q : last_group_single_q;
+                last_col_saved_q       <= following_group_below_limit ? w_reuse_single_q : last_group_single_q;
+              end else begin
+                last_l2_saved_q        <= l2_single_q;
+                current_group_single_q <= first_group_single_q;
+                last_col_saved_q       <= first_group_single_q;
+              end
+            end
+            if (advance_repeat) begin
+              last_repeat_saved_q <= repeat_two_ahead_equal;
+            end
+          end
+          if (buf_weight_sending_done && sending_completes_task) begin
+            state          <= S_DONE;
+            load_pending_q <= 1'b0;
+          end
+        end
+
+        S_DONE: begin
+          load_pending_q <= 1'b0;
+          if (!cfg_valid) begin
+            state <= S_IDLE;
+          end
+        end
+
+        default: begin
+          state          <= S_IDLE;
+          load_pending_q <= 1'b0;
+        end
+      endcase
+    end
+  end
+
+  // 地址、步长与遍历计数寄存器均在 S_IDLE/S_INIT 初始化，去除异步复位消除 1000+ FDCE 与控制集分裂
+  always_ff @(posedge clk) begin
+    if (!clear) begin
+      case (state)
+        S_IDLE: begin
+          if (cfg_valid) begin
             load_tile_row       <= '0;
             load_repeat         <= '0;
             load_l2             <= '0;
             load_col_in_group   <= '0;
-            pending_loads       <= '0;
-            pending_sends       <= '0;
-            all_loads_done      <= 1'b0;
-            all_loads_issued    <= 1'b0;
-            issued_sat_q       <= 2'd0;
-            last_col_saved_q   <= 1'b1;
-            last_row_saved_q   <= cfg_single_tile[0];
             tile_rows_total     <= cfg_tile_rows_total;
             tile_cols_total     <= cfg_tile_cols_total;
-            l2_groups_total <= cfg_l2_groups_total;
-            repeat_total <= cfg_repeat_total;
-            last_group_width <= cfg_last_group_width;
+            l2_groups_total     <= cfg_l2_groups_total;
+            repeat_total        <= cfg_repeat_total;
+            last_group_width    <= cfg_last_group_width;
             last_n_rows         <= cfg_last_n_rows;
             last_m_cols         <= cfg_last_m_cols;
             current_group_width <= count_t'(1);
@@ -611,144 +636,79 @@ module kernel_loader_ctrl #(
             col_addr_offset     <= '0;
             row_base_address_q  <= cfg_rhs_base;
             dma_address_q       <= cfg_rhs_base;
-            state               <= S_INIT;
           end
         end
 
         S_INIT: begin
-          // 列步长和复用次数已在配置接受边沿保存，此周期计算分组步长与预减边界。
           group_addr_step_q      <= group_addr_step_next;
           current_group_width    <= first_group_width;
           current_group_width_m2 <= first_group_width_m2_next;
-          current_group_single_q <= first_group_single_next;
           first_group_width_q    <= first_group_width;
           first_group_width_m2_q <= first_group_width_m2_next;
-          first_group_single_q   <= first_group_single_next;
-          last_col_saved_q       <= first_group_single_next;
           tile_rows_total_m2     <= tile_rows_total - count_t'(2);
-          tile_rows_single_q     <= (tile_rows_total == count_t'(1));
           tile_cols_total_m1     <= tile_cols_total_m1_fast;
           l2_groups_total_m2     <= l2_groups_total - count_t'(2);
-          l2_single_q            <= (l2_groups_total == count_t'(1));
-          last_l2_saved_q        <= (l2_groups_total == count_t'(1));
           repeat_total_m2        <= repeat_total - count_t'(2);
-          last_repeat_saved_q    <= (repeat_total == count_t'(1));
           w_reuse_total_m2       <= w_reuse_total_m2_fast;
-          w_reuse_single_q       <= (w_reuse_total <= count_t'(1));
           last_group_width_m2    <= last_group_width - count_t'(2);
-          last_group_single_q    <= (last_group_width <= count_t'(1));
           group_base_addr        <= base_addr_reg;
           column_position_q      <= '0;
           row_base_address_q     <= base_addr_reg;
           dma_address_q          <= base_addr_reg;
-          state                  <= S_RUN;
-          // 进入运行状态时保存待发资格，接收处直接读取这一位状态。
-          load_pending_q         <= !all_loads_issued;
         end
 
         S_RUN: begin
-          // 两个逻辑槽位保存加载请求，发送使用第三个物理槽位。
-          case ({dma_start_int, load_done})
-            2'b10: pending_loads <= pending_loads + 2'd1;
-            2'b01: pending_loads <= pending_loads - 2'd1;
-            default: ;
-          endcase
-          case ({dma_start_int, buf_weight_sending_done})
-            2'b10: pending_sends <= pending_sends + 2'd1;
-            2'b01: pending_sends <= pending_sends - 2'd1;
-            default: ;
-          endcase
-          if (load_done) begin
-            if (final_load_done) begin
-              all_loads_done <= 1'b1;
-            end
-          end
           if (dma_start_int) begin
-            if (issued_sat_q != 2'd2) issued_sat_q <= issued_sat_q + 2'd1;
-            if (last_col_in_group && last_tile_row && last_l2_group && last_repeat) begin
-              all_loads_issued <= 1'b1;
-              load_pending_q <= 1'b0;
-            end
             if (!last_col_in_group) begin
               load_col_in_group <= traversal_o_next[0];
               column_position_q <= column_position_next;
-              last_col_saved_q <= column_two_ahead_equal;
-              col_addr_offset <= column_offset_increment;
-              dma_address_q <= dma_address_increment;
+              col_addr_offset   <= column_offset_increment;
+              dma_address_q     <= dma_address_increment;
             end else begin
               load_col_in_group <= '0;
               column_position_q <= group_base_col;
-              last_col_saved_q <= current_group_single_q;
-              col_addr_offset <= '0;
+              col_addr_offset   <= '0;
             end
             if (advance_row) begin
               if (!last_tile_row) begin
-                load_tile_row <= traversal_o_next[1];
-                last_row_saved_q <= row_two_ahead_equal;
-                row_addr_offset <= row_offset_increment;
+                load_tile_row      <= traversal_o_next[1];
+                row_addr_offset    <= row_offset_increment;
                 row_base_address_q <= row_base_address_increment;
-                dma_address_q <= row_base_address_increment;
+                dma_address_q      <= row_base_address_increment;
               end else begin
-                load_tile_row <= '0;
-                last_row_saved_q <= tile_rows_single_q;
+                load_tile_row   <= '0;
                 row_addr_offset <= '0;
               end
             end
             if (advance_group) begin
               if (!last_l2_group) begin
-                load_l2 <= traversal_o_next[2];
-                last_l2_saved_q <= l2_two_ahead_equal;
-                group_base_col <= group_column_increment;
-                column_position_q <= group_column_increment;
-                current_group_width <= following_group_width;
+                load_l2                <= traversal_o_next[2];
+                group_base_col         <= group_column_increment;
+                column_position_q      <= group_column_increment;
+                current_group_width    <= following_group_width;
                 current_group_width_m2 <= following_group_below_limit ?
                     w_reuse_total_m2 : last_group_width_m2;
-                current_group_single_q <= following_group_below_limit ?
-                    w_reuse_single_q : last_group_single_q;
-                last_col_saved_q <= following_group_below_limit ?
-                    w_reuse_single_q : last_group_single_q;
-                group_base_addr <= group_address_increment;
-                row_base_address_q <= group_address_increment;
-                dma_address_q <= group_address_increment;
+                group_base_addr        <= group_address_increment;
+                row_base_address_q     <= group_address_increment;
+                dma_address_q          <= group_address_increment;
               end else begin
-                load_l2 <= '0;
-                last_l2_saved_q <= l2_single_q;
-                group_base_col <= '0;
-                column_position_q <= '0;
-                current_group_width <= first_group_width_q;
+                load_l2                <= '0;
+                group_base_col         <= '0;
+                column_position_q      <= '0;
+                current_group_width    <= first_group_width_q;
                 current_group_width_m2 <= first_group_width_m2_q;
-                current_group_single_q <= first_group_single_q;
-                last_col_saved_q <= first_group_single_q;
-                group_base_addr <= base_addr_reg;
-                row_base_address_q <= base_addr_reg;
-                dma_address_q <= base_addr_reg;
+                group_base_addr        <= base_addr_reg;
+                row_base_address_q     <= base_addr_reg;
+                dma_address_q          <= base_addr_reg;
               end
             end
             if (advance_repeat) begin
               load_repeat <= traversal_o_next[3];
-              last_repeat_saved_q <= repeat_two_ahead_equal;
-            end
-          end
-
-          if (buf_weight_sending_done) begin
-            if (sending_completes_task) begin
-              state <= S_DONE;
-              load_pending_q <= 1'b0;
             end
           end
         end
 
-        S_DONE: begin
-          load_pending_q <= 1'b0;
-          if (!cfg_valid) begin
-            state <= S_IDLE;
-          end
-        end
-
-        default: begin
-          state <= S_IDLE;
-          load_pending_q <= 1'b0;
-        end
+        default: ;
       endcase
     end
   end

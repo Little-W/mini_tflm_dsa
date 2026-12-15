@@ -553,7 +553,7 @@ def solve_gemm_tiling(
             tr = ceil_div(sr, TILE_SIZE)
             tc = ceil_div(sc, TILE_SIZE)
 
-            w_cap = min(tc, PS_FRAME_COUNT)
+            w_cap = PS_FRAME_COUNT
             r_cands = _supported_reuses(r_cap, disallow_25=bool(is_mode and per_channel))
             w_cands = _supported_reuses(w_cap, disallow_25=False)
 
@@ -612,14 +612,13 @@ def solve_gemm_tiling(
                             lhs_rounds_conv = row_groups if is_mode else col_groups
                             im2col_miss_cyc = int(rows * depth * lhs_rounds_conv * overflow_frac * 0.5)
 
-                    # Stationary 16-bit im2col shift overhead in HW_CONV IS mode (~2 cyc/frame)
-                    im2col_is_shift_cyc = (frames * 2) if (is_conv and is_mode) else 0
+                    # DIP 16x16 systolic array overlaps stationary preload (16 cyc) with streaming
+                    # rows_grp rows; drain skew (TILE_SIZE - 1) is paid per (row_group, col_group).
                     array_cyc = (
-                        (sr + (TILE_SIZE - 1) * row_groups) * tc * k_t
-                        + frames * 16
+                        max(sr, TILE_SIZE * row_groups) * tc * k_t
+                        + row_groups * col_groups * (TILE_SIZE - 1)
                         + sliced_pen
                         + im2col_miss_cyc
-                        + im2col_is_shift_cyc
                     )
                     requant_cyc = rows * ceil_div(cols, TILE_SIZE) * 4
 
@@ -635,10 +634,10 @@ def solve_gemm_tiling(
                     param_bytes = cols * 12 * param_passes
 
                     # Weights & params are always in external AXI RAM.
-                    # WS weight_loader fetches packed 16x16 RHS tiles in 256B bursts;
-                    # IS streams RHS through ia_loader (~64B effective burst).
+                    # With cfg_rhs_tile_packed, both WS weight_loader and IS ia_loader
+                    # fetch contiguous 16x16 packed RHS tiles in 256B bursts.
                     if cfg.rhs_tile_packed:
-                        wt_burst_bytes = 64 if is_mode else 256
+                        wt_burst_bytes = 160 if is_mode else 256
                     else:
                         wt_burst_bytes = min(256, max(16, depth))
                     wt_cyc = ceil_div(rhs_bytes_total + param_bytes, AXI_BUS_BYTES) + (

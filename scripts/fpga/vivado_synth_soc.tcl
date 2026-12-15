@@ -107,10 +107,26 @@ if {$pin_xdc ne ""} {
     read_xdc $pin_xdc
     # 所有外部约束载入后施加精确的目标频率，随后保存定义与工具显示值。
     soc_reports::define_core_clock 150.0
-    opt_design
-    place_design
-    phys_opt_design
-    route_design
+    set opt_directive "ExploreArea"
+    set place_directive "AltSpreadLogic_high"
+    set phys_opt_directive "AggressiveExplore"
+    set route_directive "AlternateCLBRouting"
+    if {[info exists ::env(VIVADO_OPT_DIRECTIVE)] && $::env(VIVADO_OPT_DIRECTIVE) ne ""} {
+        set opt_directive $::env(VIVADO_OPT_DIRECTIVE)
+    }
+    if {[info exists ::env(VIVADO_PLACE_DIRECTIVE)] && $::env(VIVADO_PLACE_DIRECTIVE) ne ""} {
+        set place_directive $::env(VIVADO_PLACE_DIRECTIVE)
+    }
+    if {[info exists ::env(VIVADO_PHYS_OPT_DIRECTIVE)] && $::env(VIVADO_PHYS_OPT_DIRECTIVE) ne ""} {
+        set phys_opt_directive $::env(VIVADO_PHYS_OPT_DIRECTIVE)
+    }
+    if {[info exists ::env(VIVADO_ROUTE_DIRECTIVE)] && $::env(VIVADO_ROUTE_DIRECTIVE) ne ""} {
+        set route_directive $::env(VIVADO_ROUTE_DIRECTIVE)
+    }
+    opt_design -directive $opt_directive
+    place_design -directive $place_directive
+    phys_opt_design -directive $phys_opt_directive
+    route_design -directive $route_directive
     set routed_dir [file join $out_dir routed]
     soc_reports::write $routed_dir
     write_checkpoint -force [file join $routed_dir soc_top_routed.dcp]

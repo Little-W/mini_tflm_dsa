@@ -26,7 +26,7 @@ set bypass_ram_pingpong_value 0
 set ram_write_timing_buffer_value 1
 set synth_strategy_value Flow_PerfOptimized_high
 set synth_directive_value PerformanceOptimized
-set impl_strategy_value Performance_Explore
+set impl_strategy_value Congestion_SpreadLogic_high
 
 if {[llength $argv] >= 1} {
     set out_dir [file normalize [lindex $argv 0]]

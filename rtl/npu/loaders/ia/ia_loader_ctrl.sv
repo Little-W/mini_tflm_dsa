@@ -266,7 +266,7 @@ module ia_loader_ctrl #(
   logic last_col_is_zero_r;
   count_t l1_idx_plus2;
   logic [7:0] normal_burst_len_m1_r, last_burst_len_m1_r;
-  logic [REG_WIDTH-1:0] last_col_valid_cols;
+  logic [ROW_CNT_W-1:0] last_col_valid_cols;
   count_t next_l1_idx;        // 下一 L1 组的列索引
   count_t next_w_group_idx;   // 下一输出列组索引
   logic                 next_group_advances_l2; // 下一 L1 组是否跨到新的 L2 行组
@@ -353,10 +353,8 @@ module ia_loader_ctrl #(
       next_w_group_width = count_t'(1);
   end
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      w_cur_r <= W_CNT_W'(1);
-    end else if (state == S_IDLE && init_start) begin
+  always_ff @(posedge clk) begin
+    if (state == S_IDLE && init_start) begin
       w_cur_r <= W_CNT_W'(first_w_group_width);
     end else if ((state == S_SEND || state == S_LOAD) && cache_tile_done &&
                  ia_iter_last && w_iter_last && is_last_l1_group) begin
@@ -377,35 +375,33 @@ module ia_loader_ctrl #(
   // =====================================================================
   // Loop-boundary flags
   // =====================================================================
+  always_ff @(posedge clk) begin
+    if (state == S_IDLE && init_start) begin
+      l2_group_last_idx     <= (l2_group_num <= REG_WIDTH'(1)) ? '0 : l2_group_last_value;
+      w_group_last_idx      <= (w_groups_total <= REG_WIDTH'(1)) ? '0 : w_group_last_value;
+      l1_last_idx           <= (l1_per_l2 <= REG_WIDTH'(1)) ? '0 : count_t'(l1_per_l2 - REG_WIDTH'(1));
+      last_col_tile_idx     <= (horizontal_tile_num <= REG_WIDTH'(1)) ? '0 : last_column_value;
+      last_col_valid_cols   <= (cfg_n_tail_cols == '0) ? ROW_CNT_W'(SIZE) : ROW_CNT_W'(cfg_n_tail_cols);
+      normal_burst_len_m1_r <= normal_burst_len_m1;
+      last_burst_len_m1_r   <= last_burst_len_m1;
+    end
+  end
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      l2_group_last_idx <= '0;
-      w_group_last_idx  <= '0;
-      l1_last_idx       <= '0;
-      last_col_tile_idx <= '0;
-      last_col_valid_cols <= REG_WIDTH'(SIZE);
-      is_last_l2_group  <= 1'b1;
-      is_last_w_group   <= 1'b1;
-      is_last_l1_group  <= 1'b1;
-      tile_col_is_last_r <= 1'b1;
+      is_last_l2_group      <= 1'b1;
+      is_last_w_group       <= 1'b1;
+      is_last_l1_group      <= 1'b1;
+      tile_col_is_last_r    <= 1'b1;
       l1_next_is_last_col_r <= 1'b0;
-      last_col_is_zero_r <= 1'b1;
-      normal_burst_len_m1_r <= 8'd0;
-      last_burst_len_m1_r <= 8'd0;
+      last_col_is_zero_r    <= 1'b1;
     end else if (state == S_IDLE && init_start) begin
-      l2_group_last_idx <= (l2_group_num <= REG_WIDTH'(1)) ? '0 : l2_group_last_value;
-      w_group_last_idx  <= (w_groups_total <= REG_WIDTH'(1)) ? '0 : w_group_last_value;
-      l1_last_idx       <= (l1_per_l2 <= REG_WIDTH'(1)) ? '0 : count_t'(l1_per_l2 - REG_WIDTH'(1));
-      last_col_tile_idx <= (horizontal_tile_num <= REG_WIDTH'(1)) ? '0 : last_column_value;
-      last_col_valid_cols <= (cfg_n_tail_cols == '0) ? REG_WIDTH'(SIZE) : REG_WIDTH'(cfg_n_tail_cols);
-      is_last_l2_group  <= (l2_group_num <= REG_WIDTH'(1));
-      is_last_w_group   <= (w_groups_total <= REG_WIDTH'(1));
-      is_last_l1_group  <= (l1_per_l2 <= REG_WIDTH'(1));
-      tile_col_is_last_r <= (horizontal_tile_num <= REG_WIDTH'(1));
+      is_last_l2_group      <= (l2_group_num <= REG_WIDTH'(1));
+      is_last_w_group       <= (w_groups_total <= REG_WIDTH'(1));
+      is_last_l1_group      <= (l1_per_l2 <= REG_WIDTH'(1));
+      tile_col_is_last_r    <= (horizontal_tile_num <= REG_WIDTH'(1));
       l1_next_is_last_col_r <= (horizontal_tile_num == REG_WIDTH'(2));
-      last_col_is_zero_r <= (horizontal_tile_num <= REG_WIDTH'(1));
-      normal_burst_len_m1_r <= normal_burst_len_m1;
-      last_burst_len_m1_r <= last_burst_len_m1;
+      last_col_is_zero_r    <= (horizontal_tile_num <= REG_WIDTH'(1));
     end else if (state == S_INIT) begin
       is_last_l2_group <= (l2_group_last_idx == '0);
       is_last_w_group  <= (w_group_last_idx == '0);
@@ -466,7 +462,7 @@ module ia_loader_ctrl #(
   assign load_rows_cur = load_is_last_row_tile ? rsp_rows_last_tile : REG_WIDTH'(SIZE);
 
   logic [REG_WIDTH-1:0] load_cols_cur;
-  assign load_cols_cur = load_is_last_col_tile ? last_col_valid_cols : REG_WIDTH'(SIZE);
+  assign load_cols_cur = load_is_last_col_tile ? REG_WIDTH'(last_col_valid_cols) : REG_WIDTH'(SIZE);
 
   // 普通与末列突发长度独立完成减一，列边界只选择已完成的八位结果。
   logic [7:0] load_burst_len_m1, normal_burst_len_m1, last_burst_len_m1;
@@ -504,11 +500,8 @@ module ia_loader_ctrl #(
                            is_last_l1_group &&
                            is_last_w_group;
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      l2_row_base <= '0;
-      l2_tile_row_base <= '0;
-    end else if (state == S_IDLE && init_start) begin
+  always_ff @(posedge clk) begin
+    if (state == S_IDLE && init_start) begin
       l2_row_base <= cfg_lhs_base;
       l2_tile_row_base <= '0;
     end else if (l2_group_retire) begin
@@ -646,15 +639,7 @@ module ia_loader_ctrl #(
           event_case[0] ? completion_eligible : 1'b0);
       completion_candidates[event_case] = {1'b0, group_ready_cases[event_case]};
     end
-    completion_next = {
-        (state_nxt == S_SEND || state_nxt == S_LOAD) && group_ready_reference && !in_l1_output_after,
-        group_ready_reference};
-    // 完成事件未知时保留条件语句对未知值的处理规则。
-    case ({retirement_l1, tl_tile_done})
-      2'b00, 2'b01, 2'b10, 2'b11:
-          completion_next = {stream_ready_o_valid && completion_qualified[0], completion_qualified[0]};
-      default: ;
-    endcase
+    completion_next = {stream_ready_o_valid && completion_qualified[0], completion_qualified[0]};
   end
   ia_completion_select u_completion_candidates (
       .i_events({retirement_l1, tl_tile_done}), .i_ready(completion_candidates),
@@ -677,19 +662,7 @@ module ia_loader_ctrl #(
     if (!rst_n) begin
       send_group_ready_r <= 1'b0;
     end else begin
-      case (rst_n)
-        1'b1: send_group_ready_r <= completion_next[0];
-        default: begin
-          if (state == S_INIT) begin
-            send_group_ready_r <= 1'b0;
-          end else if (retirement_l1) begin
-            send_group_ready_r <= prefetch_active &&
-                                  (l1_load_complete || l1_load_complete_event);
-          end else if (!prefetch_active && (l1_load_complete || l1_load_complete_event)) begin
-            send_group_ready_r <= 1'b1;
-          end
-        end
-      endcase
+      send_group_ready_r <= completion_next[0];
     end
   end
 
@@ -760,17 +733,13 @@ module ia_loader_ctrl #(
   end
 
   // 预取进入时保存 wr_slot_ptr 作为下一组的读基地址
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n)
-      pf_rd_slot_base <= '0;
-    else if (prefetch_entering)
+  always_ff @(posedge clk) begin
+    if (prefetch_entering)
       pf_rd_slot_base <= wr_slot_ptr;
   end
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n)
-      pf_r_target <= LOAD_CNT_W'(1);
-    else if (state == S_IDLE || state == S_INIT)
+  always_ff @(posedge clk) begin
+    if (state == S_IDLE || state == S_INIT)
       pf_r_target <= LOAD_CNT_W'(1);
     else if (prefetch_entering)
       pf_r_target <= LOAD_CNT_W'(next_r_cur);
@@ -791,37 +760,12 @@ module ia_loader_ctrl #(
 
   // 状态与发送资格共同接收，所有资格条件使用同一边沿的更新值。
   always_ff @(posedge clk or negedge rst_n) begin : state_accept
-    logic send_group_ready_nxt, in_l1_output_nxt;
     if (!rst_n) begin
-      state <= S_IDLE;
+      state             <= S_IDLE;
       ia_data_valid_int <= 1'b0;
     end else begin
-      state <= state_nxt;
-      case (rst_n)
-        1'b1: ia_data_valid_int <= completion_next[1];
-        default: begin
-          // 复位转换为未知值时，资格仍在该异步事件边沿按原有条件顺序采样。
-          send_group_ready_nxt = send_group_ready_r;
-          if (state == S_INIT) begin
-            send_group_ready_nxt = 1'b0;
-          end else if (retirement_l1) begin
-            send_group_ready_nxt = prefetch_active &&
-                                   (l1_load_complete || l1_load_complete_event);
-          end else if (!prefetch_active && (l1_load_complete || l1_load_complete_event)) begin
-            send_group_ready_nxt = 1'b1;
-          end
-          in_l1_output_nxt = in_l1_output;
-          if (state == S_IDLE || state == S_INIT) begin
-            in_l1_output_nxt = 1'b0;
-          end else if (send_ia_trigger && ia_data_valid_int) begin
-            in_l1_output_nxt = 1'b1;
-          end else if (cache_l1_done) begin
-            in_l1_output_nxt = 1'b0;
-          end
-          ia_data_valid_int <= (state_nxt == S_SEND || state_nxt == S_LOAD) &&
-                            send_group_ready_nxt && !in_l1_output_nxt;
-        end
-      endcase
+      state             <= state_nxt;
+      ia_data_valid_int <= completion_next[1];
     end
   end
 
@@ -933,8 +877,15 @@ module ia_loader_ctrl #(
   if (p_parallel_request_match) begin : g_request_q0_match
     localparam int unsigned p_coordinate_width = REG_WIDTH - LOG2_SIZE;
     logic [p_coordinate_width-1:0] req_col_sel;
+    logic [p_coordinate_width-1:0] q0_ntarget, q0_csa_s, q0_csa_c;
     assign req_col_sel = prefetch_active ? p_coordinate_width'(next_l1_idx) : p_coordinate_width'(tile_col_idx);
-    assign request_q0_matches = ((req_col_sel + request_q0_base) == request_q0_target);
+    // Carry-free identity: (a + b) == c (mod 2^W) <=> (a + b + ~c) == 2^W - 1 <=> (csa_s ^ csa_c) == '1.
+    assign q0_ntarget = ~request_q0_target;
+    assign q0_csa_s   = req_col_sel ^ request_q0_base ^ q0_ntarget;
+    assign q0_csa_c   = {((req_col_sel[p_coordinate_width-2:0] & request_q0_base[p_coordinate_width-2:0]) |
+                          (req_col_sel[p_coordinate_width-2:0] & q0_ntarget[p_coordinate_width-2:0]) |
+                          (request_q0_base[p_coordinate_width-2:0] & q0_ntarget[p_coordinate_width-2:0])), 1'b0};
+    assign request_q0_matches = &(q0_csa_s ^ q0_csa_c);
   end else begin : g_unused_request_match
     assign request_q0_matches = 1'b0;
   end
@@ -949,33 +900,25 @@ module ia_loader_ctrl #(
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      tl_start_r        <= 1'b0;
-      tl_base_addr_r    <= '0;
-      tl_p0_int            <= '0;
-      tl_q0_int            <= '0;
-      tl_group_int         <= '0;
-      tl_row_stride_r   <= '0;
-      tl_rows_to_read_r <= '0;
-      tl_valid_cols_r   <= '0;
-      tl_burst_len_m1_r <= '0;
-      tl_slot_id_r      <= '0;
-      tl_use_16bits_r   <= 1'b0;
-      tl_lhs_zp_r       <= '0;
+      tl_start_r <= 1'b0;
     end else begin
       tl_start_r <= load_issue;
-      tl_base_addr_r    <= computed_tile_base;
-      tl_p0_int            <= load_cursor_p0;
-      tl_q0_int            <= REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
-      tl_group_int         <= REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
-      tl_row_stride_r   <= cfg_tile_packed ?
-          (REG_WIDTH'(SIZE) << (cfg_use_16bits ? 1 : 0)) : cfg_lhs_row_stride_b;
-      tl_rows_to_read_r <= load_rows_cur;
-      tl_valid_cols_r   <= load_cols_cur;
-      tl_burst_len_m1_r <= load_burst_len_m1;
-      tl_slot_id_r      <= wr_slot_ptr;
-      tl_use_16bits_r   <= cfg_use_16bits;
-      tl_lhs_zp_r       <= cfg_lhs_zp;
     end
+  end
+
+  always_ff @(posedge clk) begin
+    tl_base_addr_r    <= computed_tile_base;
+    tl_p0_int         <= load_cursor_p0;
+    tl_q0_int         <= REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
+    tl_group_int      <= REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
+    tl_row_stride_r   <= cfg_tile_packed ?
+        (REG_WIDTH'(SIZE) << (cfg_use_16bits ? 1 : 0)) : cfg_lhs_row_stride_b;
+    tl_rows_to_read_r <= load_rows_cur;
+    tl_valid_cols_r   <= load_cols_cur;
+    tl_burst_len_m1_r <= load_burst_len_m1;
+    tl_slot_id_r      <= wr_slot_ptr;
+    tl_use_16bits_r   <= cfg_use_16bits;
+    tl_lhs_zp_r       <= cfg_lhs_zp;
   end
 
   assign tl_start       = tl_start_r;
@@ -991,14 +934,8 @@ module ia_loader_ctrl #(
   // =====================================================================
   // load_ia_cursor 与 load_tiles_done 管理
   // =====================================================================
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      load_ia_cursor      <= '0;
-      load_tiles_done     <= '0;
-      load_cursor_row_base <= '0;
-      load_cursor_p0       <= '0;
-      load_l2_is_last     <= 1'b1;
-    end else begin
+  always_ff @(posedge clk) begin
+    begin
       // L1 组切换时重置（仅在非预取模式下；预取模式下计数器已切换到下一组）
       if (retirement_l1 && !prefetch_active) begin
         load_ia_cursor      <= '0;
@@ -1031,11 +968,8 @@ module ia_loader_ctrl #(
   // =====================================================================
   // slot 指针管理
   // =====================================================================
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      wr_slot_ptr  <= '0;
-      rd_slot_base <= '0;
-    end else if (state == S_INIT) begin
+  always_ff @(posedge clk) begin
+    if (state == S_INIT) begin
       wr_slot_ptr  <= '0;
       rd_slot_base <= '0;
     end else begin
@@ -1084,19 +1018,8 @@ module ia_loader_ctrl #(
   // =====================================================================
   // 循环计数器管理
   // =====================================================================
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      l2_idx <= '0;
-      l2_idx_next <= count_t'(1);
-      l1_idx <= '0;
-      is_first_tile <= 1'b1;
-      l1_idx_next <= count_t'(1);
-      l1_idx_plus2 <= count_t'(2);
-      w_group_idx <= '0;
-      w_group_idx_next <= count_t'(1);
-      w_cnt  <= '0;
-      ia_idx <= '0;
-    end else if (state == S_INIT) begin
+  always_ff @(posedge clk) begin
+    if (state == S_INIT) begin
       l2_idx <= '0;
       l2_idx_next <= count_t'(1);
       l1_idx <= '0;
@@ -1185,10 +1108,8 @@ module ia_loader_ctrl #(
     assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
   end
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      ps_frame_rows_q <= '0;
-    end else if (state == S_IDLE && init_start) begin
+  always_ff @(posedge clk) begin
+    if (state == S_IDLE && init_start) begin
       ps_frame_rows_q <= (l2_group_num <= REG_WIDTH'(1)) ?
           ps_frame_rows_last_val : ps_frame_rows_norm_val;
     end else if (state == S_INIT) begin
@@ -1297,44 +1218,26 @@ module ia_row_step_register #(
         (i_packed_tiles << (2*p_log2_size + (i_use_16bits ? 1 : 0))) :
         (i_row_stride << p_log2_size);
 
-    if (p_width >= 7) begin : g_encoded_factor
-        always_comb begin
-            reuse_factor = 7'd1;
-            case (i_reuse_num)
-                p_width'(2):  reuse_factor = 7'd2;
-                p_width'(4):  reuse_factor = 7'd4;
-                p_width'(8):  reuse_factor = 7'd8;
-                p_width'(16): reuse_factor = 7'd16;
-                p_width'(25): reuse_factor = 7'd25;
-                p_width'(32): reuse_factor = 7'd32;
-                p_width'(64): reuse_factor = 7'd64;
-                default: ;
-            endcase
-        end
-        assign row_product = p_width'(tile_step_nxt * reuse_factor);
-        assign group_step_nxt = row_product;
-    end else begin : g_narrow_factor
-        always_comb begin
-            group_step_nxt = tile_step_nxt;
-            case (i_reuse_num)
-                p_width'(1):  group_step_nxt = tile_step_nxt;
-                p_width'(2):  group_step_nxt = tile_step_nxt << 1;
-                p_width'(4):  group_step_nxt = tile_step_nxt << 2;
-                p_width'(8):  group_step_nxt = tile_step_nxt << 3;
-                p_width'(16): group_step_nxt = tile_step_nxt << 4;
-                p_width'(25): group_step_nxt = (tile_step_nxt << 4) + (tile_step_nxt << 3) + tile_step_nxt;
-                p_width'(32): group_step_nxt = tile_step_nxt << 5;
-                p_width'(64): group_step_nxt = tile_step_nxt << 6;
-                default: ;
-            endcase
-        end
+    // 复用系数限定为 2 的幂或 25，纯移位加实现，节省 2 个 DSP48E1 并消除 DSP 拥塞
+    assign reuse_factor = 7'd0;
+    assign row_product  = '0;
+    always_comb begin
+        group_step_nxt = tile_step_nxt;
+        case (i_reuse_num)
+            p_width'(1):  group_step_nxt = tile_step_nxt;
+            p_width'(2):  group_step_nxt = tile_step_nxt << 1;
+            p_width'(4):  group_step_nxt = tile_step_nxt << 2;
+            p_width'(8):  group_step_nxt = tile_step_nxt << 3;
+            p_width'(16): group_step_nxt = tile_step_nxt << 4;
+            p_width'(25): group_step_nxt = (tile_step_nxt << 4) + (tile_step_nxt << 3) + tile_step_nxt;
+            p_width'(32): group_step_nxt = tile_step_nxt << 5;
+            p_width'(64): group_step_nxt = tile_step_nxt << 6;
+            default: ;
+        endcase
     end
 
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            tile_step <= '0;
-            group_step <= '0;
-        end else if (i_enable) begin
+    always_ff @(posedge clk) begin
+        if (i_enable) begin
             tile_step <= tile_step_nxt;
             group_step <= group_step_nxt;
         end

@@ -572,7 +572,9 @@ module npu_axil_reg_if #(
             REG_ADD_INPUT1_MULT, REG_ADD_INPUT1_SHIFT, REG_ADD_INPUT2_MULT,
             REG_ADD_INPUT2_SHIFT, REG_ADD_LEFT_SHIFT,
             REG_PS_CONTROL,
-            REG_ZO_CTRL, REG_ZO_SEED, REG_ZO_SCALAR:
+            REG_ZO_CTRL, REG_ZO_SEED, REG_ZO_SCALAR,
+            REG_FUSE_CTRL, REG_FUSE_RHS_BASE, REG_FUSE_ZP,
+            REG_FUSE_OUT_MULT, REG_FUSE_OUT_SHIFT:
                 is_shadow_reg = 1'b1;
             default:
                 is_shadow_reg = 1'b0;
@@ -585,15 +587,24 @@ module npu_axil_reg_if #(
             REG_ZO_CTRL:    shadow_slot = 6'h00;
             REG_ZO_SEED:    shadow_slot = 6'h01;
             REG_ZO_SCALAR:  shadow_slot = 6'h02;
-            REG_PS_CONTROL: shadow_slot = 6'h03;
-            default:        shadow_slot = idx[5:0];
+            REG_PS_CONTROL:     shadow_slot = 6'h03;
+            REG_FUSE_CTRL:      shadow_slot = 6'h28;
+            REG_FUSE_RHS_BASE:  shadow_slot = 6'h29;
+            REG_FUSE_ZP:        shadow_slot = 6'h2a;
+            REG_FUSE_OUT_MULT:  shadow_slot = 6'h2b;
+            REG_FUSE_OUT_SHIFT: shadow_slot = 6'h2f;
+            default:            shadow_slot = idx[5:0];
         endcase
     endfunction
 
-    wire       wr_shadow_hit   = wr_in_range && is_shadow_reg(wr_idx);
-    wire [5:0] wr_shadow_idx   = shadow_slot(wr_idx);
-    wire       shadow_wr_fire  = wr_cfg_en && wr_shadow_hit;
-    wire       shadow_first_wr = !shadow_written_q[wr_shadow_idx];
+    // 在 aw_accept 拍预译码影子命中与槽号，切断 write_commit 拍 64:1 写使能长路径（max_lvl 15 -> <=9）
+    logic       aw_shadow_hit_q;
+    logic [5:0] aw_shadow_idx_q;
+    wire        wr_shadow_hit   = i_cmd_wr_valid ? is_shadow_reg(i_cmd_wr_idx) : (aw_in_range_q && aw_shadow_hit_q);
+    wire [5:0]  wr_shadow_idx   = i_cmd_wr_valid ? shadow_slot(i_cmd_wr_idx)   : aw_shadow_idx_q;
+    wire        shadow_wr_fire  = wr_cfg_en && wr_shadow_hit;
+    // 命令流写恒为全字节写 (4'b1111)，仅 AXI-Lite 部分字节首写需检查 shadow_written_q
+    wire        shadow_first_wr = (!i_cmd_wr_valid) && !shadow_written_q[aw_shadow_idx_q];
 
     // 写侧预掩码：确保影子 RAM 存储精确读回位形，读侧无需针对稀疏/W1P 字段额外译码
     logic [31:0] shadow_wr_data;
@@ -607,6 +618,12 @@ module npu_axil_reg_if #(
             REG_ZO_CTRL:           shadow_wr_data = {8'd0, wr_data[23:4], 1'b0, wr_data[2:0]};
             REG_ZO_SEED:           shadow_rst_val = ZO_SEED_RESET;
             REG_ZO_SCALAR:         shadow_wr_data = {8'd0, wr_data[23:0]};
+            REG_FUSE_CTRL: begin
+                shadow_wr_data = {wr_data[31:8], 7'd0, wr_data[0]};
+                shadow_rst_val = 32'h7f80_0000;
+            end
+            REG_FUSE_ZP:           shadow_wr_data = {7'd0, wr_data[24:16], 7'd0, wr_data[8:0]};
+            REG_FUSE_OUT_SHIFT:    shadow_wr_data = {10'd0, wr_data[21:16], 2'd0, wr_data[13:8], 2'd0, wr_data[5:0]};
             default: ;
         endcase
     end
@@ -629,7 +646,7 @@ module npu_axil_reg_if #(
     wire        rd_shadow_valid   = rd_shadow_hit && shadow_written_q[rd_shadow_idx];
     wire [31:0] shadow_rd_raw     = {shadow_ram_b3[rd_shadow_idx], shadow_ram_b2[rd_shadow_idx],
                                      shadow_ram_b1[rd_shadow_idx], shadow_ram_b0[rd_shadow_idx]};
-    wire [31:0] shadow_rd_default = (rd_idx == REG_ZO_SEED) ? ZO_SEED_RESET : 32'd0;
+    wire [31:0] shadow_rd_default = (rd_idx == REG_ZO_SEED) ? ZO_SEED_RESET : ((rd_idx == REG_FUSE_CTRL) ? 32'h7f80_0000 : 32'd0);
     wire [31:0] shadow_rd_word    = rd_shadow_valid ? shadow_rd_raw : shadow_rd_default;
 `endif
 
@@ -759,11 +776,13 @@ module npu_axil_reg_if #(
                 REG_ZO_CLZ_STAT:       read_data_next = {zo_l1_abs_acc[31:5], zo_clz_k_out};
                 REG_CMD_BASE_ADDR:     read_data_next = cmd_base_addr_q;
                 REG_CMD_CTRL:          read_data_next = {cmd_count_q, 14'd0, cmd_irq_en_q, 1'b0};
+`ifdef ASIC_SYNTHESIS
                 REG_FUSE_CTRL:         read_data_next = {cfg_fuse_act_max_q, cfg_fuse_act_min_q, cfg_fuse_out_zp_q, 7'd0, cfg_fuse_add_en_q};
                 REG_FUSE_RHS_BASE:     read_data_next = cfg_fuse_rhs_base_q;
                 REG_FUSE_ZP:           read_data_next = {7'd0, cfg_fuse_in2_zp_q, 7'd0, cfg_fuse_in1_zp_q};
                 REG_FUSE_OUT_MULT:     read_data_next = cfg_fuse_out_mult_q;
                 REG_FUSE_OUT_SHIFT:    read_data_next = {10'd0, cfg_fuse_s2_shift_q, 2'd0, cfg_fuse_s1_shift_q, 2'd0, cfg_fuse_s0_shift_q};
+`endif
                 REG_CMD_STATUS:        read_data_next = {i_cmd_rem, 10'd0, 1'b1, i_cmd_err, cmd_done_sticky_q,
                                                          i_cmd_busy, (!i_cmd_busy && !npu_busy_q && npu_sa_ready)};
                 default:               read_data_next = '0;
@@ -771,67 +790,22 @@ module npu_axil_reg_if #(
         end
     end
 
-    // 时序写通路：统一采用按字节 wr_strb[b] 使能写风格，直接映射至 FF 时钟使能端（CE），消除全部 43 处 apply_wstrb 32 位反馈 MUX
+    // 时序写通路（控制/状态/握手异步复位，仅保留极小规模 FDCE 集合）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            aw_idx_q                      <= 7'd0;
-            aw_in_range_q                 <= 1'b0;
             awvalid_q                     <= 1'b0;
-            wdata_q                       <= '0;
-            wstrb_q                       <= '0;
             wvalid_q                      <= 1'b0;
             bvalid_q                      <= 1'b0;
             bresp_err_q                   <= 1'b0;
-            rdata_q                       <= '0;
             rvalid_q                      <= 1'b0;
 `ifndef ASIC_SYNTHESIS
             shadow_written_q              <= 64'd0;
 `endif
-            lhs_base_int                  <= '0;
-            rhs_base_int                  <= '0;
-            dst_base_int                  <= '0;
-            bias_base_int                 <= '0;
-            k_int                         <= '0;
-            n_int                         <= '0;
-            m_int                         <= '0;
-            lhs_row_stride_b_int          <= '0;
-            rhs_col_stride_b_int          <= '0;
-            dst_row_stride_b_int          <= '0;
-            lhs_zp_int                    <= '0;
-            rhs_zp_int                    <= '0;
-            dst_zp_int                    <= '0;
-            q_mult_pt_int                 <= '0;
-            q_shift_pt_int                <= '0;
-            act_min_int                   <= '0;
-            act_max_int                   <= '0;
             cfg_16bits_ia_int             <= 1'b0;
             cfg_conv_enable_int           <= 1'b0;
             cfg_vector_enable_int         <= 1'b0;
             cfg_vector_op_int             <= '0;
             cfg_vector_s16_int            <= 1'b0;
-            cfg_vector_length_int         <= '0;
-            cfg_add_input1_multiplier_int <= '0;
-            cfg_add_input1_shift_int      <= '0;
-            cfg_add_input2_multiplier_int <= '0;
-            cfg_add_input2_shift_int      <= '0;
-            cfg_add_left_shift_int        <= '0;
-            conv_input_base_q             <= 32'd0;
-            conv_input_h_q                <= 16'd0;
-            conv_input_w_q                <= 16'd0;
-            conv_input_c_q                <= 16'd0;
-            conv_group_c_q                <= 16'd0;
-            conv_group_offset_q           <= 16'd0;
-            conv_kernel_h_q               <= 16'd0;
-            conv_kernel_w_q               <= 16'd0;
-            conv_output_h_q               <= 16'd0;
-            conv_output_w_q               <= 16'd0;
-            conv_stride_h_q               <= 16'd0;
-            conv_stride_w_q               <= 16'd0;
-            conv_dilation_h_q             <= 16'd0;
-            conv_dilation_w_q             <= 16'd0;
-            conv_pad_top_q                <= 16'd0;
-            conv_pad_left_q               <= 16'd0;
-            conv_input_offset_q           <= 16'sd0;
             conv_bypass_cache_q           <= 1'b0;
             last_err_code                 <= 2'b00;
             cfg_16x8_int                  <= 1'b0;
@@ -840,13 +814,6 @@ module npu_axil_reg_if #(
             cfg_rhs_tile_packed_int       <= 1'b0;
             use_per_channel_int           <= 1'b0;
             irq_enable                    <= 1'b0;
-            cfg_ia_reuse_num_int          <= '0;
-            cfg_w_reuse_num_int           <= '0;
-            cfg_row_groups_int            <= '0;
-            cfg_row_tail_tiles_int        <= '0;
-            cfg_col_groups_int            <= '0;
-            cfg_col_tail_tiles_int        <= '0;
-            cfg_ps_control_int            <= 32'd0;
             cfg_shared_ia_banks_q         <= SHARED_CAPABLE ? p_shared_count_width'(1) : '0;
             cfg_shared_scratch_banks_q    <= SHARED_CAPABLE ? 5'(LOCAL_SRAM_RST_BANKS) : 5'd0;
             calc_start_int                <= 1'b0;
@@ -862,28 +829,12 @@ module npu_axil_reg_if #(
             cfg_zo_h_idx_int              <= 6'd0;
             cfg_zo_coord_en_int           <= 1'b0;
             cfg_zo_mu_sel_int             <= 1'b0;
-            cfg_zo_seed_int               <= ZO_SEED_RESET;
-            cfg_zo_diff_i8_int            <= 8'sd0;
-            cfg_zo_neg_lr_q8_int          <= 16'sd0;
             npu_busy_q                    <= 1'b0;
             done_sticky                   <= 1'b0;
             last_done_data_q              <= 2'b00;
-            cmd_base_addr_q               <= 32'd0;
-            cmd_count_q                   <= 16'd0;
             cmd_irq_en_q                  <= 1'b0;
             cmd_start_pulse_q             <= 1'b0;
             cmd_done_sticky_q             <= 1'b0;
-            cfg_fuse_add_en_q             <= 1'b0;
-            cfg_fuse_rhs_base_q           <= 32'd0;
-            cfg_fuse_in1_zp_q             <= 9'sd0;
-            cfg_fuse_in2_zp_q             <= 9'sd0;
-            cfg_fuse_out_zp_q             <= 8'sd0;
-            cfg_fuse_act_min_q            <= -8'sd128;
-            cfg_fuse_act_max_q            <= 8'sd127;
-            cfg_fuse_out_mult_q           <= 32'sd0;
-            cfg_fuse_s0_shift_q           <= 6'd0;
-            cfg_fuse_s1_shift_q           <= 6'd0;
-            cfg_fuse_s2_shift_q           <= 6'd0;
         end else begin
             calc_start_int         <= 1'b0;
             zo_seed_load_pulse_int <= 1'b0;
@@ -894,14 +845,10 @@ module npu_axil_reg_if #(
             end
 
             if (aw_accept) begin
-                aw_idx_q      <= s_axil_awaddr[8:2];
-                aw_in_range_q <= (s_axil_awaddr[13:9] == 5'b0);
-                awvalid_q     <= 1'b1;
+                awvalid_q <= 1'b1;
             end
 
             if (w_accept) begin
-                wdata_q  <= s_axil_wdata;
-                wstrb_q  <= s_axil_wstrb;
                 wvalid_q <= 1'b1;
             end
 
@@ -936,15 +883,8 @@ module npu_axil_reg_if #(
                 end
 
                 if (!npu_busy_q && !i_cmd_busy) begin
-                    if (axil_wr_is_cmd_base) begin
-                        if (axil_wr_strb[0]) cmd_base_addr_q[7:0]   <= axil_wr_data[7:0];
-                        if (axil_wr_strb[1]) cmd_base_addr_q[15:8]  <= axil_wr_data[15:8];
-                        if (axil_wr_strb[2]) cmd_base_addr_q[23:16] <= axil_wr_data[23:16];
-                        if (axil_wr_strb[3]) cmd_base_addr_q[31:24] <= axil_wr_data[31:24];
-                    end else if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
+                    if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
                         if (axil_wr_strb[0]) cmd_irq_en_q <= axil_wr_data[1];
-                        if (axil_wr_strb[2]) cmd_count_q[7:0]  <= axil_wr_data[23:16];
-                        if (axil_wr_strb[3]) cmd_count_q[15:8] <= axil_wr_data[31:24];
                         if (axil_wr_strb[0] && axil_wr_data[0]) begin
                             cmd_start_pulse_q <= 1'b1;
                             cmd_done_sticky_q <= 1'b0;
@@ -983,6 +923,166 @@ module npu_axil_reg_if #(
                             end
                         end
                     end
+                    REG_DATAFLOW: begin
+                        if (wr_strb[0]) cfg_dataflow_mode_int <= wr_data[0];
+                    end
+                    REG_VECTOR_OP: begin
+                        if (wr_strb[0]) cfg_vector_op_int  <= wr_data[3:0];
+                        if (wr_strb[1]) cfg_vector_s16_int <= wr_data[8];
+                    end
+                    REG_SHARED_IA_BANKS: begin
+                        if (shared_allocation_valid) begin
+                            cfg_shared_ia_banks_q <= shared_ia_banks_next_lo[p_shared_count_width-1:0];
+                        end
+                    end
+                    REG_SHARED_SCRATCH_BANKS: begin
+                        if (scratch_allocation_valid) begin
+                            cfg_shared_scratch_banks_q <= scratch_banks_next_lo;
+                            if ((32'(cfg_shared_ia_banks_q) + 32'(scratch_banks_next_lo) + 32'(SHARED_MIN_PS_BANKS)) > 32'(SHARED_PHYSICAL_BANKS_REG)) begin
+                                cfg_shared_ia_banks_q <= p_shared_count_width'(1);
+                            end
+                        end
+                    end
+                    REG_ZO_CTRL: begin
+                        if (wr_strb[0]) begin
+                            cfg_zo_perturb_en_int  <= wr_data[0];
+                            cfg_zo_vpu_mode_int    <= wr_data[2:1];
+                            if (wr_data[3]) zo_seed_load_pulse_int <= 1'b1;
+                            cfg_zo_rwh_en_int      <= wr_data[4];
+                            cfg_zo_sr_en_int       <= wr_data[5];
+                            cfg_zo_ema_nodecay_int <= wr_data[6];
+                            cfg_zo_cls_en_int      <= wr_data[7];
+                        end
+                        if (wr_strb[1]) begin
+                            cfg_zo_target_cls_int  <= wr_data[11:8];
+                            cfg_zo_num_classes_int <= wr_data[15:12];
+                        end
+                        if (wr_strb[2]) begin
+                            cfg_zo_h_idx_int       <= wr_data[21:16];
+                            cfg_zo_coord_en_int    <= wr_data[22];
+                            cfg_zo_mu_sel_int      <= wr_data[23];
+                        end
+                    end
+                    default: ;
+                endcase
+            end
+
+            if (rvalid_q && s_axil_rready) begin
+                rvalid_q <= 1'b0;
+            end
+
+            if (ar_accept) begin
+                rvalid_q <= 1'b1;
+            end
+
+            if (calc_start_int) begin
+                npu_busy_q <= 1'b1;
+            end
+
+            if (npu_done_valid && npu_done_ready && !ctrl_start_commit) begin
+                npu_busy_q       <= 1'b0;
+                done_sticky      <= 1'b1;
+                last_done_data_q <= npu_err_code;
+                last_err_code    <= npu_err_code;
+            end
+        end
+    end
+
+    // 非零复位及未入影子的 RW 寄存器：采用同步复位（FDRE/FDSE），消除 FDCE 控制集分裂
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            cfg_zo_seed_int     <= ZO_SEED_RESET;
+            cmd_base_addr_q     <= 32'd0;
+            cmd_count_q         <= 16'd0;
+            cfg_fuse_add_en_q   <= 1'b0;
+            cfg_fuse_rhs_base_q <= 32'd0;
+            cfg_fuse_in1_zp_q   <= 9'sd0;
+            cfg_fuse_in2_zp_q   <= 9'sd0;
+            cfg_fuse_out_zp_q   <= 8'sd0;
+            cfg_fuse_act_min_q  <= -8'sd128;
+            cfg_fuse_act_max_q  <= 8'sd127;
+            cfg_fuse_out_mult_q <= 32'sd0;
+            cfg_fuse_s0_shift_q <= 6'd0;
+            cfg_fuse_s1_shift_q <= 6'd0;
+            cfg_fuse_s2_shift_q <= 6'd0;
+        end else begin
+            if (write_commit && !npu_busy_q && !i_cmd_busy) begin
+                if (axil_wr_is_cmd_base) begin
+                    if (axil_wr_strb[0]) cmd_base_addr_q[7:0]   <= axil_wr_data[7:0];
+                    if (axil_wr_strb[1]) cmd_base_addr_q[15:8]  <= axil_wr_data[15:8];
+                    if (axil_wr_strb[2]) cmd_base_addr_q[23:16] <= axil_wr_data[23:16];
+                    if (axil_wr_strb[3]) cmd_base_addr_q[31:24] <= axil_wr_data[31:24];
+                end else if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
+                    if (axil_wr_strb[2]) cmd_count_q[7:0]  <= axil_wr_data[23:16];
+                    if (axil_wr_strb[3]) cmd_count_q[15:8] <= axil_wr_data[31:24];
+                end
+            end
+
+            if (wr_cfg_en) begin
+                case (wr_idx)
+                    REG_ZO_SEED: begin
+                        if (wr_strb[0]) cfg_zo_seed_int[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_zo_seed_int[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_zo_seed_int[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_zo_seed_int[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_CTRL: begin
+                        if (wr_strb[0]) cfg_fuse_add_en_q  <= wr_data[0];
+                        if (wr_strb[1]) cfg_fuse_out_zp_q  <= $signed(wr_data[15:8]);
+                        if (wr_strb[2]) cfg_fuse_act_min_q <= $signed(wr_data[23:16]);
+                        if (wr_strb[3]) cfg_fuse_act_max_q <= $signed(wr_data[31:24]);
+                    end
+                    REG_FUSE_RHS_BASE: begin
+                        if (wr_strb[0]) cfg_fuse_rhs_base_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_rhs_base_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_rhs_base_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_rhs_base_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_ZP: begin
+                        if (wr_strb[0]) cfg_fuse_in1_zp_q[7:0] <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_in1_zp_q[8]   <= wr_data[8];
+                        if (wr_strb[2]) cfg_fuse_in2_zp_q[7:0] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_in2_zp_q[8]   <= wr_data[24];
+                    end
+                    REG_FUSE_OUT_MULT: begin
+                        if (wr_strb[0]) cfg_fuse_out_mult_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_out_mult_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_out_mult_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_out_mult_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_OUT_SHIFT: begin
+                        if (wr_strb[0]) cfg_fuse_s0_shift_q <= wr_data[5:0];
+                        if (wr_strb[1]) cfg_fuse_s1_shift_q <= wr_data[13:8];
+                        if (wr_strb[2]) cfg_fuse_s2_shift_q <= wr_data[21:16];
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
+
+    // 纯数据/地址/参数寄存器与 AXI 数据缓冲：无复位（FPGA 下由 shadow_written_q 保证未写读零），大幅削减 FDCE 与全局复位扇出
+    always_ff @(posedge clk) begin
+        if (aw_accept) begin
+            aw_idx_q      <= s_axil_awaddr[8:2];
+            aw_in_range_q <= (s_axil_awaddr[13:9] == 5'b0);
+`ifndef ASIC_SYNTHESIS
+            aw_shadow_hit_q <= is_shadow_reg(s_axil_awaddr[8:2]);
+            aw_shadow_idx_q <= shadow_slot(s_axil_awaddr[8:2]);
+`endif
+        end
+
+        if (w_accept) begin
+            wdata_q <= s_axil_wdata;
+            wstrb_q <= s_axil_wstrb;
+        end
+
+        if (ar_accept) begin
+            rdata_q <= read_data_next;
+        end
+
+        if (wr_cfg_en) begin
+            case (wr_idx)
                     REG_LHS_BASE: begin
                         if (wr_strb[0]) lhs_base_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) lhs_base_int[15:8]  <= wr_data[15:8];
@@ -1097,9 +1197,6 @@ module npu_axil_reg_if #(
                         if (wr_strb[2]) cfg_w_reuse_num_int[23:16] <= wr_data[23:16];
                         if (wr_strb[3]) cfg_w_reuse_num_int[31:24] <= wr_data[31:24];
                     end
-                    REG_DATAFLOW: begin
-                        if (wr_strb[0]) cfg_dataflow_mode_int <= wr_data[0];
-                    end
                     REG_ROW_GROUPS: begin
                         if (wr_strb[0]) cfg_row_groups_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) cfg_row_groups_int[15:8]  <= wr_data[15:8];
@@ -1180,10 +1277,6 @@ module npu_axil_reg_if #(
                         if (wr_strb[0]) conv_input_offset_q[7:0]  <= wr_data[7:0];
                         if (wr_strb[1]) conv_input_offset_q[15:8] <= wr_data[15:8];
                     end
-                    REG_VECTOR_OP: begin
-                        if (wr_strb[0]) cfg_vector_op_int  <= wr_data[3:0];
-                        if (wr_strb[1]) cfg_vector_s16_int <= wr_data[8];
-                    end
                     REG_VECTOR_LENGTH: begin
                         if (wr_strb[0]) cfg_vector_length_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) cfg_vector_length_int[15:8]  <= wr_data[15:8];
@@ -1220,108 +1313,19 @@ module npu_axil_reg_if #(
                         if (wr_strb[2]) cfg_add_left_shift_int[23:16] <= wr_data[23:16];
                         if (wr_strb[3]) cfg_add_left_shift_int[31:24] <= wr_data[31:24];
                     end
-                    REG_SHARED_IA_BANKS: begin
-                        if (shared_allocation_valid) begin
-                            cfg_shared_ia_banks_q <= shared_ia_banks_next_lo[p_shared_count_width-1:0];
-                        end
-                    end
-                    REG_SHARED_SCRATCH_BANKS: begin
-                        if (scratch_allocation_valid) begin
-                            cfg_shared_scratch_banks_q <= scratch_banks_next_lo;
-                            if ((32'(cfg_shared_ia_banks_q) + 32'(scratch_banks_next_lo) + 32'(SHARED_MIN_PS_BANKS)) > 32'(SHARED_PHYSICAL_BANKS_REG)) begin
-                                cfg_shared_ia_banks_q <= p_shared_count_width'(1);
-                            end
-                        end
-                    end
                     REG_PS_CONTROL: begin
                         if (wr_strb[0]) cfg_ps_control_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) cfg_ps_control_int[15:8]  <= wr_data[15:8];
                         if (wr_strb[2]) cfg_ps_control_int[23:16] <= wr_data[23:16];
                         if (wr_strb[3]) cfg_ps_control_int[31:24] <= wr_data[31:24];
                     end
-                    REG_ZO_CTRL: begin
-                        if (wr_strb[0]) begin
-                            cfg_zo_perturb_en_int  <= wr_data[0];
-                            cfg_zo_vpu_mode_int    <= wr_data[2:1];
-                            if (wr_data[3]) zo_seed_load_pulse_int <= 1'b1;
-                            cfg_zo_rwh_en_int      <= wr_data[4];
-                            cfg_zo_sr_en_int       <= wr_data[5];
-                            cfg_zo_ema_nodecay_int <= wr_data[6];
-                            cfg_zo_cls_en_int      <= wr_data[7];
-                        end
-                        if (wr_strb[1]) begin
-                            cfg_zo_target_cls_int  <= wr_data[11:8];
-                            cfg_zo_num_classes_int <= wr_data[15:12];
-                        end
-                        if (wr_strb[2]) begin
-                            cfg_zo_h_idx_int       <= wr_data[21:16];
-                            cfg_zo_coord_en_int    <= wr_data[22];
-                            cfg_zo_mu_sel_int      <= wr_data[23];
-                        end
-                    end
-                    REG_ZO_SEED: begin
-                        if (wr_strb[0]) cfg_zo_seed_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_zo_seed_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_zo_seed_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_zo_seed_int[31:24] <= wr_data[31:24];
-                    end
-                    REG_FUSE_CTRL: begin
-                        if (wr_strb[0]) cfg_fuse_add_en_q  <= wr_data[0];
-                        if (wr_strb[1]) cfg_fuse_out_zp_q  <= $signed(wr_data[15:8]);
-                        if (wr_strb[2]) cfg_fuse_act_min_q <= $signed(wr_data[23:16]);
-                        if (wr_strb[3]) cfg_fuse_act_max_q <= $signed(wr_data[31:24]);
-                    end
-                    REG_FUSE_RHS_BASE: begin
-                        if (wr_strb[0]) cfg_fuse_rhs_base_q[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_rhs_base_q[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_fuse_rhs_base_q[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_rhs_base_q[31:24] <= wr_data[31:24];
-                    end
-                    REG_FUSE_ZP: begin
-                        if (wr_strb[0]) cfg_fuse_in1_zp_q[7:0] <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_in1_zp_q[8]   <= wr_data[8];
-                        if (wr_strb[2]) cfg_fuse_in2_zp_q[7:0] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_in2_zp_q[8]   <= wr_data[24];
-                    end
-                    REG_FUSE_OUT_MULT: begin
-                        if (wr_strb[0]) cfg_fuse_out_mult_q[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_out_mult_q[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_fuse_out_mult_q[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_out_mult_q[31:24] <= wr_data[31:24];
-                    end
-                    REG_FUSE_OUT_SHIFT: begin
-                        if (wr_strb[0]) cfg_fuse_s0_shift_q <= wr_data[5:0];
-                        if (wr_strb[1]) cfg_fuse_s1_shift_q <= wr_data[13:8];
-                        if (wr_strb[2]) cfg_fuse_s2_shift_q <= wr_data[21:16];
-                    end
                     REG_ZO_SCALAR: begin
                         if (wr_strb[0]) cfg_zo_diff_i8_int        <= wr_data[7:0];
                         if (wr_strb[1]) cfg_zo_neg_lr_q8_int[7:0] <= wr_data[15:8];
                         if (wr_strb[2]) cfg_zo_neg_lr_q8_int[15:8] <= wr_data[23:16];
                     end
-                    default: ;
-                endcase
-            end
-
-            if (rvalid_q && s_axil_rready) begin
-                rvalid_q <= 1'b0;
-            end
-
-            if (ar_accept) begin
-                rdata_q  <= read_data_next;
-                rvalid_q <= 1'b1;
-            end
-
-            if (calc_start_int) begin
-                npu_busy_q <= 1'b1;
-            end
-
-            if (npu_done_valid && npu_done_ready && !ctrl_start_commit) begin
-                npu_busy_q       <= 1'b0;
-                done_sticky      <= 1'b1;
-                last_done_data_q <= npu_err_code;
-                last_err_code    <= npu_err_code;
-            end
+                default: ;
+            endcase
         end
     end
 
