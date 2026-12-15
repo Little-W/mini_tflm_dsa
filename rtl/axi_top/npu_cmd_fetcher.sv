@@ -88,7 +88,7 @@ module npu_cmd_fetcher #(
     logic                        beat_hi_q;
 
     /* 分布式 RAM 命令预取 FIFO（64x64-bit，0 BRAM，异步读单拍发射） */
-    (* ram_style = "distributed" *) logic [63:0] fifo_mem [0:FIFO_DEPTH-1];
+    logic [63:0] fifo_mem [0:FIFO_DEPTH-1];
     logic [FIFO_AW:0]            fifo_wr_ptr_q;
     logic [FIFO_AW:0]            fifo_rd_ptr_q;
 
