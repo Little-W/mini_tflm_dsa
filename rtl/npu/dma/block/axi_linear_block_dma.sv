@@ -861,8 +861,16 @@ module axi_linear_block_dma #(
         end else if (rd_issue_active) begin
             case (rd_issue_phase)
                 RD_ISSUE_MERGE_LO: begin
-                    rd_merge_lo_q <= 12'(rd_cfg_rows_u8[3:0]) * 12'(rd_plan_remaining[7:0]);
-                    rd_merge_hi_q <= 12'(rd_cfg_rows_u8[7:4]) * 12'(rd_plan_remaining[7:0]);
+                    rd_merge_lo_q <=
+                        (rd_cfg_rows_u8[0] ? {4'd0, rd_plan_remaining[7:0]}       : 12'd0) +
+                        (rd_cfg_rows_u8[1] ? {3'd0, rd_plan_remaining[7:0], 1'd0} : 12'd0) +
+                        (rd_cfg_rows_u8[2] ? {2'd0, rd_plan_remaining[7:0], 2'd0} : 12'd0) +
+                        (rd_cfg_rows_u8[3] ? {1'd0, rd_plan_remaining[7:0], 3'd0} : 12'd0);
+                    rd_merge_hi_q <=
+                        (rd_cfg_rows_u8[4] ? {4'd0, rd_plan_remaining[7:0]}       : 12'd0) +
+                        (rd_cfg_rows_u8[5] ? {3'd0, rd_plan_remaining[7:0], 1'd0} : 12'd0) +
+                        (rd_cfg_rows_u8[6] ? {2'd0, rd_plan_remaining[7:0], 2'd0} : 12'd0) +
+                        (rd_cfg_rows_u8[7] ? {1'd0, rd_plan_remaining[7:0], 3'd0} : 12'd0);
                     rd_issue_phase <= RD_ISSUE_MERGE_HI;
                 end
                 RD_ISSUE_MERGE_HI: begin
@@ -1255,65 +1263,93 @@ module axi_linear_block_dma #(
     logic [2*BUS_WIDTH-1:0] wr_shifted_data;
     logic [2*BYTE_PER_BEAT-1:0] wr_shifted_mask;
 
-    // 同一字节旋转同时准备当前字和后续保留字，再按字节位置分配两部分。
-    if (ADDR_LSB > 2 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_grouped_write_shift
-        logic [2*BUS_WIDTH-1:0] low_shifted_data;
-        logic [2*BYTE_PER_BEAT-1:0] low_shifted_mask;
-        logic [2*BUS_WIDTH-1:0] complete_shifted_data;
-        logic [2*BYTE_PER_BEAT-1:0] complete_shifted_mask;
-        // 低两位先选择四种字节偏移，高位只选择已经形成的部分结果。
-        assign low_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset[1:0], 3'b000};
-        assign low_shifted_mask = {{BYTE_PER_BEAT{1'b0}}, src_wmask} << wr_row_offset[1:0];
-        assign complete_shifted_data = low_shifted_data << {wr_row_offset[ADDR_LSB-1:2], 5'b00000};
-        assign complete_shifted_mask = low_shifted_mask << {wr_row_offset[ADDR_LSB-1:2], 2'b00};
-        always_comb begin
-            wr_shifted_data = complete_shifted_data;
-            wr_shifted_mask = complete_shifted_mask;
+    // 单字宽分级字节左旋：当前字与后续尾字共享同一套旋转字节，
+    // 按字节位置单级选择尾字或旋转字，消除 2*BUS_WIDTH 宽移位器、按位 OR 及多层 cross/tail 选择。
+    if (BYTE_PER_BEAT == 8 && ADDR_LSB == 3) begin : g_write_rot_64b
+        logic [BUS_WIDTH-1:0] wr_rot_lo_data, wr_rot_data;
+        logic [BYTE_PER_BEAT-1:0] wr_rot_lo_mask, wr_rot_mask;
+        for (genvar jb = 0; jb < 8; jb++) begin : g_wr_rot_lo
+            always_comb begin
+                case (wr_row_offset[1:0])
+                    2'd0: begin
+                        wr_rot_lo_data[8*jb +: 8] = src_wdata[8*((jb + 0) & 7) +: 8];
+                        wr_rot_lo_mask[jb]        = src_wmask[(jb + 0) & 7];
+                    end
+                    2'd1: begin
+                        wr_rot_lo_data[8*jb +: 8] = src_wdata[8*((jb + 7) & 7) +: 8];
+                        wr_rot_lo_mask[jb]        = src_wmask[(jb + 7) & 7];
+                    end
+                    2'd2: begin
+                        wr_rot_lo_data[8*jb +: 8] = src_wdata[8*((jb + 6) & 7) +: 8];
+                        wr_rot_lo_mask[jb]        = src_wmask[(jb + 6) & 7];
+                    end
+                    2'd3: begin
+                        wr_rot_lo_data[8*jb +: 8] = src_wdata[8*((jb + 5) & 7) +: 8];
+                        wr_rot_lo_mask[jb]        = src_wmask[(jb + 5) & 7];
+                    end
+                endcase
+            end
+        end
+        assign wr_rot_data = wr_row_offset[2] ?
+            {wr_rot_lo_data[31:0], wr_rot_lo_data[63:32]} : wr_rot_lo_data;
+        assign wr_rot_mask = wr_row_offset[2] ?
+            {wr_rot_lo_mask[3:0], wr_rot_lo_mask[7:4]} : wr_rot_lo_mask;
 
+        assign wr_shifted_data[BUS_WIDTH-1:0] = '0;
+        assign wr_shifted_mask[BYTE_PER_BEAT-1:0] = '0;
+        for (genvar lane = 0; lane < 8; lane++) begin : g_wr_byte_sel
+            localparam int unsigned p_swap = (lane ^ 4);
+            wire belongs_to_tail = (lane < 7) && (wr_row_offset > 3'(lane));
+            wire use_tail_byte   = wr_tail_beat || belongs_to_tail;
+            assign wr_aligned_wdata[8*lane +: 8] = use_tail_byte ?
+                wr_tail_data[8*lane +: 8] :
+                (wr_row_offset[2] ? wr_rot_lo_data[8*p_swap +: 8] : wr_rot_lo_data[8*lane +: 8]);
+            assign wr_aligned_wstrb[lane] = use_tail_byte ?
+                wr_tail_mask[lane] :
+                (wr_row_offset[2] ? wr_rot_lo_mask[p_swap] : wr_rot_lo_mask[lane]);
+            assign wr_shifted_data[BUS_WIDTH+8*lane +: 8] = belongs_to_tail ?
+                (wr_row_offset[2] ? wr_rot_lo_data[8*p_swap +: 8] : wr_rot_lo_data[8*lane +: 8]) : 8'd0;
+            assign wr_shifted_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ?
+                (wr_row_offset[2] ? wr_rot_lo_mask[p_swap] : wr_rot_lo_mask[lane]) : 1'b0;
         end
     end else if (BYTE_PER_BEAT > 1 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_write_rotation
         logic [2*BUS_WIDTH-1:0] repeated_data;
         logic [2*BYTE_PER_BEAT-1:0] repeated_mask;
         logic [BUS_WIDTH-1:0] rotated_data;
         logic [BYTE_PER_BEAT-1:0] rotated_mask;
-        logic [2*BUS_WIDTH-1:0] selected_data;
-        logic [2*BYTE_PER_BEAT-1:0] selected_mask;
 
         assign repeated_data = {src_wdata, src_wdata} << {wr_row_offset, 3'b000};
         assign repeated_mask = {src_wmask, src_wmask} << wr_row_offset;
         assign rotated_data = repeated_data[2*BUS_WIDTH-1:BUS_WIDTH];
         assign rotated_mask = repeated_mask[2*BYTE_PER_BEAT-1:BYTE_PER_BEAT];
+        assign wr_shifted_data[BUS_WIDTH-1:0] = '0;
+        assign wr_shifted_mask[BYTE_PER_BEAT-1:0] = '0;
         for (genvar lane = 0; lane < BYTE_PER_BEAT; lane++) begin : g_byte
-            logic belongs_to_tail;
-            assign belongs_to_tail = wr_row_offset > ADDR_LSB'(lane);
-            assign selected_data[8*lane +: 8] = belongs_to_tail ? 8'b0 : rotated_data[8*lane +: 8];
-            assign selected_data[BUS_WIDTH+8*lane +: 8] = belongs_to_tail ? rotated_data[8*lane +: 8] : 8'b0;
-            assign selected_mask[lane] = belongs_to_tail ? 1'b0 : rotated_mask[lane];
-            assign selected_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ? rotated_mask[lane] : 1'b0;
-        end
-        always_comb begin
-            wr_shifted_data = selected_data;
-            wr_shifted_mask = selected_mask;
-
+            wire belongs_to_tail = wr_row_offset > ADDR_LSB'(lane);
+            wire use_tail_byte   = wr_tail_beat || belongs_to_tail;
+            assign wr_aligned_wdata[8*lane +: 8] = use_tail_byte ?
+                wr_tail_data[8*lane +: 8] : rotated_data[8*lane +: 8];
+            assign wr_aligned_wstrb[lane] = use_tail_byte ?
+                wr_tail_mask[lane] : rotated_mask[lane];
+            assign wr_shifted_data[BUS_WIDTH+8*lane +: 8] = belongs_to_tail ?
+                rotated_data[8*lane +: 8] : 8'b0;
+            assign wr_shifted_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ?
+                rotated_mask[lane] : 1'b0;
         end
     end else begin : g_write_shift
         assign wr_shifted_data = {{BUS_WIDTH{1'b0}}, src_wdata} << {wr_row_offset, 3'b000};
         assign wr_shifted_mask = {{BYTE_PER_BEAT{1'b0}}, src_wmask} << wr_row_offset;
-    end
-
-    always_comb begin
-        wr_aligned_wdata = src_wdata;
-        wr_aligned_wstrb = src_wmask;
-
-        if (wr_row_cross) begin
-            if (wr_tail_beat) begin
-                wr_aligned_wdata = wr_tail_data;
-                wr_aligned_wstrb = wr_tail_mask;
-            end else begin
-                wr_aligned_wdata =
-                    wr_shifted_data[BUS_WIDTH-1:0] | wr_tail_data;
-                wr_aligned_wstrb =
-                    wr_shifted_mask[BYTE_PER_BEAT-1:0] | wr_tail_mask;
+        always_comb begin
+            wr_aligned_wdata = src_wdata;
+            wr_aligned_wstrb = src_wmask;
+            if (wr_row_cross) begin
+                if (wr_tail_beat) begin
+                    wr_aligned_wdata = wr_tail_data;
+                    wr_aligned_wstrb = wr_tail_mask;
+                end else begin
+                    wr_aligned_wdata = wr_shifted_data[BUS_WIDTH-1:0] | wr_tail_data;
+                    wr_aligned_wstrb = wr_shifted_mask[BYTE_PER_BEAT-1:0] | wr_tail_mask;
+                end
             end
         end
     end

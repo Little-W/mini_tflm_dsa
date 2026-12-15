@@ -22,38 +22,53 @@ module dma_register_buffer #(
     input wire i_ready /* 下游可接收当前缓存数据 */,
     output wire [p_width-1:0] o_data /* 当前向下游提供的完整传输字段 */
 );
-    logic head_valid, tail_valid;
-    logic [p_width-1:0] head_data, tail_data;
+    // 两槽环形寄存队列：输入直连数据寄存器 D 端且 CE 仅依赖上游握手，
+    // 消除 tail->head 反馈多路器与下游 i_ready 到 146-bit 数据寄存器的高扇出使能路径。
+    logic valid_q, ready_q;
+    logic wr_ptr_q, rd_ptr_q;
+    logic [p_width-1:0] slot0_data_q, slot1_data_q;
     logic accept_input, accept_output;
 
-    assign o_ready = !tail_valid;
-    assign o_valid = head_valid;
-    assign o_data = head_data;
-    assign accept_input = i_valid && o_ready;
-    assign accept_output = o_valid && i_ready;
+    assign o_ready = ready_q;
+    assign o_valid = valid_q;
+    assign o_data = rd_ptr_q ? slot1_data_q : slot0_data_q;
+    assign accept_input = i_valid && ready_q;
+    assign accept_output = valid_q && i_ready;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            head_valid <= 1'b0;
-            tail_valid <= 1'b0;
-        end else if (accept_output) begin
-            head_valid <= tail_valid || accept_input;
-            tail_valid <= 1'b0;
-        end else if (accept_input) begin
-            head_valid <= 1'b1;
-            tail_valid <= head_valid;
+            valid_q  <= 1'b0;
+            ready_q  <= 1'b1;
+            wr_ptr_q <= 1'b0;
+            rd_ptr_q <= 1'b0;
+        end else begin
+            if (accept_input) begin
+                wr_ptr_q <= ~wr_ptr_q;
+            end
+            if (accept_output) begin
+                rd_ptr_q <= ~rd_ptr_q;
+            end
+            case ({accept_input, accept_output})
+                2'b10: begin
+                    valid_q <= 1'b1;
+                    ready_q <= !valid_q;
+                end
+                2'b01: begin
+                    valid_q <= !ready_q;
+                    ready_q <= 1'b1;
+                end
+                default: ;
+            endcase
         end
     end
 
-    // 数据寄存器随接收事件更新，有效标志控制复位后的可见内容。
+    // 数据槽寄存器无复位，仅由上游接收与写指针独立使能，切断 i_ready 反压扇出。
     always_ff @(posedge clk) begin
-        if (accept_output && tail_valid) begin
-            head_data <= tail_data;
-        end else if (accept_input && (!head_valid || accept_output)) begin
-            head_data <= i_data;
+        if (accept_input && !wr_ptr_q) begin
+            slot0_data_q <= i_data;
         end
-        if (accept_input && head_valid && !accept_output) begin
-            tail_data <= i_data;
+        if (accept_input && wr_ptr_q) begin
+            slot1_data_q <= i_data;
         end
     end
 endmodule

@@ -247,6 +247,7 @@ module ps_result_ring_bridge #(
     logic [p_ps_addr_width-1:0] wr_row_offset;
     logic [p_ps_addr_width-1:0] wr_addr_eff;
     logic [127:0]               wr_chunks [0:3];
+    (* keep = "true" *) wire logic [1:0] wr_bank_rot = (i_is_mode && !i_dw_enable) ? is_wr_row_q[1:0] : 2'd0;
     always_comb begin
         for (int g = 0; g < 4; g++) begin
             for (int lane = 0; lane < 4; lane++) begin
@@ -265,8 +266,16 @@ module ps_result_ring_bridge #(
         for (int b = 0; b < 4; b++) begin
             o_ram_wr_en_int[b]   = gemm_wr_fire;
             o_ram_wr_addr_int[b] = wr_addr_eff;
-            o_ram_wr_data_int[b] = (i_is_mode && !i_dw_enable) ?
-                wr_chunks[2'(b) - is_wr_row_q[1:0]] : wr_chunks[b];
+        end
+    end
+    for (genvar b = 0; b < 4; b++) begin : g_ram_wr_rot
+        always_comb begin
+            case (wr_bank_rot)
+                2'd0: o_ram_wr_data_int[b] = wr_chunks[(b + 0) & 3];
+                2'd1: o_ram_wr_data_int[b] = wr_chunks[(b + 3) & 3];
+                2'd2: o_ram_wr_data_int[b] = wr_chunks[(b + 2) & 3];
+                2'd3: o_ram_wr_data_int[b] = wr_chunks[(b + 1) & 3];
+            endcase
         end
     end
 
@@ -343,10 +352,16 @@ module ps_result_ring_bridge #(
     assign is_grant_if_not_busy       = is_fetch_req_active;
     assign is_sram_batch4             = i_fetch_batch_sel;
     assign is_sram_g                  = is_req_g;
+    // 先按 rsp_is_sub_q 在 4 个 bank 内并行选出 32-bit 字（4x32 LUT6），再旋转至 4 路 IS 输出（4x32 LUT6），
+    // 避免 4 路各自展开 16:1 交叉开关。
+    logic [31:0] is_bank_word [0:3];
+    for (genvar b = 0; b < 4; b++) begin : g_is_bank_word
+        assign is_bank_word[b] = ram_rd_data_eff[b][rsp_is_sub_q*32 +: 32];
+    end
     always_comb begin
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             is_rsp_data[lane] = (lane < 4) ?
-                $signed(ram_rd_data_eff[2'(rsp_is_g_q + 2'(lane))][rsp_is_sub_q*32 +: 32]) :
+                $signed(is_bank_word[2'(rsp_is_g_q + 2'(lane))]) :
                 32'sd0;
         end
     end
@@ -359,17 +374,26 @@ module ps_result_ring_bridge #(
     assign o_dw_meta_offset  = rsp_dw_offset_q;
     assign o_dw_meta_min     = rsp_dw_min_q;
     assign o_dw_meta_max     = rsp_dw_max_q;
-    always_comb begin
-        for (int lane = 0; lane < p_compute_lanes; lane++) begin
-            if (rsp_is_dw_q) begin
-                o_fetch_rsp_data_int[lane] = rsp_dw_data_q[lane];
-            end else if (rsp_is_mode_q) begin
-                o_fetch_rsp_data_int[lane] = is_rsp_data[lane];
-            end else begin
-                o_fetch_rsp_data_int[lane] = $signed(
-                    ram_rd_data_eff[2'((32'(rsp_bank_q) << BANK_BATCH_SHIFT) + (32'(lane) >> 2))][(lane & 3)*32 +: 32]
-                );
+    for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_fetch_rsp_out
+        if (p_compute_lanes == 8) begin : g_lane8
+            localparam int unsigned p_lo_bank = (lane >> 2);
+            localparam int unsigned p_hi_bank = p_lo_bank + 2;
+            localparam int unsigned p_word    = (lane & 3);
+            wire logic signed [31:0] ws_lane_word = rsp_bank_q[0] ?
+                $signed(ram_rd_data_eff[p_hi_bank][p_word*32 +: 32]) :
+                $signed(ram_rd_data_eff[p_lo_bank][p_word*32 +: 32]);
+            if (lane < 4) begin : g_lo
+                assign o_fetch_rsp_data_int[lane] = rsp_is_dw_q ? rsp_dw_data_q[lane] :
+                    (rsp_is_mode_q ? is_rsp_data[lane] : ws_lane_word);
+            end else begin : g_hi
+                // 高 4 路在 IS 模式下恒为 0：6 输入（dw, is, bank[0], dw_data, bank1, bank3）单级 LUT6 归并。
+                assign o_fetch_rsp_data_int[lane] = rsp_is_dw_q ? rsp_dw_data_q[lane] :
+                    (rsp_is_mode_q ? 32'sd0 : ws_lane_word);
             end
+        end else begin : g_lane_gen
+            assign o_fetch_rsp_data_int[lane] = rsp_is_dw_q ? rsp_dw_data_q[lane] :
+                (rsp_is_mode_q ? is_rsp_data[lane] :
+                    $signed(ram_rd_data_eff[2'((32'(rsp_bank_q) << BANK_BATCH_SHIFT) + (32'(lane) >> 2))][(lane & 3)*32 +: 32]));
         end
     end
 
@@ -488,12 +512,22 @@ module ps_result_ring_bridge #(
         end
 
         case ({is_slot_push, is_slot_pop})
-            2'b10:   is_free_slots_n = is_free_slots_q - (SLOT_W + 1)'(1);
-            2'b01:   is_free_slots_n = is_free_slots_q + (SLOT_W + 1)'(1);
-            default: is_free_slots_n = is_free_slots_q;
+            2'b10: begin
+                is_free_slots_n     = is_free_slots_q - (SLOT_W + 1)'(1);
+                is_free_slots_eff_n = (is_wr_active_n && (is_free_slots_q > (SLOT_W + 1)'(1))) ?
+                    (is_free_slots_q - (SLOT_W + 1)'(2)) : (is_free_slots_q - (SLOT_W + 1)'(1));
+            end
+            2'b01: begin
+                is_free_slots_n     = is_free_slots_q + (SLOT_W + 1)'(1);
+                is_free_slots_eff_n = is_wr_active_n ?
+                    is_free_slots_q : (is_free_slots_q + (SLOT_W + 1)'(1));
+            end
+            default: begin
+                is_free_slots_n     = is_free_slots_q;
+                is_free_slots_eff_n = (is_wr_active_n && (is_free_slots_q != '0)) ?
+                    (is_free_slots_q - (SLOT_W + 1)'(1)) : is_free_slots_q;
+            end
         endcase
-        is_free_slots_eff_n = (is_wr_active_n && (is_free_slots_n != '0)) ?
-            (is_free_slots_n - (SLOT_W + 1)'(1)) : is_free_slots_n;
     end
 
     // 主状态与指针更新
@@ -746,7 +780,13 @@ module ps_result_ring_bridge #(
         end
         if (o_fetch_grant && o_fetch_is_dw) begin
             for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                rsp_dw_data_q[lane] <= dw_q_acc_q[dw_rd_ptr_q][4'((32'(i_fetch_batch_sel) << LANE_SHIFT) + lane)];
+                if (p_compute_lanes == 8) begin
+                    rsp_dw_data_q[lane] <= i_fetch_batch_sel[0] ?
+                        dw_q_acc_q[dw_rd_ptr_q][lane + 8] :
+                        dw_q_acc_q[dw_rd_ptr_q][lane];
+                end else begin
+                    rsp_dw_data_q[lane] <= dw_q_acc_q[dw_rd_ptr_q][4'((32'(i_fetch_batch_sel) << LANE_SHIFT) + lane)];
+                end
             end
         end
     end

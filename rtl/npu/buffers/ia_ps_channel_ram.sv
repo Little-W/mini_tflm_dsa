@@ -549,7 +549,7 @@ module ia_ps_channel_ram #(
                 (split_mode ? (|s_rd_req) : bank0_sub_rd_req);
             (* keep = "true" *) wire s_wr_en = split_mode ? s_wr_en_split : bank0_sub_wr_en;
 
-            regfile #(.p_data_width(128), .p_depth(p_half_rows), .p_addr_width(p_half_bits), .p_write_unit(8)) u_ia_sub_ram (
+            regfile #(.p_data_width(128), .p_depth(p_half_rows), .p_addr_width(p_half_bits), .p_write_unit(8), .p_ram_style("block")) u_ia_sub_ram (
                 .clk(clk), .i_wr_en(s_wr_en), .i_wr_addr(s_wr_addr),
                 .i_wr_data(s_wr_data), .i_wr_mask(s_wr_mask),
                 .i_rd_en(s_rd_en), .i_rd_addr(s_rd_addr), .o_rd_data(bank0_sub_rd_data[sub])
@@ -563,7 +563,7 @@ module ia_ps_channel_ram #(
         assign ia_ram_i_wr_data = ia_bank_write_data[0];
         assign ia_ram_i_wr_mask = ia_bank_write_mask[0];
         assign ia_bank_read_data[0] = ia_ram_o_rd_data;
-        regfile #(.p_data_width(128), .p_depth(p_rows), .p_addr_width(p_row_bits), .p_write_unit(8)) u_ia_ram (
+        regfile #(.p_data_width(128), .p_depth(p_rows), .p_addr_width(p_row_bits), .p_write_unit(8), .p_ram_style("block")) u_ia_ram (
             .clk(clk), .i_wr_en(ia_ram_i_wr_en), .i_wr_addr(ia_ram_i_wr_addr),
             .i_wr_data(ia_ram_i_wr_data), .i_wr_mask(ia_ram_i_wr_mask),
             .i_rd_en(ia_ram_i_rd_en), .i_rd_addr(ia_ram_i_rd_addr), .o_rd_data(ia_ram_o_rd_data)
@@ -648,7 +648,7 @@ module ia_ps_channel_ram #(
                 assign ps_segment_read_data[channel][bank] = ram_o_rd_data;
                 assign sp_bank_chunk_rd_data[bank][channel] = ram_o_rd_data;
 
-                regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8)) u_ram (
+                regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8), .p_ram_style("block")) u_ram (
                     .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
                     .i_wr_data(ram_i_wr_data), .i_wr_mask(ram_i_wr_mask),
                     .i_rd_en(ram_i_rd_en), .i_rd_addr(ram_i_rd_addr), .o_rd_data(ram_o_rd_data)
@@ -679,7 +679,7 @@ module ia_ps_channel_ram #(
                 assign ps_segment_read_data[channel][bank] = ram_o_rd_data;
                 assign sp_bank_chunk_rd_data[bank][channel] = ram_o_rd_data;
 
-                regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8)) u_ram (
+                regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8), .p_ram_style("block")) u_ram (
                     .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
                     .i_wr_data(ram_i_wr_data), .i_wr_mask(ram_i_wr_mask),
                     .i_rd_en(ram_i_rd_en), .i_rd_addr(ram_i_rd_addr), .o_rd_data(ram_o_rd_data)
@@ -711,8 +711,14 @@ module ia_ps_channel_ram #(
             end
         end
 
+        logic [p_sp_slice_bits-1:0] sp_bank_slice_rd [p_banks];
+        assign sp_bank_slice_rd[0] = '0;
+        for (genvar sb_r = 1; sb_r < p_banks; sb_r++) begin : g_sp_chunk_mux
+            assign sp_bank_slice_rd[sb_r] =
+                sp_bank_chunk_rd_data[sb_r][sp_rd_chunk_q][sl*p_sp_slice_bits +: p_sp_slice_bits];
+        end
         assign o_sp_rd_data[sl*p_sp_slice_bits +: p_sp_slice_bits] =
-            sp_bank_chunk_rd_data[sp_rd_phys_bank_q][sp_rd_chunk_q][sl*p_sp_slice_bits +: p_sp_slice_bits];
+            sp_bank_slice_rd[sp_rd_phys_bank_q];
     end
 
 `ifdef NPU_SIM_ASSERT
