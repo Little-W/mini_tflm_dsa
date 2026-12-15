@@ -61,6 +61,7 @@ if {[file isfile [file join $flow_dir export_sources.tcl]]} {
         [file join $npu_root conv axi_read conv_axi_span_reader.sv] \
         [file join $npu_root dma window conv_window_queue.sv] \
         [file join $npu_root dma window s16_window_coalesce.sv] \
+        [file join $npu_root conv im2col conv_im2col_cache.sv] \
         [file join $npu_root conv im2col conv_im2col_frontend.sv] \
         [file join $npu_root conv im2col geometry conv_im2col_geometry.sv] \
         [file join $npu_root conv im2col descriptor conv_im2col_descriptor.sv] \
