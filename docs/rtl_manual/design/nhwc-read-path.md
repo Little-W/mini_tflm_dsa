@@ -220,6 +220,6 @@ ia_wide_im2col = run_compact
 - [仲裁器传递宽通道选择](../../../rtl/npu/dma/block/axi_block_dma_arbiter.sv#L743)。
 - [DMA 描述符及输出宽度选择](../../../rtl/npu/dma/block/axi_dual_block_dma.sv#L291)。
 - [前端缓存读取宽度](../../../rtl/npu/conv/im2col/conv_im2col_frontend.sv#L66)。
-- [通道范围、字边界、掩码及格式化](../../../rtl/npu/conv/im2col/stream/conv_im2col_stream.sv#L760)。
+- [通道范围、字边界、掩码及格式化](../../../rtl/npu/conv/im2col/conv_im2col_stream.sv#L760)。
 - [缓存请求与响应处理](../../../rtl/npu/dma/cache/request/conv_cache_request_path.sv)。
 - [缓存行填充及宽数据存储](../../../rtl/npu/dma/cache/conv_windowed_cache.sv#L912)。

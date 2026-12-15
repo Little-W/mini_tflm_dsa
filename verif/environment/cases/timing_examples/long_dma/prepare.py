@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[3]
 out = root / "build/timing_examples/long_dma"
 helpers = runpy.run_path(str(root / "scripts/rtl/source_files.py"))
 sources = helpers["with_dependencies"]([
-    root / "rtl/npu/conv/conv_im2col_pkg.sv",
+    root / "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
     root / "rtl/npu/dma/block/axi_dual_block_dma.sv",
     Path(__file__).resolve().parent / "long_dma_tb.sv",
 ], root)

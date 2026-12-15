@@ -27,7 +27,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     texts = {'reference': read_rtl_source(f'{args.reference}:{SOURCE}', cwd=ROOT, text=True),
              'current': (ROOT / SOURCE).read_text()}
-    package = ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv'
+    package = ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
     (out / package.name).write_bytes(package.read_bytes())
     cases = {}
     for label, text in texts.items():

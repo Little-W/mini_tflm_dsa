@@ -17,7 +17,7 @@ WS Conv 由 `ia_loader` 请求 im2col，IS Conv 由 `kernel_loader` 请求 im2co
 | `conv_serial_divmod` / `conv_stream_formatter` | `rtl/npu/conv/im2col/conv_im2col_common_ops.sv` | 共享 Radix-4（2-bit/cycle）串行除模器与 Stage 2 流式字节提取及有符号零点校正器 |
 | `conv_windowed_cache` | `rtl/npu/dma/cache/conv_windowed_cache.sv` | 原始图像两路组相联窗口缓存、单周期清零元数据、1-bit PLRU 替换、两项顺序预取与需求晋升（整合原元数据、预取与请求路径子模块） |
 | `conv_sdp_ram` | `rtl/npu/dma/cache/conv_sdp_ram.sv` | 具有独立读写宽度的多 bank 同步缓存数据存储 |
-| `conv_window_queue` / `s16_window_coalesce` | `rtl/npu/dma/window/conv_window_queue.sv` | VCE 窗口描述符预取队列、目标标签保序维护与 S16 跨字旋转合并器 |
+| `conv_window_queue` / `s16_window_coalesce` | `rtl/npu/dma/conv_window_queue.sv` | VCE 窗口描述符预取队列、目标标签保序维护与 S16 跨字旋转合并器 |
 | `npu_local_sram_router` | `rtl/axi_top/npu_local_sram_router.sv` | `0xF000_0000` 片上地址窗拦截、64 位与 128 位协议桥接及外部 AXI 直通 |
 | `ia_loader` / `kernel_loader` | `rtl/npu/loaders/` | 按有效元素掩码接收矩阵行并管理计算缓冲 |
 | `npu_top` / `npu_axil_top` | `rtl/npu/top/npu_top.sv`、`rtl/axi_top/npu_axil_top.sv` | 任务配置、WS/IS 角色、`C_DW` 读通道复用、片上地址路由集成与整项任务完成控制 |
@@ -196,7 +196,7 @@ DMA 返回的局部行始终表示输出空间位置 `p`，局部列表示展开
 
 ### 6.4 `conv_window_queue` 保序交付与 `s16_window_coalesce`
 
-[`conv_window_queue.sv`](../rtl/npu/dma/window/conv_window_queue.sv) 为 VCE 深度卷积与空间池化提供深度为 4（`DEPTH = 4`）的有序描述符队列与标签追踪机制：
+[`conv_window_queue.sv`](../rtl/npu/dma/conv_window_queue.sv) 为 VCE 深度卷积与空间池化提供深度为 4（`DEPTH = 4`）的有序描述符队列与标签追踪机制：
 
 - **预取准备寄存器与末拍零气泡接力**：队列内部通过异步读 `regfile` 保存各条描述符的 `(p0, q0, cols)`，并在前一项发射的同时经 `conv_window_data_select` 提前装载下一项至准备寄存器 `descriptor_prepared_data` / `descriptor_prepared_cols`；`frontend_valid` 同时判断在途槽位空余（`frontend_slot_available`）与当前在途窗口末拍握手（`frontend_tail_accept`），允许在连续单拍窗口下每周期无缝发射新描述符。
 - **目标标签保序维护**：`u_tags` 按入队指针 `tail` 记录每条请求的 `req_tag`（标识 `vector_operand_store` 目标预取槽），出队侧始终以队首指针 `head` 驱动 `rsp_tag`，直至 `retire = rsp_valid && rsp_ready && rsp_last` 完成后才递增 `head`，确保多拍响应与错误响应均严格按请求顺序交付至正确目标槽位。

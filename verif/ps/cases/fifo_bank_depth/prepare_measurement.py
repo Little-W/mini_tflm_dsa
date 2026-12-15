@@ -34,7 +34,7 @@ def main():
     cases, hashes = {}, {}
     for label in ('reference', 'current'):
         sources = [wrapper]
-        for relative, current in (('rtl/npu/writeback/oa_writer.sv', 'rtl/npu/writeback/writer/oa_writer.sv'),
+        for relative, current in (('rtl/npu/writeback/oa_writer.sv', 'rtl/npu/writeback/oa_writer.sv'),
                                   ('rtl/npu/writeback/vec_s8_to_fifo.sv', 'rtl/npu/writeback/s8/vec_s8_to_fifo.sv')):
             path = out / (label + '_' + Path(relative).name)
             content = read_rtl_source(args.reference + ':' + relative, cwd=ROOT) \

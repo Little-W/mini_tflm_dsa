@@ -57,7 +57,7 @@ def main() -> None:
     reference = out / 'reference.sv'
     reference.write_text(old.replace('module conv_next_use_predictor', 'module reference_predictor'))
     sources = []
-    for relative in ('rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/common/onehot_check.sv',
+    for relative in ('rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/common/onehot_check.sv',
                      'rtl/common/parallel_prefix_add.sv'):
         if (reference_root / relative).read_bytes() != (source_root / relative).read_bytes():
             raise ValueError(f'两侧依赖内容不同：{relative}')

@@ -54,8 +54,8 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    files = resolve([ROOT / "rtl/npu/conv/conv_im2col_pkg.sv",
-                     ROOT / "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+    files = resolve([ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
+                     ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv",
                      current_rtl_path(SOURCE, root=ROOT)], ROOT)
     files.append(ROOT / "include/conv_im2col_prepared_tile.svh")
     hashes, snapshots = {}, {}

@@ -17,7 +17,7 @@
 下文先说明完整的数学关系，再说明分块、快速计算和字边界。
 
 接口和参数见 [conv_im2col_frontend.sv](../../../rtl/npu/conv/im2col/conv_im2col_frontend.sv#L22)，
-配置字段见 [conv_im2col_pkg.sv](../../../rtl/npu/conv/conv_im2col_pkg.sv#L5)。
+配置字段见 [conv_im2col_pkg.sv](../../../rtl/npu/conv/im2col/conv_im2col_pkg.sv#L5)。
 
 ## 2. 两个索引各自表示什么
 
@@ -269,5 +269,5 @@ wr_row=1: 0, 0, 0, 0, 5, 6, 9, 10
 16 位样本占两个字节，因此其字内覆盖范围与 8 位样本不同。
 当发生填充时，输出零不依赖缓存字。
 
-逐通道字范围与掩码计算见 [conv_im2col_stream.sv](../../../rtl/npu/conv/im2col/stream/conv_im2col_stream.sv#L760)；
+逐通道字范围与掩码计算见 [conv_im2col_stream.sv](../../../rtl/npu/conv/im2col/conv_im2col_stream.sv#L760)；
 缓存字复用与读取请求的关系见[地址推进与数据复用图](../figures/conv/im2col-data-reuse.png)。

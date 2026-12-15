@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import read_rtl_source
 
 SOURCE = 'rtl/axi_top/npu_axil_reg_if.sv'
-PACKAGE = ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv'
+PACKAGE = ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
 
 
 def main():

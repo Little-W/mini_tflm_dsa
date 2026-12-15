@@ -64,7 +64,7 @@ assign equivalent=(request_retire==(request_pending ? window_retirement(request_
 endmodule
 """)
     script=out/"proof.ys"
-    script.write_text("read_slang --top retirement_proof "+shlex.quote(str(ROOT/"rtl/npu/conv/conv_im2col_pkg.sv"))+" "+
+    script.write_text("read_slang --top retirement_proof "+shlex.quote(str(ROOT/"rtl/npu/conv/im2col/conv_im2col_pkg.sv"))+" "+
                       shlex.quote(str(miter))+"\nprep -top retirement_proof -flatten\n"
                       "sat -verify -prove equivalent 1 -show-inputs -show-outputs\n")
     log_path=out/"formal.log"
@@ -104,7 +104,7 @@ endmodule
 logic [2:0][31:0] retirement_value;
 """+body+"endmodule\n")
         cases={name:{"top":"retirement_"+name,"sources":[
-            str(ROOT/"rtl/npu/conv/conv_im2col_pkg.sv"),str(path)],
+            str(ROOT/"rtl/npu/conv/im2col/conv_im2col_pkg.sv"),str(path)],
             "options":[],"configuration":{}} for name,path in
             (("reference",reference_calc),("current",current_calc))}
         cases_path=out/"calculation_cases.json"

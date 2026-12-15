@@ -30,15 +30,15 @@ flowchart LR
 | 文件 | 职责 |
 |---|---|
 | `rtl/npu/top/npu_output_pipeline.sv` | 桥接、量化、打包、F1-A 融合与写回的顶层互连，以及 `i_vec_add_*` 与 `fuse_hold_fetch` 仲裁 |
-| `rtl/npu/writeback/bridge/ps_result_ring_bridge.sv` | Shared PS SRAM 环形结果池、并发水位线、IS 4-bank 循环转置、WS 原地覆写 RLE 段队列与 DW 两项直通队列 |
+| `rtl/npu/writeback/ps_result_ring_bridge.sv` | Shared PS SRAM 环形结果池、并发水位线、IS 4-bank 循环转置、WS 原地覆写 RLE 段队列与 DW 两项直通队列 |
 | `rtl/npu/writeback/requant/vec_requant.sv` | 参数装载、主动窄 Fetch 调度、两级输入寄存、共享边界移位链、多客户端通道复用与窄流输出 |
 | `rtl/npu/writeback/requant/requant_compute_lane.sv` | 单通道 INT8/INT16/NMSIS 宽模式量化运算、有效位控制与 Lane 0 标量旁路 |
 | `rtl/npu/writeback/requant/requant_shared_multiplier.sv` | 共享四路 16 位部分积乘法器（3:2 CSA 与 48 位原生加法器），支持 32×32 与 NMSIS 48×16 |
 | `rtl/npu/writeback/requant/requant_shift_pipeline.sv` | 粗（32/16/8 位）与细（4/2/1 位）两级算术右移、最近偶数舍入及可选 Lane 0 八位随机舍入 |
-| `rtl/npu/writeback/packer/requant_to_oa_packer.sv` | 无 BRAM 实时打包/拆分与 1 项输出 Skid 缓冲，切断写回组合反压链 |
-| `rtl/npu/writeback/fusion/npu_fusion_add.sv` | F1-A Conv2D + `ADD_S8` 写回流式残差融合模块（未启用时零周期组合旁路） |
-| `rtl/npu/writeback/writer/oa_writer.sv` | GEMM 与 VCE 2D 统一 DMA 写回控制，并向 `npu_fusion_add` 提供分块几何信息 |
-| `rtl/npu/writeback/requant_pkg.sv` | 参数预处理函数（`requant_prepare_multiplier`、`requant_prepare_amount`）与公共流水延迟常量 |
+| `rtl/npu/writeback/requant_to_oa_packer.sv` | 无 BRAM 实时打包/拆分与 1 项输出 Skid 缓冲，切断写回组合反压链 |
+| `rtl/npu/writeback/npu_fusion_add.sv` | F1-A Conv2D + `ADD_S8` 写回流式残差融合模块（未启用时零周期组合旁路） |
+| `rtl/npu/writeback/oa_writer.sv` | GEMM 与 VCE 2D 统一 DMA 写回控制，并向 `npu_fusion_add` 提供分块几何信息 |
+| `rtl/npu/writeback/requant/requant_pkg.sv` | 参数预处理函数（`requant_prepare_multiplier`、`requant_prepare_amount`）与公共流水延迟常量 |
 | `rtl/npu/writeback/writeback_helpers.sv` | 写回比较器、分组行差值、末块/末组判定与舍入加法等辅助子模块 |
 
 ## 2. `ps_result_ring_bridge` 桥接机制

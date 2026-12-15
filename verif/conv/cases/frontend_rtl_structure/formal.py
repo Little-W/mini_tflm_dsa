@@ -15,7 +15,7 @@ from rtl_reference import read_rtl_source, current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = [
-    'rtl/npu/conv/conv_im2col_pkg.sv',
+    'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
     'rtl/npu/dma/cache/conv_read_cache.sv',
     'rtl/npu/dma/cache/conv_sdp_ram.sv',
     'rtl/npu/dma/cache/conv_next_use_predictor.sv',

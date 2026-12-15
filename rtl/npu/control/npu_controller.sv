@@ -26,6 +26,8 @@
 //    - 2'b01: 无效/不支持的配置（非法参数组合）
 //    - 2'b10: 必需资源缺失或指针为 0
 //
+`default_nettype none
+
 module npu_controller #(
     parameter int unsigned WEIGHT_WIDTH = 16,  // 权重数据宽度
     parameter int unsigned DATA_WIDTH   = 16,  // IA数据宽度
@@ -63,11 +65,11 @@ module npu_controller #(
     input wire [REG_WIDTH-1:0] rhs_col_stride_b /* 右操作数相邻存储行的字节步长 */,  // B row stride       (MULT_RHS_ROW_STRIDE)
 
     //==== Control Signals ====
-    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_ia,       // IA Loader 配置初始化（单拍）
-    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_weight,   // Kernel Loader 配置初始化（单拍）
-    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_bias,     // Bias Loader 配置初始化（单拍）
-    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_requant,  // Vec Requant 配置初始化（单拍）
-    (* equivalent_register_removal = "no", max_fanout = 64 *) output reg init_cfg_oa,       // OA Writer 配置初始化（单拍）
+    output wire init_cfg_ia,       // IA Loader 配置初始化（单拍）
+    output wire init_cfg_weight,   // Kernel Loader 配置初始化（单拍）
+    output wire init_cfg_bias,     // Bias Loader 配置初始化（单拍）
+    output wire init_cfg_requant,  // Vec Requant 配置初始化（单拍）
+    output wire init_cfg_oa,       // OA Writer 配置初始化（单拍）
 
     //==== Compute Core Interface ====
     input wire partial_sum_calc_over,  // 部分和计算结束
@@ -79,8 +81,8 @@ module npu_controller #(
     input  wire ps_frame_ready = 1'b1 /* 部分和存储已准备接收当前帧 */,
 
     //==== Weight Loader Interface ====
-    output reg  weight_commit /* 提交当前驻留操作数块用于阵列计算 */,
-    output reg  send_weight_trigger,  // 权重发送触发
+    output wire  weight_commit /* 提交当前驻留操作数块用于阵列计算 */,
+    output wire  send_weight_trigger,  // 权重发送触发
     input  wire weight_sending_done,  // 权重发送完成
     input  wire weight_data_valid,    // 权重数据有效
     input  wire weight_resident = 1'b0 /* 所需驻留操作数已保存于阵列 */,
@@ -99,10 +101,33 @@ module npu_controller #(
     input  wire oa_calc_over,      // OA计算完成
 
     //==== Task Completion Handshake Interface ====
-    output reg        done_valid,  // 任务完成有效信号
+    output wire        done_valid,  // 任务完成有效信号
     input  wire       done_ready,  // 任务完成接收就绪信号
-    output reg  [1:0] err_code   // 完成状态码: 00=正常, 01=配置错误, 10=资源缺失
+    output wire  [1:0] err_code   // 完成状态码: 00=正常, 01=配置错误, 10=资源缺失
 );
+    // -----------------------------------------------------------------------------
+    // 内部控制输出寄存器（经连续赋值驱动 output wire 端口，满足显式 wire 端口规范）
+    // -----------------------------------------------------------------------------
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_ia_q;
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_weight_q;
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_bias_q;
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_requant_q;
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_oa_q;
+    logic weight_commit_q;
+    logic send_weight_trigger_q;
+    logic done_valid_q;
+    logic [1:0] err_code_q;
+
+    assign init_cfg_ia          = init_cfg_ia_q;
+    assign init_cfg_weight      = init_cfg_weight_q;
+    assign init_cfg_bias        = init_cfg_bias_q;
+    assign init_cfg_requant     = init_cfg_requant_q;
+    assign init_cfg_oa          = init_cfg_oa_q;
+    assign weight_commit        = weight_commit_q;
+    assign send_weight_trigger  = send_weight_trigger_q;
+    assign done_valid           = done_valid_q;
+    assign err_code             = err_code_q;
+
 
     // 状态机定义 (7 reachable states encoded in 3 bits; unreachable WEIGHT_WAIT removed)
     typedef enum logic [2:0] {
@@ -183,31 +208,31 @@ module npu_controller #(
     endfunction
 
     // 状态寄存器
-	    always_ff @(posedge clk or negedge rst_n) begin
-	        if (!rst_n) begin
-	            current_state     <= IDLE;
-	            error_type        <= 2'b00;
-	            compute_tail_count <= '0;
-	        end else begin
-	            current_state <= next_state;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) begin
+                current_state     <= IDLE;
+                error_type        <= 2'b00;
+                compute_tail_count <= '0;
+            end else begin
+                current_state <= next_state;
 
-		            if (current_state == IDLE && calc_start) begin
-	                // 在收到 calc_start 时检查参数配置
-	                error_type        <= get_error_type();
-		            end
+                    if (current_state == IDLE && calc_start) begin
+                    // 在收到 calc_start 时检查参数配置
+                    error_type        <= get_error_type();
+                    end
 
-	            if (current_state == INIT) begin
-	                compute_tail_count <= '0;
-	            end else begin
-		                case ({send_ia_trigger, compute_tail_done})
+                if (current_state == INIT) begin
+                    compute_tail_count <= '0;
+                end else begin
+                        case ({send_ia_trigger, compute_tail_done})
                         2'b10: compute_tail_count <= compute_tail_count + 1'b1;
                         2'b01: compute_tail_count <= compute_tail_count - 1'b1;
                         default: ;
                     endcase
 
-	            end
-	        end
-	    end
+                end
+            end
+        end
 
     // Loading fills the inactive bank. Selection follows physical input rows,
     // while activation admission retains PS, parameter, and output capacity checks.
@@ -237,26 +262,26 @@ module npu_controller #(
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if(!rst_n) begin
-            init_cfg_ia<=0; init_cfg_weight<=0; init_cfg_bias<=0;
-            init_cfg_requant<=0; init_cfg_oa<=0;
-            send_weight_trigger<=0; weight_commit<=0;
-            shadow_inflight<=0; shadow_ready<=0; resident_used<=0; err_code<=0;
+            init_cfg_ia_q<=0; init_cfg_weight_q<=0; init_cfg_bias_q<=0;
+            init_cfg_requant_q<=0; init_cfg_oa_q<=0;
+            send_weight_trigger_q<=0; weight_commit_q<=0;
+            shadow_inflight<=0; shadow_ready<=0; resident_used<=0; err_code_q<=0;
         end else begin
-            init_cfg_ia<=0; init_cfg_weight<=0; init_cfg_bias<=0;
-            init_cfg_requant<=0; init_cfg_oa<=0;
-            send_weight_trigger<=prefetch_now;
-            weight_commit<=commit_now;
+            init_cfg_ia_q<=0; init_cfg_weight_q<=0; init_cfg_bias_q<=0;
+            init_cfg_requant_q<=0; init_cfg_oa_q<=0;
+            send_weight_trigger_q<=prefetch_now;
+            weight_commit_q<=commit_now;
             if(prefetch_now) shadow_inflight<=1;
             if(shadow_inflight && weight_sending_done) begin
                 shadow_inflight<=0; shadow_ready<=1;
             end
             if(commit_now) shadow_ready<=0;
             if(reuse_stationary_now) resident_used<=1;
-            if(current_state==IDLE) err_code<=0;
-            if(current_state==ERROR) err_code<=error_type;
+            if(current_state==IDLE) err_code_q<=0;
+            if(current_state==ERROR) err_code_q<=error_type;
             if(current_state==INIT) begin
-                init_cfg_ia<=1; init_cfg_weight<=1; init_cfg_bias<=1;
-                init_cfg_requant<=1; init_cfg_oa<=1;
+                init_cfg_ia_q<=1; init_cfg_weight_q<=1; init_cfg_bias_q<=1;
+                init_cfg_requant_q<=1; init_cfg_oa_q<=1;
                 shadow_inflight<=0; shadow_ready<=0; resident_used<=0;
             end
         end
@@ -265,7 +290,9 @@ module npu_controller #(
         (current_state==WEIGHT_START && (shadow_ready || (weight_resident && !resident_used)));
     assign sa_ready=current_state==IDLE;
     always_ff @(posedge clk or negedge rst_n) begin
-        if(!rst_n) done_valid<=0;
-        else done_valid<=oa_calc_over || current_state==WAIT_DONE || current_state==ERROR;
+        if(!rst_n) done_valid_q<=0;
+        else done_valid_q<=oa_calc_over || current_state==WAIT_DONE || current_state==ERROR;
     end
 endmodule
+
+`default_nettype wire

@@ -44,8 +44,8 @@ def main():
     out,work,env=prepare_output(parser,args.out,'window_dma_fifo',group='conv')
     observer_tool=runpy.run_path(str(ROOT/'verif/monitors/support/sources.py'))
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    common=[SNAPSHOT/'rtl/npu/conv/conv_im2col_pkg.sv',
-            SNAPSHOT/'rtl/npu/conv/vector_engine_pkg.sv',ROOT/'verif/dma/ordered_window/window_dma_top.sv']
+    common=[SNAPSHOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
+            SNAPSHOT/'rtl/npu/vector/vector_engine_pkg.sv',ROOT/'verif/dma/ordered_window/window_dma_top.sv']
     profiles=[]
     for name,source in [('reference',REFERENCE),('candidate',candidate)]:
         target=out/name;target.mkdir()

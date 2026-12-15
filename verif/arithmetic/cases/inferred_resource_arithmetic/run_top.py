@@ -54,7 +54,7 @@ def main():
         "prefetch_address_sum": match(r"\bweight_prefetch_base\s*<=\s*(.*?);", reference),
     }
     new = {name: match(r"\b" + name + r"\s*=\s*(.*?);", current) for name in OUTPUTS}
-    package = (ROOT / "rtl/npu/conv/conv_im2col_pkg.sv").read_text()
+    package = (ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv").read_text()
     if "logic [15:0] group_c, group_offset;" not in package:
         raise ValueError("卷积组字段宽度发生变化")
     def fields(text):

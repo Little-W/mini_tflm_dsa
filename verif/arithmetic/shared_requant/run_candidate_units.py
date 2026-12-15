@@ -27,7 +27,7 @@ CASES = {
         HERE / "tb_factor_input_miter.sv",
     ], "FACTOR_MITER_PASS"),
     "shared_miter": ("tb_shared_dw", [
-        ROOT / "rtl/npu/writeback/requant_pkg.sv",
+        ROOT / "rtl/npu/writeback/requant/requant_pkg.sv",
         ROOT / "rtl/common/arithmetic/parallel_prefix_add.sv",
         ROOT / "rtl/common/compare/unsigned_compare.sv",
         ROOT / "rtl/common/compare/add_equal_reduce.sv",

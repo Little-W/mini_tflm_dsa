@@ -68,7 +68,7 @@ def main():
     root, reference, out = args.source_root.resolve(), args.reference_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [current_rtl_path(FRONTEND, root=root), reference / FRONTEND,
-               root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"]
+               root / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv"]
     hashes = {str(path): digest(path) for path in sources}
     candidate, original = sources[0].read_text(), sources[1].read_text()
     helper = re.search(r"(?m)^module conv_im2col_tile_context\b.*?endmodule", candidate, re.S)

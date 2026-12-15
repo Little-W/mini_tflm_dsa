@@ -76,7 +76,7 @@ module offset_clamp_proof(
   assign equivalent=(current_observed==reference_observed) && (current_observed[31:0]==oracle_observed);
 endmodule
 """)
-    packages = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", ROOT / "rtl/npu/conv/vector_engine_pkg.sv"]
+    packages = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", ROOT / "rtl/npu/vector/vector_engine_pkg.sv"]
     import pyosys
     library = Path(pyosys.__file__).parent / "share/xilinx/cells_sim.v"
     model = re.search(r"^module LUT6_2\b.*?^endmodule", library.read_text(), re.M | re.S)[0]

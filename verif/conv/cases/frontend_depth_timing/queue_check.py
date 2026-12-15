@@ -144,7 +144,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     proof = out / 'proof.sv'
     proof.write_text(PROOF)
-    paths = [source_root / 'rtl/npu/dma/window/conv_window_queue.sv', source_root / 'rtl/common/regfile.v', proof]
+    paths = [source_root / 'rtl/npu/dma/conv_window_queue.sv', source_root / 'rtl/common/regfile.v', proof]
     hashes = {str(path): digest(path) for path in paths}
     records = []
     for depth in args.depths:

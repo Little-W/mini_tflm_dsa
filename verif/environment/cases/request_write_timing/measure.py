@@ -105,7 +105,7 @@ def main():
          HERE / 'reference/conv_im2col_request_pipeline_reference.sv'),
         ('current', 'conv_im2col_request_pipeline', ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv'),
     ]:
-        sources = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', source]
+        sources = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', source]
         if label == 'reference':
             sources.append(HERE / 'reference/conv_im2col_request_payload_reference.sv')
             sources.append(HERE / 'reference/conv_im2col_row_lookahead_reference.sv')

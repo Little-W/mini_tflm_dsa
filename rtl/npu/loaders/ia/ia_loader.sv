@@ -464,8 +464,8 @@ module ia_loader #(
 
     // ---- ctrl ↔ cache_mgr （L1组级接口）----
     logic                                   cache_l1_start;
-	    logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cache_l1_slot_start;
-	    logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cache_l1_slot_end;
+        logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cache_l1_slot_start;
+        logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] cache_l1_slot_end;
     logic                                   cache_l1_is_init;
     logic                                   cache_l1_calc_done;
     logic        [           ROW_CNT_W-1:0] cache_slot_rows     [ SLOT_BLOCKS];
@@ -480,7 +480,7 @@ module ia_loader #(
     logic                                   cache_l1_calc_done_q;
 
     // ---- tile_loader ↔ cache_mgr（写端口）----
-	    logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] tl_wr_slot;
+        logic        [((SLOT_BLOCKS <= 1) ? 1 : $clog2(SLOT_BLOCKS))-1:0] tl_wr_slot;
     logic        [        $clog2(SIZE)-1:0] tl_wr_row;
     logic        [        $clog2(SIZE)-1:0] tl_wr_col_base;
     logic signed [          DATA_WIDTH-1:0] tl_wr_data          [DMA_LANES];

@@ -88,7 +88,7 @@ def main():
     comparison = None
     if a.reference_engine:
         comparison_sources, comparison = prepare_reference(
-            a.reference_engine, source_root/'rtl/npu/conv/vector/vector_engine.sv', out, phase=a.reference_phase)
+            a.reference_engine, source_root/'rtl/npu/vector/vector_engine.sv', out, phase=a.reference_phase)
         svsrc += comparison_sources
     primitive_options=[]
     primitive_sha256=None

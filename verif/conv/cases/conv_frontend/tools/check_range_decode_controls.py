@@ -86,7 +86,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     path = current_rtl_path(SOURCE, root=ROOT)
-    package = ROOT / 'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
+    package = ROOT / 'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv'
     helper = ROOT / 'rtl/common/onehot_mux.sv'
     hashes = {str(p.relative_to(ROOT)): digest(p) for p in (path, package, helper)}
     original = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'],

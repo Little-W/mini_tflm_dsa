@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 ADDRESS = Path('rtl/npu/conv/vector_engine_address.sv')
-PACKAGE = Path('rtl/npu/conv/vector_engine_pkg.sv')
+PACKAGE = Path('rtl/npu/vector/vector_engine_pkg.sv')
 
 
 def digest(path: Path) -> str:

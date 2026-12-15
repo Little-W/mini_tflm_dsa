@@ -33,7 +33,7 @@ def main():
     engine=json.loads(summary.read_text())
     if not engine.get('passed') or engine.get('reference_revision')!=args.reference_rev:
         raise RuntimeError('PE 接入检查未完成或参考版本不一致')
-    for name in ('rtl/npu/conv/vector/vector_engine.sv','rtl/npu/conv/vector/vector_pe.sv'):
+    for name in ('rtl/npu/vector/vector_engine.sv','rtl/npu/conv/vector/vector_pe.sv'):
         path=root/name
         if engine['source_sha256'].get(str(path))!=digest(path):
             raise RuntimeError('PE 接入检查的源码已变化')

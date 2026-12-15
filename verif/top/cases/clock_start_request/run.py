@@ -111,7 +111,7 @@ for source in interface_sources:
  if end is None:raise RuntimeError('Cannot locate child interface: '+str(source))
  target=gate_out/(source.stem+'_ports.sv');target.write_text(text[:end.end()]+'\nendmodule\n');shells.append(target)
 bench=ROOT/'test/conv_dma/operand_drain/tb_clock_gate_reset.sv'
-gate_sources=[args.source_root/'rtl/npu/conv/conv_im2col_pkg.sv',args.source_root/'rtl/npu/conv/vector_engine_pkg.sv',*shells,args.source_root/relative,bench]
+gate_sources=[args.source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',args.source_root/'rtl/npu/vector/vector_engine_pkg.sv',*shells,args.source_root/relative,bench]
 with(gate_out/'build.log').open('w')as f:subprocess.run(['iverilog','-g2012','-s','tb_clock_gate_reset','-o',str(gate_out/'simulation.vvp'),*map(str,gate_sources)],stdout=f,stderr=subprocess.STDOUT,check=True)
 r=subprocess.run(['vvp',str(gate_out/'simulation.vvp')],text=True,capture_output=True,timeout=60)
 (gate_out/'run.log').write_text(r.stdout+r.stderr);r.check_returncode()

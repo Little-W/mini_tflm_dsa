@@ -172,7 +172,7 @@ $$
 
 ### F1-A 写回流式残差融合
 
-`rtl/npu/writeback/fusion/npu_fusion_add.sv` 实现面向 `Conv2D + ADD_S8` 残差块的写回流式融合单元，串联于 `requant_to_oa_packer` 与 `oa_writer` 之间。当 `cfg_fuse_add_en` 为 0 或处于向量任务时，该模块提供零周期组合旁路；当 `cfg_fuse_add_en` 为 1 且运行矩阵卷积任务时，写回融合通路接管输出分块，无需将卷积输出先写回主存储器再启动独立 `ADD_S8` 任务。
+`rtl/npu/writeback/npu_fusion_add.sv` 实现面向 `Conv2D + ADD_S8` 残差块的写回流式融合单元，串联于 `requant_to_oa_packer` 与 `oa_writer` 之间。当 `cfg_fuse_add_en` 为 0 或处于向量任务时，该模块提供零周期组合旁路；当 `cfg_fuse_add_en` 为 1 且运行矩阵卷积任务时，写回融合通路接管输出分块，无需将卷积输出先写回主存储器再启动独立 `ADD_S8` 任务。
 
 软件通过五个专用寄存器配置融合参数：`REG_FUSE_CTRL`（`0x15c`，包含融合使能位、8 位有符号输出零点以及激活裁剪上下限）、`REG_FUSE_RHS_BASE`（`0x160`，残差支路张量基地址）、`REG_FUSE_ZP`（`0x164`，两个 9 位有符号输入零点 `in1_zp` 与 `in2_zp`）、`REG_FUSE_OUT_MULT`（`0x168`，输出量化乘数）以及 `REG_FUSE_OUT_SHIFT`（`0x16c`，三个 6 位移位量 `s0_shift`、`s1_shift`、`s2_shift`）；主分支卷积输出与残差支路输入的量化乘数分别复用向量加法器既有的两个 32 位输入乘数寄存器（`0x0cc` 与 `0x0d4`）。
 
@@ -187,11 +187,11 @@ $$
 
 ### 64 位对齐向量加法突发单元
 
-`rtl/npu/conv/vector/vector_subsystem.sv` 中的 `vector_add_s8_burst` 模块为 64 位 AXI4 总线与 4 通道重量化配置提供对齐 `ADD_S8` 快速路径。当独立 `ADD_S8` 任务满足 8 字节地址对齐及长度要求时，该单元接管向量引擎控制，每次突发读写处理最多 8 拍（64 字节，按 2 个子批次、每子批次 8 组、每组 4 通道组织），并依据输入输出地址低位自动按 4 KiB 边界裁剪单次突发长度。模块内部使用 8 × 64 位缓冲 `buf_a`（原地复用存放输出）、8 × 64 位缓冲 `buf_b` 与 8 项 4 通道 32 位累加缓冲 `buf_acc`，在流水第 6 拍提前预读 `buf_acc` 至寄存器 `acc_wb_rd_q`，将读多路选择与 32 位加法器分隔至不同时钟周期。
+`rtl/npu/vector/vector_subsystem.sv` 中的 `vector_add_s8_burst` 模块为 64 位 AXI4 总线与 4 通道重量化配置提供对齐 `ADD_S8` 快速路径。当独立 `ADD_S8` 任务满足 8 字节地址对齐及长度要求时，该单元接管向量引擎控制，每次突发读写处理最多 8 拍（64 字节，按 2 个子批次、每子批次 8 组、每组 4 通道组织），并依据输入输出地址低位自动按 4 KiB 边界裁剪单次突发长度。模块内部使用 8 × 64 位缓冲 `buf_a`（原地复用存放输出）、8 × 64 位缓冲 `buf_b` 与 8 项 4 通道 32 位累加缓冲 `buf_acc`，在流水第 6 拍提前预读 `buf_acc` 至寄存器 `acc_wb_rd_q`，将读多路选择与 32 位加法器分隔至不同时钟周期。
 
 ### 向量引擎源与目的地址安全重叠检查
 
-`rtl/npu/conv/vector/vector_control.sv` 中的 `vector_config_check` 模块在范围检查阶段计算源地址与目的地址差值 `range_delta_q = range_base_q - output_base`，并据此放宽安全反向重叠限制（`safe_overlap_ok`），支持在片上暂存区或主存储器中紧凑复用张量缓冲区：
+`rtl/npu/vector/vector_control.sv` 中的 `vector_config_check` 模块在范围检查阶段计算源地址与目的地址差值 `range_delta_q = range_base_q - output_base`，并据此放宽安全反向重叠限制（`safe_overlap_ok`），支持在片上暂存区或主存储器中紧凑复用张量缓冲区：
 
 1. **`ADD_S8` 算子**：对第一输入（`range_index == 1`）与第二输入（`range_index == 2`），满足 `output_base <= input_base`（`range_delta_q[32] == 1'b0`）即允许重叠。
 2. **`SOFTMAX_S8` 算子**：对输入张量（`range_index == 1`），满足 `output_base <= input_base` 即允许重叠。

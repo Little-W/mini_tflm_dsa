@@ -11,7 +11,7 @@ version=sys.argv[2] if len(sys.argv)>2 else "v1"
 if version not in ("v1","v2"):
     raise ValueError("unsupported candidate version")
 if version=="v2": directory=directory/"v2"
-sources=[root/"rtl/npu/writeback/requant_pkg.sv", directory/"requant_shared_multiplier.sv",
+sources=[root/"rtl/npu/writeback/requant/requant_pkg.sv", directory/"requant_shared_multiplier.sv",
          directory/"vec_requant.sv",directory/"requant_compute_lane.sv",directory/"requant_group_buffer.sv",
          root/"test/requant_time_share/tb.sv",root/"test/requant_time_share/main.cpp",
          root/"test/monitors/requant_group_buffer_observer.sv"]

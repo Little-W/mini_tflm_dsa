@@ -59,7 +59,7 @@ def main():
         reference = out / 'reference_address.sv'
         reference.write_text(read_rtl_source(args.reference + ':rtl/npu/conv/vector_engine_address.sv', cwd=ROOT, text=True))
         cases = {name: {'top': 'vector_engine',
-                       'sources': [str(current_rtl_path('rtl/npu/conv/vector/vector_engine.sv', root=ROOT)), str(source)],
+                       'sources': [str(current_rtl_path('rtl/npu/vector/vector_engine.sv', root=ROOT)), str(source)],
                        'options': options,
                        'configuration': '16 通道、8 PE、64 位总线、共享存储、本地量化'}
                  for name, source in (('reference', reference),

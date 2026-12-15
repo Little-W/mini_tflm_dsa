@@ -13,7 +13,7 @@ NPU 的 RTL 架构演进与时序收敛以 ASIC 面积、触发器开销和工�
 
 ### `vector_add_s8_burst` 面积与时序协同优化
 
-提交 `e7541ded` 在 `rtl/npu/conv/vector/vector_subsystem.sv` 中对独立 8 位有符号逐元素加法突发单元 `vector_add_s8_burst` 及准入判定逻辑 `add_burst_elig_chk` 实施 ASIC 面积与时序协同重构：
+提交 `e7541ded` 在 `rtl/npu/vector/vector_subsystem.sv` 中对独立 8 位有符号逐元素加法突发单元 `vector_add_s8_burst` 及准入判定逻辑 `add_burst_elig_chk` 实施 ASIC 面积与时序协同重构：
 
 - 将单次突发块尺寸由 128 字节（16 拍）收缩为 64 字节（8 拍），改为 2 × 8 组交错子批次执行。
 - 原地复用 `buf_a` 承担输出打包缓冲，以紧凑标量寄存器替换完整配置结构体寄存器，大幅压缩触发器阵列的位宽与深度。

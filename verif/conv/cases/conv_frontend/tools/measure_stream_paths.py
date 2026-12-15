@@ -15,7 +15,7 @@ from netlist_metrics import analyze, connected_paths, register_origins
 
 
 def configuration_bits():
-    source = (ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv').read_text()
+    source = (ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv').read_text()
     body = re.search(r'typedef struct packed \{(.*?)\} conv_cfg_t;', source, re.S).group(1)
     body = re.sub(r'//[^\n]*', '', body)
     fields = []

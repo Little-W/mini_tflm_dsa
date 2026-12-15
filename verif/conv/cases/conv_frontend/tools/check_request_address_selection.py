@@ -193,7 +193,7 @@ def main():
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = [current_rtl_path(p, root=root) for p in (FRONTEND, STREAM, DESCRIPTOR, Path("rtl/common/onehot_mux.sv"))]
-    sources.append(root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv")
+    sources.append(root / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv")
     sources.append(Path(__file__).resolve())
     sources.append(Path(__file__).with_name("check_request_qualification.py"))
     hashes = {str(p): digest(p) for p in sources}

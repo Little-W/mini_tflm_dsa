@@ -40,7 +40,7 @@ def main():
         test=Path(__file__).with_name('tb_window_direct_cancel.sv')
         top,marker,count='tb_window_direct_cancel','WINDOW_DIRECT_CANCEL_PASS',12
     rtl=runpy.run_path(str(repo/'scripts/rtl/source_files.py'))['with_dependencies'](
-        [repo/'rtl/npu/conv/conv_im2col_pkg.sv',test],repo)
+        [repo/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',test],repo)
     wrapper=ROOT/'veri/sim/run_simv_lxc.sh'
     tracked=[*rtl,simulator,Path(__file__).resolve(),repo/'scripts/rtl/source_files.py']
     if args.backend=='vcs': tracked.append(wrapper)

@@ -49,7 +49,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sources = {
-        'predictor': ['rtl/npu/conv/conv_im2col_pkg.sv',
+        'predictor': ['rtl/npu/conv/im2col/conv_im2col_pkg.sv',
             'rtl/npu/dma/cache/conv_next_use_predictor.sv', 'rtl/common/onehot_check.sv'],
         'guard': ['rtl/npu/conv/conv_axi_read_guard.sv'],
     }

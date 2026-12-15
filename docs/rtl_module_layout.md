@@ -40,11 +40,11 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
-| `rtl/npu/writeback/bridge/ps_result_ring_bridge.sv` | 共享部分和 SRAM 统一结果池、并发水位线控制、输入驻留模式转置读取与深度可分离卷积双槽直通队列 | 747 |
+| `rtl/npu/writeback/ps_result_ring_bridge.sv` | 共享部分和 SRAM 统一结果池、并发水位线控制、输入驻留模式转置读取与深度可分离卷积双槽直通队列 | 747 |
 | `rtl/npu/writeback/requant/vec_requant.sv` | 主动窄拉取重量化引擎，按计算通道并行度从结果桥接流水取数，统一服务矩阵计算、深度可分离卷积与向量标量/加法复用 | 1,244 |
-| `rtl/npu/writeback/packer/requant_to_oa_packer.sv` | 无块随机存储器单拍打包器，将窄通道量化结果组装为对齐总线宽度的直连数据拍 | 321 |
-| `rtl/npu/writeback/fusion/npu_fusion_add.sv` | 写回流式残差融合单元（`Conv2D + ADD_S8`），预取残差分支并分时复用重量化加法通路，未使能时零周期旁路 | 452 |
-| `rtl/npu/writeback/writer/oa_writer.sv` | 统一输出激活写回控制器，按二维行列布局生成带字节掩码的 DMA 写回命令，同时支持矩阵与向量引擎写回 | 786 |
+| `rtl/npu/writeback/requant_to_oa_packer.sv` | 无块随机存储器单拍打包器，将窄通道量化结果组装为对齐总线宽度的直连数据拍 | 321 |
+| `rtl/npu/writeback/npu_fusion_add.sv` | 写回流式残差融合单元（`Conv2D + ADD_S8`），预取残差分支并分时复用重量化加法通路，未使能时零周期旁路 | 452 |
+| `rtl/npu/writeback/oa_writer.sv` | 统一输出激活写回控制器，按二维行列布局生成带字节掩码的 DMA 写回命令，同时支持矩阵与向量引擎写回 | 786 |
 
 ### 片上共享存储与缓冲
 
@@ -55,7 +55,7 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 | `rtl/npu/buffers/ia_ps_channel_ram.sv` | 三路动态分区统一片上 SRAM（输入激活、四通道条带化部分和与跨层暂存区），配置期完成物理存储体互斥划分 | 706 |
 | `rtl/npu/buffers/ia_ps_shared_ram.sv` | 输入激活与部分和共享片上存储阵列，提供两端口输入激活与四端口部分和的动态分体仲裁与低深度读返回复用 | 687 |
 | `rtl/npu/buffers/vector_shared_store.sv` | 向量引擎独占任务期间的共享存储适配器，复用输入激活区存放权重并复用四通道部分和端口存放 INT32 结果行 | 251 |
-| `rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv` | 部分和宽位宽先入先出队列、帧长度记录与同步回放控制 | 256 |
+| `rtl/npu/buffers/ps_buffer_wide_fifo.sv` | 部分和宽位宽先入先出队列、帧长度记录与同步回放控制 | 256 |
 
 ### 卷积展开前端与向量计算子系统
 
@@ -64,13 +64,13 @@ NPU 硬件设计按控制面、片上存储、计算引擎、输出写回与总�
 | 文件 | 职责 | 行数 |
 | --- | --- | ---: |
 | `rtl/npu/conv/im2col/conv_im2col_frontend.sv` | 硬件图像转列前端顶层，协调几何步长、窗口描述符准备、输出数据流与预取控制 | 1,653 |
-| `rtl/npu/conv/conv_im2col_frontend_pkg.sv` | 图像转列前端状态类型与公共结构体定义 | 32 |
-| `rtl/npu/conv/vector/vector_subsystem.sv` | 向量计算子系统顶层，整合向量引擎、16 位偏置加载器、16 位深度可分离卷积后端与 8 位加法突发写回 | 1,835 |
-| `rtl/npu/conv/vector/vector_engine.sv` | 向量算术数据通路、规约运算单元、结果槽位管理与写回组装 | 1,920 |
-| `rtl/npu/conv/vector/vector_control.sv` | 向量任务配置与范围检查、循环位置推进、计算阶段状态机与错误排空控制 | 2,011 |
-| `rtl/npu/conv/vector/vector_address.sv` | 空间坐标边界、窗口读取请求资格、DMA 地址生成与区间合法性校验 | 1,316 |
-| `rtl/npu/conv/vector/vector_operand_store.sv` | 向量输入窗口、权重、量化参数及累加结果的片上缓冲与存储体映射 | 1,328 |
-| `rtl/npu/conv/vector_engine_control_pkg.sv` | 向量控制状态类型与状态资格辅助函数 | 55 |
+| `rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv` | 图像转列前端状态类型与公共结构体定义 | 32 |
+| `rtl/npu/vector/vector_subsystem.sv` | 向量计算子系统顶层，整合向量引擎、16 位偏置加载器、16 位深度可分离卷积后端与 8 位加法突发写回 | 1,835 |
+| `rtl/npu/vector/vector_engine.sv` | 向量算术数据通路、规约运算单元、结果槽位管理与写回组装 | 1,920 |
+| `rtl/npu/vector/vector_control.sv` | 向量任务配置与范围检查、循环位置推进、计算阶段状态机与错误排空控制 | 2,011 |
+| `rtl/npu/vector/vector_address.sv` | 空间坐标边界、窗口读取请求资格、DMA 地址生成与区间合法性校验 | 1,316 |
+| `rtl/npu/vector/vector_operand_store.sv` | 向量输入窗口、权重、量化参数及累加结果的片上缓冲与存储体映射 | 1,328 |
+| `rtl/npu/vector/vector_engine_control_pkg.sv` | 向量控制状态类型与状态资格辅助函数 | 55 |
 
 ### DMA 搬运与窗口缓存
 

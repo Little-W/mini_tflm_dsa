@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "rtl/npu/conv/conv_im2col_frontend.sv"
-PACKAGE = "rtl/npu/conv/conv_im2col_pkg.sv"
+PACKAGE = "rtl/npu/conv/im2col/conv_im2col_pkg.sv"
 INPUTS = {
     "c": "conv_im2col_pkg::conv_cfg_t",
     **{name: "logic [31:0]" for name in (

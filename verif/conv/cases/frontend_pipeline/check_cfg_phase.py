@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     runtime=ROOT/'rtl/npu/conv/im2col/control/conv_im2col_runtime_registers.sv'
-    stream=ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    stream=ROOT/'rtl/npu/conv/im2col/conv_im2col_stream.sv'
     text=runtime.read_text(); ports=[]
     for line in text.splitlines():
         match=re.match(r'\s*input wire (.+?)\s+(\w+),?\s*//',line)

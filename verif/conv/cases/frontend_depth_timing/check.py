@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = 'rtl/npu/conv/conv_im2col_frontend.sv'
-PACKAGE = 'rtl/npu/conv/conv_im2col_pkg.sv'
+PACKAGE = 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
 HELPERS = ('rtl/common/add_equal.sv', 'rtl/common/parallel_prefix_add.sv')
 
 

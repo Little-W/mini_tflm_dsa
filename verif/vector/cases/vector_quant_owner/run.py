@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+ENGINE = Path('rtl/npu/vector/vector_engine.sv')
 REFERENCE_ENGINE = Path('rtl/npu/conv/vector_engine.sv')
 KEPT = ('state', 'depthwise', 'spatial', 'global_pool', 'load_kind')
 DW_STATES = (0, 1, 2, 3, 4, 5, 6, 20, 21, 30, 31, 36, 42, 43, 47)

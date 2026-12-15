@@ -66,7 +66,7 @@ def main():
   assign equal=vector_hadamard == (pe_op == vector_engine_pkg::PE_MUL);
 endmodule
 ''')
-    packages=[root/'rtl/npu/conv/conv_im2col_pkg.sv',root/'rtl/npu/conv/vector_engine_pkg.sv']
+    packages=[root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',root/'rtl/npu/vector/vector_engine_pkg.sv']
     script=out/'mode_decoder.ys'
     script.write_text('read_slang --top mode_decoder '+shlex.join(map(str,packages+[wrapper]))+
                       '\nprep -top mode_decoder -flatten\nsat -verify -prove equal 1 -show-inputs -show-outputs\n')

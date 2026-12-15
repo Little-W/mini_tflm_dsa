@@ -32,7 +32,7 @@ def main():
     resolve=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     if args.dma:
         top='axi_dual_block_dma'
-        sources=resolve([ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',
+        sources=resolve([ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                          ROOT/'rtl/npu/dma/block/axi_dual_block_dma.sv'],ROOT)
         parameters=dict(DATA_WIDTH=16,SIZE=64,BUS_WIDTH=64,DATA_LANES=8,REG_WIDTH=32,
             CACHE_BLOCKS=32,DMA_MAX_BYTES=2048,READ_OUTSTANDING=4,WRITE_OUTSTANDING=4,

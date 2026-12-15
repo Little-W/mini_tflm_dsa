@@ -58,7 +58,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    package = ROOT/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
+    package = ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv'
     context = ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_tile_context.sv'
     inputs = [args.frontend.resolve(), args.descriptor.resolve(), package, context]
     hashes = {str(path): digest(path) for path in inputs}

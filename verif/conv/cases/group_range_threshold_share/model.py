@@ -9,7 +9,7 @@ import re
 import sys
 
 ROOT=Path(__file__).resolve().parents[4]
-GROUP=Path('rtl/npu/conv/im2col/stream/group_ranges/conv_im2col_group_ranges.sv')
+GROUP=Path('rtl/npu/conv/im2col/conv_im2col_group_ranges.sv')
 INTERVAL=Path('rtl/npu/conv/im2col/stream/group_ranges/conv_channel_outside_interval.sv')
 WRAP=Path('rtl/npu/conv/im2col/stream/group_ranges/conv_channel_wrap_threshold.sv')
 COMPARE=Path('rtl/npu/conv/im2col/stream/group_ranges/conv_channel_range_compare.sv')

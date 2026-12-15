@@ -32,9 +32,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     root = args.source_root.resolve()
     reference = subprocess.check_output(['git', 'show', f'{args.reference}:{SOURCE}'], cwd=ROOT)
-    current_source = root / 'rtl/npu/conv/vector/vector_engine.sv'
+    current_source = root / 'rtl/npu/vector/vector_engine.sv'
     current = current_source.read_bytes()
-    packages = [root / 'rtl/npu/conv/conv_im2col_pkg.sv', root / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', root / 'rtl/npu/vector/vector_engine_pkg.sv']
     dependencies = packages + [p for p in sorted((root / 'rtl/npu/conv').rglob('*.sv'))
                                if p not in packages and p != current_source]
     dependencies += [p for p in sorted((root / 'rtl/common').iterdir()) if p.suffix in ('.v', '.sv')]

@@ -19,7 +19,7 @@ p.add_argument('--source-root',type=Path,required=True)
 p.add_argument('--out',type=Path,required=True)
 a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
 source=current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=a.source_root)
-package=a.source_root/'rtl/npu/conv/conv_im2col_pkg.sv'
+package=a.source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
 text=source.read_text();digest=hashlib.sha256(source.read_bytes()).hexdigest()
 function=re.search(r'  function automatic logic \[4:0\] power_shift\(.*?  endfunction',text,re.S).group(0)
 start=text.index('  // 形状、移位量和连续通道条件随配置保存')

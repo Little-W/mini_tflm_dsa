@@ -94,7 +94,7 @@ endmodule
     for line_bytes in (1, 2, 8, 12, 16, 32, 64, 128, 256):
         script = out / f"line{line_bytes}.ys"
         script.write_text("read_slang --top arithmetic_miter -GLINE_BYTES=" + str(line_bytes) + " " +
-                          shlex.quote(str(ROOT / "rtl/npu/conv/conv_im2col_pkg.sv")) + " " +
+                          shlex.quote(str(ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv")) + " " +
                           shlex.quote(str(harness)) + "\nprep -top arithmetic_miter -flatten\n" +
                           "sat -verify -prove equivalent 1 -show-inputs -show-outputs\n")
         log_path = out / f"line{line_bytes}.log"

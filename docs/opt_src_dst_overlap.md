@@ -49,7 +49,7 @@
 
 ### 区间相交检测与错误拒绝机制
 
-在向量计算引擎内部，`rtl/npu/conv/vector/vector_control.sv` 中的 `vector_config_check` 状态机在任务启动前对所有输入读取区间与输出写入区间执行严格的地址范围校验。状态机首先在 `CALCULATE` 与 `CAPTURE` 阶段复用单个 16 × 16 乘法器计算出输出张量、输入张量、权重以及空间安全余量对应的字节长度；随后在 `RANGE_SELECT`、`RANGE_ADD` 与 `RANGE_COMPARE` 阶段遍历索引 `range_index = 0..5`（索引 `0` 为输出区间 `output_base`，索引 `1` 为主输入区间 `input_base`，索引 `2` 为右操作数、权重或查找表区间 `rhs_base`，索引 `3` 至 `5` 分别为深度可分离卷积的偏置 `bias_base`、量化乘数 `multiplier_base` 与量化移位 `shift_base`）。
+在向量计算引擎内部，`rtl/npu/vector/vector_control.sv` 中的 `vector_config_check` 状态机在任务启动前对所有输入读取区间与输出写入区间执行严格的地址范围校验。状态机首先在 `CALCULATE` 与 `CAPTURE` 阶段复用单个 16 × 16 乘法器计算出输出张量、输入张量、权重以及空间安全余量对应的字节长度；随后在 `RANGE_SELECT`、`RANGE_ADD` 与 `RANGE_COMPARE` 阶段遍历索引 `range_index = 0..5`（索引 `0` 为输出区间 `output_base`，索引 `1` 为主输入区间 `input_base`，索引 `2` 为右操作数、权重或查找表区间 `rhs_base`，索引 `3` 至 `5` 分别为深度可分离卷积的偏置 `bias_base`、量化乘数 `multiplier_base` 与量化移位 `shift_base`）。
 
 对每个启用的读取区间 `range_index != 0`，硬件计算 33 位右端地址 `range_end_q = range_base_q + range_bytes_q` 与 33 位地址差值 `range_delta_q = {1'b0, range_base_q} - {1'b0, cfg.output_base}`，并定义：
 

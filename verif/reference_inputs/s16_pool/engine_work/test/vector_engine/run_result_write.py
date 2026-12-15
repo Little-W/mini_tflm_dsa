@@ -75,8 +75,8 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
-    sources = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", ROOT / "rtl/npu/conv/vector_engine_pkg.sv"]
+    source_path = ROOT / "rtl/npu/vector/vector_engine.sv"
+    sources = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", ROOT / "rtl/npu/vector/vector_engine_pkg.sv"]
     for label in ("reference", "candidate"):
         source = read_rtl_source(args.reference_rev + ":rtl/npu/conv/vector_engine.sv", cwd=ROOT, text=True) if label == "reference" else source_path.read_text()
         path = out / (label + ".sv")

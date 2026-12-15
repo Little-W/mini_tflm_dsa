@@ -28,7 +28,7 @@ def stream_branch(source):
 
 def byte_module(lanes, current):
     suffix = 'current' if current else 'reference'
-    body = stream_branch((ROOT / 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv').read_text()) if current else \
+    body = stream_branch((ROOT / 'rtl/npu/conv/im2col/conv_im2col_stream.sv').read_text()) if current else \
         (REFERENCE / 'stream_byte_step.svh').read_text()
     if not current:
         body = body.replace('conv_group_range_select #', 'conv_group_range_select_reference #')

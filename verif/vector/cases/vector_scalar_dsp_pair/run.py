@@ -22,7 +22,7 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=ROOT / 'rtl/npu/conv/registered_multiplier_s32.sv')
+    parser.add_argument('--source', type=Path, default=ROOT / 'rtl/common/arithmetic/registered_multiplier_s32.sv')
     parser.add_argument('--reference', type=Path, default=HERE / 'reference_multiplier.sv')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--iverilog', default='iverilog')

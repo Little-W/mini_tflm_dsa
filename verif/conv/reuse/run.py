@@ -69,7 +69,7 @@ for kind in ['frontend']:
             raise RuntimeError('测试台或仿真配置与已审核诊断不一致')
         config_hashes=review_config.get('configuration_sha256',{})
         required_config={'rtl/npu/conv/im2col/conv_im2col_frontend.sv',
-                         'rtl/npu/conv/conv_im2col_pkg.sv','rtl/npu/conv/conv_im2col_frontend_pkg.sv'}
+                         'rtl/npu/conv/im2col/conv_im2col_pkg.sv','rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv'}
         if set(config_hashes)!=required_config or any(
                 hashlib.sha256((ROOT/path).read_bytes()).hexdigest()!=value for path,value in config_hashes.items()):
             raise RuntimeError('设计配置与已审核诊断不一致')

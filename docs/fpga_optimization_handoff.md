@@ -28,11 +28,11 @@ FPGA 综合顶层为 `soc_top`，板级顶层为 `fpga_top`，器件为 Artix-7 
 
 | 优化项 | 所属模块与文件 | 关键改动 | 周期影响与收敛效果 |
 | --- | --- | --- | --- |
-| P0 | `vector_subsystem`（`rtl/npu/conv/vector/vector_subsystem.sv`） | 逐拍寄存 `add_burst_eligible_q`，以寄存后的资格标志驱动突发路径与常规引擎的启动门控 | 0 额外周期；切断 `lhs_base_int_reg -> addb_eligible -> start` 的 20 级启动级联 |
-| P1-C2 | `ps_result_ring_bridge`（`rtl/npu/writeback/bridge/ps_result_ring_bridge.sv`） | 预寄存当前 IS 读槽位基址（拆分为 `is_rd_base_lo_q`、`is_rd_base_hi_q`、`is_rd_base_hi_p1_q`）与末行号 `is_rd_last_row_q`，读地址仅执行低 4 位加法与高位二选一 | 0 额外周期；切断 `is_rd_slot_q -> 12 位进位链 -> BRAM 使能与地址` 组合深度 |
+| P0 | `vector_subsystem`（`rtl/npu/vector/vector_subsystem.sv`） | 逐拍寄存 `add_burst_eligible_q`，以寄存后的资格标志驱动突发路径与常规引擎的启动门控 | 0 额外周期；切断 `lhs_base_int_reg -> addb_eligible -> start` 的 20 级启动级联 |
+| P1-C2 | `ps_result_ring_bridge`（`rtl/npu/writeback/ps_result_ring_bridge.sv`） | 预寄存当前 IS 读槽位基址（拆分为 `is_rd_base_lo_q`、`is_rd_base_hi_q`、`is_rd_base_hi_p1_q`）与末行号 `is_rd_last_row_q`，读地址仅执行低 4 位加法与高位二选一 | 0 额外周期；切断 `is_rd_slot_q -> 12 位进位链 -> BRAM 使能与地址` 组合深度 |
 | P1-C3 | `vec_requant`（`rtl/npu/writeback/requant/vec_requant.sv`） | 以两级全寄存输入缓冲（`in_buf_*_q` 与 `skid_*_q`）替代带组合旁路的单槽缓冲，送入七级量化流水线的数据全部由本地寄存头槽 `in_buf_*_q` 驱动 | 彻底切断 BRAM 读出端口 `DOADO` 直通 `u_product` 乘法器入口的跨模块组合路径 |
 | P2-C5/C6 | `npu_matrix_engine`（`rtl/npu/top/npu_matrix_engine.sv`） | 寄存偏置基址非零标志 `bias_base_nonzero` 与 `controller_bias_base_nonzero`，并在 `frame_command_start` 拍预锁存 `frame_exec_bias_addr_q` 与 `frame_exec_bias_zero_q` | 0 额外周期；消除 32 位归约高扇出网络，切断 32 位偏置地址进位链至 `exec_bias_present` 与 BRAM 地址的 14 级路径 |
-| P2-S16 | `vector_subsystem`（`rtl/npu/conv/vector/vector_subsystem.sv`） | 在 `g_s16_spatial` 的 64 位偏置加法器出口插入单级 valid/ready 流水寄存器（`s16_qreq_valid_q`、`s16_qreq_tag_q`、`s16_qreq_acc_q`、`s16_qreq_mul_q`、`s16_qreq_shift_q`、`s16_qreq_min_q`、`s16_qreq_max_q`） | 保持 `ENABLE_VECTOR_S16_SPATIAL=1'b1`，切断 21 级 `wide_error_s1_q` 跨模块关键路径 |
+| P2-S16 | `vector_subsystem`（`rtl/npu/vector/vector_subsystem.sv`） | 在 `g_s16_spatial` 的 64 位偏置加法器出口插入单级 valid/ready 流水寄存器（`s16_qreq_valid_q`、`s16_qreq_tag_q`、`s16_qreq_acc_q`、`s16_qreq_mul_q`、`s16_qreq_shift_q`、`s16_qreq_min_q`、`s16_qreq_max_q`） | 保持 `ENABLE_VECTOR_S16_SPATIAL=1'b1`，切断 21 级 `wide_error_s1_q` 跨模块关键路径 |
 
 上述补丁完成后，完整 SoC Verilator 回归 4/4 全部以 0-LSB 误差通过（包含 ResNet-8、MobileNetV1、`verify_ops` 15/15 与 `mnist_cnn_hw`），零阶优化系统仿真同步通过。
 

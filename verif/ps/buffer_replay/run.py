@@ -25,7 +25,7 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rtl', type=Path, default=ROOT/'rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv')
+    parser.add_argument('--rtl', type=Path, default=ROOT/'rtl/npu/buffers/ps_buffer_wide_fifo.sv')
     parser.add_argument('--verilator', default='verilator')
     parser.add_argument('--out', type=Path)
     args = parser.parse_args()

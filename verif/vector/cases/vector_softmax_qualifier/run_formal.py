@@ -124,7 +124,7 @@ def main():
     primitive = re.search(r'^module LUT6\b.*?^endmodule', library.read_text(), re.M | re.S)[0]
     primitive_file = out / 'official_lut6.sv'
     primitive_file.write_text(re.sub(r'\bspecify\b.*?\bendspecify\b', '', primitive, flags=re.S) + '\n')
-    packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     report = {'reference_commit': subprocess.check_output(['git', 'rev-parse', args.reference], cwd=ROOT, text=True).strip(),
               'source_sha256': digest(current.encode()), 'reference_sha256': digest(reference.encode()),
               'outside_accumulator_block_unchanged': True, 'inputs_constrained': False,

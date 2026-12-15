@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+`default_nettype none
+
 package vector_engine_pkg; // 定义向量运算编码、任务与量化配置，并提供采样坐标推进函数。
   typedef enum logic [3:0] {
     DW_S8 = 4'd0, AVGPOOL_S8 = 4'd1, MAXPOOL_S8 = 4'd2,
@@ -39,3 +41,5 @@ package vector_engine_pkg; // 定义向量运算编码、任务与量化配置�
     advance_coordinate = !sum[18] && (|sum[17:16]) ? 18'sd65536 : sum[17:0];
   endfunction
 endpackage
+
+`default_nettype wire

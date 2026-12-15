@@ -27,7 +27,7 @@ expected={
     'rtl/npu/conv/im2col/descriptor/address/conv_descriptor_read_state.sv',
     'rtl/npu/conv/im2col/request/pipeline/conv_im2col_rank_stage.sv',
     'rtl/npu/conv/im2col/shared/conv_geometry_movement_add.sv',
-    'rtl/npu/conv/im2col/stream/group_ranges/conv_im2col_group_ranges.sv',
+    'rtl/npu/conv/im2col/conv_im2col_group_ranges.sv',
 }
 if set(changed)!=expected:raise RuntimeError(f'unexpected baseline differences: {changed}')
 shutil.copyfile(source/'vectors.txt',out/'vectors.txt')

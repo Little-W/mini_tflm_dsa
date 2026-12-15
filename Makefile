@@ -36,7 +36,7 @@ TFLM_APP ?= $(DEPLOY_TFLM_APP)
 
 UNIT_TESTS := axi_dual_block_dma axi_block_dma_arbiter ps_buffer compute_core npu_top
 UNIT_BUILD := $(ROOT)/build/verification/vcs/unit
-NPU_PACKAGES := $(ROOT)/rtl/npu/writeback/requant_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_pkg.sv $(ROOT)/rtl/npu/conv/conv_im2col_frontend_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_pkg.sv $(ROOT)/rtl/npu/conv/vector_engine_control_pkg.sv
+NPU_PACKAGES := $(ROOT)/rtl/npu/writeback/requant/requant_pkg.sv $(ROOT)/rtl/npu/conv/im2col/conv_im2col_pkg.sv $(ROOT)/rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv $(ROOT)/rtl/npu/vector/vector_engine_pkg.sv $(ROOT)/rtl/npu/vector/vector_engine_control_pkg.sv
 NPU_RTL := $(NPU_PACKAGES) $(filter-out $(NPU_PACKAGES),$(sort $(shell find $(ROOT)/rtl/npu -type f \( -name '*.sv' -o -name '*.v' \))))
 NPU_RTL += $(if $(filter 1,$(ASIC_SRAM)),$(ROOT)/asic/rtl/smic40_sram_1r1w.sv $(SRAM_ROOT)/RAMTP128X16/verilog/RAMTP128X16.v $(SRAM_ROOT)/RAMTP1024X16/verilog/RAMTP1024X16.v,)
 COMMON_RTL := $(sort $(shell find $(ROOT)/rtl/common -type f \( -name '*.v' -o -name '*.sv' \)))
@@ -45,7 +45,7 @@ BUFFER_RTL := $(ROOT)/rtl/npu/buffers
 DMA_RTL := $(ROOT)/rtl/npu/dma
 PS_CODEC_RTL := $(sort $(wildcard $(ROOT)/rtl/npu/ps_compact/*.sv))
 
-UNIT_DMA_PACKAGES := rtl/npu/conv/conv_im2col_pkg.sv rtl/npu/conv/conv_im2col_frontend_pkg.sv rtl/npu/conv/vector_engine_pkg.sv rtl/npu/conv/vector_engine_control_pkg.sv
+UNIT_DMA_PACKAGES := rtl/npu/conv/im2col/conv_im2col_pkg.sv rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv rtl/npu/vector/vector_engine_pkg.sv rtl/npu/vector/vector_engine_control_pkg.sv
 UNIT_DMA_RTL := $(UNIT_DMA_PACKAGES) $(filter-out $(UNIT_DMA_PACKAGES),$(sort $(shell find rtl/npu/conv rtl/npu/dma/cache rtl/npu/dma/window -type f \( -name '*.sv' -o -name '*.v' \)))) rtl/npu/dma/block/axi_linear_block_dma.sv rtl/npu/dma/dma_register_buffer.sv rtl/npu/dma/block/axi_write_page_guard.sv rtl/npu/dma/block/axi_dual_block_dma.sv $(COMMON_RTL)
 SRCS_axi_dual_block_dma := $(UNIT_DMA_RTL) verif/axi/cases/axi_dual_block_dma/tb_axi_dual_block_dma.sv
 SRCS_axi_block_dma_arbiter := $(UNIT_DMA_RTL) rtl/npu/dma/block/axi_block_dma_arbiter.sv verif/axi/cases/axi_block_dma_arbiter/tb_axi_block_dma_arbiter.sv

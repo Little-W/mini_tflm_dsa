@@ -41,7 +41,7 @@ models.write_text(header.format(name='format_original')+
     reference_body.replace('assign format_ready =','assign o_match =')+'endmodule\n'+
     header.format(name='format_grouped')+
     current_body.replace('assign format_ready =','assign o_match =')+'endmodule\n')
-SOURCES = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/common/zero_reduce.sv',
+SOURCES = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/common/zero_reduce.sv',
            ROOT / 'rtl/npu/conv/conv_im2col_format_match.sv', OUT / 'format_constant_functions.sv']
 
 

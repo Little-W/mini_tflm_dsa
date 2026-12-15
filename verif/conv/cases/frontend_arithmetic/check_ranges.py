@@ -141,7 +141,7 @@ def main():
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
     sources = dependencies(sources+[ROOT/'rtl/common/onehot_mux.sv',
                                    ROOT/'rtl/common/increment_equal.sv'], ROOT)
-    stream = overrides.get('conv_im2col_stream.sv', ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv')
+    stream = overrides.get('conv_im2col_stream.sv', ROOT/'rtl/npu/conv/im2col/conv_im2col_stream.sv')
     helper = overrides.get(names[0], ROOT/'rtl/npu/conv/im2col/stream'/names[0])
     reference = subprocess.check_output(['git', 'show', args.reference+':rtl/npu/conv/conv_im2col_stream.sv'],
                                         cwd=ROOT, text=True)

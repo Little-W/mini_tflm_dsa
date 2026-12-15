@@ -136,7 +136,7 @@ cases = []
 def run(name, model_path, options='', sequential=False):
     script = OUT / (name + '.ys')
     log = OUT / (name + '.log')
-    sources = dependencies(args.source_root, [args.source_root/'rtl/npu/conv/conv_im2col_pkg.sv',OUT/model_path])
+    sources = dependencies(args.source_root, [args.source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',OUT/model_path])
     script.write_text(f'read_slang -D SYNTHESIS=1 --top comparison {options} '+
                      shlex.join(map(str,sources))+'\n'
                      'prep -top comparison -flatten\n' +

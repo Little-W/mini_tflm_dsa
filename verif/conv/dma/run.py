@@ -30,8 +30,8 @@ def run_command(command, log, timeout=1200):
 
 
 def sources(tb, memory=False, source_root=ROOT):
-    package=ROOT/'rtl/npu/conv/conv_im2col_pkg.sv'
-    packages=[package,ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
+    package=ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
+    packages=[package,ROOT/'rtl/npu/vector/vector_engine_pkg.sv']
     result=packages+[p for p in sorted((ROOT/'rtl/npu/conv').rglob('*.sv')) if p not in packages]
     result+=sorted((ROOT/'rtl/npu/dma').rglob('*.sv'))
     if memory:result.append(ROOT/'verif/conv/npu/axi_memory.sv')

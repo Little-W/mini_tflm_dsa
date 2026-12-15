@@ -56,7 +56,7 @@ def main():
     if normalized(current.replace(new, old, 1)) != normalized(reference):
         raise RuntimeError('存在尚未比较的 RTL 修改')
     enums = re.search(r'  typedef enum logic \[5:0\].*?} state_t;', current, re.S)[0]
-    packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     proof = out / 'proof.sv'
     body = '''logic signed[31:0] r_data[TILE],n_data[TILE];
 logic [32*TILE-1:0] r_bits,n_bits;logic [4:0] modes;

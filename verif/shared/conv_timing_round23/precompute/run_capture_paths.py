@@ -22,7 +22,7 @@ def main():
     base=ROOT/'build/verification/conv_timing_round23/precompute/capture';base.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(prefix='run-',dir=base));print('OUTPUT_DIRECTORY',out,flush=True)
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies'](
-        [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',PIPE,TB],ROOT)
+        [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',PIPE,TB],ROOT)
     inputs={str(p):sha(p) for p in [*sources,Path(__file__),VCS,VERILATOR,WRAPPER]};results=[]
     for backend in ('vcs','verilator'):
         target=out/backend;target.mkdir();tmp=target/'tmp';tmp.mkdir()

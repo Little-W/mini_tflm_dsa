@@ -21,7 +21,7 @@ HELPER = "rtl/common/parallel_prefix_add.sv"
 CURRENT_PATHS = {DMA_FILES[0]: 'rtl/npu/conv/im2col/conv_im2col_frontend.sv',
                  DMA_FILES[3]: 'rtl/npu/dma/block/axi_dual_block_dma.sv',
                  DMA_FILES[4]: 'rtl/npu/dma/block/axi_linear_block_dma.sv',
-                 DMA_FILES[5]: 'rtl/npu/dma/window/conv_window_queue.sv'}
+                 DMA_FILES[5]: 'rtl/npu/dma/conv_window_queue.sv'}
 PROOFS = ("check", "stream_check", "stream_select_check", "address_check",
           "offset_check", "range_write_check", "range_four_state",
           "descriptor_pipeline_check", "prepared_address_check", "word_limit_check",

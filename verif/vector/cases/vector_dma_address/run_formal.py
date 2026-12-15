@@ -12,9 +12,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = [
-    'rtl/npu/conv/conv_im2col_pkg.sv',
-    'rtl/npu/conv/vector_engine_control_pkg.sv',
-    'rtl/npu/conv/vector_engine_pkg.sv',
+    'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
+    'rtl/npu/vector/vector_engine_control_pkg.sv',
+    'rtl/npu/vector/vector_engine_pkg.sv',
     'rtl/common/add_equal.sv',
     'rtl/common/parallel_prefix_add.sv',
     'rtl/common/unsigned_compare.sv',

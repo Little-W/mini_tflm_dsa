@@ -6,7 +6,7 @@
 
 ## 队列已满时释放窗口并接收新请求
 
-源码为 [conv_window_queue.sv](../../../rtl/npu/dma/window/conv_window_queue.sv)，测试为 [window_tb.sv](../../../verif/environment/cases/timing_examples/window_dma/window_tb.sv)，逐周期记录为 [window-normal.log](../../../build/timing_examples/window_dma/window-normal.log)。队列深度为 2，前端最多处理一个窗口；已释放复位且 `enable=1`。窗口 A、B、C 的标签分别为 1、2、3，前端始终允许接收描述符。测试中每个窗口返回一组有效数据，`frontend_rsp_last=1`，`rsp_mask=4'hf`。
+源码为 [conv_window_queue.sv](../../../rtl/npu/dma/conv_window_queue.sv)，测试为 [window_tb.sv](../../../verif/environment/cases/timing_examples/window_dma/window_tb.sv)，逐周期记录为 [window-normal.log](../../../build/timing_examples/window_dma/window-normal.log)。队列深度为 2，前端最多处理一个窗口；已释放复位且 `enable=1`。窗口 A、B、C 的标签分别为 1、2、3，前端始终允许接收描述符。测试中每个窗口返回一组有效数据，`frontend_rsp_last=1`，`rsp_mask=4'hf`。
 
 | 编号 | 上升沿之前 | 上升沿之后 |
 |---:|---|---|

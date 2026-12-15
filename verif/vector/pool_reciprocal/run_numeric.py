@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE = Path('rtl/npu/conv/vector/vector_engine.sv')
+SOURCE = Path('rtl/npu/vector/vector_engine.sv')
 REFERENCE_SOURCES = (Path('rtl/npu/conv/vector_engine.sv'), SOURCE)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'veri/sim'))

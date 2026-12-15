@@ -91,7 +91,7 @@ def main():
     compared = out / 'axi_block_dma_arbiter.sv'
     text, output_count = instrument(current)
     compared.write_text(text)
-    packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     sources = packages + [p for p in sorted((ROOT / 'rtl/npu/conv').rglob('*.sv')) if p not in packages]
     sources += sorted((ROOT / 'rtl/npu/dma').rglob('*.sv'))
     sources += sorted((ROOT / 'rtl/common').glob('*.v'))

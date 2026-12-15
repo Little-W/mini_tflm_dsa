@@ -89,7 +89,7 @@ def main():
     for size, lanes, bits, narrow in profiles:
         name = f's{size}_l{lanes}_b{bits}_n{narrow}'
         script, log = out / (name + '.ys'), out / (name + '.log')
-        sources = [source_root / 'rtl/npu/conv/conv_im2col_pkg.sv',
+        sources = [source_root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                    source_root / 'rtl/common/add_equal.sv',
                    source_root / 'rtl/common/parallel_prefix_add.sv', test]
         script.write_text('read_slang --top stream_comparison ' +

@@ -26,7 +26,7 @@ S8 和 S16 分别表示 8 位和 16 位有符号结果。激活限幅将结果�
 
 | 模块及源码 | 接口、功能与周期 |
 |---|---|
-| [`requant_pkg`](../../../rtl/npu/writeback/requant_pkg.sv) | 定义 `REQUANT_LATENCY = 7`。`requant_prepare_multiplier(value, use_s16)` 对 S16 乘数进行最近偶数舍入并处理正向饱和；`requant_prepare_amount(value, use_s16)` 计算带范围处理的移位量。 |
+| [`requant_pkg`](../../../rtl/npu/writeback/requant/requant_pkg.sv) | 定义 `REQUANT_LATENCY = 7`。`requant_prepare_multiplier(value, use_s16)` 对 S16 乘数进行最近偶数舍入并处理正向饱和；`requant_prepare_amount(value, use_s16)` 计算带范围处理的移位量。 |
 | [`requant_compute_lane`](../../../rtl/npu/writeback/requant/requant_compute_lane.sv) | `i_valid`、`i_lane_enable`、`i_value`、`i_multiplier`、`i_amount` 输入有效性和算术操作数；`i_s16`、`i_dst_offset`、`i_activation_min/max` 控制输出。`i_en` 推进流水，`i_clear` 清除有效状态；七个使能边沿后 `o_valid` 随 `o_s8/o_s16` 输出。S16 偏移取零；结果按配置边界和对应整数范围裁剪（其中确定值采用符号位与高位检查判断 S16/S8 饱和，含未知位时保留完整比较）。`p_delayed_parameters` 适配延迟一个边沿提供的参数。 |
 | [`requant_shift_pipeline`](../../../rtl/npu/writeback/requant/requant_shift_pipeline.sv) | `i_product` 为 64 位有符号乘积，`i_amount` 为移位量。`i_en` 使能两级粗、细算术右移；输出 34 位 `o_quotient` 和最近偶数舍入增量 `o_increment`。 |
 | [`requant_round_add`](../../../rtl/npu/writeback/requant/requant_round_add.sv) | 组合计算 `i_a + i_b + i_increment`，输出定宽 `o_sum`；综合路径用于量化商、偏移和舍入位相加。 |

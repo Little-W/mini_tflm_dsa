@@ -4,9 +4,9 @@ if {$variant ni {reference candidate}} {error "invalid variant"}
 set_param general.maxThreads 2
 set_property verilog_define {XILINX_FPGA GEMPACT_PS_COMPRESS GEMMORA_PS_FORCE_RAW} [current_fileset]
 foreach source {
-  rtl/npu/conv/conv_im2col_pkg.sv
-  rtl/npu/conv/vector_engine_pkg.sv
-  rtl/npu/conv/vector_engine_control_pkg.sv
+  rtl/npu/conv/im2col/conv_im2col_pkg.sv
+  rtl/npu/vector/vector_engine_pkg.sv
+  rtl/npu/vector/vector_engine_control_pkg.sv
   rtl/common/arithmetic/parallel_prefix_native_differences.sv
   rtl/common/logic/zero_reduce.sv
   rtl/common/compare/unsigned_compare.sv

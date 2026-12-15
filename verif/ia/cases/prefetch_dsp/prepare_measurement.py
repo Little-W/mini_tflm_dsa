@@ -12,7 +12,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 PREFETCH = 'rtl/npu/conv/conv_im2col_prefetch.sv'
 FRONTEND = 'rtl/npu/conv/conv_im2col_frontend.sv'
-FRONTEND_SEEDS = ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/dma/cache/conv_sdp_ram.sv',
+FRONTEND_SEEDS = ['rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/dma/cache/conv_sdp_ram.sv',
                   'rtl/npu/dma/cache/conv_next_use_predictor.sv', 'rtl/npu/conv/axi_read/conv_axi_span_reader.sv',
                   'rtl/npu/dma/cache/conv_read_cache.sv', FRONTEND]
 PREFETCH_PARAMETERS = dict(p_size=16, p_line_bytes=128, p_register_cache_request=1, p_rw=5)
@@ -42,7 +42,7 @@ def main():
     api = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
     common = sorted(path for path in (source/'rtl/common').rglob('*') if path.suffix in ('.v', '.sv'))
     sources = api['with_dependencies']([source/name for name in FRONTEND_SEEDS]+common, source)
-    prefetch_sources = api['with_dependencies']([source/'rtl/npu/conv/conv_im2col_pkg.sv', source/PREFETCH], source)
+    prefetch_sources = api['with_dependencies']([source/'rtl/npu/conv/im2col/conv_im2col_pkg.sv', source/PREFETCH], source)
     dependencies = api['input_files'](sources, source)
     hashes = {label: {} for label in ('reference', 'current')}
     for path in dependencies:

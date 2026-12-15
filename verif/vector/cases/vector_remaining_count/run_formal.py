@@ -36,8 +36,8 @@ def main():
         r'  logic \[ACTIVE_COUNT_W:0\] vector_low_sum;.*?logic vector_has_more;',
         current, re.S)[0]
     body = re.search(r'  assign vector_low_sum.*?(?=  // 偏移)', current, re.S)[0]
-    packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
-                ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
+                ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     report = {
         'reference_rev': args.reference_rev,
         'source_sha256': hashlib.sha256(current.encode()).hexdigest(),

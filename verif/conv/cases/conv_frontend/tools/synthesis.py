@@ -33,7 +33,7 @@ def main():
         parser.error(str(error))
     snapshot = out / 'sources'
     snapshot.mkdir(parents=True, exist_ok=True)
-    names = ('rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/conv_im2col_frontend.sv',
+    names = ('rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/conv/conv_im2col_frontend.sv',
              'rtl/npu/dma/cache/conv_read_cache.sv', 'rtl/npu/dma/cache/conv_next_use_predictor.sv')
     sources, hashes = [], {}
     for name in names:

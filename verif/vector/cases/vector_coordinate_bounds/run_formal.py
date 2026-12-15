@@ -32,9 +32,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference = read_rtl_source(args.reference_rev + ':' + SOURCE, cwd=ROOT, text=True)
-    current_source = ROOT / 'rtl/npu/conv/vector/vector_engine.sv'
+    current_source = ROOT / 'rtl/npu/vector/vector_engine.sv'
     candidate = current_source.read_text()
-    packages = [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', ROOT/'rtl/npu/conv/vector_engine_pkg.sv',
+    packages = [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT/'rtl/npu/vector/vector_engine_pkg.sv',
                 ROOT/'rtl/common/parallel_prefix_add.sv']
     dependency_hashes = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                          for path in packages}

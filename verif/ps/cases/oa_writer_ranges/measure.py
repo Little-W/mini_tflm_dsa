@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path("rtl/npu/writeback/oa_writer.sv")
-CURRENT = Path("rtl/npu/writeback/writer/oa_writer.sv")
+CURRENT = Path("rtl/npu/writeback/oa_writer.sv")
 HELPER = Path("rtl/npu/writeback/writer/oa_writer_compare.sv")
 REFERENCE = "016d9854cf0524b04e7a59f6df13a47b630e686b"
 sys.path.insert(0, str(ROOT / "test"))

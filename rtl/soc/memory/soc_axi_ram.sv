@@ -1,4 +1,6 @@
 /* 实现 AXI 突发读写存储器，处理字节使能、返回状态及仿真数据初始化。 */ module soc_axi_ram #(
+`default_nettype none
+
     parameter int unsigned DP = 512,
     parameter int unsigned DW = 32,
     parameter int unsigned AW = 32,
@@ -584,3 +586,5 @@
         |s_axi_arcache | |s_axi_arprot | |s_axi_arlock;
 
 endmodule
+
+`default_nettype wire

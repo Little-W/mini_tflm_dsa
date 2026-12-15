@@ -39,7 +39,7 @@ def main():
     reference=out/'reference.sv'
     reference.write_text(re.sub(r'\bvector_scalar_multiplier\b','vector_scalar_multiplier_reference',
                                 re.sub(r'\bregistered_multiplier_s32\b','registered_multiplier_s32_reference',old)))
-    multiplier=ROOT/'rtl/npu/conv/registered_multiplier_s32.sv'
+    multiplier=ROOT/'rtl/common/arithmetic/registered_multiplier_s32.sv'
     source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
     multiplier_hash=hashlib.sha256(multiplier.read_bytes()).hexdigest()
     common=current_rtl_path('rtl/common/parallel_prefix_add.sv', root=ROOT)

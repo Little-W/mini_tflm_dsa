@@ -74,7 +74,7 @@ endmodule
     for name, top, body, options in cases:
         test, script, log = out / (name + '.sv'), out / (name + '.ys'), out / (name + '.log')
         test.write_text(body)
-        files = [source_root / 'rtl/npu/conv/conv_im2col_pkg.sv',
+        files = [source_root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                  source_root / 'rtl/common/add_equal.sv',
                  source_root / 'rtl/common/parallel_prefix_add.sv', test]
         script.write_text('read_slang --top ' + top + ' ' + ' '.join(options) + ' ' +

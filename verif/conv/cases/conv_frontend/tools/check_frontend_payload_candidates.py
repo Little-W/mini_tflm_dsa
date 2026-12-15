@@ -274,7 +274,7 @@ def main():
     parser.add_argument('--vvp',default=shutil.which('vvp') or 'vvp')
     args=parser.parse_args();root,out=args.source_root.resolve(),args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     utilities=runpy.run_path(str(Path(__file__).with_name('check_frontend_range_comparisons.py')))
-    paths=[DESCRIPTOR,STREAM,FRONTEND,Path('rtl/common/onehot_mux.sv'),Path('rtl/npu/conv/conv_im2col_frontend_pkg.sv')]
+    paths=[DESCRIPTOR,STREAM,FRONTEND,Path('rtl/common/onehot_mux.sv'),Path('rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv')]
     current_path=lambda p: current_rtl_path(p, root=root)
     current={p:current_path(p).read_text() for p in paths}
     previous={p:read_reference_file(root, args.reference_ref, str(p), text=True) for p in (DESCRIPTOR,STREAM,FRONTEND)}
@@ -290,7 +290,7 @@ def main():
     normalized=payload_reference(previous[FRONTEND],False).replace('kernel_column_payload','kernel_column_reference').replace('tap_group_payload','tap_group_reference').replace('row_group_payload','row_group_reference')
     if normalized!=payload_reference(current[FRONTEND],True):raise ValueError('Runtime payload reference changed')
     helper=out/'descriptor_qualify.sv';helper.write_text(utilities['module'](current[DESCRIPTOR],'conv_descriptor_qualify'))
-    support=[root/'rtl/common/onehot_mux.sv',root/'rtl/npu/conv/conv_im2col_frontend_pkg.sv',helper]
+    support=[root/'rtl/common/onehot_mux.sv',root/'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv',helper]
     selector_body=selector(current[DESCRIPTOR])+'''
 assign actual_value=prepared_word_select!=0&&((prepared_word_select&(prepared_word_select-10'd1))==0);
 assign expected_value=1'b1;

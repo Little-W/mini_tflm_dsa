@@ -58,7 +58,7 @@ def main():
 """ + old[old_start:old_end] + current[new_start:new_end] +
         "  assign equivalent = " + " &&\n      ".join(
             f"({name} == {expression})" for name, expression in PREDICATES.items()) + ";\nendmodule\n")
-    sources = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", ROOT / "rtl/common/onehot_check.sv", model, harness]
+    sources = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", ROOT / "rtl/common/onehot_check.sv", model, harness]
     script = out / "run.ys"
     script.write_text("read_slang --top frontend_predicates -D XILINX_FPGA " +
         " ".join(shlex.quote(str(p)) for p in sources) + "\n"

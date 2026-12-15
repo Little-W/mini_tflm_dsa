@@ -47,7 +47,7 @@ class OutputPathTests(unittest.TestCase):
         (old / 'obj').mkdir(parents=True)
         binary = old / 'obj/Vtb_conv_npu'
         binary.write_bytes(b'fixture simulator\n')
-        source = ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv'
+        source = ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
         manifest = {'size': 16, 'bus_width': 32, 'shared_bank_bytes': 2048,
                     'address_width': 19, 'ia_compact_enable': 0, 'vector_pe_count': 16,

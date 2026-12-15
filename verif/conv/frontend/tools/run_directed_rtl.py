@@ -36,7 +36,7 @@ PARAMETERS = {
 }
 CONFIGURATION_FILES = {
     'span': {'rtl/npu/conv/axi_read/conv_axi_span_reader.sv'},
-    'control': {'rtl/npu/conv/im2col/conv_im2col_frontend.sv', 'rtl/npu/conv/conv_im2col_pkg.sv'},
+    'control': {'rtl/npu/conv/im2col/conv_im2col_frontend.sv', 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'},
 }
 
 

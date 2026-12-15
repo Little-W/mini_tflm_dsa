@@ -228,7 +228,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = resolve([ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
+    sources = resolve([ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                        ROOT / 'rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv',
                        reference_pipeline(out),
                        HERE / 'reference/conv_im2col_row_lookahead_reference.sv',

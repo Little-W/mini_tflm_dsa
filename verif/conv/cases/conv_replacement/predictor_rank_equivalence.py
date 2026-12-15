@@ -29,7 +29,7 @@ def main():
     snapshot = out / "current.sv"
     reference.write_bytes(original)
     snapshot.write_bytes(current)
-    package = shlex.quote(str(ROOT / "rtl/npu/conv/conv_im2col_pkg.sv"))
+    package = shlex.quote(str(ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv"))
     helper = shlex.quote(str(ROOT / "rtl/common/onehot_check.sv"))
     script = out / "prove.ys"
     script.write_text(

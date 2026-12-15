@@ -166,7 +166,7 @@ def main():
     for size, lanes in ((2,1), (2,4), (2,16), (16,4), (16,5), (16,8), (16,16), (64,8)):
         name = f"s{size}_l{lanes}"
         script, log = out / (name + ".ys"), out / (name + ".log")
-        files = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", source]
+        files = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", source]
         script.write_text(f"read_slang --top comparison -GSIZE={size} -GLANES={lanes} " +
                           shlex.join(map(str, files)) + "\nprep -top comparison -flatten\n"
                           "sat -verify -prove equivalent 1 -show-inputs -show-outputs\n")

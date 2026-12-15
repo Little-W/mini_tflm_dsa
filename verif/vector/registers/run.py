@@ -36,7 +36,7 @@ def main():
     out = resolve_build_directory(tempfile.mkdtemp(prefix='run-', dir=output_root))
     environment = tool_environment(out)
     print(f'输出目录：{out}', flush=True)
-    sources = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
+    sources = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                ROOT / 'rtl/axi_top/npu_axil_reg_if.sv',
                HERE / 'tb_vector_engine_regs.sv']
     sources = with_dependencies(sources, ROOT)

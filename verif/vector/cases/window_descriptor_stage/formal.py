@@ -14,7 +14,7 @@ from rtl_reference import read_rtl_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path("rtl/npu/dma/window/conv_window_queue.sv")
+SOURCE = Path("rtl/npu/dma/conv_window_queue.sv")
 REFERENCE_SOURCE = Path("rtl/npu/dma/conv_window_queue.sv")
 
 PROOF = r"""

@@ -17,7 +17,7 @@ from reference_sources import read_reference_file
 from rtl_reference import current_rtl_path
 TOP = 'axi_dual_block_dma'
 RTL = 'rtl/npu/dma/axi_dual_block_dma.sv'
-PACKAGE = 'rtl/npu/conv/conv_im2col_pkg.sv'
+PACKAGE = 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
 CHILDREN = (
     'rtl/npu/dma/axi_linear_block_dma.sv',
     'rtl/npu/dma/conv_window_queue.sv',

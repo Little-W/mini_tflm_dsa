@@ -34,7 +34,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     env = tool_environment(out)
     dependencies = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    sources = [ROOT/'rtl/npu/writeback/requant_pkg.sv',
+    sources = [ROOT/'rtl/npu/writeback/requant/requant_pkg.sv',
                ROOT/'rtl/npu/writeback/requant/requant_shared_multiplier.sv',
                ROOT/'rtl/npu/writeback/requant/requant_compute_lane.sv',
                ROOT/'verif/arithmetic/requant_lane/tb_shared_lane.sv']

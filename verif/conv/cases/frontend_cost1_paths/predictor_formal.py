@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import read_rtl_source
 
-SOURCES = ('rtl/npu/conv/conv_im2col_pkg.sv',
+SOURCES = ('rtl/npu/conv/im2col/conv_im2col_pkg.sv',
            'rtl/npu/dma/cache/conv_next_use_predictor.sv',
            'rtl/common/onehot_check.sv')
 

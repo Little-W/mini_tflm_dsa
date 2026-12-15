@@ -1,5 +1,7 @@
 // 两个数据存储体保存偏置分组，命中时复用驻留数据，未命中时请求 DMA 装载。
 
+`default_nettype none
+
 module bias_loader_ctrl #(
     parameter int unsigned SIZE      = 8,
     parameter int unsigned BUS_WIDTH = 32,
@@ -413,3 +415,5 @@ module bias_loader_ctrl #(
   end
 
 endmodule
+
+`default_nettype wire

@@ -48,8 +48,8 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", args.reference + "^{commit}"],
                                        cwd=ROOT, text=True).strip()
     resolve = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"]
-    files = resolve([ROOT / "rtl/npu/conv/conv_im2col_pkg.sv",
-                     ROOT / "rtl/npu/conv/conv_im2col_frontend_pkg.sv", ROOT / SOURCE], ROOT)
+    files = resolve([ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
+                     ROOT / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv", ROOT / SOURCE], ROOT)
     hashes, snapshots = {}, {}
     for label in ("reference", "current"):
         hashes[label], snapshots[label] = {}, []

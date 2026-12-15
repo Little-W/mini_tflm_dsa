@@ -148,7 +148,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     path = args.source_root.resolve() / 'rtl/npu/conv/im2col' / Path(SOURCE).name
     stream_path, stream = read_module(args.source_root, 'stream')
-    package = args.source_root.resolve()/'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
+    package = args.source_root.resolve()/'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv'
     source_paths = [path]
     source = path.read_text()
     if stream_path != path:

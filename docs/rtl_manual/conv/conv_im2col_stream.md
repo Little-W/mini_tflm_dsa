@@ -18,7 +18,7 @@
 
 ## 逐信号接口
 
-来源：`rtl/npu/conv/im2col/stream/conv_im2col_stream.sv`。
+来源：`rtl/npu/conv/im2col/conv_im2col_stream.sv`。
 
 | 信号 | 方向 | 位宽或维度 | 作用 |
 |---|---|---|---|

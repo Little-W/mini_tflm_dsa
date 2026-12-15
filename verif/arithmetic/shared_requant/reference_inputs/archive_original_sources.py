@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 here=Path(__file__).resolve().parent
-root=next(p for p in here.parents if (p/"rtl/npu/writeback/requant_pkg.sv").is_file())
+root=next(p for p in here.parents if (p/"rtl/npu/writeback/requant/requant_pkg.sv").is_file())
 archive=root/"build/verification/requant/original_cycle_reference_v2"
 report=json.loads((archive/"golden_cycles.json").read_text())
 sources={}

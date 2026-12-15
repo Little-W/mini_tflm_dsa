@@ -44,7 +44,7 @@ def main():
     for name,source,define in [('reference',REFERENCE,0),('candidate',candidate,1)]:
         target=out/name
         target.mkdir()
-        seeds=[SNAPSHOT/'rtl/npu/conv/conv_im2col_pkg.sv',source,
+        seeds=[SNAPSHOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',source,
                ROOT/'verif/conv/reuse/axi_counted_memory.sv',HERE/'tb_dma_image_cut.sv',HERE/'rank_trace.sv']
         rtl=resolver['with_dependencies'](seeds,SNAPSHOT)
         tracked=resolver['input_files'](rtl,SNAPSHOT,include_dirs=[SNAPSHOT/'include'])

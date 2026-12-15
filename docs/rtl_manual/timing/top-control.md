@@ -63,7 +63,7 @@
 
 ## 仿真入口与记录
 
-- RTL：[npu_axil_reg_if.sv](../../../rtl/axi_top/npu_axil_reg_if.sv) 和 [conv_im2col_pkg.sv](../../../rtl/npu/conv/conv_im2col_pkg.sv)。
+- RTL：[npu_axil_reg_if.sv](../../../rtl/axi_top/npu_axil_reg_if.sv) 和 [conv_im2col_pkg.sv](../../../rtl/npu/conv/im2col/conv_im2col_pkg.sv)。
 - 测试程序：[tb_top_control.sv](../../../verif/environment/cases/timing_examples/top_control/tb_top_control.sv)；运行入口：[run.py](../../../verif/environment/cases/timing_examples/top_control/run.py)。
 - 运行命令：`python3 verif/environment/cases/timing_examples/top_control/run.py`。
 - 逐周期记录：[trace.csv](../../../build/timing_examples/top_control/trace.csv)；编译输出：[compile.log](../../../build/timing_examples/top_control/compile.log)；仿真输出：[simulation.log](../../../build/timing_examples/top_control/simulation.log)。

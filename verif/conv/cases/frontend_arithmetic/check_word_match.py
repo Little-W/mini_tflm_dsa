@@ -80,7 +80,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source = ROOT/'rtl/npu/conv/im2col/shared/conv_descriptor_match.sv'
-    stream = ROOT/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    stream = ROOT/'rtl/npu/conv/im2col/conv_im2col_stream.sv'
     stream_text = stream.read_text()
     instance = re.search(r'conv_descriptor_match\s*#\([^;]*?\)\s+u_next_tap_word_match\s*\([^;]*?\);',
                          stream_text, re.S)

@@ -495,7 +495,7 @@ def main():
     geometry = geometry_file.read_text()
     reference = read_reference_file(root, args.reference_ref, str(FRONTEND), text=True) \
         if args.reference_ref else args.reference_file.read_text()
-    packages = [root / "rtl/npu/conv/conv_im2col_pkg.sv", root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+    packages = [root / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", root / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv",
                 root / "rtl/common/onehot_mux.sv"]
     tracked = [current_frontend, current_stream, geometry_file, *packages, Path(__file__).resolve(),
                Path(__file__).with_name("check_request_qualification.py")]

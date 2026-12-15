@@ -47,7 +47,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     current = (ROOT / SOURCE).read_text()
     reference = read_rtl_source(f"{args.reference_ref}:{REFERENCE_SOURCE}", cwd=ROOT, text=True)
-    queue = (ROOT / "rtl/npu/dma/window/conv_window_queue.sv").read_text()
+    queue = (ROOT / "rtl/npu/dma/conv_window_queue.sv").read_text()
     expected = reference.replace(
         "    logic accept_read, accept_linear, accept_image, image_start_ready, direct_issue;\n",
         "    logic accept_read, accept_linear, accept_image, image_start_ready, direct_issue;\n"

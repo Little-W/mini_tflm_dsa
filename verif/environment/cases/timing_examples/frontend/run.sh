@@ -5,7 +5,7 @@ cd "$ROOT"
 OUT=build/timing_examples/frontend
 mkdir -p "$OUT"
 verilator --binary --timing --assert -O0 -Wno-TIMESCALEMOD --top-module frontend_tb --Mdir "$OUT/obj" \
-  rtl/npu/conv/conv_im2col_pkg.sv \
+  rtl/npu/conv/im2col/conv_im2col_pkg.sv \
   rtl/common/logic/all_reduce.sv rtl/common/logic/zero_reduce.sv \
   rtl/common/arithmetic/conditional_increment.sv \
   rtl/npu/conv/im2col/request/row_lookahead/conv_im2col_format_match.sv \

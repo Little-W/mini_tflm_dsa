@@ -1,4 +1,6 @@
 /* 连接 RISC-V 处理器、NPU、共享存储器、UART 和控制寄存器，构成完整计算系统。 */ module soc_top #(
+`default_nettype none
+
     parameter AXIL_DATA_WIDTH = 32,
     parameter AXIL_ADDR_WIDTH = 16,
     parameter WEIGHT_WIDTH    = 16,
@@ -1257,3 +1259,5 @@
     wire _unused_uart_divider = |uart_cfg_divider;
 
 endmodule
+
+`default_nettype wire

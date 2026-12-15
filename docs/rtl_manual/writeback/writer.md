@@ -6,7 +6,7 @@
 
 ### `oa_writer`
 
-源码：[oa_writer.sv](../../../rtl/npu/writeback/writer/oa_writer.sv)。
+源码：[oa_writer.sv](../../../rtl/npu/writeback/oa_writer.sv)。
 
 `init_cfg` 采样写回配置。`oa_fifo_req` 或 `output_valid` 触发请求准备；`output_valid && output_ready` 接收 `output_data` 和 `output_mask`。`switch_row` 为输入接口，源码中的拍和行计数由已接收拍数及配置计算。
 

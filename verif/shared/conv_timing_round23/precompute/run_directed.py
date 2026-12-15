@@ -28,7 +28,7 @@ def main():
     base=ROOT/'build/verification/conv_timing_round23/precompute/directed';base.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(prefix='run-',dir=base));print('OUTPUT_DIRECTORY',out,flush=True)
     dep=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']
-    sources=dep([ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',TB],ROOT)
+    sources=dep([ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',TB],ROOT)
     if any(sources.count(p)!=1 for p in CANDIDATES):raise RuntimeError('Expected reference modules exactly once')
     tracked={str(p):sha(p) for p in [*sources,*CANDIDATES.values(),Path(__file__),VCS,VERILATOR,WRAPPER]}
     results=[]

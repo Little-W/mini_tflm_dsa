@@ -81,7 +81,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     ports_helper = helper_module()
-    sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/conv_im2col_pkg.sv')
+    sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/im2col/conv_im2col_pkg.sv')
     hashes = {path: digest(current_rtl_path(path, root=ROOT)) for path in sources}
     snapshots = {}
     for label in ('reference', 'current'):

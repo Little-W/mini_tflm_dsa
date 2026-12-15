@@ -67,7 +67,7 @@ def main():
   assign equivalent = original == prepared;
 endmodule
 ''')
-    sources = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv', proof]
+    sources = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv', proof]
     script = out / 'threshold.ys'
     script.write_text('read_slang --top threshold_proof ' + ' '.join(shlex.quote(str(p)) for p in sources) +
                       '\nprep -top threshold_proof -flatten\n' +

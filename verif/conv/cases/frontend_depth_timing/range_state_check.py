@@ -94,7 +94,7 @@ def main():
                         (16, 8), (16, 16), (64, 8)):
         name = f's{size}_l{lanes}'
         script, log = out / (name + '.ys'), out / (name + '.log')
-        files = [root / 'rtl/npu/conv/conv_im2col_pkg.sv', test]
+        files = [root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', test]
         script.write_text(f'read_slang --top comparison -GSIZE={size} -GLANES={lanes} ' +
                           shlex.join(map(str, files)) +
                           '\nprep -top comparison -flatten\n'

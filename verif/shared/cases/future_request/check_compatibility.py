@@ -35,7 +35,7 @@ def main():
         '  input wire logic i_advance, // 提前读取关闭时保留的运行推进输入\n' + anchor)
     reference.write_text(text)
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
-    sources = resolve([ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
+    sources = resolve([ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
         ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv', reference,
         reference_root / 'conv_im2col_row_lookahead_reference.sv',
         reference_root / 'conv_im2col_request_payload_reference.sv'], ROOT)

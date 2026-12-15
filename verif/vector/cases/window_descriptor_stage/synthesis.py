@@ -21,7 +21,7 @@ import open_fpga_synth
 TOP = "axi_dual_block_dma"
 BOUNDARIES = ("axi_linear_block_dma", "conv_read_cache", "conv_next_use_predictor",
               "conv_axi_read_guard", "axi_write_page_guard", "conv_axi_read_mux")
-SOURCES = ("rtl/npu/conv/conv_im2col_pkg.sv", "rtl/npu/dma/axi_dual_block_dma.sv",
+SOURCES = ("rtl/npu/conv/im2col/conv_im2col_pkg.sv", "rtl/npu/dma/axi_dual_block_dma.sv",
            "rtl/npu/dma/conv_window_queue.sv", "rtl/npu/conv/conv_im2col_frontend.sv",
            "rtl/npu/dma/axi_linear_block_dma.sv", "rtl/npu/dma/cache/conv_read_cache.sv",
            "rtl/npu/dma/cache/conv_next_use_predictor.sv", "rtl/npu/conv/conv_axi_read_guard.sv",

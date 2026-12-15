@@ -152,7 +152,7 @@ def main():
     hashes = {name: digest(path) for name, path in inputs.items()}
     source = out / "range_four_state.sv"
     source.write_text("".join(unit(name, path.read_text()) for name, path in inputs.items()) + testbench())
-    package = ROOT / "rtl/npu/conv/conv_im2col_pkg.sv"
+    package = ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv"
     executable = out / "simulation.vvp"
     with (out / "compile.log").open("w") as log:
         subprocess.run(["iverilog", "-g2012", "-s", "range_four_state_tb", "-o", str(executable), str(package), str(source)],

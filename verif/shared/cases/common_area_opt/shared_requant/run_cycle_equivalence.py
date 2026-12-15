@@ -36,7 +36,7 @@ check='''        if(dut.rst_n && !dut.init_cfg) {
 '''
 if main.count(anchor)!=1:raise RuntimeError("test driver anchor changed")
 (output/"main.cpp").write_text(main.replace(anchor,check+anchor))
-sources=[root/"rtl/npu/writeback/requant_pkg.sv",output/"vec_requant_reference.sv",
+sources=[root/"rtl/npu/writeback/requant/requant_pkg.sv",output/"vec_requant_reference.sv",
          output/"requant_compute_lane_reference.sv",candidate/"vec_requant.sv",candidate/"requant_compute_lane.sv",
          candidate/"requant_shared_multiplier.sv",candidate/"requant_group_buffer.sv",output/"tb.sv",output/"main.cpp",
          root/"test/monitors/requant_group_buffer_observer.sv"]

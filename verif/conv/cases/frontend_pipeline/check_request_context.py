@@ -73,7 +73,7 @@ def main():
     widths=coverage.expanded_widths(out,
         "localparam int p_coord_width=35,p_line_bytes=128; localparam bit p_register_descriptor=1'b1;",
         '\n'.join(row[1]+' '+row[2]+';' for row in inputs),[row[2] for row in inputs],
-        [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv'])
+        [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'])
     input_width=sum(widths.values())
     tb = '''module tb;
 localparam int p_coord_width=35,p_line_bytes=128;

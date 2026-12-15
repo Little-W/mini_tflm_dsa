@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+`default_nettype none
+
 package conv_im2col_pkg; // 定义单批次 NHWC 输入张量的尺寸、通道分组、卷积采样和缓存控制配置。
   // One immutable NHWC input tensor (one batch) per configuration.
   // Weights, accumulation and requantization remain in the existing NPU.
@@ -18,3 +20,5 @@ package conv_im2col_pkg; // 定义单批次 NHWC 输入张量的尺寸、通道�
     logic prefetch_enable;         // Read future convolution data before demand
   } conv_cfg_t;
 endpackage
+
+`default_nettype wire

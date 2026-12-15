@@ -1,4 +1,6 @@
 /* 连接 NPU 控制寄存器与本地 AXI 存储器，提供独立的 AXI-Lite 任务接口。 */ module axil_top_with_ram #(
+`default_nettype none
+
     parameter int unsigned AXIL_DATA_WIDTH = 32,
     parameter int unsigned AXIL_ADDR_WIDTH = 16,
     parameter int unsigned WEIGHT_WIDTH    = 16,
@@ -265,3 +267,5 @@
     );
 
 endmodule
+
+`default_nettype wire

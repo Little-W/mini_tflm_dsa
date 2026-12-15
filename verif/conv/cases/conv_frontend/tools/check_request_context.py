@@ -124,8 +124,8 @@ assign equivalent=(chunk_reaches_end && column_after_chunk) || !cache_req_valid 
     (cache_req_addr==reference_addr && request_kind==reference_kind);
 endmodule
 ''')
-    packages = [root / 'rtl/npu/conv/conv_im2col_pkg.sv',
-                root / 'rtl/npu/conv/conv_im2col_frontend_pkg.sv']
+    packages = [root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
+                root / 'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv']
     script, log = out / 'request_context.ys', out / 'request_context.log'
     script.write_text('read_slang --top comparison ' + shlex.join(map(str, [*packages, rtl])) +
                       '\nprep -top comparison -flatten\ncheck -assert\n'

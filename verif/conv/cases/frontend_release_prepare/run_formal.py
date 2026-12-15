@@ -27,7 +27,7 @@ DATAPATH_INPUTS = (
     'row_base_valid p_fast_valid incoming_q_fast p_cache_valid col_remaining active_remaining '
     'group_remaining').split()
 DEPENDENCIES = [
-    'rtl/npu/conv/conv_im2col_pkg.sv', CACHE,
+    'rtl/npu/conv/im2col/conv_im2col_pkg.sv', CACHE,
     'rtl/npu/dma/cache/conv_sdp_ram.sv', 'rtl/npu/dma/cache/conv_next_use_predictor.sv',
     'rtl/npu/conv/axi_read/conv_axi_span_reader.sv', 'rtl/common/onehot_check.sv',
     'rtl/common/add_equal.sv', 'rtl/common/add3_equal.sv', 'rtl/common/regfile.v']

@@ -21,7 +21,7 @@ from netlist_metrics import connected_paths, register_origins, resources
 TOP = "axi_dual_block_dma"
 CHILDREN = ("axi_linear_block_dma", "conv_im2col_frontend", "conv_axi_read_guard",
             "axi_write_page_guard", "conv_axi_read_mux")
-NAMES = ("rtl/npu/conv/conv_im2col_pkg.sv", "rtl/npu/dma/axi_dual_block_dma.sv",
+NAMES = ("rtl/npu/conv/im2col/conv_im2col_pkg.sv", "rtl/npu/dma/axi_dual_block_dma.sv",
          "rtl/npu/dma/conv_window_queue.sv", "rtl/npu/dma/axi_linear_block_dma.sv",
          "rtl/npu/conv/conv_im2col_frontend.sv", "rtl/npu/conv/conv_axi_read_guard.sv",
          "rtl/npu/dma/axi_write_page_guard.sv", "rtl/npu/conv/conv_axi_read_mux.sv")

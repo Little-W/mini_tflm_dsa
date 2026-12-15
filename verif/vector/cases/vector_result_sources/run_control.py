@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
+    source = ROOT / "rtl/npu/vector/vector_engine.sv"
     body = source.read_text().replace("module vector_engine #(", "module vector_domain_control #(", 1)
     position = body.index("endmodule")
     body = body[:position] + """

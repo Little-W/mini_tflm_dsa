@@ -1,4 +1,6 @@
 /* 提供程序完成、状态和进度寄存器，并通过 AXI-Lite 接收软件访问。 */ module soc_axil_ctrl #(
+`default_nettype none
+
     parameter int unsigned AXIL_ADDR_WIDTH = 32,
     parameter int unsigned AXIL_DATA_WIDTH = 32
 ) (
@@ -143,3 +145,5 @@
     wire _unused = |s_axil_awprot | |s_axil_arprot;
 
 endmodule
+
+`default_nettype wire

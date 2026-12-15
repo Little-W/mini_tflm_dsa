@@ -68,8 +68,8 @@ def main():
                           'model_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
         cases[label] = {
             'top': 'accumulator_write',
-            'sources': [str(ROOT/'rtl/npu/conv/conv_im2col_pkg.sv'),
-                        str(ROOT/'rtl/npu/conv/vector_engine_pkg.sv'), str(path)],
+            'sources': [str(ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'),
+                        str(ROOT/'rtl/npu/vector/vector_engine_pkg.sv'), str(path)],
             'options': ['-D', 'SYNTHESIS=1', '-D', 'XILINX_FPGA=1'],
             'configuration': 'Actual accumulator and RHS writes; TILE16 PE8 BUS64; registered arbitrary inputs',
         }

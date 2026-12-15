@@ -24,7 +24,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     resolve = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))['with_dependencies']
     helper = runpy.run_path(str(ROOT / 'test/request_write_timing/measure.py'))
-    sources = resolve([ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv',
+    sources = resolve([ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                        ROOT / 'rtl/npu/conv/conv_im2col_request_pipeline.sv'], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources}
     rows = []

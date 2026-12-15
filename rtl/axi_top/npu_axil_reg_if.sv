@@ -1,4 +1,6 @@
 /* 通过 AXI-Lite 保存任务配置、发起计算并返回执行状态和中断。 */
+`default_nettype none
+
 module npu_axil_reg_if #(
     parameter int unsigned AXIL_DATA_WIDTH = 32,
     parameter int unsigned AXIL_ADDR_WIDTH = 16,
@@ -1329,3 +1331,5 @@ module npu_axil_reg_if #(
                               zo_l1_abs_acc[4:0]};
 
 endmodule
+
+`default_nettype wire

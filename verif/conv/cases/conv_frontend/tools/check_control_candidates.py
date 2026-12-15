@@ -172,7 +172,7 @@ def main():
     stream_source=current_rtl_path(STREAM,root=root)
     paths=[descriptor_source,stream_source,Path(__file__).resolve(),
            Path(__file__).with_name("check_request_qualification.py")]
-    support=[root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv",root/"rtl/common/add_equal.sv",
+    support=[root/"rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv",root/"rtl/common/add_equal.sv",
              root/"rtl/common/parallel_prefix_add.sv",root/"rtl/common/onehot_mux.sv"]
     paths+=support
     hashes={str(path):digest(path) for path in paths}

@@ -78,7 +78,7 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
+    source_path = ROOT / "rtl/npu/vector/vector_engine.sv"
     paths = [source_path, ROOT / "rtl/npu/conv/vector/vector_quant_params.sv", ROOT / "rtl/common/regfile.v"]
     reference = read_rtl_source(args.reference_rev + ":rtl/npu/conv/vector_engine.sv", cwd=ROOT, text=True)
     for label, source in (("reference", reference), ("candidate", source_path.read_text())):

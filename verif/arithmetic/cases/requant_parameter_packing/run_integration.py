@@ -20,9 +20,9 @@ from support import ROOT, RTL
 
 HERE = Path(__file__).resolve().parent
 SOURCES = (
-    "rtl/npu/writeback/requant_pkg.sv", "rtl/npu/writeback/requant/requant_shift_pipeline.sv",
+    "rtl/npu/writeback/requant/requant_pkg.sv", "rtl/npu/writeback/requant/requant_shift_pipeline.sv",
     "rtl/npu/writeback/requant/requant_compute_lane.sv", "rtl/npu/writeback/requant/requant_group_buffer.sv",
-    "rtl/npu/conv/registered_multiplier_s32.sv", "rtl/common/parallel_prefix_add.sv",
+    "rtl/common/arithmetic/registered_multiplier_s32.sv", "rtl/common/parallel_prefix_add.sv",
     "rtl/common/regfile.v", "test/monitors/requant_group_buffer_observer.sv",
     "asic/rtl/smic40_sram_1r1w.sv", "test/asic_regfile/sram_model.sv",
 )

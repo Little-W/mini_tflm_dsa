@@ -90,11 +90,11 @@
 
 F1-A 写回流式残差融合链路集成在 `rtl/npu/top/npu_output_pipeline.sv` 中，串联五个子模块，将卷积输出重量化与定点残差加法（`ADD_S8`）合并在单次写回流程内完成：
 
-1. `rtl/npu/writeback/bridge/ps_result_ring_bridge.sv`：统一结果池桥接器，向 `vec_requant` 提供主动窄 Fetch 握手接口（`o_fetch_avail`、`i_fetch_req`、`o_fetch_grant`、`o_fetch_rsp_valid`、`o_fetch_rsp_data`），在 `o_fetch_grant` 后经 1 周期同步 SRAM 读取输出 `o_fetch_rsp_valid`（由寄存器 `rsp_valid_q` 驱动）。
+1. `rtl/npu/writeback/ps_result_ring_bridge.sv`：统一结果池桥接器，向 `vec_requant` 提供主动窄 Fetch 握手接口（`o_fetch_avail`、`i_fetch_req`、`o_fetch_grant`、`o_fetch_rsp_valid`、`o_fetch_rsp_data`），在 `o_fetch_grant` 后经 1 周期同步 SRAM 读取输出 `o_fetch_rsp_valid`（由寄存器 `rsp_valid_q` 驱动）。
 2. `rtl/npu/writeback/requant/vec_requant.sv`：主动窄 Fetch 重量化引擎，内部包含 2 项全寄存输入缓冲（`in_buf_valid_q` 与 `skid_valid_q`）以及固定 7 级计算流水线（`p_stages = requant_pkg::REQUANT_LATENCY = 7`，由 `pipe_valid_q[6:0]` 追踪）。在融合计算阶段，其 `i_vec_add_en` 与 `i_vec_add_valid` 接口被 `npu_fusion_add` 分时复用。
-3. `rtl/npu/writeback/packer/requant_to_oa_packer.sv`：零 BRAM 单拍打包模块，内置主输出寄存器（`out_valid_q`）与 1 项输出 Skid Buffer（`skid_valid_q`），其上游反压信号 `o_in_ready` 仅由本地寄存器状态（`out_can_load = !skid_valid_q`）决定，切断组合反压环路。
-4. `rtl/npu/writeback/fusion/npu_fusion_add.sv`：残差融合控制器，位于 `requant_to_oa_packer` 与 `oa_writer` 之间。内部包含主状态机（`ST_WAIT_TILE`、`ST_COLLECT`、`ST_COMPUTE`、`ST_DRAIN`、`ST_OUT`）与并行残差预取状态机（`RD_IDLE`、`RD_REQ`、`RD_WAIT`、`RD_DONE`），配有 32 项 64 位分块缓冲 `buf_a_lo/buf_a_hi`、`buf_b_lo/buf_b_hi`、`buf_mask` 以及 8 项 32 位中间累加器 `buf_acc[p_compute_lanes][0:7]`。
-5. `rtl/npu/writeback/writer/oa_writer.sv`：输出激活写回控制器，包含五态状态机（`S_IDLE`、`S_REQ`、`S_START`、`S_WRITE`、`S_DONE`），向 `npu_fusion_add` 提供当前分块几何信息（`o_fuse_tile_ready`、`o_fuse_tile_offset`、`o_fuse_row_stride`、`o_fuse_tile_rows`、`o_fuse_beats_per_row`）。
+3. `rtl/npu/writeback/requant_to_oa_packer.sv`：零 BRAM 单拍打包模块，内置主输出寄存器（`out_valid_q`）与 1 项输出 Skid Buffer（`skid_valid_q`），其上游反压信号 `o_in_ready` 仅由本地寄存器状态（`out_can_load = !skid_valid_q`）决定，切断组合反压环路。
+4. `rtl/npu/writeback/npu_fusion_add.sv`：残差融合控制器，位于 `requant_to_oa_packer` 与 `oa_writer` 之间。内部包含主状态机（`ST_WAIT_TILE`、`ST_COLLECT`、`ST_COMPUTE`、`ST_DRAIN`、`ST_OUT`）与并行残差预取状态机（`RD_IDLE`、`RD_REQ`、`RD_WAIT`、`RD_DONE`），配有 32 项 64 位分块缓冲 `buf_a_lo/buf_a_hi`、`buf_b_lo/buf_b_hi`、`buf_mask` 以及 8 项 32 位中间累加器 `buf_acc[p_compute_lanes][0:7]`。
+5. `rtl/npu/writeback/oa_writer.sv`：输出激活写回控制器，包含五态状态机（`S_IDLE`、`S_REQ`、`S_START`、`S_WRITE`、`S_DONE`），向 `npu_fusion_add` 提供当前分块几何信息（`o_fuse_tile_ready`、`o_fuse_tile_offset`、`o_fuse_row_stride`、`o_fuse_tile_rows`、`o_fuse_beats_per_row`）。
 
 当 `i_fuse_add_en = 0`（或向量模式 `i_run_vector = 1`）时，`fuse_active = 0`，`npu_fusion_add` 进入 0 周期组合旁路模式（`o_out_valid = i_in_valid`、`o_in_ready = i_out_ready`、`o_out_data = i_in_data`）。
 
@@ -138,7 +138,7 @@ F1-A 写回流式残差融合链路集成在 `rtl/npu/top/npu_output_pipeline.sv
 
 - `rtl/axi_top/npu_local_sram_router.sv`：片上统一 Scratchpad AXI4 拦截与 64 位/128 位桥接器，基址固定为 `LOCAL_BASE_ADDR = 32'hF000_0000`，动态有效区间为 `[32'hF000_0000, 32'hF000_0000 + eff_sram_bytes)`。模块不含独立物理 SRAM，读写端口 `o_sp_rd_*` / `o_sp_wr_*` 直连 `npu_top` 内部 64 KiB 统一存储池，读写各配备 8 项按序跟踪队列（`WR_Q_DEPTH = 8`、`RD_Q_DEPTH = 8`）。
 - `rtl/npu/buffers/ia_ps_shared_ram.sv`：1R1W 128 位宽共享物理存储体阵列，按 `cfg_ia_banks`（合法值 1/2/4，独热寄存于 `ia_banks_q`）与 `cfg_scratch_banks` 动态划分为低位交织 IA 区（存储体 `0` 恒属 IA，存储体 `1..3` 按配置在 IA/PS 间切换）、高位寻址 PS 区（存储体 `4` 及以上恒属 PS）以及顶部 Scratchpad 区（满足 `p_banks - 1 - sb < cfg_scratch_banks` 的物理存储体 `bank_is_scratch[sb] = 1`）。
-- `rtl/npu/conv/vector/vector_control.sv`：包含配置与重叠校验器 `vector_config_check`（状态机 `IDLE`、`CALCULATE`、`CAPTURE`、`FIELDS`、`RANGE_SELECT`、`RANGE_ADD`、`RANGE_COMPARE`、`COMPLETE`）以及向量执行主控 `vector_engine_control`。
+- `rtl/npu/vector/vector_control.sv`：包含配置与重叠校验器 `vector_config_check`（状态机 `IDLE`、`CALCULATE`、`CAPTURE`、`FIELDS`、`RANGE_SELECT`、`RANGE_ADD`、`RANGE_COMPARE`、`COMPLETE`）以及向量执行主控 `vector_engine_control`。
 
 ![片上存储路由三路并发与反向重叠校验时序](figures/timing_sram_router_overlap.png)
 

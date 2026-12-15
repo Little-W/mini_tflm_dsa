@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[4];HERE=Path(__file__).resolve().parent
 sys.dont_write_bytecode=True;sys.path.insert(0,str(ROOT/'veri/sim'))
 from build_paths import resolve_build_directory,tool_environment
-REL=Path('rtl/npu/conv/im2col/stream/group_ranges/conv_im2col_group_ranges.sv')
+REL=Path('rtl/npu/conv/im2col/conv_im2col_group_ranges.sv')
 
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()

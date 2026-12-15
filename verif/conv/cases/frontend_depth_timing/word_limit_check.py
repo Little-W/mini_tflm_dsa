@@ -18,7 +18,7 @@ def main():
     args=p.parse_args();out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     root=args.source_root.resolve()
     source=root/'rtl/npu/conv/im2col/conv_im2col_frontend.sv'
-    stream_source=root/'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    stream_source=root/'rtl/npu/conv/im2col/conv_im2col_stream.sv'
     if not re.search(r'\bconv_im2col_stream\s*#\s*\([\s\S]*?\)\s*u_stream\s*\(', source.read_text()):
         raise RuntimeError('前端未连接目标流式模块')
     text=stream_source.read_text()

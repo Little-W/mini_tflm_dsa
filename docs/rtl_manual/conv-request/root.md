@@ -87,7 +87,7 @@
 
 ## `registered_multiplier_s32`
 
-源文件：[`registered_multiplier_s32.sv`](../../../rtl/npu/conv/registered_multiplier_s32.sv)。有符号乘法拆为四个 16 位部分积，下一寄存阶段合并为 64 位结果；两个输入寄存阶段可分别通过参数选择。
+源文件：[`registered_multiplier_s32.sv`](../../../rtl/common/arithmetic/registered_multiplier_s32.sv)。有符号乘法拆为四个 16 位部分积，下一寄存阶段合并为 64 位结果；两个输入寄存阶段可分别通过参数选择。
 
 | 信号 | 方向 | 含义 |
 |---|---|---|

@@ -32,7 +32,7 @@ def main():
     rtl, text = read_module(args.source_root, 'geometry')
     stream_path, stream_text = read_module(args.source_root, 'stream')
     parent = current_rtl_path('rtl/npu/conv/conv_im2col_frontend.sv', root=args.source_root)
-    pkg = args.source_root/'rtl/npu/conv/conv_im2col_pkg.sv'
+    pkg = args.source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
     helper = args.source_root/'rtl/common/add_equal.sv'
     hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (rtl,stream_path,parent,pkg,helper)}
     groups = declarations(text, ('cfg_group_within_input', 'cfg_s8_offset_valid'))+between(

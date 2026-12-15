@@ -92,7 +92,7 @@ def main():
     current = (ROOT / SOURCE).read_text()
     (out / 'reference.sv').write_text(re.sub(r'\bnpu_axil_reg_if\b', 'npu_axil_reg_if_ref', reference))
     (out / 'current.sv').write_text(current)
-    package = ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv'
+    package = ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
     results = []
     profiles = [('production', PARAMETERS),
                 ('wide_data', {**PARAMETERS, 'AXIL_DATA_WIDTH': 64,

@@ -9,7 +9,7 @@
 这些阶段都在 `clk` 上升沿保存状态；决定本次操作是否执行的条件在上升沿之前计算完成。
 下文的“当前周期”指相邻两个上升沿之间的时间。
 
-主要源码包括 [conv_im2col_frontend.sv](../../../rtl/npu/conv/im2col/conv_im2col_frontend.sv)、[conv_im2col_descriptor.sv](../../../rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv)、[conv_im2col_request_pipeline.sv](../../../rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv)、[conv_im2col_stream.sv](../../../rtl/npu/conv/im2col/stream/conv_im2col_stream.sv) 和 [conv_windowed_cache.sv](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)。
+主要源码包括 [conv_im2col_frontend.sv](../../../rtl/npu/conv/im2col/conv_im2col_frontend.sv)、[conv_im2col_descriptor.sv](../../../rtl/npu/conv/im2col/descriptor/conv_im2col_descriptor.sv)、[conv_im2col_request_pipeline.sv](../../../rtl/npu/conv/im2col/request/pipeline/conv_im2col_request_pipeline.sv)、[conv_im2col_stream.sv](../../../rtl/npu/conv/im2col/conv_im2col_stream.sv) 和 [conv_windowed_cache.sv](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)。
 缓存请求处理的具体条件见 [conv_cache_request_path.sv](../../../rtl/npu/dma/cache/request/conv_cache_request_path.sv)。
 
 本专题以 [axi_dual_block_dma.sv](../../../rtl/npu/dma/block/axi_dual_block_dma.sv) 中的实例作为集成配置：

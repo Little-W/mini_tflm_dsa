@@ -52,7 +52,7 @@ def main():
     reference=HERE/'reference.sv';candidate=HERE/'candidate.sv'
     if sha(formal)!=sha(reference):raise RuntimeError('正式源码与参考副本不一致')
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/conv_im2col_frontend_pkg.sv']
+    packages=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv']
     deps=resolver['with_dependencies']([*packages,formal],ROOT)
     deps=[file for file in deps if file.resolve()!=formal.resolve()]
     inputs=resolver['input_files']([*deps,formal,reference,candidate],ROOT,include_dirs=[ROOT/'include'])

@@ -1,4 +1,6 @@
 /* 将 PicoRV32 本地存储请求转换为 AXI 事务，并按参数提供取指缓存和响应寄存。 */ module pico_native_to_axi #(
+`default_nettype none
+
     parameter int unsigned ADDR_WIDTH = 32,
     parameter int unsigned DATA_WIDTH = 32,
     parameter int unsigned ICACHE_LINES = 256,
@@ -335,3 +337,5 @@
     wire _unused_axi_resp = |m_axi_rresp | m_axi_rlast | |m_axi_bresp;
 
 endmodule
+
+`default_nettype wire

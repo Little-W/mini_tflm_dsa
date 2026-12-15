@@ -9,7 +9,7 @@ merged = directory / "merged_engine"
 out = directory / "merge_patches"
 out.mkdir(exist_ok=False)
 files = (
-    "rtl/npu/conv/vector/vector_engine.sv",
+    "rtl/npu/vector/vector_engine.sv",
     "rtl/npu/conv/vector/vector_config_check.sv",
     "rtl/npu/conv/vector/control/vector_engine_control.sv",
     "rtl/npu/conv/vector/address/vector_engine_address.sv",

@@ -39,7 +39,7 @@ def main():
 );
 '''
     commands = []
-    packages = [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT/'rtl/npu/vector/vector_engine_pkg.sv']
     for name, body in (('reference', reference_body), ('current', current_body)):
         path = out/(name+'.sv')
         path.write_text(header+body+'assign o_result = q_clamped_data;\nendmodule\n')

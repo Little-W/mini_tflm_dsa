@@ -42,7 +42,7 @@ def modified_source(source, label, control=False):
 
 
 def source_list(design, checker):
-    files = [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
+    files = [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT/'rtl/npu/vector/vector_engine_pkg.sv']
     files += [path for path in sorted((ROOT/'rtl/npu/conv').rglob('*.sv'))
               if path not in files and path.name not in ('vector_engine.sv', 'vector_config_check.sv')]
     files.append(checker)
@@ -72,7 +72,7 @@ def main():
         return
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source_path = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
+    source_path = ROOT/'rtl/npu/vector/vector_engine.sv'
     candidate = source_path.read_text()
     reference = read_rtl_source(args.reference_rev+':rtl/npu/conv/vector_engine.sv', cwd=ROOT, text=True)
     reference_checker = out/'reference_checker.sv'

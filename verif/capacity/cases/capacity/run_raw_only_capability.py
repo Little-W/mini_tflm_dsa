@@ -188,7 +188,7 @@ def hardware_checks(args, out):
                f'-GCAP_NORMAL={reports[0]["ps_caps"]}', f'-GCAP_GEMMORA_RAW={reports[1]["ps_caps"]}',
                f'-GCAP_LEGACY_RAW={reports[2]["ps_caps"]}',
                f'-GAXI_DATA_BITS={args.bus_width}',
-               str(ROOT / "rtl/npu/conv/conv_im2col_pkg.sv"),
+               str(ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv"),
                str(ROOT / "rtl/axi_top/npu_axil_reg_if.sv"),
                str(ROOT / "test/capacity/tb_raw_only_caps.sv")]
     run_logged(command, directory / "verilator.log")

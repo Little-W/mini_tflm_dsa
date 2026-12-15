@@ -133,7 +133,7 @@ end
 endmodule
 ''')
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
-    sources = resolver['with_dependencies']([ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', rtl, bench], ROOT)
+    sources = resolver['with_dependencies']([ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', rtl, bench], ROOT)
     hashes = {str(path.relative_to(ROOT)): digest(path) for path in sources if path.is_relative_to(ROOT)}
     results = []
     for shift in (3, 4):

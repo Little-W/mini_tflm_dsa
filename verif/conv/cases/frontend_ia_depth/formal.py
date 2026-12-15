@@ -170,7 +170,7 @@ endmodule
     commands = []
     for name, source in (("reference", saved), ("current", ROOT / PREDICTOR)):
         commands += ["read_slang --top conv_next_use_predictor " + " ".join(map(shlex.quote,
-            (str(ROOT / "rtl/npu/conv/conv_im2col_pkg.sv"), str(ROOT / "rtl/common/onehot_check.sv"), str(source)))),
+            (str(ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv"), str(ROOT / "rtl/common/onehot_check.sv"), str(source)))),
             "prep -top conv_next_use_predictor -flatten", "async2sync", "opt_clean",
             "rename conv_next_use_predictor " + name, "design -stash " + name]
     commands += ["design -copy-from reference -as reference reference",

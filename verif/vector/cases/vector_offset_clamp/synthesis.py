@@ -31,7 +31,7 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     extract = runpy.run_path(str(ROOT / "test/vector_offset_clamp/run.py"))["extract"]
-    packages = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", ROOT / "rtl/npu/conv/vector_engine_pkg.sv"]
+    packages = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", ROOT / "rtl/npu/vector/vector_engine_pkg.sv"]
     primitive_file = out / "xilinx_primitives.sv"
     primitive_file.write_text("module LUT6_2 #(parameter [63:0] INIT=64'b0) (input I0,I1,I2,I3,I4,I5, output O5,O6); endmodule\n")
     results = {}

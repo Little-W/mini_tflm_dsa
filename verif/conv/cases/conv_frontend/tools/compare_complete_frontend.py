@@ -61,7 +61,7 @@ def main() -> int:
 
     # 两套设计各自解析依赖，参考层次中的模块和包统一改名，避免共享候选子模块。
     selected = [root / name for name in (
-        "rtl/npu/conv/conv_im2col_pkg.sv",
+        "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
         "rtl/npu/dma/cache/conv_sdp_ram.sv",
         "rtl/npu/dma/cache/conv_next_use_predictor.sv",
         "rtl/npu/conv/axi_read/conv_axi_span_reader.sv",

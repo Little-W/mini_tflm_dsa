@@ -46,7 +46,7 @@ def main(argv=None):
         top,marker=CASES[name];folder=out/name;folder.mkdir()
         sources=[HERE/(top+'.sv')]
         if name in ('bridge','arbiter','history','dma_clear'):sources.extend((bridge,ROOT/'rtl/npu/conv/vector/s16_output_packer.sv'))
-        else:sources.extend((ROOT/'rtl/npu/dma/window/conv_window_queue.sv',ROOT/'rtl/npu/dma/window/s16_window_coalesce.sv'))
+        else:sources.extend((ROOT/'rtl/npu/dma/conv_window_queue.sv',ROOT/'rtl/npu/dma/window/s16_window_coalesce.sv'))
         if name=='arbiter':sources.append(ROOT/'rtl/npu/dma/block/axi_block_dma_arbiter.sv')
         if name=='dma_clear':sources.extend((HERE/'bridge_arbiter_busy_tb.sv',dma,ROOT/'rtl/npu/dma/block/axi_block_dma_arbiter.sv'))
         sources=with_dependencies(sources,ROOT)

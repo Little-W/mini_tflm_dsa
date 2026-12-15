@@ -3,7 +3,7 @@
 
 ### `conv_window_queue`
 
-源码：[conv_window_queue.sv](../../../rtl/npu/dma/window/conv_window_queue.sv)。队列按接收顺序保存窗口描述符与目标标签，并将描述符送至图像前端。
+源码：[conv_window_queue.sv](../../../rtl/npu/dma/conv_window_queue.sv)。队列按接收顺序保存窗口描述符与目标标签，并将描述符送至图像前端。
 
 多个窗口连续处理、队列暂停及错误返回的具体时钟过程，见[窗口队列与范围读取时序用例](../timing/window-dma.md)。
 

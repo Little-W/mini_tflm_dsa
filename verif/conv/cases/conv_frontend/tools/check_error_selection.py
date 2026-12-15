@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "test"))
 from rtl_reference import current_rtl_path
 from reference_sources import read_reference_file, resolve_reference
 SOURCE = Path('rtl/npu/conv/conv_im2col_frontend.sv')
-PACKAGE = Path('rtl/npu/conv/conv_im2col_frontend_pkg.sv')
+PACKAGE = Path('rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv')
 FLAGS = ['i_error', 'i_configuration_complete', 'i_configuration_ok', 'i_cfg_fire',
          'i_basic_valid', 'i_tile_commit', 'i_tile_invalid', 'i_stream_error', 'i_stream_accept']
 

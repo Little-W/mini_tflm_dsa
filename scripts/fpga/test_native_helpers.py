@@ -300,7 +300,7 @@ def main():
     for lanes in (8, 16):
         cases[f'descriptor_{lanes}'] = {
             'top': 'conv_im2col_descriptor',
-            'sources': ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/conv_im2col_frontend_pkg.sv',
+            'sources': ['rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv',
                         source_path('conv_im2col_descriptor.sv')],
             'options': ['-D', 'SYNTHESIS=1', '-Gp_size=16', f'-Gp_lanes={lanes}',
                         '-Gp_line_bytes=128', '-Gp_register_descriptor=0'],

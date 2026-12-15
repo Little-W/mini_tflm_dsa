@@ -2,6 +2,8 @@
 // 紧凑功能启用时，RAM 输出先寄存，再恢复有符号偏移。
 // tile 起始标记始终提前两个周期启动 PS 数据读取。
 
+`default_nettype none
+
 module ia_loader_cache_mgr #(
     parameter int unsigned DATA_WIDTH   = 16,
     parameter int unsigned SIZE         = 16,
@@ -702,3 +704,5 @@ module ia_loader_cache_mgr #(
   assign l1_done = ia_row_valid && read_metadata_q[p_read_stages-1].group_last;
 
 endmodule
+
+`default_nettype wire

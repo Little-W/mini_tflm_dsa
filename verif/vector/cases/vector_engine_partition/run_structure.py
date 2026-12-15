@@ -19,7 +19,7 @@ def number(value):
 
 def inspect(source_root, out, profile):
     out.mkdir(parents=True, exist_ok=True)
-    engine = source_root / "rtl/npu/conv/vector/vector_engine.sv"
+    engine = source_root / "rtl/npu/vector/vector_engine.sv"
     if not engine.exists():
         engine = source_root / "rtl/npu/conv/vector_engine.sv"
     sources = runpy.run_path(str(ROOT / "scripts/rtl/source_files.py"))["with_dependencies"](

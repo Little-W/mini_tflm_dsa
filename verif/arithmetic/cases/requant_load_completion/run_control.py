@@ -43,7 +43,7 @@ def main():
  roots={'reference':reference,'candidate':current}
  snapshots={};hashes={}
  for label,source_root in roots.items():
-  paths=[source_root/'rtl/npu/writeback/requant_pkg.sv',source_root/RTL,*sorted((source_root/'rtl/common').glob('*'))]
+  paths=[source_root/'rtl/npu/writeback/requant/requant_pkg.sv',source_root/RTL,*sorted((source_root/'rtl/common').glob('*'))]
   snapshots[label]=[]
   for source in paths:
    if source.suffix not in ('.sv','.v'):continue

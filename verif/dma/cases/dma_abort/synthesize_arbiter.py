@@ -59,7 +59,7 @@ def main():
     out = args.out.resolve()
     snapshot = out / 'sources'
     snapshot.mkdir(parents=True, exist_ok=True)
-    names = ('rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/dma/axi_block_dma_arbiter.sv',
+    names = ('rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/dma/axi_block_dma_arbiter.sv',
              'rtl/npu/dma/axi_dual_block_dma.sv')
     sources = []
     hashes = {}

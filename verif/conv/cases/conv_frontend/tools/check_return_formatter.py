@@ -162,7 +162,7 @@ def main() -> None:
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source = current_rtl_path("rtl/npu/conv/conv_im2col_stream.sv", root=root)
-    package = root / "rtl/npu/conv/conv_im2col_frontend_pkg.sv"
+    package = root / "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv"
     helper = root / "rtl/common/parallel_prefix_add.sv"
     mux_helper = root / "rtl/common/onehot_mux.sv"
     inputs = source_inputs(source, root=root) + (package, helper, mux_helper)

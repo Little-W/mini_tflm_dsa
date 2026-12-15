@@ -25,7 +25,7 @@ def main():
     reference=out/'reference_request_path.sv'
     reference.write_bytes(subprocess.check_output(['git','show',args.reference+':'+relative],cwd=ROOT))
     sources=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies'](
-        [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/conv_im2col_frontend.sv'],ROOT)
+        [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/conv_im2col_frontend.sv'],ROOT)
     parameters=dict(SIZE=16,LANES=8,BUS_WIDTH=64,SLOT_W=6,CACHE_SETS=16,CACHE_WAYS=2,
         LINE_BYTES=128,REGISTER_DESCRIPTOR=1,REGISTER_ROW_ADDRESS=1,
         REGISTER_CACHE_REQUEST=1,CACHE_RESPONSE_DEPTH=2,DMA_MAX_BYTES=2048)

@@ -34,7 +34,7 @@
 
 ### 逐信号接口
 
-来源：`rtl/npu/conv/vector/vector_engine.sv`。
+来源：`rtl/npu/vector/vector_engine.sv`。
 
 | 信号 | 方向 | 位宽或维度 | 作用 |
 |---|---|---|---|
@@ -455,7 +455,7 @@ Softmax 将一组输入经过指数计算后，按指数值总和归一化。INT
 
 ### 逐信号接口
 
-来源：`rtl/npu/conv/registered_multiplier_s32.sv`。
+来源：`rtl/common/arithmetic/registered_multiplier_s32.sv`。
 
 | 信号 | 方向 | 位宽或维度 | 作用 |
 |---|---|---|---|

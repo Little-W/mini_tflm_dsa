@@ -86,7 +86,7 @@ def main():
     units = {'reference': full_module(original), 'current': full_module(current)}
     report = {'passed': True, 'reference': args.reference,
               'source_sha256': hashlib.sha256(current.encode()).hexdigest(),
-              'package_sha256': hashlib.sha256((ROOT/'rtl/npu/writeback/requant_pkg.sv').read_bytes()).hexdigest(),
+              'package_sha256': hashlib.sha256((ROOT/'rtl/npu/writeback/requant/requant_pkg.sv').read_bytes()).hexdigest(),
               'reference_sha256': hashlib.sha256(original.encode()).hexdigest(),
               'input_value_constraints': None, 'runs': []}
     for check, builder in (('functions', function_unit), ('configuration', configuration_unit)):
@@ -100,7 +100,7 @@ def main():
             commands = []
             for name in units:
                 commands += [f'read_slang --top {name} -GENABLE_S16={enabled} '
-                             + shlex.join([str(ROOT/'rtl/npu/writeback/requant_pkg.sv'),str(sources[name])]),
+                             + shlex.join([str(ROOT/'rtl/npu/writeback/requant/requant_pkg.sv'),str(sources[name])]),
                              f'prep -top {name} -flatten', 'opt -full',
                              f'design -stash {name}']
             commands += ['design -copy-from reference -as reference reference',

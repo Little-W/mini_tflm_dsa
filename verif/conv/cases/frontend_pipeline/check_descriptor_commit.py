@@ -99,7 +99,7 @@ end
     names=','.join(n for d,t,n in ports if d=='input')
     widths=coverage.expanded_widths(out,'\n'.join(constants),
         '\n'.join(t+' '+n+';' for d,t,n in ports if d=='input'),
-        [n for d,t,n in ports if d=='input'],[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv'])
+        [n for d,t,n in ports if d=='input'],[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'])
     input_width=sum(widths.values())
     bench.write_text('module commit_four_state;\n'+'\n'.join(constants)+'\n'+
         '\n'.join(t+' '+n+';'for d,t,n in ports if d=='input')+'\nlogic equivalent;\n'+

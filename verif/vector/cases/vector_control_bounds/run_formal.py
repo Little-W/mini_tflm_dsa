@@ -42,8 +42,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--reference-rev',default='2f06471c');args=p.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
-    packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
-    source=(ROOT/'rtl/npu/conv/vector/vector_engine.sv').read_text()
+    packages=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/vector/vector_engine_pkg.sv']
+    source=(ROOT/'rtl/npu/vector/vector_engine.sv').read_text()
     assert 'VECTOR_NEXT: if (vector_has_more)' in source
     declaration=re.search(r'  logic \[ACTIVE_COUNT_W:0\] vector_low_sum;.*?logic vector_has_more;',source,re.S)[0]
     names=('vector_low_sum','vector_high_equal','vector_high_less',
@@ -72,7 +72,7 @@ def main():
                     '--reference', args.reference_rev, '--tiles', '16', '--out', out/'config'],
                    cwd=ROOT, check=True)
     report['configuration']=json.loads((out/'config/summary.json').read_text())
-    for relative in ['rtl/npu/conv/vector/vector_engine.sv','rtl/npu/conv/vector/vector_config_check.sv']:
+    for relative in ['rtl/npu/vector/vector_engine.sv','rtl/npu/conv/vector/vector_config_check.sv']:
         report['source_sha256'][relative]=hashlib.sha256((ROOT/relative).read_bytes()).hexdigest()
     report['reference_rev']=args.reference_rev
     report['passed']=True

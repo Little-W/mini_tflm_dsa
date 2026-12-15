@@ -130,7 +130,7 @@ endmodule
     widths=coverage.expanded_widths(out,'localparam int p_coord_width=35;',
         '\n'.join(kind+' '+name+';' for kind,name in inputs),
         [name for kind,name in inputs if name not in ('i_clk','i_rst_n')],
-        [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv'])
+        [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'])
     input_width=sum(widths.values())
     connections = ','.join('.'+name+'('+name+')' for kind, name in inputs)
     instances = '\n'.join(module+' #(.p_coord_width(p_coord_width)) u_'+prefix+'('+connections+','+

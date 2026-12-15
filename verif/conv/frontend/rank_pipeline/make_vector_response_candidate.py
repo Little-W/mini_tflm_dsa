@@ -38,7 +38,7 @@ def main():
     for target in (reference,candidate):
         shutil.copytree(source,target,ignore=shutil.ignore_patterns('.git','build','__pycache__','*.pyc'))
         (target/'.git').symlink_to(ROOT/'.git',target_is_directory=True)
-    name='rtl/npu/conv/vector/vector_engine.sv';path=candidate/name;text=path.read_text()
+    name='rtl/npu/vector/vector_engine.sv';path=candidate/name;text=path.read_text()
     text=replace(text,'  logic window_response_fault;',
                  '  logic window_response_fault;\n  logic dw_response_bypass;')
     text=replace(text,'  assign dw_group_last = compute_index + TILE_INDEX_W\'(PE_COUNT) >= TILE_INDEX_W\'(active);',

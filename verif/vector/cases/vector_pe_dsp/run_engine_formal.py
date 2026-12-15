@@ -89,7 +89,7 @@ def main():
     root=args.source_root.resolve()
     out=args.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
-    engine=root/'rtl/npu/conv/vector/vector_engine.sv'
+    engine=root/'rtl/npu/vector/vector_engine.sv'
     pe=root/'rtl/npu/conv/vector/vector_pe.sv'
     packages=[root/'rtl/npu/conv'/name for name in
               ('conv_im2col_pkg.sv','vector_engine_pkg.sv','vector_engine_control_pkg.sv')]

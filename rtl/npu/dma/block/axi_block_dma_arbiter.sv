@@ -9,6 +9,8 @@
  */
 
 /* 仲裁输入、驻留操作数、偏置及量化读取，并与输出写回共享 AXI DMA。 */ module axi_block_dma_arbiter #(
+`default_nettype none
+
     parameter int unsigned DATA_WIDTH   = 16,
     parameter int unsigned KERNEL_WIDTH = DATA_WIDTH,
     parameter int unsigned SIZE         = 16,
@@ -784,3 +786,5 @@
 
   assign bus_error = bus_error_int;
 endmodule
+
+`default_nettype wire

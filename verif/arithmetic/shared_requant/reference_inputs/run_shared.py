@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 HERE=Path(__file__).resolve().parent
-ROOT=next((p for p in HERE.parents if (p/"rtl/npu/writeback/requant_pkg.sv").is_file()),None)
+ROOT=next((p for p in HERE.parents if (p/"rtl/npu/writeback/requant/requant_pkg.sv").is_file()),None)
 if ROOT is None:
     raise SystemExit("FAIL: 无法找到项目根目录")
 CATALOG=json.loads((HERE/"cases.json").read_text())
@@ -131,7 +131,7 @@ def run_case(case,rtl,verilator,seed,out,vectors):
     directory=out/case["id"]
     directory.mkdir(parents=True,exist_ok=True)
     lanes=case["lanes"]
-    package=ROOT/"rtl/npu/writeback/requant_pkg.sv"
+    package=ROOT/"rtl/npu/writeback/requant/requant_pkg.sv"
     sources=[package,*rtl]
     if case["kind"]=="shared_dw":
         sources=resolve_sources(sources+[HERE/"tb_shared_dw.sv"])

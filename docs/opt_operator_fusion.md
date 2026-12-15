@@ -48,7 +48,7 @@ F1-A 写回融合机制的控制面由两部分寄存器共同构成：第一部
 
 ### 1.3 写回流水融合数据通路与协同调度机制
 
-F1-A 写回融合的数据通路集成在 `rtl/npu/top/npu_output_pipeline.sv`、`rtl/npu/writeback/fusion/npu_fusion_add.sv` 与 `rtl/npu/writeback/requant/vec_requant.sv` 三个模块之中。整体结构如下图所示。
+F1-A 写回融合的数据通路集成在 `rtl/npu/top/npu_output_pipeline.sv`、`rtl/npu/writeback/npu_fusion_add.sv` 与 `rtl/npu/writeback/requant/vec_requant.sv` 三个模块之中。整体结构如下图所示。
 
 ![F1-A Conv2D 与 ADD_S8 写回融合数据通路](figures/f1a_conv_add_fusion.png)
 
@@ -108,7 +108,7 @@ $$y = \operatorname{clamp}\Bigl(\operatorname{MultiplyByQuantizedMultiplier}\big
 
 ## 二、向量加法突发快速通路的面积与时序协同优化
 
-对于无法与前级卷积融合的独立逐元素加法层（例如分支汇聚或非卷积后继加法），通用向量引擎原采用逐元素微调度方式，单次搬运与控制开销较高。设计通过提交 `c2178e4b` 与提交 `e7541ded` 两个阶段，在 `rtl/npu/conv/vector/vector_subsystem.sv` 中完成了 `vector_add_s8_burst` 突发快速通路的架构引入以及面向 ASIC 面积与 Artix-7 FPGA 时序的协同优化。
+对于无法与前级卷积融合的独立逐元素加法层（例如分支汇聚或非卷积后继加法），通用向量引擎原采用逐元素微调度方式，单次搬运与控制开销较高。设计通过提交 `c2178e4b` 与提交 `e7541ded` 两个阶段，在 `rtl/npu/vector/vector_subsystem.sv` 中完成了 `vector_add_s8_burst` 突发快速通路的架构引入以及面向 ASIC 面积与 Artix-7 FPGA 时序的协同优化。
 
 ### 2.1 128 字节突发快速通路初版架构与资源瓶颈
 
@@ -122,7 +122,7 @@ $$y = \operatorname{clamp}\Bigl(\operatorname{MultiplyByQuantizedMultiplier}\big
 
 ### 2.2 64 字节双子批次交错与四项面积时序协同优化措施
 
-针对上述问题，提交 `e7541ded` 对 `rtl/npu/conv/vector/vector_subsystem.sv`（单文件改动 208 行新增、161 行删除）实施了四项协同优化措施：
+针对上述问题，提交 `e7541ded` 对 `rtl/npu/vector/vector_subsystem.sv`（单文件改动 208 行新增、161 行删除）实施了四项协同优化措施：
 
 1. **突发块粒度由 128 字节收缩至 64 字节并采用 2 × 8 组交错子批次**：将每轮突发块长度由 16 拍（128 字节）调整为 8 拍（64 字节，`CHUNK_BEATS = 8`，`SUB_GROUPS = 8`），将每个 64 字节块拆分为 2 个包含 8 组 4 通道数据的子批次（`sb_q` 取值 `0..1`，`slot_q` 取值 `0..7`）。该调整使 `buf_a`、`buf_b` 与 `buf_acc` 的深度减半，所有读多路复用器规模均严格控制在 8 选 1 以内。
 2. **就地覆写复用 `buf_a` 与标量配置寄存精简**：取消独立输出缓冲区，在 `S2` 阶段将打包后的 8 位输出直接就地覆写回 `buf_a`（拆分为 `buf_a_lo` 与 `buf_a_hi`，总计 8 × 64 位），仅保留 `buf_b`（8 × 64 位）与 `buf_acc`（4 通道 × 8 槽 × 32 位）两处辅助缓冲。同时，移除冗余的完整 `vector_engine_cfg_t` 结构体寄存，仅保留融合加法实际需要的紧凑标量寄存器（`mul_s0_q`、`mul_s1_q`、`mul_s2_q`、9 位 `in1_off_q` 与 `in2_off_q`、8 位 `out_off_q`、`act_min_q`、`act_max_q` 以及 6 位 `s0_shift_q`、`s1_shift_q`、`s2_shift_q`）。

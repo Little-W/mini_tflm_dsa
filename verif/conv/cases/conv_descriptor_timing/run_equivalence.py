@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "test"))
 from reference_sources import read_reference_file
 SOURCES = (
-    "rtl/npu/conv/conv_im2col_pkg.sv",
-    "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+    "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
+    "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv",
     "rtl/common/add_equal.sv",
     "rtl/common/parallel_prefix_add.sv",
     "rtl/common/unsigned_compare.sv",

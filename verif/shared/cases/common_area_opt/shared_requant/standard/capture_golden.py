@@ -30,7 +30,7 @@ report={"schema_version":1,"seed":978451,"algorithm":"FNV-1a-64 little-endian ui
 for lanes in (2,16):
     directory=out/f"lanes_{lanes}";directory.mkdir(parents=True,exist_ok=True)
     tb,main=api["prepare_cycle_sources"](directory,report["seed"])
-    sources=api["resolve_sources"]([root/"rtl/npu/writeback/requant_pkg.sv",baseline/"vec_requant.sv",
+    sources=api["resolve_sources"]([root/"rtl/npu/writeback/requant/requant_pkg.sv",baseline/"vec_requant.sv",
         baseline/"requant_compute_lane.sv",baseline/"requant_group_buffer.sv",tb,main,
         root/"test/monitors/requant_group_buffer_observer.sv"])
     hashes={str(path.relative_to(root)):api["digest"](path) for path in sources}

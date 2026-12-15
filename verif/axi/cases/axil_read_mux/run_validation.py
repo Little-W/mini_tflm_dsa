@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RTL = "rtl/axi_top/npu_axil_reg_if.sv"
-PACKAGE = "rtl/npu/conv/conv_im2col_pkg.sv"
+PACKAGE = "rtl/npu/conv/im2col/conv_im2col_pkg.sv"
 DEFAULT_REFERENCE = "4dee27ff"
 PARAMETERS = {
     "AXI_DATA_BITS": 64,

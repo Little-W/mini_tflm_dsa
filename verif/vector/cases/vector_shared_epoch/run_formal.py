@@ -20,7 +20,7 @@ args = parser.parse_args()
 SOURCE_ROOT = args.source_root.resolve()
 OUT = args.out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
-source = current_rtl_path('rtl/npu/conv/vector/vector_engine.sv', root=SOURCE_ROOT)
+source = current_rtl_path('rtl/npu/vector/vector_engine.sv', root=SOURCE_ROOT)
 original = source.read_text()
 text = original.replace('module vector_engine #(', 'module vector_epoch_property #(', 1)
 text = text.replace('endmodule', '''
@@ -90,5 +90,5 @@ report = {'passed': True, 'external_inputs_constrained': False,
           'property_sha256': hashlib.sha256(model.read_bytes()).hexdigest(),
           'test_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
           'original_vector_engine_sha256': hashlib.sha256(original.encode()).hexdigest(), 'profiles': profiles}
-report['source_sha256']['rtl/npu/conv/vector/vector_engine.sv'] = report['original_vector_engine_sha256']
+report['source_sha256']['rtl/npu/vector/vector_engine.sv'] = report['original_vector_engine_sha256']
 (OUT/'summary.json').write_text(json.dumps(report, indent=2)+'\n')

@@ -34,7 +34,7 @@ def main():
     env=verilator_environment(env)
     version=subprocess.check_output([executable,'--version'],cwd=work,env=env,text=True).strip()
     tool=tool_identity(executable,version)
-    sources=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/axi_top/npu_axil_reg_if.sv',
+    sources=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/axi_top/npu_axil_reg_if.sv',
              ROOT/'verif/capacity/cases/capacity/tb_shared_bank_registers.sv']
     dependencies=sources+[Path(__file__).resolve(),ROOT/'verif/capacity/diagnostic_review.py',
                           ROOT/'verif/conv/frontend/tools/diagnostics.py',ROOT/'verif/capacity/reviewed_diagnostics.json',

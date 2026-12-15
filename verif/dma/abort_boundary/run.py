@@ -50,7 +50,7 @@ def main():
         out = paths['resolve_build_directory'](tempfile.mkdtemp(prefix='run-', dir=base))
     environment = paths['tool_environment'](out)
     print('OUTPUT_DIRECTORY', out, flush=True)
-    packages = [source / 'rtl/npu/conv/conv_im2col_pkg.sv', source / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [source / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', source / 'rtl/npu/vector/vector_engine_pkg.sv']
     paths = packages + [path for path in sorted((source / 'rtl/npu/conv').rglob('*.sv')) if path not in packages]
     paths += sorted((source / 'rtl/npu/dma').rglob('*.sv'))
     paths += sorted((source / 'rtl/common').glob('*.sv'))

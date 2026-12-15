@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rtl_reference import current_rtl_path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+ENGINE = Path('rtl/npu/vector/vector_engine.sv')
 PROFILES = ((1, 1), (3, 2), (6, 6), (10, 6), (12, 8), (17, 16))
 
 

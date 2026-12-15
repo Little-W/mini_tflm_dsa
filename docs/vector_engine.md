@@ -8,7 +8,7 @@
 
 ![VCE 算子族总览与硬件数据通路复用](figures/vce_operator_matrix_and_modes.png)
 
-下表基于 [`vector_engine_pkg.sv`](../rtl/npu/conv/vector_engine_pkg.sv)、[`vector_control.sv`](../rtl/npu/conv/vector/vector_control.sv)、[`vector_engine.sv`](../rtl/npu/conv/vector/vector_engine.sv) 与 [`vector_subsystem.sv`](../rtl/npu/conv/vector/vector_subsystem.sv) 列出全部硬件支持的操作码、数据类型、执行子模块、广播与归约能力以及 `vec_requant.sv` 复用方式：
+下表基于 [`vector_engine_pkg.sv`](../rtl/npu/vector/vector_engine_pkg.sv)、[`vector_control.sv`](../rtl/npu/vector/vector_control.sv)、[`vector_engine.sv`](../rtl/npu/vector/vector_engine.sv) 与 [`vector_subsystem.sv`](../rtl/npu/vector/vector_subsystem.sv) 列出全部硬件支持的操作码、数据类型、执行子模块、广播与归约能力以及 `vec_requant.sv` 复用方式：
 
 | 操作编码名 | 数值编码 / 模式位 | 输入数据类型 | 输出数据类型 | 执行子模块与内部 PE 操作 | 广播与归约能力 | `vec_requant.sv` 复用或旁路策略 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -36,13 +36,13 @@
 
 ## 16-PE 数据流与三大执行通路复用机制
 
-向量计算引擎在 [`vector_engine.sv`](../rtl/npu/conv/vector/vector_engine.sv) 中围绕 `TILE = 16` 的通道段粒度构建单套前端操作数缓冲与累加寄存器堆，并按算子类型与精度模式分派至三大执行通路：`vector_datapath.sv`（S8 通用向量、S8 DW、S8 池化、Softmax 与零阶模式）、`s16_dw_datapath.sv`（16 位空间深度卷积）与 `s16_spatial_pool.sv`（16 位空间平均/最大池化）。
+向量计算引擎在 [`vector_engine.sv`](../rtl/npu/vector/vector_engine.sv) 中围绕 `TILE = 16` 的通道段粒度构建单套前端操作数缓冲与累加寄存器堆，并按算子类型与精度模式分派至三大执行通路：`vector_datapath.sv`（S8 通用向量、S8 DW、S8 池化、Softmax 与零阶模式）、`s16_dw_datapath.sv`（16 位空间深度卷积）与 `s16_spatial_pool.sv`（16 位空间平均/最大池化）。
 
 ![16-PE VCE 向量引擎微架构与多算子数据流](figures/vce_16pe_dataflow_detail.png)
 
 ### 16-PE 前端取数、地址生成与寄存器复用
 
-前端由 [`vector_address.sv`](../rtl/npu/conv/vector/vector_address.sv) 与 [`vector_operand_store.sv`](../rtl/npu/conv/vector/vector_operand_store.sv) 协同驱动，为 16 个处理单元提供无气泡数据供给：
+前端由 [`vector_address.sv`](../rtl/npu/vector/vector_address.sv) 与 [`vector_operand_store.sv`](../rtl/npu/vector/vector_operand_store.sv) 协同驱动，为 16 个处理单元提供无气泡数据供给：
 
 1. **多模式地址生成（`vector_address.sv`）**：模块按算子类型切换三套地址推进逻辑。空间模式下按输出通道段 `channel_base`（步长 `TILE`）与空间坐标 `(oy, ox)` 向共享窗口队列发起 `(p0, q0, cols)` 描述符，同时按二维行步长 `input_c` 一次 DMA 读取当前通道段的全部 `Kh × Kw` 深度卷积权重（以及等距递增的偏置、乘数、移位数组）；全局池化模式（1×1 输出、窗口覆盖整图、无填充、膨胀为 1）切换为像素线性突发分批读取（每批最多 `2 * TILE` 个元素）；一维向量模式（`VEC_*`、`ADD_S8/S16`、`SOFTMAX_S8`、`ZO_*`）按 `TILE` 元素步长连续递增左/右操作数基址。
 2. **四组预取缓冲与局部通道选通（`vector_operand_store.sv`）**：当 `p_pe_count >= 16` 时，输入暂存深度扩展为 `4 * TILE = 64` 个 16 位有符号槽位（对应 4 个独立预取通道段槽，小于 16 PE 时为 `2 * TILE = 32` 槽位），配合窗口队列的 2-bit `rsp_tag` 实现最多 4 个卷积核位置或像素的乱序/流水预取。读取侧采用 `g_aligned_lanes_pe16` 分层多路结构：4 行直接读取后仅对通道 0–7 保留四分之一与半宽度局部选通，消除传统 16 路全交叉开关的面积与扇出开销。
@@ -55,7 +55,7 @@
 
 ### 通路一：通用 16-PE 计算与 Softmax 通路（`vector_datapath.sv`）
 
-[`vector_datapath.sv`](../rtl/npu/conv/vector/vector_datapath.sv) 实例化 `PE_COUNT`（完整 NPU 默认 16）个 `vector_pe`、1 个 `vector_softmax_accumulator` 与 1 个 `vector_softmax`。
+[`vector_datapath.sv`](../rtl/npu/vector/vector_datapath.sv) 实例化 `PE_COUNT`（完整 NPU 默认 16）个 `vector_pe`、1 个 `vector_softmax_accumulator` 与 1 个 `vector_softmax`。
 
 - **`vector_pe` 硬件微架构与同通道前递**：每个 `vector_pe` 在 `i_en` 有效时单拍锁存操作数 `a`、`b`、`acc` 与 3 位内部操作码 `pe_op`（`PE_MADD=0`、`PE_SUM=1`、`PE_MAX=2`、`PE_MIN=3`、`PE_MUL=4`；由于 `ENABLE_EXTENDED_MULTIPLY=1'b0`，扩展乘法 `PE_MUL_UU=5` 与 `PE_MUL_SU=6` 静态输出 0）。`PE_SUM` 自动将乘数 `b` 钳位为 `16'sd1`，`PE_MUL` 自动将累加输入 `acc` 清零，统一复用同一组 16×16→32 位有符号乘加器（`mac_value[31:0]`）；`PE_MAX` 与 `PE_MIN` 通过高位相等判定 `acc_high_equal` 与 17 位低位差值 `low_difference` 实现 32 位有符号极值比较。针对深度卷积相邻卷积核位置连续访问同一通道组的数据冒险，引擎在输入端建立直通前递通路：`dw_commit_vld && (dw_commit_index == compute_index)` 成立时直接将本拍 `pe_result[lane]` 旁路回送至 `vector_pe` 的 `acc` 输入，维持每周期 16 通道满吞吐的背靠背乘加。
 - **S8 平均池化与极值池化后处理**：S8 `MAXPOOL_S8` 与 `MINPOOL_S8` 在 PE 累加完成后直接经每通道 9 位有符号裁剪逻辑 `g_pool_lane_clamp` 输出至 `vector_banked_writeback`，完全旁路 `vec_requant`。S8 `AVGPOOL_S8` 采用双路径收敛：当有效窗口元素数 `valid_taps` 为 2 的整数次幂时，经 `vec_requant` 通道 0 的 `shift_only` 旁路直接返回向下取整与舍入结果（`i_scalar_rsp_floor_s8` / `i_scalar_rsp_shift_rounded_s8`）；非 2 的幂次时，查表读取 `avg_reciprocal[0:POOL_MAX_TAPS]` 倒数 ROM，并在 `AVG_PHASE_EST=2` 至 `AVG_PHASE_DONE=12` 的 12 拍状态机内复用通道 0 标量乘法器完成精确商估算与余数 RNE 修正。
@@ -63,10 +63,10 @@
 
 ### 通路二：16 位空间深度卷积通路（`s16_dw_datapath.sv`）
 
-当配置满足 `TILE == 16 && PE_COUNT == 8 && cfg.vector_s16 && (cfg.op == DW_S8)` 时，硬件激活 `s16_dw_active`，进入 [`s16_dw_datapath.sv`](../rtl/npu/conv/vector/s16_dw_datapath.sv) 定义的延迟偏置硬件复用架构：
+当配置满足 `TILE == 16 && PE_COUNT == 8 && cfg.vector_s16 && (cfg.op == DW_S8)` 时，硬件激活 `s16_dw_active`，进入 [`s16_dw_datapath.sv`](../rtl/npu/vector/s16_dw_datapath.sv) 定义的延迟偏置硬件复用架构：
 
 - **默认延迟偏置复用（`p_defer_bias_add = 1`）**：在 `p_enable_s16_spatial = 1` 的默认配置下，硬件不再例化独立的 64 位分组累加器 `s16_dw_vector_accum_grouped`（节省 8 颗 DSP48E1、1,728 个触发器与 16 个 64 位加法器），而是直接复用通用通路中的 8 个 `vector_pe`（分两拍覆盖 16 通道）与 16×32 位 `acc_buf`。为保证 32 位累加过程中的算术安全性，硬件通过 `s16_pe_acc_sign_q` 与 `s16_pe_prod_sign_q` 实时监视有符号 32 位溢出状态。
-- **32 位轻量快照与出口 64 位偏置注入**：单像素全部 `Kh × Kw` 卷积核位置累加完成后，结果转存至 `s16_snapshot_store` 的 16×32 位快照阵列 `snapshot_buf_32_q`（相较 64 位快照再省 512 个触发器）。随后在 [`vector_subsystem.sv`](../rtl/npu/conv/vector/vector_subsystem.sv) 的单通道出口寄存器 `s16_qreq_*_q` 处，由 `s16_bias_loader` 读出当前通道对应的 64 位偏置并与符号扩展后的 32 位累加值相加，将完整的 64 位和连同 `s16_shared_nmsis_param_path` 提供的逐通道 `(multiplier, shift)` 送入 `vec_requant` 通道 0 的 64 位宽模式接口（`o_s16_quant_req_*`）。
+- **32 位轻量快照与出口 64 位偏置注入**：单像素全部 `Kh × Kw` 卷积核位置累加完成后，结果转存至 `s16_snapshot_store` 的 16×32 位快照阵列 `snapshot_buf_32_q`（相较 64 位快照再省 512 个触发器）。随后在 [`vector_subsystem.sv`](../rtl/npu/vector/vector_subsystem.sv) 的单通道出口寄存器 `s16_qreq_*_q` 处，由 `s16_bias_loader` 读出当前通道对应的 64 位偏置并与符号扩展后的 32 位累加值相加，将完整的 64 位和连同 `s16_shared_nmsis_param_path` 提供的逐通道 `(multiplier, shift)` 送入 `vec_requant` 通道 0 的 64 位宽模式接口（`o_s16_quant_req_*`）。
 - **后端打包与写回共享（`s16_dw_backend`）**：`vec_requant` 返回的 16 位饱和结果经 `s16_output_packer` 打包并通过 `s16_output_dma_bridge` 写入主存或片上暂存区。`s16_dw_backend` 内部通过标志 `bridge_owner_pool` 在 16 位深度卷积与 16 位空间池化之间互斥复用同一套打包器与写回桥，并在 `vector_subsystem` 顶层按 `s16_any` 与 S8 `vector_banked_writeback` 共享同一条 DMA 写通道。
 
 ### 通路三：16 位空间池化通路（`s16_spatial_pool.sv`）
@@ -105,7 +105,7 @@
 
 ## 零先写后读冲突地址重叠判定与错误拦截机制
 
-为配合片上统一 64 KiB 暂存区实现跨层无搬移张量复用，[`vector_control.sv`](../rtl/npu/conv/vector/vector_control.sv) 中的 `vector_config_check` 模块在 `RANGE_COMPARE` 阶段对源操作数与目的输出地址区间实施了放宽后的零先写后读冲突（Zero-WAR）安全重叠判定，并对非法重叠或配置错误通过 `err = 2'b01` 实施执行前硬拦截。
+为配合片上统一 64 KiB 暂存区实现跨层无搬移张量复用，[`vector_control.sv`](../rtl/npu/vector/vector_control.sv) 中的 `vector_config_check` 模块在 `RANGE_COMPARE` 阶段对源操作数与目的输出地址区间实施了放宽后的零先写后读冲突（Zero-WAR）安全重叠判定，并对非法重叠或配置错误通过 `err = 2'b01` 实施执行前硬拦截。
 
 ### 区间遍历与安全重叠判据
 
@@ -139,7 +139,7 @@
 
 ## 逐元素加法突发快速通路与子系统存储协作
 
-对于未与前级卷积融合的独立逐元素 8 位加法层（例如残差网络分支汇聚），[`vector_subsystem.sv`](../rtl/npu/conv/vector/vector_subsystem.sv) 在通用 `vector_engine` 旁并联了专用突发单元 `vector_add_s8_burst`，直接复用 `vec_requant` 的并行量化流水线执行高吞吐向量加法。
+对于未与前级卷积融合的独立逐元素 8 位加法层（例如残差网络分支汇聚），[`vector_subsystem.sv`](../rtl/npu/vector/vector_subsystem.sv) 在通用 `vector_engine` 旁并联了专用突发单元 `vector_add_s8_burst`，直接复用 `vec_requant` 的并行量化流水线执行高吞吐向量加法。
 
 ### `vector_add_s8_burst` 架构演进与当前实现
 

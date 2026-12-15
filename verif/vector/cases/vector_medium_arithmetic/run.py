@@ -121,7 +121,7 @@ def main():
  assign equal=reference_value==candidate_value;
 endmodule
 ''')
-    packages=[root/'rtl/npu/conv/conv_im2col_pkg.sv',root/'rtl/npu/conv/vector_engine_pkg.sv'];runs=[]
+    packages=[root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',root/'rtl/npu/vector/vector_engine_pkg.sv'];runs=[]
     for tile,pool in PROFILES:
         tag=f't{tile}_p{pool}';script=out/(tag+'.ys');log=out/(tag+'.log')
         script.write_text(f'read_slang --top comparison -GTILE={tile} -GPOOL_MAX_TAPS={pool} '+shlex.join(map(str,packages+paths+[miter]))+'\nprep -top comparison -flatten\nopt_clean\nsat -verify -prove equal 1 -show-inputs -show-outputs\n')

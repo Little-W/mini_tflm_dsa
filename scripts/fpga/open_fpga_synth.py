@@ -55,13 +55,13 @@ CASES = {
     'vector_engine': {
         'top': 'vector_engine',
         'options': ['-D', 'SYNTHESIS=1', '-GTILE=16', '-GBUS_WIDTH=64', '-GPE_COUNT=8'],
-        'sources': ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/vector_engine_pkg.sv',
+        'sources': ['rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/vector/vector_engine_pkg.sv',
                     'rtl/npu/conv/vector/vector_config_check.sv', 'rtl/npu/conv/vector/writeback/vector_writeback.sv',
                     'rtl/npu/conv/vector/vector_round_shift.sv', 'rtl/npu/conv/vector/vector_scalar_multiplier.sv',
                     'rtl/npu/conv/vector/vector_pe.sv', 'rtl/npu/conv/vector/softmax/vector_softmax.sv',
                     'rtl/npu/conv/vector/operand/vector_quant_params.sv',
                     'rtl/npu/zo/zo_clz24.sv',
-                    'rtl/npu/conv/vector/vector_engine.sv'],
+                    'rtl/npu/vector/vector_engine.sv'],
         'configuration': '16 result lanes, 8 vector processing elements, 64-bit bus',
     },
 }
@@ -121,7 +121,7 @@ NATIVE_TERMINAL_FUNCTION_SHA256 = {
     'combine': 'bbf2e7b872d159da8079ca33c2c39b9ada0b7c66c79cda70cce0bbc08107615e',
     'choose': '705e19fbe986f5a58a9f0e73e505ec51a70b8e591e6b7fd2033bd07336c8c84b',
 }
-_packages = ['rtl/npu/conv/conv_im2col_pkg.sv', 'rtl/npu/conv/vector_engine_pkg.sv']
+_packages = ['rtl/npu/conv/im2col/conv_im2col_pkg.sv', 'rtl/npu/vector/vector_engine_pkg.sv']
 _common_sources = [str(path.relative_to(ROOT)) for path in sorted((ROOT / 'rtl/common').rglob('*'))
                    if path.suffix in ('.v', '.sv')]
 _npu_sources = _packages + [str(path.relative_to(ROOT)) for path in sorted((ROOT / 'rtl/npu').rglob('*'))
@@ -386,7 +386,7 @@ def native_terminal_function_assignments(source):
 def native_helper_frontend(source_names, options, top, folder):
     """Import helper interfaces with Slang and derive their full native definitions."""
     # 拆分后的父模块通过依赖关系引用独立辅助模块；历史组合文件仍直接读取。
-    stream = 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+    stream = 'rtl/npu/conv/im2col/conv_im2col_stream.sv'
     if stream in source_names:
         resolver = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'rtl/source_files.py'))
         dependencies = resolver['with_dependencies']([ROOT / stream], ROOT)

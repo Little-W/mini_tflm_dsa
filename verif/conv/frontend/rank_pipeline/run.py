@@ -38,13 +38,13 @@ def main():
         sys.path.insert(0, str(ROOT / 'scripts/rtl'))
         from source_files import with_dependencies
         test_file=tests/'tb_rank_cancel.sv'
-        rtl = with_dependencies([source_root / 'rtl/npu/conv/conv_im2col_pkg.sv', test_file], source_root)
+        rtl = with_dependencies([source_root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', test_file], source_root)
     else:
         top, marker, count = 'tb_concurrent_geometry', 'CONCURRENT_GEOMETRY_PASS', 0
         sys.path.insert(0, str(ROOT / 'scripts/rtl'))
         from source_files import with_dependencies
         test_file=tests/'tb_concurrent_geometry.sv'
-        rtl = with_dependencies([source_root / 'rtl/npu/conv/conv_im2col_pkg.sv',
+        rtl = with_dependencies([source_root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                                  ROOT / 'verif/conv/reuse/axi_counted_memory.sv',
                                  test_file, tests/'rank_trace.sv'], source_root)
     reviews = Path(__file__).with_name('reviewed_diagnostics.json')

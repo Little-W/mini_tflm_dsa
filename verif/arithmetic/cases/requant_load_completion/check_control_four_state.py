@@ -113,7 +113,7 @@ def main():
  end
 endmodule
 ''')
- files=[current/'rtl/npu/writeback/requant_pkg.sv',*paths,tb]
+ files=[current/'rtl/npu/writeback/requant/requant_pkg.sv',*paths,tb]
  with (out/'compile.log').open('w') as f:subprocess.run(['iverilog','-g2012','-s','tb','-o',str(out/'simulation'),*map(str,files)],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=60)
  with (out/'run.log').open('w') as f:subprocess.run(['vvp',str(out/'simulation')],stdout=f,stderr=subprocess.STDOUT,check=True,timeout=300)
  log=(out/'run.log').read_text();pattern=r'REQUANT_CONTROL_FOUR_STATE_PASS cycles=(\d+) profiles=(\d+) checks=(\d+) bits=(\d+),(\d+),(\d+) commands=(\d+) completed_cycles=(\d+) more=(\d+) reset_busy=(\d+) reconfigured_busy=(\d+) unknown_cycles=(\d+)'

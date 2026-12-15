@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    source = current_rtl_path("rtl/npu/conv/vector/vector_engine.sv", root=ROOT)
+    source = current_rtl_path("rtl/npu/vector/vector_engine.sv", root=ROOT)
     body = source.read_text().replace("module vector_engine #(", "module weight_read_control #(", 1)
     position = body.index("endmodule")
     body = body[:position] + """

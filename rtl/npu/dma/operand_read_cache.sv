@@ -3,6 +3,8 @@
 // column-stride conflicts. Raw INT8 bytes are retained before zero-point logic.
 // AXI32 支持缓存；AXI64 保持完整数据透传，最多四个顺序事务。
 /* 缓存任务内的原始操作数数据，分别管理两类输入区域并支持顺序预取。 */ module operand_read_cache #(
+`default_nettype none
+
     parameter int AW=32, DW=32, OUTSTANDING=4,
     parameter int A_BYTES=262144, B_BYTES=32768
 )(
@@ -386,3 +388,5 @@
         assign idle      = 1'b1;
     end endgenerate
 endmodule
+
+`default_nettype wire

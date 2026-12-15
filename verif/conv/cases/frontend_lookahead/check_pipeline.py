@@ -75,7 +75,7 @@ def main():
 endmodule
 ''')
     sources = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies'](
-        [ROOT/'rtl/npu/conv/conv_im2col_pkg.sv', rtl, reference], ROOT)
+        [ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv', rtl, reference], ROOT)
     hashes = {str(p):digest(p) for p in sources}
     report = dict(input_constraints=[],disabled_lookahead_outputs_and_state=True,
                   source_sha256=hashes, formal=[], four_state=[])

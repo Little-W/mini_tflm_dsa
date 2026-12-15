@@ -15,7 +15,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 ARBITER = 'rtl/npu/dma/block/axi_block_dma_arbiter.sv'
 DMA = 'rtl/npu/dma/block/axi_dual_block_dma.sv'
-PACKAGE = 'rtl/npu/conv/conv_im2col_pkg.sv'
+PACKAGE = 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
 TOP = 'axi_block_dma_arbiter'
 FORMAL = runpy.run_path(str(ROOT / 'test/dma_return_admission/run_arbiter_formal.py'))
 FLAGS = ('conv_cfg_valid', 'conv_active', 'conv_pending', 'linear_busy',

@@ -205,8 +205,8 @@ def main() -> int:
         folder = out/part
         folder.mkdir(exist_ok=True)
         source = current_rtl_path(f"rtl/npu/conv/conv_im2col_{part}.sv", root=root)
-        sources = reader([root/"rtl/npu/conv/conv_im2col_pkg.sv",
-                          root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv", source], root)
+        sources = reader([root/"rtl/npu/conv/im2col/conv_im2col_pkg.sv",
+                          root/"rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv", source], root)
         hashes.update({str(path): digest(path) for path in sources})
         model, ports = golden(part, source.read_text(), frontend, reference)
         generated = folder/"gold.sv"

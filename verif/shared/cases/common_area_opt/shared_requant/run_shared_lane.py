@@ -4,7 +4,7 @@ import subprocess
 
 root=Path(__file__).resolve().parents[3]
 directory=Path(__file__).parent
-sources=[root/"rtl/npu/writeback/requant_pkg.sv",directory/"requant_shared_multiplier.sv",
+sources=[root/"rtl/npu/writeback/requant/requant_pkg.sv",directory/"requant_shared_multiplier.sv",
          directory/"requant_compute_lane.sv",directory/"tb_shared_lane.sv"]
 sources=runpy.run_path(str(root/"scripts/rtl/source_files.py"))["with_dependencies"](sources,root)
 output=root/"build/verification/requant/shared_lane"

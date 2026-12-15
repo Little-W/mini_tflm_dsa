@@ -76,12 +76,12 @@ def prepare_driver(out):
 
 
 def run_simulation(out, args):
-    sources = [ROOT/'rtl/npu/writeback/requant_pkg.sv',
+    sources = [ROOT/'rtl/npu/writeback/requant/requant_pkg.sv',
                ROOT/'rtl/npu/writeback/requant/requant_shift_pipeline.sv', HERE/'tb.sv',
                ROOT/'rtl/npu/writeback/requant/vec_requant.sv',
                ROOT/'rtl/npu/writeback/requant/requant_compute_lane.sv',
                ROOT/'rtl/npu/writeback/requant/requant_group_buffer.sv',
-               ROOT/'rtl/npu/conv/registered_multiplier_s32.sv', ROOT/'rtl/common/regfile.v',
+               ROOT/'rtl/common/arithmetic/registered_multiplier_s32.sv', ROOT/'rtl/common/regfile.v',
                ROOT/'rtl/common/parallel_prefix_add.sv',
                ROOT/'test/monitors/requant_group_buffer_observer.sv']
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']

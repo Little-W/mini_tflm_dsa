@@ -1,4 +1,6 @@
 /* 连接 AXI-Lite 配置接口与 NPU 计算顶层，输出数据搬运请求和任务状态。 */ module npu_axil_top #(
+`default_nettype none
+
     parameter int unsigned AXIL_DATA_WIDTH = 32,
     parameter int unsigned AXIL_ADDR_WIDTH = 16,
     parameter int unsigned WEIGHT_WIDTH    = 16,
@@ -965,3 +967,5 @@ module s16_status_capture (
         end
     end
 endmodule
+
+`default_nettype wire

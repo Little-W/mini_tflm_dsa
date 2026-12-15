@@ -34,7 +34,7 @@ def main():
     ref=read_rtl_source(args.reference_rev+':'+SOURCE, cwd=ROOT, text=True)
     cand=(ROOT/'rtl/npu/conv/vector'/Path(SOURCE).name).read_text()
     a,b=fragments(ref),fragments(cand)
-    packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/vector_engine_pkg.sv']
+    packages=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/vector/vector_engine_pkg.sv']
     report={'reference_rev':args.reference_rev,'source_sha256':hashlib.sha256(cand.encode()).hexdigest(),
             'reference_sha256':hashlib.sha256(ref.encode()).hexdigest(),'inputs_constrained':False,
             'proof_scope':'Complete quantized offset/clamp and reduction outputs extracted from vector_engine RTL','runs':[]}

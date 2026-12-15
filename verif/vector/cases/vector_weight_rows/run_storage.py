@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    engine = current_rtl_path("rtl/npu/conv/vector/vector_engine.sv", root=ROOT)
+    engine = current_rtl_path("rtl/npu/vector/vector_engine.sv", root=ROOT)
     source = engine.read_text()
     modules = out / "storage.sv"
     modules.write_text("\n\n".join(re.search(r"^module " + name + r"\b.*?^endmodule", source, re.M | re.S)[0]

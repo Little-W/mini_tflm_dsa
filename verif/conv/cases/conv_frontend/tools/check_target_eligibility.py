@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'test'))
 from rtl_reference import current_rtl_path
 DESCRIPTOR = Path("rtl/npu/conv/conv_im2col_descriptor.sv")
 COMMON = (
-    "rtl/npu/conv/conv_im2col_pkg.sv",
-    "rtl/npu/conv/conv_im2col_frontend_pkg.sv",
+    "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
+    "rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv",
     "rtl/common/add_equal.sv",
     "rtl/common/parallel_prefix_add.sv",
     "rtl/common/parallel_unsigned_compare.sv",

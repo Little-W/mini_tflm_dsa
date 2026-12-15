@@ -1,4 +1,6 @@
 /* 将 AXI-Lite 访问转换为 UART 数据与分频寄存器操作，连接串行收发端口。 */ module soc_axil_simpleuart #(
+`default_nettype none
+
     parameter int unsigned AXIL_ADDR_WIDTH = 32,
     parameter int unsigned AXIL_DATA_WIDTH = 32
 ) (
@@ -144,3 +146,5 @@
     wire _unused = |s_axil_awprot | |s_axil_arprot;
 
 endmodule
+
+`default_nettype wire

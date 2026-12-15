@@ -104,7 +104,7 @@ class VectorRunnerPathsTest(unittest.TestCase):
         module = self.engine_module()
         main = module['main']
         script = ROOT / 'verif/vector/engine/run.py'
-        reference = ROOT / 'rtl/npu/conv/vector/vector_engine.sv'
+        reference = ROOT / 'rtl/npu/vector/vector_engine.sv'
         commands = []
         versions = {'g++': 'CXX stub version 1'}
         model = self.out / 'model'

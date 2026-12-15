@@ -106,7 +106,7 @@ def main():
     results=[]
     for name,top,body,options in cases:
         target=out/(name+'.sv');target.write_text(body)
-        paths=[source_root/'rtl/npu/conv/conv_im2col_pkg.sv',source_root/'rtl/common/add_equal.sv',
+        paths=[source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',source_root/'rtl/common/add_equal.sv',
                source_root/'rtl/common/parallel_prefix_add.sv',target]
         script=out/(name+'.ys');log=out/(name+'.log')
         script.write_text('read_slang --top '+top+' '+' '.join(options)+' '+

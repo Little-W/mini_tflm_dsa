@@ -11,7 +11,7 @@ from open_fpga_synth import (NATIVE_COMBINATIONAL_HELPERS, native_helper_fronten
 
 class NativeHelperFragmentsTests(unittest.TestCase):
     def test_relocated_stream_resolves_its_helpers(self):
-        stream = 'rtl/npu/conv/im2col/stream/conv_im2col_stream.sv'
+        stream = 'rtl/npu/conv/im2col/conv_im2col_stream.sv'
         with tempfile.TemporaryDirectory() as folder:
             options, command, manifest = native_helper_frontend([stream], [], 'top', Path(folder))
         self.assertIn('--blackboxed-module conv_channel_range_compare', options)

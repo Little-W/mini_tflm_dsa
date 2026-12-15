@@ -16,7 +16,7 @@ for name in names:
     shutil.copy2(candidate/name,output/name)
 for name in ("nmsis_lane_vectors.cpp","tb_shared_multiplier.sv"):
     shutil.copy2(directory/name,output/name)
-sources=[root/"rtl/npu/writeback/requant_pkg.sv",output/"vec_requant.sv",output/"requant_compute_lane.sv",
+sources=[root/"rtl/npu/writeback/requant/requant_pkg.sv",output/"vec_requant.sv",output/"requant_compute_lane.sv",
          output/"requant_shared_multiplier.sv",output/"requant_group_buffer.sv",output/"tb_shared_dw.sv"]
 sources=runpy.run_path(str(root/"scripts/rtl/source_files.py"))["with_dependencies"](sources,root)
 sources+=list(output.glob("*.cpp"))+[output/"tb_shared_lane.sv",output/"tb_shared_multiplier.sv",

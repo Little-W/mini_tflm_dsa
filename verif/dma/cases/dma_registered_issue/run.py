@@ -109,7 +109,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     target = out / 'dma_registered_tb.sv'
     target.write_text(wrapper((ROOT / 'rtl/npu/dma/block/axi_dual_block_dma.sv').read_text()))
-    sources = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    sources = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     sources += [p for p in sorted((ROOT / 'rtl/npu/conv').rglob('*.sv')) if p not in sources]
     sources += sorted((ROOT / 'rtl/npu/dma').rglob('*.sv'))
     sources += [ROOT / 'rtl/common/pseudo_dual_port_ram.v', target, HERE / 'main.cpp']

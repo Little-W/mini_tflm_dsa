@@ -52,7 +52,7 @@ endmodule
     for lanes in (1, 2, 4, 5, 7, 8, 9, 16, 32, 64):
         name = f'lanes{lanes}'
         script, log = out / (name + '.ys'), out / (name + '.log')
-        paths = [source_root / 'rtl/npu/conv/conv_im2col_pkg.sv',
+        paths = [source_root / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                  source_root / 'rtl/common/add_equal.sv', test]
         script.write_text(f'read_slang --top selection -GLANES={lanes} ' +
             ' '.join(shlex.quote(str(item)) for item in paths) +

@@ -32,7 +32,7 @@ def main():
         CACHE_RESPONSE_DEPTH=2, DMA_MAX_BYTES=2048)
     resolver = runpy.run_path(str(ROOT / 'scripts/rtl/source_files.py'))
     resolve = resolver['with_dependencies']
-    sources = resolve([source / 'rtl/npu/conv/conv_im2col_pkg.sv',
+    sources = resolve([source / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
                        read_module(source, 'frontend')[0]], source)
     inputs = resolver['input_files'](sources, source)
     hashes = {str(path.relative_to(source)): digest(path) for path in inputs}

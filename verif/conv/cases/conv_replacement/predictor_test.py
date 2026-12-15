@@ -135,7 +135,7 @@ def main():
     config_path, vectors_path = args.build / "config.txt", args.build / "vectors.txt"
     config_path.write_text("\n".join(configs) + "\n")
     vectors_path.write_text("\n".join(vectors) + "\n")
-    sources = [args.source_root / "rtl/npu/conv/conv_im2col_pkg.sv",
+    sources = [args.source_root / "rtl/npu/conv/im2col/conv_im2col_pkg.sv",
                args.source_root / "rtl/common/onehot_check.sv",
                args.source_root / "rtl/common/parallel_prefix_add.sv",
                args.source_root / "rtl/npu/dma/cache/conv_next_use_predictor.sv", HERE / "predictor_tb.sv"]

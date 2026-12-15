@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+`default_nettype none
+
 package conv_im2col_frontend_pkg; // 定义卷积展开前端在描述符解码、坐标计算、缓存读取及流式输出阶段共用的状态类型。
   typedef enum logic [26:0] {
     IDLE = 27'h000001,
@@ -30,3 +32,5 @@ package conv_im2col_frontend_pkg; // 定义卷积展开前端在描述符解码�
     P_HISTORY = 27'h4000000
   } st_t;
 endpackage
+
+`default_nettype wire

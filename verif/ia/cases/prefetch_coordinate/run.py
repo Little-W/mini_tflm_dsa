@@ -91,7 +91,7 @@ def main():
     helper = source_root/'rtl/common/parallel_prefix_add.sv'
     compare = source_root/'rtl/common/unsigned_compare.sv'
     equal = source_root/'rtl/common/add_equal.sv'
-    package = source_root/'rtl/npu/conv/conv_im2col_pkg.sv'
+    package = source_root/'rtl/npu/conv/im2col/conv_im2col_pkg.sv'
     sources = (candidate, reference, helper, compare, equal, package)
     range_low16 = int('g_prefetch_range_carry' in candidate.read_text())
     hashes = {str(path): digest(path) for path in sources}

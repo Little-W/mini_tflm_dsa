@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-VECTOR = ROOT / "rtl/npu/conv/vector/vector_engine.sv"
+VECTOR = ROOT / "rtl/npu/vector/vector_engine.sv"
 ARBITER = ROOT / "rtl/npu/dma/block/axi_block_dma_arbiter.sv"
 DUAL = ROOT / "rtl/npu/dma/block/axi_dual_block_dma.sv"
 

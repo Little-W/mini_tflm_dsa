@@ -11,7 +11,7 @@
 | `rtl/npu/conv/conv_im2col_descriptor.sv` | 窗口上下文、描述符比较、待提交记录、提交地址和填充条件 | 1254 |
 | `rtl/npu/conv/conv_im2col_stream.sv` | 通道范围、字内范围、地址更新、输出掩码和写入数据 | 1156 |
 | `rtl/npu/conv/conv_im2col_prefetch.sv` | 已接收请求的预取上下文、分阶段坐标计算和预取元数据 | 473 |
-| `rtl/npu/conv/conv_im2col_frontend_pkg.sv` | 共享状态类型及状态编码 | 28 |
+| `rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv` | 共享状态类型及状态编码 | 28 |
 
 父模块保留公开参数和端口名称。子模块的输入、输出和参数分别采用 `i_`、`o_`、`p_` 前缀，内部保存状态继续使用 `_q`。模块划分沿用现有寄存边界，各子模块之间的连接直接传递对应周期的值。
 

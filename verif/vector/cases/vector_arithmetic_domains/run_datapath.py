@@ -70,7 +70,7 @@ assign softmax_s8=c.op==SOFTMAX_S8;
 
 def execute(folder, source, commands, options=""):
     folder.mkdir(parents=True, exist_ok=True)
-    packages = [ROOT / "rtl/npu/conv/conv_im2col_pkg.sv", ROOT / "rtl/npu/conv/vector_engine_pkg.sv"]
+    packages = [ROOT / "rtl/npu/conv/im2col/conv_im2col_pkg.sv", ROOT / "rtl/npu/vector/vector_engine_pkg.sv"]
     sources = " ".join(shlex.quote(str(path)) for path in packages + [source])
     script = folder / "proof.ys"
     script.write_text(f"read_slang --top proof {options} {sources}\nprep -top proof -flatten\n{commands}\n")

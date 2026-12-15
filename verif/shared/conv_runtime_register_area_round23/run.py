@@ -119,7 +119,7 @@ def main():
     tb=out/'tb_runtime_compare.sv';tb.write_text(make_testbench(text))
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
     original=ROOT/'rtl/npu/conv/im2col/control/conv_im2col_runtime_registers.sv'
-    packages=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/conv_im2col_frontend_pkg.sv']
+    packages=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv']
     deps=resolver['with_dependencies']([*packages,original],ROOT)
     deps=[path for path in deps if path.resolve()!=original.resolve()]
     sources=[*deps,renamed,candidate,tb]

@@ -176,7 +176,7 @@ def main():
     root, reference, out = args.source_root.resolve(), args.reference_source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     source, original = current_rtl_path(FRONTEND, root=root), reference / FRONTEND
-    package = root / 'rtl/npu/conv/conv_im2col_frontend_pkg.sv'
+    package = root / 'rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv'
     hashes = {str(path): digest(path) for path in (source, original, package)}
     text, counts = model(source.read_text(), original.read_text())
     model_path, script, testbench, binary = [out / name for name in ('proof.sv','proof.ys','tb.sv','tb.vvp')]

@@ -74,7 +74,7 @@ def main():
         blocks.append(re.sub(r'\bspecify\b.*?\bendspecify\b', '', block, flags=re.S))
     model.write_text('\n\n'.join(blocks) + '\n')
     snapshots = {}
-    sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/conv_im2col_pkg.sv')
+    sources = (RTL, 'rtl/npu/dma/axi_dual_block_dma.sv', 'rtl/npu/conv/im2col/conv_im2col_pkg.sv')
     source_hashes = {name: digest(current_rtl_path(name, root=ROOT)) for name in sources}
     for label in ('reference', 'current'):
         folder = out / label

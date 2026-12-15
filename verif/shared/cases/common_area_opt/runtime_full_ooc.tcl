@@ -7,8 +7,8 @@ foreach variant {reference candidate} {
   set base $snapshots/$variant
   set_property include_dirs [list $base/include] [current_fileset]
   read_verilog -sv [list \
-    $base/rtl/npu/conv/conv_im2col_pkg.sv \
-    $base/rtl/npu/conv/conv_im2col_frontend_pkg.sv \
+    $base/rtl/npu/conv/im2col/conv_im2col_pkg.sv \
+    $base/rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv \
     $base/rtl/npu/conv/im2col/shared/conv_descriptor_match.sv \
     $base/rtl/npu/conv/im2col/control/conv_runtime_wrap_difference.sv \
     $base/rtl/npu/conv/im2col/control/conv_runtime_coordinate_select.sv \

@@ -67,7 +67,7 @@ def main():
     parser.add_argument('--bus-width', type=int, default=64)
     args = parser.parse_args()
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True)
-    source = ROOT/'rtl/npu/conv/vector/vector_engine.sv'
+    source = ROOT/'rtl/npu/vector/vector_engine.sv'
     original = read_rtl_source(args.reference+':rtl/npu/conv/vector_engine.sv', cwd=ROOT, text=True)
     body = source.read_text().replace('module vector_engine #(', 'module checked_ranges_control #(', 1)
     checker = (ROOT/'rtl/npu/conv/vector/vector_config_check.sv').read_text()

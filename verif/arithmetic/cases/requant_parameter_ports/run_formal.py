@@ -162,7 +162,7 @@ def main():
         controller = Path('rtl/npu/writeback/requant/vec_requant.sv')
         if not (root / controller).exists():
             controller = RTL
-        paths = ([Path('rtl/npu/writeback/requant_pkg.sv')] if (root/'rtl/npu/writeback/requant_pkg.sv').exists() else []) + [controller] + [p.relative_to(root) for p in sorted((root / 'rtl/common').glob('*'))
+        paths = ([Path('rtl/npu/writeback/requant/requant_pkg.sv')] if (root/'rtl/npu/writeback/requant/requant_pkg.sv').exists() else []) + [controller] + [p.relative_to(root) for p in sorted((root / 'rtl/common').glob('*'))
                            if p.suffix in ('.sv', '.v')]
         for relative in paths:
             source, target = root / relative, out / 'inputs' / label / relative

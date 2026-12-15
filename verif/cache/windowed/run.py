@@ -21,7 +21,7 @@ def main():
         if not base.is_dir():p.error(f'Output is not a directory: {base}')
         out=paths['resolve_build_directory'](tempfile.mkdtemp(prefix='run-',dir=base))
     environment=paths['tool_environment'](out);print('OUTPUT_DIRECTORY',out,flush=True)
-    files=[ROOT/'rtl/npu/conv/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv']
+    files=[ROOT/'rtl/npu/conv/im2col/conv_im2col_pkg.sv',ROOT/'rtl/npu/conv/im2col/conv_im2col_frontend.sv']
     files += [ROOT/'verif/conv/reuse/axi_counted_memory.sv',HERE/'tb_windowed_cache.sv']
     files = runpy.run_path(str(ROOT / "verif/monitors/support/sources.py"))["with_observers"](files)
     reviewed_file=HERE/'reviewed_warnings.json'

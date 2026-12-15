@@ -11,7 +11,7 @@ import shlex
 import subprocess
 import sys
 
-ENGINE = Path('rtl/npu/conv/vector/vector_engine.sv')
+ENGINE = Path('rtl/npu/vector/vector_engine.sv')
 REFERENCE_ENGINE = Path('rtl/npu/conv/vector_engine.sv')
 KEPT = ('tap', 'taps', 'tap_last_modulo')
 PROFILES = (

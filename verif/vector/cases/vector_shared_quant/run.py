@@ -21,9 +21,9 @@ def main():
     args=parser.parse_args()
     out=args.out.resolve();out.mkdir(parents=True,exist_ok=True)
     sources=[current_rtl_path(name, root=ROOT) for name in (
-        'rtl/npu/writeback/requant_pkg.sv','rtl/npu/writeback/requant/requant_shift_pipeline.sv',
+        'rtl/npu/writeback/requant/requant_pkg.sv','rtl/npu/writeback/requant/requant_shift_pipeline.sv',
         'rtl/npu/writeback/requant/vec_requant.sv','rtl/npu/writeback/requant/requant_compute_lane.sv',
-        'rtl/npu/writeback/requant/requant_group_buffer.sv','rtl/npu/conv/registered_multiplier_s32.sv',
+        'rtl/npu/writeback/requant/requant_group_buffer.sv','rtl/common/arithmetic/registered_multiplier_s32.sv',
         'rtl/common/regfile.v','rtl/common/add_equal.sv','rtl/common/onehot_check.sv',
         'rtl/common/parallel_prefix_add.sv')]
     resolve = runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))['with_dependencies']

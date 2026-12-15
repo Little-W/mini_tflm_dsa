@@ -40,7 +40,7 @@ def main() -> None:
             initial = [root / 'rtl/npu/conv' / name for name in
                        ('conv_im2col_pkg.sv', 'vector_engine_pkg.sv',
                         'vector_engine_control_pkg.sv')]
-            initial.append(root / ('rtl/npu/conv/vector/vector_engine.sv' if label == 'current'
+            initial.append(root / ('rtl/npu/vector/vector_engine.sv' if label == 'current'
                                    else 'rtl/npu/conv/vector_engine.sv'))
             initial += sorted((root / 'rtl/common').rglob('*.sv'))
             initial += sorted((root / 'rtl/common').rglob('*.v'))

@@ -23,7 +23,7 @@ args = parser.parse_args()
 OUT = args.out.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 relative_sources = [
-    'rtl/npu/conv/conv_im2col_pkg.sv',
+    'rtl/npu/conv/im2col/conv_im2col_pkg.sv',
     'rtl/npu/dma/cache/conv_sdp_ram.sv',
     'rtl/npu/dma/cache/conv_next_use_predictor.sv',
     'rtl/npu/conv/conv_axi_span_reader.sv',

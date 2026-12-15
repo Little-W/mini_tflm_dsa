@@ -36,7 +36,7 @@ def main():
     if sha(fifo)!=manifest['fifo_sha256']: raise RuntimeError('FIFO digest differs from manifest')
     out,work,env=prepare_output(parser,args.out,'window_queue_fifo_synth',group='conv')
     resolver=runpy.run_path(str(ROOT/'scripts/rtl/source_files.py'))
-    sources=resolver['with_dependencies']([SNAPSHOT/'rtl/npu/dma/window/conv_window_queue.sv',fifo,
+    sources=resolver['with_dependencies']([SNAPSHOT/'rtl/npu/dma/conv_window_queue.sv',fifo,
                                            HERE/'window_queue_fifo_ooc.sv'],SNAPSHOT)
     tracked=resolver['input_files'](sources,SNAPSHOT,include_dirs=[SNAPSHOT/'include'])
     tcl=HERE/'synth_window_queue_fifo.tcl'

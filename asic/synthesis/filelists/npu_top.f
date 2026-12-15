@@ -1,19 +1,19 @@
-../../rtl/npu/conv/conv_im2col_pkg.sv
-../../rtl/npu/conv/conv_im2col_frontend_pkg.sv
-../../rtl/npu/conv/vector_engine_pkg.sv
-../../rtl/npu/conv/vector_engine_control_pkg.sv
-../../rtl/npu/writeback/requant_pkg.sv
-../../rtl/npu/conv/registered_multiplier_s32.sv
+../../rtl/npu/conv/im2col/conv_im2col_pkg.sv
+../../rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv
+../../rtl/npu/vector/vector_engine_pkg.sv
+../../rtl/npu/vector/vector_engine_control_pkg.sv
+../../rtl/npu/writeback/requant/requant_pkg.sv
+../../rtl/common/arithmetic/registered_multiplier_s32.sv
 ../../rtl/npu/conv/axi_read/conv_axi_read_guard.sv
 ../../rtl/npu/conv/axi_read/conv_axi_read_datapath.sv
-../../rtl/npu/conv/vector/vector_datapath.sv
-../../rtl/npu/conv/vector/vector_control.sv
-../../rtl/npu/conv/vector/vector_address.sv
-../../rtl/npu/conv/vector/vector_operand_store.sv
-../../rtl/npu/conv/vector/s16_spatial_pool.sv
-../../rtl/npu/conv/vector/s16_dw_datapath.sv
-../../rtl/npu/conv/vector/vector_engine.sv
-../../rtl/npu/conv/vector/vector_subsystem.sv
+../../rtl/npu/vector/vector_datapath.sv
+../../rtl/npu/vector/vector_control.sv
+../../rtl/npu/vector/vector_address.sv
+../../rtl/npu/vector/vector_operand_store.sv
+../../rtl/npu/vector/s16_spatial_pool.sv
+../../rtl/npu/vector/s16_dw_datapath.sv
+../../rtl/npu/vector/vector_engine.sv
+../../rtl/npu/vector/vector_subsystem.sv
 ../../rtl/npu/conv/im2col/conv_im2col_common_ops.sv
 ../../rtl/npu/conv/im2col/conv_im2col_control.sv
 ../../rtl/npu/conv/im2col/conv_im2col_descriptor_stages.sv
@@ -22,9 +22,10 @@
 ../../rtl/npu/conv/im2col/conv_im2col_request.sv
 ../../rtl/npu/conv/im2col/conv_im2col_prefetch.sv
 ../../rtl/npu/conv/im2col/conv_im2col_stream_groups.sv
-../../rtl/npu/conv/im2col/stream/conv_descriptor_group_context.sv
-../../rtl/npu/conv/im2col/stream/group_ranges/conv_im2col_group_ranges.sv
-../../rtl/npu/conv/im2col/stream/conv_im2col_stream.sv
+../../rtl/npu/conv/im2col/conv_descriptor_group_context.sv
+../../rtl/npu/conv/im2col/conv_im2col_group_ranges.sv
+../../rtl/npu/conv/im2col/conv_im2col_stream.sv
+rtl/npu/conv/im2col/conv_im2col_cache.sv
 ../../rtl/npu/conv/im2col/conv_im2col_frontend.sv
 ../../rtl/npu/dma/operand_read_cache.sv
 ../../rtl/npu/dma/cache/conv_sdp_ram.sv
@@ -32,7 +33,7 @@
 ../../rtl/npu/dma/cache/conv_cache_prefetch.sv
 ../../rtl/npu/dma/cache/conv_cache_request_path.sv
 ../../rtl/npu/dma/cache/conv_windowed_cache.sv
-../../rtl/npu/dma/window/conv_window_queue.sv
+../../rtl/npu/dma/conv_window_queue.sv
 ../../rtl/npu/dma/block/axi_linear_block_dma.sv
 ../../rtl/npu/dma/block/axi_dual_block_dma.sv
 ../../rtl/npu/dma/block/axi_block_dma_arbiter.sv
@@ -68,7 +69,7 @@
 ../../rtl/npu/buffers/ia_ps_channel_ram.sv
 ../../rtl/npu/buffers/vector_shared_store.sv
 ../../rtl/npu/buffers/ps_buffer.sv
-../../rtl/npu/buffers/partial_sum/ps_buffer_wide_fifo.sv
+../../rtl/npu/buffers/ps_buffer_wide_fifo.sv
 ../../rtl/npu/compute/compute_core.sv
 
 
@@ -83,12 +84,12 @@
 ../../rtl/npu/loaders/kernel/kernel_loader.sv
 
 ../../rtl/npu/writeback/requant/vec_requant.sv
-../../rtl/npu/writeback/bridge/ps_result_ring_bridge.sv
-../../rtl/npu/writeback/packer/requant_to_oa_packer.sv
+../../rtl/npu/writeback/ps_result_ring_bridge.sv
+../../rtl/npu/writeback/requant_to_oa_packer.sv
 ../../rtl/npu/writeback/requant/requant_shift_pipeline.sv
 ../../rtl/npu/writeback/requant/requant_compute_lane.sv
 ../../rtl/npu/writeback/requant/requant_shared_multiplier.sv
-../../rtl/npu/writeback/writer/oa_writer.sv
+../../rtl/npu/writeback/oa_writer.sv
 
 ../../rtl/npu/control/npu_controller.sv
 ../../rtl/npu/control/ps_window_scheduler.sv

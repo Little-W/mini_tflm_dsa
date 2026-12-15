@@ -168,7 +168,7 @@ def main():
     root, out = args.source_root.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     relative = Path("rtl/npu/conv/conv_im2col_frontend.sv")
-    source, package = current_rtl_path(relative, root=root), root/"rtl/npu/conv/conv_im2col_frontend_pkg.sv"
+    source, package = current_rtl_path(relative, root=root), root/"rtl/npu/conv/im2col/conv_im2col_frontend_pkg.sv"
     if args.reference_ref:
         original = read_reference_file(root, args.reference_ref, str(relative), text=True)
     else:

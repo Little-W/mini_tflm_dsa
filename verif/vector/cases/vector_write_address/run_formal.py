@@ -107,7 +107,7 @@ endmodule
     model = re.sub(r'\bspecify\b.*?\bendspecify\b', '', model, flags=re.S)
     model_file = out / 'primitive_models.sv'
     model_file.write_text(model + '\n')
-    packages = [ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv', ROOT / 'rtl/npu/conv/vector_engine_pkg.sv']
+    packages = [ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv', ROOT / 'rtl/npu/vector/vector_engine_pkg.sv']
     sources = [current_path, *packages, Path(__file__).resolve()]
     hashes = {str(path.relative_to(ROOT)): sha(path) for path in sources}
     checks = []

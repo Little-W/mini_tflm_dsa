@@ -15,7 +15,7 @@ from rtl_reference import read_rtl_source
 ROOT = Path(__file__).resolve().parents[2]
 DMA = "rtl/npu/dma/axi_dual_block_dma.sv"
 QUEUE = "rtl/npu/dma/conv_window_queue.sv"
-PACKAGE = "rtl/npu/conv/conv_im2col_pkg.sv"
+PACKAGE = "rtl/npu/conv/im2col/conv_im2col_pkg.sv"
 BOUNDARIES = {
     "axi_linear_block_dma": "rtl/npu/dma/block/axi_linear_block_dma.sv",
     "conv_im2col_frontend": "rtl/npu/conv/im2col/conv_im2col_frontend.sv",

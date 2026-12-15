@@ -41,7 +41,7 @@ def main():
     compile_cmd = [
         'verilator', '--binary', '--timing', '--assert', '-O0', '-Wno-TIMESCALEMOD',
         '--top-module', 'tb_top_control', '--Mdir', str(BUILD / 'obj'), '-j', '2',
-        str(ROOT / 'rtl/npu/conv/conv_im2col_pkg.sv'),
+        str(ROOT / 'rtl/npu/conv/im2col/conv_im2col_pkg.sv'),
         str(ROOT / 'rtl/axi_top/npu_axil_reg_if.sv'), str(HERE / 'tb_top_control.sv'),
     ]
     run(compile_cmd, ROOT, BUILD / 'compile.log')

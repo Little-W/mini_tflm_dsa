@@ -5,6 +5,8 @@
  * 当前矩阵块完成最后一次复用后释放存储位置，供后续加载使用。
  */
 
+`default_nettype none
+
 module ia_loader_ctrl #(
     parameter int unsigned DATA_WIDTH   = 16,
     parameter int unsigned SIZE         = 16,
@@ -1341,3 +1343,5 @@ module ia_row_step_register #(
     assign o_tile_step = tile_step;
     assign o_group_step = group_step;
 endmodule
+
+`default_nettype wire

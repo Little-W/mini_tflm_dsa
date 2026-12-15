@@ -1,4 +1,6 @@
 // 协调脉动阵列、偏置及部分和缓存，按分块和帧输出矩阵累加结果。
+`default_nettype none
+
 module compute_core #(
     parameter int unsigned SIZE       = 16,
     parameter int unsigned DATA_WIDTH = 16,
@@ -244,3 +246,5 @@ module bias_mux #( // 根据偏置选择条件，为脉动阵列提供偏置或�
   end
 
 endmodule
+
+`default_nettype wire

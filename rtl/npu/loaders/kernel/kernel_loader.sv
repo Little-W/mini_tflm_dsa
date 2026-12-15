@@ -1,15 +1,19 @@
+// -----------------------------------------------------------------------------
+// 模块文件: kernel_loader.sv
+// 功能说明: 权重（Kernel）加载器顶层（集成控制、双缓冲与 ZO 扰动注入）
+// -----------------------------------------------------------------------------
 
 `default_nettype none
 // 调度矩阵分块的 DMA 读取与后台预取，按阵列顺序发送已装载数据。
 module kernel_loader #(
-	    parameter int unsigned DATA_WIDTH   = 8,
-	    parameter int unsigned SIZE         = 4,
-	    parameter int unsigned BUS_WIDTH    = 32,
+        parameter int unsigned DATA_WIDTH   = 8,
+        parameter int unsigned SIZE         = 4,
+        parameter int unsigned BUS_WIDTH    = 32,
         parameter int unsigned DMA_LANES    = BUS_WIDTH / 8,
-	    parameter int unsigned REG_WIDTH    = 32,
-	    parameter int unsigned COUNT_WIDTH  = REG_WIDTH,
-	    parameter int unsigned CACHE_BLOCKS = 1
-	) (
+        parameter int unsigned REG_WIDTH    = 32,
+        parameter int unsigned COUNT_WIDTH  = REG_WIDTH,
+        parameter int unsigned CACHE_BLOCKS = 1
+    ) (
     input wire                        clk, // 权重装载、预取和发送控制的工作时钟。
     input wire                        rst_n, // 低有效异步复位。
     input wire                        init_cfg, // 接收新任务配置并初始化当前装载请求。
@@ -42,28 +46,28 @@ module kernel_loader #(
     input wire [REG_WIDTH-1:0] row_groups, // 流式维度的分块组数，WS 对应输出行，IS 对应输出列。
     input wire [REG_WIDTH-1:0] col_groups, // 驻留维度的分块组数，WS 对应输出列，IS 对应输出行。
     input wire [REG_WIDTH-1:0] col_tail_tiles, // 最后一个驻留维度分组的有效分块数。
-	    output wire                        ext_dma_start, // 启动已取得授予的外部读取传输。
+        output wire                        ext_dma_start, // 启动已取得授予的外部读取传输。
     output wire                        ext_dma_im2col, // 当前 DMA 请求采用图像展开读取。
     output wire [REG_WIDTH-1:0]        ext_dma_p0, // 当前 DMA 分块的列位置或图像输出位置起点。
     output wire [REG_WIDTH-1:0]        ext_dma_q0, // 当前 DMA 分块的归约位置起点。
     output wire [REG_WIDTH-1:0]        ext_dma_group, // 当前 DMA 分块所属的流式维度复用组编号。
-	    output wire [REG_WIDTH-1:0]        ext_dma_base_addr, // 当前 DMA 读取的起始字节地址。
-	    output wire [REG_WIDTH-1:0]        ext_dma_row_stride, // 当前 DMA 相邻行起点之间的字节跨度。
-	    output wire [REG_WIDTH-1:0]        ext_dma_rows_to_read, // 当前 DMA 需要读取的行数。
-	    output wire [7:0]                  ext_dma_burst_len_m1, // 当前 DMA 每行传输的总线拍数减一。
-	    output wire                        ext_dma_slot_id, // 当前 DMA 返回数据应写入的逻辑槽号。
-	    output wire                        ext_dma_use_16bits, // 当前 DMA 读取十六位元素。
-	    output wire signed [REG_WIDTH-1:0] ext_dma_lhs_zp, // 当前 DMA 数据需要扣除的有符号零点。
-	    input wire                        ext_dma_busy, // 外部 DMA 仍在执行传输。
-	    input wire                        ext_dma_done, // 外部 DMA 当前读取传输完成。
+        output wire [REG_WIDTH-1:0]        ext_dma_base_addr, // 当前 DMA 读取的起始字节地址。
+        output wire [REG_WIDTH-1:0]        ext_dma_row_stride, // 当前 DMA 相邻行起点之间的字节跨度。
+        output wire [REG_WIDTH-1:0]        ext_dma_rows_to_read, // 当前 DMA 需要读取的行数。
+        output wire [7:0]                  ext_dma_burst_len_m1, // 当前 DMA 每行传输的总线拍数减一。
+        output wire                        ext_dma_slot_id, // 当前 DMA 返回数据应写入的逻辑槽号。
+        output wire                        ext_dma_use_16bits, // 当前 DMA 读取十六位元素。
+        output wire signed [REG_WIDTH-1:0] ext_dma_lhs_zp, // 当前 DMA 数据需要扣除的有符号零点。
+        input wire                        ext_dma_busy, // 外部 DMA 仍在执行传输。
+        input wire                        ext_dma_done, // 外部 DMA 当前读取传输完成。
         input wire                        ext_dma_wr_slot, // DMA 返回数据对应的逻辑槽号。
-	    input wire [$clog2(SIZE)-1:0]     ext_dma_wr_row, // DMA 返回数据的分块内行索引。
-	    input wire [$clog2(SIZE)-1:0]     ext_dma_wr_col_base, // DMA 返回数据在当前行内的起始元素索引。
-	    input wire signed [DATA_WIDTH-1:0] ext_dma_wr_data [DMA_LANES], // DMA 返回各通道的有符号矩阵元素。
-	    input wire                        ext_dma_wr_valid[DMA_LANES], // DMA 返回各通道的数据有效标志。
-	    output wire                        weight_sending_done, // 当前分块向计算阵列发送完成。
-	    output wire                        load_weight_done, // 当前需求分块通过 DMA 返回或缓存命中完成装载。
-	    output wire                        store_weight_req, // 当前权重向量需要写入计算阵列。
+        input wire [$clog2(SIZE)-1:0]     ext_dma_wr_row, // DMA 返回数据的分块内行索引。
+        input wire [$clog2(SIZE)-1:0]     ext_dma_wr_col_base, // DMA 返回数据在当前行内的起始元素索引。
+        input wire signed [DATA_WIDTH-1:0] ext_dma_wr_data [DMA_LANES], // DMA 返回各通道的有符号矩阵元素。
+        input wire                        ext_dma_wr_valid[DMA_LANES], // DMA 返回各通道的数据有效标志。
+        output wire                        weight_sending_done, // 当前分块向计算阵列发送完成。
+        output wire                        load_weight_done, // 当前需求分块通过 DMA 返回或缓存命中完成装载。
+        output wire                        store_weight_req, // 当前权重向量需要写入计算阵列。
     output wire signed [DATA_WIDTH-1:0] weight_out [SIZE], // 按计算阵列输入顺序排列的权重向量。
     output wire                        weight_data_valid, // 队首需求分块已准备好，可接受发送触发。
     // 后台状态独立于当前授予，供顶层在末级合并同周期中止。
@@ -133,9 +137,9 @@ module kernel_loader #(
   logic                        buf_weight_sending_done;
   logic                        buf_store_weight_req;
   logic signed [DATA_WIDTH-1:0] buf_weight_out [SIZE];
-	  logic                        dma_done, raw_dma_done;
+      logic                        dma_done, raw_dma_done;
   logic                        row_emit_done_q;
-	  assign load_weight_done = dma_done;
+      assign load_weight_done = dma_done;
 
   typedef struct packed {
     logic im2col;
@@ -496,11 +500,11 @@ module kernel_loader #(
     end
   end
 
-	  logic                        dma_row_valid;
-	  logic [$clog2(SIZE)-1:0]     dma_row_idx;
-	  logic signed [DATA_WIDTH-1:0] dma_row_data [SIZE];
-	  localparam int BYTE_PER_BEAT = BUS_WIDTH / 8;
-	  logic [7:0]           dma_burst_len_m1;
+      logic                        dma_row_valid;
+      logic [$clog2(SIZE)-1:0]     dma_row_idx;
+      logic signed [DATA_WIDTH-1:0] dma_row_data [SIZE];
+      localparam int BYTE_PER_BEAT = BUS_WIDTH / 8;
+      logic [7:0]           dma_burst_len_m1;
   kernel_burst_encode #(
       .p_width(REG_WIDTH), .p_size(SIZE), .p_bus_width(BUS_WIDTH)
   ) u_burst_encode (
@@ -510,18 +514,18 @@ module kernel_loader #(
       .o_length_m1(dma_burst_len_m1)
   );
 
-	  assign ext_dma_start            = dma_start;
+      assign ext_dma_start            = dma_start;
   assign ext_dma_im2col           = port_descriptor.im2col;
   assign ext_dma_p0               = port_descriptor.p0;
   assign ext_dma_q0               = port_descriptor.q0;
   assign ext_dma_group            = port_descriptor.group;
-	  assign ext_dma_base_addr        = port_descriptor.base_addr;
-	  assign ext_dma_row_stride       = port_descriptor.row_stride;
-	  assign ext_dma_rows_to_read     = port_descriptor.rows;
-	  assign ext_dma_burst_len_m1     = dma_burst_len_m1;
-	  assign ext_dma_slot_id          = buf_load_slot;
-	  assign ext_dma_use_16bits       = port_descriptor.use16;
-	  assign ext_dma_lhs_zp           = port_descriptor.zp;
+      assign ext_dma_base_addr        = port_descriptor.base_addr;
+      assign ext_dma_row_stride       = port_descriptor.row_stride;
+      assign ext_dma_rows_to_read     = port_descriptor.rows;
+      assign ext_dma_burst_len_m1     = dma_burst_len_m1;
+      assign ext_dma_slot_id          = buf_load_slot;
+      assign ext_dma_use_16bits       = port_descriptor.use16;
+      assign ext_dma_lhs_zp           = port_descriptor.zp;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -572,17 +576,17 @@ module kernel_loader #(
           top_state           <= TOP_RUN;
         end
 
-	        TOP_RUN: begin
-	          if (ctrl_all_done) begin
-	            cfg_valid  <= 1'b0;
-	            top_state  <= TOP_IDLE;
-	          end
-	        end
-	        default: begin
-	          cfg_valid <= 1'b0;
-	          top_state <= TOP_IDLE;
-	        end
-	      endcase
+            TOP_RUN: begin
+              if (ctrl_all_done) begin
+                cfg_valid  <= 1'b0;
+                top_state  <= TOP_IDLE;
+              end
+            end
+            default: begin
+              cfg_valid <= 1'b0;
+              top_state <= TOP_IDLE;
+            end
+          endcase
     end
   end
 
