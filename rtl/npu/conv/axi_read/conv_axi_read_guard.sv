@@ -138,9 +138,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     logic direct_legal;
     logic [3:0] fast_allocation;
     logic [ADDR_W-1:0] word_addr;
-    logic [ADDR_W-BUS_SHIFT-1:0] word_addr_upper_next;
+    logic [ADDR_W-BUS_SHIFT-1:0] word_addr_upper_next_q;
     logic [32:0] next_word_address;
-    logic unused_word_addr_upper_carry;
     logic [BUS_SHIFT-1:0] selected_lane;
     logic [BUS_SHIFT:0] word_addr_low_sum;
     logic [ADDR_W-1:0] selected_word_addr;
@@ -151,13 +150,13 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     wire direct_last = direct_mode && m_rvalid && s_rready && m_rlast;
     logic [BUS_BYTES-1:0] allocation_mask [4];
     logic [3:0] allocation_has_byte;
-    logic [3:0] before_end_present_q, overlapping_present_q;
+    logic [3:0] base_present_q, before_end_present_q, overlapping_present_q;
     logic [BUS_BYTES-1:0] lane_onehot;
     logic allowed_word_has_byte;
     // Accepted AXI words and the internal word cursor are bus aligned.
     // Share the word-address comparisons across every byte in each range.
     for (genvar allocation=0; allocation<4; allocation++) begin : g_allocation_mask
-        wire base_present = base_q[allocation] != 0;
+        wire base_present = base_present_q[allocation];
         localparam int p_word_width = 33 - BUS_SHIFT;
         logic [BUS_BYTES-1:0] before_end_byte_mask, overlapping_byte_mask;
         wire after_base_word, before_end_word;
@@ -228,7 +227,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             logic same_end_page, before_end_offset;
             assign same_end_page = request_addr_ext[32:12] == end_q[allocation][32:12];
             assign before_end_offset = request_last_word < {1'b0, end_q[allocation][11:BUS_SHIFT]};
-            assign fast_allocation[allocation] = base_q[allocation] != 0 && !below_base &&
+            assign fast_allocation[allocation] = base_present_q[allocation] && !below_base &&
                 (request_end_wrap || before_end_page || (same_end_page && before_end_offset));
         end
     end else begin : g_wide_bus_range
@@ -244,7 +243,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                 .o_less(below_base), .o_equal(unused_base_equal));
             assign after_end        = (end_q[allocation] < request_end);
             assign unused_end_equal = 1'b0;
-            assign fast_allocation[allocation] = base_q[allocation] != 0 &&
+            assign fast_allocation[allocation] = base_present_q[allocation] &&
                 !below_base && !after_end;
         end
     end
@@ -254,25 +253,44 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                                   s_arburst == 2'b01 && s_araddr[BUS_SHIFT-1:0] == 0;
     assign direct_legal = request_format_legal && request_page_fits;
     assign fast_legal = direct_legal && (!enable || s_bypass_guard || (|fast_allocation));
-    always_comb begin
-        lane = '0;
-        lane_onehot = '0;
-        for (int b=BUS_BYTES-1; b>=0; b--) begin
-            if (pending_mask[b]) begin
-                lane = BUS_SHIFT'(b);
-                lane_onehot = BUS_BYTES'(1) << b;
+    if (BUS_BYTES == 8) begin : g_lane_enc_8
+        wire       low4_any = |pending_mask[3:0];
+        wire       hi4_any  = |pending_mask[7:4];
+        wire [1:0] lane_lo2 = pending_mask[0] ? 2'd0 :
+                              pending_mask[1] ? 2'd1 :
+                              pending_mask[2] ? 2'd2 : 2'd3;
+        wire [1:0] lane_hi2 = pending_mask[4] ? 2'd0 :
+                              pending_mask[5] ? 2'd1 :
+                              pending_mask[6] ? 2'd2 : 2'd3;
+        always_comb begin
+            lane = low4_any ? {1'b0, lane_lo2} : (hi4_any ? {1'b1, lane_hi2} : 3'd0);
+            lane_onehot = 8'd0;
+            for (int b=7; b>=0; b--) begin
+                if (pending_mask[b]) begin
+                    lane_onehot = 8'd1 << b;
+                end
             end
+            whole_word = &pending_mask;
         end
-        whole_word = &pending_mask;
+    end else begin : g_lane_enc_gen
+        always_comb begin
+            lane = '0;
+            lane_onehot = '0;
+            for (int b=BUS_BYTES-1; b>=0; b--) begin
+                if (pending_mask[b]) begin
+                    lane = BUS_SHIFT'(b);
+                    lane_onehot = BUS_BYTES'(1) << b;
+                end
+            end
+            whole_word = &pending_mask;
+        end
     end
-    // 字节偏移只影响地址低位；上部地址提前加一，低位进位仅选择已经计算的结果。
+    // 上部字地址+1 已在 PREP 拍寄存（word_addr_upper_next_q），低位进位仅做 2:1 选择，避免综合合并为 32 位进位链。
     assign word_addr = ADDR_W'(addr_q);
-    assign {unused_word_addr_upper_carry, word_addr_upper_next} =
-        {1'b0, word_addr[ADDR_W-1:BUS_SHIFT]} + (ADDR_W-BUS_SHIFT+1)'(1);
-    assign selected_lane = state == WORD_AR && !whole_word ? lane : '0;
+    assign selected_lane = (state == WORD_AR && !whole_word) ? lane : '0;
     assign word_addr_low_sum = {1'b0, word_addr[BUS_SHIFT-1:0]} + {1'b0, selected_lane};
     assign selected_word_addr = {
-        word_addr_low_sum[BUS_SHIFT] ? word_addr_upper_next : word_addr[ADDR_W-1:BUS_SHIFT],
+        word_addr_low_sum[BUS_SHIFT] ? word_addr_upper_next_q : word_addr[ADDR_W-1:BUS_SHIFT],
         word_addr_low_sum[BUS_SHIFT-1:0]};
     // 下一字地址保留第三十三位，地址更新与保护范围比较分别使用完整结果。
     assign next_word_address = addr_q + 33'(BUS_BYTES);
@@ -332,9 +350,10 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state <= IDLE; addr_q <= '0; len_q <= '0; beat_q <= '0;
+            state <= IDLE; addr_q <= '0; word_addr_upper_next_q <= '0; len_q <= '0; beat_q <= '0;
             word_q <= '0; pending_mask <= '0; error_q <= 1'b0; bypass_q <= 1'b0;
             direct_outstanding <= '0;
+            base_present_q <= 4'b0;
             before_end_present_q <= 4'b0;
             overlapping_present_q <= 4'b0;
             for (int i=0;i<4;i++) begin base_q[i]<='0; end_q[i]<='0; end
@@ -343,6 +362,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                 for (int i=0;i<4;i++) begin
                     base_q[i] <= cfg_base[i];
                     end_q[i]  <= cfg_end[i];
+                    base_present_q[i]        <= (cfg_base[i] != 32'd0);
                     before_end_present_q[i]  <= (cfg_end[i][BUS_SHIFT-1:0] != '0);
                     overlapping_present_q[i] <= (cfg_base[i][BUS_SHIFT-1:0] < cfg_end[i][BUS_SHIFT-1:0]);
                 end
@@ -363,6 +383,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                 FAST_R: if (m_rvalid && m_rready && m_rlast) state <= IDLE;
                 PREP: begin
                     word_q <= '0; error_q <= !enable && addr_q[32]; pending_mask <= allowed_mask;
+                    word_addr_upper_next_q <= addr_q[ADDR_W-1:BUS_SHIFT] + (ADDR_W-BUS_SHIFT)'(1);
                     state <= !allowed_word_has_byte ? OUT : WORD_AR;
                 end
                 WORD_AR: if (m_arready) state <= WORD_R;

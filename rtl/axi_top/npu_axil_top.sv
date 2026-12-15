@@ -387,14 +387,13 @@
 
     generate
         if (ENABLE_CLOCK_GATING != 0) begin : g_npu_clock_gate
+            // Strictly clk-domain registers/signals into BUFGCE/CE (zero npu_core_clk cross-domain path)
             assign npu_clk_gate_en = (|npu_clk_reset_warmup_q) ||
                                      npu_clk_req_q ||
                                      calc_start_pulse ||
-                                     sp_sram_rd_en ||
-                                     sp_sram_wr_en ||
                                      npu_start_pending_q ||
                                      npu_busy ||
-                                     !npu_axi_idle ||
+                                     cmd_axi_active ||
                                      zo_seed_load_pulse_reg ||
                                      i_lbist_en;
 `ifdef XILINX_FPGA
@@ -458,7 +457,8 @@
                 if (npu_done_fire) begin
                     npu_done_seen_q <= 1'b1;
                 end
-                if (npu_done_seen_q && npu_sa_ready && !npu_done_valid && npu_axi_idle) begin
+                if (npu_done_seen_q && npu_sa_ready && !npu_done_valid && npu_axi_idle &&
+                    !sp_sram_rd_en && !sp_sram_wr_en && !npu_busy && !cmd_axi_active) begin
                     npu_clk_req_q       <= 1'b0;
                     npu_start_pending_q <= 1'b0;
                     npu_start_warmup_q  <= 1'b0;
