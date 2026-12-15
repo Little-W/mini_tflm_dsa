@@ -149,6 +149,11 @@ endmodule
     input wire [31:0] conv_range_base [4] /* 各允许访问区域的首字节地址 */,
     input wire [32:0] conv_range_end [4] /* 各允许访问区域的不包含末端地址 */,
     output wire conv_error /* 图像展开读取出现配置或传输错误 */, conv_busy /* 图像展开前端仍有活动请求 */,
+    input wire [31:0] i_sp_fast_bytes = 32'd0 /* 图像展开直通本地 SRAM 有效字节容量 */,
+    output wire o_sp_fast_rd_en /* 图像展开直通本地 SRAM 读使能 */,
+    output wire [15:0] o_sp_fast_rd_addr /* 图像展开直通本地 SRAM 128 位字地址 */,
+    input wire i_sp_fast_rd_gnt = 1'b0 /* 图像展开直通本地 SRAM 读授权 */,
+    input wire [127:0] i_sp_fast_rd_data = 128'd0 /* 图像展开直通本地 SRAM 128 位读数据 */,
 
     // ---- Read block command ----
     // Im2col returns rows_to_read by IM2COL_SIZE signed-16 elements. Padding
@@ -690,7 +695,12 @@ endmodule
             .tile_done(fe_done), .tile_error(fe_tile_error), .error(fe_error), .busy(fe_busy), .wr_last(fe_wr_last),
             .arvalid(fe_arvalid), .arready(fe_arready), .araddr(fe_araddr), .arlen(fe_arlen),
             .arsize(fe_arsize), .arburst(fe_arburst), .rvalid(fe_rvalid), .rready(fe_rready),
-            .rdata(fe_rdata), .rresp(fe_rresp), .rlast(fe_rlast)
+            .rdata(fe_rdata), .rresp(fe_rresp), .rlast(fe_rlast),
+            .i_sp_fast_bytes(i_sp_fast_bytes),
+            .o_sp_fast_rd_en(o_sp_fast_rd_en),
+            .o_sp_fast_rd_addr(o_sp_fast_rd_addr),
+            .i_sp_fast_rd_gnt(i_sp_fast_rd_gnt),
+            .i_sp_fast_rd_data(i_sp_fast_rd_data)
         );
         // Conv's ordinary matrix reads also need allocation-tail clipping.
         // The im2col span reader already emits exact legal byte/word transfers.
@@ -750,6 +760,7 @@ endmodule
             .idle(mux_idle)
         );
     end else begin : g_linear_only
+        assign o_sp_fast_rd_en = 1'b0; assign o_sp_fast_rd_addr = 16'd0;
         assign coord_hint_ready=1'b1; assign coord_hint_ready_early=1'b1; assign coord_final_ready=1'b1;
         assign fe_cfg_ready=1'b1; assign fe_tile_ready=1'b0;
         assign fe_wr_valid=1'b0; assign fe_wr_last=1'b0; assign fe_done=1'b0; assign fe_tile_error=1'b0;

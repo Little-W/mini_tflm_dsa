@@ -1062,6 +1062,13 @@ module npu_top #(
     logic [31:0] coord_hint_p0, coord_hint_q0;
     logic [191:0] coord_final_fields;
 
+    // Im2Col 128-bit Local-SRAM 直通读通道（外部路由端口享严格优先权）
+    wire [31:0]  fe_sp_fast_bytes;
+    wire         fe_sp_fast_rd_en;
+    wire [15:0]  fe_sp_fast_rd_addr;
+    wire         fe_sp_fast_rd_gnt;
+    wire [127:0] fe_sp_fast_rd_data;
+
     // Raw rows use adjacent words in separate banks; each bank selects its own write data.
     assign block_dma_arbiter_i_ia_wide_im2col = run_compact ||
         (SHARED_RAM_ENABLED && SHARED_MAX_IA_BANKS >= 4 && shared_ia_banks_q >= 32'd2);
@@ -1112,6 +1119,11 @@ module npu_top #(
         .conv_range_end          (selected_range_end),
         .conv_error              (conv_error),
         .conv_busy               (conv_busy),
+        .i_sp_fast_bytes         (fe_sp_fast_bytes),
+        .o_sp_fast_rd_en         (fe_sp_fast_rd_en),
+        .o_sp_fast_rd_addr       (fe_sp_fast_rd_addr),
+        .i_sp_fast_rd_gnt        (fe_sp_fast_rd_gnt),
+        .i_sp_fast_rd_data       (fe_sp_fast_rd_data),
         .win_req_valid,.win_req_ready,.win_req_p0,.win_req_q0,.win_req_cols,.win_req_tag,
         .win_rsp_valid,.win_rsp_ready,.win_rsp_tag,.win_rsp_col,.win_rsp_data,.win_rsp_mask,
         .win_rsp_last,.win_rsp_error,.win_busy,
@@ -1417,6 +1429,29 @@ module npu_top #(
             .o_ps_write_data(vector_shared_store_o_ps_write_data)
         );
 
+        localparam int unsigned SP_BANK_SHIFT = $clog2(SHARED_BANK_BYTES);
+        assign fe_sp_fast_bytes  = (cfg_shared_scratch_banks << SP_BANK_SHIFT);
+        assign fe_sp_fast_rd_gnt = !i_sp_rd_en;
+        wire        sp_rd_en_eff   = i_sp_rd_en || fe_sp_fast_rd_en;
+        wire [15:0] sp_rd_addr_eff = i_sp_rd_en ? i_sp_rd_addr : fe_sp_fast_rd_addr;
+        logic [127:0] u_ram_sp_rd_data;
+        logic         sp_ext_r1_q;
+        logic [127:0] sp_ext_hold_q;
+        always_ff @(posedge clk or negedge core_rst_n) begin
+            if (!core_rst_n) begin
+                sp_ext_r1_q <= 1'b0;
+            end else begin
+                sp_ext_r1_q <= i_sp_rd_en;
+            end
+        end
+        always_ff @(posedge clk) begin
+            if (sp_ext_r1_q) begin
+                sp_ext_hold_q <= u_ram_sp_rd_data;
+            end
+        end
+        assign o_sp_rd_data       = sp_ext_r1_q ? u_ram_sp_rd_data : sp_ext_hold_q;
+        assign fe_sp_fast_rd_data = u_ram_sp_rd_data;
+
         if (p_fixed_ps_channels) begin : g_channels
             ia_ps_channel_ram #(
                 .p_bank_bytes(SHARED_BANK_BYTES), .p_total_bytes(SHARED_TOTAL_BYTES),
@@ -1437,7 +1472,7 @@ module npu_top #(
                 .i_ia_shared_write_data(ram_i_ia_shared_write_data),
                 .i_ps_read_en(ram_i_ps_read_en), .i_ps_read_addr(ram_i_ps_read_addr), .o_ps_read_data(ram_o_ps_read_data),
                 .i_ps_write_en(ram_i_ps_write_en), .i_ps_write_addr(ram_i_ps_write_addr), .i_ps_write_data(ram_i_ps_write_data),
-                .i_sp_rd_en(i_sp_rd_en), .i_sp_rd_addr(i_sp_rd_addr[SHARED_IA_ADDR_WIDTH-1:0]), .o_sp_rd_data(o_sp_rd_data),
+                .i_sp_rd_en(sp_rd_en_eff), .i_sp_rd_addr(sp_rd_addr_eff[SHARED_IA_ADDR_WIDTH-1:0]), .o_sp_rd_data(u_ram_sp_rd_data),
                 .i_sp_wr_en(i_sp_wr_en), .i_sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
                 .i_sp_wr_data(i_sp_wr_data), .i_sp_wr_mask(i_sp_wr_mask)
             );
@@ -1455,7 +1490,7 @@ module npu_top #(
                 .ia_write_data(ram_i_ia_write_data), .ia_write_mask(ram_i_ia_write_mask),
                 .ps_read_en(ram_i_ps_read_en), .ps_read_addr(ram_i_ps_read_addr), .ps_read_data(ram_o_ps_read_data),
                 .ps_write_en(ram_i_ps_write_en), .ps_write_addr(ram_i_ps_write_addr), .ps_write_data(ram_i_ps_write_data),
-                .sp_rd_en(i_sp_rd_en), .sp_rd_addr(i_sp_rd_addr[SHARED_IA_ADDR_WIDTH-1:0]), .sp_rd_data(o_sp_rd_data),
+                .sp_rd_en(sp_rd_en_eff), .sp_rd_addr(sp_rd_addr_eff[SHARED_IA_ADDR_WIDTH-1:0]), .sp_rd_data(u_ram_sp_rd_data),
                 .sp_wr_en(i_sp_wr_en), .sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
                 .sp_wr_data(i_sp_wr_data), .sp_wr_mask(i_sp_wr_mask)
             );
@@ -1476,7 +1511,10 @@ module npu_top #(
         assign out_ps_ram_rd_busy = 1'b0;
         assign out_ps_ram_wr_busy = 1'b0;
         assign out_ps_ram_rd_data = '{default: '0};
-        assign o_sp_rd_data = 128'd0;
+        assign o_sp_rd_data       = 128'd0;
+        assign fe_sp_fast_bytes   = 32'd0;
+        assign fe_sp_fast_rd_gnt  = 1'b0;
+        assign fe_sp_fast_rd_data = 128'd0;
     end endgenerate
 
     //========================================
