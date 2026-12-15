@@ -45,6 +45,8 @@ module ia_loader_cache_mgr #(
     input wire [$clog2(SIZE)-1:0]              wr_row /* DMA 返回数据在矩阵块内的行号 */,
     input wire [$clog2(SIZE)-1:0]              wr_col_base /* DMA 返回数据首通道在矩阵块内的列号 */,
     input wire signed [DATA_WIDTH-1:0]         wr_data  [DMA_LANES] /* DMA 返回的待写入输入元素数组 */,
+    input wire        [7:0]                    wr_raw_byte [DMA_LANES] /* 未经列有效掩码的原始低字节 */,
+    input wire                                 wr_elem_valid [DMA_LANES] /* 各通道有效列掩码 */,
     input wire                                 wr_valid [DMA_LANES] /* DMA 返回各元素通道的写入有效标记 */,
 
     // ---- L1 group row-stream control ----
@@ -157,8 +159,10 @@ module ia_loader_cache_mgr #(
     if (p_compact_supported) begin : g_compact_write_prep
       assign compact_empty_byte = 8'(0 - compact_offset);
       for (genvar lane = 0; lane < p_compact_lanes; lane++) begin : g_compact_add
-        // 字节模加法保留低八位结果，由综合工具直接推断短进位结构。
-        assign compact_input_byte[lane] = 8'(wr_data[lane][7:0] + compact_empty_byte);
+        // 原始字节偏移加法与列有效掩码并行计算，无效列直接选择 compact_empty_byte。
+        logic [7:0] compact_raw_sum;
+        assign compact_raw_sum = 8'(wr_raw_byte[lane] + compact_empty_byte);
+        assign compact_input_byte[lane] = wr_elem_valid[lane] ? compact_raw_sum : compact_empty_byte;
       end
       for (genvar lane = 0; lane < SIZE; lane++) begin : g_compact_write
         if (lane < DMA_LANES) begin : g_source
@@ -177,6 +181,13 @@ module ia_loader_cache_mgr #(
             120'(compact_source_bytes[63:0]) << (int'(wr_col_base[2:0]) * 8);
         assign compact_shifted_bytes =
             128'(compact_group_data) << (int'(wr_col_base[3]) * 64);
+      end else if ((DMA_LANES > 0) && ((DMA_LANES & (DMA_LANES - 1)) == 0)) begin : g_pow2_compact_layout
+        localparam int unsigned DMA_IDX_W = (DMA_LANES <= 1) ? 1 : $clog2(DMA_LANES);
+        for (genvar lane = 0; lane < SIZE; lane++) begin : g_compact_lane_mux
+          logic [DMA_IDX_W-1:0] src_idx;
+          assign src_idx = DMA_IDX_W'(lane) - wr_col_base[DMA_IDX_W-1:0];
+          assign compact_shifted_bytes[lane*8 +: 8] = compact_input_byte[src_idx];
+        end
       end else begin : g_general_compact_layout
         assign compact_shifted_bytes = compact_source_bytes << (int'(wr_col_base) * 8);
       end

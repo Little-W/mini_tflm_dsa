@@ -96,6 +96,7 @@ module ia_loader_ctrl #(
     // Combinational request metadata permits cache lookup before DMA grant.
     output wire                        request_valid /* 用于提前缓存查询的装载候选有效 */,
     output wire [REG_WIDTH-1:0]        request_base_addr /* 装载候选的首字节地址 */,
+    output wire                        request_unchanged /* 装载候选字段与上一拍完全一致 */,
     output wire [REG_WIDTH-1:0]        request_p0 /* 装载候选的起始逻辑行坐标 */,
     output wire [REG_WIDTH-1:0]        request_q0 /* 装载候选的归约起点 */,
     input wire [REG_WIDTH-$clog2(SIZE)-1:0] request_q0_base /* 参与候选归约位置比较的基准块索引 */,
@@ -232,6 +233,8 @@ module ia_loader_ctrl #(
   count_t l1_idx;
   count_t l1_idx_next;
   count_t w_group_idx;
+  count_t w_group_idx_next;
+  count_t l2_idx_next;
   logic [W_CNT_W-1:0] w_cnt;
   logic [LOAD_CNT_W-1:0] ia_idx;
 
@@ -256,6 +259,11 @@ module ia_loader_ctrl #(
   count_t w_group_last_idx;
   count_t l1_last_idx;
   count_t last_col_tile_idx;
+  logic tile_col_is_last_r;
+  logic l1_next_is_last_col_r;
+  logic last_col_is_zero_r;
+  count_t l1_idx_plus2;
+  logic [7:0] normal_burst_len_m1_r, last_burst_len_m1_r;
   logic [REG_WIDTH-1:0] last_col_valid_cols;
   count_t next_l1_idx;        // 下一 L1 组的列索引
   count_t next_w_group_idx;   // 下一输出列组索引
@@ -320,8 +328,8 @@ module ia_loader_ctrl #(
   logic l2_next_equal_o_equal;
   logic w_group_next_equal_o_equal;
 
-  assign l2_next_equal_o_equal = ((l2_idx + count_t'(1)) == l2_group_last_idx);
-  assign w_group_next_equal_o_equal = ((w_group_idx + count_t'(1)) == w_group_last_idx);
+  assign l2_next_equal_o_equal = (l2_idx_next == l2_group_last_idx);
+  assign w_group_next_equal_o_equal = (w_group_idx_next == w_group_last_idx);
 
   always_comb begin
     first_w_group_width = (w_groups_total <= REG_WIDTH'(1))
@@ -377,6 +385,11 @@ module ia_loader_ctrl #(
       is_last_l2_group  <= 1'b1;
       is_last_w_group   <= 1'b1;
       is_last_l1_group  <= 1'b1;
+      tile_col_is_last_r <= 1'b1;
+      l1_next_is_last_col_r <= 1'b0;
+      last_col_is_zero_r <= 1'b1;
+      normal_burst_len_m1_r <= 8'd0;
+      last_burst_len_m1_r <= 8'd0;
     end else if (state == S_IDLE && init_start) begin
       l2_group_last_idx <= (l2_group_num <= REG_WIDTH'(1)) ? '0 : l2_group_last_value;
       w_group_last_idx  <= (w_groups_total <= REG_WIDTH'(1)) ? '0 : w_group_last_value;
@@ -386,16 +399,27 @@ module ia_loader_ctrl #(
       is_last_l2_group  <= (l2_group_num <= REG_WIDTH'(1));
       is_last_w_group   <= (w_groups_total <= REG_WIDTH'(1));
       is_last_l1_group  <= (l1_per_l2 <= REG_WIDTH'(1));
+      tile_col_is_last_r <= (horizontal_tile_num <= REG_WIDTH'(1));
+      l1_next_is_last_col_r <= (horizontal_tile_num == REG_WIDTH'(2));
+      last_col_is_zero_r <= (horizontal_tile_num <= REG_WIDTH'(1));
+      normal_burst_len_m1_r <= normal_burst_len_m1;
+      last_burst_len_m1_r <= last_burst_len_m1;
     end else if (state == S_INIT) begin
       is_last_l2_group <= (l2_group_last_idx == '0);
       is_last_w_group  <= (w_group_last_idx == '0);
       is_last_l1_group <= (l1_last_idx == '0);
+      tile_col_is_last_r <= last_col_is_zero_r;
+      l1_next_is_last_col_r <= (last_col_tile_idx == count_t'(1));
     end else if ((state == S_SEND || state == S_LOAD) && cache_tile_done &&
                  ia_iter_last && w_iter_last) begin
       if (!is_last_l1_group) begin
           is_last_l1_group <= (l1_idx_next == l1_last_idx);
+          tile_col_is_last_r <= l1_next_is_last_col_r;
+          l1_next_is_last_col_r <= (l1_idx_plus2 == last_col_tile_idx);
       end else begin
         is_last_l1_group <= (l1_last_idx == '0);
+        tile_col_is_last_r <= last_col_is_zero_r;
+        l1_next_is_last_col_r <= (last_col_tile_idx == count_t'(1));
         if (!is_last_w_group) begin
           is_last_w_group <= w_group_next_equal_o_equal;
         end else begin
@@ -433,8 +457,8 @@ module ia_loader_ctrl #(
       ((load_ia_cursor_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   logic load_is_last_col_tile;
   assign load_is_last_col_tile = prefetch_active ?
-    (next_l1_idx == last_col_tile_idx) :
-    (tile_col_idx == last_col_tile_idx);
+    (!is_last_l1_group ? l1_next_is_last_col_r : last_col_is_zero_r) :
+    tile_col_is_last_r;
 
   logic [REG_WIDTH-1:0] load_rows_cur;
   assign load_rows_cur = load_is_last_row_tile ? rsp_rows_last_tile : REG_WIDTH'(SIZE);
@@ -450,7 +474,7 @@ module ia_loader_ctrl #(
     .i_beats(rsp_beats_per_row_last), .o_length(last_burst_len_m1));
   assign load_burst_len_m1 = cfg_tile_packed ?
     8'((SIZE / BYTE_PER_BEAT) * (cfg_use_16bits ? 2 : 1) - 1) :
-    (load_is_last_col_tile ? last_burst_len_m1 : normal_burst_len_m1);
+    (load_is_last_col_tile ? last_burst_len_m1_r : normal_burst_len_m1_r);
 
   // 当前读 slot = rd_slot_base + ia_idx
   logic [SLOT_W-1:0] current_rd_slot;
@@ -682,7 +706,7 @@ module ia_loader_ctrl #(
       next_w_group_idx = w_group_idx;
     end else if (!is_last_w_group) begin
       next_l1_idx = '0;
-      next_w_group_idx = w_group_idx + count_t'(1);
+      next_w_group_idx = w_group_idx_next;
     end else begin
       next_l1_idx = '0;
       next_w_group_idx = '0;
@@ -888,6 +912,15 @@ module ia_loader_ctrl #(
   assign load_issue = can_issue_load && !tl_start_r;
   assign request_valid = can_start_load && load_ia_req_int && !tl_start_r;
   assign request_base_addr = computed_tile_base;
+  logic request_unchanged_r;
+  wire request_state_changes = (state == S_IDLE) || (state == S_INIT) ||
+      prefetch_entering || retirement_l1 || tl_tile_done ||
+      ((state == S_SEND || state == S_LOAD) && cache_tile_done && ia_iter_last && w_iter_last);
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) request_unchanged_r <= 1'b0;
+    else        request_unchanged_r <= !request_state_changes;
+  end
+  assign request_unchanged = request_unchanged_r;
   assign request_p0 = load_cursor_p0;
   assign request_q0 = REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
   // 同组下一块的位置可在当前输入块装载期间提前准备。
@@ -1052,18 +1085,24 @@ module ia_loader_ctrl #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       l2_idx <= '0;
+      l2_idx_next <= count_t'(1);
       l1_idx <= '0;
       is_first_tile <= 1'b1;
       l1_idx_next <= count_t'(1);
+      l1_idx_plus2 <= count_t'(2);
       w_group_idx <= '0;
+      w_group_idx_next <= count_t'(1);
       w_cnt  <= '0;
       ia_idx <= '0;
     end else if (state == S_INIT) begin
       l2_idx <= '0;
+      l2_idx_next <= count_t'(1);
       l1_idx <= '0;
       is_first_tile <= 1'b1;
       l1_idx_next <= count_t'(1);
+      l1_idx_plus2 <= count_t'(2);
       w_group_idx <= '0;
+      w_group_idx_next <= count_t'(1);
       w_cnt  <= '0;
       ia_idx <= '0;
     end else if ((state == S_SEND || state == S_LOAD) && cache_tile_done) begin
@@ -1080,16 +1119,22 @@ module ia_loader_ctrl #(
             l1_idx <= l1_index_advance;
             is_first_tile <= &l1_idx;
             l1_idx_next <= l1_next_index_advance;
+            l1_idx_plus2 <= l1_idx_plus2 + count_t'(1);
           end else begin
             l1_idx <= '0;
             is_first_tile <= 1'b1;
             l1_idx_next <= count_t'(1);
+            l1_idx_plus2 <= count_t'(2);
             if (!is_last_w_group) begin
-              w_group_idx <= w_group_idx + 1;
+              w_group_idx <= w_group_idx_next;
+              w_group_idx_next <= w_group_idx_next + count_t'(1);
             end else begin
               w_group_idx <= '0;
-              if (!is_last_l2_group)
-                l2_idx <= l2_idx + 1;
+              w_group_idx_next <= count_t'(1);
+              if (!is_last_l2_group) begin
+                l2_idx <= l2_idx_next;
+                l2_idx_next <= l2_idx_next + count_t'(1);
+              end
             end
           end
         end

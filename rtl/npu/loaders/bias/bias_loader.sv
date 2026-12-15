@@ -76,8 +76,10 @@ module bias_loader #(
     count_t                             ctrl_group_blocks_needed;
     count_t                             ctrl_o_current_block_idx_nxt;
     count_t                             ctrl_o_group_blocks_needed_nxt;
+    logic [COUNT_WIDTH:0]               ctrl_o_current_block_end_nxt;
     count_t                             buffer_i_current_block_idx_nxt;
     count_t                             buffer_i_group_blocks_needed_nxt;
+    logic [COUNT_WIDTH:0]               buffer_i_current_block_end_nxt;
     count_t                             ctrl_load_blocks_count;
     logic                               ctrl_active_bank;
     logic                               ctrl_switch_pending;
@@ -90,6 +92,7 @@ module bias_loader #(
     logic                               dma_done;
     assign buffer_i_current_block_idx_nxt = ctrl_o_current_block_idx_nxt;
     assign buffer_i_group_blocks_needed_nxt = ctrl_o_group_blocks_needed_nxt;
+    assign buffer_i_current_block_end_nxt = ctrl_o_current_block_end_nxt;
     assign load_bias_done = ctrl_load_group_done;
 
     logic        [$clog2(DMA_SIZE)-1:0] dma_wr_row;
@@ -118,17 +121,16 @@ module bias_loader #(
     logic [p_is_bias_valid_w-1:0] is_bias_tail_rows_calc;
     logic [REG_WIDTH-1:0]         is_bias_last_group_base_calc;
     logic [p_is_bias_valid_w-1:0] is_bias_first_rows_valid;
-    logic [REG_WIDTH-1:0]         is_bias_group_base;
+    logic [REG_WIDTH-1:0]         is_bias_rem_to_last;
     logic [REG_WIDTH-1:0]         is_bias_last_group_base;
     logic [p_is_bias_valid_w-1:0] is_bias_last_rows;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_pending;
-    logic [REG_WIDTH-1:0]         is_bias_advance_sum;
-    logic                         is_bias_next_less, is_bias_next_equal;
-    logic                         is_bias_current_less, is_bias_current_equal;
-    logic [REG_WIDTH-1:0]         is_bias_group_base_plus;
+    logic                         is_bias_next_less;
+    logic                         is_bias_current_less;
+    logic [REG_WIDTH-1:0]         is_bias_rem_sub;
     logic                         is_bias_group_wrap_step;
-    logic [REG_WIDTH-1:0]         is_bias_group_base_step;
+    logic [REG_WIDTH-1:0]         is_bias_rem_step;
     logic                         is_bias_group_step_is_last;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_step;
     logic [p_is_bias_row_w-1:0]   is_bias_row_idx;
@@ -269,22 +271,15 @@ module bias_loader #(
     assign is_bias_first_rows_valid = (m == '0) ? p_is_bias_valid_w'(1) :
         !is_bias_rows_fit ? is_bias_group_rows_target : m[p_is_bias_valid_w-1:0];
 
-    npu_output_bias_advance #(
-        .p_width(REG_WIDTH), .p_count_width(p_is_bias_valid_w)
-    ) u_bias_advance (
-        .i_base(is_bias_group_base), .i_rows(is_bias_rows_valid),
-        .i_bound(is_bias_last_group_base), .o_sum(is_bias_advance_sum),
-        .o_less(is_bias_next_less), .o_equal(is_bias_next_equal)
-    );
-    assign is_bias_group_base_plus = is_bias_advance_sum;
-
-    unsigned_compare #(.p_width(REG_WIDTH)) u_bias_current_bound (
-        .i_a(is_bias_group_base), .i_b(is_bias_last_group_base),
-        .o_less(is_bias_current_less), .o_equal(is_bias_current_equal)
-    );
+    // 维护到末组基址的剩余行数，用高位或归约+窄位宽比较替代全宽加法后串联全宽比较。
+    assign is_bias_current_less = (is_bias_rem_to_last != REG_WIDTH'(0));
+    assign is_bias_next_less    = (|is_bias_rem_to_last[REG_WIDTH-1:p_is_bias_valid_w]) ||
+        (is_bias_rem_to_last[p_is_bias_valid_w-1:0] > is_bias_rows_valid);
+    assign is_bias_rem_sub      = is_bias_rem_to_last - REG_WIDTH'(is_bias_rows_valid);
 
     assign is_bias_group_wrap_step = !is_bias_current_less;
-    assign is_bias_group_base_step = is_bias_group_wrap_step ? REG_WIDTH'(0) : is_bias_group_base_plus;
+    assign is_bias_rem_step = is_bias_group_wrap_step ? is_bias_last_group_base :
+        (is_bias_next_less ? is_bias_rem_sub : REG_WIDTH'(0));
     assign is_bias_group_step_is_last = is_bias_group_wrap_step ?
         (is_bias_last_group_base == REG_WIDTH'(0)) : !is_bias_next_less;
     assign is_bias_rows_valid_step = is_bias_group_step_is_last ? is_bias_last_rows : is_bias_group_rows_target;
@@ -321,21 +316,21 @@ module bias_loader #(
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            is_bias_group_base <= '0;
+            is_bias_rem_to_last <= '0;
             is_bias_last_group_base <= '0;
             is_bias_last_rows <= p_is_bias_valid_w'(1);
             is_bias_rows_valid <= p_is_bias_valid_w'(1);
             is_bias_rows_valid_pending <= p_is_bias_valid_w'(1);
         end else begin
             if (init_cfg) begin
-                is_bias_group_base <= '0;
+                is_bias_rem_to_last <= is_bias_last_group_base_calc;
                 is_bias_last_group_base <= is_bias_last_group_base_calc;
                 is_bias_last_rows <= is_bias_tail_rows_calc;
                 is_bias_rows_valid <= p_is_bias_valid_w'(1);
                 is_bias_rows_valid_pending <= is_bias_first_rows_valid;
             end else begin
                 if (is_mode && bias_switch) begin
-                    is_bias_group_base <= is_bias_group_base_step;
+                    is_bias_rem_to_last <= is_bias_rem_step;
                     is_bias_rows_valid_pending <= is_bias_rows_valid_step;
                 end
                 if (is_mode && send_ia_trigger) begin
@@ -379,6 +374,7 @@ module bias_loader #(
         .group_blocks_needed(ctrl_group_blocks_needed),
         .o_current_block_idx_nxt(ctrl_o_current_block_idx_nxt),
         .o_group_blocks_needed_nxt(ctrl_o_group_blocks_needed_nxt),
+        .o_current_block_end_nxt(ctrl_o_current_block_end_nxt),
         .load_blocks_count(ctrl_load_blocks_count),
         .active_bank      (ctrl_active_bank),
         .switch_pending   (ctrl_switch_pending)
@@ -424,6 +420,7 @@ module bias_loader #(
         .current_block_idx (ctrl_current_block_idx),
         .i_current_block_idx_nxt(buffer_i_current_block_idx_nxt),
         .i_group_blocks_needed_nxt(buffer_i_group_blocks_needed_nxt),
+        .i_current_block_end_nxt(buffer_i_current_block_end_nxt),
         .is_mode           (is_mode),
         .group_read_start  (group_read_start_int),
         .group_read_idx    (is_bias_read_idx),

@@ -33,6 +33,7 @@ module bias_loader_buffer #(
     input wire [COUNT_WIDTH-1:0] current_block_idx, // 当前执行分组的起始偏置块索引。
     input wire [COUNT_WIDTH-1:0] i_current_block_idx_nxt, // 下一周期当前分组的起始偏置块索引。
     input wire [COUNT_WIDTH-1:0] i_group_blocks_needed_nxt, // 下一周期当前分组需要驻留的偏置块数。
+    input wire [COUNT_WIDTH:0]   i_current_block_end_nxt, // 下一周期当前分组的末端偏置块索引。
 
     input wire                 is_mode, // 选择输入驻留模式的逐行标量偏置读取。
     input wire                 group_read_start, // 保存当前分组的标量读取基址和存储体。
@@ -85,7 +86,7 @@ module bias_loader_buffer #(
   logic signed [DMA_DATA_WIDTH-1:0] load_word_data_q [BUS_WIDTH/8];
   logic                         load_done_q;
 
-  assign unused_inputs = (^{group_blocks_needed, current_block_idx, load_word_col_base_q});
+  assign unused_inputs = (^{group_blocks_needed, current_block_idx, load_word_col_base_q, i_group_blocks_needed_nxt});
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -199,10 +200,9 @@ module bias_loader_buffer #(
   // 使用显式 conditional generate 消除 Vivado Synth 8-10643 / 8-10744 隐式 generate 告警。
   generate
     if (1'b1) begin : g_registered_current
-      logic [1:0] resident_bank;
+      (* max_fanout = 64 *) logic [1:0] resident_bank;
       logic [RANGE_WIDTH-1:0] shared_request_end;
-      assign shared_request_end = {1'b0, i_current_block_idx_nxt} +
-          {1'b0, i_group_blocks_needed_nxt};
+      assign shared_request_end = i_current_block_end_nxt;
       for (genvar b = 0; b < 2; b++) begin : g_bank
         logic range_overflow;
         logic bank_loaded_nxt;

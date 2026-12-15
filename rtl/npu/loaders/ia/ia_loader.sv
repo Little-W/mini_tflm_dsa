@@ -217,19 +217,11 @@ module ia_loader #(
     if (REG_WIDTH >= 9) begin : g_compact_offset_range
         logic nonnegative_range, negative_range;
         // 符号扩展部分与低字节分别检查，完整覆盖负127至128。
-`ifdef SYNTHESIS
         assign nonnegative_range = !(|cfg_compact_offset[REG_WIDTH-1:8]) &&
             (!cfg_compact_offset[7] || !(|cfg_compact_offset[6:0]));
         assign negative_range = (&cfg_compact_offset[REG_WIDTH-1:8]) &&
             cfg_compact_offset[7] && (|cfg_compact_offset[6:0]);
         assign compact_offset_valid = nonnegative_range || negative_range;
-`else
-        // 事件仿真保留完整有符号比较的未知值传播。
-        assign nonnegative_range = 1'b0;
-        assign negative_range = 1'b0;
-        assign compact_offset_valid = ($signed(cfg_compact_offset) >= -127) &&
-            ($signed(cfg_compact_offset) <= 128);
-`endif
     end else begin : g_narrow_compact_offset_range
         assign compact_offset_valid = ($signed(cfg_compact_offset) >= -127) &&
             ($signed(cfg_compact_offset) <= 128);
@@ -246,14 +238,11 @@ module ia_loader #(
     assign compact_prefetch_capacity = REG_WIDTH'(incoming_cache_blocks << 1) / 2;
     assign regular_reuse_fits = ia_reuse_num <= regular_prefetch_capacity;
     assign compact_reuse_fits = ia_reuse_num <= compact_prefetch_capacity;
-`ifdef SYNTHESIS
     assign prefetch_reuse_fits = compact_config_valid ? compact_reuse_fits : regular_reuse_fits;
-`else
-    assign prefetch_reuse_fits = ia_reuse_num <=
-        REG_WIDTH'(compact_config_valid ? incoming_cache_blocks << 1 : incoming_cache_blocks) / 2;
-`endif
+    wire [CACHE_SLOT_W-1:0] regular_slot_mask = CACHE_SLOT_W'(incoming_cache_blocks - 32'd1);
+    wire [CACHE_SLOT_W-1:0] compact_slot_mask = CACHE_SLOT_W'((incoming_cache_blocks << 1) - 32'd1);
     wire [CACHE_SLOT_W-1:0] incoming_slot_mask =
-        CACHE_SLOT_W'((compact_config_valid ? incoming_cache_blocks << 1 : incoming_cache_blocks) - 1);
+        compact_config_valid ? compact_slot_mask : regular_slot_mask;
     logic                 cfg_bias_by_row_mode;
     logic [REG_WIDTH-1:0] cfg_ia_reuse_num;
     logic [REG_WIDTH-1:0] cfg_w_reuse_num;
@@ -269,9 +258,10 @@ module ia_loader #(
     assign unused_packed_tiles_carry = 1'b0;
     assign packed_k_tiles_nxt = (packed_reduction_nxt >> LOG2_SIZE) + REG_WIDTH'(packed_tiles_round_up);
 
-    assign next_remaining_cols = cfg_global_reduction - cfg_q0_base - REG_WIDTH'(SIZE);
-    assign next_cols_comb = (next_remaining_cols >= REG_WIDTH'(SIZE)) ?
-        REG_WIDTH'(SIZE) : next_remaining_cols;
+    logic [REG_WIDTH-1:0] next_rem_q;
+    assign next_remaining_cols = global_reduction_q - q0_base_q - REG_WIDTH'(SIZE);
+    assign next_cols_comb = (|next_rem_q[REG_WIDTH-1:LOG2_SIZE]) ?
+        REG_WIDTH'(SIZE) : { {(REG_WIDTH-LOG2_SIZE){1'b0}}, next_rem_q[LOG2_SIZE-1:0] };
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -284,6 +274,7 @@ module ia_loader #(
             packed_k_tiles_q <= '0;
             p0_base_q <= '0;
             q0_base_q <= '0;
+            next_rem_q <= REG_WIDTH'(0) - REG_WIDTH'(SIZE);
             next_cols <= ((REG_WIDTH'(0) - REG_WIDTH'(SIZE)) >= REG_WIDTH'(SIZE)) ?
                 REG_WIDTH'(SIZE) : (REG_WIDTH'(0) - REG_WIDTH'(SIZE));
             cache_slot_base_q <= '0;
@@ -306,9 +297,10 @@ module ia_loader #(
             packed_k_tiles_q <= packed_k_tiles_nxt;
             p0_base_q <= cfg_p0_base;
             q0_base_q <= cfg_q0_base;
+            cache_slot_base_q <= CACHE_SLOT_W'(cfg_cache_slot_base) & incoming_slot_mask;
+        end else begin
+            next_rem_q <= next_remaining_cols;
             next_cols <= next_cols_comb;
-            cache_slot_base_q <= CACHE_SLOT_W'(cfg_cache_slot_base) &
-                CACHE_SLOT_W'((compact_config_valid ? incoming_cache_blocks << 1 : incoming_cache_blocks) - 1);
         end
     end
 
@@ -492,6 +484,8 @@ module ia_loader #(
     logic        [        $clog2(SIZE)-1:0] tl_wr_row;
     logic        [        $clog2(SIZE)-1:0] tl_wr_col_base;
     logic signed [          DATA_WIDTH-1:0] tl_wr_data          [DMA_LANES];
+    logic        [                     7:0] tl_wr_raw_byte      [DMA_LANES];
+    logic                                   tl_wr_elem_valid    [DMA_LANES];
     logic                                   tl_wr_valid         [DMA_LANES];
 
     // ctrl init_start 信号
@@ -512,7 +506,9 @@ module ia_loader #(
     localparam int unsigned CACHE_TAG_W = ORDERED_JOB ? ORDERED_TAG_W :
         8 * REG_WIDTH + DATA_WIDTH + 12;
     typedef struct packed {
-        logic [REG_WIDTH-1:0] base_addr, row_stride, rows, cols, zp;
+        logic [REG_WIDTH-1:0] base_addr, row_stride;
+        logic [ROW_CNT_W-1:0] rows;
+        logic [REG_WIDTH-1:0] cols, zp;
         logic [REG_WIDTH-1:0] p0, q0, group;
         logic [DATA_WIDTH-1:0] offset;
         logic [7:0] burst;
@@ -523,8 +519,8 @@ module ia_loader #(
     function automatic logic [CACHE_TAG_W-1:0] descriptor_tag(input dma_descriptor_t d);
         if (ORDERED_JOB)
             return CACHE_TAG_W'({d.p0[REG_WIDTH-1:LOG2_SIZE], d.q0[REG_WIDTH-1:LOG2_SIZE],
-                                 d.rows[$clog2(SIZE + 1)-1:0]});
-        return CACHE_TAG_W'({d.base_addr, d.row_stride, d.rows, d.cols, d.zp,
+                                 d.rows});
+        return CACHE_TAG_W'({d.base_addr, d.row_stride, REG_WIDTH'(d.rows), d.cols, d.zp,
                 d.p0, d.q0, d.group, d.offset, d.burst, d.use16, d.im2col, d.compact, d.tile_packed});
     endfunction
 
@@ -532,6 +528,7 @@ module ia_loader #(
     logic [REG_WIDTH-1:0] coord_next_group_p0, coord_next_l1;
     logic request_offer, request_permission;
     logic [REG_WIDTH-1:0] request_base_addr, request_p0, request_q0;
+    logic ctrl_request_unchanged;
     logic [REG_WIDTH-1:0] demand_p0_q, demand_q0_q;
     logic [CACHE_SLOT_W-1:0] demand_slot_q, demand_slot_next;
     logic [CACHE_SLOT_W-1:0] demand_slot_base_next, demand_slot_mask_next;
@@ -542,7 +539,9 @@ module ia_loader #(
     logic [CACHE_SLOT_W-1:0] request_slot;
     // 预取描述符仅寄存动态变化字段（base_addr/rows/cols/p0/q0/burst/slot），静态配置字段复用 cfg_*，省去 ~232 FF 重复寄存。
     typedef struct packed {
-        logic [REG_WIDTH-1:0]    base_addr, rows, cols, p0, q0;
+        logic [REG_WIDTH-1:0]    base_addr;
+        logic [ROW_CNT_W-1:0]    rows;
+        logic [REG_WIDTH-1:0]    cols, p0, q0;
         logic [7:0]              burst;
         logic [CACHE_SLOT_W-1:0] slot;
     } prefetch_dyn_descriptor_t;
@@ -602,13 +601,73 @@ module ia_loader #(
     logic request_lookup_ready;
     logic request_tag_match;
 
+    localparam int unsigned TAG_GROUP_LO = DATA_WIDTH + 12;
+    localparam int unsigned TAG_Q0_LO    = TAG_GROUP_LO + REG_WIDTH;
+    localparam int unsigned TAG_P0_LO    = TAG_Q0_LO + REG_WIDTH;
+    localparam int unsigned TAG_MID_LO   = TAG_P0_LO + REG_WIDTH;
+    localparam int unsigned TAG_BASE_LO  = TAG_MID_LO + 4 * REG_WIDTH;
+
+    logic [CACHE_TAG_W-1:0] req_slot_tag_comb, pf_slot_tag_comb;
+    logic [CACHE_TAG_W-1:0] req_desc_tag_comb, pf_desc_tag_comb;
+    assign req_slot_tag_comb = cache_tags[request_descriptor.slot];
+    assign pf_slot_tag_comb  = cache_tags[prefetch_descriptor.slot];
+    assign req_desc_tag_comb = descriptor_tag(request_descriptor);
+    assign pf_desc_tag_comb  = descriptor_tag(prefetch_descriptor);
+
+    logic request_tag_s0_match_q, request_tag_s1_match_q, request_tag_s2_match_q;
+    logic request_tag_base_lo_match_q, request_tag_pq_lo_match_q;
+    logic prefetch_tag_s0_match_q, prefetch_tag_s1_match_q, prefetch_tag_s2_match_q;
+    logic prefetch_tag_base_match_q, prefetch_tag_p0_match_q, prefetch_tag_q0_match_q;
+    logic init_cfg_prev_q;
+    logic prefetch_desc_unchanged_q;
+
     always_ff @(posedge clk) begin
-        request_tag_q <= cache_tags[request_descriptor.slot];
-        prefetch_tag_q <= cache_tags[prefetch_descriptor.slot];
-        request_lookup_q <= descriptor_tag(request_descriptor);
-        prefetch_lookup_q <= descriptor_tag(prefetch_descriptor);
+        request_tag_q <= req_slot_tag_comb;
+        prefetch_tag_q <= pf_slot_tag_comb;
+        request_lookup_q <= req_desc_tag_comb;
+        prefetch_lookup_q <= pf_desc_tag_comb;
         request_lookup_slot_q <= request_descriptor.slot;
         prefetch_lookup_slot_q <= prefetch_descriptor.slot;
+        init_cfg_prev_q <= init_cfg;
+        prefetch_desc_unchanged_q <= !init_cfg && !prefetch_advance &&
+            !(prefetch_prepare_pending && prefetch_prepare_in_range && !cache_flush);
+        if (!ORDERED_JOB) begin
+            request_tag_s0_match_q <=
+                (req_slot_tag_comb[TAG_Q0_LO-1:0] == req_desc_tag_comb[TAG_Q0_LO-1:0]);
+            request_tag_s1_match_q <=
+                (req_slot_tag_comb[TAG_MID_LO +: 2*REG_WIDTH] == req_desc_tag_comb[TAG_MID_LO +: 2*REG_WIDTH]);
+            request_tag_s2_match_q <=
+                (req_slot_tag_comb[TAG_MID_LO + 2*REG_WIDTH +: 2*REG_WIDTH] == req_desc_tag_comb[TAG_MID_LO + 2*REG_WIDTH +: 2*REG_WIDTH]);
+            request_tag_base_lo_match_q <=
+                (req_slot_tag_comb[TAG_BASE_LO +: 16] == req_desc_tag_comb[TAG_BASE_LO +: 16]);
+            request_tag_pq_lo_match_q <=
+                (req_slot_tag_comb[TAG_P0_LO +: 16] == req_desc_tag_comb[TAG_P0_LO +: 16]) &&
+                (req_slot_tag_comb[TAG_Q0_LO +: 16] == req_desc_tag_comb[TAG_Q0_LO +: 16]);
+            prefetch_tag_s0_match_q <=
+                (pf_slot_tag_comb[TAG_Q0_LO-1:0] == pf_desc_tag_comb[TAG_Q0_LO-1:0]);
+            prefetch_tag_s1_match_q <=
+                (pf_slot_tag_comb[TAG_MID_LO +: 2*REG_WIDTH] == pf_desc_tag_comb[TAG_MID_LO +: 2*REG_WIDTH]);
+            prefetch_tag_s2_match_q <=
+                (pf_slot_tag_comb[TAG_MID_LO + 2*REG_WIDTH +: 2*REG_WIDTH] == pf_desc_tag_comb[TAG_MID_LO + 2*REG_WIDTH +: 2*REG_WIDTH]);
+            prefetch_tag_base_match_q <=
+                (pf_slot_tag_comb[TAG_BASE_LO +: REG_WIDTH] == pf_desc_tag_comb[TAG_BASE_LO +: REG_WIDTH]);
+            prefetch_tag_p0_match_q <=
+                (pf_slot_tag_comb[TAG_P0_LO +: REG_WIDTH] == pf_desc_tag_comb[TAG_P0_LO +: REG_WIDTH]);
+            prefetch_tag_q0_match_q <=
+                (pf_slot_tag_comb[TAG_Q0_LO +: REG_WIDTH] == pf_desc_tag_comb[TAG_Q0_LO +: REG_WIDTH]);
+        end else begin
+            request_tag_s0_match_q <= 1'b1;
+            request_tag_s1_match_q <= 1'b1;
+            request_tag_s2_match_q <= 1'b1;
+            request_tag_base_lo_match_q <= 1'b1;
+            request_tag_pq_lo_match_q <= 1'b1;
+            prefetch_tag_s0_match_q <= 1'b1;
+            prefetch_tag_s1_match_q <= 1'b1;
+            prefetch_tag_s2_match_q <= 1'b1;
+            prefetch_tag_base_match_q <= 1'b1;
+            prefetch_tag_p0_match_q <= 1'b1;
+            prefetch_tag_q0_match_q <= 1'b1;
+        end
         if (rst_n && !cache_flush && !(init_cfg &&
             (!cfg_preserve_cache || (compact_config_valid != cfg_compact_q)))) begin
             request_lookup_valid <= !(ext_dma_done && fill_pending &&
@@ -620,13 +679,15 @@ module ia_loader #(
             prefetch_lookup_valid <= 1'b0;
         end
     end
-    logic prefetch_pending, prefetch_start;
+    logic prefetch_pending, prefetch_cfg_mismatch_q, prefetch_start;
+    wire prefetch_pending_eff = prefetch_pending && !prefetch_cfg_mismatch_q;
     logic prefetch_prepare_pending, prefetch_prepare_in_range;
     logic [REG_WIDTH-1:0] prefetch_rows_left;
     logic [REG_WIDTH-1:0] prefetch_group_p0, prefetch_group_rows;
     logic [REG_WIDTH-1:0] prefetch_group_base, prefetch_group_r;
     logic [CACHE_SLOT_W-1:0] prefetch_group_slot;
     logic [REG_WIDTH-1:0] prefetch_previous_q0;
+    logic [REG_WIDTH-1:0] prefetch_previous_base;
 
     // 在控制器保存分块请求的同一边沿保存绝对坐标，供后续命中判断与 DMA 使用。
     // 配置同拍更新时使用新基址，保持配置切换和未使能周期的坐标值一致。
@@ -678,7 +739,7 @@ module ia_loader #(
     always_comb begin
         demand_descriptor.base_addr = tl_base_addr;
         demand_descriptor.row_stride = tl_row_stride;
-        demand_descriptor.rows = tl_rows_to_read;
+        demand_descriptor.rows = tl_rows_to_read[ROW_CNT_W-1:0];
         demand_descriptor.cols = tl_valid_cols;
         demand_descriptor.zp = tl_lhs_zp;
         demand_descriptor.p0 = demand_p0_q;
@@ -695,7 +756,7 @@ module ia_loader #(
         request_descriptor.base_addr = request_base_addr;
         request_descriptor.row_stride = tile_packed_q ?
             (REG_WIDTH'(SIZE) << cfg_use_16bits) : cfg_lhs_row_stride_b;
-        request_descriptor.rows = request_rows;
+        request_descriptor.rows = request_rows[ROW_CNT_W-1:0];
         request_descriptor.cols = request_cols;
         request_descriptor.zp = cfg_lhs_zp;
         request_descriptor.p0 = request_p0_absolute;
@@ -736,20 +797,29 @@ module ia_loader #(
         assign request_filter_ready = request_lookup_valid && request_rows_match && request_slot_match;
         assign request_lookup_ready = request_filter_ready && request_p0_equal_o_equal && request_q0_equal_o_equal;
     end else begin : g_generic_request_match
-        logic request_lookup_match;
-        assign request_lookup_match = (request_lookup_q == descriptor_tag(request_descriptor));
-        assign request_lookup_ready = request_lookup_valid &&
-            (request_lookup_slot_q == request_descriptor.slot) && request_lookup_match;
+        // 控制器未更新任何请求状态且上一拍无 init_cfg 时，当前描述符与上一拍锁存的标签完全一致。
+        assign request_lookup_ready = request_lookup_valid && !init_cfg_prev_q && ctrl_request_unchanged;
     end
 
-    logic [CACHE_TAG_W-1:0] prefetch_query_tag;
     logic prefetch_tag_match;
-    assign prefetch_query_tag = descriptor_tag(prefetch_descriptor);
-    assign request_tag_match = (request_tag_q == request_lookup_q);
-    assign prefetch_tag_match = (prefetch_tag_q == prefetch_lookup_q);
+    if (ORDERED_JOB) begin : g_ordered_tag_match
+        assign request_tag_match  = (request_tag_q == request_lookup_q);
+        assign prefetch_tag_match = (prefetch_tag_q == prefetch_lookup_q);
+    end else begin : g_split_tag_match
+        // 静态字段在寄存边沿前完成预比较，边沿后仅比较 base_addr/p0/q0 三个 32 位动态字段。
+        assign request_tag_match = request_tag_s0_match_q &&
+            request_tag_s1_match_q && request_tag_s2_match_q &&
+            request_tag_base_lo_match_q && request_tag_pq_lo_match_q &&
+            (request_tag_q[TAG_BASE_LO + 16 +: (REG_WIDTH-16)] == request_lookup_q[TAG_BASE_LO + 16 +: (REG_WIDTH-16)]) &&
+            (request_tag_q[TAG_P0_LO + 16 +: (REG_WIDTH-16)]   == request_lookup_q[TAG_P0_LO + 16 +: (REG_WIDTH-16)]) &&
+            (request_tag_q[TAG_Q0_LO + 16 +: (REG_WIDTH-16)]   == request_lookup_q[TAG_Q0_LO + 16 +: (REG_WIDTH-16)]);
+        assign prefetch_tag_match = prefetch_tag_s0_match_q &&
+            prefetch_tag_s1_match_q && prefetch_tag_s2_match_q &&
+            prefetch_tag_base_match_q && prefetch_tag_p0_match_q && prefetch_tag_q0_match_q;
+    end
     wire prefetch_lookup_ready = prefetch_lookup_valid &&
         (prefetch_lookup_slot_q == prefetch_descriptor.slot) &&
-        (prefetch_query_tag == prefetch_lookup_q);
+        prefetch_desc_unchanged_q;
     logic request_cache_eligible;
     assign request_cache_eligible = preserve_cache_q &&
         cache_tags_valid[request_descriptor.slot] && request_tag_match;
@@ -766,8 +836,19 @@ module ia_loader #(
         end
         assign demand_lookup_match = demand_lookup_match_q;
     end else begin : g_current_demand_lookup
-        assign demand_lookup_match = (request_lookup_slot_q == demand_descriptor.slot) &&
-            (request_lookup_q == descriptor_tag(demand_descriptor));
+        // demand_descriptor 在同一时钟沿无条件锁存 request_descriptor，仅在 init_cfg 同拍需核对新配置。
+        logic demand_lookup_match_q;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) demand_lookup_match_q <= 1'b0;
+            else demand_lookup_match_q <= !init_cfg || (
+                (request_descriptor.slot == demand_slot_next) &&
+                (cfg_p0_base == p0_base_q) && (cfg_q0_base == q0_base_q) &&
+                (compact_config_offset == compact_offset_q) &&
+                (cfg_im2col == im2col_q) &&
+                (compact_config_valid == cfg_compact_q) &&
+                (cfg_tile_packed == tile_packed_q));
+        end
+        assign demand_lookup_match = demand_lookup_match_q;
     end
     logic demand_hit_allowed;
     // 请求启动资格与标记比较并行计算，命中结果只归并已经完成的条件。
@@ -817,10 +898,10 @@ module ia_loader #(
     wire prefetch_inflight = (fill_pending && fill_is_prefetch) || prefetch_start;
     wire prefetch_done = ext_dma_done && fill_pending && fill_is_prefetch;
     wire dma_available = !fill_pending && !ext_dma_busy && !tl_start && !prefetch_start;
-    wire prefetch_request = prefetch_pending && prefetch_lookup_ready && !prefetch_cached && dma_available &&
+    wire prefetch_request = prefetch_pending_eff && prefetch_lookup_ready && !prefetch_cached && dma_available &&
         !ctrl_load_req && !cache_hit_done && !init_cfg && !cache_flush;
     wire prefetch_issue = prefetch_request && request_permission;
-    wire prefetch_advance = prefetch_pending &&
+    wire prefetch_advance = prefetch_pending_eff &&
         (prefetch_done || (!prefetch_inflight && prefetch_cached && !init_cfg && !cache_flush));
 
     // 缓存资格和请求条件先独立计算，查询就绪仅进入请求与授予的末级组合。
@@ -854,7 +935,7 @@ module ia_loader #(
         assign request_permission = load_ia_granted;
     end
     assign ctrl_load_granted = grant_without_lookup || (request_lookup_ready && grant_with_lookup);
-    assign prefetch_idle = !prefetch_prepare_pending && !prefetch_pending && !prefetch_inflight;
+    assign prefetch_idle = !prefetch_prepare_pending && !prefetch_pending_eff && !prefetch_inflight;
 
     // A following command may consume the prefetched K group or reuse its
     // predecessor. Any other source/slot mapping cancels unissued requests.
@@ -875,11 +956,14 @@ module ia_loader #(
         CACHE_SLOT_W'(ia_reuse_num)) & incoming_slot_mask;
     assign context_current_slot_match = context_current_slot == prefetch_group_slot;
     assign context_advanced_slot_match = context_advanced_slot == prefetch_group_slot;
-    wire prefetch_context_matches = cfg_prefetch_enable && cfg_preserve_cache &&
-        (&context_equal[4:2]) && (context_equal[1] || context_equal[0]) &&
-        (ORDERED_JOB || (
-        (lhs_base + ((prefetch_descriptor.q0 - cfg_q0_base) <<
-          ((cfg_tile_packed ? LOG2_SIZE : 0) + (use_16bits ? 1 : 0))) == prefetch_group_base) &&
+    wire prefetch_cur_base_match = (lhs_base == prefetch_group_base);
+    wire prefetch_prev_base_match = (lhs_base == prefetch_previous_base);
+    wire prefetch_q0_branch_match =
+        (context_equal[1] && context_current_slot_match && (ORDERED_JOB || prefetch_cur_base_match)) ||
+        (context_equal[0] && context_advanced_slot_match && (ORDERED_JOB || prefetch_prev_base_match));
+    wire prefetch_core_matches = cfg_prefetch_enable && cfg_preserve_cache &&
+        (&context_equal[4:2]) && prefetch_q0_branch_match;
+    wire prefetch_extra_cfg_match =
         ((cfg_tile_packed ? (REG_WIDTH'(SIZE) << use_16bits) : lhs_row_stride_b) ==
          prefetch_descriptor.row_stride) &&
         (cfg_tile_packed == prefetch_descriptor.tile_packed) &&
@@ -889,14 +973,7 @@ module ia_loader #(
         (compact_config_valid == prefetch_descriptor.compact) &&
         (compact_config_offset == prefetch_descriptor.offset) &&
         (incoming_cache_blocks == cache_blocks_q) &&
-        (cfg_global_reduction == global_reduction_q))) &&
-`ifdef SYNTHESIS
-        (context_equal[1] ? context_current_slot_match : context_advanced_slot_match);
-`else
-        (((CACHE_SLOT_W'(cfg_cache_slot_base) +
-           (context_equal[1] ? CACHE_SLOT_W'(0) :
-             CACHE_SLOT_W'(ia_reuse_num))) & incoming_slot_mask) == prefetch_group_slot);
-`endif
+        (cfg_global_reduction == global_reduction_q);
     logic [REG_WIDTH-1:0] next_q0;
     assign next_q0 = q0_base_q + REG_WIDTH'(SIZE);
     logic prefetch_next_in_range;
@@ -926,6 +1003,7 @@ module ia_loader #(
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             prefetch_pending <= 1'b0;
+            prefetch_cfg_mismatch_q <= 1'b0;
             prefetch_prepare_pending <= 1'b0;
             prefetch_prepare_in_range <= 1'b0;
             prefetch_start <= 1'b0;
@@ -938,10 +1016,11 @@ module ia_loader #(
             prefetch_group_r <= '0;
             prefetch_group_slot <= '0;
             prefetch_previous_q0 <= REG_WIDTH'(0) - REG_WIDTH'(SIZE);
+            prefetch_previous_base <= '0;
         end else begin
             // 启动事件先保存为准备状态，地址和描述符在下一拍统一接收。
             prefetch_prepare_pending <= cache_l1_start && prefetch_enable_q &&
-                !prefetch_pending && !prefetch_inflight && !prefetch_prepare_pending;
+                !prefetch_pending_eff && !prefetch_inflight && !prefetch_prepare_pending;
             prefetch_prepare_in_range <= prefetch_next_in_range;
             prefetch_start <= prefetch_issue;
             if (prefetch_issue) prefetch_dma_descriptor_q <= prefetch_descriptor_q;
@@ -952,7 +1031,7 @@ module ia_loader #(
                     prefetch_descriptor_q.base_addr <= prefetch_advanced_base;
                     prefetch_descriptor_q.p0 <= prefetch_descriptor_q.p0 + REG_WIDTH'(SIZE);
                     prefetch_descriptor_q.rows <= (prefetch_rows_left >= REG_WIDTH'(2 * SIZE)) ?
-                        REG_WIDTH'(SIZE) : prefetch_rows_left - REG_WIDTH'(SIZE);
+                        ROW_CNT_W'(SIZE) : ROW_CNT_W'(prefetch_rows_left - REG_WIDTH'(SIZE));
                     prefetch_descriptor_q.slot <= (prefetch_descriptor_q.slot + CACHE_SLOT_W'(1)) & cache_slot_mask;
                 end
             end
@@ -965,12 +1044,13 @@ module ia_loader #(
                 prefetch_group_r <= cfg_ia_reuse_num;
                 prefetch_group_slot <= (cache_slot_base_q + CACHE_SLOT_W'(cfg_ia_reuse_num)) & cache_slot_mask;
                 prefetch_descriptor_q.base_addr <= prefetch_first_base;
-                prefetch_descriptor_q.rows <= cfg_k >= REG_WIDTH'(SIZE) ? REG_WIDTH'(SIZE) : cfg_k;
+                prefetch_descriptor_q.rows <= cfg_k >= REG_WIDTH'(SIZE) ? ROW_CNT_W'(SIZE) : cfg_k[ROW_CNT_W-1:0];
                 prefetch_descriptor_q.cols <= next_cols;
                 prefetch_descriptor_q.p0 <= p0_base_q;
                 prefetch_descriptor_q.q0 <= next_q0;
                 // 同一边沿保存当前列坐标及其前一分块坐标，重配置时直接比较。
                 prefetch_previous_q0 <= q0_base_q;
+                prefetch_previous_base <= cfg_lhs_base;
                 prefetch_descriptor_q.burst <= 8'(next_beats - REG_WIDTH'(1));
                 prefetch_descriptor_q.slot <= (cache_slot_base_q + CACHE_SLOT_W'(cfg_ia_reuse_num)) & cache_slot_mask;
             end
@@ -978,7 +1058,16 @@ module ia_loader #(
                 prefetch_prepare_pending <= 1'b0;
                 prefetch_prepare_in_range <= 1'b0;
             end
-            if (cache_flush || (init_cfg && !prefetch_context_matches)) prefetch_pending <= 1'b0;
+            if (prefetch_cfg_mismatch_q) begin
+                prefetch_pending <= 1'b0;
+                prefetch_cfg_mismatch_q <= 1'b0;
+            end
+            if (cache_flush || (init_cfg && !prefetch_core_matches)) begin
+                prefetch_pending <= 1'b0;
+                prefetch_cfg_mismatch_q <= 1'b0;
+            end else if (init_cfg && !ORDERED_JOB) begin
+                prefetch_cfg_mismatch_q <= !prefetch_extra_cfg_match;
+            end
         end
     end
 
@@ -1046,7 +1135,7 @@ module ia_loader #(
     assign ext_dma_group            = dma_descriptor.group;
     assign ext_dma_base_addr        = dma_descriptor.base_addr;
     assign ext_dma_row_stride       = dma_descriptor.row_stride;
-    assign ext_dma_rows_to_read     = dma_descriptor.rows;
+    assign ext_dma_rows_to_read     = REG_WIDTH'(dma_descriptor.rows);
     assign ext_dma_burst_len_m1      = dma_descriptor.burst;
     assign ext_dma_slot_id          = dma_descriptor.slot;
     assign ext_dma_use_16bits       = dma_descriptor.use16;
@@ -1149,6 +1238,7 @@ module ia_loader #(
         .request_valid(ctrl_request_valid),
         .o_coord_next_group_p0(coord_next_group_p0), .o_coord_next_l1(coord_next_l1),
         .request_base_addr(request_base_addr),
+        .request_unchanged(ctrl_request_unchanged),
         .request_p0(request_p0), .request_q0(request_q0), .request_group(request_group),
         .request_q0_base(q0_base_q[REG_WIDTH-1:LOG2_SIZE]),
         .request_q0_target(request_lookup_q[$clog2(SIZE + 1) +: REG_WIDTH-LOG2_SIZE]),
@@ -1259,6 +1349,8 @@ module ia_loader #(
                 assign elem_valid = elem_col < g_narrow_column_mask.active_valid_cols;
             end
             assign tl_wr_data[dma_i] = elem_valid ? ext_dma_wr_data[dma_i] : '0;
+            assign tl_wr_raw_byte[dma_i] = ext_dma_wr_data[dma_i][7:0];
+            assign tl_wr_elem_valid[dma_i] = elem_valid;
             assign tl_wr_valid[dma_i] = ext_dma_wr_valid[dma_i] && elem_in_tile;
         end
     endgenerate
