@@ -116,6 +116,20 @@ static_assert(sizeof(NpuCmdReloc) == 8, "NpuCmdReloc size mismatch");
 // Standard TFLM custom op registration for "NPU_CMD_STREAM".
 const TFLMRegistration* Register_NPU_CMD_STREAM();
 
+// Opaque handle for bypassing MicroInterpreter::Invoke() dispatch overhead
+// on single-op NPU_CMD_STREAM models while preserving a general fallback.
+struct FastInvokeHandle {
+  void* op_data;
+};
+
+// Inspects `model` and binds `handle` when subgraph 0 consists solely of a
+// single prepared NPU_CMD_STREAM custom operator. Returns false for multi-op
+// or non-matching models so callers fall back to interpreter.Invoke().
+bool TryInitFastInvoke(const void* flatbuffer_model, FastInvokeHandle* handle);
+
+// Executes a prepared single-op NPU_CMD_STREAM model directly.
+TfLiteStatus FastInvoke(const FastInvokeHandle& handle);
+
 }  // namespace npu_cmd_stream
 }  // namespace tflite
 

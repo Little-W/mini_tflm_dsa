@@ -105,6 +105,10 @@ uint32_t RunMnistCnnCmdStreamTest() {
     return EncodeError(8, 0);
   }
 
+  tflite::npu_cmd_stream::FastInvokeHandle fast_invoke = {};
+  const bool use_fast_invoke =
+      tflite::npu_cmd_stream::TryInitFastInvoke(model, &fast_invoke);
+
   uint32_t total_cycles = 0;
   uint32_t min_cycles = 0xffffffffu;
   uint32_t max_cycles = 0;
@@ -114,7 +118,10 @@ uint32_t RunMnistCnnCmdStreamTest() {
            g_mnist_cnn_test_images[sample], kMnistCnnInputSize);
     WriteProgress(0x6e200000u | static_cast<uint32_t>(sample));
     const uint32_t invoke_start = soc_get_cycle();
-    if (interpreter.Invoke() != kTfLiteOk) {
+    const TfLiteStatus invoke_status =
+        use_fast_invoke ? tflite::npu_cmd_stream::FastInvoke(fast_invoke)
+                        : interpreter.Invoke();
+    if (invoke_status != kTfLiteOk) {
       printf("[tflm] mnist_cnn_cmd_stream Invoke failed sample=%d\n", sample);
       return EncodeError(7, static_cast<uint32_t>(sample));
     }
