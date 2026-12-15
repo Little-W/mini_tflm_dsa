@@ -1,0 +1,107 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:05:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="phase1-perf-cycle-breakdown" name="Phase 1 Performance Cycle Breakdown">
+    <mxGraphModel dx="1520" dy="880" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="880" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="Phase 1 端到端性能优化机制与三模型 Verilator 0-LSB 周期对照（c0be6347）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1480" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="对比统一 64 KiB + NPUC v2 初始版本与合并 c0be6347 后的端到端推理周期、120 MHz 实测延迟及相对 PicoRV32 纯软件加速比" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=12;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="20" y="50" width="1480" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_opt" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="84" width="1480" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_opt" value="一、Phase 1 三路并行性能优化举措（全部合入 c0be6347）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="96" width="460" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_opt" value="精度检验：三模型全部 0-LSB 逐元素精确一致（无舍入偏差）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="1002" y="96" width="480" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p1a_box" value="phase1-a-im2col-v2（提交 ac0ffddb）&lt;br&gt;• conv_im2col_frontend 零气泡发射调度&lt;br&gt;• 128 位本地 SRAM 直通读通道（绕开 AXI 总线往返）&lt;br&gt;• C=1 与 C=3 浅通道卷积核 kx 连续打包&lt;br&gt;• 同步完成 FDCE 瘦身（3,137 → 65，降幅 98.5%）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="38" y="140" width="468" height="146" as="geometry" />
+        </mxCell>
+        <mxCell id="p1b_box" value="phase1-b-vecpool（提交 dffeb204）&lt;br&gt;• 向量引擎折叠 DW_FINISH 收尾周期&lt;br&gt;• 流水化空间池化与全局池化数据通路&lt;br&gt;• 新增 4 通道倒数乘法平均池化（0 DSP、0 BRAM）&lt;br&gt;• 缩短深度可分离卷积与池化层尾延迟" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="526" y="140" width="468" height="146" as="geometry" />
+        </mxCell>
+        <mxCell id="p1c_box" value="phase1-c-sys（提交 1cb55f07）&lt;br&gt;• 修正 npuc_compiler.py 的 IS/WS 代价模型选择&lt;br&gt;• 驱动层 drivers/tflm/npu_cmd_stream_op 增加快速调用路径&lt;br&gt;• npu_cmd_fetcher 新增 64×64 位命令预取 FIFO&lt;br&gt;• 降低小模型控制面命令拉取与调度开销" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=14;" vertex="1" parent="1">
+          <mxGeometry x="1014" y="140" width="468" height="146" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_cmp" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="330" width="1480" height="526" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_cmp" value="二、三模型端到端 Verilator 0-LSB 推理周期与 120 MHz 性能对照" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="342" width="520" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_before" value="优化前（NPUC v2 初始版本）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DADCE0;strokeColor=#5F6368;strokeWidth=1;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="342" width="220" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_after" value="优化后（提交 c0be6347）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1;fontSize=11;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1250" y="342" width="232" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m1_card" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="38" y="388" width="1444" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_name" value="MNIST CNN&lt;br&gt;（手写数字分类）&lt;br&gt;纯软件参考：&lt;br&gt;23,032,972.5 cycles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="54" y="404" width="210" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_bar_old" value="优化前：29,115 cycles（0.243 ms @ 120 MHz，加速 791.10×）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8EAED;strokeColor=#80868B;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="408" width="680" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_bar_new" value="c0be6347：18,741 cycles（0.156 ms @ 120 MHz）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#FFFFFF;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="464" width="438" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_delta" value="周期降幅 -35.6%&lt;br&gt;（节省 10,374 cycles）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="750" y="464" width="222" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m1_stat" value="实测指标与校验&lt;br&gt;• 软硬件加速比：1,229.02×&lt;br&gt;• 延迟 @ 120 MHz：0.156 ms&lt;br&gt;• 校验：3/3 样本 0-LSB PASS" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="404" width="452" height="108" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m2_card" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="38" y="544" width="1444" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_name" value="ResNet-8 (CIFAR-10)&lt;br&gt;（残差图像分类）&lt;br&gt;纯软件参考：&lt;br&gt;580,823,340 cycles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="54" y="560" width="210" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_bar_old" value="优化前：198,346 cycles（1.653 ms @ 120 MHz，加速 2,928.33×）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8EAED;strokeColor=#80868B;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="564" width="680" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_bar_new" value="c0be6347：166,166 cycles（1.385 ms @ 120 MHz）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#34A853;strokeColor=#137333;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#FFFFFF;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="620" width="470" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_delta" value="周期降幅 -16.2%&lt;br&gt;（节省 32,180 cycles）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="780" y="620" width="192" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m2_stat" value="实测指标与校验&lt;br&gt;• 软硬件加速比：3,495.44×&lt;br&gt;• 延迟 @ 120 MHz：1.385 ms&lt;br&gt;• 校验：final_hash=0x700b354c（0-LSB PASS）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="560" width="452" height="108" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m3_card" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="38" y="700" width="1444" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="m3_name" value="MobileNetV1 (VWW)&lt;br&gt;（视觉唤醒词检测）&lt;br&gt;纯软件参考：&lt;br&gt;475,962,258 cycles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="54" y="716" width="210" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="m3_bar_old" value="优化前：471,120 cycles（3.926 ms @ 120 MHz，加速 1,010.28×）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8EAED;strokeColor=#80868B;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="720" width="680" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m3_bar_new" value="c0be6347：313,354 cycles（2.611 ms @ 120 MHz）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#1A73E8;strokeColor=#1967D2;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#FFFFFF;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="292" y="776" width="452" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m3_delta" value="周期降幅 -33.5%&lt;br&gt;（节省 157,766 cycles）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="762" y="776" width="210" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="m3_stat" value="实测指标与校验&lt;br&gt;• 软硬件加速比：1,518.93×&lt;br&gt;• 延迟 @ 120 MHz：2.611 ms&lt;br&gt;• 校验：final_hash=0x7e436801（0-LSB PASS）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="716" width="452" height="108" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

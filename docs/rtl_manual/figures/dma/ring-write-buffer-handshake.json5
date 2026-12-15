@@ -1,0 +1,25 @@
+{
+  signal: [
+    { name: 'clk',              wave: 'p.......' },
+    { name: 'linear_wvalid',    wave: '01..010.' },
+    { name: 'o_ready (ready_q)',wave: '1..0.1..' },
+    { name: 'linear_wdata',     wave: 'x345x6x.', data: ['D0', 'D1', 'D2', 'D2'] },
+    {},
+    { name: 'wr_ptr_q',         wave: '0.10..1.' },
+    { name: 'slot0_data_q',     wave: 'x.3...6.', data: ['D0', 'D2'] },
+    { name: 'slot1_data_q',     wave: 'x..4....', data: ['D1'] },
+    { name: 'rd_ptr_q',         wave: '0....10.' },
+    {},
+    { name: 'o_valid (valid_q)',wave: '0.1....0' },
+    { name: 'guard_wready',     wave: '10.1....' },
+    { name: 'guard_wdata',      wave: 'x.3..46x', data: ['D0', 'D1', 'D2'] },
+  ],
+  head: {
+    text: '两槽环形写数据缓冲（dma_register_buffer）下游反压与指针翻转时序',
+    tock: 0,
+  },
+  foot: {
+    text: '拍 2 下游反压时上游仍可将 D1 写入 slot1；数据寄存器写使能仅依赖上游握手，与 guard_wready 隔离',
+  },
+  config: { hscale: 1.5 },
+}

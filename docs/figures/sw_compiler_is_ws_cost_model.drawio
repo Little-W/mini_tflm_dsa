@@ -1,0 +1,124 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:20:00.000Z" agent="NPUC-v2-Cost-Model" version="24.7.17" type="device">
+  <diagram id="sw-compiler-is-ws-cost-model" name="IS and WS Cost Model Decision Tree">
+    <mxGraphModel dx="1420" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1380" pageHeight="860" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title_main" value="NPUC v2 延迟感知 IS / WS 数据流代价模型与决策树" style="text=1;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#202124;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="12" width="1332" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="title_sub" value="对应 phase1-c-sys 修复后的 solve_gemm_tiling()：联合评估 DIP 16×16 重叠计算、4 KiB im2col 缓存缺失与 8 周期外部同步 RAM 访存" style="text=1;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#5F6368;fontSize=11;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="42" width="1332" height="20" as="geometry" />
+        </mxCell>
+
+        <mxCell id="top_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="24" y="74" width="1332" height="118" as="geometry" />
+        </mxCell>
+        <mxCell id="top_hdr" value="1. 候选分块空间枚举与容量过滤" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=none;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="84" width="256" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="top_b1" value="存储块配额约束&lt;br/&gt;8 KiB 块粒度下 ia_banks = 1&lt;br/&gt;ps_banks = 8 - sc - ia，r_cap ≤ 8" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#AECBFA;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="118" width="290" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="top_b2" value="数据流维度映射（is_mode ∈ {0, 1}）&lt;br/&gt;WS (0): sr = rows, sc = cols&lt;br/&gt;IS (1): sr = cols, sc = rows" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#AECBFA;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="352" y="118" width="300" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="top_b3" value="复用因子枚举与支配剪枝&lt;br/&gt;R ∈ {1,2,4,8}，W ∈ {1,2,4,8,16}&lt;br/&gt;剪枝条件：sr ≤ (R/2)×16 或 sc ≤ (W/2)×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#AECBFA;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="674" y="118" width="320" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="top_b4" value="部分和存储模式检查（k_t &gt; 1）&lt;br/&gt;payload = rows_grp × W × 64 B ≤ ps_bytes&lt;br/&gt;超限则降级 SLICE_16（0x07）并附加惩罚项" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1016" y="118" width="324" height="62" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mid_l_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="24" y="220" width="650" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_l_hdr" value="2A. 计算阵列与重量化周期建模（Compute Bound 分支）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#34A853;strokeColor=none;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="232" width="380" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_l_c1" value="DIP 16×16 脉动阵列周期 array_cyc（phase1-c-sys 修复项）：&lt;br/&gt;array_cyc = max(sr, 16 × G_r) × tc × k_t + G_r × G_c × 15 + sliced_pen + im2col_miss&lt;br/&gt;（16 周期驻留预加载与行流送完全重叠，排空偏斜仅按 (G_r, G_c) 分组计费）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A8DAB5;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="268" width="618" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_l_c2" value="4 KiB 硬件 im2col 缓存缺失惩罚（仅 HW_CONV 且 k_t &gt; 1）：&lt;br/&gt;footprint = in_rows_span × in_w × in_c；若 &gt; 4,096 B 则按溢出比例计入 miss 周期" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A8DAB5;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="352" width="618" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_l_c3" value="统一重量化流水线周期与排空停顿：&lt;br/&gt;requant_cyc = rows × ceil(cols / 16) × 4（每组 16 通道消耗 4 拍）&lt;br/&gt;stall_cyc = max(0, 4 × W × rows_grp - k_t × W × (rows_grp + 16))（k_t &gt; 1）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A8DAB5;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="416" width="618" height="62" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mid_r_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="706" y="220" width="650" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_r_hdr" value="2B. 外部 8 周期同步 RAM 访存与片上通路建模（Memory Bound 分支）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FBBC04;strokeColor=none;fontColor=#202124;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="722" y="232" width="440" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_r_c1" value="权重与逐通道参数外部访存 wt_cyc（lat = 8 周期，AXI 总线 8 B/拍）：&lt;br/&gt;wt_burst = 256 B (WS) / 160 B (IS，phase1-c-sys 由 64 B 修正)&lt;br/&gt;wt_cyc = ceil((rhs_bytes + param_bytes)/8) + (ceil(rhs_bytes/wt_burst) + 3 × passes) × 8" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FDE293;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="722" y="268" width="618" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_r_c2" value="输入激活读取 act_r_cyc 与输出激活写回 act_w_cyc：&lt;br/&gt;片上 SRAM (0xF000_0000)：ceil(bytes / 8)（1 周期通路，零突发惩罚）&lt;br/&gt;片外同步 RAM：读加 ceil(bytes/128) × 8，写加 ceil(bytes/64) × 4" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FDE293;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="722" y="352" width="618" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="mid_r_c3" value="搬运轮次差异与分组建立开销 group_setup：&lt;br/&gt;lhs_rounds = G_r (IS) 或 G_c (WS)；rhs_rounds = G_c (IS) 或 G_r (WS)&lt;br/&gt;param_passes = 1 (IS) 或 G_r (WS)；group_setup = 16 × G_r × G_c + 逐通道开销" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FDE293;strokeWidth=1;fontColor=#202124;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="722" y="422" width="618" height="56" as="geometry" />
+        </mxCell>
+
+        <mxCell id="obj_box" value="3. 计算-搬运掩盖判决与字典序择优：total_cyc = max( max(array_cyc, requant_cyc), wt_cyc + act_r_cyc + act_w_cyc ) + stall_cyc + group_setup&lt;br/&gt;择优规则：严格优先非切片 RAW（0x01）高于 SLICE_16（0x07）；同类别下按四元组 (est_cycles, is_mode, frames, -ps_banks) 字典序取最小值" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontColor=#202124;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="518" width="1332" height="62" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ex1_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#4285F4;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="24" y="608" width="424" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="ex1_hdr" value="示例 A：ResNet-8 L01 conv1（选定 IS 模式）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=none;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="38" y="618" width="396" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ex1_body" value="形状：32×32×16→32×32×16（3×3 s1，rows=1024, depth=144, cols=16）&lt;br/&gt;配额：sc=4, ia=1, ps=3（片上→片上），k_t=9&lt;br/&gt;• 最优 WS（R=8, W=1, Gr=8, Gc=1）：&lt;br/&gt;  array=9,336，mem=7,360，setup=224 → 9,560 周期&lt;br/&gt;• 最优 IS（R=1, W=16, Gr=1, Gc=4）：&lt;br/&gt;  array=9,276，mem=5,760，setup=76 → 9,352 周期&lt;br/&gt;结论：计算受限，IS 减少分组偏斜与建立开销，节省 208 周期" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;" vertex="1" parent="1">
+          <mxGeometry x="38" y="654" width="396" height="170" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ex2_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#34A853;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="478" y="608" width="424" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="ex2_hdr" value="示例 B：MobileNetV1 L06 PW_GEMM（选定 IS 模式）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#34A853;strokeColor=none;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="492" y="618" width="396" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ex2_body" value="形状：24×24×32 → 24×24×32（1×1 s1，rows=576, depth=32, cols=32）&lt;br/&gt;配额：sc=6, ia=1, ps=1（片上→片上），k_t=2&lt;br/&gt;• 最优 WS（R=4, W=2, Gr=9, Gc=1）：&lt;br/&gt;  mem=6,696（wt=2,088），stall=192，setup=360 → 7,248 周期&lt;br/&gt;• 最优 IS（R=2, W=4, Gr=1, Gc=9）：&lt;br/&gt;  mem=6,296（wt=1,688），stall=128，setup=156 → 6,580 周期&lt;br/&gt;结论：访存受限，IS 消除 9 轮逐通道参数重读，节省 668 周期" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;" vertex="1" parent="1">
+          <mxGeometry x="492" y="654" width="396" height="170" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ex3_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#EA8600;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="932" y="608" width="424" height="228" as="geometry" />
+        </mxCell>
+        <mxCell id="ex3_hdr" value="示例 C：MobileNetV1 L12 PW_GEMM（选定 WS 模式）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EA8600;strokeColor=none;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="946" y="618" width="396" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ex3_body" value="形状：6×6×64 → 6×6×128（1×1 s1，rows=36, depth=64, cols=128）&lt;br/&gt;配额：sc=3, ia=1, ps=4（片上→片上），k_t=4&lt;br/&gt;• 最优 WS（R=4, W=8, Gr=1, Gc=1）：&lt;br/&gt;  array=1,167，mem=2,360（wt=1,496），setup=112 → 2,472 周期&lt;br/&gt;• 最优 IS（R=8, W=4, Gr=1, Gc=1）：&lt;br/&gt;  array=1,551，mem=2,520（wt=1,656），setup=28 → 2,548 周期&lt;br/&gt;结论：通道宽于像素，WS 享受 256 B 权重突发优势，节省 76 周期" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;" vertex="1" parent="1">
+          <mxGeometry x="946" y="654" width="396" height="170" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_top_l" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.25;exitY=1;entryX=0.5;entryY=0;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="top_box" target="mid_l_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_top_r" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.75;exitY=1;entryX=0.5;entryY=0;strokeColor=#FBBC04;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="top_box" target="mid_r_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_l_obj" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;entryX=0.25;entryY=0;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="mid_l_box" target="obj_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r_obj" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;entryX=0.75;entryY=0;strokeColor=#FBBC04;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="mid_r_box" target="obj_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_obj_1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.17;exitY=1;entryX=0.5;entryY=0;strokeColor=#4285F4;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="obj_box" target="ex1_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_obj_2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#34A853;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="obj_box" target="ex2_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_obj_3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.83;exitY=1;entryX=0.5;entryY=0;strokeColor=#EA8600;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="obj_box" target="ex3_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

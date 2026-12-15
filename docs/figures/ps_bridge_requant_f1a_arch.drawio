@@ -1,0 +1,96 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="ps-bridge-requant-f1a" name="Writeback Bridge, Unified Requant and F1-A Fusion">
+    <mxGraphModel dx="1320" dy="780" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="770" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="统一写回桥（ps_result_ring_bridge）、双引擎共享重量化与 F1-A 写回融合架构" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#1A73E8;strokeColor=#1967D2;fontColor=#FFFFFF;fontSize=17;fontStyle=1;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1240" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="src_gemm" value="&lt;b&gt;矩阵引擎（GEMM / Conv2D）&lt;/b&gt;&lt;br/&gt;• 16 路 INT32 累加器输出&lt;br/&gt;• WS / IS 双数据流与原位累加&lt;br/&gt;• 行级水位线反压 o_group_ready" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="20" y="80" width="244" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="src_vce" value="&lt;b&gt;向量计算引擎（VCE）&lt;/b&gt;&lt;br/&gt;• DWConv S8 与 4 路倒数 AvgPool&lt;br/&gt;• 双槽快照直装 DW 参数缓存&lt;br/&gt;• ADD_S8 / S16 复用 i_vec_add_*&lt;br/&gt;• Softmax / ZO_UPD 复用 Lane 0" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="20" y="210" width="244" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="bridge" value="&lt;b&gt;ps_result_ring_bridge（面积瘦身 c70e4e3f）&lt;/b&gt;&lt;br/&gt;• 4-bank 统一共享 PS SRAM 环形结果池&lt;br/&gt;• 显式 4:1 case 写旋转（g_ram_wr_rot）&lt;br/&gt;• IS 读路径先提取 is_bank_word[4]，再 4:1 旋转&lt;br/&gt;&amp;nbsp;&amp;nbsp;（消除 4 组独立 16:1 交叉开关）&lt;br/&gt;• WS/IS/DW 输出合并为单级 LUT6（g_lane8）&lt;br/&gt;• 展平 is_free_slots_eff_n，移除死本地 RAM&lt;br/&gt;&lt;b&gt;LUT6 1,207→815 (-32.5%) | MUXF7 28→14 | max_lvl 11→8&lt;/b&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="300" y="80" width="380" height="248" as="geometry" />
+        </mxCell>
+
+        <mxCell id="requant" value="&lt;b&gt;vec_requant（主动窄 Fetch 7 级流水，c1a7397f 瘦身）&lt;/b&gt;&lt;br/&gt;• 默认 p_compute_lanes = 4（可配置 4 / 8 通道）&lt;br/&gt;• requant_shared_multiplier：标准通道 32/16 CPA，&lt;br/&gt;&amp;nbsp;&amp;nbsp;Lane 0 保留 16/16/16 宽进位选择（支持 48×32）&lt;br/&gt;• 2-bank 专用参数选择（g_rsp_ws_2bank）&lt;br/&gt;• 侧带移位链（pipe_*_q）与 lane_enable_q 去除异步复位&lt;br/&gt;&amp;nbsp;&amp;nbsp;自动映射为 SRL16E，削减 FDCE 控制集扇出&lt;br/&gt;• 支持矩阵/VCE/F1-A 时分复用，零额外 DSP48E1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="760" y="80" width="500" height="248" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_bot" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="376" width="1240" height="378" as="geometry" />
+        </mxCell>
+        <mxCell id="sec_bot_hdr" value="写回打包、F1-A 算子融合（Conv2D + ADD_S8）与片上暂存区驻留通路" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#C5221F;fontSize=13;fontStyle=1;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="284" y="388" width="540" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="packer" value="&lt;b&gt;requant_to_oa_packer&lt;/b&gt;&lt;br/&gt;• 将 4 通道窄流打包为&lt;br/&gt;&amp;nbsp;&amp;nbsp;64-bit 总线拍&lt;br/&gt;• 2 项注册缓冲切断&lt;br/&gt;&amp;nbsp;&amp;nbsp;下游反压组合链&lt;br/&gt;• 透传 is_dw 与 dw_tag" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="428" width="210" height="178" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f1a" value="&lt;b&gt;npu_fusion_add（F1-A 融合引擎，688 B 缓冲）&lt;/b&gt;&lt;br/&gt;• fuse_active=0 时 0 拍组合直通旁路&lt;br/&gt;• 5 态主控：WAIT_TILE → COLLECT → COMPUTE → DRAIN → OUT&lt;br/&gt;• 4 态预取：RD_IDLE → RD_REQ → RD_WAIT → RD_DONE&lt;br/&gt;&amp;nbsp;&amp;nbsp;借用空闲 dw_rd 通道预取残差分支张量 B，支持连续行合并&lt;br/&gt;• 分块末拍置位 o_fuse_hold_fetch 暂停下一分块 Fetch&lt;br/&gt;• 按 8 组子批执行 S0 / S1 / S2 三阶段，复用 vec_requant 4 通道&lt;br/&gt;• 输出原地覆写 buf_a（256 B），写回前不落片外 DRAM" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="284" y="428" width="460" height="178" as="geometry" />
+        </mxCell>
+
+        <mxCell id="oa_wr" value="&lt;b&gt;oa_writer（统一输出写回）&lt;/b&gt;&lt;br/&gt;• 矩阵分块行合并写回&lt;br/&gt;• VCE 连续地址聚合写回&lt;br/&gt;• 提供 o_fuse_tile_offset /&lt;br/&gt;&amp;nbsp;&amp;nbsp;rows / beats 给 F1-A&lt;br/&gt;• 写入外部 DRAM 或暂存区" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="784" y="428" width="216" height="178" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sram_sp" value="&lt;b&gt;片上暂存区（Scratchpad）&lt;/b&gt;&lt;br/&gt;• 地址窗口：0xF000_0000&lt;br/&gt;• 残差分支 B 驻留片上 SRAM&lt;br/&gt;• rd_bypass_guard 识别高 4 位&lt;br/&gt;&amp;nbsp;&amp;nbsp;0xF 绕过外部访存守卫&lt;br/&gt;• 消除中间特征图与残差&lt;br/&gt;&amp;nbsp;&amp;nbsp;分支的片外 AXI 读写流量" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="1032" y="428" width="212" height="178" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_bar" value="反馈通路：npu_fusion_add 在 ST_COMPUTE 阶段通过 o_vec_add_*（4 通道）回环借用 vec_requant 乘法器，并在末拍通过 o_fuse_hold_fetch 阻止 vec_requant 提前抓取下一分块" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#B06000;fontSize=11;fontStyle=1;align=center;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="652" width="1210" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mem_bar" value="F1-A 片上缓冲组成（688 B）：buf_a_lo/hi（256 B，兼作输出原地缓冲） + buf_b_lo/hi（256 B，残差分支 B） + buf_mask（32 B） + buf_acc（128 B） + acc_wb_rd_q（16 B）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#1967D2;fontSize=11;align=center;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="700" width="1210" height="36" as="geometry" />
+        </mxCell>
+
+        <mxCell id="be1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1A73E8;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.22;" edge="1" parent="1" source="src_gemm" target="bridge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.76;" edge="1" parent="1" source="src_vce" target="bridge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be3" value="主动窄 Fetch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1E8E3E;strokeWidth=2;endArrow=block;endFill=1;fontSize=10;fontFamily=Noto Sans CJK SC;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="bridge" target="requant">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be4" value="4 通道窄流输出" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#F9AB00;strokeWidth=2;endArrow=block;endFill=1;fontSize=10;fontFamily=Noto Sans CJK SC;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="requant" target="packer">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1010" y="352" />
+              <mxPoint x="139" y="352" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="be5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1A73E8;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="packer" target="f1a">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#D93025;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="f1a" target="oa_wr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1E8E3E;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="oa_wr" target="sram_sp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="be8" value="dw_rd 预取分支 B（0xF000_0000）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=2;dashed=1;endArrow=block;endFill=1;fontSize=10;fontFamily=Noto Sans CJK SC;labelBackgroundColor=#F8F9FA;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="sram_sp" target="f1a">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1138" y="628" />
+              <mxPoint x="514" y="628" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

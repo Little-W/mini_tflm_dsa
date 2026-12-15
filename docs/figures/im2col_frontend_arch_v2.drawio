@@ -1,0 +1,180 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:20:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="im2col-frontend-arch-v2" name="Im2Col Frontend &amp; Cache Architecture">
+    <mxGraphModel dx="1520" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="conv_im2col_frontend 零气泡流水架构、本地 SRAM 快速通路与缓存分流结构" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1480" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="2 项移位输入队列 + 无除法坐标步进 + C=1/C=3 核宽打包 + 0xF000_0000 128 位直通读 + L1 组相联缓存 + AXI 读守卫分流" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=12;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="20" y="44" width="1480" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_in" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="78" width="320" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_in" value="输入队列与坐标恢复控制" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="90" width="288" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_tq" value="2 项移位分块输入队列&lt;br&gt;tq_head_q / tq_next_q&lt;br&gt;8 位进位选择边界预校验&lt;br&gt;纯寄存 tile_ready 输出" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="134" width="288" height="92" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_cont" value="1-Tile 连续性快照与快速匹配&lt;br&gt;p 组：saved_p0 / saved_pn / p_is_zero&lt;br&gt;q 组：q0 / qn / qt1 / qt2 / qf / qrow / tap0 / tap1&lt;br&gt;3 位分组平衡 LUT6 比较（零 MUXF7/8）&lt;br&gt;全命中时 tq_pop_b2b 实现 0 气泡衔接" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="244" width="288" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_div" value="未命中回退：conv_serial_divmod&lt;br&gt;共享 Radix-4（2 位/周期）串行除模&lt;br&gt;ST_DIV_P -&gt; ST_DIV_Q1 -&gt; ST_DIV_Q2&lt;br&gt;小值或除数为 1 时 1 周期返回" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="380" width="288" height="94" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_mul" value="共享 3 级流水 32×17 乘法器&lt;br&gt;M0 选通 -&gt; M1 乘积 -&gt; M2 写回&lt;br&gt;ST_CFG1（14 步配置预计算）&lt;br&gt;ST_INIT_A（随机跳跃坐标初始化）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="492" width="288" height="94" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_fdce" value="FDCE 瘦身：仅 65 个控制寄存器保留异步复位&lt;br&gt;数据与队列载荷寄存器无异步复位" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#137333;strokeWidth=1.5;dashed=1;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="600" width="288" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_s0" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="364" y="78" width="356" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_s0" value="Stage 0：无除法坐标步进与核宽打包" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="380" y="90" width="324" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_step" value="无除法递增与递减剩余状态&lt;br&gt;cur_in_y_q / cur_in_x_q 与 cur_y/x_rem_m1_q&lt;br&gt;单级 LUT4 符号位越界判定 s0_oob_coord&lt;br&gt;cur_cols_rem_tile / act 与 cur_ch_rem_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="380" y="134" width="324" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_pack" value="C=1 / C=3 相邻核列（kx）打包单元&lt;br&gt;pack_c1_en_q / pack_c3_en_q（INT8，dilation_w=1）&lt;br&gt;6 输入 LUT6 温度计掩码 mask_val_k -&gt; step_val_k&lt;br&gt;并行预计算 +3/+6/+9 偏移与 3:2 CSA 换行地址&lt;br&gt;单拍最高合并 8 通道输出" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="380" y="256" width="324" height="118" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_csel" value="timing_v5 进位选择拆分（r2r &lt;= 12 级）&lt;br&gt;q 偏移：5 位低位 + 14/13 位高位进位选择&lt;br&gt;初始坐标和：3+7+8 与 3+8+8 进位选择&lt;br&gt;温度计码查表求高位进位/借位，切断 CARRY4 串行链" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="380" y="390" width="324" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_route" value="地址空间判别（ST_CFG4 锁存 sp_fast_en_q）&lt;br&gt;input_base[31:16] == 16'hF000 且不越界 -&gt; 本地 SRAM 直通&lt;br&gt;其他外部地址 -&gt; Stage 1 寄存并送入 L1 缓存" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="380" y="518" width="324" height="86" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_s0_note" value="换行时通过 3:2 进位保留加法器同步更新下一行坐标" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#DADCE0;strokeWidth=1;fontSize=10;fontColor=#3C4043;" vertex="1" parent="1">
+          <mxGeometry x="380" y="614" width="324" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_mem" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="744" y="78" width="420" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_mem" value="双通路访存：本地 SRAM 快速通路与 L1 缓存" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="760" y="90" width="388" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_sp_fast" value="通路 A：0xF000_0000 本地 SRAM 128 位直通读&lt;br&gt;Stage 0 直接发射 o_sp_fast_rd_en / o_sp_fast_rd_addr&lt;br&gt;16 位地址加法（4 级 CARRY4），跳过 Stage 1 与缓存&lt;br&gt;R1：128 位转 64/32 位通道选择 -&gt; R2：8 项 sp_rsp_fifo_q&lt;br&gt;外部路由读端口（i_sp_rd_en）享有严格优先权" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="760" y="134" width="388" height="128" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_s1" value="通路 B：Stage 1 寄存级（s1_*_q）&lt;br&gt;寄存 slot / row / col / mask / is_pad / last / byte_addr&lt;br&gt;切断坐标步进到缓存查表的组合路径" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="760" y="282" width="388" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_cache" value="conv_im2col_cache（L1 组相联缓存引擎）&lt;br&gt;128 组 × 2 路，1 位 PLRU 替换，3 位分组平衡标签比较&lt;br&gt;解耦元数据读（meta_rd_set）+ 2 项顺序预取队列&lt;br&gt;命中 1 拍/周期返回；未命中经 conv_axi_span_reader 发起 AXI4 填充" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="760" y="384" width="388" height="114" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_guard" value="DMA 顶层 AXI4 读分流与 conv_axi_read_guard&lt;br&gt;u_cache 读端口（已由 span_reader 精确裁剪）直连共享读仲裁器&lt;br&gt;线性 DMA 读端口（权重/偏置/量化参数）经 conv_axi_read_guard&lt;br&gt;支持 4 区间越界保护、4 KiB 页边界检查与 s_bypass_guard 旁路" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="760" y="518" width="388" height="126" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_s2" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1188" y="78" width="312" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_s2" value="Stage 2：元数据对齐与流式打包" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1204" y="90" width="280" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_meta" value="8 项解耦元数据 FIFO（META_DEPTH=8）&lt;br&gt;meta_fifo_q + 寄存队头 meta_head_q&lt;br&gt;本地 SRAM 通路由 Stage 0 直接推入&lt;br&gt;缓存通路由 Stage 1 同步推入&lt;br&gt;补零拍（is_pad=1）无需等待读响应" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1204" y="134" width="280" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_mux" value="读响应二选一与背压对齐&lt;br&gt;sp_fast_en_q ? sp_rsp_word_eff : cache_rsp_data&lt;br&gt;out_can_pop = !meta_empty &amp;&amp;&lt;br&gt;(meta_head.is_pad || data_rsp_valid)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1204" y="294" width="280" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_fmt" value="conv_stream_formatter（纯组合打包）&lt;br&gt;按 meta_head.byte_off 提取字节&lt;br&gt;INT8：9 位有符号加 input_offset 后符号扩展&lt;br&gt;INT16：直接拼接为 16 位有符号数&lt;br&gt;补零拍与无效通道强制输出 16'sd0" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1204" y="426" width="280" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="b_out" value="流式写出口（1 拍/周期满吞吐）&lt;br&gt;wr_valid / wr_ready / wr_slot / wr_row / wr_col&lt;br&gt;wr_data[LANES] / wr_mask / wr_last / tile_done" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1204" y="570" width="280" height="74" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_bot" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="676" width="1480" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_bot" value="重构前后关键指标与旧子模块收口对比" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="688" width="360" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m1" value="零气泡连续发射&lt;br&gt;顺序 p/q、+1/+2 核步进与首步进快照&lt;br&gt;命中时 tq_pop_b2b 直接衔接下一分块&lt;br&gt;消除分块切换停顿周期" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="730" width="340" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="m2" value="时序收敛（timing_v5）&lt;br&gt;前端寄存器到寄存器路径全部收敛至 &lt;= 12 级&lt;br&gt;输入到寄存器 &lt;= 11 级，寄存器到输出 &lt;= 8 级&lt;br&gt;采用进位选择与 6 输入 LUT6 显式边界" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="396" y="730" width="340" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="m3" value="寄存器与控制集瘦身&lt;br&gt;异步复位 FDCE 从 3,137 个降至 65 个（-98.5%）&lt;br&gt;仅控制状态、有效位、指针与计数器保留复位&lt;br&gt;其余坐标与 FIFO 载荷写入前不读取" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="756" y="730" width="340" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="m4" value="源码文件扁平化与兼容性&lt;br&gt;conv_im2col_control / geometry / stream 等&lt;br&gt;旧文件已收口为占位桩，逻辑并入前端顶层&lt;br&gt;外部参数与端口协议保持向后兼容" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1116" y="730" width="368" height="148" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_tq" target="b_cont">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=1.5;dashed=1;endArrow=classic;" edge="1" parent="1" source="b_cont" target="b_div">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#5F6368;strokeWidth=1.5;dashed=1;endArrow=classic;" edge="1" parent="1" source="b_div" target="b_mul">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_cont" target="b_step">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_step" target="b_pack">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=1.5;endArrow=classic;" edge="1" parent="1" source="b_pack" target="b_csel">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_step" target="b_sp_fast">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_pack" target="b_s1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_s1" target="b_cache">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_sp_fast" target="b_meta">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_cache" target="b_mux">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_meta" target="b_mux">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_mux" target="b_fmt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1967D2;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="b_fmt" target="b_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

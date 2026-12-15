@@ -1,13 +1,99 @@
-<mxfile host="app.diagrams.net"><diagram name="DMA write data selection"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1350" pageHeight="950"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="start" value="选择 AXI 写数据与掩码&#xa;同一周期的组合逻辑" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#cce4f3;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="420" y="30" width="340" height="80" as="geometry"/></mxCell>
-<mxCell id="hold" value="wr_abort_hold_valid&#xa;= 1？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff0c7;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="400" y="170" width="380" height="150" as="geometry"/></mxCell>
-<mxCell id="held" value="输出保存的写数据&#xa;及字节掩码" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="205" width="260" height="80" as="geometry"/></mxCell>
-<mxCell id="abort" value="wr_abort = 1？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff0c7;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="420" y="410" width="340" height="140" as="geometry"/></mxCell>
-<mxCell id="zero" value="数据与字节掩码&#xa;均输出 0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f6d6da;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="900" y="440" width="260" height="80" as="geometry"/></mxCell>
-<mxCell id="normal" value="输出按行地址调整后的&#xa;写数据与字节掩码" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="430" y="650" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="a" style="endArrow=block;endFill=1;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="start" target="hold"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="b" value="是" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=19;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="hold" target="held"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="c" value="否" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=19;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="hold" target="abort"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="d" value="是" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=19;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="abort" target="zero"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e" value="否" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=19;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="abort" target="normal"><mxGeometry relative="1" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>
+<mxfile host="app.diagrams.net" modified="2026-12-15T06:15:00.000Z" agent="NPU-Doc" version="24.0.0">
+  <diagram id="linear-write-data-flow" name="axi_linear_block_dma &amp; Ring Buffer &amp; Arbiter Concurrency">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1240" pageHeight="660" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="线性块 DMA 写数据融合旋转、两槽环形缓冲与读写并发仲裁结构" style="text;html=1;align=center;verticalAlign=middle;fontSize=17;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="14" width="1160" height="32" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grp_wr" value="写数据路径与反压隔离（axi_linear_block_dma + axi_dual_block_dma）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.5;verticalAlign=top;fontSize=13;fontStyle=1;fontColor=#202124;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="30" y="60" width="1180" height="270" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_src" value="写回客户端数据流&#xa;src_wdata[63:0]&#xa;src_wmask[7:0]&#xa;src_wvalid / src_wready" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="52" y="114" width="180" height="104" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_rot" value="64 位两级融合字节旋转器&#xa;（g_write_rot_64b，max_lvl = 9）&#xa;• 第一级：offset[1:0] 4:1 字节旋转&#xa;• 第二级：offset[2] 32 位半字交换&#xa;• 单级 use_tail_byte 与中止掩码选通" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="268" y="102" width="250" height="128" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_ring" value="两槽环形写数据缓冲&#xa;（dma_register_buffer，max_lvl = 1）&#xa;• slot0_data_q / slot1_data_q（无复位）&#xa;• wr_ptr_q / rd_ptr_q 环形读写指针&#xa;• 数据寄存器使能仅依赖上游握手&#xa;• 切断 m_axi_wready 扇出与反压锥" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="556" y="96" width="256" height="140" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_guard" value="跨页突发拆分保护&#xa;（axi_write_page_guard）&#xa;按 4 KiB 边界拆分写突发&#xa;维护在途写响应计数" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="850" y="110" width="178" height="112" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_axi" value="AXI4 写通道&#xa;m_axi_aw*&#xa;m_axi_w*&#xa;m_axi_b*" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=12;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1064" y="114" width="124" height="104" as="geometry" />
+        </mxCell>
+
+        <mxCell id="wr_note" value="16+16 进位选择地址更新（g_wr_addr_csel / g_rd_addr_csel）：将 32 位地址累加进位链由 8 级压减至 4 级；中止时保留已有效数据拍并按零字节掩码排空剩余突发。" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#5F6368;strokeWidth=1;fontSize=11.5;fontColor=#3C4043;" vertex="1" parent="1">
+          <mxGeometry x="52" y="254" width="1136" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grp_rd" value="读合并无乘法器化（DSP 1 → 0）与双通道独立并发仲裁（axi_block_dma_arbiter）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.5;verticalAlign=top;fontSize=13;fontStyle=1;fontColor=#202124;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="30" y="352" width="1180" height="278" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rd_merge" value="多行连续读合并拍数计算（DSP = 0）&#xa;• 单拍快路径：rd_merge_1beat 直接跳过乘法&#xa;• 两拍 4×8 移位累加流水：&#xa;  RD_ISSUE_MERGE_LO 计算低 4 位部分积 rd_merge_lo_q&#xa;  RD_ISSUE_MERGE_HI 计算高 4 位并合成总拍数&#xa;• 结合 4 KiB 页界与 256 拍上限生成合并突发" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="52" y="394" width="380" height="148" as="geometry" />
+        </mxCell>
+
+        <mxCell id="arb_rd" value="读引擎优先级仲裁（独立 AXI 读通道）&#xa;C_DW &gt; C_KERNEL &gt; C_QUANT &gt; C_BIAS &gt; C_IA &gt; C_WINDOW&#xa;• 在途读事务上限：rd_pending_count &lt; 4（卷积任务 &lt; 2）&#xa;• 读仲裁不受写引擎占用状态阻塞" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="394" width="360" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="arb_wr" value="写引擎独立通道（独立 AXI 写通道）&#xa;dw_wr_req / oa_req 互斥占用（wr_active / wr_owner_dw）&#xa;• 写通道发射不受读队列深度门控&#xa;• 保障输出写回与后续激活读取并发推进" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="470" y="514" width="360" height="96" as="geometry" />
+        </mxCell>
+
+        <mxCell id="arb_deadlock" value="写后读并发约束与死锁防护&#xa;ResNet-8 输入驻留（IS）模式下，&#xa;输出先进先出缓冲必须通过写引擎&#xa;持续排空，同时读引擎需继续预取&#xa;后续输入激活与权重。&#xa;若将读通道与写通道强行串行化，&#xa;将导致上下游环形反压死锁。" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="866" y="394" width="322" height="216" as="geometry" />
+        </mxCell>
+
+        <mxCell id="a1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="wr_src" target="wr_rot">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="wr_rot" target="wr_ring">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#FBBC04;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="wr_ring" target="wr_guard">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA4335;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="wr_guard" target="wr_axi">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="rd_merge" target="arb_rd">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="450" y="468" />
+              <mxPoint x="450" y="447" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=1.6;dashed=1;endArrow=block;endFill=1;" edge="1" parent="1" source="arb_rd" target="arb_deadlock">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="848" y="447" />
+              <mxPoint x="848" y="460" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#FBBC04;strokeWidth=1.6;dashed=1;endArrow=block;endFill=1;" edge="1" parent="1" source="arb_wr" target="arb_deadlock">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="848" y="562" />
+              <mxPoint x="848" y="550" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

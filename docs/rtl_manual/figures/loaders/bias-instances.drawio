@@ -1,10 +1,71 @@
-<mxfile host="app.diagrams.net"><diagram name="Bias loader instances"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1200" pageHeight="900"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="ctrl" value="bias_loader_ctrl&#xa;u_ctrl" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff0c7;strokeColor=#222222;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="60" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="buffer" value="bias_loader_buffer&#xa;u_buffer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#cce4f3;strokeColor=#222222;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="370" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="dma" value="外部 DMA 返回&#xa;ext_dma_wr_data&#xa;ext_dma_wr_valid" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="800" y="370" width="270" height="90" as="geometry"/></mxCell>
-<mxCell id="out" value="bias_valid、data_out&#xa;group_data_scalar" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="590" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="a" value="load_start、load_done&#xa;load_bank、active_bank" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="ctrl" target="buffer"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="b" value="load_block_valid&#xa;load_block_bank" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="buffer" target="ctrl"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="415"/><mxPoint x="90" y="105"/></Array></mxGeometry></mxCell>
-<mxCell id="c" value="load_word_data&#xa;load_word_valid" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="dma" target="buffer"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="d" value="data_out、bias_valid&#xa;group_data_scalar" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="buffer" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>
+<mxfile host="app.diagrams.net">
+  <diagram id="bias-instances" name="Bias Loader Architecture">
+    <mxGraphModel dx="1260" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="540" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="偏置加载器（bias_loader）瘦身架构、双存储体驻留与自主 IS 模式索引跟踪" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="60" y="14" width="1100" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cfg_in" value="配置与切换控制&#xa;init_cfg / bias_base&#xa;bias_switch&#xa;is_mode / last_loop" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="25" y="95" width="165" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ctrl" value="u_ctrl (bias_loader_ctrl)&#xa;12 态顺序 FSM (IDLE..NEXT_GROUP)&#xa;分状态独立加减法器打破进位链复用&#xa;窄位宽 bounded_load_count_narrow&#xa;预计算次拍分组边界 *_nxt 送往缓冲器" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#174EA6;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="240" y="75" width="305" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="is_trk" value="自主 IS 模式标量组索引跟踪&#xa;接收 ia_row_valid / send_ia_trigger&#xa;is_bias_rem_to_last 窄位宽剩余行计数&#xa;替代上层 npu_output_pipeline 外部维护" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3E8FD;strokeColor=#9334E6;fontColor=#681DA8;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="240" y="295" width="305" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="buf" value="u_buffer (bias_loader_buffer)&#xa;64 位宽共享同步 regfile (双逻辑存储体)&#xa;寄存驻留标志 resident_bank[1:0] (扇出≤64)&#xa;三路并行读写地址冲突检测保护 ENARDEN&#xa;共享预译码 ws_cache_pair 向量缓存" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#137333;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="680" y="75" width="295" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dma_ext" value="精简外部读 DMA 接口&#xa;ext_dma_start / base_addr&#xa;rows_to_read / burst_len_m1&#xa;ext_dma_done / wr_*" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#B06000;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="680" y="295" width="295" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out_wb" value="输出写回流水线&#xa;bias_group_valid&#xa;ws_bias_out (向量)&#xa;is_bias_out (标量)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#A50E0E;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1045" y="95" width="150" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="foot" value="顶层合并 7 个辅助子模块（含 npu_output_bias_mask / row_select / advance），移除常量 DMA 端口与旧版 bias_request_end_compare。" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="25" y="445" width="1170" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#5F6368;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="cfg_in" target="ctrl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="load_start / *_nxt" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1A73E8;fontColor=#174EA6;fontSize=11;endArrow=classic;exitX=1;exitY=0.35;entryX=0;entryY=0.35;" edge="1" parent="1" source="ctrl" target="buf">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="DMA 描述符" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#F9AB00;fontColor=#B06000;fontSize=11;endArrow=classic;exitX=1;exitY=0.8;entryX=0;entryY=0.5;" edge="1" parent="1" source="ctrl" target="dma_ext">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="610" y="191" />
+              <mxPoint x="610" y="347" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="wr_data / row" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1E8E3E;fontColor=#137333;fontSize=11;endArrow=classic;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="dma_ext" target="buf">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="group_read_start/idx" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#9334E6;fontColor=#681DA8;fontSize=11;endArrow=classic;exitX=0.5;exitY=0;entryX=0;entryY=0.8;" edge="1" parent="1" source="is_trk" target="buf">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="392" y="255" />
+              <mxPoint x="645" y="255" />
+              <mxPoint x="645" y="191" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e6" value="偏置输出" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#D93025;fontColor=#A50E0E;fontSize=11;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="buf" target="out_wb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

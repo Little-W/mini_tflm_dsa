@@ -1,0 +1,18 @@
+{
+  signal: [
+    { name: 'CPU (RV32IM)', wave: 'x34567..............2.', data: ['Hit', 'BASE', 'fence', 'START', 'Poll CMD_STATUS.DONE', 'Done'] },
+    { name: 'CMD Fetcher',  wave: '2....3.4.5..3.4.5.2...', data: ['IDLE', 'BURST(37)', 'WR_REG×37', 'Wait L0', 'WAIT_IDLE', 'REPART+L1', 'Wait L1', 'END'] },
+    { name: 'AXI4 AR/R',    wave: '2....4...2..4...2.....', data: ['-', 'AXI4 Burst (37×64b)', '-', 'Burst L1', '-'] },
+    { name: 'NPU Engine',   wave: '2........5..2...5.2...', data: ['IDLE', 'Layer 0 (Conv2D)', 'IDLE', 'Layer 1', 'IDLE'] },
+    { name: 'CMD_STATUS',   wave: '0....1..............0.' },
+    { name: 'CMD_DONE',     wave: '0...................1.' }
+  ],
+  head: {
+    text: 'Fast-Invoke 零修补提交与 Plan C 突发取指执行时序',
+    tock: 0
+  },
+  foot: {
+    text: 'Hit: PatchAddressesIfChanged 地址命中跳过修补 | 仅需 1 次 CPU 启动即可连续完成整网各层'
+  },
+  config: { hscale: 1.5 }
+}

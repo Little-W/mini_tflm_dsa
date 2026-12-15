@@ -1,0 +1,115 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:22:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="im2col-c3-kx-packing" name="C=3 3x3 kx Packing &amp; Local-SRAM Walkthrough">
+    <mxGraphModel dx="1520" dy="860" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="860" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="C=3、3×3 卷积核的核宽（kx）打包与 0xF000_0000 本地 SRAM 直通访存数值推导" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="14" width="1480" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="参数：输入 5×5×3（INT8）、卷积核 3×3、步长 1、膨胀 1、填充 1、input_base=0xF000_0000、BUS_WIDTH=64、LANES=8，输出点 p=6（oy=1, ox=1），分块 tile_cols=16" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="20" y="44" width="1480" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_sram" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="78" width="1480" height="214" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_sram" value="1. 本地 SRAM（0xF000_0000）128 位字布局与窗口采样范围（p=6 对应输入窗口 iy∈[0,2], ix∈[0,2]）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="90" width="760" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_sram" value="sp_fast_en_q=1，pack_c3_en_q=1，row_bytes=15，kx_wrap_bytes=9" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="960" y="90" width="524" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="w0_lbl" value="SRAM 字 0&lt;br&gt;addr=16'h0000&lt;br&gt;0x00..0x0F" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="132" width="136" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_b0" value="字节 0x00..0x02&lt;br&gt;(iy=0, ix=0)&lt;br&gt;ch0, ch1, ch2&lt;br&gt;Beat 0（lane 0..2）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="184" y="132" width="210" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_b1" value="字节 0x03..0x05&lt;br&gt;(iy=0, ix=1)&lt;br&gt;ch0, ch1, ch2&lt;br&gt;Beat 0（lane 3..5）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="404" y="132" width="210" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_b2" value="字节 0x06..0x07&lt;br&gt;(iy=0, ix=2) ch0, ch1&lt;br&gt;Beat 0（lane 6..7）&lt;br&gt;低 64 位（lane=0）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="624" y="132" width="186" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_b3" value="字节 0x08&lt;br&gt;(0,2) ch2&lt;br&gt;Beat 1（1 通道）&lt;br&gt;触发 ky 换行" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="820" y="132" width="150" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_skip" value="字节 0x09..0x0E&lt;br&gt;(0,3) 与 (0,4)&lt;br&gt;窗口外跳过（+9 字节换行）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#9AA0A6;strokeWidth=1.5;dashed=1;fontSize=10;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="980" y="132" width="230" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="w0_b4" value="字节 0x0F&lt;br&gt;(iy=1, ix=0) ch0&lt;br&gt;Beat 2（byte_off=7）&lt;br&gt;高 64 位（lane=1）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1220" y="132" width="264" height="64" as="geometry" />
+        </mxCell>
+
+        <mxCell id="w1_lbl" value="SRAM 字 1&lt;br&gt;addr=16'h0001&lt;br&gt;0x10..0x1F" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="210" width="136" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="w1_b0" value="字节 0x10..0x11&lt;br&gt;(iy=1, ix=0) ch1, ch2&lt;br&gt;Beat 3（lane 0..1）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="184" y="210" width="250" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="w1_b1" value="字节 0x12..0x14&lt;br&gt;(iy=1, ix=1) ch0, ch1, ch2&lt;br&gt;Beat 3（lane 2..4）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="444" y="210" width="280" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="w1_b2" value="字节 0x15&lt;br&gt;(iy=1, ix=2) ch0&lt;br&gt;Beat 3（lane 5，第 16 列完成）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.5;fontSize=10;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="734" y="210" width="260" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="w1_rest" value="字节 0x16..0x1F：留待下一分块（tile_q0=16，由 saved_qn 零气泡衔接）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#9AA0A6;strokeWidth=1.5;dashed=1;fontSize=11;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="1004" y="210" width="480" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_beats" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="310" width="1480" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_beats" value="2. Stage 0 逐拍核宽打包发射过程（16 列输出在 4 拍内完成，零缓存填充气泡）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="322" width="660" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="beat0" value="Beat 0（q = 0..7，col = 0）&lt;br&gt;输入状态：ky=0, kx=0, ch_rem=3&lt;br&gt;sp_s0_addr16 = 0x0000（字 0，低 64 位）&lt;br&gt;s0_byte_off = 0，mask_val_k = 8'hFF&lt;br&gt;step_val_k = 8，pack_dkx_k = 2&lt;br&gt;pack_c3_nxt_ch_rem = 1，pack_ky_wrap = 0&lt;br&gt;更新：kx -&gt; 2，q_pix_off +6 -&gt; 0x06，q_off -&gt; 0x08" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="366" width="340" height="254" as="geometry" />
+        </mxCell>
+
+        <mxCell id="beat1" value="Beat 1（q = 8，col = 8）&lt;br&gt;输入状态：ky=0, kx=2, ch_rem=1, kx_last=1&lt;br&gt;sp_s0_addr16 = 0x0008（字 0，高 64 位）&lt;br&gt;s0_byte_off = 0，mask_val_k = 8'h01&lt;br&gt;step_val_k = 1，pack_ky_wrap = 1&lt;br&gt;3:2 CSA 换行：0x06 + 9 + 0 = 0x0F&lt;br&gt;更新：ky -&gt; 1, kx -&gt; 0, ch_rem -&gt; 3, q_off -&gt; 0x0F" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="404" y="366" width="340" height="254" as="geometry" />
+        </mxCell>
+
+        <mxCell id="beat2" value="Beat 2（q = 9，col = 9）&lt;br&gt;输入状态：ky=1, kx=0, ch_rem=3&lt;br&gt;sp_s0_addr16 = 0x000F（字 0，高 64 位）&lt;br&gt;s0_byte_off = 7，m_cap_k 截断为 8'h01&lt;br&gt;step_val_k = 1，pack_dkx_k = 0&lt;br&gt;pack_c3_nxt_ch_rem = 2，pack_ky_wrap = 0&lt;br&gt;更新：kx 保持 0，q_pix_off 保持 0x0F，q_off -&gt; 0x10" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="772" y="366" width="340" height="254" as="geometry" />
+        </mxCell>
+
+        <mxCell id="beat3" value="Beat 3（q = 10..15，col = 10）&lt;br&gt;输入状态：ky=1, kx=0, ch_rem=2, cols_rem_act=6&lt;br&gt;sp_s0_addr16 = 0x0010（字 1，低 64 位）&lt;br&gt;s0_byte_off = 0，mask_val_k = 8'h3F&lt;br&gt;step_val_k = 6，pack_dkx_k = 2&lt;br&gt;s0_row_done = 1，s0_tile_last = 1&lt;br&gt;缓存 saved_qn（q=16: ky=1, kx=2, ch_rem=2）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="366" width="344" height="254" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_cmp" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="658" width="1480" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_cmp" value="3. 核宽打包与本地 SRAM 直通收益对比（C=3、3×3、tile_cols=16、64 位总线）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="670" width="600" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cmp_old" value="未启用核宽打包（单像素内按通道切分）&lt;br&gt;每个 kx 位置最多输出 3 通道，跨 64 位字边界再拆分&lt;br&gt;16 列需拆分为 7 至 8 拍，且每拍有效通道利用率低于 40%" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="36" y="712" width="460" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cmp_new" value="启用 C=3 核宽打包（pack_c3_en_q=1）&lt;br&gt;同 ky 行内连续合并相邻 kx 像素，单拍最高 8 通道&lt;br&gt;16 列压缩至 4 拍（8 + 1 + 1 + 6），拍数减少近一半" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="524" y="712" width="460" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="cmp_sp" value="叠加 0xF000_0000 本地 SRAM 直通（sp_fast_en_q=1）&lt;br&gt;绕过 Stage 1 与 u_cache 缺失填充延迟&lt;br&gt;Stage 0 直接驱动 128 位片上端口，1 拍后经 R1/R2 交付" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1012" y="712" width="472" height="108" as="geometry" />
+        </mxCell>
+
+        <mxCell id="a01" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="beat0" target="beat1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="beat1" target="beat2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a23" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=2;endArrow=classic;" edge="1" parent="1" source="beat2" target="beat3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

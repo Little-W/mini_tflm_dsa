@@ -1,0 +1,25 @@
+{
+  signal: [
+    { name: 'clk',                  wave: 'p.............' },
+    ['主动 Fetch',
+      { name: 'o_fetch_avail',      wave: '01........0...' },
+      { name: 'i_fetch_req',        wave: '01.0..1.0.....' },
+      { name: 'o_fetch_grant',      wave: '01.0..1.0.....' },
+      { name: 'o_fetch_rsp_valid',  wave: '0.1.0..1.0....' },
+      { name: 'batch_sel (4-lane)', wave: '=.=.=...=.=...', data: ['0', '1', '2', '3', '0'] }
+    ],
+    {},
+    ['反压与 F1-A',
+      { name: 'rq_out_ready',       wave: '1..0..1.......' },
+      { name: 'pipe_en (S1~S6)',    wave: '1..0..1.......' },
+      { name: 'o_fetch_tile_done',  wave: '0.......10....' },
+      { name: 'o_fuse_hold_fetch',  wave: '0........1..0.' },
+      { name: 'f1a_state',          wave: '=.=......=.=.=', data: ['WAIT', 'COLLECT', 'COMPUTE', 'DRAIN', 'OUT'] }
+    ]
+  ],
+  head: {
+    text: 'ps_result_ring_bridge 主动窄 Fetch、下游反压冻结与 F1-A 分块暂停时序',
+    tick: 0
+  },
+  config: { hscale: 1.5 }
+}

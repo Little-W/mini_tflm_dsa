@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:15:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="dma_ring_write_buffer" name="DMA Circular 2-Slot Write Register Buffer">
+    <mxGraphModel dx="1440" dy="740" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1440" pageHeight="740" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="t_main" value="环形双槽寄存器缓冲（dma_register_buffer）与下游反压扇出隔离结构" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="760" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="t_sub" value="axi_dual_block_dma.sv：上游输入直连双槽数据寄存器 D 端且时钟使能仅依赖上游握手，切断下游 m_axi_wready 至宽位宽数据寄存器的高扇出路径" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="24" y="46" width="980" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_up" value="上游写数据通路&#xa;（axi_linear_block_dma /&#xa; 64 位分级字节左旋对齐）&#xa;• i_valid&#xa;• i_data[p_width-1:0]&#xa;• 接收反压 o_ready = ready_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="116" width="268" height="196" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_buf" value="dma_register_buffer（环形 2 槽寄存队列，参数宽度 p_width）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.8;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="356" y="92" width="696" height="396" as="geometry" />
+        </mxCell>
+
+        <mxCell id="slot0" value="数据槽 0（slot0_data_q，无复位）&#xa;• D 端直连 i_data（无 tail-&gt;head 选择器）&#xa;• CE = accept_input &amp;&amp; !wr_ptr_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="388" y="136" width="332" height="86" as="geometry" />
+        </mxCell>
+
+        <mxCell id="slot1" value="数据槽 1（slot1_data_q，无复位）&#xa;• D 端直连 i_data（无 tail-&gt;head 选择器）&#xa;• CE = accept_input &amp;&amp; wr_ptr_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="388" y="242" width="332" height="86" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mux_out" value="2 选 1 输出选择器&#xa;rd_ptr_q ?&#xa;slot1_data_q :&#xa;slot0_data_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="804" y="176" width="212" height="112" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ctrl_fsm" value="轻量 4 触发器控制状态（异步低复位）&#xa;• wr_ptr_q（写槽指针，accept_input 翻转） · rd_ptr_q（读槽指针，accept_output 翻转）&#xa;• valid_q（驱动 o_valid） · ready_q（驱动 o_ready）&#xa;• 下游 i_ready 仅驱动 3 个 1 位控制触发器，完全隔离 146 位数据寄存器扇出" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.6;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="388" y="356" width="628" height="108" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_dn" value="下游 AXI4 写通道&#xa;（axi_write_page_guard /&#xa; npu_local_sram_router）&#xa;• 接收 o_valid / o_data&#xa;• 提供反压 i_ready&#xa;  （如 m_axi_wready）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1124" y="116" width="292" height="196" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cmp_box" value="SoC 乒乓通道缓冲与 DMA 环形寄存器缓冲对比" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.6;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="516" width="1392" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="cmp_l" value="soc_axi_pingpong_chan（rtl/soc/bus_buffers/）&#xa;• 同步低复位；支持 XILINX_FPGA 宽通道（WIDTH &gt;= 24）分布式存储&#xa;• 满时 s_ready = 0，非空且未满时支持同拍读写&#xa;• 用于 soc_top 互连矩阵、CPU/NPU/RAM 总线时序切片" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="48" y="558" width="652" height="132" as="geometry" />
+        </mxCell>
+        <mxCell id="cmp_r" value="dma_register_buffer（rtl/npu/dma/block/axi_dual_block_dma.sv）&#xa;• 控制异步低复位、数据槽无复位；恒用触发器实现双槽环形队列&#xa;• 消除传统滑移缓冲 tail-&gt;head 多路器与 m_axi_wready-&gt;CE 高扇出&#xa;• 配合 axi_linear_block_dma 64 位分级字节左旋器收敛 120 MHz 时序" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="736" y="558" width="656" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="i_data 直连" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.32;entryX=0;entryY=0.5;" edge="1" parent="1" source="box_up" target="slot0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="i_data 直连" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.68;entryX=0;entryY=0.5;" edge="1" parent="1" source="box_up" target="slot1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="slot0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.6;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.28;" edge="1" parent="1" source="slot0" target="mux_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="slot1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.6;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.72;" edge="1" parent="1" source="slot1" target="mux_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="o_data / o_valid" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#EA4335;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="mux_out" target="box_dn">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="i_ready（仅接控制触发器）" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#EA4335;strokeWidth=1.6;dashed=1;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=1;entryY=0.5;" edge="1" parent="1" source="box_dn" target="ctrl_fsm">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1270" y="410" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="rd_ptr_q" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#FBBC04;strokeWidth=1.5;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.82;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="ctrl_fsm" target="mux_out">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="ready_q" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.5;dashed=1;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0;exitY=0.5;entryX=0.5;entryY=1;" edge="1" parent="1" source="ctrl_fsm" target="box_up">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="158" y="410" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

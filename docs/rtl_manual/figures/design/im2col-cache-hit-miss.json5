@@ -1,0 +1,17 @@
+{
+  signal: [
+    { name: 'clk',              wave: 'P........' },
+    { name: 'req_valid',        wave: '1.....0..' },
+    { name: 'req_ready',        wave: '1.0..1...' },
+    { name: 'req_addr',         wave: '===...x..', data: ['A (Hit)', 'B (Miss)', 'C (Wait -> Hit)'] },
+    { name: 'l1_valid_q',       wave: '01...010.' },
+    { name: 'l1_hit / l1_miss', wave: 'x==..x=x.', data: ['Hit A', 'Miss B', 'Hit C'] },
+    { name: 'fill_st_q',        wave: '=.==.=...', data: ['IDLE', 'REQ', 'DATA', 'IDLE'] },
+    { name: 'fill_retire_direct', wave: '0...10...' },
+    { name: 'rsp_valid',        wave: '0.10.1010' },
+    { name: 'rsp_data',         wave: 'x.=x.=x=x', data: ['Data A', 'Data B', 'Data C'] },
+  ],
+  head: { text: 'conv_im2col_cache L1 命中单拍流水、缺失填充直退（fill_retire_direct）与后续命中时序', tick: 0 },
+  foot: { text: '周期 1 命中 A；周期 2 缺失 B 启动 FILL，周期 4 末拍直退；周期 5 接收 C，周期 6 命中并交付' },
+  config: { hscale: 2 },
+}

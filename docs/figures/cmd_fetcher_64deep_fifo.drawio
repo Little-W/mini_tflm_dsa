@@ -1,0 +1,125 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:05:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="cmd_fetcher_64deep_fifo" name="NPU Command Fetcher 64-Deep LUTRAM FIFO">
+    <mxGraphModel dx="1480" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="t_main" value="硬件命令流提取器 64 深度分布式 RAM 预取 FIFO 与零气泡发射架构" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="760" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="t_sub" value="npu_cmd_fetcher.sv：单次批量 AXI4 突发预取最多 64 条 64 位命令，当前层直通下发，后续层缓存于 LUTRAM FIFO 以消除层间取指气泡" style="text;html=0;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="24" y="46" width="960" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_reg" value="控制寄存器接口（npu_axil_reg_if）&#10;• REG_CMD_BASE_ADDR (0x150) = 0x0004_0000&#10;• REG_CMD_CTRL (0x154) = 0x0050_0003&#10;  (cmd_count = 80 条，irq_en = 1，start = 1)&#10;• REG_CMD_STATUS (0x158) 反映 exec_rem_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="92" width="355" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_burst" value="批量突发长度计算单元&#10;eff_burst_cmds = min(fetch_rem_q, max_4kb_cmds, MAX_BURST_CMDS)&#10;• 64 位总线 MAX_BURST_CMDS = 64 条（32 位总线为 32 条）&#10;• 首次突发：araddr = 0x0004_0000，arlen = 63（512 字节）&#10;• 二次突发：araddr = 0x0004_0200，arlen = 15（剩余 16 条）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="445" y="92" width="425" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_axi_r" value="AXI4 只读突发返回通路（ST_R_DATA）&#10;• 64 位总线：单拍直接解析 r_cmd_word[63:0]&#10;• 32 位总线：先锁存 lo_word_q，次拍拼接高 32 位&#10;• 检测 m_axi_rresp != 2'b00 置位 bus_err_q&#10;• m_axi_rlast 触发状态跳转至 ST_WAIT_NPU 或 ST_AR_PREP" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="945" y="92" width="575" height="132" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_fsm" value="六状态有限状态机（state_q）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.6;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="264" width="600" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="st_idle" value="ST_IDLE (0)&#10;检查对齐与非零" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#5F6368;strokeWidth=1.4;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="48" y="308" width="144" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="st_wait" value="ST_WAIT_NPU (1)&#10;等待主体空闲与查错" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.6;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="244" y="308" width="160" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="st_exec" value="ST_EXEC (5)&#10;FIFO 零气泡发射" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="452" y="308" width="152" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="st_prep" value="ST_AR_PREP (2)&#10;锁存 burst_cmds_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.4;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="48" y="428" width="144" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="st_ar" value="ST_AR_REQ (3)&#10;发布 AR 地址突发" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.4;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="244" y="428" width="160" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="st_r" value="ST_R_DATA (4)&#10;直通发射或入 FIFO" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.6;align=center;verticalAlign=middle;fontSize=11;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="452" y="428" width="152" height="58" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_fifo" value="64 深度 × 64 位分布式 RAM 命令预取 FIFO（fifo_mem[0:63]）&#10;• 无强制 ram_style 属性，由综合器自然推断为 LUTRAM（0 BRAM）&#10;• 写入条件 r_push_fifo：当前突发已遇启动或 WAIT_IDLE，缓存后续层命令&#10;• 异步单拍读出 fifo_rd_word = fifo_mem[fifo_rd_ptr_q[5:0]]&#10;• 示例：第 1 层占 24 条（直通），第 25 至 64 条（40 条）缓存于槽位 0..39" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=2.0;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="676" y="264" width="780" height="126" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_dec" value="统一 64 位命令译码与多路选择（active_cmd_word = exec_from_fifo ? fifo_rd_word : r_cmd_word）&#10;• [63:62] 操作码：2'b00 WRITE_REG | 2'b01 WAIT_IDLE | 2'b10 END | 2'b11 BURST_NEXT（批量预取下作单拍 NOP）&#10;• [43:32] 寄存器字节偏移（要求 [43:41] == 3'b000，输出 7 位字索引 o_reg_wr_idx = cmd_offset[8:2]）&#10;• [31:0] 32 位写入数据 o_reg_wr_data；命中 REG_CTRL (7'h00) 且 bit[0]=1 时置位 wait_npu_after_burst_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="676" y="418" width="780" height="106" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box_ex" value="双层连续执行示例（共 80 条命令，基址 0x0004_0000，64 位 AXI4 总线）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.6;align=left;verticalAlign=top;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="24" y="556" width="1432" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="ex1" value="步骤 1：首次批量突发预取&#10;AR: 0x0004_0000, len=63&#10;读回命令 #0..#63（512 B）&#10;fetch_rem_q: 80 -&gt; 16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="48" y="600" width="296" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="ex2" value="步骤 2：第 1 层直通写寄存器&#10;命令 #0..#23 经 r_exec_ok 直通&#10;#23 写 REG_CTRL=0x0000_0045&#10;置位 wait_npu_after_burst_q=1&#10;启动第 1 层卷积任务" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="404" y="600" width="316" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="ex3" value="步骤 3：同突发后续层入 FIFO&#10;命令 #24..#63 经 r_push_fifo&#10;依次写入 fifo_mem[0..39]&#10;末拍进入 ST_WAIT_NPU 等待&#10;第 1 层完成并核查错误码" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.5;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="780" y="600" width="308" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="ex4" value="步骤 4：零气泡层间切换&#10;第 1 层完成且 !fifo_empty&#10;直接进入 ST_EXEC 发射 #24..&#10;每拍 1 条配置第 2 层，无需 AR&#10;FIFO 空后自动预取剩余 16 条" style="rounded=1;arcSize=12;whiteSpace=wrap;html=0;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;align=left;verticalAlign=middle;fontSize=11;fontStyle=0;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1148" y="600" width="284" height="148" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_reg_b" value="base/cnt" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.6;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="box_reg" target="box_burst">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b_r" value="ar*" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#EA4335;strokeWidth=1.6;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="box_burst" target="box_axi_r">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r_fifo" value="r_push_fifo" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.35;exitY=1;entryX=0.58;entryY=0;" edge="1" parent="1" source="box_axi_r" target="box_fifo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_r_dec" value="直通" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.88;exitY=1;entryX=0.92;entryY=0;" edge="1" parent="1" source="box_axi_r" target="box_dec">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1393" y="244" />
+              <mxPoint x="1466" y="244" />
+              <mxPoint x="1466" y="402" />
+              <mxPoint x="1394" y="402" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_fifo_dec" value="fifo_rd_word（ST_EXEC 零气泡读）" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.8;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="box_fifo" target="box_dec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st1" value="start" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.4;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="st_idle" target="st_wait">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st2" value="!empty" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.6;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="st_wait" target="st_exec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st3" value="empty" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.4;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="st_wait" target="st_prep">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st4" value="1 拍" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#4285F4;strokeWidth=1.4;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="st_prep" target="st_ar">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st5" value="arready" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#EA4335;strokeWidth=1.4;endArrow=classic;fontSize=10;fontColor=#202124;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="st_ar" target="st_r">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_st6" value="rlast+wait" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#FBBC04;strokeWidth=1.4;endArrow=classic;fontSize=10;fontColor=#202124;exitX=0.5;exitY=0;entryX=0.75;entryY=1;" edge="1" parent="1" source="st_r" target="st_wait">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ex1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="ex1" target="ex2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ex2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="ex2" target="ex3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ex3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#34A853;strokeWidth=1.8;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="ex3" target="ex4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,146 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T00:00:00.000Z" agent="gemini" version="24.7.0">
+  <diagram id="sw-stack-fast-invoke" name="Software Stack and TFLM Fast-Invoke">
+    <mxGraphModel dx="1400" dy="860" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="软件分层架构与 TFLM Fast-Invoke 快速推理调用链" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=18;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="1200" height="32" as="geometry" />
+        </mxCell>
+
+        <mxCell id="left_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="30" y="60" width="540" height="670" as="geometry" />
+        </mxCell>
+        <mxCell id="left_hdr" value="一、片上软件栈四层架构" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=14;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="50" y="72" width="320" height="26" as="geometry" />
+        </mxCell>
+
+        <mxCell id="l1_box" value="应用与 TFLM 运行时层&#xa;tflm_mnist_cnn_cmd_stream_soc_main.cc&#xa;MicroInterpreter · TryInitFastInvoke() · FastInvoke()" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.8;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontColor=#202124;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="110" width="490" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="l2_box" value="TFLM 单自定义算子封装层（NPU_CMD_STREAM）&#xa;drivers/tflm/npu_cmd_stream_op.h / .cc&#xa;PrepareV2() 重定位缓存 · OpData 持久化句柄 · EvalOpData()" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.8;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontColor=#202124;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="220" width="490" height="86" as="geometry" />
+        </mxCell>
+
+        <mxCell id="l3_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.8;" vertex="1" parent="1">
+          <mxGeometry x="55" y="336" width="490" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="l3_title" value="命令流与共享 SRAM 调度驱动层" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontStyle=1;fontColor=#B06000;" vertex="1" parent="1">
+          <mxGeometry x="75" y="344" width="450" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="l3_c1" value="Plan C 命令流接口&#xa;dsa_cmd_stream.h&#xa;64 位编码 / 修补 / 提交" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F9AB00;strokeWidth=1.4;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="70" y="372" width="148" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="l3_c2" value="共享 SRAM 动态分区&#xa;dsa_memory.h&#xa;dsa_memory_schedule.h" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F9AB00;strokeWidth=1.4;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="226" y="372" width="152" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="l3_c3" value="算子与预打包描述符&#xa;dsa_conv.h / dsa_vector.h&#xa;dsa_prepared.h" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F9AB00;strokeWidth=1.4;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="386" y="372" width="144" height="78" as="geometry" />
+        </mxCell>
+
+        <mxCell id="l4_box" value="MMIO 寄存器与中断驱动层（drivers/dsa_accel.h / .c）&#xa;AXI-Lite 读写（0x1000_0000）· fence iorw, iorw · PicoRV32 IRQ 3" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.8;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontColor=#202124;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="55" y="494" width="490" height="74" as="geometry" />
+        </mxCell>
+
+        <mxCell id="hw_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.5;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="55" y="600" width="490" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="hw_title" value="硬件接口边界（RTL 模块）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontStyle=1;fontColor=#3C4043;" vertex="1" parent="1">
+          <mxGeometry x="75" y="608" width="450" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="hw_c1" value="npu_axil_reg_if.sv&#xa;AXI-Lite / 命令流双写口" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#80868B;strokeWidth=1.2;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="70" y="636" width="148" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="hw_c2" value="npu_cmd_fetcher.sv&#xa;64 位 AXI4 突发取指" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#80868B;strokeWidth=1.2;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="226" y="636" width="152" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="hw_c3" value="npu_local_sram_router.sv&#xa;0xF000_0000 统一池路由" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#80868B;strokeWidth=1.2;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="386" y="636" width="144" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="la1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=block;endFill=1;" edge="1" parent="1" source="l1_box" target="l2_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="la2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=block;endFill=1;" edge="1" parent="1" source="l2_box" target="l3_bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="la3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=block;endFill=1;" edge="1" parent="1" source="l3_bg" target="l4_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="la4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#5F6368;strokeWidth=1.6;endArrow=block;endFill=1;" edge="1" parent="1" source="l4_box" target="hw_bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="right_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="595" y="60" width="655" height="670" as="geometry" />
+        </mxCell>
+        <mxCell id="right_hdr" value="二、TFLM Fast-Invoke 两阶段执行流（MNIST CNN 单样本 18,741 周期）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=14;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="615" y="72" width="600" height="26" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pa_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.6;" vertex="1" parent="1">
+          <mxGeometry x="615" y="110" width="615" height="248" as="geometry" />
+        </mxCell>
+        <mxCell id="pa_hdr" value="阶段 A：一次性准备与句柄绑定（模型加载后仅执行一次）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontStyle=1;fontColor=#1967D2;" vertex="1" parent="1">
+          <mxGeometry x="630" y="118" width="520" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pa_s1" value="1. interpreter.AllocateTensors() → PrepareV2()&#xa;校验 PlanHeaderV2 与 BlobHeaderV2，一次性 memcpy 64 位命令流至 8B 对齐持久缓冲区" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.3;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="146" width="585" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pa_s2" value="2. 遍历 NpuCmdReloc 重定位表并缓存 OpData&#xa;• kRelocWeightsBlob / kRelocScratchArena：静态修补命令字低 32 位&#xa;• kRelocGraphIn / kRelocGraphOut：登记至 in_patches[] / out_patches[]（上限各 8 项）&#xa;• 记录 eval_input、eval_output 指针并写入全局句柄 g_last_prepared_op_data" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.3;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="212" width="585" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pa_s3" value="3. TryInitFastInvoke(model, &amp;fast_invoke)&#xa;校验单子图且仅含单个 NPU_CMD_STREAM 算子 → 预调用 PatchAddressesIfChanged() 锁定初始输入输出地址" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.4;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="296" width="585" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pb_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.6;" vertex="1" parent="1">
+          <mxGeometry x="615" y="384" width="615" height="326" as="geometry" />
+        </mxCell>
+        <mxCell id="pb_hdr" value="阶段 B：多样本循环快速推理路径（绕过 MicroInterpreter::Invoke() 调度）" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=12;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="630" y="392" width="560" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pb_s1" value="1. 写入新样本输入张量（地址固定不变）&#xa;memcpy(GetTensorData&lt;int8_t&gt;(input), g_mnist_cnn_test_images[sample], 784)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.3;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="422" width="585" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pb_s2" value="2. FastInvoke(fast_invoke) → EvalOpData(op_data)&#xa;直接读取缓存的 op_data 指针，消除子图遍历、节点查表与虚函数分发开销" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.3;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="484" width="585" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pb_s3" value="3. PatchAddressesIfChanged(op_data) 零开销命中&#xa;in_addr == last_in_addr 且 out_addr == last_out_addr → 跳过全部命令字修补与拷贝" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#CEEAD6;strokeColor=#137333;strokeWidth=1.4;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="546" width="585" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pb_s4" value="4. dsa_cmd_stream_execute(cmds, cmd_count) 硬件单次触发&#xa;写 CMD_BASE_ADDR → W1C DONE → fence iorw, iorw → 写 CMD_CTRL(START | count&lt;&lt;16)&#xa;轮询 CMD_STATUS.DONE → NPU 连续完成整网各层计算（实测均值 18,741 周期/样本）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#137333;strokeWidth=1.6;fontFamily=Noto Sans CJK SC,sans-serif;fontSize=11;fontColor=#202124;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="608" width="585" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ra1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1967D2;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="pa_s1" target="pa_s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ra2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#1967D2;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="pa_s2" target="pa_s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ra3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#137333;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="pa_bg" target="pb_bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ra4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#137333;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="pb_s1" target="pb_s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ra5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#137333;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="pb_s2" target="pb_s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ra6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#137333;strokeWidth=1.5;endArrow=block;endFill=1;" edge="1" parent="1" source="pb_s3" target="pb_s4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

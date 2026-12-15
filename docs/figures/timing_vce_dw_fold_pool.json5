@@ -1,0 +1,26 @@
+{
+  signal: [
+    { name: 'clk',                  wave: 'p........' },
+    ['DW 折叠',
+      { name: 'state',              wave: '=========', data: ['DW_EX', 'DW_EX', 'DW_EX', 'DW_EX', 'DW_EX', 'DW_EX', 'DW_EX', 'DW_EX', 'DW_EX'] },
+      { name: 'tap / pos',          wave: '==.=.=.=.', data: ['t7/p0', 't8/p0', 't0/p1', 't1/p1', 't2/p1'] },
+      { name: 'compute_index',      wave: '=========', data: ['8', '0', '8', '0', '8', '0', '8', '0', '8'] },
+      { name: 'dw_s8_fold_fire',    wave: '0.10.....' },
+      { name: 'dw_finish_pending_q',wave: '0..10....' },
+      { name: 'dw_snapshot_fire',   wave: '0..10....' },
+      { name: 'o_ps_write_en',      wave: '0..10....' }
+    ],
+    {},
+    ['S16 2^k',
+      { name: 'i_valid (count=4)',  wave: '010......' },
+      { name: 'pow2_divisor_in',    wave: '010......' },
+      { name: 'avg_state',          wave: '=.===....', data: ['IDLE', 'SIGN', 'CLAMP', 'IDLE'] },
+      { name: 'o_valid (3拍完成)',   wave: '0..10....' }
+    ]
+  ],
+  head: {
+    text: 'VCE Phase 1-B: DW_FINISH 零气泡折叠与 S16 AvgPool 2^k 快速通路时序',
+    tick: 0
+  },
+  config: { hscale: 2 }
+}

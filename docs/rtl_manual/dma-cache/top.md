@@ -4,7 +4,7 @@
 
 ### `conv_read_cache`
 
-源码：[conv_read_cache.sv](../../../rtl/npu/dma/cache/conv_read_cache.sv)。该模块固定实例化 `conv_windowed_cache`，接口信号直接连接至窗口缓存。响应与预取信号由窗口缓存产生。
+源码：[`conv_windowed_cache.sv`](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)（原 `conv_read_cache.sv` 已并入窗口缓存顶层）。该模块固定实例化 `conv_windowed_cache`，接口信号直接连接至窗口缓存。响应与预取信号由窗口缓存产生。
 
 窗口模式下，`epoch` 是通道分段编号，用于区分输入通道所在的分段；`progress` 是所处理请求服务的输出行号，输出行按结果图从上到下自 0 编号。解码后的 `retire` 是建议保留截止的输出行号，作为缓存替换的参考。输入行、输出行、集合、路和索引的含义及字段计算方式见[窗口缓存复用原理](../design/window-cache-reuse.md)。
 
@@ -163,7 +163,7 @@
 
 ### `conv_sdp_ram`
 
-源码：[conv_sdp_ram.sv](../../../rtl/npu/dma/cache/conv_sdp_ram.sv)。参数 `DEPTH=1024` 以 32 位字计，`AW=$clog2(DEPTH)`，`WRITE_WIDTH=32`，`READ_WIDTH=32`；在非仿真综合分支中，内部 `regfile` 通过 `p_ram_style("block")` 显式指定块 RAM 实现。`rd_addr`、`wr_addr` 均为 `AW` 位，按 32 位字寻址；`wr_strb` 为 `WRITE_WIDTH/8` 位，每位控制一个字节。
+源码：[conv_sdp_ram.sv](../../../rtl/npu/dma/cache/conv_sdp_ram.sv)。参数 `DEPTH=1024` 以 32 位字计，`AW=$clog2(DEPTH)`，`WRITE_WIDTH=32`，`READ_WIDTH=32`；在非仿真综合分支中，内部 `regfile` 采用默认自动推断参数，不在业务 RTL 中强制指定 `p_ram_style` 或 `ram_style`。`rd_addr`、`wr_addr` 均为 `AW` 位，按 32 位字寻址；`wr_strb` 为 `WRITE_WIDTH/8` 位，每位控制一个字节。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|
@@ -184,7 +184,7 @@
 
 ### `conv_next_use_predictor`
 
-源码：[conv_next_use_predictor.sv](../../../rtl/npu/dma/cache/conv_next_use_predictor.sv)。`cfg_valid` 采样 `conv_im2col_pkg::conv_cfg_t` 类型的 `cfg` 和 32 位 `cfg_r`、`cfg_groups`，并启动任务级参数计算；`cfg_busy` 表示计算中，`cfg_eligible` 与 `enabled` 相同。启用预测的基本条件为 `cfg.input_s16=0`、`cfg.bypass_cache=0`，`cfg.input_base[3:0]=0`，`cfg.input_c` 和 `cfg.group_c` 非零且低 4 位为零，`cfg.group_offset[3:0]=0`；输入与输出的高、宽均非零。`cfg_r` 须为非零二的幂且 `cfg_r[31:28]=0`，`cfg_groups` 非零，水平与垂直步长为非零二的幂，水平与垂直膨胀率均非零。卷积核位置数须在 1 至 25 之间；派生跨度溢出或最终跨度达到 `32'hffff_ffff` 时不启用预测。
+源码：[`conv_windowed_cache.sv`](../../../rtl/npu/dma/cache/conv_windowed_cache.sv)（原 `conv_next_use_predictor.sv` 已并入窗口缓存顶层）。`cfg_valid` 采样 `conv_im2col_pkg::conv_cfg_t` 类型的 `cfg` 和 32 位 `cfg_r`、`cfg_groups`，并启动任务级参数计算；`cfg_busy` 表示计算中，`cfg_eligible` 与 `enabled` 相同。启用预测的基本条件为 `cfg.input_s16=0`、`cfg.bypass_cache=0`，`cfg.input_base[3:0]=0`，`cfg.input_c` 和 `cfg.group_c` 非零且低 4 位为零，`cfg.group_offset[3:0]=0`；输入与输出的高、宽均非零。`cfg_r` 须为非零二的幂且 `cfg_r[31:28]=0`，`cfg_groups` 非零，水平与垂直步长为非零二的幂，水平与垂直膨胀率均非零。卷积核位置数须在 1 至 25 之间；派生跨度溢出或最终跨度达到 `32'hffff_ffff` 时不启用预测。
 
 | 信号 | 方向 | 位宽 | 作用 |
 |---|---|---|---|

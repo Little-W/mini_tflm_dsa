@@ -1,0 +1,116 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="vce-phase1b" name="VCE Phase 1-B and Slimming">
+    <mxGraphModel dx="1320" dy="780" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="向量计算引擎 Phase 1-B 流水化增强与面积时序瘦身结构" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#1A73E8;strokeColor=#1967D2;fontColor=#FFFFFF;fontSize=17;fontStyle=1;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1240" height="44" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec1" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="76" width="1240" height="205" as="geometry" />
+        </mxCell>
+        <mxCell id="sec1_hdr" value="1. 控制状态机与操作数存储瘦身（1bcdedd8）及 DW_FINISH 折叠（dffeb204）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#1967D2;fontSize=13;fontStyle=1;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="88" width="600" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ctrl_box" value="&lt;b&gt;vector_engine_control / vector_config_check&lt;/b&gt;&lt;br/&gt;• 坐标收窄：34-bit → 18-bit 有符号整数&lt;br/&gt;• 预译码状态标志与 next_state 解耦（消除 55 路译码锥）&lt;br/&gt;• 纯数据/坐标寄存器移出异步复位（FDRE 映射）&lt;br/&gt;• 复用单 16×16 乘法器与 32+1-bit 溢出位&lt;br/&gt;&lt;b&gt;LUT 1,459→1,111 | FDCE 1,722→66 | max_lvl 13→12&lt;/b&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="128" width="375" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="op_box" value="&lt;b&gt;vector_engine_operand_store&lt;/b&gt;&lt;br/&gt;• 分布式 RAM 读行号直接按行空间计算（缩短 ADDRA 路径）&lt;br/&gt;• bias_buf 直接寄存器映射，替代 16 个深度 1 regfile&lt;br/&gt;• 预合并标量/初始化写源，8 路 5:1 复用压缩为 3:1&lt;br/&gt;• 共享 ZO_EMA 与 Softmax 标量写地址比较器&lt;br/&gt;&lt;b&gt;LUT 3,694→3,430 | MUXF 447→278 | max_lvl 4→3&lt;/b&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="432" y="128" width="380" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fold_box" value="&lt;b&gt;DW_FINISH 折叠通路（dw_s8_fold_fire）&lt;/b&gt;&lt;br/&gt;条件：vector_s16 == 0 &amp;amp;&amp;amp; (depthwise || pool_tap_fast_ok)&lt;br/&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;amp;&amp;amp; dw_tap_advance &amp;amp;&amp;amp; tap_last_modulo &amp;amp;&amp;amp; pos_has_more&lt;br/&gt;• 末抽头提交拍直接置位 dw_finish_pending_q&lt;br/&gt;• 状态停留 DW_EXECUTE，零气泡切入下一输出像素&lt;br/&gt;• 下一拍后台触发 dw_snapshot_fire 写入共享 PS SRAM" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;spacingRight=8;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="836" y="128" width="408" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1A73E8;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="ctrl_box" target="op_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#F9AB00;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="op_box" target="fold_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec2" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="296" width="1240" height="210" as="geometry" />
+        </mxCell>
+        <mxCell id="sec2_hdr" value="2. INT8 流水化空间/全局池化与 4 通道倒数乘法 AvgPool（0 额外 DSP、0 额外 BRAM）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#B06000;fontSize=13;fontStyle=1;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="308" width="660" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p_pe" value="&lt;b&gt;8 路 vector_pe 流水累加&lt;/b&gt;&lt;br/&gt;• S8 空间池化直入 DW_EXECUTE&lt;br/&gt;• 全局池化在 EXECUTE 内连续遍历&lt;br/&gt;• 输出 16 通道 INT32 窗口和" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="350" width="230" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p_chk" value="&lt;b&gt;快速分母判定与倒数查表&lt;/b&gt;&lt;br/&gt;• valid_taps 为奇数或 2^k（2~256）&lt;br/&gt;• 奇数：avg_odd_recip_lut（128 项）&lt;br/&gt;&amp;nbsp;&amp;nbsp;mult = ceil(2^S / N)&lt;br/&gt;• 2^k：mult = 0x4000_0000&lt;br/&gt;• shift = 30 + floor(log2(N))" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="294" y="350" width="256" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p_ps" value="&lt;b&gt;共享 PS SRAM 快照&lt;/b&gt;&lt;br/&gt;• 与 DW_CONV_2D 共用双槽快照&lt;br/&gt;• 锁存 dw_snapshot_pool_mult_q&lt;br/&gt;&amp;nbsp;&amp;nbsp;与 dw_snapshot_pool_shift_q&lt;br/&gt;• 经 ps_result_ring_bridge 送入量化" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="580" y="350" width="246" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p_rq" value="&lt;b&gt;复用 vec_requant 4 通道乘法器&lt;/b&gt;&lt;br/&gt;• 4 通道并行执行定点倒数乘法与 RNE 舍入&lt;br/&gt;• 16 通道输出仅需 4 拍发射（较串行提速 4×）&lt;br/&gt;• 奇数与 2^k 窗口满足 0-LSB 精确对齐&lt;br/&gt;• 非快速偶数分母自动回退串行 AVG_WAIT 路径" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="856" y="350" width="388" height="136" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1A73E8;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="p_pe" target="p_chk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="p_chk" target="p_ps">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1E8E3E;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="p_ps" target="p_rq">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec3" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="522" width="1240" height="218" as="geometry" />
+        </mxCell>
+        <mxCell id="sec3_hdr" value="3. s16_spatial_pool 2 的幂次分母快速通路与并行限幅" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#137333;fontSize=13;fontStyle=1;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="534" width="460" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s16_in" value="&lt;b&gt;s16_avg_pool_pipelined 输入&lt;/b&gt;&lt;br/&gt;• i_sum（32-bit 有符号累加和）&lt;br/&gt;• i_count（有效窗点数 1~256）&lt;br/&gt;• IDLE 状态直接判定 pow2_divisor_in" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="34" y="576" width="246" height="144" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s16_fast" value="&lt;b&gt;2^k 快速通路（{1,2,4,8,16,32,64,128,256}）&lt;/b&gt;&lt;br/&gt;• IDLE 拍直接移位求商 pow2_quotient_in&lt;br/&gt;• 组合判定偶数舍入进位 pow2_inc_in（RNE）&lt;br/&gt;• 旁路 32 拍 DIVIDE 与 DECIDE，直跳 SIGN" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="320" y="576" width="318" height="72" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s16_slow" value="&lt;b&gt;通用非 2^k 分母通路&lt;/b&gt;&lt;br/&gt;• IDLE → DIVIDE（32 拍逐位长除）→ DECIDE（余数舍入）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="320" y="660" width="318" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s16_sign" value="&lt;b&gt;SIGN + 并行 CLAMP&lt;/b&gt;&lt;br/&gt;• SIGN：恢复有符号商&lt;br/&gt;• CLAMP：并行比较&lt;br/&gt;&amp;nbsp;&amp;nbsp;avg_lt_min / avg_gt_max&lt;br/&gt;&amp;nbsp;&amp;nbsp;与 avg_min_gt" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="678" y="576" width="234" height="144" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s16_fin" value="&lt;b&gt;s16_pool_shared_finish&lt;/b&gt;&lt;br/&gt;• MaxPool 单级并行限幅输出&lt;br/&gt;• AvgPool 经单除法器串行排空&lt;br/&gt;• SYNTHESIS 宏下旁路 384 FF&lt;br/&gt;&amp;nbsp;&amp;nbsp;仿真覆盖率检查寄存器" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#202124;fontSize=11;align=left;spacingLeft=10;fontFamily=Noto Sans CJK SC;" vertex="1" parent="1">
+          <mxGeometry x="946" y="576" width="298" height="144" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1E8E3E;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="s16_in" target="s16_fast">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#F9AB00;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="s16_in" target="s16_slow">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#1E8E3E;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="s16_fast" target="s16_sign">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#F9AB00;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="s16_slow" target="s16_sign">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#EA8600;strokeWidth=2;endArrow=block;endFill=1;" edge="1" parent="1" source="s16_sign" target="s16_fin">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

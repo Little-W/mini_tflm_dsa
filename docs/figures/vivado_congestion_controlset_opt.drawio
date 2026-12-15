@@ -1,0 +1,134 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:00:00.000Z" agent="Gemini" version="24.7.17" type="device">
+  <diagram id="vivado-congestion-controlset-opt" name="Vivado Congestion and Control Set Slimming">
+    <mxGraphModel dx="1520" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="920" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="Artix-7 120 MHz 布线拥塞定位与控制集瘦身治理架构" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="20" y="16" width="1480" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="器件 xc7a200tfbg484-3（Vivado 2024.2.1）：从 East 32×32 五级拥塞定位到四大 RTL 面积瘦身举措与拥塞感知实现流程" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=12;fontStyle=0;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="20" y="50" width="1480" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_diag" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="84" width="1480" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_diag" value="一、Vivado 2024.2.1 布局后拥塞定位与资源剖面（120 MHz）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="96" width="440" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_diag" value="实测告警：Route 35-447（布线器放弃时序优化，优先消除重叠节点）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#C5221F;" vertex="1" parent="1">
+          <mxGeometry x="962" y="96" width="520" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="d_metric1" value="布局后资源占用（fpga_top_a7）&lt;br&gt;• Slice LUTs：67,721（50.61%）&lt;br&gt;• LUT6 占比高：24,994 个&lt;br&gt;• MUXF7 / MUXF8：958 / 147&lt;br&gt;• BRAM / DSP：139 Tile / 296" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="38" y="138" width="330" height="126" as="geometry" />
+        </mxCell>
+        <mxCell id="d_metric2" value="控制集与寄存器分布异常&lt;br&gt;• 唯一控制集：1,168 组（3.49%）&lt;br&gt;• 总触发器：46,386（17.33%）&lt;br&gt;• FDRE：24,057，FDSE：127&lt;br&gt;• 异步复位/置位：21,837 FDCE + 365 FDPE" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="392" y="138" width="352" height="126" as="geometry" />
+        </mxCell>
+        <mxCell id="d_metric3" value="方向性全局拥塞热点&lt;br&gt;• East 全局拥塞：32×32（Level 5）&lt;br&gt;• West 全局拥塞：16×16（Level 4）&lt;br&gt;• East 短线拥塞：16×16，West：4×4&lt;br&gt;• North / South 全局拥塞：8×8 / 8×8" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="768" y="138" width="336" height="126" as="geometry" />
+        </mxCell>
+        <mxCell id="d_cause" value="拥塞形成机理&lt;br&gt;1. 宽多路选择锥在 Explore 布局下过度聚拢&lt;br&gt;2. 异步复位与高扇出 CE 限制 Slice 打包&lt;br&gt;3. m_axi_wready 直驱写缓冲 CE 形成扇出热点&lt;br&gt;4. 局部控制集割裂导致水平布线通道耗尽" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1128" y="138" width="354" height="126" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_rtl" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="308" width="1480" height="332" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_rtl" value="二、四大 RTL 面积压缩与控制集瘦身举措（c70e4e3f / c1a7397f / 1bcdedd8 / ac0ffddb）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="320" width="640" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="badge_rtl" value="约束条件：零功能退化，全部保持 0-LSB 精度与标准可综合 RTL 风格" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="962" y="320" width="520" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c1_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="38" y="366" width="346" height="256" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_hdr" value="举措 1：area-opt-1（提交 c70e4e3f）&lt;br&gt;DMA 缓冲、桥接与共享存储选择重构" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#1967D2;" vertex="1" parent="1">
+          <mxGeometry x="50" y="378" width="322" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_body" value="• axi_dual_block_dma：重构为环形 2 槽写缓冲&lt;br&gt;  数据直连 D 端，切断 m_axi_wready 至 CE 扇出&lt;br&gt;• axi_linear_block_dma：4×8 移位加法替代乘法&lt;br&gt;  DSP 占用 1 → 0，64 位融合字节旋转器替代&lt;br&gt;• ps_result_ring_bridge：折叠 4:1 选择与输出&lt;br&gt;  LUT6 1,207 → 815，MUXF 28 → 14，级数 11 → 8&lt;br&gt;• ia_ps_channel_ram：o_sp_rd_data 拆为两级 MUX" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="52" y="432" width="318" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c2_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="404" y="366" width="346" height="256" as="geometry" />
+        </mxCell>
+        <mxCell id="c2_hdr" value="举措 2：area-opt-2（提交 c1a7397f）&lt;br&gt;量化、加载器、突发加法与寄存器接口瘦身" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#137333;" vertex="1" parent="1">
+          <mxGeometry x="416" y="378" width="322" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c2_body" value="覆盖 5 组高密度模块：&lt;br&gt;• vec_requant（含 compute_lane / shared_mul）&lt;br&gt;• ia_loader_ctrl 与 kernel_loader_ctrl&lt;br&gt;• vector_subsystem（突发加法通路）&lt;br&gt;• npu_axil_reg_if（控制面寄存器接口）&lt;br&gt;&lt;br&gt;实测净减资源：&lt;br&gt;• -1,513 LUT，-530 LUT6，-1,152 FF&lt;br&gt;• -4,583 FDCE/FDPE，-2 DSP48E1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="418" y="432" width="318" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c3_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#FBBC04;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="770" y="366" width="346" height="256" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_hdr" value="举措 3：area-vec-ctrl-slim（提交 1bcdedd8）&lt;br&gt;向量控制、操作数存储与任务配置精简" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#B06000;" vertex="1" parent="1">
+          <mxGeometry x="782" y="378" width="322" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_body" value="覆盖 4 个向量控制与配置模块：&lt;br&gt;• vector_control（控制状态与多路选择精简）&lt;br&gt;• vector_operand_store（操作数缓冲控制集收敛）&lt;br&gt;• npu_task_configuration（配置寄存清理）&lt;br&gt;&lt;br&gt;实测净减资源与时序：&lt;br&gt;• -579 LUT，-2,468 FDCE&lt;br&gt;• -2 DSP48E1，-175 MUXF&lt;br&gt;• 各模块最长逻辑级数均收敛至 ≤ 12 级" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="784" y="432" width="318" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c4_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1967D2;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1136" y="366" width="346" height="256" as="geometry" />
+        </mxCell>
+        <mxCell id="c4_hdr" value="举措 4：im2col 前端控制集瘦身（ac0ffddb）&lt;br&gt;conv_im2col_frontend 异步复位剥离" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#1967D2;" vertex="1" parent="1">
+          <mxGeometry x="1148" y="378" width="322" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c4_body" value="数据通路触发器剥离非必要异步复位：&lt;br&gt;• 仅保留控制状态机与握手有效位的异步复位&lt;br&gt;• 数据与坐标流水寄存器去除冗余异步复位信号&lt;br&gt;• 同步整合零气泡发射、128 位本地 SRAM 直通&lt;br&gt;  与 C=1/3 卷积核 kx 打包优化&lt;br&gt;&lt;br&gt;实测控制集瘦身效果：&lt;br&gt;• conv_im2col_frontend FDCE：3,137 → 65&lt;br&gt;• 异步复位触发器净降幅达 98.5%" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="432" width="318" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sec_flow" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#DADCE0;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="20" y="668" width="1480" height="226" as="geometry" />
+        </mxCell>
+        <mxCell id="hdr_flow" value="三、Vivado 拥塞感知实现流程与 RTL 存储属性规范（c1a7397f / f36d77f7）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=12;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="680" width="560" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_opt" value="1. 逻辑优化&lt;br&gt;opt_design&lt;br&gt;-directive ExploreArea&lt;br&gt;（压缩 LUT6 与冗余逻辑）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="38" y="726" width="214" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="f_place" value="2. 拥塞分散布局&lt;br&gt;place_design&lt;br&gt;-directive AltSpreadLogic_high&lt;br&gt;（打散高密度多路选择锥）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="292" y="726" width="224" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="f_phys" value="3. 物理时序优化&lt;br&gt;phys_opt_design&lt;br&gt;-directive AggressiveExplore&lt;br&gt;（导出拥塞与复杂度报告）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="556" y="726" width="224" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="f_route" value="4. 替代 CLB 布线&lt;br&gt;route_design&lt;br&gt;-directive AlternateCLBRouting&lt;br&gt;（缓解局部水平通道拥塞）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="820" y="726" width="226" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_rule" value="RTL 存储属性强制规范（提交 f36d77f7）&lt;br&gt;• 严禁在业务 RTL 中强制指定 ram_style / p_ram_style / rom_style&lt;br&gt;• 已清除 ia_ps_channel_ram.sv 与 npu_cmd_fetcher.sv 中的强制属性&lt;br&gt;• 工程批处理脚本 run_batch_impl.tcl 切换为 Congestion_SpreadLogic_high" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.5;fontSize=11;fontColor=#202124;align=left;spacingLeft=12;" vertex="1" parent="1">
+          <mxGeometry x="1084" y="726" width="398" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="f_note" value="脚本入口：scripts/fpga/vivado_implement_mapped_soc.tcl、scripts/fpga/vivado_synth_soc.tcl（支持 VIVADO_*_DIRECTIVE 覆盖）与 fpga/vivado/tflm_ai_dsa_soc/scripts/run_batch_impl.tcl" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1;fontSize=11;fontColor=#5F6368;" vertex="1" parent="1">
+          <mxGeometry x="38" y="826" width="1444" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_s1_s2" value="" style="endArrow=classic;html=1;strokeColor=#5F6368;strokeWidth=2;" edge="1" parent="1" source="sec_diag" target="sec_rtl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_s2_s3" value="" style="endArrow=classic;html=1;strokeColor=#5F6368;strokeWidth=2;" edge="1" parent="1" source="sec_rtl" target="sec_flow">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_f1" value="" style="endArrow=classic;html=1;strokeColor=#4285F4;strokeWidth=2;" edge="1" parent="1" source="f_opt" target="f_place">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_f2" value="" style="endArrow=classic;html=1;strokeColor=#34A853;strokeWidth=2;" edge="1" parent="1" source="f_place" target="f_phys">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_f3" value="" style="endArrow=classic;html=1;strokeColor=#FBBC04;strokeWidth=2;" edge="1" parent="1" source="f_phys" target="f_route">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,181 @@
+<mxfile host="app.diagrams.net" modified="2026-12-15T14:25:00.000Z" agent="SW-GEMM-Tiling-Im2col-Pack" version="24.7.17" type="device">
+  <diagram id="sw-gemm-tiling-im2col-pack" name="GEMM Tiling and Im2col kx Packing">
+    <mxGraphModel dx="1440" dy="860" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="840" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title_main" value="GEMM 分块几何规划与硬件 im2col（C=1 / C=3）kx 打包映射" style="text=1;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#202124;fontSize=18;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="24" y="14" width="1352" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="title_sub" value="源码依据：drivers/gempact_tiling.h · drivers/dsa_conv_impl.h · rtl/npu/conv/im2col/conv_im2col_frontend.sv" style="text=1;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#5F6368;fontSize=11;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="44" width="1352" height="20" as="geometry" />
+        </mxCell>
+
+        <mxCell id="left_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#4285F4;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="24" y="76" width="664" height="740" as="geometry" />
+        </mxCell>
+        <mxCell id="left_hdr" value="一、GEMM / 卷积几何分块与部分和容量上界（TILE_SIZE = 16）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#4285F4;strokeWidth=1;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="88" width="632" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gm_dim" value="逻辑输出与规约维度映射（寄存器命名约定）&lt;br/&gt;NPU_REG_K = rows（H_out×W_out） · NPU_REG_N = depth（K_h×K_w×C_g） · NPU_REG_M = cols（C_out）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.2;fontColor=#1967D2;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="128" width="632" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gm_ws" value="WS 模式（is_mode = 0，权重驻留）&lt;br/&gt;流维度 sr = rows，驻留维度 sc = cols&lt;br/&gt;tr = ceil(rows / 16)，tc = ceil(cols / 16)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.2;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="40" y="188" width="308" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="gm_is" value="IS 模式（is_mode = 1，激活驻留）&lt;br/&gt;逻辑交换：sr = cols，sc = rows&lt;br/&gt;tr = ceil(cols / 16)，tc = ceil(rows / 16)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="364" y="188" width="308" height="62" as="geometry" />
+        </mxCell>
+
+        <mxCell id="grid_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DADCE0;strokeWidth=1.2;" vertex="1" parent="1">
+          <mxGeometry x="40" y="264" width="632" height="252" as="geometry" />
+        </mxCell>
+        <mxCell id="grid_title" value="二维分块网格（行分组 row_groups × 列分组 col_groups，每基础瓦片 16×16）" style="text=1;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontColor=#202124;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="52" y="270" width="608" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cg0_hdr" value="Col Group 0（宽度 W × 16 列）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1;fontColor=#1967D2;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="150" y="298" width="310" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="cg1_hdr" value="尾列分组（col_tail_tiles）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1;fontColor=#B06000;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="470" y="298" width="186" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rg0_hdr" value="Row Group 0&lt;br/&gt;高度 R × 16 行&lt;br/&gt;（ia_reuse = R）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1;fontColor=#137333;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="54" y="330" width="88" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="rg1_hdr" value="尾行分组&lt;br/&gt;row_tail_tiles" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1;fontColor=#C5221F;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="54" y="442" width="88" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t00" value="Tile (0,0)&lt;br/&gt;16×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.2;fontColor=#202124;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="150" y="330" width="96" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="t01" value="Tile (0,1)&lt;br/&gt;16×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.2;fontColor=#202124;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="256" y="330" width="96" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="t0w" value="Tile (0, W-1)&lt;br/&gt;16×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.2;fontColor=#202124;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="364" y="330" width="96" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr0" value="Tile (R-1,0)&lt;br/&gt;16×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.2;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="150" y="386" width="96" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="tr1" value="Tile (R-1,1)&lt;br/&gt;16×16" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#1967D2;strokeWidth=1.2;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="256" y="386" width="96" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="trw" value="驻留 PS 帧窗&lt;br/&gt;W 个列瓦片并发" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#CEEAD6;strokeColor=#137333;strokeWidth=1.2;fontColor=#137333;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="364" y="386" width="96" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="tt_r" value="尾列有效瓦片&lt;br/&gt;宽 col_tail_tiles 瓦片" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="470" y="330" width="186" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="tt_b" value="尾行有效瓦片（高 row_tail_tiles 瓦片）&lt;br/&gt;尾行分组内按实际有效行数 min(sr, R×16) 截断" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="150" y="442" width="310" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tt_c" value="右下角尾块&lt;br/&gt;(row_tail, col_tail)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#9AA0A6;strokeWidth=1;fontColor=#3C4043;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="470" y="442" width="186" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cap_box" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="40" y="530" width="632" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="cap_hdr" value="gempact_plan_tiling 与 gempact_plan_capacity 约束与搜索规则" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FBBC04;strokeColor=none;fontColor=#202124;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="52" y="540" width="608" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="cap_f1" value="1. 合法复用因子集合：2^k（k = 0..15）与特例因子 25；当 is_mode=1 且 per_channel=1 时禁止 R=25（回退至 R=16）&lt;br/&gt;2. 硬件槽位上界：rc = floor_supported(max(1, cache/2))，wc = floor_supported(min(tc, ps_frames))" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA8600;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="52" y="574" width="608" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="cap_f2" value="3. 部分和 RAW 容量上界（gempact_task_payload_bound，每行 16×4 B = 64 B）：&lt;br/&gt;   payload_bound = min(sr, R × 16) × W × 16 × 4  ≤  pool_bytes（当 depth &gt; 16 时生效）&lt;br/&gt;   若超过 pool_bytes 或目录行数上限 PS_DIR_ROWS=1024，则退化至 SLICE_16（16 行切片，ps_control = 0x07）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA8600;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="52" y="638" width="608" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="cap_f3" value="4. 容量搜索目标函数（gempact_plan_capacity）：&lt;br/&gt;   最小化带宽近似代价 cost = sr × ceil(tc / W) + sc × ceil(tr / R)&lt;br/&gt;   代价相同时优先最大化复用面积 area = R × W，其次最小化 payload_bound" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA8600;strokeWidth=1;fontColor=#202124;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="52" y="720" width="608" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="right_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#34A853;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="712" y="76" width="664" height="740" as="geometry" />
+        </mxCell>
+        <mxCell id="right_hdr" value="二、硬件 im2col 坐标映射与 C=1 / C=3 通道 kx 打包编码" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#34A853;strokeColor=#34A853;strokeWidth=1;fontColor=#FFFFFF;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="728" y="88" width="632" height="28" as="geometry" />
+        </mxCell>
+
+        <mxCell id="im_geo" value="硬件 im2col 五维地址映射（NHWC 输入 → 逻辑二维矩阵 [H_out×W_out, K_h×K_w×C_g]）&lt;br/&gt;in_y = oy × stride_h + ky × dilation_h - pad_top   |   in_x = ox × stride_w + kx × dilation_w - pad_left&lt;br/&gt;越界填零（-input_offset）；有效像素加 input_offset 扩展为 INT16，行步幅 stride = ceil(N/16)×16×2 B" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.2;fontColor=#137333;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="728" y="128" width="632" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="im_cond" value="kx 跨像素打包激活条件（conv_im2col_frontend.sv ST_CFG4）：&lt;br/&gt;input_s16 == 0 ∧ dilation_w == 1 ∧ 1 &lt; kernel_w ≤ 16 ∧ (group_c == input_c == 1 或 3)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#34A853;strokeWidth=1.2;fontColor=#202124;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="728" y="208" width="632" height="48" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c1_pack_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#4285F4;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="728" y="268" width="632" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_pack_hdr" value="C = 1 灰度图 kx 打包（pack_c1_en_q = 1，单拍 64-bit 总线最多打包 8 个连续 kx 像素）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1;fontColor=#1967D2;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="278" width="608" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c1_l0" value="Lane 0&lt;br/&gt;kx=0" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="312" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_l1" value="Lane 1&lt;br/&gt;kx=1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="816" y="312" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_l2" value="Lane 2&lt;br/&gt;kx=2" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="892" y="312" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_l3" value="Lane 3&lt;br/&gt;mask=0" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#BDC1C6;strokeWidth=1;fontColor=#80868B;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="968" y="312" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_l4" value="Lane 4..7（对 K_w=5/7 可继续打包 kx=3..6）&lt;br/&gt;受 m_c1_kx_k[l] ∧ m_c1_x_k[l] ∧ m_cap_k[l] 联合门控" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F9FA;strokeColor=#BDC1C6;strokeWidth=1;fontColor=#5F6368;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1044" y="312" width="304" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c1_desc" value="掩码与步进编码（LUT6 显式边界）：&lt;br/&gt;• m_c1_kx_k[l] = cur_kx_rem_m1[3] || (l ≤ cur_kx_rem_m1[2:0])   （核宽剩余约束）&lt;br/&gt;• m_c1_x_k[l]  = cur_x_rem_hi_nz || (l ≤ cur_x_rem_m1[2:0])     （图像右边界约束）&lt;br/&gt;• pack_dkx_k = step_val_k（直接等于有效字节数；MNIST 3×3 卷积单拍打包 3 像素，减少 3× 地址迭代）" style="text=1;html=1;align=left;verticalAlign=top;fillColor=none;strokeColor=none;fontColor=#202124;fontSize=10;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="740" y="366" width="608" height="84" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c3_pack_bg" value="" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#EA4335;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="728" y="470" width="632" height="222" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_pack_hdr" value="C = 3 RGB 图像 kx 打包（pack_c3_en_q = 1，单拍 8 字节跨越 2~3 个相邻 kx 像素）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1;fontColor=#C5221F;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="480" width="608" height="24" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c3_l0" value="L0&lt;br/&gt;kx, R" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EA4335;strokeColor=#C5221F;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l1" value="L1&lt;br/&gt;kx, G" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#34A853;strokeColor=#137333;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="816" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l2" value="L2&lt;br/&gt;kx, B" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#4285F4;strokeColor=#1967D2;strokeWidth=1;fontColor=#FFFFFF;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="892" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l3" value="L3&lt;br/&gt;kx+1, R" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FAD2CF;strokeColor=#EA4335;strokeWidth=1;fontColor=#C5221F;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="968" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l4" value="L4&lt;br/&gt;kx+1, G" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#CEEAD6;strokeColor=#34A853;strokeWidth=1;fontColor=#137333;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1044" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l5" value="L5&lt;br/&gt;kx+1, B" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#D2E3FC;strokeColor=#4285F4;strokeWidth=1;fontColor=#1967D2;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l6" value="L6&lt;br/&gt;kx+2, R" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;strokeWidth=1;fontColor=#B06000;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1196" y="514" width="70" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_l7" value="L7&lt;br/&gt;kx+2, G" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;strokeWidth=1;fontColor=#B06000;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1272" y="514" width="76" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="c3_desc" value="跨通道 kx 增量温度计码（按 cur_ch_rem ∈ {3, 2, 1} 分段查表）：&lt;br/&gt;• dkx_ge1_k：ch_rem=3 时取 m8_v[2]；ch_rem=2 时取 m8_v[1]；ch_rem=1 时恒为 1&lt;br/&gt;• dkx_ge2_k：ch_rem=3 时取 m8_v[5]；ch_rem=2 时取 m8_v[4]；ch_rem=1 时取 m8_v[3]&lt;br/&gt;• dkx_ge3_k：ch_rem=3 时恒为 0；ch_rem=2 时取 m8_v[7]；ch_rem=1 时取 m8_v[6]&lt;br/&gt;• 组合编码 pack_c3_dkx_pre = {dkx_ge2_k, dkx_ge3_k | (dkx_ge1_k &amp; ~dkx_ge2_k)}，单拍步进 0..3 像素&lt;br/&gt;  示例：上图中 ch_rem=3 且 8 字节全有效，m8_v[2]=1, m8_v[5]=1 → pack_dkx=2，下一拍 ch_rem=1（续取 kx+2, B）" style="text=1;html=1;align=left;verticalAlign=top;fillColor=none;strokeColor=none;fontColor=#202124;fontSize=10;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="740" y="568" width="608" height="116" as="geometry" />
+        </mxCell>
+
+        <mxCell id="im_cache" value="4 KiB im2col 缓存工作集模型（gempact_set_im2col_geometry / npuc_compiler.py）：&lt;br/&gt;in_rows_span = min(in_h, ceil(positions / out_w) × stride_h)  |  footprint = in_rows_span × in_w × in_c&lt;br/&gt;当 footprint &gt; 4096 B 且 K_tiles &gt; 1 时，代价模型施加缓存未命中惩罚，引导求解器缩小复用窗口或切换 WS/IS" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.2;fontColor=#202124;fontSize=10;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="728" y="706" width="632" height="94" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

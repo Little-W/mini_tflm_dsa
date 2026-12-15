@@ -1,0 +1,19 @@
+{
+  signal: [
+    { name: 'clk',              wave: 'p.............' },
+    { name: 'state_q',          wave: '==.===....===.', data: ['IDLE', 'WAIT', 'PREP', 'AR', 'R_DATA', 'WAIT', 'EXEC', 'WAIT'] },
+    { name: 'i_start_pulse',    wave: '010...........' },
+    { name: 'm_axi_arvalid',    wave: '0...10........' },
+    { name: 'm_axi_rvalid',     wave: '0....1....0...' },
+    { name: 'm_axi_rlast',      wave: '0........10...' },
+    { name: 'r_exec_ok',        wave: '0....1..0.....' },
+    { name: 'r_push_fifo',      wave: '0.......1.0...' },
+    { name: 'o_reg_wr_valid',   wave: '0....1..0..1.0' },
+    { name: 'o_reg_wr_idx',     wave: 'x....===x..==x', data: ['LHS', 'DST', 'CTRL', 'LHS2', 'CTRL2'] },
+    { name: 'fifo_empty',       wave: '1.......0....1' },
+    { name: 'i_npu_busy',       wave: '0......1...01.' },
+  ],
+  head: { text: 'npu_cmd_fetcher 批量突发预取与 ST_EXEC 零气泡发射时序', tick: 0 },
+  foot: { text: '拍 5-7 直通写入第 1 层配置并启动；拍 8-9 将同突发内第 2 层命令写入 64 深度 FIFO；拍 11-12 零气泡发射第 2 层' },
+  config: { hscale: 2 },
+}

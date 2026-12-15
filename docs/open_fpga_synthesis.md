@@ -32,7 +32,7 @@ python3 scripts/fpga/open_fpga_synth.py --cases soc_top \
 
 ## 原生 Vivado 完整 SoC 测量
 
-板级入口使用 `fpga_top`、`xc7a200tfbg484-3` 和 150 MHz 核心时钟，执行综合、布局与布线，并保存原生资源及建立时间、保持时间报告。
+板级入口使用 `fpga_top`、`xc7a200tfbg484-3` 和 150 MHz 主时钟，执行综合、布局与布线，并保存原生资源及建立时间、保持时间报告。
 
 ```sh
 NPU_CONFIG="$PWD/config/npu_fpga.mk" VIVADO_RUN_IMPL=1 VIVADO_JOBS=8 \
@@ -88,7 +88,7 @@ RTL 使用普通运算符描述选择、比较、算术和布尔逻辑，通过�
 
 生成的 `xilinx_primitives.sv`、所选原语名称和工具库的 SHA-256 随测量结果保存。功能仿真使用相同版本的原始 Xilinx 功能模型。
 
-存储器按 RTL 描述的容量、读写端口、读取周期和存储属性进行推断。综合脚本不另加 BRAM 属性。公共 `regfile` 的 `p_ram_style` 默认为 `"auto"`，具体模块可显式选择 `"block"` 等推断属性；逻辑容量与公开读写周期由 RTL 接口保持。
+存储器按 RTL 描述的容量、读写端口、读取周期和存储属性进行推断。综合脚本不另加 BRAM 属性。公共 `regfile` 的 `p_ram_style` 默认为 `"auto"`，工程规范严禁在业务 RTL 中强制指定 `ram_style`、`p_ram_style` 或 `rom_style`，存储资源由综合工具自动推断；逻辑容量与公开读写周期由 RTL 接口保持。
 
 ## 阶段文件与继续执行
 

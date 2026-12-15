@@ -1,12 +1,78 @@
-<mxfile host="app.diagrams.net"><diagram name="Input activation loader instances"><mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1250" pageHeight="1050"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="ctrl" value="ia_loader_ctrl&#xa;u_ctrl" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff0c7;strokeColor=#222222;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="60" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="stage" value="顶层启动与槽范围寄存&#xa;cache_l1_start_q" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="250" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="mgr" value="ia_loader_cache_mgr&#xa;u_cache_mgr" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#cce4f3;strokeColor=#222222;strokeWidth=2;fontSize=21;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="440" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="ram" value="外部输入存储&#xa;ram_port_*" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="810" y="440" width="250" height="90" as="geometry"/></mxCell>
-<mxCell id="out" value="ia_out&#xa;ia_row_valid" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5eed4;strokeColor=#222222;strokeWidth=2;fontSize=20;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="320" y="650" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="a" value="cache_l1_start&#xa;以及槽范围" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="ctrl" target="stage"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="b" value="l1_start&#xa;以及槽范围" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="stage" target="mgr"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="c" value="cache_tile_done&#xa;cache_l1_done" style="edgeStyle=orthogonalEdgeStyle;rounded=0;endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="mgr" target="ctrl"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="485"/><mxPoint x="90" y="105"/></Array></mxGeometry></mxCell>
-<mxCell id="d" value="ram_port_wr_*&#xa;ram_port_rd_*" style="startArrow=block;startFill=1;endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="mgr" target="ram"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e" value="ia_out&#xa;ia_row_valid" style="endArrow=block;endFill=1;strokeWidth=2;fontSize=18;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="mgr" target="out"><mxGeometry relative="1" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>
+<mxfile host="app.diagrams.net">
+  <diagram id="ia-instances" name="IA Loader Architecture">
+    <mxGraphModel dx="1260" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="540" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="输入激活加载器（ia_loader）瘦身架构与子模块互联关系" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="60" y="14" width="1100" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cfg_in" value="上层配置与调度&#xa;init_cfg / cfg_*&#xa;send_ia_trigger&#xa;cache_flush" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="25" y="95" width="160" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ctrl" value="u_ctrl (ia_loader_ctrl)&#xa;五态 FSM (IDLE/INIT/LOAD/SEND/DONE)&#xa;窄位宽计数 LOAD_CNT_W / W_CNT_W&#xa;数据路径去异步复位 + 移位相加步长&#xa;无进位 CSA 坐标比对 (g_request_q0_match)" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#174EA6;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="235" y="75" width="305" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="hint" value="u_coord_candidate (ia_candidate_hint)&#xa;推测下一分块 (p0, q0) 坐标提示&#xa;输出 o_coord_hint_* / o_coord_final_*" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F3E8FD;strokeColor=#9334E6;fontColor=#681DA8;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="235" y="295" width="305" height="95" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pf_tag" value="顶层标签比对与动态预取描述符&#xa;prefetch_dyn_descriptor_t (省约 232 FF)&#xa;g_split_tag_match + request_unchanged_r&#xa;命中直通完成 / 缺失发 ext_dma_start" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#B06000;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="665" y="290" width="280" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cache_mgr" value="u_cache_mgr (ia_loader_cache_mgr)&#xa;p_compact_supported 严格编译门控&#xa;g_port_write_stage 仅寄存 INPUT_LANES&#xa;原生加法器读地址 (2/3 级读标志流水)&#xa;提前 2 拍输出 ia_tile_start" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#137333;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="665" y="75" width="280" height="145" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out_sa" value="脉动阵列与外部存储&#xa;ia_out / ia_row_valid&#xa;ia_tile_start&#xa;外部共享 SRAM 读写口" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#A50E0E;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="95" width="165" height="115" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dma_ext" value="共享读 DMA 接口&#xa;load_ia_req / granted&#xa;ext_dma_start / done&#xa;ext_dma_wr_*" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="290" width="165" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="foot" value="顶层合并 8 个纯组合/窄位宽辅助子模块（坐标比对、突发减一、就绪选择与模地址加），去除未例化的 ia_buffer_wrapper 冗余层级。" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="25" y="445" width="1170" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#5F6368;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="cfg_in" target="ctrl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="cache_l1_* (寄存)" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1A73E8;fontColor=#174EA6;fontSize=11;endArrow=classic;exitX=1;exitY=0.35;entryX=0;entryY=0.35;" edge="1" parent="1" source="ctrl" target="cache_mgr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="tl_* / 预取" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#F9AB00;fontColor=#B06000;fontSize=11;endArrow=classic;exitX=1;exitY=0.8;entryX=0;entryY=0.5;" edge="1" parent="1" source="ctrl" target="pf_tag">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="600" y="191" />
+              <mxPoint x="600" y="345" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="候选坐标" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#9334E6;fontColor=#681DA8;fontSize=11;endArrow=classic;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="ctrl" target="hint">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="ext_dma_*" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#5F6368;fontColor=#3C4043;fontSize=11;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="pf_tag" target="dma_ext">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="wr_data / row" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1E8E3E;fontColor=#137333;fontSize=11;endArrow=classic;exitX=0.5;exitY=0;entryX=1;entryY=0.8;" edge="1" parent="1" source="dma_ext" target="cache_mgr">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1112" y="255" />
+              <mxPoint x="985" y="255" />
+              <mxPoint x="985" y="191" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="ia_out / RAM" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#D93025;fontColor=#A50E0E;fontSize=11;endArrow=classic;exitX=1;exitY=0.35;entryX=0;entryY=0.35;" edge="1" parent="1" source="cache_mgr" target="out_sa">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

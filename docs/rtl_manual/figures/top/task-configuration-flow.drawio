@@ -1,19 +1,89 @@
-<mxfile host="app.diagrams.net"><diagram name="任务配置准备"><mxGraphModel dx="1400" dy="1600" page="1" pageWidth="1400" pageHeight="1600"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="title" value="npu_task_configuration：单项配置准备&#xa;寄存器在 clk 上升沿更新" style="text;html=1;align=left;fontSize=23;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="35" y="10" width="900" height="65" as="geometry"/></mxCell>
-<mxCell id="a" value="i_cfg_start_event&#xa;保存配置并置位有效位 0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=23;" vertex="1" parent="1"><mxGeometry x="400" y="105" width="340" height="90" as="geometry"/></mxCell>
-<mxCell id="b" value="有效位 0 为 1 &amp;&amp;&#xa;有效位 1 为 0？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=23;" vertex="1" parent="1"><mxGeometry x="380" y="270" width="380" height="130" as="geometry"/></mxCell>
-<mxCell id="c" value="保持有效位 0&#xa;等待有效位 1 清零" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=23;" vertex="1" parent="1"><mxGeometry x="950" y="290" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="d" value="保存部分和行数和帧数&#xa;有效位 0 → 有效位 1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=23;" vertex="1" parent="1"><mxGeometry x="400" y="475" width="340" height="90" as="geometry"/></mxCell>
-<mxCell id="e" value="有效位 1 为 1 &amp;&amp;&#xa;有效位 2 为 0？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=23;" vertex="1" parent="1"><mxGeometry x="380" y="640" width="380" height="130" as="geometry"/></mxCell>
-<mxCell id="f" value="保持有效位 1&#xa;等待有效位 2 清零" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=23;" vertex="1" parent="1"><mxGeometry x="950" y="660" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="g" value="保存部分和所需容量&#xa;有效位 1 → 有效位 2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e5f0fa;strokeColor=#4878a1;fontSize=23;" vertex="1" parent="1"><mxGeometry x="400" y="845" width="340" height="90" as="geometry"/></mxCell>
-<mxCell id="h" value="容量阶段达到 7 &amp;&amp;&#xa;控制器均就绪？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2df;strokeColor=#bc873a;fontSize=23;" vertex="1" parent="1"><mxGeometry x="380" y="1010" width="380" height="140" as="geometry"/></mxCell>
-<mxCell id="i" value="保持有效位 2&#xa;推进计算或等待就绪" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f9d5d9;strokeColor=#a84350;fontSize=23;" vertex="1" parent="1"><mxGeometry x="950" y="1035" width="320" height="90" as="geometry"/></mxCell>
-<mxCell id="j" value="o_cfg_stage2_fire = 1&#xa;提交配置并清除有效位 2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcefe9;strokeColor=#608d69;fontSize=23;" vertex="1" parent="1"><mxGeometry x="400" y="1230" width="340" height="90" as="geometry"/></mxCell>
-<mxCell id="ab" edge="1" parent="1" source="a" target="b" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="bc" edge="1" parent="1" source="b" target="c" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="bd" edge="1" parent="1" source="b" target="d" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="de" edge="1" parent="1" source="d" target="e" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="ef" edge="1" parent="1" source="e" target="f" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="eg" edge="1" parent="1" source="e" target="g" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="gh" edge="1" parent="1" source="g" target="h" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="hi" edge="1" parent="1" source="h" target="i" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell><mxCell id="hj" edge="1" parent="1" source="h" target="j" style="edgeStyle=none;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="lbc" value="否" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="800" y="300" width="40" height="25" as="geometry"/></mxCell><mxCell id="lbd" value="是" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="585" y="425" width="40" height="25" as="geometry"/></mxCell>
-<mxCell id="lef" value="否" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="800" y="670" width="40" height="25" as="geometry"/></mxCell><mxCell id="leg" value="是" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="585" y="795" width="40" height="25" as="geometry"/></mxCell>
-<mxCell id="lhi" value="否" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="800" y="1045" width="40" height="25" as="geometry"/></mxCell><mxCell id="lhj" value="是" vertex="1" parent="1" style="text;html=1;fontSize=20;"><mxGeometry x="585" y="1175" width="40" height="25" as="geometry"/></mxCell>
-</root></mxGraphModel></diagram></mxfile>
+<mxfile host="app.diagrams.net" modified="2026-12-15T06:15:00.000Z" agent="NPU-Doc" version="24.0.0">
+  <diagram id="task-configuration-flow" name="npu_task_configuration 3-Stage Pipeline &amp; Resource Slimming">
+    <mxGraphModel dx="1280" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1220" pageHeight="620" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="任务配置三阶段流水线与共享乘法器复用架构（DSP 5 → 4，FDCE 557 → 41，逻辑级数 13 → 11）" style="text;html=1;align=center;verticalAlign=middle;fontSize=16.5;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="30" y="14" width="1160" height="32" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st0" value="阶段 0（o_cfg_valid_q[0]）&#xa;i_cfg_start_event 采样载荷&#xa;• 共享存储块合法性校验&#xa;  （含 i_cfg_scratch_banks）&#xa;• 位拼接计算 cfg_ps_rows_s1&#xa;• 复用 4 路 16×16 乘法器&#xa;  计算 RHS 32×32 低位部分积" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=1.6;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="76" width="250" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st1" value="阶段 1（o_cfg_valid_q[1]）&#xa;卷积范围与边界汇总&#xa;• 复用 4 路 16×16 乘法器&#xa;  计算 RHS 高位部分积与权重字节数&#xa;• 16 位进位选择（rhs_seg3_final）&#xa;  合成 33 位地址上界&#xa;• 判定 o_single_group_bypass" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.6;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="330" y="76" width="266" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st2" value="阶段 2（o_cfg_valid_q[2]）&#xa;容量相位迭代（cfg_capacity_phase 0..7）&#xa;• 相位 0 寄存 ext_r_legal_q / ext_w_legal_q&#xa;• 复用第 4 路乘法器（cfg_mul[3]）&#xa;  计算 ps_rows_bounded × ps_frames_bounded&#xa;• 判定 o_use_frame_commands_s2 与&#xa;  o_direct_output_cfg" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.6;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="636" y="76" width="290" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st_fire" value="任务发射提交&#xa;（o_cfg_stage2_fire）&#xa;条件：phase == 7 且&#xa;i_ctrl_sa_ready &amp;&amp;&#xa;i_frame_scheduler_ready&#xa;输出单副本运行配置与&#xa;o_ps_admission_rows" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.6;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="966" y="76" width="214" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mul_pool" value="4 路时分复用 16×16 共享乘法器阵列（cfg_mul_a[0:3] × cfg_mul_b[0:3]，总 DSP 消耗由 5 降至 4）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;strokeWidth=1.5;verticalAlign=top;fontSize=12.5;fontStyle=1;fontColor=#202124;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="276" width="1140" height="122" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mul0" value="Lane 0 (16×16)&#xa;阶段 0/1：RHS 低/中部分积&#xa;阶段 2：空闲" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="62" y="314" width="254" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="mul1" value="Lane 1 (16×16)&#xa;阶段 0/1：RHS 交叉部分积&#xa;阶段 2：空闲" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="342" y="314" width="254" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="mul2" value="Lane 2 (16×16)&#xa;阶段 0/1：卷积权重范围积&#xa;阶段 2：空闲" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="622" y="314" width="254" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="mul3" value="Lane 3 (16×16，跨阶段复用)&#xa;阶段 0/1：RHS 高位部分积&#xa;阶段 2：ps_rows × ps_frames" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=1.6;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="902" y="314" width="254" height="68" as="geometry" />
+        </mxCell>
+
+        <mxCell id="rst_box" value="异步复位瘦身（FDCE 557 → 41）&#xa;• 仅控制与状态寄存器保留 negedge rst_n：&#xa;  o_cfg_valid_q、cfg_capacity_phase、o_shared_ia_banks_q、&#xa;  active_ps_bank_count_q、shared_allocation_invalid_q 等（41 位）&#xa;• 纯配置载荷与中间乘积寄存器移除异步复位，综合为无复位 FDRE" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#34A853;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="40" y="424" width="556" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="timing_box" value="关键路径逻辑级数收敛（13 级 → 11 级）&#xa;• 原生进位链比较与加法替代手写并行前缀与手动无符号比较函数&#xa;• 相位 0 提前寄存 ext_r_legal_q 与 ext_w_legal_q，切分容量校验组合锥&#xa;• 位拼接 {cfg_ps_r_s0, {p_size_shift{1&apos;b1}}} 生成部分和行数上限&#xa;• 32×32 乘积跨流水段累加，末段采用 16 位进位选择输出" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#FBBC04;strokeWidth=1.5;fontSize=11.5;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="624" y="424" width="556" height="156" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#4285F4;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="st0" target="st1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#34A853;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="st1" target="st2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#FBBC04;strokeWidth=1.8;endArrow=block;endFill=1;" edge="1" parent="1" source="st2" target="st_fire">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=0.5;exitY=1;entryX=0.11;entryY=0;strokeColor=#5F6368;strokeWidth=1.4;dashed=1;endArrow=block;endFill=1;" edge="1" parent="1" source="st0" target="mul_pool">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="165" y="254" />
+              <mxPoint x="165" y="254" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=0.5;exitY=1;entryX=0.37;entryY=0;strokeColor=#5F6368;strokeWidth=1.4;dashed=1;endArrow=block;endFill=1;" edge="1" parent="1" source="st1" target="mul_pool">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="463" y="254" />
+              <mxPoint x="463" y="254" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="t6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#EA4335;strokeWidth=1.6;dashed=1;endArrow=block;endFill=1;" edge="1" parent="1" source="st2" target="mul3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="781" y="254" />
+              <mxPoint x="1029" y="254" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,80 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="plan-c-cmd-fifo" name="Plan C Command Prefetch FIFO">
+    <mxGraphModel dx="1240" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1180" pageHeight="520" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Plan C 命令流预取器（npu_cmd_fetcher）六态控制与 64×64 位 FIFO 零气泡发射结构" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;fontStyle=1;fontColor=#202124;" vertex="1" parent="1">
+          <mxGeometry x="60" y="14" width="1060" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="axi_box" value="AXI4 读通道&#xa;(64 位 / 32 位)&#xa;m_axi_ar* / m_axi_r*&#xa;单突发最大 64 条命令" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="95" width="180" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fsm_box" value="六态主控状态机 (state_q)&#xa;ST_IDLE → ST_WAIT_NPU&#xa;→ ST_AR_PREP → ST_AR_REQ&#xa;→ ST_R_DATA / ST_EXEC" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#1A73E8;fontColor=#1967D2;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="295" y="95" width="245" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dec_box" value="64 位命令译码与分支判定&#xa;cmd_op = cmd_word[63:62]&#xa;检测 cmd_is_start / WAIT_IDLE&#xa;置位 wait_npu_after_burst_q" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;fontColor=#B06000;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="295" y="265" width="245" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fifo_box" value="分布式 RAM 命令 FIFO&#xa;fifo_mem[0:63] × 64 位 (0 BRAM)&#xa;r_push_fifo = 1 时缓存同突发&#xa;后续层命令（异步读 1 条/拍）" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#1E8E3E;fontColor=#137333;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="645" y="265" width="250" height="105" as="geometry" />
+        </mxCell>
+
+        <mxCell id="mux_box" value="发射多路选择器&#xa;ST_R_DATA: 直通发射当前层&#xa;ST_EXEC: 从 FIFO 零气泡发射&#xa;o_reg_wr_valid / idx / data" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#EA8600;fontColor=#B06000;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="645" y="95" width="250" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="reg_box" value="npu_axil_reg_if&#xa;寄存器接口与启动控制&#xa;0x118 动态分区 / 0x000 START&#xa;反馈 npu_ready_for_fetch" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#D93025;fontColor=#C5221F;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="965" y="95" width="185" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="note_box" value="零气泡切换路径：ST_WAIT_NPU 检测到 npu_ready_for_fetch = 1 且 fifo_empty == 0 时直接转入 ST_EXEC（跳过 AR 握手），保持 o_axi_active = 0，按每周期 1 条命令配置下一层。" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F4;strokeColor=#5F6368;fontColor=#3C4043;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="30" y="420" width="1120" height="54" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="araddr/arlen" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1A73E8;fontColor=#1967D2;fontSize=11;endArrow=classic;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="fsm_box" target="axi_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="rdata (64b)" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#5F6368;fontColor=#3C4043;fontSize=11;endArrow=classic;exitX=0.5;exitY=1;entryX=0;entryY=0.5;" edge="1" parent="1" source="axi_box" target="dec_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="120" y="317" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="r_exec_ok (直通)" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#EA8600;fontColor=#B06000;fontSize=11;endArrow=classic;exitX=1;exitY=0.25;entryX=0;entryY=0.5;" edge="1" parent="1" source="dec_box" target="mux_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="590" y="291" />
+              <mxPoint x="590" y="150" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="r_push_fifo" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1E8E3E;fontColor=#137333;fontSize=11;endArrow=classic;exitX=1;exitY=0.75;entryX=0;entryY=0.75;" edge="1" parent="1" source="dec_box" target="fifo_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="ST_EXEC 出队" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#1E8E3E;fontColor=#137333;fontSize=11;endArrow=classic;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="fifo_box" target="mux_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="reg_wr_*" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#D93025;fontColor=#C5221F;fontSize=11;endArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="mux_box" target="reg_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="状态标志" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#F9AB00;fontColor=#B06000;fontSize=11;endArrow=classic;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="dec_box" target="fsm_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="npu_ready / err 反馈" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#D93025;fontColor=#C5221F;fontSize=11;dashed=1;endArrow=classic;exitX=0.5;exitY=0;entryX=0.5;entryY=0;" edge="1" parent="1" source="reg_box" target="fsm_box">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1057" y="62" />
+              <mxPoint x="417" y="62" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
