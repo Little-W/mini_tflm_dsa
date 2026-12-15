@@ -130,7 +130,7 @@ module conv_im2col_frontend #(
     ST_QT2_CHECK = 4'd10
   } st_t;
 
-  st_t st_q;
+  (* max_fanout = 64 *) st_t st_q;
 
   conv_cfg_t   c_q;
   logic        cfg_valid_q;
@@ -155,7 +155,7 @@ module conv_im2col_frontend #(
   logic [15:0]        kernel_w_m1_q;       // kernel_w - 1
   logic [15:0]        output_w_m1_q;       // output_w - 1
   logic               group_c_hi_nz_q;     // |group_c[15:4]
-  logic signed [18:0] in_h_plus_pad_top_q; // input_h + pad_top
+  (* max_fanout = 64 *) logic signed [18:0] in_h_plus_pad_top_q; // input_h + pad_top
   logic signed [18:0] in_w_plus_pad_left_q;// input_w + pad_left
 
   wire [16:0] pix_bytes_w       = c_q.input_s16 ? {c_q.input_c, 1'b0}      : {1'b0, c_q.input_c};
@@ -275,6 +275,8 @@ module conv_im2col_frontend #(
   logic               cur_ox_last_q;
   logic signed [17:0] cur_iy_q, cur_ix_q;
   logic signed [18:0] cur_iy_rem_q, cur_ix_rem_q; // input_h - cur_iy_q, input_w - cur_ix_q
+  logic signed [17:0] cur_in_y_q, cur_in_x_q;     // 寄存 cur_iy_q + cur_dy_q, cur_ix_q + cur_dx_q
+  logic signed [18:0] cur_y_rem_m1_q, cur_x_rem_m1_q; // 寄存 cur_iy_rem_q - 1 - cur_dy_q, cur_ix_rem_q - 1 - cur_dx_q
   logic [31:0]        cur_p_addr_q;
 
   logic [15:0]        cur_ky_q, cur_kx_q;
@@ -334,7 +336,7 @@ module conv_im2col_frontend #(
   logic                 cache_rsp_error;
   logic                 cache_idle;
 
-  conv_windowed_cache #(
+  conv_im2col_cache #(
     .SETS                (CACHE_SETS),
     .WAYS                (CACHE_WAYS),
     .LINE_BYTES          (LINE_BYTES),
@@ -397,15 +399,16 @@ module conv_im2col_frontend #(
 
   wire meta_full  = (meta_cnt_q == (META_AW+1)'(META_DEPTH));
   wire meta_empty = (meta_cnt_q == '0);
+  beat_meta_t meta_head_q;
   beat_meta_t meta_head;
-  assign meta_head = meta_fifo_q[meta_rptr_q];
+  assign meta_head = meta_head_q;
 
   // Stage 1 推送至元数据 FIFO（非 pad 拍同时发射缓存读请求）
   wire s1_can_issue    = s1_valid_q && !meta_full && (s1_is_pad_q || cache_req_ready);
   assign cache_req_valid = s1_valid_q && !s1_is_pad_q && !meta_full;
   assign cache_req_addr  = {s1_byte_addr_q[31:OFF_W], {OFF_W{1'b0}}};
 
-  // Stage 2 消费条件：pad 拍无需等待缓存响应，有效拍与缓存响应对齐消费
+  // Stage 2 消费条件：pad 拍无需等待缓存响应，有效拍与缓存响应对齐消费（0 周期输出延迟）
   wire out_can_pop       = !meta_empty && !stream_err_q && (meta_head.is_pad || cache_rsp_valid);
   wire out_err_pop       = !meta_empty && !stream_err_q && !meta_head.is_pad && cache_rsp_valid && cache_rsp_error;
   wire out_wr_valid_int  = out_can_pop && !out_err_pop;
@@ -461,7 +464,15 @@ module conv_im2col_frontend #(
       cfg_fmt_ok = ($signed(cfg.input_offset) >= -16'sd127) && ($signed(cfg.input_offset) <= 16'sd128);
     end
     cfg_basic_valid = cfg_dims_nz && cfg_grp_ok && cfg_fmt_ok;
-    cfg_end_addr_33 = {1'b0, c_q.input_base} + {1'b0, cache_cfg_bytes_q};
+    begin
+      logic [16:0] ce_lo, ce_hi0, ce_hi1;
+      logic [17:0] ce_hi1_c;
+      ce_lo           = {1'b0, c_q.input_base[15:0]}  + {1'b0, cache_cfg_bytes_q[15:0]};
+      ce_hi0          = {1'b0, c_q.input_base[31:16]} + {1'b0, cache_cfg_bytes_q[31:16]};
+      ce_hi1_c        = {1'b0, c_q.input_base[31:16], 1'b1} + {1'b0, cache_cfg_bytes_q[31:16], 1'b1};
+      ce_hi1          = ce_hi1_c[17:1];
+      cfg_end_addr_33 = {(ce_lo[16] ? ce_hi1 : ce_hi0), ce_lo[15:0]};
+    end
   end
 
   // 2 项寄存 Tile 输入队列（解耦 tile_ready 组合路径并支持 ST_STREAM 0 气泡背靠背衔接）
@@ -472,6 +483,12 @@ module conv_im2col_frontend #(
     logic [RW-1:0]     cols;
     logic [SLOT_W-1:0] slot;
     logic              narrow;
+    logic [RW-1:0]     cols_eff;
+    logic [RW-1:0]     active_cols;
+    logic [31:0]       p_end_32;
+    logic              p_has_more;
+    logic              q_has_more;
+    logic              desc_ok_geom;
   } tile_desc_t;
 
   tile_desc_t   tq_head_q, tq_next_q;
@@ -484,37 +501,85 @@ module conv_im2col_frontend #(
   wire          tq_in_valid = tile_valid && tile_ready;
 
   logic [RW-1:0] tile_cols_eff;
-  logic [31:0]   tile_rem_q;
   logic [RW-1:0] tile_active_cols_c;
-  logic [32:0]   tile_p_diff_33;
   logic [31:0]   tile_p_end_32;
   logic          tile_p_has_more;
   logic          tile_desc_ok;
+  tile_desc_t    tq_in_desc;
 
+  // 在进入 2 项输入队列时以 16-bit 进位选择预计算边界与校验标志（0 周期开销，彻底切断 tq_head -> *.CE 16 级路径）
   always_comb begin
-    tile_cols_eff = (tq_head.cols == '0) ? RW'(SIZE) : tq_head.cols;
-    tile_rem_q    = (tq_head.q0 < red_len_q) ? (red_len_q - tq_head.q0) : 32'd0;
-    tile_active_cols_c = (tile_rem_q < {{(32-RW){1'b0}}, tile_cols_eff}) ?
-                         tile_rem_q[RW-1:0] : tile_cols_eff;
-    // 用 pos_count_q - tq_head.p0 单级减法 + 低 RW 位比较替代 33-bit 加后比
-    tile_p_diff_33  = {1'b0, pos_count_q} - {1'b0, tq_head.p0};
-    tile_p_end_32   = tq_head.p0 + {{(32-RW){1'b0}}, tq_head.rows};
-    tile_p_has_more = !tile_p_diff_33[32] &&
-                      ((|tile_p_diff_33[31:RW]) || (tile_p_diff_33[RW-1:0] > tq_head.rows));
-    tile_desc_ok    = cfg_valid_q && !error_q &&
-                      (tq_head.rows != '0) && (tq_head.rows <= RW'(SIZE)) &&
-                      (tq_head.cols <= RW'(SIZE)) &&
-                      (tq_head.q0 < red_len_q) &&
-                      !tile_p_diff_33[32] &&
-                      ((|tile_p_diff_33[31:RW]) || (tile_p_diff_33[RW-1:0] >= tq_head.rows));
+    logic [RW-1:0] in_cols_eff;
+    logic [16:0]   p_lo_sub, p_hi_sub0, p_hi_sub1;
+    logic          p_lo_borrow, p_lo_hi_nz, p_lo_ge, p_lo_gt;
+    logic          p_hi0_neg, p_hi1_neg, p_hi0_nz, p_hi1_nz;
+    logic          p_ge_rows, p_gt_rows;
+    logic [16:0]   q_lo_sub, q_hi_sub0, q_hi_sub1;
+    logic          q_lo_borrow, q_hi0_neg, q_hi1_neg, q_hi0_nz, q_hi1_nz;
+    logic          q_in_range, q_rem_ge_cols, q_rem_gt_cols;
+    logic [RW-1:0] in_active_cols;
+
+    in_cols_eff = (tile_cols == '0) ? RW'(SIZE) : tile_cols;
+
+    q_lo_sub      = {1'b0, red_len_q[15:0]}  - {1'b0, tile_q0[15:0]};
+    q_lo_borrow   = q_lo_sub[16];
+    q_hi_sub0     = {1'b0, red_len_q[31:16]} - {1'b0, tile_q0[31:16]};
+    q_hi_sub1     = {1'b0, red_len_q[31:16]} + {1'b1, ~tile_q0[31:16]};
+    q_hi0_neg     = q_hi_sub0[16];
+    q_hi1_neg     = q_hi_sub1[16];
+    q_hi0_nz      = (|q_hi_sub0[15:0]);
+    q_hi1_nz      = (|q_hi_sub1[15:0]);
+    q_in_range    = q_lo_borrow ? (!q_hi1_neg && (q_hi1_nz || (|q_lo_sub[15:0])))
+                                : (!q_hi0_neg && (q_hi0_nz || (|q_lo_sub[15:0])));
+    q_rem_ge_cols = q_in_range &&
+                    ((q_lo_borrow ? q_hi1_nz : q_hi0_nz) || (|q_lo_sub[15:RW]) || (q_lo_sub[RW-1:0] >= in_cols_eff));
+    q_rem_gt_cols = q_in_range &&
+                    ((q_lo_borrow ? q_hi1_nz : q_hi0_nz) || (|q_lo_sub[15:RW]) || (q_lo_sub[RW-1:0] >  in_cols_eff));
+    in_active_cols = q_rem_ge_cols ? in_cols_eff : (q_in_range ? q_lo_sub[RW-1:0] : '0);
+
+    p_lo_sub    = {1'b0, pos_count_q[15:0]}  - {1'b0, tile_p0[15:0]};
+    p_lo_borrow = p_lo_sub[16];
+    p_hi_sub0   = {1'b0, pos_count_q[31:16]} - {1'b0, tile_p0[31:16]};
+    p_hi_sub1   = {1'b0, pos_count_q[31:16]} + {1'b1, ~tile_p0[31:16]};
+    p_hi0_neg   = p_hi_sub0[16];
+    p_hi1_neg   = p_hi_sub1[16];
+    p_hi0_nz    = (|p_hi_sub0[15:0]);
+    p_hi1_nz    = (|p_hi_sub1[15:0]);
+    p_lo_hi_nz  = (|p_lo_sub[15:RW]);
+    p_lo_ge     = (p_lo_sub[RW-1:0] >= tile_rows);
+    p_lo_gt     = (p_lo_sub[RW-1:0] >  tile_rows);
+    p_ge_rows   = p_lo_borrow ? (!p_hi1_neg && (p_hi1_nz || p_lo_hi_nz || p_lo_ge))
+                              : (!p_hi0_neg && (p_hi0_nz || p_lo_hi_nz || p_lo_ge));
+    p_gt_rows   = p_lo_borrow ? (!p_hi1_neg && (p_hi1_nz || p_lo_hi_nz || p_lo_gt))
+                              : (!p_hi0_neg && (p_hi0_nz || p_lo_hi_nz || p_lo_gt));
+
+    tq_in_desc = tile_desc_t'{
+      p0:           tile_p0,
+      q0:           tile_q0,
+      rows:         tile_rows,
+      cols:         tile_cols,
+      slot:         tile_slot,
+      narrow:       tile_narrow,
+      cols_eff:     in_cols_eff,
+      active_cols:  in_active_cols,
+      p_end_32:     tile_p0 + {{(32-RW){1'b0}}, tile_rows},
+      p_has_more:   p_gt_rows,
+      q_has_more:   q_rem_gt_cols,
+      desc_ok_geom: (tile_rows != '0) && (tile_rows <= RW'(SIZE)) &&
+                    (tile_cols <= RW'(SIZE)) && q_in_range && p_ge_rows
+    };
+
+    tile_cols_eff      = tq_head.cols_eff;
+    tile_active_cols_c = tq_head.active_cols;
+    tile_p_end_32      = tq_head.p_end_32;
+    tile_p_has_more    = tq_head.p_has_more;
+    tile_desc_ok       = cfg_valid_q && !error_q && tq_head.desc_ok_geom;
   end
 
   // --------------------------------------------------------------------------
   // 9. Stage 0 步进组合计算（并行低深度路径：单拍输出宽度、掩码、越界与下拍坐标）
   // --------------------------------------------------------------------------
   logic               s0_can_advance;
-  logic signed [17:0] s0_in_y;
-  logic signed [17:0] s0_in_x;
   logic               s0_past_active;
   logic               s0_oob_coord;
   logic               s0_is_pad;
@@ -534,6 +599,10 @@ module conv_im2col_frontend #(
   logic signed [17:0] nxt_dx, nxt_dy;
   logic [31:0]        nxt_q_off;
   logic [31:0]        nxt_q_pix_off;
+  logic [RW-1:0]      nxt_col;
+  logic [RW-1:0]      nxt_cols_rem_tile;
+  logic [RW-1:0]      rem_t_tail, rem_t_oob, rem_t_val;
+  logic [RW-1:0]      nxt_cols_rem_act;
 
   // 下一行 p 坐标增量（完全无乘法）
   logic [15:0]        nxt_ox, nxt_oy;
@@ -541,6 +610,10 @@ module conv_im2col_frontend #(
   logic signed [17:0] nxt_ix, nxt_iy;
   logic signed [18:0] nxt_ix_rem, nxt_iy_rem;
   logic [31:0]        nxt_p_addr;
+  logic signed [17:0] nxt_in_y, nxt_in_x;
+  logic signed [18:0] nxt_y_rem_m1, nxt_x_rem_m1;
+  logic signed [17:0] nxt_row_in_y, nxt_row_in_x;
+  logic signed [18:0] nxt_row_y_rem_m1, nxt_row_x_rem_m1;
 
   assign s0_can_advance = (st_q == ST_STREAM) && (!s1_valid_q || s1_can_issue);
 
@@ -557,6 +630,12 @@ module conv_im2col_frontend #(
     end
   endgenerate
 
+  logic [26:0] q_off_hi_p1;
+  logic [4:0]  q_lo_sum;
+  logic        q_lo_carry;
+  logic [31:0] q_pix_off_wrap;
+  logic        s0_ch_wrap;
+
   always_comb begin
     logic [LANES-1:0] mask_tile;
     logic [LANES-1:0] mask_act;
@@ -571,27 +650,21 @@ module conv_im2col_frontend #(
     logic [4:0]       step_bytes_oob, step_bytes_val;
     logic             row_done_tail, row_done_oob, row_done_val;
     logic             ch_wrap_oob, ch_wrap_val;
-    logic [26:0]      q_off_hi_p1;
-    logic [4:0]       q_lo_sum_oob, q_lo_sum_val, q_lo_sum;
-    logic             q_lo_carry_oob, q_lo_carry_val, q_lo_carry;
+    logic [4:0]       q_lo_sum_oob, q_lo_sum_val;
+    logic             q_lo_carry_oob, q_lo_carry_val;
     logic [31:0]      q_off_plus_step;
-    logic [31:0]      q_pix_off_wrap;
     logic [11:0]      ch_rem_hi_m1;
     logic             ch_rem_hi_m1_nz;
     logic [3:0]       ch_lo_diff_oob, ch_lo_diff_val, ch_lo_diff;
     logic             ch_lo_borrow_oob, ch_lo_borrow_val, ch_lo_borrow;
     logic             tile_le_lanes;
     logic             ch_le_lanes;
-    logic             s0_ch_wrap;
     logic             s0_kx_last;
     logic             s0_ox_last;
 
-    // 1) 空间越界判定：与步长/低位加减完全并行，仅在最终 2:1 MUX 汇入
-    s0_in_y        = cur_iy_q + cur_dy_q;
-    s0_in_x        = cur_ix_q + cur_dx_q;
+    // 1) 空间越界判定：直接读取寄存后的符号位（单级 LUT4！）
     s0_past_active = (cur_cols_rem_act_q == '0);
-    s0_oob_coord   = s0_in_y[17] || ($signed({cur_dy_q[17], cur_dy_q}) >= cur_iy_rem_q) ||
-                     s0_in_x[17] || ($signed({cur_dx_q[17], cur_dx_q}) >= cur_ix_rem_q);
+    s0_oob_coord   = cur_in_y_q[17] || cur_in_x_q[17] || cur_y_rem_m1_q[18] || cur_x_rem_m1_q[18];
     s0_is_pad      = s0_past_active || s0_oob_coord;
 
     // 2) 地址（字内字节偏移 s0_byte_off 由下方 generate 显式展开，避免 CARRY4 串入步长路径）
@@ -649,20 +722,57 @@ module conv_im2col_frontend #(
     ch_wrap_oob   = ch_le_lanes   && ((mask_ch   & ~mask_oob)  == '0);
     ch_wrap_val   = ch_le_lanes   && ((mask_ch   & ~mask_val)  == '0);
 
-    step_bytes_oob = c_q.input_s16 ? {step_oob, 1'b0} : {1'b0, step_oob};
-    step_bytes_val = c_q.input_s16 ? {step_val, 1'b0} : {1'b0, step_val};
-
-    {q_lo_carry_oob, q_lo_sum_oob} = {1'b0, cur_q_off_q[4:0]} + {1'b0, step_bytes_oob};
-    {q_lo_carry_val, q_lo_sum_val} = {1'b0, cur_q_off_q[4:0]} + {1'b0, step_bytes_val};
+    // 4-bit 低位加法消除 step_bytes 移位 MUX 串入进位链（s16 加在 [4:1]，s8 加在 [3:0]）
+    begin
+      logic [4:0] q4_oob, q4_val;
+      logic [3:0] q_base4;
+      q_base4 = c_q.input_s16 ? cur_q_off_q[4:1] : cur_q_off_q[3:0];
+      q4_oob  = {1'b0, q_base4} + {1'b0, step_oob};
+      q4_val  = {1'b0, q_base4} + {1'b0, step_val};
+      if (c_q.input_s16) begin
+        q_lo_sum_oob   = {q4_oob[3:0], cur_q_off_q[0]};
+        q_lo_carry_oob = q4_oob[4];
+        q_lo_sum_val   = {q4_val[3:0], cur_q_off_q[0]};
+        q_lo_carry_val = q4_val[4];
+      end else begin
+        q_lo_sum_oob   = {cur_q_off_q[4] ^ q4_oob[4], q4_oob[3:0]};
+        q_lo_carry_oob = cur_q_off_q[4] & q4_oob[4];
+        q_lo_sum_val   = {cur_q_off_q[4] ^ q4_val[4], q4_val[3:0]};
+        q_lo_carry_val = cur_q_off_q[4] & q4_val[4];
+      end
+      step_bytes_oob = 5'd0;
+      step_bytes_val = 5'd0;
+    end
 
     {ch_lo_borrow_oob, ch_lo_diff_oob} = {1'b0, cur_ch_rem_q[3:0]} - {1'b0, step_oob};
     {ch_lo_borrow_val, ch_lo_diff_val} = {1'b0, cur_ch_rem_q[3:0]} - {1'b0, step_val};
 
-    // s0_oob_coord 仅在末端做单级 2:1 选择，将 cur_iy_q -> cur_q_off_q/cur_ch_rem_q 压至 <= 11 级
+    // 并行预计算三路列步进，避免 s0_oob_coord 后串接 RW-bit 加减器
+    begin
+      logic [RW-1:0] col_p_tail, col_p_oob, col_p_val;
+      logic [RW-1:0] rem_a_oob, rem_a_val;
+      logic          row_is_last;
+      col_p_tail = cur_col_q           + RW'(step_tail);
+      col_p_oob  = cur_col_q           + RW'(step_oob);
+      col_p_val  = cur_col_q           + RW'(step_val);
+      rem_t_tail = cur_cols_rem_tile_q - RW'(step_tail);
+      rem_t_oob  = cur_cols_rem_tile_q - RW'(step_oob);
+      rem_t_val  = cur_cols_rem_tile_q - RW'(step_val);
+      rem_a_oob  = cur_cols_rem_act_q  - RW'(step_oob);
+      rem_a_val  = cur_cols_rem_act_q  - RW'(step_val);
+      nxt_col           = s0_past_active ? col_p_tail : (s0_oob_coord ? col_p_oob : col_p_val);
+      nxt_cols_rem_tile = s0_past_active ? rem_t_tail : (s0_oob_coord ? rem_t_oob : rem_t_val);
+      nxt_cols_rem_act  = s0_oob_coord   ? rem_a_oob  : rem_a_val;
+      row_is_last       = (cur_row_q == t_rows_m1_q);
+      s0_tile_last      = s0_past_active ? (row_done_tail && row_is_last) :
+                          (s0_oob_coord  ? (row_done_oob  && row_is_last) :
+                                           (row_done_val  && row_is_last));
+    end
+
+    // s0_oob_coord 仅在末端做单级 2:1 选择
     s0_beat_mask = s0_past_active ? mask_tail     : (s0_oob_coord ? mask_oob         : mask_val);
     s0_step_cols = s0_past_active ? step_tail     : (s0_oob_coord ? step_oob         : step_val);
     s0_row_done  = s0_past_active ? row_done_tail : (s0_oob_coord ? row_done_oob     : row_done_val);
-    s0_tile_last = s0_row_done && (cur_row_q == t_rows_m1_q);
     s0_ch_wrap   = s0_oob_coord ? ch_wrap_oob      : ch_wrap_val;
     q_lo_sum     = s0_oob_coord ? q_lo_sum_oob     : q_lo_sum_val;
     q_lo_carry   = s0_oob_coord ? q_lo_carry_oob   : q_lo_carry_val;
@@ -673,9 +783,30 @@ module conv_im2col_frontend #(
     s0_ox_last = cur_ox_last_q;
 
     // 6) 进位选择拆分 32-bit q 偏移加法 + 独立像素换行加法
-    q_off_hi_p1     = cur_q_off_q[31:5] + 27'd1;
+    begin
+      logic [13:0] q_hi_lo_p1;
+      logic [12:0] q_hi_hi_p1;
+      logic        q_hi_lo_all1;
+      q_hi_lo_p1   = cur_q_off_q[18:5]  + 14'd1;
+      q_hi_hi_p1   = cur_q_off_q[31:19] + 13'd1;
+      q_hi_lo_all1 = &cur_q_off_q[18:5];
+      q_off_hi_p1  = {(q_hi_lo_all1 ? q_hi_hi_p1 : cur_q_off_q[31:19]), q_hi_lo_p1};
+    end
     q_off_plus_step = {(q_lo_carry ? q_off_hi_p1 : cur_q_off_q[31:5]), q_lo_sum};
-    q_pix_off_wrap  = cur_q_pix_off_q + (s0_kx_last ? kx_wrap_bytes_q : dil_x_bytes_q);
+    begin
+      logic [31:0] q_wrap_inc;
+      logic [16:0] qw_lo;
+      logic [15:0] qw_hi0, qw_hi1;
+      q_wrap_inc     = s0_kx_last ? kx_wrap_bytes_q : dil_x_bytes_q;
+      qw_lo          = {1'b0, cur_q_pix_off_q[15:0]} + {1'b0, q_wrap_inc[15:0]};
+      qw_hi0         = cur_q_pix_off_q[31:16]        + q_wrap_inc[31:16];
+      begin
+        logic [16:0] qw_hi1_c;
+        qw_hi1_c = {cur_q_pix_off_q[31:16], 1'b1} + {q_wrap_inc[31:16], 1'b1};
+        qw_hi1   = qw_hi1_c[16:1];
+      end
+      q_pix_off_wrap = {(qw_lo[16] ? qw_hi1 : qw_hi0), qw_lo[15:0]};
+    end
 
     // 7) 借位选择拆分 16-bit 剩余通道数递减（高位减 1 与 s0_step_cols 并行）
     ch_rem_hi_m1    = cur_ch_rem_q[15:4] - 12'd1;
@@ -735,21 +866,100 @@ module conv_im2col_frontend #(
       nxt_iy_rem = cur_iy_rem_q - $signed({3'b000, c_q.stride_h});
       nxt_p_addr = cur_p_addr_q + ox_wrap_bytes_q;
     end
+
+    // 9) 同行内下拍及换行后 (in_y, in_x, y_rem_m1, x_rem_m1) 预计算（3:2 CSA 压平 3 操作数加法）
+    nxt_in_y     = cur_in_y_q;
+    nxt_in_x     = cur_in_x_q;
+    nxt_y_rem_m1 = cur_y_rem_m1_q;
+    nxt_x_rem_m1 = cur_x_rem_m1_q;
+    if (!s0_past_active && s0_ch_wrap) begin
+      if (!s0_kx_last) begin
+        nxt_in_x     = cur_in_x_q + $signed({2'b00, c_q.dilation_w});
+        nxt_x_rem_m1 = cur_x_rem_m1_q - $signed({3'b000, c_q.dilation_w});
+      end else begin
+        nxt_in_x     = cur_ix_q;
+        nxt_x_rem_m1 = cur_ix_rem_q - 19'sd1;
+        nxt_in_y     = cur_in_y_q + $signed({2'b00, c_q.dilation_h});
+        nxt_y_rem_m1 = cur_y_rem_m1_q - $signed({3'b000, c_q.dilation_h});
+      end
+    end
+
+    begin
+      logic [17:0] sw18, sh18, q0dx18, q0dy18;
+      logic [17:0] csa_ix_s, csa_ix_k, csa_iy_s, csa_iy_k;
+      logic [18:0] nsw19, nsh19, nq0dx19, nq0dy19;
+      logic [18:0] csa_xr_s, csa_xr_k, csa_yr_s, csa_yr_k;
+
+      sw18    = {2'b00, c_q.stride_w};
+      sh18    = {2'b00, c_q.stride_h};
+      q0dx18  = saved_q0_dx_q;
+      q0dy18  = saved_q0_dy_q;
+      nsw19   = ~{3'b000, c_q.stride_w};
+      nsh19   = ~{3'b000, c_q.stride_h};
+      nq0dx19 = ~{saved_q0_dx_q[17], saved_q0_dx_q};
+      nq0dy19 = ~{saved_q0_dy_q[17], saved_q0_dy_q};
+
+      csa_ix_s = cur_ix_q ^ sw18 ^ q0dx18;
+      csa_ix_k = {((cur_ix_q[16:0] & sw18[16:0]) | (sw18[16:0] & q0dx18[16:0]) | (cur_ix_q[16:0] & q0dx18[16:0])), 1'b0};
+      csa_iy_s = cur_iy_q ^ sh18 ^ q0dy18;
+      csa_iy_k = {((cur_iy_q[16:0] & sh18[16:0]) | (sh18[16:0] & q0dy18[16:0]) | (cur_iy_q[16:0] & q0dy18[16:0])), 1'b0};
+
+      csa_xr_s = cur_ix_rem_q ^ nsw19 ^ nq0dx19;
+      csa_xr_k = {((cur_ix_rem_q[17:0] & nsw19[17:0]) | (nsw19[17:0] & nq0dx19[17:0]) | (cur_ix_rem_q[17:0] & nq0dx19[17:0])), 1'b1};
+      csa_yr_s = cur_iy_rem_q ^ nsh19 ^ nq0dy19;
+      csa_yr_k = {((cur_iy_rem_q[17:0] & nsh19[17:0]) | (nsh19[17:0] & nq0dy19[17:0]) | (cur_iy_rem_q[17:0] & nq0dy19[17:0])), 1'b1};
+
+      if (!s0_ox_last) begin
+        nxt_row_in_x     = $signed(csa_ix_s + csa_ix_k);
+        nxt_row_x_rem_m1 = $signed(csa_xr_s + csa_xr_k);
+        nxt_row_in_y     = cur_iy_q + saved_q0_dy_q;
+        nxt_row_y_rem_m1 = cur_iy_rem_q + $signed(nq0dy19);
+      end else begin
+        nxt_row_in_x     = saved_q0_dx_q - $signed({2'b00, c_q.pad_left});
+        nxt_row_x_rem_m1 = in_w_plus_pad_left_q + $signed(nq0dx19);
+        nxt_row_in_y     = $signed(csa_iy_s + csa_iy_k);
+        nxt_row_y_rem_m1 = $signed(csa_yr_s + csa_yr_k);
+      end
+    end
   end
 
   // --------------------------------------------------------------------------
   // 10. 1-Tile 与 DWConv 跨 Tap 连续性快速匹配信号 + 时分复用单步 Tap 推进
   // --------------------------------------------------------------------------
-  wire hit_p0     = saved_p0_v_q && (tq_head.p0 == saved_p0_idx_q);
-  wire hit_pn     = saved_pn_v_q && (tq_head.p0 == saved_pn_idx_q);
-  wire hit_p_zero = (tq_head.p0 == 32'd0);
+  // 显式 3 级 LUT6 平衡相等比较（防止 ABC 映射为 7 级 LUT6+MUXF7+MUXF8 链）
+  wire [6:0]  eq_en_vec = {saved_qf_v_q, saved_qt2_v_q, saved_qt1_v_q, saved_qn_v_q, saved_q0_v_q, saved_pn_v_q, saved_p0_v_q};
+  wire [31:0] eq_a_vec [0:6];
+  wire [31:0] eq_b_vec [0:6];
+  assign eq_a_vec[0] = tq_head.p0; assign eq_b_vec[0] = saved_p0_idx_q;
+  assign eq_a_vec[1] = tq_head.p0; assign eq_b_vec[1] = saved_pn_idx_q;
+  assign eq_a_vec[2] = tq_head.q0; assign eq_b_vec[2] = saved_q0_idx_q;
+  assign eq_a_vec[3] = tq_head.q0; assign eq_b_vec[3] = saved_qn_idx_q;
+  assign eq_a_vec[4] = tq_head.q0; assign eq_b_vec[4] = saved_qt1_idx_q;
+  assign eq_a_vec[5] = tq_head.q0; assign eq_b_vec[5] = saved_qt2_idx_q;
+  assign eq_a_vec[6] = tq_head.q0; assign eq_b_vec[6] = saved_qf_idx_q;
+
+  wire [6:0] eq_hit_vec;
+  for (genvar k = 0; k < 7; k++) begin : g_hit_eq32
+    (* keep = "true" *) wire [10:0] g_c;
+    for (genvar i = 0; i < 10; i++) begin : g_grp
+      assign g_c[i] = (eq_a_vec[k][i*3 +: 3] == eq_b_vec[k][i*3 +: 3]);
+    end
+    assign g_c[10] = (eq_a_vec[k][31:30] == eq_b_vec[k][31:30]) && eq_en_vec[k];
+    (* keep = "true" *) wire r0 = &g_c[5:0];
+    (* keep = "true" *) wire r1 = &g_c[10:6];
+    assign eq_hit_vec[k] = r0 && r1;
+  end
+
+  (* keep = "true" *) wire hit_p0     = eq_hit_vec[0];
+  (* keep = "true" *) wire hit_pn     = eq_hit_vec[1];
+  (* keep = "true" *) wire hit_p_zero = (tq_head.p0 == 32'd0);
   wire hit_p_any  = hit_p0 || hit_pn || hit_p_zero;
 
-  wire hit_q0     = saved_q0_v_q  && (tq_head.q0 == saved_q0_idx_q);
-  wire hit_qn     = saved_qn_v_q  && (tq_head.q0 == saved_qn_idx_q);
-  wire hit_qt1    = saved_qt1_v_q && (tq_head.q0 == saved_qt1_idx_q);
-  wire hit_qt2    = saved_qt2_v_q && (tq_head.q0 == saved_qt2_idx_q);
-  wire hit_qf     = saved_qf_v_q  && (tq_head.q0 == saved_qf_idx_q);
+  (* keep = "true" *) wire hit_q0     = eq_hit_vec[2];
+  (* keep = "true" *) wire hit_qn     = eq_hit_vec[3];
+  (* keep = "true" *) wire hit_qt1    = eq_hit_vec[4];
+  (* keep = "true" *) wire hit_qt2    = eq_hit_vec[5];
+  (* keep = "true" *) wire hit_qf     = eq_hit_vec[6];
   wire hit_q_tap0 = (tq_head.q0[31:16] == 16'd0) && (tq_head.q0[15:0] < c_q.group_c);
   wire hit_q_any  = hit_q0 || hit_qn || hit_qt1 || hit_qt2 || hit_qf || hit_q_tap0;
 
@@ -822,6 +1032,78 @@ module conv_im2col_frontend #(
   assign tile_error = tile_error_q;
   assign error      = error_q;
   assign busy       = !cfg_ready;
+
+  // ST_IDLE 全命中快速启动的初始坐标和（7+11 进位选择，压缩至 <= 11 级）
+  logic signed [17:0] idle_init_in_y, idle_init_in_x;
+  logic signed [18:0] idle_init_y_rem_m1, idle_init_x_rem_m1;
+  wire [31:0] q_off_plus_step_k = {(q_lo_carry ? q_off_hi_p1 : cur_q_off_q[31:5]), q_lo_sum};
+  (* keep = "true" *) wire [31:0] nxt_q_off_k = s0_past_active ? cur_q_off_q : (s0_ch_wrap ? q_pix_off_wrap : q_off_plus_step_k);
+  (* keep = "true" *) wire [31:0] idle_q_off_k      = hit_q0  ? saved_q0_off_q  :
+                                                      hit_qn  ? saved_qn_off_q  :
+                                                      hit_qt1 ? saved_qt1_off_q :
+                                                      hit_qt2 ? saved_qt2_off_q :
+                                                      hit_qf  ? saved_qf_off_q  : tap0_off;
+  (* keep = "true" *) wire [31:0] cur_q_off_other_k = (st_q == ST_IDLE) ? idle_q_off_k :
+                                                      ((st_q == ST_QT2_CHECK) ? saved_qt2_off_q : saved_q0_off_q);
+
+  always_comb begin
+    logic signed [17:0] iy_s, ix_s, dy_s, dx_s;
+    logic signed [18:0] iyr_s, ixr_s, ndy19, ndx19;
+    logic [7:0]  iny_lo, inx_lo, yrm_lo, xrm_lo;
+    logic [10:0] iny_h0, inx_h0;
+    logic [11:0] iny_h1c, inx_h1c, yrm_h0, xrm_h0;
+    logic [12:0] yrm_h1c, xrm_h1c;
+
+    if (hit_p0) begin
+      iy_s = saved_p0_iy_q; ix_s = saved_p0_ix_q;
+      iyr_s = saved_p0_iy_rem_q; ixr_s = saved_p0_ix_rem_q;
+    end else if (hit_pn) begin
+      iy_s = saved_pn_iy_q; ix_s = saved_pn_ix_q;
+      iyr_s = saved_pn_iy_rem_q; ixr_s = saved_pn_ix_rem_q;
+    end else begin
+      iy_s = -$signed({2'b00, c_q.pad_top});
+      ix_s = -$signed({2'b00, c_q.pad_left});
+      iyr_s = in_h_plus_pad_top_q;
+      ixr_s = in_w_plus_pad_left_q;
+    end
+
+    if (hit_q0) begin
+      dy_s = saved_q0_dy_q; dx_s = saved_q0_dx_q;
+    end else if (hit_qn) begin
+      dy_s = saved_qn_dy_q; dx_s = saved_qn_dx_q;
+    end else if (hit_qt1) begin
+      dy_s = saved_qt1_dy_q; dx_s = saved_qt1_dx_q;
+    end else if (hit_qt2) begin
+      dy_s = saved_qt2_dy_q; dx_s = saved_qt2_dx_q;
+    end else if (hit_qf) begin
+      dy_s = saved_qf_dy_q; dx_s = saved_qf_dx_q;
+    end else begin
+      dy_s = 18'sd0; dx_s = 18'sd0;
+    end
+
+    ndy19 = $signed(~{dy_s[17], dy_s});
+    ndx19 = $signed(~{dx_s[17], dx_s});
+
+    iny_lo  = {1'b0, iy_s[6:0]}        + {1'b0, dy_s[6:0]};
+    iny_h0  = iy_s[17:7]               + dy_s[17:7];
+    iny_h1c = {iy_s[17:7], 1'b1}       + {dy_s[17:7], 1'b1};
+    idle_init_in_y = $signed({(iny_lo[7] ? iny_h1c[11:1] : iny_h0), iny_lo[6:0]});
+
+    inx_lo  = {1'b0, ix_s[6:0]}        + {1'b0, dx_s[6:0]};
+    inx_h0  = ix_s[17:7]               + dx_s[17:7];
+    inx_h1c = {ix_s[17:7], 1'b1}       + {dx_s[17:7], 1'b1};
+    idle_init_in_x = $signed({(inx_lo[7] ? inx_h1c[11:1] : inx_h0), inx_lo[6:0]});
+
+    yrm_lo  = {1'b0, iyr_s[6:0]}       + {1'b0, ndy19[6:0]};
+    yrm_h0  = iyr_s[18:7]              + ndy19[18:7];
+    yrm_h1c = {iyr_s[18:7], 1'b1}      + {ndy19[18:7], 1'b1};
+    idle_init_y_rem_m1 = $signed({(yrm_lo[7] ? yrm_h1c[12:1] : yrm_h0), yrm_lo[6:0]});
+
+    xrm_lo  = {1'b0, ixr_s[6:0]}       + {1'b0, ndx19[6:0]};
+    xrm_h0  = ixr_s[18:7]              + ndx19[18:7];
+    xrm_h1c = {ixr_s[18:7], 1'b1}      + {ndx19[18:7], 1'b1};
+    idle_init_x_rem_m1 = $signed({(xrm_lo[7] ? xrm_h1c[12:1] : xrm_h0), xrm_lo[6:0]});
+  end
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -910,6 +1192,8 @@ module conv_im2col_frontend #(
       cur_cols_rem_tile_q    <= '0; cur_cols_rem_act_q <= '0;
       cur_oy_q               <= 16'd0; cur_ox_q <= 16'd0; cur_ox_last_q <= 1'b0;
       cur_iy_q               <= 18'sd0; cur_ix_q <= 18'sd0;
+      cur_in_y_q             <= 18'sd0; cur_in_x_q <= 18'sd0;
+      cur_y_rem_m1_q         <= 19'sd0; cur_x_rem_m1_q <= 19'sd0;
       cur_iy_rem_q           <= 19'sd0; cur_ix_rem_q <= 19'sd0;
       cur_p_addr_q           <= 32'd0;
       cur_ky_q               <= 16'd0; cur_kx_q <= 16'd0; cur_kx_last_q <= 1'b0;
@@ -925,6 +1209,7 @@ module conv_im2col_frontend #(
         meta_fifo_q[i] <= '0;
       end
       meta_wptr_q            <= '0; meta_rptr_q <= '0; meta_cnt_q <= '0;
+      meta_head_q            <= '0;
       tq_head_q              <= '0; tq_next_q <= '0;
       tq_cnt_q               <= 2'd0;
       div_start              <= 1'b0;
@@ -951,6 +1236,29 @@ module conv_im2col_frontend #(
       end
       if (meta_pop) begin
         meta_rptr_q <= meta_rptr_q + META_AW'(1);
+        if ((meta_cnt_q == (META_AW+1)'(1)) && s1_can_issue) begin
+          meta_head_q <= beat_meta_t'{
+            slot:     s1_slot_q,
+            row:      s1_row_q,
+            col:      s1_col_q,
+            mask:     s1_mask_q,
+            byte_off: s1_byte_off_q,
+            is_pad:   s1_is_pad_q,
+            last:     s1_last_q
+          };
+        end else begin
+          meta_head_q <= meta_fifo_q[meta_rptr_q + META_AW'(1)];
+        end
+      end else if (meta_empty && s1_can_issue) begin
+        meta_head_q <= beat_meta_t'{
+          slot:     s1_slot_q,
+          row:      s1_row_q,
+          col:      s1_col_q,
+          mask:     s1_mask_q,
+          byte_off: s1_byte_off_q,
+          is_pad:   s1_is_pad_q,
+          last:     s1_last_q
+        };
       end
       meta_cnt_q <= meta_cnt_q + {{META_AW{1'b0}}, s1_can_issue} - {{META_AW{1'b0}}, meta_pop};
 
@@ -958,23 +1266,9 @@ module conv_im2col_frontend #(
       case ({tq_push, tq_pop})
         2'b10: begin
           if (tq_cnt_q == 2'd0) begin
-            tq_head_q <= tile_desc_t'{
-              p0:     tile_p0,
-              q0:     tile_q0,
-              rows:   tile_rows,
-              cols:   tile_cols,
-              slot:   tile_slot,
-              narrow: tile_narrow
-            };
+            tq_head_q <= tq_in_desc;
           end else begin
-            tq_next_q <= tile_desc_t'{
-              p0:     tile_p0,
-              q0:     tile_q0,
-              rows:   tile_rows,
-              cols:   tile_cols,
-              slot:   tile_slot,
-              narrow: tile_narrow
-            };
+            tq_next_q <= tq_in_desc;
           end
           tq_cnt_q <= tq_cnt_q + 2'd1;
         end
@@ -984,24 +1278,10 @@ module conv_im2col_frontend #(
         end
         2'b11: begin
           if (tq_cnt_q == 2'd1) begin
-            tq_head_q <= tile_desc_t'{
-              p0:     tile_p0,
-              q0:     tile_q0,
-              rows:   tile_rows,
-              cols:   tile_cols,
-              slot:   tile_slot,
-              narrow: tile_narrow
-            };
+            tq_head_q <= tq_in_desc;
           end else begin
             tq_head_q <= tq_next_q;
-            tq_next_q <= tile_desc_t'{
-              p0:     tile_p0,
-              q0:     tile_q0,
-              rows:   tile_rows,
-              cols:   tile_cols,
-              slot:   tile_slot,
-              narrow: tile_narrow
-            };
+            tq_next_q <= tq_in_desc;
           end
         end
         default: ;
@@ -1017,7 +1297,8 @@ module conv_im2col_frontend #(
         stream_err_q <= 1'b1;
         tile_error_q <= 1'b1;
         error_q      <= 1'b1;
-      end else if (out_wr_fire && meta_head.last) begin
+      end
+      if (out_wr_fire && meta_head.last) begin
         tile_done_q  <= 1'b1;
       end
 
@@ -1111,7 +1392,7 @@ module conv_im2col_frontend #(
               t_slot_q        <= tq_head.slot;
               t_narrow_q      <= tq_head.narrow;
               t_qn_idx_q      <= tq_head.q0 + {{(32-RW){1'b0}}, tile_cols_eff};
-              t_qn_valid_q    <= (tile_rem_q > {{(32-RW){1'b0}}, tile_cols_eff});
+              t_qn_valid_q    <= tq_head.q_has_more;
               t_pn_idx_q      <= tile_p_end_32;
               t_pn_valid_q    <= tile_p_has_more;
 
@@ -1235,45 +1516,44 @@ module conv_im2col_frontend #(
                   cur_ch_rem_q       <= saved_q0_ch_rem_q;
                   cur_ch_rem_hi_nz_q <= saved_q0_ch_rem_hi_nz_q;
                   cur_dy_q           <= saved_q0_dy_q; cur_dx_q <= saved_q0_dx_q;
-                  cur_q_off_q        <= saved_q0_off_q;
                   cur_q_pix_off_q    <= saved_q0_pix_off_q;
                 end else if (hit_qn) begin
                   cur_ky_q           <= saved_qn_ky_q; cur_kx_q <= saved_qn_kx_q; cur_kx_last_q <= saved_qn_kx_last_q;
                   cur_ch_rem_q       <= saved_qn_ch_rem_q;
                   cur_ch_rem_hi_nz_q <= saved_qn_ch_rem_hi_nz_q;
                   cur_dy_q           <= saved_qn_dy_q; cur_dx_q <= saved_qn_dx_q;
-                  cur_q_off_q        <= saved_qn_off_q;
                   cur_q_pix_off_q    <= saved_qn_pix_off_q;
                 end else if (hit_qt1) begin
                   cur_ky_q           <= saved_qt1_ky_q; cur_kx_q <= saved_qt1_kx_q; cur_kx_last_q <= saved_qt1_kx_last_q;
                   cur_ch_rem_q       <= saved_qt1_ch_rem_q;
                   cur_ch_rem_hi_nz_q <= saved_qt1_ch_rem_hi_nz_q;
                   cur_dy_q           <= saved_qt1_dy_q; cur_dx_q <= saved_qt1_dx_q;
-                  cur_q_off_q        <= saved_qt1_off_q;
                   cur_q_pix_off_q    <= saved_qt1_pix_off_q;
                 end else if (hit_qt2) begin
                   cur_ky_q           <= saved_qt2_ky_q; cur_kx_q <= saved_qt2_kx_q; cur_kx_last_q <= saved_qt2_kx_last_q;
                   cur_ch_rem_q       <= saved_qt2_ch_rem_q;
                   cur_ch_rem_hi_nz_q <= saved_qt2_ch_rem_hi_nz_q;
                   cur_dy_q           <= saved_qt2_dy_q; cur_dx_q <= saved_qt2_dx_q;
-                  cur_q_off_q        <= saved_qt2_off_q;
                   cur_q_pix_off_q    <= saved_qt2_pix_off_q;
                 end else if (hit_qf) begin
                   cur_ky_q           <= saved_qf_ky_q; cur_kx_q <= saved_qf_kx_q; cur_kx_last_q <= saved_qf_kx_last_q;
                   cur_ch_rem_q       <= saved_qf_ch_rem_q;
                   cur_ch_rem_hi_nz_q <= saved_qf_ch_rem_hi_nz_q;
                   cur_dy_q           <= saved_qf_dy_q; cur_dx_q <= saved_qf_dx_q;
-                  cur_q_off_q        <= saved_qf_off_q;
                   cur_q_pix_off_q    <= saved_qf_pix_off_q;
                 end else begin
                   cur_ky_q           <= 16'd0; cur_kx_q <= 16'd0; cur_kx_last_q <= (kernel_w_m1_q == 16'd0);
                   cur_ch_rem_q       <= tap0_ch_rem;
                   cur_ch_rem_hi_nz_q <= tap0_ch_rem_hi_nz;
                   cur_dy_q           <= 18'sd0; cur_dx_q <= 18'sd0;
-                  cur_q_off_q        <= tap0_off;
                   cur_q_pix_off_q    <= 32'd0;
                 end
+                cur_q_off_q        <= cur_q_off_other_k;
 
+                cur_in_y_q     <= idle_init_in_y;
+                cur_in_x_q     <= idle_init_in_x;
+                cur_y_rem_m1_q <= idle_init_y_rem_m1;
+                cur_x_rem_m1_q <= idle_init_x_rem_m1;
                 st_q <= ST_STREAM;
               end else if (!hit_p_any) begin
                 div_start    <= 1'b1;
@@ -1495,7 +1775,11 @@ module conv_im2col_frontend #(
             cur_ch_rem_hi_nz_q <= saved_q0_ch_rem_hi_nz_q;
             cur_dy_q           <= saved_q0_dy_q;
             cur_dx_q           <= saved_q0_dx_q;
-            cur_q_off_q        <= saved_q0_off_q;
+            cur_in_y_q         <= saved_p0_iy_q + saved_q0_dy_q;
+            cur_in_x_q         <= saved_p0_ix_q + saved_q0_dx_q;
+            cur_y_rem_m1_q     <= saved_p0_iy_rem_q + $signed(~{saved_q0_dy_q[17], saved_q0_dy_q});
+            cur_x_rem_m1_q     <= saved_p0_ix_rem_q + $signed(~{saved_q0_dx_q[17], saved_q0_dx_q});
+            cur_q_off_q        <= cur_q_off_other_k;
             cur_q_pix_off_q    <= saved_q0_pix_off_q;
 
             cur_row_q           <= '0;
@@ -1572,15 +1856,19 @@ module conv_im2col_frontend #(
                 cur_ch_rem_hi_nz_q  <= saved_q0_ch_rem_hi_nz_q;
                 cur_dy_q            <= saved_q0_dy_q;
                 cur_dx_q            <= saved_q0_dx_q;
-                cur_q_off_q         <= saved_q0_off_q;
+                cur_in_y_q          <= nxt_row_in_y;
+                cur_in_x_q          <= nxt_row_in_x;
+                cur_y_rem_m1_q      <= nxt_row_y_rem_m1;
+                cur_x_rem_m1_q      <= nxt_row_x_rem_m1;
+                cur_q_off_q         <= cur_q_off_other_k;
                 cur_q_pix_off_q     <= saved_q0_pix_off_q;
               end
             end else begin
               // 同行内推进 q
-              cur_col_q           <= cur_col_q + RW'(s0_step_cols);
-              cur_cols_rem_tile_q <= cur_cols_rem_tile_q - RW'(s0_step_cols);
+              cur_col_q           <= nxt_col;
+              cur_cols_rem_tile_q <= nxt_cols_rem_tile;
               if (!s0_past_active) begin
-                cur_cols_rem_act_q <= cur_cols_rem_act_q - RW'(s0_step_cols);
+                cur_cols_rem_act_q <= nxt_cols_rem_act;
               end
               cur_ky_q           <= nxt_ky;
               cur_kx_q           <= nxt_kx;
@@ -1589,7 +1877,11 @@ module conv_im2col_frontend #(
               cur_ch_rem_hi_nz_q <= nxt_ch_rem_hi_nz;
               cur_dy_q           <= nxt_dy;
               cur_dx_q           <= nxt_dx;
-              cur_q_off_q        <= nxt_q_off;
+              cur_in_y_q         <= nxt_in_y;
+              cur_in_x_q         <= nxt_in_x;
+              cur_y_rem_m1_q     <= nxt_y_rem_m1;
+              cur_x_rem_m1_q     <= nxt_x_rem_m1;
+              cur_q_off_q        <= nxt_q_off_k;
               cur_q_pix_off_q    <= nxt_q_pix_off;
             end
           end
@@ -1630,7 +1922,11 @@ module conv_im2col_frontend #(
             cur_ch_rem_hi_nz_q      <= saved_qt2_ch_rem_hi_nz_q;
             cur_dy_q                <= saved_qt2_dy_q;
             cur_dx_q                <= saved_qt2_dx_q;
-            cur_q_off_q             <= saved_qt2_off_q;
+            cur_in_y_q              <= saved_p0_iy_q + saved_qt2_dy_q;
+            cur_in_x_q              <= saved_p0_ix_q + saved_qt2_dx_q;
+            cur_y_rem_m1_q          <= saved_p0_iy_rem_q + $signed(~{saved_qt2_dy_q[17], saved_qt2_dy_q});
+            cur_x_rem_m1_q          <= saved_p0_ix_rem_q + $signed(~{saved_qt2_dx_q[17], saved_qt2_dx_q});
+            cur_q_off_q             <= cur_q_off_other_k;
             cur_q_pix_off_q         <= saved_qt2_pix_off_q;
             st_q                    <= ST_STREAM;
           end else begin
