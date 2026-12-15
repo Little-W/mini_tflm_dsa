@@ -131,6 +131,7 @@ module ps_result_ring_bridge #(
     logic [SEG_CNT_W-1:0]       seg_cnt_q;
     logic                       seg_wr_open_q;
     logic [p_ps_addr_width-1:0] seg_wr_expect_addr_q;
+    logic [p_ps_addr_width-1:0] ws_inplace_addr_q;  // 预寄存 WS 原地读地址，消除 RAMD32+减法+加法 9 级输出路径
 
     // IS 转置分块槽位状态与预计算寄存器（同拍更新、0-cycle-delta）
     logic [SLOT_W-1:0]      is_wr_slot_q;
@@ -286,9 +287,8 @@ module ps_result_ring_bridge #(
     wire logic                       seg_push           = seg_push_no_pop || (ws_inplace_wr && seg_pop && seg_cnt_eq1_q);
     wire logic                       seg_cnt_inc        = seg_push_no_pop && !seg_pop;
     wire logic                       seg_cnt_dec        = seg_pop && (!ws_inplace_wr || (!seg_cnt_eq1_q && seg_can_extend_base));
-    wire logic [ROW_W-1:0]           ws_inplace_off     = ws_rd_idx - seg_start_ptr_q[seg_rd_ptr_q];
     wire logic [p_ps_addr_width-1:0] ws_rd_addr         = ws_rd_inplace_q ?
-        (seg_base_q[seg_rd_ptr_q] + p_ps_addr_width'(ws_inplace_off)) :
+        ws_inplace_addr_q :
         (i_ring_base_addr + p_ps_addr_width'(ws_rd_idx));
 
     // 读口地址与使能生成（IS 模式 4-bank 并发转置读，WS 模式按 p_compute_lanes 并发读 1/2/4 bank，DW 不读 SRAM）
@@ -296,24 +296,25 @@ module ps_result_ring_bridge #(
     logic [3:0] ram_rd_en_pre;
     always_comb begin
         logic [3:0] is_rd_row_off;
-        logic [3:0] is_rd_row_eff;
+        logic       is_rd_row_valid;
         logic [4:0] is_rd_lo_sum;
-        is_rd_row_off = 4'd0;
-        is_rd_row_eff = 4'd0;
-        is_rd_lo_sum  = 5'd0;
-        ram_rd_en_pre = 4'b0000;
+        is_rd_row_off   = 4'd0;
+        is_rd_row_valid = 1'b0;
+        is_rd_lo_sum    = 5'd0;
+        ram_rd_en_pre   = 4'b0000;
         for (int b = 0; b < 4; b++) begin
             o_ram_rd_addr_int[b] = i_ring_base_addr;
         end
         for (int b = 0; b < 4; b++) begin
-            is_rd_row_off = {is_sram_batch4, 2'(2'(b) - is_sram_g)};
-            is_rd_row_eff = (is_rd_row_off <= is_rd_last_row_q) ? is_rd_row_off : 4'd0;
-            is_rd_lo_sum  = {1'b0, is_rd_base_lo_q} + {1'b0, is_rd_row_eff};
+            // 比较与 4-bit 加法并行执行，避免比较器串入地址加法进位链
+            is_rd_row_off   = {is_sram_batch4, 2'(2'(b) - is_sram_g)};
+            is_rd_row_valid = (is_rd_row_off <= is_rd_last_row_q);
+            is_rd_lo_sum    = {1'b0, is_rd_base_lo_q} + {1'b0, is_rd_row_off};
             if (i_is_mode) begin
-                o_ram_rd_addr_int[b] = {
+                o_ram_rd_addr_int[b] = is_rd_row_valid ? {
                     is_rd_lo_sum[4] ? is_rd_base_hi_p1_q : is_rd_base_hi_q,
                     is_rd_lo_sum[3:0]
-                };
+                } : {is_rd_base_hi_q, is_rd_base_lo_q};
             end else begin
                 o_ram_rd_addr_int[b] = ws_rd_addr;
             end
@@ -514,6 +515,7 @@ module ps_result_ring_bridge #(
             seg_cnt_q            <= '0;
             seg_wr_open_q        <= 1'b0;
             seg_wr_expect_addr_q <= '0;
+            ws_inplace_addr_q    <= '0;
             is_wr_slot_q         <= '0;
             is_wr_row_q          <= '0;
             is_rd_slot_q         <= '0;
@@ -630,6 +632,15 @@ module ps_result_ring_bridge #(
             end
             if (seg_pop) begin
                 seg_rd_ptr_q <= seg_rd_ptr_q + SEG_PTR_W'(1);
+                if (ws_inplace_wr && seg_cnt_eq1_q) begin
+                    ws_inplace_addr_q <= i_gemm_inplace_addr;
+                end else begin
+                    ws_inplace_addr_q <= seg_base_q[seg_rd_ptr_q + SEG_PTR_W'(1)];
+                end
+            end else if (ws_inplace_rd_done) begin
+                ws_inplace_addr_q <= ws_inplace_addr_q + p_ps_addr_width'(1);
+            end else if (ws_inplace_wr && (seg_cnt_q == '0)) begin
+                ws_inplace_addr_q <= i_gemm_inplace_addr;
             end
             seg_cnt_q            <= seg_cnt_n;
             ws_seg_ready_q       <= ws_seg_ready_n;
