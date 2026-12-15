@@ -134,6 +134,7 @@ module kernel_loader #(
   logic                        buf_store_weight_req;
   logic signed [DATA_WIDTH-1:0] buf_weight_out [SIZE];
 	  logic                        dma_done, raw_dma_done;
+  logic                        row_emit_done_q;
 	  assign load_weight_done = dma_done;
 
   typedef struct packed {
@@ -638,7 +639,6 @@ module kernel_loader #(
   logic signed [DATA_WIDTH-1:0] row_acc_data [SIZE];
   logic row_finish_q;
   logic row_emit_valid_q;
-  logic row_emit_done_q;
   logic row_emit_slot_q;
   logic [$clog2(SIZE)-1:0] row_emit_idx_q;
   logic [p_dimension_width-1:0] row_emit_logical_cols_q;
