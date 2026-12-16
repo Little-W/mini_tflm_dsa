@@ -381,10 +381,32 @@ module npu_local_sram_router #(
             assign o_sp_rd_en   = sram_re;
             assign o_sp_rd_addr = SP_ADDR_WIDTH'(sram_raddr[SRAM_ADDR_W-1:1]);
 
-            assign o_sp_wr_en   = w_local_fire;
-            assign o_sp_wr_addr = SP_ADDR_WIDTH'(wr_w_beat_addr[SRAM_ADDR_W-1:1]);
-            assign o_sp_wr_data = {s_axi_wdata, s_axi_wdata};
-            assign o_sp_wr_mask = wr_w_beat_addr[0] ? {s_axi_wstrb, 8'h00} : {8'h00, s_axi_wstrb};
+            // 本地 SRAM 写端口单拍寄存切分：切断 W 通道至 24x BRAM DIBDI 的跨芯片长路径
+            logic                     sp_wr_en_q;
+            logic [SP_ADDR_WIDTH-1:0] sp_wr_addr_q;
+            logic [BUS_WIDTH-1:0]     sp_wr_data_q;
+            logic [15:0]              sp_wr_mask_q;
+
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    sp_wr_en_q <= 1'b0;
+                end else begin
+                    sp_wr_en_q <= w_local_fire;
+                end
+            end
+
+            always_ff @(posedge clk) begin
+                if (w_local_fire) begin
+                    sp_wr_addr_q <= SP_ADDR_WIDTH'(wr_w_beat_addr[SRAM_ADDR_W-1:1]);
+                    sp_wr_data_q <= s_axi_wdata;
+                    sp_wr_mask_q <= wr_w_beat_addr[0] ? {s_axi_wstrb, 8'h00} : {8'h00, s_axi_wstrb};
+                end
+            end
+
+            assign o_sp_wr_en   = sp_wr_en_q;
+            assign o_sp_wr_addr = sp_wr_addr_q;
+            assign o_sp_wr_data = {sp_wr_data_q, sp_wr_data_q};
+            assign o_sp_wr_mask = sp_wr_mask_q;
 
             // 读队列数据阵列独立无异步复位块，消除 Synth 8-7137 / Synth 8-4767
             always_ff @(posedge clk) begin

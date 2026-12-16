@@ -439,6 +439,39 @@ module vec_requant #(
         assign parameter_index[word]              = quant_rsp_idx + QBUF_IDX_W'(word);
     end
 
+    // 参数解包至参数表写端口的单拍流水寄存：切断 DMA 读返回到 u_is_mul/u_is_amt 的组合路径
+    logic                        param_wr_vld_q;
+    logic                        param_drain_q;
+    logic                        param_wr_is_mode_q;
+    logic                        param_wr_is_mul_q;
+    logic [PARAM_BANKS-1:0]      param_wr_lane_en_q;
+    logic [QBUF_IDX_W-1:0]       param_wr_idx_q [PARAM_BANKS];
+    logic signed [31:0]          param_wr_mul_q [PARAM_BANKS];
+    logic [6:0]                  param_wr_amt_q [PARAM_BANKS];
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            param_wr_vld_q <= 1'b0;
+        end else if (init_cfg) begin
+            param_wr_vld_q <= 1'b0;
+        end else begin
+            param_wr_vld_q <= rsp_hskd;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rsp_hskd) begin
+            param_wr_is_mode_q <= is_mode_r;
+            param_wr_is_mul_q  <= (load_phase == PH_MUL);
+            for (int word = 0; word < PARAM_BANKS; word++) begin
+                param_wr_lane_en_q[word] <= ((32'(rd_beats_cnt) + 32'(word)) < 32'(beats_expect));
+                param_wr_idx_q[word]     <= parameter_index[word];
+                param_wr_mul_q[word]     <= parameter_product_multiplier[word];
+                param_wr_amt_q[word]     <= parameter_product_amount[word];
+            end
+        end
+    end
+
     // WS / DW 共享紧凑存储（DW 槽 0 复用 ws_mul_q/ws_amt_q，槽 1 独立缓存以支持 2-entry DW 队列）
     logic signed [31:0] ws_mul_q       [VLEN];
     logic [6:0]         ws_amt_q       [VLEN];
@@ -457,11 +490,11 @@ module vec_requant #(
                     dw_amt_slot1_q[lane] <= i_dw_param_right[lane];
                 end
             end
-        end else if (rsp_hskd && !is_mode_r) begin
+        end else if (param_wr_vld_q && !param_wr_is_mode_q) begin
             for (int word = 0; word < PARAM_BANKS; word++) begin
-                if ((32'(rd_beats_cnt) + 32'(word)) < 32'(beats_expect)) begin
-                    if (load_phase == PH_MUL) ws_mul_q[VLEN_IDX_W'(parameter_index[word])] <= parameter_product_multiplier[word];
-                    else                      ws_amt_q[VLEN_IDX_W'(parameter_index[word])] <= parameter_product_amount[word];
+                if (param_wr_lane_en_q[word]) begin
+                    if (param_wr_is_mul_q) ws_mul_q[VLEN_IDX_W'(param_wr_idx_q[word])] <= param_wr_mul_q[word];
+                    else                   ws_amt_q[VLEN_IDX_W'(param_wr_idx_q[word])] <= param_wr_amt_q[word];
                 end
             end
         end
@@ -489,14 +522,14 @@ module vec_requant #(
             wr_mul    = '0;
             wr_amt    = '0;
             for (int word = 0; word < PARAM_BANKS; word++) begin
-                if (rsp_hskd && is_mode_r &&
-                    (32'(rd_beats_cnt) + 32'(word)) < 32'(beats_expect) &&
-                    (int'(parameter_index[word]) % IS_BANKS) == bank) begin
-                    wr_en_mul = (load_phase == PH_MUL);
-                    wr_en_amt = (load_phase != PH_MUL);
-                    wr_addr   = IS_BANK_ADDR_W'(parameter_index[word] / IS_BANKS);
-                    wr_mul    = parameter_product_multiplier[word];
-                    wr_amt    = parameter_product_amount[word];
+                if (param_wr_vld_q && param_wr_is_mode_q &&
+                    param_wr_lane_en_q[word] &&
+                    (int'(param_wr_idx_q[word]) % IS_BANKS) == bank) begin
+                    wr_en_mul = param_wr_is_mul_q;
+                    wr_en_amt = !param_wr_is_mul_q;
+                    wr_addr   = IS_BANK_ADDR_W'(param_wr_idx_q[word] / IS_BANKS);
+                    wr_mul    = param_wr_mul_q[word];
+                    wr_amt    = param_wr_amt_q[word];
                 end
             end
         end
@@ -686,6 +719,7 @@ module vec_requant #(
             state                 <= IDLE;
             load_phase            <= PH_MUL;
             quant_params_valid_q  <= 1'b0;
+            param_drain_q         <= 1'b0;
             cmd_busy              <= 1'b0;
             cmd_valid_r           <= 1'b0;
             cmd_has_more_r        <= 1'b0;
@@ -696,6 +730,7 @@ module vec_requant #(
             state                 <= IDLE;
             load_phase            <= PH_MUL;
             quant_params_valid_q  <= cfg_per_channel_eff ? 1'b0 : 1'b1;
+            param_drain_q         <= 1'b0;
             cmd_busy              <= 1'b0;
             cmd_valid_r           <= 1'b0;
             cmd_has_more_r        <= 1'b0;
@@ -739,7 +774,12 @@ module vec_requant #(
                 end
 
                 LOAD: begin
-                    if (!load_meta_valid) begin
+                    if (param_drain_q) begin
+                        param_drain_q        <= 1'b0;
+                        quant_params_valid_q <= 1'b1;
+                        load_meta_valid      <= 1'b0;
+                        state                <= IDLE;
+                    end else if (!load_meta_valid) begin
                         load_meta_valid  <= 1'b1;
                         load_quant_req_q <= 1'b1;
                     end else if (!cmd_busy) begin
@@ -766,9 +806,7 @@ module vec_requant #(
                                 end
                             end else begin
                                 if (!cmd_has_more_r) begin
-                                    quant_params_valid_q <= 1'b1;
-                                    load_meta_valid      <= 1'b0;
-                                    state                <= IDLE;
+                                    param_drain_q <= 1'b1;
                                 end
                             end
                         end

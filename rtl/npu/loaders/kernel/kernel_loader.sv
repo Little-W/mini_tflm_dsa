@@ -663,9 +663,32 @@ module kernel_loader #(
       logic       zo_h_tile_flip;
       logic [SIZE-1:0] zo_z_eff;
 
-      assign o_zo_lfsr_step = i_zo_perturb_en && dma_row_valid;
+      // 本地寄存静态 ZO 配置信号，切断跨芯片控制布线长路径
+      logic       zo_perturb_en_q;
+      logic       zo_rwh_en_q;
+      logic       zo_coord_en_q;
+      logic       zo_mu_sel_q;
+      logic [5:0] zo_h_idx_q;
+
+      always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          zo_perturb_en_q <= 1'b0;
+          zo_rwh_en_q     <= 1'b0;
+          zo_coord_en_q   <= 1'b0;
+          zo_mu_sel_q     <= 1'b0;
+          zo_h_idx_q      <= 6'd0;
+        end else begin
+          zo_perturb_en_q <= i_zo_perturb_en;
+          zo_rwh_en_q     <= i_zo_rwh_en;
+          zo_coord_en_q   <= i_zo_coord_en;
+          zo_mu_sel_q     <= i_zo_mu_sel;
+          zo_h_idx_q      <= i_zo_h_idx;
+        end
+      end
+
+      assign o_zo_lfsr_step = zo_perturb_en_q && dma_row_valid;
       assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
-      assign zo_h_tile_flip = ^(i_zo_h_idx[5:4] & zo_tile_cnt_q);
+      assign zo_h_tile_flip = ^(zo_h_idx_q[5:4] & zo_tile_cnt_q);
 
       always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -684,16 +707,36 @@ module kernel_loader #(
         end
       end
 
+      // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（将 16 路重复加减/比较合并为 1 路）
+      localparam int p_col_idx_w = (SIZE > 1) ? $clog2(SIZE) : 1;
+      wire [3:0] zo_coord_col_sel = zo_h_idx_q[3:0];
+      wire       zo_coord_tile_hit = (zo_tile_cnt_q == zo_h_idx_q[5:4]);
+      logic signed [DATA_WIDTH-1:0] zo_coord_val_shared;
+      always_comb begin
+        logic signed [DATA_WIDTH-1:0] x_sel;
+        logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
+        logic z_sel, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
+        x_sel = row_acc_data[zo_coord_col_sel[p_col_idx_w-1:0]];
+        z_sel = i_zo_lfsr_z[zo_coord_col_sel[p_col_idx_w-1:0]];
+        x_ext     = {x_sel[DATA_WIDTH-1], x_sel};
+        mu_ext    = zo_mu_sel_q ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
+        coord_add = x_ext + mu_ext;
+        coord_sub = x_ext - mu_ext;
+        coord_hi_ovf        = (coord_add > $signed((DATA_WIDTH+1)'(127)));
+        coord_lo_ovf        = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
+        coord_eff_plus      = z_sel ? !coord_hi_ovf : coord_lo_ovf;
+        zo_coord_val_shared = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
+      end
+
       always_comb begin
         for (int c = 0; c < SIZE; c++) begin
-          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val, coord_val;
-          logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
+          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val;
           logic ge_127, le_m127, is_sat;
-          logic coord_hit, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
+          logic coord_hit;
           x_val = row_acc_data[c];
-          // ORCA-QZO v3.2: i_zo_coord_en automatically masks v2.0 RWH perturbation.
-          zo_z_eff[c] = (i_zo_rwh_en && !i_zo_coord_en) ?
-                        (i_zo_lfsr_z[c] ^ (^(i_zo_h_idx[3:0] & 4'(c))) ^ zo_h_tile_flip) :
+          // ORCA-QZO v3.2: zo_coord_en_q automatically masks v2.0 RWH perturbation.
+          zo_z_eff[c] = (zo_rwh_en_q && !zo_coord_en_q) ?
+                        (i_zo_lfsr_z[c] ^ (^(zo_h_idx_q[3:0] & 4'(c))) ^ zo_h_tile_flip) :
                         i_zo_lfsr_z[c];
           // v2.0 ±1 perturbation with [-127, 127] saturation.
           step_val = x_val + (zo_z_eff[c] ? $signed(DATA_WIDTH'(1)) : -$signed(DATA_WIDTH'(1)));
@@ -707,19 +750,10 @@ module kernel_loader #(
           end
           is_sat  = zo_z_eff[c] ? ge_127 : le_m127;
           sat_val = zo_z_eff[c] ? $signed(DATA_WIDTH'(127)) : -$signed(DATA_WIDTH'(127));
-          // v3.2 SC-BCGE+ single-column ±mu (4 or 2) perturbation with [-127, 127] boundary reflection.
-          coord_hit = ({zo_tile_cnt_q, 4'(c)} == i_zo_h_idx);
-          x_ext     = {x_val[DATA_WIDTH-1], x_val};
-          mu_ext    = i_zo_mu_sel ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
-          coord_add = x_ext + mu_ext;
-          coord_sub = x_ext - mu_ext;
-          coord_hi_ovf   = (coord_add > $signed((DATA_WIDTH+1)'(127)));
-          coord_lo_ovf   = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
-          coord_eff_plus = zo_z_eff[c] ? !coord_hi_ovf : coord_lo_ovf;
-          coord_val      = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
-          if (i_zo_perturb_en && (p_dimension_width'(c) < row_emit_logical_cols_q)) begin
-            if (i_zo_coord_en) begin
-              dma_row_data[c] = coord_hit ? coord_val : x_val;
+          coord_hit = zo_coord_tile_hit && (4'(c) == zo_coord_col_sel);
+          if (zo_perturb_en_q && (p_dimension_width'(c) < row_emit_logical_cols_q)) begin
+            if (zo_coord_en_q) begin
+              dma_row_data[c] = coord_hit ? zo_coord_val_shared : x_val;
             end else begin
               dma_row_data[c] = is_sat ? sat_val : step_val;
             end
