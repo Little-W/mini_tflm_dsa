@@ -11,6 +11,8 @@
 //           - 1 beat/cycle 流水命中读取 + 解耦出口寄存器，组合逻辑级数 <= 9 级。
 //           - 2 项轻量级顺序预取（+1/+2 行）+ 需求命中在途预取无缝合并（demand promotion）。
 //           - 复用 conv_axi_span_reader 执行 AXI 突发读取与边界裁剪。
+//           - 控制/有效位与数据/配置/PLRU 寄存器分离，切除数据通路与 PLRU 异步复位，
+//             同时按行地址位宽裁剪预取/填充行地址并复用 fill_line_q 派生 set/tag。
 // 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
 // 综合说明: 100% ASIC-First 可综合 SystemVerilog，全部端口显式声明 wire。
 // ============================================================================
@@ -62,6 +64,7 @@ module conv_windowed_cache #(
   localparam int BUS_BYTES      = BUS_WIDTH / 8;
   localparam int READ_BYTES     = READ_WIDTH / 8;
   localparam int LB             = (LINE_BYTES <= 1) ? 1 : $clog2(LINE_BYTES);
+  localparam int LINE_W         = 32 - LB;
   localparam int SW             = (SETS <= 1) ? 1 : $clog2(SETS);
   localparam int TAG_W          = (32 - LB - ((SETS <= 1) ? 0 : SW));
   localparam int WAY_W          = (WAYS <= 1) ? 1 : $clog2(WAYS);
@@ -71,6 +74,7 @@ module conv_windowed_cache #(
   localparam int RAM_DEPTH      = SETS * WORDS_PER_LINE;
   localparam int RAM_AW         = (RAM_DEPTH <= 1) ? 1 : $clog2(RAM_DEPTH);
   localparam int READ_SHIFT     = (READ_BYTES <= 1) ? 0 : $clog2(READ_BYTES);
+  localparam int SPAN_OFF_W     = $clog2(LINE_BYTES) + 1;
 
   // 未使用的兼容端口（仅保持顶层参数/接口兼容）
   wire _unused_compat = (&{1'b0, req_window_index, req_hint_valid, req_hint_key}) &
@@ -101,14 +105,14 @@ module conv_windowed_cache #(
   logic [READ_WIDTH-1:0] rsp_data_q;
   logic                  rsp_error_q;
 
-  logic [1:0]            pf_valid_q;
-  logic [1:0][31:0]      pf_addr_q;
-  logic                  pf_probe_q;
-  logic [31:0]           pf_probe_addr_q;
-  logic [WAYS-1:0]       pf_probe_valid_ways_q;
-  logic                  pf_probe_plru_q;
-  logic [31:0]           pf_last_line_q;
-  logic                  pf_last_line_valid_q;
+  logic [1:0]              pf_valid_q;
+  logic [1:0][LINE_W-1:0]  pf_addr_q;
+  logic                    pf_probe_q;
+  logic [LINE_W-1:0]       pf_probe_addr_q;
+  logic [WAYS-1:0]         pf_probe_valid_ways_q;
+  logic                    pf_probe_plru_q;
+  logic [LINE_W-1:0]       pf_last_line_q;
+  logic                    pf_last_line_valid_q;
 
   // --------------------------------------------------------------------------
   // 4. 填充引擎状态（需求 miss / 旁路读 / 预取填充共享单个 span reader）
@@ -124,14 +128,16 @@ module conv_windowed_cache #(
   logic                    fill_started_demand_q;
   logic                    fill_replay_rd_q;
   logic                    fill_bypass_q;
-  logic [31:0]             fill_line_addr_q;
+  logic [LINE_W-1:0]       fill_line_q;
   logic [31:0]             fill_req_addr_q;
-  logic [15:0]             fill_req_bytes_q;
-  logic [SW-1:0]           fill_set_q;
-  logic [TAG_W-1:0]        fill_tag_q;
+  logic [SPAN_OFF_W-1:0]   fill_req_bytes_q;
   logic [WAY_W-1:0]        fill_way_q;
   logic                    fill_err_q;
   logic [READ_WIDTH-1:0]   fill_demand_word_q;
+
+  // 由 fill_line_q 直接切片派生 set 与 tag，省去 28-bit 重复寄存器
+  wire [SW-1:0]    fill_set_q = (SETS <= 1) ? SW'(0) : fill_line_q[0 +: SW];
+  wire [TAG_W-1:0] fill_tag_q = fill_line_q[LINE_W-1 -: TAG_W];
 
   logic                  span_req_valid;
   logic                  span_req_ready;
@@ -150,10 +156,12 @@ module conv_windowed_cache #(
   logic [RAM_AW-1:0] req_ram_addr;
   logic [SW-1:0]     l1_set;
   logic [TAG_W-1:0]  l1_tag;
+  logic [LINE_W-1:0] l1_line_hi;
   logic [31:0]       l1_line_addr;
   logic [SW-1:0]     pf0_set;
   logic [SW-1:0]     pf_probe_set;
   logic [TAG_W-1:0]  pf_probe_tag;
+  logic [31:0]       pf_probe_line_addr;
 
   assign req_set = (SETS <= 1) ? SW'(0) : req_addr[LB +: SW];
   if (WORDS_PER_LINE <= 1) begin : g_req_ram_1w
@@ -172,7 +180,8 @@ module conv_windowed_cache #(
 
   assign l1_set       = (SETS <= 1) ? SW'(0) : l1_addr_q[LB +: SW];
   assign l1_tag       = l1_addr_q[31 -: TAG_W];
-  assign l1_line_addr = {l1_addr_q[31:LB], {LB{1'b0}}};
+  assign l1_line_hi   = l1_addr_q[31:LB];
+  assign l1_line_addr = {l1_line_hi, {LB{1'b0}}};
 
   logic [RAM_AW-1:0] l1_ram_addr;
   if (WORDS_PER_LINE <= 1) begin : g_l1_ram_1w
@@ -189,9 +198,10 @@ module conv_windowed_cache #(
     assign l1_ram_addr = (SETS <= 1) ? RAM_AW'(l1_word_idx) : {l1_set, l1_word_idx};
   end
 
-  assign pf0_set      = (SETS <= 1) ? SW'(0) : pf_addr_q[0][LB +: SW];
-  assign pf_probe_set = (SETS <= 1) ? SW'(0) : pf_probe_addr_q[LB +: SW];
-  assign pf_probe_tag = pf_probe_addr_q[31 -: TAG_W];
+  assign pf0_set            = (SETS <= 1) ? SW'(0) : pf_addr_q[0][0 +: SW];
+  assign pf_probe_set       = (SETS <= 1) ? SW'(0) : pf_probe_addr_q[0 +: SW];
+  assign pf_probe_tag       = pf_probe_addr_q[LINE_W-1 -: TAG_W];
+  assign pf_probe_line_addr = {pf_probe_addr_q, {LB{1'b0}}};
 
   // Tag RAM 与 Data RAM 接口信号
   logic [WAYS-1:0][TAG_W-1:0]      tag_rdata;
@@ -253,7 +263,7 @@ module conv_windowed_cache #(
 
   assign l1_can_retire_hit  = (l1_hit || l1_oob) && (!rsp_valid_q || rsp_ready);
   assign l1_matches_pf_fill = l1_miss && !bypass_q && fill_busy && !fill_for_demand_q &&
-                              (fill_line_addr_q == l1_line_addr);
+                              (fill_line_q == l1_line_hi);
   assign fill_serves_demand = fill_for_demand_q || l1_matches_pf_fill;
   assign l1_promote_pf      = l1_matches_pf_fill && !fill_complete;
   assign l1_launch_miss     = l1_miss && !fill_busy;
@@ -388,7 +398,7 @@ module conv_windowed_cache #(
     .req_valid     (span_req_valid),
     .req_ready     (span_req_ready),
     .req_addr      (fill_req_addr_q),
-    .req_bytes     (fill_req_bytes_q),
+    .req_bytes     (16'(fill_req_bytes_q)),
     .rsp_valid     (span_rsp_valid),
     .rsp_ready     (span_rsp_ready),
     .rsp_word_addr (span_rsp_word_addr),
@@ -412,12 +422,11 @@ module conv_windowed_cache #(
   // --------------------------------------------------------------------------
   // 8. 填充裁剪地址与替换路选择辅助逻辑
   // --------------------------------------------------------------------------
-  logic [WAY_W-1:0] demand_victim_way;
-  logic [WAY_W-1:0] pf_victim_way;
-  localparam int SPAN_OFF_W = $clog2(LINE_BYTES) + 1;
+  logic [WAY_W-1:0]      demand_victim_way;
+  logic [WAY_W-1:0]      pf_victim_way;
   logic [31:0]           launch_span_base;
   logic [31:0]           launch_clipped_start;
-  logic [15:0]           launch_clipped_bytes;
+  logic [SPAN_OFF_W-1:0] launch_clipped_bytes;
 
   always_comb begin
     if (WAYS == 1) begin
@@ -455,7 +464,7 @@ module conv_windowed_cache #(
       if (l1_launch_miss) begin
         launch_span_base = bypass_q ? {l1_addr_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}} : l1_line_addr;
       end else begin
-        launch_span_base = pf_probe_addr_q;
+        launch_span_base = pf_probe_line_addr;
       end
 
       clip_start = (launch_span_base < base_q);
@@ -470,60 +479,34 @@ module conv_windowed_cache #(
       end
 
       launch_clipped_start = clip_start ? base_q : launch_span_base;
-      launch_clipped_bytes = 16'(end_off - start_off);
+      launch_clipped_bytes = end_off - start_off;
     end
   end
 
   // --------------------------------------------------------------------------
-  // 9. 时序状态更新
+  // 9. 时序状态更新（控制/有效位异步复位；数据/配置/PLRU 无复位压缩 FDCE 与控制集）
   // --------------------------------------------------------------------------
-  logic [32:0] pf_next1_addr;
-  logic [32:0] pf_next2_addr;
-  assign pf_next1_addr = {1'b0, l1_line_addr} + 33'(LINE_BYTES);
-  assign pf_next2_addr = {1'b0, l1_line_addr} + 33'(2 * LINE_BYTES);
+  wire [LINE_W:0] pf_next1_line = {1'b0, l1_line_hi} + (LINE_W + 1)'(1);
+  wire [LINE_W:0] pf_next2_line = {1'b0, l1_line_hi} + (LINE_W + 1)'(2);
+  wire            pf_next1_ok   = ({pf_next1_line, {LB{1'b0}}} < {1'b0, end_q});
+  wire            pf_next2_ok   = ({pf_next2_line, {LB{1'b0}}} < {1'b0, end_q});
 
+  // 仅对 FSM 状态、有效位、错误标志与缓存 valid_q 保留异步复位
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      base_q                <= 32'd0;
-      end_q                 <= 32'd0;
-      bypass_q              <= 1'b0;
-      prefetch_q            <= 1'b0;
       l1_valid_q            <= 1'b0;
-      l1_addr_q             <= 32'd0;
-      l1_in_range_q         <= 1'b0;
-      l1_valid_ways_q       <= '0;
-      l1_plru_q             <= 1'b0;
       rsp_valid_q           <= 1'b0;
-      rsp_data_q            <= '0;
       rsp_error_q           <= 1'b0;
       pf_valid_q            <= 2'b00;
-      pf_addr_q             <= '0;
       pf_probe_q            <= 1'b0;
-      pf_probe_addr_q       <= 32'd0;
-      pf_probe_valid_ways_q <= '0;
-      pf_probe_plru_q       <= 1'b0;
-      pf_last_line_q        <= 32'd0;
       pf_last_line_valid_q  <= 1'b0;
       fill_st_q             <= FILL_IDLE;
       fill_for_demand_q     <= 1'b0;
       fill_started_demand_q <= 1'b0;
       fill_replay_rd_q      <= 1'b0;
-      fill_bypass_q         <= 1'b0;
-      fill_line_addr_q      <= 32'd0;
-      fill_req_addr_q       <= 32'd0;
-      fill_req_bytes_q      <= 16'd0;
-      fill_set_q            <= '0;
-      fill_tag_q            <= '0;
-      fill_way_q            <= '0;
       fill_err_q            <= 1'b0;
-      fill_demand_word_q    <= '0;
       valid_q               <= '0;
-      plru_q                <= '0;
     end else if (cfg_valid && cfg_ready) begin
-      base_q                <= cfg_base;
-      end_q                 <= cfg_base + cfg_bytes;
-      bypass_q              <= cfg_bypass;
-      prefetch_q            <= cfg_prefetch && !cfg_bypass;
       l1_valid_q            <= 1'b0;
       rsp_valid_q           <= 1'b0;
       rsp_error_q           <= 1'b0;
@@ -535,7 +518,6 @@ module conv_windowed_cache #(
       fill_started_demand_q <= 1'b0;
       fill_replay_rd_q      <= 1'b0;
       valid_q               <= '0;
-      plru_q                <= '0;
     end else begin
       if (rsp_valid_q && rsp_ready) begin
         rsp_valid_q <= 1'b0;
@@ -543,23 +525,16 @@ module conv_windowed_cache #(
 
       if (l1_can_retire_hit) begin
         rsp_valid_q <= 1'b1;
-        rsp_data_q  <= l1_oob ? '0 : l1_hit_data;
         rsp_error_q <= l1_oob;
-        if (l1_hit && (WAYS > 1)) begin
-          plru_q[l1_set] <= ~l1_hit_way[0];
-        end
-        if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_addr == pf_last_line_q)) begin
-          if (pf_next1_addr < {1'b0, end_q}) begin
+        if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_hi == pf_last_line_q)) begin
+          if (pf_next1_ok) begin
             pf_valid_q[0] <= 1'b1;
-            pf_addr_q[0]  <= pf_next1_addr[31:0];
           end
         end
       end
 
       if (fill_replay_rd_q) begin
         fill_replay_rd_q <= 1'b0;
-        l1_valid_ways_q  <= valid_q[l1_set];
-        l1_plru_q        <= plru_q[l1_set];
       end
 
       if (fill_complete) begin
@@ -568,25 +543,17 @@ module conv_windowed_cache #(
         fill_started_demand_q <= 1'b0;
         if (!fill_bypass_q && !fill_any_err) begin
           valid_q[fill_set_q][fill_way_q] <= 1'b1;
-          if (WAYS > 1) begin
-            plru_q[fill_set_q] <= ~fill_way_q[0];
-          end
           if (!fill_serves_demand) begin
-            pf_last_line_q       <= fill_line_addr_q;
             pf_last_line_valid_q <= 1'b1;
           end
         end
         if (fill_retire_direct) begin
           rsp_valid_q <= 1'b1;
-          rsp_data_q  <= fill_any_err ? '0 : fill_rsp_word;
           rsp_error_q <= fill_any_err;
         end else if (fill_need_replay) begin
           fill_replay_rd_q <= 1'b1;
         end
       end else if (fill_beat_fire) begin
-        if (fill_beat_matches_demand) begin
-          fill_demand_word_q <= fill_demand_word_nxt;
-        end
         if (span_rsp_error) begin
           fill_err_q <= 1'b1;
         end
@@ -602,55 +569,108 @@ module conv_windowed_cache #(
         fill_st_q             <= FILL_REQ;
         fill_for_demand_q     <= 1'b1;
         fill_started_demand_q <= 1'b1;
-        fill_bypass_q         <= bypass_q;
-        fill_line_addr_q      <= l1_line_addr;
-        fill_req_addr_q       <= launch_clipped_start;
-        fill_req_bytes_q      <= launch_clipped_bytes;
-        fill_set_q            <= l1_set;
-        fill_tag_q            <= l1_tag;
-        fill_way_q            <= demand_victim_way;
         fill_err_q            <= 1'b0;
-        fill_demand_word_q    <= '0;
         if (prefetch_q && !bypass_q) begin
-          pf_valid_q[0] <= (pf_next1_addr < {1'b0, end_q});
-          pf_addr_q[0]  <= pf_next1_addr[31:0];
-          pf_valid_q[1] <= (pf_next2_addr < {1'b0, end_q});
-          pf_addr_q[1]  <= pf_next2_addr[31:0];
+          pf_valid_q[0] <= pf_next1_ok;
+          pf_valid_q[1] <= pf_next2_ok;
         end
       end else if (pf_launch) begin
         fill_st_q             <= FILL_REQ;
         fill_for_demand_q     <= 1'b0;
         fill_started_demand_q <= 1'b0;
-        fill_bypass_q         <= 1'b0;
-        fill_line_addr_q      <= pf_probe_addr_q;
-        fill_req_addr_q       <= launch_clipped_start;
-        fill_req_bytes_q      <= launch_clipped_bytes;
-        fill_set_q            <= pf_probe_set;
-        fill_tag_q            <= pf_probe_tag;
-        fill_way_q            <= pf_victim_way;
         fill_err_q            <= 1'b0;
       end
 
       if (pf_probe_q) begin
         pf_probe_q <= 1'b0;
       end else if (pf_probe_fire) begin
-        pf_probe_q            <= 1'b1;
-        pf_probe_addr_q       <= pf_addr_q[0];
-        pf_probe_valid_ways_q <= valid_q[pf0_set];
-        pf_probe_plru_q       <= plru_q[pf0_set];
-        pf_valid_q[0]         <= pf_valid_q[1];
-        pf_addr_q[0]          <= pf_addr_q[1];
-        pf_valid_q[1]         <= 1'b0;
+        pf_probe_q    <= 1'b1;
+        pf_valid_q[0] <= pf_valid_q[1];
+        pf_valid_q[1] <= 1'b0;
       end
 
       if (ram_rd_en_demand) begin
-        l1_valid_q      <= 1'b1;
+        l1_valid_q <= 1'b1;
+      end else if (l1_resolved) begin
+        l1_valid_q <= 1'b0;
+      end
+    end
+  end
+
+  // 数据通路、配置载荷与 PLRU 寄存器（均先写后读，无异步复位，削减 FDCE 与全局复位扇出）
+  always_ff @(posedge clk) begin
+    if (cfg_valid && cfg_ready) begin
+      base_q     <= cfg_base;
+      end_q      <= cfg_base + cfg_bytes;
+      bypass_q   <= cfg_bypass;
+      prefetch_q <= cfg_prefetch && !cfg_bypass;
+    end else begin
+      if (l1_can_retire_hit) begin
+        rsp_data_q <= l1_oob ? '0 : l1_hit_data;
+        if (l1_hit && (WAYS > 1)) begin
+          plru_q[l1_set] <= ~l1_hit_way[0];
+        end
+        if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_hi == pf_last_line_q)) begin
+          if (pf_next1_ok) begin
+            pf_addr_q[0] <= pf_next1_line[LINE_W-1:0];
+          end
+        end
+      end
+
+      if (fill_replay_rd_q) begin
+        l1_valid_ways_q <= valid_q[l1_set];
+        l1_plru_q       <= plru_q[l1_set];
+      end
+
+      if (fill_complete) begin
+        if (!fill_bypass_q && !fill_any_err) begin
+          if (WAYS > 1) begin
+            plru_q[fill_set_q] <= ~fill_way_q[0];
+          end
+          if (!fill_serves_demand) begin
+            pf_last_line_q <= fill_line_q;
+          end
+        end
+        if (fill_retire_direct) begin
+          rsp_data_q <= fill_any_err ? '0 : fill_rsp_word;
+        end
+      end else if (fill_beat_fire) begin
+        if (fill_beat_matches_demand) begin
+          fill_demand_word_q <= fill_demand_word_nxt;
+        end
+      end
+
+      if (l1_launch_miss) begin
+        fill_bypass_q      <= bypass_q;
+        fill_line_q        <= l1_line_hi;
+        fill_req_addr_q    <= launch_clipped_start;
+        fill_req_bytes_q   <= launch_clipped_bytes;
+        fill_way_q         <= demand_victim_way;
+        fill_demand_word_q <= '0;
+        if (prefetch_q && !bypass_q) begin
+          pf_addr_q[0] <= pf_next1_line[LINE_W-1:0];
+          pf_addr_q[1] <= pf_next2_line[LINE_W-1:0];
+        end
+      end else if (pf_launch) begin
+        fill_bypass_q    <= 1'b0;
+        fill_line_q      <= pf_probe_addr_q;
+        fill_req_addr_q  <= launch_clipped_start;
+        fill_req_bytes_q <= launch_clipped_bytes;
+        fill_way_q       <= pf_victim_way;
+      end
+
+      if (!pf_probe_q && pf_probe_fire) begin
+        pf_probe_addr_q       <= pf_addr_q[0];
+        pf_probe_valid_ways_q <= valid_q[pf0_set];
+        pf_probe_plru_q       <= plru_q[pf0_set];
+        pf_addr_q[0]          <= pf_addr_q[1];
+      end
+
+      if (ram_rd_en_demand) begin
         l1_addr_q       <= req_addr;
         l1_in_range_q   <= (req_addr >= {base_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}}) && (req_addr < end_q);
         l1_valid_ways_q <= valid_q[req_set];
         l1_plru_q       <= plru_q[req_set];
-      end else if (l1_resolved) begin
-        l1_valid_q <= 1'b0;
       end
     end
   end

@@ -92,56 +92,55 @@ module bias_loader_buffer #(
 
   assign unused_inputs = (^{group_blocks_needed, current_block_idx, load_word_col_base_q, i_group_blocks_needed_nxt});
 
+  // 有效与完成标志保留异步复位；数据与地址拍寄存仅在有效标志为高时使用，去除异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      load_bank_q          <= 1'b0;
-      load_row_index_q     <= '0;
-      load_row_high_zero_q <= 1'b1;
-      load_word_col_base_q <= '0;
-      load_done_q          <= 1'b0;
+      load_done_q <= 1'b0;
       for (int i = 0; i < BUS_WIDTH/8; i++) begin
         load_word_valid_q[i] <= 1'b0;
-        load_word_data_q[i]  <= '0;
       end
     end else begin
-      load_bank_q          <= load_bank;
-      if (GROUP_BLOCKS_MAX == 1) begin
-        load_row_index_q     <= '0;
-        load_row_high_zero_q <= 1'b1;
-      end else begin
-        load_row_index_q     <= BANK_ADDR_W'(load_word_row);
-        load_row_high_zero_q <= (load_word_row >> BANK_ADDR_W) == '0;
-      end
-      load_word_col_base_q <= load_word_col_base;
-      load_done_q          <= load_done;
+      load_done_q <= load_done;
       for (int i = 0; i < BUS_WIDTH/8; i++) begin
         load_word_valid_q[i] <= load_word_valid[i] && !load_start && !init_cfg;
-        load_word_data_q[i]  <= load_word_data[i];
       end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    load_bank_q          <= load_bank;
+    if (GROUP_BLOCKS_MAX == 1) begin
+      load_row_index_q     <= '0;
+      load_row_high_zero_q <= 1'b1;
+    end else begin
+      load_row_index_q     <= BANK_ADDR_W'(load_word_row);
+      load_row_high_zero_q <= (load_word_row >> BANK_ADDR_W) == '0;
+    end
+    load_word_col_base_q <= load_word_col_base;
+    for (int i = 0; i < BUS_WIDTH/8; i++) begin
+      load_word_data_q[i] <= load_word_data[i];
     end
   end
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      for (int b = 0; b < 2; b++) begin
-        bank_loaded[b]    <= 1'b0;
-        bank_block_idx[b] <= '0;
-        bank_end_q[b]     <= '0;
-      end
+      for (int b = 0; b < 2; b++) bank_loaded[b] <= 1'b0;
     end else if (init_cfg) begin
-      for (int b = 0; b < 2; b++) begin
-        bank_loaded[b]    <= 1'b0;
-        bank_block_idx[b] <= '0;
-        bank_end_q[b]     <= '0;
-      end
+      for (int b = 0; b < 2; b++) bank_loaded[b] <= 1'b0;
     end else begin
       if (load_start) begin
-        bank_loaded[load_bank]    <= 1'b0;
-        bank_block_idx[load_bank] <= load_block_idx;
-        bank_end_q[load_bank]     <= bank_end_o_sum;
+        bank_loaded[load_bank] <= 1'b0;
       end else if (load_done_q) begin
         bank_loaded[load_bank_q] <= 1'b1;
       end
+    end
+  end
+
+  // 存储体起止块号仅在 bank_loaded 有效后参与驻留比较，由 load_start 写入，无复位。
+  always_ff @(posedge clk) begin
+    if (!init_cfg && load_start) begin
+      bank_block_idx[load_bank] <= load_block_idx;
+      bank_end_q[load_bank]     <= bank_end_o_sum;
     end
   end
 
@@ -274,11 +273,8 @@ module bias_loader_buffer #(
   );
 
   // 执行分组的读取上下文独立保存，后台预取不会改写当前标量读取位置。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      scalar_word_base <= '0;
-      scalar_bank      <= 1'b0;
-    end else if (init_cfg) begin
+  always_ff @(posedge clk) begin
+    if (init_cfg) begin
       scalar_word_base <= '0;
       scalar_bank      <= 1'b0;
     end else if (group_read_start) begin
@@ -415,12 +411,8 @@ module bias_loader_buffer #(
     end else begin : g_ws_addr_gen
       logic [BANK_ADDR_W-1:0] ws_read_base_q;
       assign ws_first_addr = BANK_ADDR_W'(current_block_offset) * BANK_ADDR_W'(READS_PER_BLOCK);
-      always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-          ws_read_base_q <= '0;
-        end else if (init_cfg) begin
-          ws_read_base_q <= '0;
-        end else if (!(load_start && !is_mode) && !(ws_loading && load_done_q) && ws_read_start) begin
+      always_ff @(posedge clk) begin
+        if (!init_cfg && !(load_start && !is_mode) && !(ws_loading && load_done_q) && ws_read_start) begin
           ws_read_base_q <= ws_first_addr;
         end
       end
@@ -446,29 +438,20 @@ module bias_loader_buffer #(
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       ws_cache_valid    <= 1'b0;
-      ws_cache_bank     <= 1'b0;
-      ws_cache_block    <= '0;
       ws_loading        <= 1'b0;
       ws_busy           <= 1'b0;
       ws_issue_count    <= '0;
       ws_response_valid <= 1'b0;
-      ws_response_index <= '0;
     end else if (init_cfg) begin
       ws_cache_valid    <= 1'b0;
-      ws_cache_bank     <= 1'b0;
-      ws_cache_block    <= '0;
       ws_loading        <= 1'b0;
       ws_busy           <= 1'b0;
       ws_issue_count    <= '0;
       ws_response_valid <= 1'b0;
-      ws_response_index <= '0;
     end else begin
       ws_response_valid <= ws_read_issue;
-      if (ws_read_issue) ws_response_index <= ws_issue_index;
       if (load_start && !is_mode) begin
         ws_cache_valid    <= 1'b0;
-        ws_cache_bank     <= load_bank;
-        ws_cache_block    <= '0;
         ws_loading        <= 1'b1;
         ws_busy           <= 1'b0;
         ws_response_valid <= 1'b0;
@@ -477,8 +460,6 @@ module bias_loader_buffer #(
         ws_loading     <= 1'b0;
       end else if (ws_read_start) begin
         ws_cache_valid <= 1'b0;
-        ws_cache_bank  <= active_bank;
-        ws_cache_block <= current_block_offset;
         ws_busy        <= 1'b1;
         ws_issue_count <= READ_COUNT_W'(1);
       end else if (ws_read_issue) begin
@@ -488,6 +469,19 @@ module bias_loader_buffer #(
           (ws_response_index == READ_INDEX_W'(READS_PER_BLOCK - 1))) begin
         ws_cache_valid <= 1'b1;
         ws_busy        <= 1'b0;
+      end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (!init_cfg) begin
+      if (ws_read_issue) ws_response_index <= ws_issue_index;
+      if (load_start && !is_mode) begin
+        ws_cache_bank  <= load_bank;
+        ws_cache_block <= '0;
+      end else if (!(ws_loading && load_done_q) && ws_read_start) begin
+        ws_cache_bank  <= active_bank;
+        ws_cache_block <= current_block_offset;
       end
     end
   end

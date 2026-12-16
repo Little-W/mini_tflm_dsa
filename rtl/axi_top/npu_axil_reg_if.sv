@@ -439,7 +439,7 @@ module npu_axil_reg_if #(
     assign cfg_ps_control            = cfg_ps_control_int;
     assign cfg_shared_ia_banks       = 32'(cfg_shared_ia_banks_q);
     assign cfg_shared_scratch_banks  = SHARED_CAPABLE ? 32'(cfg_shared_scratch_banks_q) : 32'd0;
-    assign cfg_shared_scratch_bytes  = SHARED_CAPABLE ? (32'(cfg_shared_scratch_banks_q) * 32'(SHARED_BANK_BYTES)) : 32'd0;
+    assign cfg_shared_scratch_bytes  = shared_scratch_bytes;
     assign lhs_base                  = lhs_base_int;
     assign rhs_base                  = rhs_base_int;
     assign dst_base                  = dst_base_int;
@@ -510,22 +510,18 @@ module npu_axil_reg_if #(
     assign o_cmd_start_pulse = cmd_start_pulse_q;
     assign o_npu_last_err    = last_err_code;
 
-    // 精简共享银行配额合法性检查：直接基于低 5 位与高位非零字节判断，消除 32 位 apply_wstrb
-    wire [4:0] shared_ia_banks_next_lo = wr_strb[0] ? wr_data[4:0] : 5'(cfg_shared_ia_banks_q);
-    wire       shared_ia_upper_zero    = !(wr_strb[3] && (|wr_data[31:24])) &&
+    // 精简共享银行配额合法性检查：共享高位全零判别与低 5 位检查，消除重复归约逻辑
+    wire       wr_upper_zero           = !(wr_strb[3] && (|wr_data[31:24])) &&
                                          !(wr_strb[2] && (|wr_data[23:16])) &&
                                          !(wr_strb[1] && (|wr_data[15:8]))  &&
                                          !(wr_strb[0] && (|wr_data[7:5]));
-    wire shared_allocation_valid = SHARED_CAPABLE && shared_ia_upper_zero &&
+    wire [4:0] shared_ia_banks_next_lo = wr_strb[0] ? wr_data[4:0] : 5'(cfg_shared_ia_banks_q);
+    wire shared_allocation_valid = SHARED_CAPABLE && wr_upper_zero &&
                                    SHARED_IA_BANK_MASK[shared_ia_banks_next_lo] &&
                                    ((32'(shared_ia_banks_next_lo) + 32'(cfg_shared_scratch_banks_q) + 32'(SHARED_MIN_PS_BANKS)) <= 32'(SHARED_PHYSICAL_BANKS_REG));
 
     wire [4:0] scratch_banks_next_lo = wr_strb[0] ? wr_data[4:0] : cfg_shared_scratch_banks_q;
-    wire       scratch_upper_zero    = !(wr_strb[3] && (|wr_data[31:24])) &&
-                                       !(wr_strb[2] && (|wr_data[23:16])) &&
-                                       !(wr_strb[1] && (|wr_data[15:8]))  &&
-                                       !(wr_strb[0] && (|wr_data[7:5]));
-    wire scratch_allocation_valid    = SHARED_CAPABLE && scratch_upper_zero &&
+    wire scratch_allocation_valid    = SHARED_CAPABLE && wr_upper_zero &&
                                        (32'(scratch_banks_next_lo) <= 32'(LOCAL_SRAM_MAX_BANKS));
 
     assign s_axil_awready = !awvalid_q && !bvalid_q;
@@ -796,7 +792,6 @@ module npu_axil_reg_if #(
             awvalid_q                     <= 1'b0;
             wvalid_q                      <= 1'b0;
             bvalid_q                      <= 1'b0;
-            bresp_err_q                   <= 1'b0;
             rvalid_q                      <= 1'b0;
 `ifndef ASIC_SYNTHESIS
             shadow_written_q              <= 64'd0;
@@ -866,13 +861,6 @@ module npu_axil_reg_if #(
                 awvalid_q <= 1'b0;
                 wvalid_q  <= 1'b0;
                 bvalid_q  <= 1'b1;
-
-                // 仅在忙时写非 STATUS/CMD_STATUS、空闲时非法启动或共享银行配额非法时返回 SLVERR (2'b10)
-                bresp_err_q <= ((npu_busy_q || i_cmd_busy) && !axil_wr_is_status && !axil_wr_is_cmd_status) ||
-                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_CTRL) && axil_wr_strb[0] && axil_wr_data[0] && !npu_sa_ready) ||
-                               axil_cmd_start_reject ||
-                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid) ||
-                               (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_SCRATCH_BANKS) && !scratch_allocation_valid);
 
                 // STATUS / CMD_STATUS W1C 在任务执行期间保持可用
                 if (axil_wr_is_status && axil_wr_strb[0] && axil_wr_data[2]) begin
@@ -988,23 +976,16 @@ module npu_axil_reg_if #(
         end
     end
 
-    // 非零复位及未入影子的 RW 寄存器：采用同步复位（FDRE/FDSE），消除 FDCE 控制集分裂
+    // 非零复位及未入影子的控制/命令寄存器：保留同步复位（FDRE/FDSE），其余 FUSE 载荷移入无复位块
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             cfg_zo_seed_int     <= ZO_SEED_RESET;
             cmd_base_addr_q     <= 32'd0;
             cmd_count_q         <= 16'd0;
             cfg_fuse_add_en_q   <= 1'b0;
-            cfg_fuse_rhs_base_q <= 32'd0;
-            cfg_fuse_in1_zp_q   <= 9'sd0;
-            cfg_fuse_in2_zp_q   <= 9'sd0;
             cfg_fuse_out_zp_q   <= 8'sd0;
             cfg_fuse_act_min_q  <= -8'sd128;
             cfg_fuse_act_max_q  <= 8'sd127;
-            cfg_fuse_out_mult_q <= 32'sd0;
-            cfg_fuse_s0_shift_q <= 6'd0;
-            cfg_fuse_s1_shift_q <= 6'd0;
-            cfg_fuse_s2_shift_q <= 6'd0;
         end else begin
             if (write_commit && !npu_busy_q && !i_cmd_busy) begin
                 if (axil_wr_is_cmd_base) begin
@@ -1032,29 +1013,6 @@ module npu_axil_reg_if #(
                         if (wr_strb[2]) cfg_fuse_act_min_q <= $signed(wr_data[23:16]);
                         if (wr_strb[3]) cfg_fuse_act_max_q <= $signed(wr_data[31:24]);
                     end
-                    REG_FUSE_RHS_BASE: begin
-                        if (wr_strb[0]) cfg_fuse_rhs_base_q[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_rhs_base_q[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_fuse_rhs_base_q[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_rhs_base_q[31:24] <= wr_data[31:24];
-                    end
-                    REG_FUSE_ZP: begin
-                        if (wr_strb[0]) cfg_fuse_in1_zp_q[7:0] <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_in1_zp_q[8]   <= wr_data[8];
-                        if (wr_strb[2]) cfg_fuse_in2_zp_q[7:0] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_in2_zp_q[8]   <= wr_data[24];
-                    end
-                    REG_FUSE_OUT_MULT: begin
-                        if (wr_strb[0]) cfg_fuse_out_mult_q[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_fuse_out_mult_q[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_fuse_out_mult_q[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_fuse_out_mult_q[31:24] <= wr_data[31:24];
-                    end
-                    REG_FUSE_OUT_SHIFT: begin
-                        if (wr_strb[0]) cfg_fuse_s0_shift_q <= wr_data[5:0];
-                        if (wr_strb[1]) cfg_fuse_s1_shift_q <= wr_data[13:8];
-                        if (wr_strb[2]) cfg_fuse_s2_shift_q <= wr_data[21:16];
-                    end
                     default: ;
                 endcase
             end
@@ -1063,6 +1021,15 @@ module npu_axil_reg_if #(
 
     // 纯数据/地址/参数寄存器与 AXI 数据缓冲：无复位（FPGA 下由 shadow_written_q 保证未写读零），大幅削减 FDCE 与全局复位扇出
     always_ff @(posedge clk) begin
+        if (write_commit) begin
+            // 仅在忙时写非 STATUS/CMD_STATUS、空闲时非法启动或共享银行配额非法时返回 SLVERR (2'b10)
+            bresp_err_q <= ((npu_busy_q || i_cmd_busy) && !axil_wr_is_status && !axil_wr_is_cmd_status) ||
+                           (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_CTRL) && axil_wr_strb[0] && axil_wr_data[0] && !npu_sa_ready) ||
+                           axil_cmd_start_reject ||
+                           (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_IA_BANKS) && !shared_allocation_valid) ||
+                           (!npu_busy_q && !i_cmd_busy && axil_wr_in_range && (axil_wr_idx == REG_SHARED_SCRATCH_BANKS) && !scratch_allocation_valid);
+        end
+
         if (aw_accept) begin
             aw_idx_q      <= s_axil_awaddr[8:2];
             aw_in_range_q <= (s_axil_awaddr[13:9] == 5'b0);
@@ -1323,6 +1290,29 @@ module npu_axil_reg_if #(
                         if (wr_strb[0]) cfg_zo_diff_i8_int        <= wr_data[7:0];
                         if (wr_strb[1]) cfg_zo_neg_lr_q8_int[7:0] <= wr_data[15:8];
                         if (wr_strb[2]) cfg_zo_neg_lr_q8_int[15:8] <= wr_data[23:16];
+                    end
+                    REG_FUSE_RHS_BASE: begin
+                        if (wr_strb[0]) cfg_fuse_rhs_base_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_rhs_base_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_rhs_base_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_rhs_base_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_ZP: begin
+                        if (wr_strb[0]) cfg_fuse_in1_zp_q[7:0] <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_in1_zp_q[8]   <= wr_data[8];
+                        if (wr_strb[2]) cfg_fuse_in2_zp_q[7:0] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_in2_zp_q[8]   <= wr_data[24];
+                    end
+                    REG_FUSE_OUT_MULT: begin
+                        if (wr_strb[0]) cfg_fuse_out_mult_q[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_fuse_out_mult_q[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_fuse_out_mult_q[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_fuse_out_mult_q[31:24] <= wr_data[31:24];
+                    end
+                    REG_FUSE_OUT_SHIFT: begin
+                        if (wr_strb[0]) cfg_fuse_s0_shift_q <= wr_data[5:0];
+                        if (wr_strb[1]) cfg_fuse_s1_shift_q <= wr_data[13:8];
+                        if (wr_strb[2]) cfg_fuse_s2_shift_q <= wr_data[21:16];
                     end
                 default: ;
             endcase

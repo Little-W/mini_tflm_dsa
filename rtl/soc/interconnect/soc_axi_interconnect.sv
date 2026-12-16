@@ -306,43 +306,45 @@ module soc_axi_interconnect #(
     logic [1:0]            cpu_arq_burst_q [2];
     logic [7:0]            cpu_arq_len_q [2];
     logic [2:0]            cpu_arq_size_q [2];
-    dest_e                 cpu_arq_dest_q [2];
-    logic [4:0]           cpu_arq_dest_flags_q [2];
+    logic [4:0]            cpu_arq_dest_flags_q [2];
     logic                  cpu_arq_rd_sel_q;
     logic                  cpu_arq_wr_sel_q;
     logic [1:0]            cpu_arq_count_q;
     logic cpu_arq_valid_q;
     logic ram_read_full_q, ram_write_full_q;
 
-    // PicoRV32 and its instruction cache retain their 32-bit data path.
-    // AXI narrow transfers select the corresponding lanes of the shared bus.
-    logic [ADDR_WIDTH-1:0] cpu_ram_read_addr_q;
-    logic [2:0] cpu_ram_read_size_q;
-    logic [1:0] cpu_ram_read_burst_q;
-    logic [ADDR_WIDTH-1:0] cpu_ram_write_addr_q;
-    logic [2:0] cpu_ram_write_size_q;
-    logic [1:0] cpu_ram_write_burst_q;
-    wire [ADDR_WIDTH-1:0] cpu_write_beat_addr = (cpu_wr_active_q || !p_cpu_ram_write_overlap) ?
-        cpu_ram_write_addr_q : s0_axi_awaddr;
-    wire [31:0] cpu_read_lane = (32'(cpu_ram_read_addr_q) & (DATA_WIDTH/8-1)) & ~32'd3;
-    wire [31:0] cpu_write_lane = (32'(cpu_write_beat_addr) & (DATA_WIDTH/8-1)) & ~32'd3;
+    // CPU 窄传输仅需总线字节通道低位地址（64-bit 总线仅需 3 位，32-bit 总线恒为 0），
+    // 按 LANE_ADDR_W 裁剪步进地址与加法器，避免三套 32 位移位器与 64 个冗余寄存器。
+    localparam int unsigned LANE_ADDR_W = (DATA_WIDTH <= 32) ? 1 : $clog2(DATA_WIDTH / 8);
+    logic [LANE_ADDR_W-1:0] cpu_ram_read_addr_q;
+    logic [2:0]             cpu_ram_read_size_q;
+    logic [1:0]             cpu_ram_read_burst_q;
+    logic [LANE_ADDR_W-1:0] cpu_ram_write_addr_q;
+    logic [2:0]             cpu_ram_write_size_q;
+    logic [1:0]             cpu_ram_write_burst_q;
+    wire [LANE_ADDR_W-1:0] cpu_write_beat_addr = (cpu_wr_active_q || !p_cpu_ram_write_overlap) ?
+        cpu_ram_write_addr_q : s0_axi_awaddr[LANE_ADDR_W-1:0];
+    wire [31:0] cpu_read_lane = (DATA_WIDTH <= 32) ? 32'd0 :
+        ((32'(cpu_ram_read_addr_q) & (DATA_WIDTH/8-1)) & ~32'd3);
+    wire [31:0] cpu_write_lane = (DATA_WIDTH <= 32) ? 32'd0 :
+        ((32'(cpu_write_beat_addr) & (DATA_WIDTH/8-1)) & ~32'd3);
 
-    logic [ADDR_WIDTH-1:0] cpu_read_next_addr;
-    logic [ADDR_WIDTH-1:0] cpu_write_next_addr;
-    logic [ADDR_WIDTH-1:0] cpu_first_write_next_addr;
+    logic [LANE_ADDR_W-1:0] cpu_read_next_addr;
+    logic [LANE_ADDR_W-1:0] cpu_write_next_addr;
+    logic [LANE_ADDR_W-1:0] cpu_first_write_next_addr;
 
-    // 当前地址与首拍地址分别准备下一拍地址，握手只选择保存哪个结果。
-    soc_axi_step_address #(.p_width(ADDR_WIDTH)) u_read_step (
+    // 当前地址与首拍地址分别准备下一拍低位通道地址，握手只选择保存哪个结果。
+    soc_axi_step_address #(.p_width(LANE_ADDR_W)) u_read_step (
         .i_addr(cpu_ram_read_addr_q), .i_size(cpu_ram_read_size_q),
         .i_burst(cpu_ram_read_burst_q), .o_addr(cpu_read_next_addr)
     );
-    soc_axi_step_address #(.p_width(ADDR_WIDTH)) u_write_step (
+    soc_axi_step_address #(.p_width(LANE_ADDR_W)) u_write_step (
         .i_addr(cpu_ram_write_addr_q), .i_size(cpu_ram_write_size_q),
         .i_burst(cpu_ram_write_burst_q), .o_addr(cpu_write_next_addr)
     );
     if (p_cpu_ram_write_overlap) begin : g_first_write_step
-        soc_axi_step_address #(.p_width(ADDR_WIDTH)) u_first_write_step (
-            .i_addr(s0_axi_awaddr), .i_size(s0_axi_awsize),
+        soc_axi_step_address #(.p_width(LANE_ADDR_W)) u_first_write_step (
+            .i_addr(s0_axi_awaddr[LANE_ADDR_W-1:0]), .i_size(s0_axi_awsize),
             .i_burst(s0_axi_awburst), .o_addr(cpu_first_write_next_addr)
         );
     end else begin : g_registered_write_step
@@ -467,11 +469,19 @@ module soc_axi_interconnect #(
                                                 cpu_arq_len_q[0];
     wire [2:0] cpu_arq_size = cpu_arq_rd_sel_q ? cpu_arq_size_q[1] :
                                                   cpu_arq_size_q[0];
-    dest_e cpu_arq_dest;
-    assign cpu_arq_dest = cpu_arq_rd_sel_q ? cpu_arq_dest_q[1] :
-                                             cpu_arq_dest_q[0];
     wire [4:0] cpu_arq_dest_flags = cpu_arq_rd_sel_q ? cpu_arq_dest_flags_q[1] :
-                                                                  cpu_arq_dest_flags_q[0];
+                                                       cpu_arq_dest_flags_q[0];
+    dest_e cpu_arq_dest;
+    always_comb begin
+        cpu_arq_dest = D_ERR;
+        case (1'b1)
+            cpu_arq_dest_flags[0]: cpu_arq_dest = D_RAM;
+            cpu_arq_dest_flags[1]: cpu_arq_dest = D_NPU;
+            cpu_arq_dest_flags[2]: cpu_arq_dest = D_UART;
+            cpu_arq_dest_flags[3]: cpu_arq_dest = D_CTRL;
+            default: begin end
+        endcase
+    end
     wire [31:0] cpu_arq_addr32 = cpu_arq_addr[31:0];
 
     wire cpu_r_last_hs = s0_axi_rvalid_int && s0_axi_rready && s0_axi_rlast_int;
@@ -885,17 +895,10 @@ module soc_axi_interconnect #(
     // 容量标志随计数更新，仲裁直接读取标志；加减回绕仍按原计数宽度处理。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            cpu_arq_valid_q <= 1'b0;
-            ram_read_full_q <= 1'b0;
+            cpu_arq_valid_q  <= 1'b0;
+            ram_read_full_q  <= 1'b0;
             ram_write_full_q <= 1'b0;
-            for (int entry = 0; entry < 2; entry++) cpu_arq_dest_flags_q[entry] <= 5'b10000;
         end else begin
-            // 地址进入队列时保存目的端口译码，发送时只选择队首标志。
-            if (cpu_arq_push) begin
-                cpu_arq_dest_flags_q[cpu_arq_wr_sel_q] <= {
-                    cpu_ar_dest == D_ERR, cpu_ar_dest == D_CTRL, cpu_ar_dest == D_UART,
-                    cpu_ar_dest == D_NPU, cpu_ar_dest == D_RAM};
-            end
             case ({cpu_arq_push, cpu_arq_pop})
                 2'b10: cpu_arq_valid_q <= cpu_arq_count_q != 2'd3;
                 2'b01: cpu_arq_valid_q <= cpu_arq_count_q != 2'd1;
@@ -914,68 +917,26 @@ module soc_axi_interconnect #(
         end
     end
 
+    // 控制状态、仲裁归属、有效标志与 FIFO 指针/计数保留异步复位
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            ram_rd_active_q     <= 1'b0;
-            ram_rd_owner_q      <= OWNER_CPU;
-            ram_rd_outs_q       <= '0;
-            ram_wr_active_q     <= 1'b0;
-            ram_wr_owner_q      <= OWNER_CPU;
-            ram_wr_outs_q       <= '0;
-            ram_ar_hold_q       <= 1'b0;
-            ram_ar_hold_owner_q <= OWNER_CPU;
-            ram_aw_hold_q       <= 1'b0;
-            ram_aw_hold_owner_q <= OWNER_CPU;
-            cpu_rd_dest_q   <= D_ERR;
-            cpu_wr_dest_q   <= D_ERR;
-            cpu_rd_active_q <= 1'b0;
-            cpu_wr_active_q <= 1'b0;
-            err_rvalid_q    <= 1'b0;
-            err_bvalid_q    <= 1'b0;
+            ram_rd_active_q  <= 1'b0;
+            ram_rd_owner_q   <= OWNER_CPU;
+            ram_rd_outs_q    <= '0;
+            ram_wr_active_q  <= 1'b0;
+            ram_wr_owner_q   <= OWNER_CPU;
+            ram_wr_outs_q    <= '0;
+            ram_ar_hold_q    <= 1'b0;
+            ram_aw_hold_q    <= 1'b0;
+            cpu_rd_active_q  <= 1'b0;
+            cpu_wr_active_q  <= 1'b0;
+            err_rvalid_q     <= 1'b0;
+            err_bvalid_q     <= 1'b0;
             cpu_arq_rd_sel_q <= 1'b0;
             cpu_arq_wr_sel_q <= 1'b0;
             cpu_arq_count_q  <= 2'd0;
-            cpu_ram_read_addr_q <= '0;
-            cpu_ram_read_size_q <= 3'd2;
-            cpu_ram_read_burst_q <= 2'b01;
-            cpu_ram_write_addr_q <= '0;
-            cpu_ram_write_size_q <= 3'd2;
-            cpu_ram_write_burst_q <= 2'b01;
-            for (int i = 0; i < 2; i++) begin
-                cpu_arq_addr_q[i]  <= '0;
-                cpu_arq_cache_q[i] <= '0;
-                cpu_arq_prot_q[i]  <= '0;
-                cpu_arq_lock_q[i]  <= '0;
-                cpu_arq_burst_q[i] <= '0;
-                cpu_arq_len_q[i]   <= '0;
-                cpu_arq_size_q[i]  <= '0;
-                cpu_arq_dest_q[i]  <= D_ERR;
-            end
         end else begin
-            if (cpu_ram_ar_hs) begin
-                cpu_ram_read_addr_q <= cpu_arq_addr;
-                cpu_ram_read_size_q <= cpu_arq_size;
-                cpu_ram_read_burst_q <= cpu_arq_burst;
-            end else if (s0_axi_rvalid_int && s0_axi_rready && cpu_rd_dest_q == D_RAM) begin
-                cpu_ram_read_addr_q <= cpu_read_next_addr;
-            end
-            if (cpu_aw_hs && cpu_aw_dest_flags[0]) begin
-                cpu_ram_write_addr_q <= (p_cpu_ram_write_overlap && cpu_w_hs) ?
-                    cpu_first_write_next_addr : s0_axi_awaddr;
-                cpu_ram_write_size_q <= s0_axi_awsize;
-                cpu_ram_write_burst_q <= s0_axi_awburst;
-            end else if (cpu_w_hs && cpu_w_dest_flags[0]) begin
-                cpu_ram_write_addr_q <= cpu_write_next_addr;
-            end
             if (cpu_arq_push) begin
-                cpu_arq_addr_q[cpu_arq_wr_sel_q]  <= s0_axi_araddr;
-                cpu_arq_cache_q[cpu_arq_wr_sel_q] <= s0_axi_arcache;
-                cpu_arq_prot_q[cpu_arq_wr_sel_q]  <= s0_axi_arprot;
-                cpu_arq_lock_q[cpu_arq_wr_sel_q]  <= s0_axi_arlock;
-                cpu_arq_burst_q[cpu_arq_wr_sel_q] <= s0_axi_arburst;
-                cpu_arq_len_q[cpu_arq_wr_sel_q]   <= s0_axi_arlen;
-                cpu_arq_size_q[cpu_arq_wr_sel_q]  <= s0_axi_arsize;
-                cpu_arq_dest_q[cpu_arq_wr_sel_q]  <= cpu_ar_dest;
                 cpu_arq_wr_sel_q <= ~cpu_arq_wr_sel_q;
             end
             if (cpu_arq_pop) begin
@@ -990,15 +951,13 @@ module soc_axi_interconnect #(
             if (ram_ar_hs || ram_rd_active_q) begin
                 ram_ar_hold_q <= 1'b0;
             end else if (m_ram_arvalid_int && !m_ram_arready) begin
-                ram_ar_hold_q       <= 1'b1;
-                ram_ar_hold_owner_q <= ram_ar_from_npu ? OWNER_NPU : OWNER_CPU;
+                ram_ar_hold_q <= 1'b1;
             end
 
             if (ram_aw_hs || ram_wr_active_q || cpu_block_new_req) begin
                 ram_aw_hold_q <= 1'b0;
             end else if (m_ram_awvalid_int && !m_ram_awready) begin
-                ram_aw_hold_q       <= 1'b1;
-                ram_aw_hold_owner_q <= ram_aw_from_npu ? OWNER_NPU : OWNER_CPU;
+                ram_aw_hold_q <= 1'b1;
             end
 
             if (!ram_rd_active_q) begin
@@ -1036,9 +995,8 @@ module soc_axi_interconnect #(
             if (cpu_r_last_hs && (cpu_rd_dest_q == D_ERR)) begin
                 err_rvalid_q <= 1'b0;
             end
-            if (cpu_ar_hs) begin
-                cpu_rd_dest_q <= cpu_arq_dest;
-                if (cpu_arq_dest == D_ERR) err_rvalid_q <= 1'b1;
+            if (cpu_ar_hs && cpu_arq_dest_flags[4]) begin
+                err_rvalid_q <= 1'b1;
             end
 
             unique case ({cpu_ar_hs, cpu_r_last_hs})
@@ -1051,9 +1009,6 @@ module soc_axi_interconnect #(
             if (cpu_b_hs && (cpu_wr_dest_q == D_ERR)) begin
                 err_bvalid_q <= 1'b0;
             end
-            if (cpu_aw_hs) begin
-                cpu_wr_dest_q <= cpu_aw_dest;
-            end
             if (cpu_err_write_hs) begin
                 err_bvalid_q <= 1'b1;
             end
@@ -1064,6 +1019,55 @@ module soc_axi_interconnect #(
                 2'b11: cpu_wr_active_q <= 1'b1;
                 default: cpu_wr_active_q <= cpu_wr_active_q;
             endcase
+        end
+    end
+
+    // 地址/属性/队列载荷与保持归属寄存器（均由有效标志门控先写后读，无异步复位，削减 FDCE）
+    always_ff @(posedge clk) begin
+        if (cpu_ram_ar_hs) begin
+            cpu_ram_read_addr_q  <= cpu_arq_addr[LANE_ADDR_W-1:0];
+            cpu_ram_read_size_q  <= cpu_arq_size;
+            cpu_ram_read_burst_q <= cpu_arq_burst;
+        end else if (s0_axi_rvalid_int && s0_axi_rready && cpu_rd_dest_q == D_RAM) begin
+            cpu_ram_read_addr_q  <= cpu_read_next_addr;
+        end
+
+        if (cpu_aw_hs && cpu_aw_dest_flags[0]) begin
+            cpu_ram_write_addr_q  <= (p_cpu_ram_write_overlap && cpu_w_hs) ?
+                cpu_first_write_next_addr : s0_axi_awaddr[LANE_ADDR_W-1:0];
+            cpu_ram_write_size_q  <= s0_axi_awsize;
+            cpu_ram_write_burst_q <= s0_axi_awburst;
+        end else if (cpu_w_hs && cpu_w_dest_flags[0]) begin
+            cpu_ram_write_addr_q  <= cpu_write_next_addr;
+        end
+
+        if (cpu_arq_push) begin
+            cpu_arq_addr_q[cpu_arq_wr_sel_q]       <= s0_axi_araddr;
+            cpu_arq_cache_q[cpu_arq_wr_sel_q]      <= s0_axi_arcache;
+            cpu_arq_prot_q[cpu_arq_wr_sel_q]       <= s0_axi_arprot;
+            cpu_arq_lock_q[cpu_arq_wr_sel_q]       <= s0_axi_arlock;
+            cpu_arq_burst_q[cpu_arq_wr_sel_q]      <= s0_axi_arburst;
+            cpu_arq_len_q[cpu_arq_wr_sel_q]        <= s0_axi_arlen;
+            cpu_arq_size_q[cpu_arq_wr_sel_q]       <= s0_axi_arsize;
+            cpu_arq_dest_flags_q[cpu_arq_wr_sel_q] <= {
+                cpu_ar_dest == D_ERR, cpu_ar_dest == D_CTRL, cpu_ar_dest == D_UART,
+                cpu_ar_dest == D_NPU, cpu_ar_dest == D_RAM};
+        end
+
+        if (!(ram_ar_hs || ram_rd_active_q) && m_ram_arvalid_int && !m_ram_arready) begin
+            ram_ar_hold_owner_q <= ram_ar_from_npu ? OWNER_NPU : OWNER_CPU;
+        end
+
+        if (!(ram_aw_hs || ram_wr_active_q || cpu_block_new_req) && m_ram_awvalid_int && !m_ram_awready) begin
+            ram_aw_hold_owner_q <= ram_aw_from_npu ? OWNER_NPU : OWNER_CPU;
+        end
+
+        if (cpu_ar_hs) begin
+            cpu_rd_dest_q <= cpu_arq_dest;
+        end
+
+        if (cpu_aw_hs) begin
+            cpu_wr_dest_q <= cpu_aw_dest;
         end
     end
 

@@ -1127,11 +1127,11 @@ module vector_engine #(
       writeback_metadata_valid <= 1'b0;
     else if (writeback_metadata_capture) writeback_metadata_valid <= 1'b1;
   end
+  assign writeback_metadata_last = writeback_request_last;
   always_ff @(posedge clk) begin
     if (writeback_metadata_capture) begin
       writeback_metadata_address <= writeback_request_address;
       writeback_metadata_bytes <= writeback_request_bytes;
-      writeback_metadata_last <= writeback_request_last;
     end
   end
   // 请求有效时提前保存占用状态，完成后的空闲状态在下一周期提供给控制逻辑。
@@ -1700,46 +1700,44 @@ module vector_engine #(
     zo_ema_write_index = compute_index;
     zo_ema_write_data  = zo_m_new;
   end
+  // 仅对流水有效位与对外可见 L1 范数累加输出保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      zo_z_tile_q        <= '0;
       zo_l1_pipe_valid_q <= 1'b0;
-      zo_l1_pipe_abs_q   <= 16'd0;
       zo_l1_abs_acc_q    <= 32'd0;
-      zo_cls_cnt_q       <= 4'd0;
-      zo_tile_cnt_q      <= 2'd0;
-      zo_chunk_active_q  <= 1'b1;
+    end else if (i_zo_seed_load) begin
+      zo_l1_pipe_valid_q <= 1'b0;
+      zo_l1_abs_acc_q    <= 32'd0;
     end else begin
-      if (i_zo_seed_load || (state == IDLE)) begin
-        zo_cls_cnt_q  <= 4'd0;
-        zo_tile_cnt_q <= 2'd0;
-      end else if (zo_tile_load_pulse) begin
-        if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
-          zo_cls_cnt_q  <= 4'd0;
-          zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
-        end else begin
-          zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
-        end
-      end
-      if (zo_tile_load_pulse) begin
-        zo_chunk_active_q <= zo_chunk_active;
-        if (zo_ema) zo_z_tile_q <= zo_rwh_z_tile;
-      end
       // 两级流水累加 L1 范数（Stage 1 寄存 zo_m_abs，Stage 2 累加至 zo_l1_abs_acc_q），
       // 彻底打断 decay/delta -> clamp -> abs -> 32-bit acc 三级串联进位链；
       // EXECUTE_COMMIT 后经 WRITE_PREP -> VECTOR_NEXT -> DONE 至少 4 拍，末项在 o_done 前自动排空。
-      if (i_zo_seed_load) begin
-        zo_l1_pipe_valid_q <= 1'b0;
-        zo_l1_abs_acc_q    <= 32'd0;
-      end else begin
-        zo_l1_pipe_valid_q <= zo_ema_write_en && zo_chunk_active_q;
-        if (zo_ema_write_en && zo_chunk_active_q) begin
-          zo_l1_pipe_abs_q <= zo_m_abs;
-        end
-        if (zo_l1_pipe_valid_q) begin
-          zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_l1_pipe_abs_q};
-        end
+      zo_l1_pipe_valid_q <= zo_ema_write_en && zo_chunk_active_q;
+      if (zo_l1_pipe_valid_q) begin
+        zo_l1_abs_acc_q <= zo_l1_abs_acc_q + {16'd0, zo_l1_pipe_abs_q};
       end
+    end
+  end
+
+  // ZO 块计数器、掩码与绝对值流水寄存器均在 IDLE/加载边沿同步初始化，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (i_zo_seed_load || (state == IDLE)) begin
+      zo_cls_cnt_q  <= 4'd0;
+      zo_tile_cnt_q <= 2'd0;
+    end else if (zo_tile_load_pulse) begin
+      if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
+        zo_cls_cnt_q  <= 4'd0;
+        zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
+      end else begin
+        zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
+      end
+    end
+    if (zo_tile_load_pulse) begin
+      zo_chunk_active_q <= zo_chunk_active;
+      if (zo_ema) zo_z_tile_q <= zo_rwh_z_tile;
+    end
+    if (!i_zo_seed_load && zo_ema_write_en && zo_chunk_active_q) begin
+      zo_l1_pipe_abs_q <= zo_m_abs;
     end
   end
   zo_clz24 u_zo_clz24 (.i_val(zo_l1_abs_acc_q[29:6]), .o_clz(o_zo_clz_k));
@@ -1752,10 +1750,12 @@ module vector_engine #(
       add_operand<=32'($signed(p_input_bank_storage ? add_input_saved16 : input_buf[INPUT_INDEX_W'(compute_index+1'b1)]));
   end
 
-  // 标量量化、平均池化和向量归约共用累加数组的串行读取端口。
+  // 标量量化、平均池化、向量归约与 Softmax 指数读取互斥，共用单一 acc_buf 16:1 32位读多路器。
   always_comb begin
     if (s16_pool_active) begin
       serial_acc_read_index = TILE_INDEX_W'(s16_pool_acc_read_index);
+    end else if (softmax_s8) begin
+      serial_acc_read_index = TILE_INDEX_W'(soft_exp_index);
     end else if (!spatial) begin
       serial_acc_read_index = state == VECTOR_REDUCE ?
           reduce_index + TILE_INDEX_W'(1) : '0;
@@ -1764,15 +1764,14 @@ module vector_engine #(
     end
   end
   assign serial_acc_read_data = acc_buf[serial_acc_read_index[$clog2(TILE)-1:0]];
-  // softmax_s8 期间 acc_buf 处于空闲，直接复用 acc_buf 保存 16 项 32-bit 指数值（省去 512 FFs）。
-  assign softmax_i_exp_rdata = acc_buf[soft_exp_index];
+  // softmax_s8 期间 acc_buf 处于空闲，复用同一串行读口省去整套 16:1×32位 MUX。
+  assign softmax_i_exp_rdata = serial_acc_read_data;
 
   assign reduce_alu_i_lhs = reduce_acc;
-  // 归约期间缓冲区保持稳定，提前一拍读取下一项并保存完整 INT32 操作数。
+  // 归约期间缓冲区保持稳定，提前一拍同步读取并保存完整 INT32 操作数，无需异步复位。
   assign reduce_alu_i_rhs = reduce_rhs_q;
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) reduce_rhs_q <= '0;
-    else if (state == VECTOR_NEXT && !vector_has_more && !vector_hadamard && !add_s8)
+  always_ff @(posedge clk) begin
+    if (state == VECTOR_NEXT && !vector_has_more && !vector_hadamard && !add_s8)
       reduce_rhs_q <= serial_acc_read_data;
     else if (state == VECTOR_REDUCE && 32'(reduce_index) + 1 < TILE)
       reduce_rhs_q <= serial_acc_read_data;
@@ -2045,21 +2044,15 @@ module vector_engine #(
     end
   end
 
-  // 两组 DW 共享量化槽位仅保留标签预留状态，写回完成后由 quant_rsp_valid / quant_rsp_tag 释放。
+  // 两组 DW 共享量化槽位仅对有效位与槽位预留标志保留异步复位，写回完成后由 quant_rsp_valid / quant_rsp_tag 释放。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       dw_commit_vld       <= 1'b0;
-      dw_commit_index     <= '0;
-      dw_finish_pending_q     <= 1'b0;
-      dw_finish_addr_q        <= '0;
-      dw_finish_taps_q        <= '0;
-      dw_snapshot_pool_mult_q <= 32'sh40000000;
-      dw_snapshot_pool_shift_q<= 6'd30;
-      dw_snapshot_vld         <= 1'b0;
-      dw_snapshot_address     <= '0;
+      dw_finish_pending_q <= 1'b0;
+      dw_snapshot_vld     <= 1'b0;
       dw_quant_next_slot  <= 1'b0;
       dw_result_reserved  <= '0;
-    end else if ((state==CHECK) || state_failed) begin
+    end else if ((state == CHECK) || state_failed) begin
       dw_commit_vld       <= 1'b0;
       dw_finish_pending_q <= 1'b0;
       dw_snapshot_vld     <= 1'b0;
@@ -2067,21 +2060,13 @@ module vector_engine #(
       dw_result_reserved  <= '0;
     end else begin
       dw_commit_vld <= dw_issue_fire || ((state == EXECUTE) && global_pool && !c.vector_s16);
-      if (dw_issue_fire || ((state == EXECUTE) && global_pool && !c.vector_s16)) begin
-        dw_commit_index <= compute_index;
-      end
       if (dw_fold_fire) begin
         dw_finish_pending_q <= 1'b1;
-        dw_finish_addr_q    <= write_origin_next;
-        dw_finish_taps_q    <= dw_valid_taps_after;
       end else if (dw_snapshot_fire) begin
         dw_finish_pending_q <= 1'b0;
       end
       if (dw_snapshot_fire) begin
-        dw_snapshot_vld          <= 1'b1;
-        dw_snapshot_address      <= dw_finish_pending_q ? dw_finish_addr_q : write_origin_next;
-        dw_snapshot_pool_mult_q  <= dw_snap_pool_mult_next;
-        dw_snapshot_pool_shift_q <= dw_snap_pool_shift_next;
+        dw_snapshot_vld <= 1'b1;
       end
       if (dw_quant_last_issue) begin
         dw_snapshot_vld <= 1'b0;
@@ -2092,6 +2077,24 @@ module vector_engine #(
       end
       if (dw_quant_complete) begin
         dw_result_reserved[quant_rsp_tag] <= 1'b0;
+      end
+    end
+  end
+
+  // 提交索引、写回地址与池化倒数参数在有效置位同拍同步锁存，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!((state == CHECK) || state_failed)) begin
+      if (dw_issue_fire || ((state == EXECUTE) && global_pool && !c.vector_s16)) begin
+        dw_commit_index <= compute_index;
+      end
+      if (dw_fold_fire) begin
+        dw_finish_addr_q <= write_origin_next;
+        dw_finish_taps_q <= dw_valid_taps_after;
+      end
+      if (dw_snapshot_fire) begin
+        dw_snapshot_address      <= dw_finish_pending_q ? dw_finish_addr_q : write_origin_next;
+        dw_snapshot_pool_mult_q  <= dw_snap_pool_mult_next;
+        dw_snapshot_pool_shift_q <= dw_snap_pool_shift_next;
       end
     end
   end

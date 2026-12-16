@@ -55,51 +55,46 @@ module s16_bias_loader #(
   end
   assign o_ready = armed && !o_fault_int && (!present || all_seen);
 
-  // Share the clear-vs-data mux once across all p_channels banks so Vivado
-  // does not replicate a 2:1 LUT mux in front of every bias FF.
+  // 跨所有通道共享清零与写入数据多路器，避免每个偏置触发器前重复生成 2:1 LUT。
   assign shared_wr_data64 = i_start ? 64'd0 : 64'(i_data);
   assign shared_wr_data32 = i_start ? 32'd0 : 32'(i_data);
 
+  // 仅使能与故障控制位保留异步复位，消除 1,078 个偏置与掩码 FDCE 复位扇出。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       armed <= 1'b0;
-      present <= 1'b0;
-      active <= '0;
-      active_mask_q <= '0;
-      low_seen <= '0;
-      high_seen <= '0;
       o_fault_int <= 1'b0;
-      for (int n = 0; n < p_channels; n++) o_bias_int[n] <= 64'sd0;
     end else if (i_flush) begin
       armed <= 1'b0;
-      present <= 1'b0;
-      active <= '0;
-      active_mask_q <= '0;
-      low_seen <= '0;
-      high_seen <= '0;
       o_fault_int <= 1'b0;
     end else begin
       if (i_start) begin
         armed <= 1'b1;
+        o_fault_int <= (i_active > p_count_width'(p_channels));
+      end else if (armed && i_error) begin
+        o_fault_int <= 1'b1;
+      end else if (armed && present && i_valid && !o_fault_int && !offset_ok) begin
+        o_fault_int <= 1'b1;
+      end
+    end
+  end
+
+  // 通道配置、接收掩码与 16×64 位偏置缓存均在 i_start 时同步清零/装载，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_flush) begin
+      if (i_start) begin
         present <= i_bias_present;
         active <= i_active;
         active_mask_q <= start_active_mask;
         low_seen <= '0;
         high_seen <= '0;
-        o_fault_int <= (i_active > p_count_width'(p_channels));
-      end else if (armed && i_error) begin
-        o_fault_int <= 1'b1;
-      end else if (armed && present && i_valid && !o_fault_int) begin
-        if (!offset_ok) begin
-          o_fault_int <= 1'b1;
+      end else if (load_fire) begin
+        if (p_bus_width == 64) begin
+          low_seen[ch_idx] <= 1'b1;
+        end else if (i_byte_offset[2]) begin
+          high_seen[ch_idx] <= 1'b1;
         end else begin
-          if (p_bus_width == 64) begin
-            low_seen[ch_idx] <= 1'b1;
-          end else if (i_byte_offset[2]) begin
-            high_seen[ch_idx] <= 1'b1;
-          end else begin
-            low_seen[ch_idx] <= 1'b1;
-          end
+          low_seen[ch_idx] <= 1'b1;
         end
       end
 
@@ -459,13 +454,14 @@ module vector_add_s8_burst #(
   logic [31:0]        wb_out_half;
 
   for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_burst_lanes
-    wire signed [7:0]  a_byte = $signed(raw_a_half[8*lane +: 8]);
-    wire signed [7:0]  b_byte = $signed(raw_b_half[8*lane +: 8]);
-    wire signed [8:0]  a_off  = $signed({a_byte[7], a_byte}) + in1_off_q;
-    wire signed [8:0]  b_off  = $signed({b_byte[7], b_byte}) + in2_off_q;
-    wire signed [31:0] acc_rd = $signed(acc_rd_vec[32*lane +: 32]);
-    assign add_val_d[lane] = (phase_q == 2'd0) ? {{23{a_off[8]}}, a_off} :
-                             (phase_q == 2'd1) ? {{23{b_off[8]}}, b_off} : acc_rd;
+    wire signed [7:0]  a_byte   = $signed(raw_a_half[8*lane +: 8]);
+    wire signed [7:0]  b_byte   = $signed(raw_b_half[8*lane +: 8]);
+    // S0 与 S1 阶段互斥，每通道复用单一 9 位偏移加法器并把 32 位 3:1 多路器缩为 2:1。
+    wire signed [7:0]  ab_byte  = (phase_q == 2'd0) ? a_byte : b_byte;
+    wire signed [8:0]  ab_off_i = (phase_q == 2'd0) ? in1_off_q : in2_off_q;
+    wire signed [8:0]  ab_off   = $signed({ab_byte[7], ab_byte}) + ab_off_i;
+    wire signed [31:0] acc_rd   = $signed(acc_rd_vec[32*lane +: 32]);
+    assign add_val_d[lane] = phase_q[1] ? acc_rd : {{23{ab_off[8]}}, ab_off};
     assign wb_acc_data[32*lane +: 32] = wb_s0 ? i_vec_add_rounded[lane]
                                               : (acc_wb_rd_q[lane] + i_vec_add_rounded[lane]);
     assign wb_out_half[8*lane +: 8] = i_vec_add_s8[lane];
@@ -935,7 +931,7 @@ module vector_subsystem #(
   logic s16_dw_mode_q;
   logic s16_pool_mode_q;
   logic s16_bias_absent_q;
-  logic [31:0] s16_bias_offset_q;
+  logic [8:0] s16_bias_offset_q;
   logic s16_bias_done_q;
   logic s16_bias_length_fault_q;
   logic s16_bias_active_q;
@@ -1044,8 +1040,11 @@ module vector_subsystem #(
 
   generate
     if (p_enable_s16_spatial) begin : g_s16_ctrl_regs
-      logic [31:0] s16_bias_expected_q;
+      logic [7:0] s16_bias_expected_q;
       logic s16_ps_ram_recent_q;
+      // 16 通道×8B 最大偏移为 128B，采用 9 位饱和偏移计数器（上限 256B）替代 32 位加/比较器。
+      wire [8:0] s16_bias_offset_next = s16_bias_offset_q[8] ?
+          s16_bias_offset_q : (s16_bias_offset_q + 9'(p_bus_bytes));
 
       // 寄存 s16 后端粘滞错误反馈，切断 abort_pending -> s16_backend -> vec_requant -> engine_storage_error -> shared_storage 组合链。
       always_ff @(posedge clk or negedge core_rst_n) begin
@@ -1056,14 +1055,12 @@ module vector_subsystem #(
         end
       end
 
-      // 任务类型在启动时保存，偏置字节偏移随 DMA 数据拍推进（rst_n 域）。
+      // 任务类型与偏置控制标志保留异步复位（rst_n 域）。
       always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
           s16_dw_mode_q           <= 1'b0;
           s16_pool_mode_q         <= 1'b0;
           s16_bias_absent_q       <= 1'b1;
-          s16_bias_offset_q       <= 32'd0;
-          s16_bias_expected_q     <= 32'd0;
           s16_bias_done_q         <= 1'b0;
           s16_bias_length_fault_q <= 1'b0;
           s16_bias_active_q       <= 1'b0;
@@ -1084,14 +1081,11 @@ module vector_subsystem #(
           end
 
           if (s16_bias_start) begin
-            s16_bias_offset_q       <= 32'd0;
-            s16_bias_expected_q     <= {24'd0, s16_snapshot_count, 3'b000};
             s16_bias_done_q         <= 1'b0;
             s16_bias_length_fault_q <= 1'b0;
             s16_bias_active_q       <= 1'b1;
           end else if (s16_bias_valid && s16_bias_active_q) begin
-            s16_bias_offset_q <= s16_bias_offset_q + 32'(p_bus_bytes);
-            if ((s16_bias_offset_q + 32'(p_bus_bytes)) > s16_bias_expected_q) begin
+            if (s16_bias_offset_next > {1'b0, s16_bias_expected_q}) begin
               s16_bias_length_fault_q <= 1'b1;
             end
           end
@@ -1099,7 +1093,7 @@ module vector_subsystem #(
           if (s16_bias_done_event) begin
             s16_bias_active_q <= 1'b0;
             if (s16_bias_error ||
-                ((s16_bias_offset_q + (s16_bias_valid ? 32'(p_bus_bytes) : 32'd0)) != s16_bias_expected_q)) begin
+                ((s16_bias_valid ? s16_bias_offset_next : s16_bias_offset_q) != {1'b0, s16_bias_expected_q})) begin
               s16_bias_length_fault_q <= 1'b1;
             end else begin
               s16_bias_done_q <= 1'b1;
@@ -1107,6 +1101,16 @@ module vector_subsystem #(
           end else if (i_abort_pending && i_dma_idle) begin
             s16_bias_active_q <= 1'b0;
           end
+        end
+      end
+
+      // 偏置字节偏移与期望字节数在 s16_bias_start 时同步装载，无需异步复位。
+      always_ff @(posedge clk) begin
+        if (s16_bias_start) begin
+          s16_bias_offset_q   <= 9'd0;
+          s16_bias_expected_q <= {s16_snapshot_count, 3'b000};
+        end else if (s16_bias_valid && s16_bias_active_q) begin
+          s16_bias_offset_q <= s16_bias_offset_next;
         end
       end
 
@@ -1129,7 +1133,7 @@ module vector_subsystem #(
       assign s16_dw_mode_q           = 1'b0;
       assign s16_pool_mode_q         = 1'b0;
       assign s16_bias_absent_q       = 1'b1;
-      assign s16_bias_offset_q       = 32'd0;
+      assign s16_bias_offset_q       = 9'd0;
       assign s16_bias_done_q         = 1'b0;
       assign s16_bias_length_fault_q = 1'b0;
       assign s16_bias_active_q       = 1'b0;
@@ -1169,7 +1173,7 @@ module vector_subsystem #(
         .i_bias_present (1'b1),
         .i_active       (s16_snapshot_count),
         .i_valid        (s16_bias_valid),
-        .i_byte_offset  (s16_bias_offset_q),
+        .i_byte_offset  ({23'd0, s16_bias_offset_q}),
         .i_data         (i_dw_rd_raw_data),
         .i_error        (s16_bias_done_event && s16_bias_error),
         .o_ready        (s16_bias_ready),
@@ -1369,19 +1373,18 @@ module vector_subsystem #(
       // 相比 3 组 30-bit 加法 + 4 组 30-bit 比较，ASIC 组合面积减半、深度显著降低。
       wire addb_len_ok   = (i_cfg.length[31:24] == 8'd0) && (|i_cfg.length[23:4]) && (i_cfg.length[2:0] == 3'd0);
       wire addb_no_ovf   = !(&i_cfg.input_base[31:24]) && !(&i_cfg.rhs_base[31:24]) && !(&i_cfg.output_base[31:24]);
-      wire addb_oa_same  = (i_cfg.output_base[31:24] == i_cfg.input_base[31:24]);
-      wire addb_ob_same  = (i_cfg.output_base[31:24] == i_cfg.rhs_base[31:24]);
-      wire [20:0] addb_oa_d1 = i_cfg.output_base[23:3] - i_cfg.input_base[23:3];
-      wire [20:0] addb_oa_d2 = i_cfg.input_base[23:3]  - i_cfg.output_base[23:3];
-      wire [20:0] addb_ob_d1 = i_cfg.output_base[23:3] - i_cfg.rhs_base[23:3];
-      wire [20:0] addb_ob_d2 = i_cfg.rhs_base[23:3]    - i_cfg.output_base[23:3];
-      wire [20:0] addb_oa_abs = (i_cfg.output_base[23:3] >= i_cfg.input_base[23:3]) ? addb_oa_d1 : addb_oa_d2;
-      wire [20:0] addb_ob_abs = (i_cfg.output_base[23:3] >= i_cfg.rhs_base[23:3])   ? addb_ob_d1 : addb_ob_d2;
-      wire addb_no_olp = ((!addb_oa_same && (i_cfg.output_base[31:24] != (i_cfg.input_base[31:24] + 8'd1)) &&
-                           (i_cfg.input_base[31:24] != (i_cfg.output_base[31:24] + 8'd1))) ||
+      // 单次高位差与有符号 22 位差替代重复加/减/比较器，减少 4 个 8 位加法器与 2 个 21 位比较器。
+      wire [7:0]  addb_oa_hi_diff = i_cfg.output_base[31:24] - i_cfg.input_base[31:24];
+      wire [7:0]  addb_ob_hi_diff = i_cfg.output_base[31:24] - i_cfg.rhs_base[31:24];
+      wire        addb_oa_same    = (addb_oa_hi_diff == 8'd0);
+      wire        addb_ob_same    = (addb_ob_hi_diff == 8'd0);
+      wire [21:0] addb_oa_diff    = {1'b0, i_cfg.output_base[23:3]} - {1'b0, i_cfg.input_base[23:3]};
+      wire [21:0] addb_ob_diff    = {1'b0, i_cfg.output_base[23:3]} - {1'b0, i_cfg.rhs_base[23:3]};
+      wire [20:0] addb_oa_abs     = addb_oa_diff[21] ? (-addb_oa_diff[20:0]) : addb_oa_diff[20:0];
+      wire [20:0] addb_ob_abs     = addb_ob_diff[21] ? (-addb_ob_diff[20:0]) : addb_ob_diff[20:0];
+      wire addb_no_olp = (((addb_oa_hi_diff != 8'd0) && (addb_oa_hi_diff != 8'd1) && (addb_oa_hi_diff != 8'hFF)) ||
                           (addb_oa_same && (addb_oa_abs >= i_cfg.length[23:3]))) &&
-                         ((!addb_ob_same && (i_cfg.output_base[31:24] != (i_cfg.rhs_base[31:24] + 8'd1)) &&
-                           (i_cfg.rhs_base[31:24] != (i_cfg.output_base[31:24] + 8'd1))) ||
+                         (((addb_ob_hi_diff != 8'd0) && (addb_ob_hi_diff != 8'd1) && (addb_ob_hi_diff != 8'hFF)) ||
                           (addb_ob_same && (addb_ob_abs >= i_cfg.length[23:3])));
       wire addb_s1_ok  = ((!(|i_cfg.add.input1_shift[31:5])) && (i_cfg.add.input1_shift[4:0] == 5'd0)) ||
                          ((&i_cfg.add.input1_shift[31:5]) && (|i_cfg.add.input1_shift[4:0]));

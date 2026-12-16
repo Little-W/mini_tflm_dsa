@@ -88,14 +88,20 @@ module kernel_loader_buffer #(
     assign send_fire = send_start && weight_data_valid && !discard_fire;
     assign emit_fire = !send_pending && (send_active || send_prefetch);
     assign send_complete_event = emit_fire && ((SIZE == 1) || (!send_prefetch && emit_col_idx == '0));
-    assign row_count_nxt = row_valid_q && ((p_valid_width'(row_idx_q) + p_valid_width'(1)) > load_valid_cols[row_slot_q]) ?
-        (p_valid_width'(row_idx_q) + p_valid_width'(1)) : load_valid_cols[row_slot_q];
+    logic [p_valid_width-1:0] row_idx_p1;
+    assign row_idx_p1 = p_valid_width'(row_idx_q) + p_valid_width'(1);
+    assign row_count_nxt = row_valid_q && (row_idx_p1 > load_valid_cols[row_slot_q]) ?
+        row_idx_p1 : load_valid_cols[row_slot_q];
     assign read_column = send_prefetch ? p_index_width'(SIZE - 1) : emit_col_idx;
 
-    // 每列存储器使用一个同步读端口和一个写端口，完整行并行写入各列。
+    // 每列存储器使用一个同步读端口和一个写端口，完整行并行写入各列；二次幂尺寸直接拼接地址消除乘加。
     // 输出列号与同步读取同时更新，生成阵列要求的对角排列。
     assign column_i_wr_en = row_valid_q && slot_reserved[row_slot_q] && !cache_flush;
-    assign column_i_wr_addr = p_addr_width'(slot_storage[row_slot_q] * SIZE) + p_addr_width'(row_idx_q);
+    if ((SIZE > 1) && ((SIZE & (SIZE - 1)) == 0)) begin : g_wr_addr_pow2
+        assign column_i_wr_addr = p_addr_width'({slot_storage[row_slot_q], row_idx_q});
+    end else begin : g_wr_addr_gen
+        assign column_i_wr_addr = p_addr_width'(slot_storage[row_slot_q] * SIZE) + p_addr_width'(row_idx_q);
+    end
     assign column_i_wr_mask = 1'b1;
     assign column_i_rd_en = rst_n && !cache_flush && emit_fire;
     for (genvar column = 0; column < SIZE; column++) begin : g_column_address
@@ -116,7 +122,11 @@ module kernel_loader_buffer #(
                 p_index_width'(output_bank_ext[column] - (p_index_width+1)'(SIZE)) :
                 p_index_width'(output_bank_ext[column]);
         end
-        assign column_i_rd_addr[column] = p_addr_width'(active_storage * SIZE) + p_addr_width'(read_row[column]);
+        if ((SIZE > 1) && ((SIZE & (SIZE - 1)) == 0)) begin : g_rd_addr_pow2
+            assign column_i_rd_addr[column] = p_addr_width'({active_storage, read_row[column]});
+        end else begin : g_rd_addr_gen
+            assign column_i_rd_addr[column] = p_addr_width'(active_storage * SIZE) + p_addr_width'(read_row[column]);
+        end
         assign weight_out[column] = output_lane_valid_q[column] ?
             $signed(output_column_data[column]) : '0;
     end
@@ -158,17 +168,17 @@ module kernel_loader_buffer #(
     always_ff @(posedge clk) begin
         if (!rst_n || cache_flush) begin
             row_valid_q <= 1'b0;
-            row_slot_q <= 1'b0;
-            row_idx_q <= '0;
             load_done_q <= 1'b0;
-            done_slot_q <= 1'b0;
         end else begin
             row_valid_q <= row_valid;
-            row_slot_q <= row_slot;
-            row_idx_q <= row_idx;
             load_done_q <= load_done;
-            done_slot_q <= done_slot;
         end
+    end
+
+    always_ff @(posedge clk) begin
+        row_slot_q  <= row_slot;
+        row_idx_q   <= row_idx;
+        done_slot_q <= done_slot;
     end
 
     // 数据寄存仅在 row_valid 有效时采样，避免 256 位数据总线的无效翻转与同步复位开销。
@@ -190,45 +200,23 @@ module kernel_loader_buffer #(
             slot_storage[1] <= 2'd1;
             active_storage <= 2'd2;
             load_commit_int <= 1'b0;
-            load_commit_slot_int <= 1'b0;
-            for (int slot = 0; slot < p_slot_count; slot++) begin
-                load_valid_cols[slot] <= '0;
-                slot_valid_cols[slot] <= '0;
-            end
         end else begin
             load_commit_int <= 1'b0;
             if (load_fire) begin
                 if (wr_slot) begin
                     slot_reserved[1] <= 1'b1;
                     slot_loaded[1] <= 1'b0;
-                    load_valid_cols[1] <= '0;
                 end else begin
                     slot_reserved[0] <= 1'b1;
                     slot_loaded[0] <= 1'b0;
-                    load_valid_cols[0] <= '0;
                 end
                 wr_slot <= ~wr_slot;
-            end
-            if (row_valid_q) begin
-                if (row_slot_q) begin
-                    load_valid_cols[1] <= row_count_nxt;
-                end else begin
-                    load_valid_cols[0] <= row_count_nxt;
-                end
             end
             // 完成指示与最后一行可以同时到达，行数使用本周期更新值。
             if (load_done_q) begin
                 load_commit_int <= 1'b1;
-                load_commit_slot_int <= done_slot_q;
-                if (done_slot_q) begin
-                    slot_loaded[1] <= 1'b1;
-                    slot_valid_cols[1] <= (row_valid_q && row_slot_q) ?
-                        row_count_nxt : load_valid_cols[1];
-                end else begin
-                    slot_loaded[0] <= 1'b1;
-                    slot_valid_cols[0] <= (row_valid_q && !row_slot_q) ?
-                        row_count_nxt : load_valid_cols[0];
-                end
+                if (done_slot_q) slot_loaded[1] <= 1'b1;
+                else slot_loaded[0] <= 1'b1;
             end
             if (discard_fire) begin
                 if (rd_slot) begin
@@ -259,24 +247,42 @@ module kernel_loader_buffer #(
         end
     end
 
+    // 槽位有效列数与提交槽号在装载/完成事件中写入后再消费，去除同步复位以压缩控制集。
+    always_ff @(posedge clk) begin
+        if (load_fire) begin
+            if (wr_slot) load_valid_cols[1] <= '0;
+            else load_valid_cols[0] <= '0;
+        end
+        if (row_valid_q) begin
+            if (row_slot_q) load_valid_cols[1] <= row_count_nxt;
+            else load_valid_cols[0] <= row_count_nxt;
+        end
+        if (load_done_q) begin
+            load_commit_slot_int <= done_slot_q;
+            if (done_slot_q) begin
+                slot_valid_cols[1] <= (row_valid_q && row_slot_q) ?
+                    row_count_nxt : load_valid_cols[1];
+            end else begin
+                slot_valid_cols[0] <= (row_valid_q && !row_slot_q) ?
+                    row_count_nxt : load_valid_cols[0];
+            end
+        end
+    end
+
     // 接收发送请求后的第二个周期输出首组权重，后续每周期输出一组。
     always_ff @(posedge clk) begin
         if (!rst_n || cache_flush) begin
-            send_valid_cols <= '0;
-            emit_col_idx <= '0;
             send_active <= 1'b0;
             send_pending <= 1'b0;
             send_prefetch <= 1'b0;
             store_weight_req_int <= 1'b0;
             weight_sending_done_int <= 1'b0;
-            output_column_q <= '0;
             output_lane_valid_q <= '0;
         end else begin
             store_weight_req_int <= 1'b0;
             weight_sending_done_int <= 1'b0;
             if (send_fire) begin
                 send_pending <= 1'b1;
-                send_valid_cols <= slot_valid_cols[rd_slot];
             end
             if (send_pending) begin
                 send_pending <= 1'b0;
@@ -286,13 +292,19 @@ module kernel_loader_buffer #(
                 send_active <= !send_complete_event;
                 store_weight_req_int <= 1'b1;
                 weight_sending_done_int <= send_complete_event;
-                output_column_q <= read_column;
                 for (int column = 0; column < SIZE; column++) begin
                     output_lane_valid_q[column] <= p_valid_width'(column) < send_valid_cols;
                 end
-                if (!send_complete_event) begin
-                    emit_col_idx <= send_prefetch ? p_index_width'(SIZE - 2) : (emit_col_idx - 1'b1);
-                end
+            end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (send_fire) send_valid_cols <= slot_valid_cols[rd_slot];
+        if (!send_pending && emit_fire) begin
+            output_column_q <= read_column;
+            if (!send_complete_event) begin
+                emit_col_idx <= send_prefetch ? p_index_width'(SIZE - 2) : (emit_col_idx - 1'b1);
             end
         end
     end

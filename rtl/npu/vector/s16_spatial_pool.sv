@@ -87,19 +87,10 @@ module s16_avg_pool_pipelined #(
       clamped_value = rounded_q;
   end
 
+  // 仅对状态机与错误标志保留异步复位，压缩 FDCE 与复位扇出。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state <= IDLE;
-      quotient <= '0;
-      divisor <= '0;
-      remainder <= '0;
-      bits_left <= '0;
-      negative <= 1'b0;
-      increment_q <= 1'b0;
-      activation_min <= '0;
-      activation_max <= '0;
-      rounded_q <= '0;
-      o_data_int <= '0;
       o_error_int <= 1'b0;
     end else if (i_abort) begin
       state <= IDLE;
@@ -111,8 +102,31 @@ module s16_avg_pool_pipelined #(
         IDLE: if (i_valid) begin
           if ((i_count == '0) || (i_count > p_count_width'(p_max_taps))) begin
             o_error_int <= 1'b1;
-            o_data_int <= '0;
             state <= RESULT;
+          end else begin
+            o_error_int <= 1'b0;
+            state <= pow2_divisor_in ? SIGN : DIVIDE;
+          end
+        end
+        DIVIDE: begin
+          if (bits_left == 6'd1) state <= DECIDE;
+        end
+        DECIDE: state <= SIGN;
+        SIGN:   state <= CLAMP;
+        CLAMP:  state <= RESULT;
+        RESULT: ;
+        default: state <= IDLE;
+      endcase
+    end
+  end
+
+  // 数据通路与中间运算寄存器先写后用，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_abort && i_enable) begin
+      case (state)
+        IDLE: if (i_valid) begin
+          if ((i_count == '0) || (i_count > p_count_width'(p_max_taps))) begin
+            o_data_int <= '0;
           end else begin
             divisor <= i_count;
             remainder <= '0;
@@ -120,14 +134,11 @@ module s16_avg_pool_pipelined #(
             negative <= i_sum[31];
             activation_min <= i_activation_min;
             activation_max <= i_activation_max;
-            o_error_int <= 1'b0;
             if (pow2_divisor_in) begin
               quotient <= pow2_quotient_in;
               increment_q <= pow2_inc_in;
-              state <= SIGN;
             end else begin
               quotient <= abs_sum_in;
-              state <= DIVIDE;
             end
           end
         end
@@ -135,23 +146,19 @@ module s16_avg_pool_pipelined #(
           quotient <= {quotient[30:0], quotient_bit};
           remainder <= remainder_next;
           bits_left <= bits_left - 1'b1;
-          if (bits_left == 6'd1) state <= DECIDE;
         end
         DECIDE: begin
-          increment_q <= (remainder > (divisor - remainder)) ||
-              ((remainder == (divisor - remainder)) && quotient[0]);
-          state <= SIGN;
+          // 以 2*remainder 比较 divisor 等价替代 remainder 与 (divisor-remainder) 比较，省去减法器。
+          increment_q <= ({remainder, 1'b0} > {1'b0, divisor}) ||
+              (({remainder, 1'b0} == {1'b0, divisor}) && quotient[0]);
         end
         SIGN: begin
-          rounded_q <= $signed(sign_bits + 33'(negative ^ increment_q));
-          state <= CLAMP;
+          rounded_q <= $signed(sign_bits + {32'd0, (negative ^ increment_q)});
         end
         CLAMP: begin
           o_data_int <= clamped_value[15:0];
-          state <= RESULT;
         end
-        RESULT: ;
-        default: state <= IDLE;
+        default: ;
       endcase
     end
   end
@@ -297,17 +304,16 @@ module s16_pool_shared_finish #(
     .o_busy(divider_busy), .o_data(divider_data), .o_error(divider_error)
   );
 
+  wire max_taps_bad = (i_valid_taps == '0) || (i_valid_taps > p_count_width'(p_max_taps));
+
+  // 控制指针、计数与有效/错误标志保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      mode_average <= 1'b0;
       pending <= '0;
       head <= '0;
       tail <= '0;
-      tags <= '0;
       max_valid <= 1'b0;
       max_error <= 1'b0;
-      max_data <= '0;
-      max_tag <= '0;
     end else if (i_flush) begin
       pending <= '0;
       head <= '0;
@@ -320,21 +326,29 @@ module s16_pool_shared_finish #(
         default: ;
       endcase
       if (request_fire) begin
-        if (pending == '0) mode_average <= i_average;
         if (i_average) begin
-          tags[tail] <= i_tag;
           tail <= tail == p_pointer_width'(p_dividers-1) ? '0 : tail + 1'b1;
         end else begin
           max_valid <= 1'b1;
-          max_error <= (i_valid_taps == '0) || (i_valid_taps > p_count_width'(p_max_taps));
-          max_data <= ((i_valid_taps == '0) || (i_valid_taps > p_count_width'(p_max_taps))) ?
-              16'sd0 : max_clamped[15:0];
-          max_tag <= i_tag;
+          max_error <= max_taps_bad;
         end
       end
       if (result_fire) begin
         if (mode_average) head <= head == p_pointer_width'(p_dividers-1) ? '0 : head + 1'b1;
         else if (!(request_fire && !i_average)) max_valid <= 1'b0;
+      end
+    end
+  end
+
+  // 模式、标签与数据载荷在请求发射时写入，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_flush && request_fire) begin
+      if (pending == '0) mode_average <= i_average;
+      if (i_average) begin
+        tags[tail] <= i_tag;
+      end else begin
+        max_data <= max_taps_bad ? 16'sd0 : max_clamped[15:0];
+        max_tag <= i_tag;
       end
     end
   end
@@ -395,10 +409,7 @@ module s16_prefetch_coverage #(
   always_ff @(posedge clk or negedge rst_n) begin
     if(!rst_n) begin
       requested_valid<='0; completed_valid<='0; completed_error<='0;
-      response_position_q<='0; response_owner_valid_q<=1'b0; o_fault_int<=1'b0;
-      for(int slot=0;slot<p_slots;slot++) begin
-        requested_position[slot]<='0; completed_position[slot]<='0;
-      end
+      response_owner_valid_q<=1'b0; o_fault_int<=1'b0;
     end else if(i_flush) begin
       requested_valid<='0; completed_valid<='0; completed_error<='0;
       response_owner_valid_q<=1'b0; o_fault_int<=1'b0;
@@ -408,14 +419,11 @@ module s16_prefetch_coverage #(
       if(i_response_fire && i_response_last) begin
         response_owner_valid_q<=requested_valid[i_response_slot] ||
             (i_request_fire && i_request_slot==i_response_slot);
-        response_position_q<=requested_valid[i_response_slot] ? requested_position[i_response_slot] :
-            i_request_position;
         if(!(i_request_fire && i_request_slot==i_response_slot)) requested_valid[i_response_slot]<=1'b0;
       end
       if(i_request_fire) begin
         requested_valid[i_request_slot]<=!(i_response_fire && i_response_last &&
             i_request_slot==i_response_slot && !requested_valid[i_request_slot]);
-        requested_position[i_request_slot]<=i_request_position;
         if(completed_valid[i_request_slot] &&
            !(i_consume_fire && i_consume_slot==i_request_slot)) o_fault_int<=1'b1;
       end
@@ -425,9 +433,24 @@ module s16_prefetch_coverage #(
            !(i_consume_fire && i_consume_slot==coverage_slot)) o_fault_int<=1'b1;
         if(!(i_consume_fire && i_consume_slot==coverage_slot && use_new_completion)) begin
           completed_valid[coverage_slot]<=1'b1;
-          completed_position[coverage_slot]<=response_position_q;
           completed_error[coverage_slot]<=coverage_error || !response_owner_valid_q;
         end
+      end
+    end
+  end
+
+  // 槽位位置载荷先写后用，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_flush) begin
+      if (i_response_fire && i_response_last) begin
+        response_position_q <= requested_valid[i_response_slot] ? requested_position[i_response_slot] :
+            i_request_position;
+      end
+      if (i_request_fire) begin
+        requested_position[i_request_slot] <= i_request_position;
+      end
+      if (coverage_valid && !(i_consume_fire && i_consume_slot == coverage_slot && use_new_completion)) begin
+        completed_position[coverage_slot] <= response_position_q;
       end
     end
   end
@@ -558,13 +581,7 @@ module s16_window_coverage #(
       open_slot <= '0;
       error_slot <= '0;
       o_done_valid_int <= 1'b0;
-      o_done_slot_int <= '0;
-      o_done_error_int <= 1'b0;
       o_protocol_error_int <= 1'b0;
-      for (int slot=0; slot<p_slots; slot++) begin
-        expected[slot] <= '0;
-        seen[slot] <= '0;
-      end
     end else if (i_flush) begin
       open_slot <= '0;
       error_slot <= '0;
@@ -579,8 +596,6 @@ module s16_window_coverage #(
           error_slot[i_request_slot] <= 1'b1;
           o_protocol_error_int <= 1'b1;
         end else begin
-          expected[i_request_slot] <= i_active;
-          seen[i_request_slot] <= '0;
           error_slot[i_request_slot] <= 1'b0;
           open_slot[i_request_slot] <= 1'b1;
         end
@@ -588,12 +603,27 @@ module s16_window_coverage #(
       if (i_response_fire) begin
         if (i_last) begin
           o_done_valid_int <= 1'b1;
-          o_done_slot_int <= i_response_slot;
-          o_done_error_int <= completion_error;
           if (!(same_slot && response_had_open)) open_slot[i_response_slot] <= 1'b0;
         end else if (!(same_slot && response_had_open)) begin
-          seen[i_response_slot] <= merged_mask;
           error_slot[i_response_slot] <= response_fault;
+        end
+      end
+    end
+  end
+
+  // 槽位掩码与完成载荷在请求/响应边沿写入，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_flush) begin
+      if (i_request_fire && !(open_slot[i_request_slot] && !(i_response_fire && same_slot && i_last))) begin
+        expected[i_request_slot] <= i_active;
+        seen[i_request_slot] <= '0;
+      end
+      if (i_response_fire) begin
+        if (i_last) begin
+          o_done_slot_int <= i_response_slot;
+          o_done_error_int <= completion_error;
+        end else if (!(same_slot && response_had_open)) begin
+          seen[i_response_slot] <= merged_mask;
         end
       end
     end
@@ -678,12 +708,13 @@ module s16_spatial_pool_control #(
       !i_flush && !coverage_fault && !o_busy;
   assign o_acc_read_index = index_q;
   assign o_last = empty_q || o_tag[p_index_width-1:0] == last_index;
+  // 通过位移掩码屏蔽当前及更低通道，替代逐通道比较器与串行优先链。
+  wire [p_channels-1:0] upper_active = active_q & (({p_channels{1'b1}} << index_q) << 1);
   always_comb begin
-    next_index='0; has_next=1'b0;
-    for(int lane=0;lane<p_channels;lane++)
-      if(active_q[lane] && lane>int'(index_q) && !has_next) begin
-        next_index=p_index_width'(lane); has_next=1'b1;
-      end
+    next_index = '0;
+    has_next = |upper_active;
+    for (int lane = p_channels - 1; lane >= 0; lane--)
+      if (upper_active[lane]) next_index = p_index_width'(lane);
   end
 
   s16_prefetch_coverage #(.p_channels(p_channels),.p_lanes(p_window_lanes),
@@ -705,25 +736,37 @@ module s16_spatial_pool_control #(
     .i_tag({window_tag_q,index_q}),.o_valid(o_valid),.i_ready(i_ready),.o_busy(finish_busy),
     .o_data(o_data),.o_tag(o_tag),.o_error(o_error));
 
+  // 仅发射有效标志保留异步复位，任务配置与通道索引由启动握手同步写入。
   always_ff @(posedge clk or negedge rst_n) begin
-    if(!rst_n) begin
-      issuing<=1'b0; active_q<='0; index_q<='0; last_index<='0; taps_q<='0;
-      average_q<=1'b0;empty_q<=1'b0;min_q<='0;max_q<='0;window_tag_q<='0;
-    end else if(i_flush || coverage_fault) begin
-      issuing<=1'b0;
-    end else begin
-      if(i_finish_start_valid && o_finish_start_ready) begin
-        issuing<=1'b1; active_q<=i_finish_active; taps_q<=i_valid_taps;
-        average_q<=i_average;empty_q<=!(|i_finish_active) || i_valid_taps=='0;
-        min_q<=i_activation_min;max_q<=i_activation_max;window_tag_q<=i_window_tag;
-        index_q<='0;last_index<='0;
-        for(int lane=p_channels-1;lane>=0;lane--)
-          if(i_finish_active[lane]) index_q<=p_index_width'(lane);
-        for(int lane=0;lane<p_channels;lane++)
-          if(i_finish_active[lane]) last_index<=p_index_width'(lane);
-      end else if(issuing && finish_ready) begin
-        if(empty_q || !has_next) issuing<=1'b0;
-        else index_q<=next_index;
+    if (!rst_n) begin
+      issuing <= 1'b0;
+    end else if (i_flush || coverage_fault) begin
+      issuing <= 1'b0;
+    end else if (i_finish_start_valid && o_finish_start_ready) begin
+      issuing <= 1'b1;
+    end else if (issuing && finish_ready && (empty_q || !has_next)) begin
+      issuing <= 1'b0;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (!(i_flush || coverage_fault)) begin
+      if (i_finish_start_valid && o_finish_start_ready) begin
+        active_q <= i_finish_active;
+        taps_q <= i_valid_taps;
+        average_q <= i_average;
+        empty_q <= !(|i_finish_active) || (i_valid_taps == '0);
+        min_q <= i_activation_min;
+        max_q <= i_activation_max;
+        window_tag_q <= i_window_tag;
+        index_q <= '0;
+        last_index <= '0;
+        for (int lane = p_channels - 1; lane >= 0; lane--)
+          if (i_finish_active[lane]) index_q <= p_index_width'(lane);
+        for (int lane = 0; lane < p_channels; lane++)
+          if (i_finish_active[lane]) last_index <= p_index_width'(lane);
+      end else if (issuing && finish_ready && !(empty_q || !has_next)) begin
+        index_q <= next_index;
       end
     end
   end

@@ -240,12 +240,21 @@
                 .o_sum(available_rows), .o_carry(unused_capacity_carry)
             );
         end
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                frame_available_rows_q[frame] <= (p_capacity_rows_width+1)'(
-                    (EXTERNAL_RAM == 0 ? BANK_DEPTH : 0) - frame * MAX_FRAME_ROWS);
-            end else if (configuration_pending && !configure_start) begin
-                frame_available_rows_q[frame] <= available_rows;
+        if (EXTERNAL_RAM != 0) begin : g_avail_no_rst
+            // 外部共享存储模式下 configuration_ready 复位为 0，配置完成前不接收请求，无需异步复位
+            always_ff @(posedge clk) begin
+                if (configuration_pending && !configure_start) begin
+                    frame_available_rows_q[frame] <= available_rows;
+                end
+            end
+        end else begin : g_avail_rst
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    frame_available_rows_q[frame] <= (p_capacity_rows_width+1)'(
+                        BANK_DEPTH - frame * MAX_FRAME_ROWS);
+                end else if (configuration_pending && !configure_start) begin
+                    frame_available_rows_q[frame] <= available_rows;
+                end
             end
         end
     end
@@ -274,29 +283,23 @@
     assign prepare_start = !capacity_fault_q && prepare_eligible;
     assign frame_pressure = pressure_q && frame_request && !capacity_fault_q;
 
-    // 帧描述、容量资格和起始地址在同一接收边沿保存。
+    // 帧描述、容量资格和起始地址在同一接收边沿保存（控制标志保留异步复位）。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             request_pending_q <= 1'b0;
-            request_fits_q <= 1'b0;
             request_qualified_q <= 1'b0;
-            request_initial_or_other_q <= 1'b0;
             pressure_q <= 1'b0;
             request_released_q <= 1'b0;
         end else if (clear_metadata || cancel_prepared) begin
             request_pending_q <= 1'b0;
-            request_fits_q <= 1'b0;
             request_qualified_q <= 1'b0;
-            request_initial_or_other_q <= 1'b0;
             pressure_q <= 1'b0;
             request_released_q <= 1'b0;
         end else begin
             if (command_accepted && !frame_request) request_released_q <= 1'b1;
             if (request_capture) begin
-                request_fits_q <= incoming_request_fits;
                 // 请求等待期间当前帧编号不变，帧交接同时清除请求有效状态。
                 request_qualified_q <= request_valid && incoming_request_fits;
-                request_initial_or_other_q <= frame_init || frame_id != frame_id_q;
                 request_pending_q <= 1'b1;
             end
             if (request_pending_q) begin
@@ -315,9 +318,11 @@
             end
         end
     end
-    // 请求载荷仅在 request_pending_q 有效时消费，独立无复位寄存器避免同优先级置位/复位告警。
+    // 请求载荷仅在 request_pending_q / request_qualified_q 有效时消费，独立无复位寄存器避免冗余 FDCE。
     always_ff @(posedge clk) begin
         if (!(clear_metadata || cancel_prepared) && request_capture) begin
+            request_fits_q <= incoming_request_fits;
+            request_initial_or_other_q <= frame_init || frame_id != frame_id_q;
             request_q.id <= frame_id;
             request_q.rows <= LENGTH_BITS'(frame_rows);
             request_q.init <= frame_init;
@@ -328,9 +333,9 @@
     end
     logic [31:0] initial_row, initial_bank;
     logic [RAM_ADDR_BITS-1:0] command_start_row_q;
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) command_start_row_q <= '0;
-        else if (prepare_start) command_start_row_q <= RAM_ADDR_BITS'(initial_row);
+    // 起始行号在 prepare_start 时装入，仅在有效命令期读取，无需异步复位
+    always_ff @(posedge clk) begin
+        if (prepare_start) command_start_row_q <= RAM_ADDR_BITS'(initial_row);
     end
     assign o_accept_start_row = prepare_start ? RAM_ADDR_BITS'(initial_row) : command_start_row_q;
     if (EXTERNAL_RAM != 0 && p_fixed_ps_channels) begin : g_fixed_address
@@ -394,12 +399,13 @@
             commit_next_complete_q <= commit_following_equal;
         end
     end
-    always @(posedge clk or negedge rst_n) begin
-        if(!rst_n) begin encoder_done<=0;encode_commit_packet<=0;end
-        else begin
-            encoder_done<=encoder_start && !clear_metadata;
-            if(encoder_start) encode_commit_packet<=write_data;
-        end
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) encoder_done <= 1'b0;
+        else encoder_done <= encoder_start && !clear_metadata;
+    end
+    // 512-bit 编码写回载荷仅在 encoder_done 有效时消费，切除 512 个 FDCE 异步复位
+    always_ff @(posedge clk) begin
+        if (encoder_start) encode_commit_packet <= write_data;
     end
     reg [FIFO_PTR_BITS-1:0] decoded_write_pointer,decoded_read_pointer;
     logic decoded_i_wr_en, decoded_i_rd_en, decoded_i_wr_mask;
@@ -620,19 +626,16 @@
         else if (clear_metadata) capacity_fault_q <= configuration_pending && !configuration_valid;
         else if (capacity_set) capacity_fault_q <= 1'b1;
     end
-    always @(posedge clk or negedge rst_n) begin
+    // 控制状态、有效标志与解码 FIFO 指针/计数保留异步复位
+    always_ff @(posedge clk or negedge rst_n) begin
         if(!rst_n) begin
             frame_complete_q<=0;frame_valid<=0;frame_empty_q<=1;
             command_present<=0;command_accepted<=0;input_ended<=0;replay_armed<=0;replay_active<=0;
             replay_launch_q<=0;
-            frame_id_q<=0;frame_rows_q<=0;frame_single_row_q<=0;frame_init_q<=0;frame_final_q<=0;
-            capture_count<=0;commit_count<=0;read_index<=0;replay_index<=0;
-            read_cursor<=0;write_cursor<=0;read_rotation<=0;write_rotation<=0;
             decoded_count<=0;decoder_inflight<=0;decoded_write_pointer<=0;decoded_read_pointer<=0;replay_valid_q<=0;
-            for(integer f=0;f<FRAME_COUNT;f++)frame_lengths[f]<=0;
         end else if(clear_metadata) begin
             frame_complete_q<=0;frame_valid<=0;frame_empty_q<=1;command_present<=0;command_accepted<=0;input_ended<=0;
-            replay_armed<=0;replay_active<=0;capture_count<=0;commit_count<=0;read_index<=0;replay_index<=0;
+            replay_armed<=0;replay_active<=0;
             replay_launch_q<=0;
             decoded_count<=0;decoder_inflight<=0;decoded_write_pointer<=0;decoded_read_pointer<=0;replay_valid_q<=0;
         end else if (cancel_prepared) begin
@@ -644,10 +647,6 @@
             replay_armed <= 1'b0;
             replay_active <= 1'b0;
             replay_launch_q <= 1'b0;
-            capture_count <= '0;
-            commit_count <= '0;
-            read_index <= '0;
-            replay_index <= '0;
             decoded_count <= '0;
             decoder_inflight <= '0;
             decoded_write_pointer <= '0;
@@ -662,20 +661,6 @@
             if(frame_accept_selected)begin
                 command_accepted<=1;
             end
-            if(encoder_start)capture_count<=capture_count+1;
-            if(encode_commit_valid)begin
-                commit_count<=commit_count+1;
-                if (EXTERNAL_RAM != 0 && p_fixed_ps_channels) begin
-                    write_cursor <= write_cursor + p_cursor_bits'(1);
-                end else if(32'(write_rotation)+4>=pool_bank_count_q)begin
-                    write_cursor<=write_cursor+1;write_rotation<=ROTATION_BITS'(32'(write_rotation)+4-pool_bank_count_q);
-                end else write_rotation<=write_rotation+ROTATION_BITS'(4);
-            end
-            if(prefetch_fire)begin
-                read_index<=read_index+1;
-                read_cursor<=read_next_cursor;
-                read_rotation<=read_next_rotation;
-            end
             if(write_frame_end)begin
                 input_ended<=1;
             end
@@ -689,37 +674,72 @@
             end
             if(replay_trigger && replay_armed && (command_accepted || frame_accept_selected))begin replay_active<=1;replay_armed<=0;end
             if(replay_launch_q)begin replay_active<=1;replay_launch_q<=0;end
-            if (replay_active) begin
-                if (!replay_consume) begin
-                end else begin
-                    replay_index<=replay_index+1;
-                    if(replay_index+1==frame_rows_q)replay_active<=0;
-                end
+            if (replay_active && replay_consume) begin
+                if(replay_index+1==frame_rows_q)replay_active<=0;
             end
             if(complete_now)begin
                 frame_complete_q<=1;command_present<=0;command_accepted<=0;
                 for (int f = 0; f < FRAME_COUNT; f++) begin
                     if (frame_id_q == FRAME_ID_BITS'(f)) begin
-                        frame_valid[f]   <= !frame_final_q;
-                        frame_lengths[f] <= frame_final_q ? '0 : frame_rows_q;
+                        frame_valid[f] <= !frame_final_q;
                     end
                 end
                 frame_empty_q <= frame_valid_after_complete == '0;
             end
-            // 完成拍使用当前写地址，随后命令从自身计数与地址开始。
             if(prepare_start)begin
                 command_present<=1;command_accepted<=frame_accept_selected;input_ended<=0;
-                frame_id_q<=request_q.id;frame_rows_q<=LENGTH_BITS'(request_q.rows);
-                frame_single_row_q <= LENGTH_BITS'(request_q.rows) == LENGTH_BITS'(1);
-                frame_init_q<=request_q.init;frame_final_q<=request_q.final_row;
                 replay_armed<=!request_q.init && !(frame_accept_selected && replay_trigger);replay_active<=0;
                 // 首读与接受同拍时，同拍重放触发延迟到同步读返回后启动。
                 replay_launch_q<=!request_q.init && frame_accept_selected && replay_trigger;
-                capture_count<=0;commit_count<=0;read_index<=LENGTH_BITS'(prefetch_prepare);replay_index<=0;
-                read_cursor <= prefetch_prepare ? read_next_cursor : p_cursor_bits'(initial_row);
-                write_cursor <= p_cursor_bits'(initial_row);
-                read_rotation<=prefetch_prepare ? read_next_rotation : ROTATION_BITS'(initial_bank);
-                write_rotation<=ROTATION_BITS'(initial_bank);
+            end
+        end
+    end
+
+    // 帧目录长度、当前命令载荷、行计数器与读写游标均在 prepare_start/complete_now 先写后读，无异步复位
+    always_ff @(posedge clk) begin
+        if (!clear_metadata && !cancel_prepared) begin
+            if (encoder_start) capture_count <= capture_count + LENGTH_BITS'(1);
+            if (encode_commit_valid) begin
+                commit_count <= commit_count + LENGTH_BITS'(1);
+                if (EXTERNAL_RAM != 0 && p_fixed_ps_channels) begin
+                    write_cursor <= write_cursor + p_cursor_bits'(1);
+                end else if (32'(write_rotation) + 4 >= pool_bank_count_q) begin
+                    write_cursor   <= write_cursor + p_cursor_bits'(1);
+                    write_rotation <= ROTATION_BITS'(32'(write_rotation) + 4 - pool_bank_count_q);
+                end else begin
+                    write_rotation <= write_rotation + ROTATION_BITS'(4);
+                end
+            end
+            if (prefetch_fire) begin
+                read_index    <= read_index + LENGTH_BITS'(1);
+                read_cursor   <= read_next_cursor;
+                read_rotation <= read_next_rotation;
+            end
+            if (replay_active && replay_consume) begin
+                replay_index <= replay_index + LENGTH_BITS'(1);
+            end
+            if (complete_now) begin
+                for (int f = 0; f < FRAME_COUNT; f++) begin
+                    if (frame_id_q == FRAME_ID_BITS'(f)) begin
+                        frame_lengths[f] <= frame_final_q ? '0 : frame_rows_q;
+                    end
+                end
+            end
+            // 完成拍使用当前写地址，随后命令从自身计数与地址开始。
+            if (prepare_start) begin
+                frame_id_q         <= request_q.id;
+                frame_rows_q       <= LENGTH_BITS'(request_q.rows);
+                frame_single_row_q <= LENGTH_BITS'(request_q.rows) == LENGTH_BITS'(1);
+                frame_init_q       <= request_q.init;
+                frame_final_q      <= request_q.final_row;
+                capture_count      <= '0;
+                commit_count       <= '0;
+                read_index         <= LENGTH_BITS'(prefetch_prepare);
+                replay_index       <= '0;
+                read_cursor        <= prefetch_prepare ? read_next_cursor : p_cursor_bits'(initial_row);
+                write_cursor       <= p_cursor_bits'(initial_row);
+                read_rotation      <= prefetch_prepare ? read_next_rotation : ROTATION_BITS'(initial_bank);
+                write_rotation     <= ROTATION_BITS'(initial_bank);
             end
         end
     end

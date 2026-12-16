@@ -179,10 +179,10 @@ module axi_write_page_guard #(
     end
     assign idle = state == DIRECT && direct_outstanding == 0;
 
+    // 状态机与在途计数保留异步复位；地址、拍数与响应码在使用前均会重新装载，采用无复位寄存以压缩 FDCE。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state <= DIRECT; direct_outstanding <= '0; direct_data_outstanding <= '0; address_q <= '0;
-            remaining_q <= '0; segment_left_q <= '0; response_q <= '0;
+            state <= DIRECT; direct_outstanding <= '0; direct_data_outstanding <= '0;
         end else begin
             case ({direct_aw,direct_b})
                 2'b10: direct_outstanding <= direct_outstanding + 1'b1;
@@ -195,28 +195,35 @@ module axi_write_page_guard #(
                 default: ;
             endcase
             case (state)
-                DIRECT: if (s_awvalid && s_awready_int && !page_local) begin
-                    address_q <= s_awaddr; remaining_q <= {1'b0,s_awlen}+9'd1;
-                    response_q <= 2'b00; state <= ADDRESS;
-                end
-                ADDRESS: if (m_awready) begin
-                    segment_left_q <= segment_beats;
-                    address_q <= address_nxt;
-                    state <= DATA;
-                end
-                DATA: if (s_wvalid && m_wready) begin
-                    remaining_q <= remaining_q - 9'd1;
-                    segment_left_q <= segment_left_q - 9'd1;
-                    if (segment_left_q == 1) state <= RESPONSE;
-                end
-                RESPONSE: if (m_bvalid) begin
-                    if (m_bresp != 0 && response_q == 0) response_q <= m_bresp;
-                    state <= remaining_q == 0 ? COMPLETE : ADDRESS;
-                end
+                DIRECT: if (s_awvalid && s_awready_int && !page_local) state <= ADDRESS;
+                ADDRESS: if (m_awready) state <= DATA;
+                DATA: if (s_wvalid && m_wready && segment_left_q == 1) state <= RESPONSE;
+                RESPONSE: if (m_bvalid) state <= remaining_q == 0 ? COMPLETE : ADDRESS;
                 COMPLETE: if (s_bready) state <= DIRECT;
                 default: state <= DIRECT;
             endcase
         end
+    end
+
+    always_ff @(posedge clk) begin
+        case (state)
+            DIRECT: if (s_awvalid && s_awready_int && !page_local) begin
+                address_q <= s_awaddr; remaining_q <= {1'b0,s_awlen}+9'd1;
+                response_q <= 2'b00;
+            end
+            ADDRESS: if (m_awready) begin
+                segment_left_q <= segment_beats;
+                address_q <= address_nxt;
+            end
+            DATA: if (s_wvalid && m_wready) begin
+                remaining_q <= remaining_q - 9'd1;
+                segment_left_q <= segment_left_q - 9'd1;
+            end
+            RESPONSE: if (m_bvalid) begin
+                if (m_bresp != 0 && response_q == 0) response_q <= m_bresp;
+            end
+            default: ;
+        endcase
     end
 
 `ifdef NPU_SIM_ASSERT
@@ -544,7 +551,7 @@ module axi_linear_block_dma #(
     logic [7:0] rd_head_blen_q;
     logic rd_rsp_row_last_q, rd_rsp_beat_last_q;
     logic [BUS_WIDTH-1:0] rd_rsp_prev_data, rd_rsp_data_r;
-    row_count_t rd_rsp_row_r;
+    logic [$clog2(SIZE)-1:0] rd_rsp_row_r;
     logic [$clog2(SIZE)-1:0] rd_rsp_col_base_r;
     logic rd_rsp_valid_r;
     logic [RD_SLOT_W-1:0] rd_rsp_slot;
@@ -827,28 +834,50 @@ module axi_linear_block_dma #(
     end
     assign rd_cmd_start_addr_sum = {1'b0, rd_base_addr} + {1'b0, rd_row_stride};
 
+    // 读规划控制状态保留复位；地址、步长、拍数与合并部分积寄存器在接收命令时装载，无复位以压缩控制集。
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_issue_active <= 1'b0;
-            rd_bypass_guard_q <= 1'b0;
             rd_issue_phase <= RD_ISSUE_IDLE;
             rd_arvalid_r <= 1'b0;
-            rd_araddr_r <= '0;
-            rd_arlen_r <= '0;
-            rd_plan_addr <= '0;
-            rd_plan_remaining <= '0;
-            rd_plan_selected <= '0;
-            rd_plan_has_rows <= 1'b0;
             rd_issue_all_rows_q <= 1'b0;
-            rd_cmd_next_lo_q <= '0;
-            rd_merge_lo_q <= '0;
-            rd_merge_hi_q <= '0;
         end else if (rd_accept_start) begin
             rd_issue_active <= 1'b1;
-            rd_bypass_guard_q <= rd_bypass_guard;
             rd_issue_phase <= rd_merge_need_mul ? RD_ISSUE_MERGE_LO : RD_ISSUE_LIMIT;
             rd_arvalid_r <= 1'b0;
             rd_issue_all_rows_q <= 1'b0;
+        end else if (rd_issue_active) begin
+            case (rd_issue_phase)
+                RD_ISSUE_MERGE_LO: rd_issue_phase <= RD_ISSUE_MERGE_HI;
+                RD_ISSUE_MERGE_HI: rd_issue_phase <= RD_ISSUE_LIMIT;
+                RD_ISSUE_LIMIT:    rd_issue_phase <= RD_ISSUE_COMMIT;
+                RD_ISSUE_COMMIT: begin
+                    rd_arvalid_r <= rd_plan_has_rows;
+                    rd_issue_all_rows_q <= (rd_plan_remaining == rd_plan_selected) &&
+                        (rd_cmd_row_cnt == rd_cfg_rows);
+                    rd_issue_phase <= RD_ISSUE_WAIT;
+                end
+                RD_ISSUE_WAIT: begin
+                    if (rd_ar_hs) begin
+                        rd_arvalid_r <= 1'b0;
+                        rd_issue_all_rows_q <= 1'b0;
+                        if (rd_issue_last_ar) begin
+                            rd_issue_active <= 1'b0;
+                            rd_issue_phase <= RD_ISSUE_IDLE;
+                        end
+                    end else if (!rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
+                                 (rd_follow_beats != '0 || rd_cmd_row_cnt < rd_cfg_rows)) begin
+                        rd_issue_phase <= RD_ISSUE_LIMIT;
+                    end
+                end
+                default: rd_issue_phase <= RD_ISSUE_IDLE;
+            endcase
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rd_accept_start) begin
+            rd_bypass_guard_q <= rd_bypass_guard;
             rd_cfg_base_off <= rd_base_addr[ADDR_LSB-1:0];
             rd_cfg_row_stride <= rd_row_stride;
             rd_cfg_rows <= row_count_t'(rd_rows_to_read);
@@ -871,52 +900,37 @@ module axi_linear_block_dma #(
                         (rd_cfg_rows_u8[5] ? {3'd0, rd_plan_remaining[7:0], 1'd0} : 12'd0) +
                         (rd_cfg_rows_u8[6] ? {2'd0, rd_plan_remaining[7:0], 2'd0} : 12'd0) +
                         (rd_cfg_rows_u8[7] ? {1'd0, rd_plan_remaining[7:0], 3'd0} : 12'd0);
-                    rd_issue_phase <= RD_ISSUE_MERGE_HI;
                 end
                 RD_ISSUE_MERGE_HI: begin
                     if (rd_merge_fits_256) begin
                         rd_plan_remaining <= beat_count_t'(rd_merge_total_comb[8:0]);
                         rd_cmd_row_cnt <= rd_cfg_rows;
                     end
-                    rd_issue_phase <= RD_ISSUE_LIMIT;
                 end
                 RD_ISSUE_LIMIT: begin
                     rd_plan_selected <= rd_plan_limited;
-                    rd_issue_phase <= RD_ISSUE_COMMIT;
                 end
                 RD_ISSUE_COMMIT: begin
-                    rd_arvalid_r <= rd_plan_has_rows;
                     rd_araddr_r <= rd_plan_addr;
                     rd_arlen_r <= 8'(rd_plan_selected - beat_count_t'(1));
                     rd_follow_addr <= rd_plan_next_addr_sum[REG_WIDTH-1:0];
                     rd_follow_beats <= rd_plan_remaining - rd_plan_selected;
                     if (REG_WIDTH == 32) rd_cmd_next_lo_q <= {1'b0, rd_cmd_row_addr[15:0]} + {1'b0, rd_cfg_row_stride[15:0]};
-                    rd_issue_all_rows_q <= (rd_plan_remaining == rd_plan_selected) &&
-                        (rd_cmd_row_cnt == rd_cfg_rows);
-                    rd_issue_phase <= RD_ISSUE_WAIT;
                 end
                 RD_ISSUE_WAIT: begin
-                    if (rd_ar_hs) begin
-                        rd_arvalid_r <= 1'b0;
-                        rd_issue_all_rows_q <= 1'b0;
-                        if (rd_issue_last_ar) begin
-                            rd_issue_active <= 1'b0;
-                            rd_issue_phase <= RD_ISSUE_IDLE;
-                        end
-                    end else if (!rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
-                                 (rd_follow_beats != '0 || rd_cmd_row_cnt < rd_cfg_rows)) begin
+                    if (!rd_ar_hs && !rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
+                        (rd_follow_beats != '0 || rd_cmd_row_cnt < rd_cfg_rows)) begin
                         rd_plan_addr <= rd_follow_beats != '0 ? rd_follow_addr :
                             {rd_cmd_row_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
                         rd_plan_remaining <= rd_follow_beats != '0 ? rd_follow_beats : rd_next_row_beats;
                         rd_plan_has_rows <= 1'b1;
-                        rd_issue_phase <= RD_ISSUE_LIMIT;
                         if (rd_follow_beats == '0) begin
                             rd_cmd_row_cnt <= rd_cmd_row_cnt + row_count_t'(1);
                             rd_cmd_row_addr <= rd_cmd_next_addr;
                         end
                     end
                 end
-                default: rd_issue_phase <= RD_ISSUE_IDLE;
+                default: ;
             endcase
         end
     end
@@ -932,13 +946,10 @@ module axi_linear_block_dma #(
     wire beat_count_t rd_cur_blen_ext = beat_count_t'(rd_head_blen_q);
     wire beat_count_t rd_cur_blen_p1 = rd_cur_blen_ext + beat_count_t'(1);
 
+    // 读响应控制与错误标志保留复位；行/拍计数与跨字数据缓冲在命令接收时初始化，无复位以压缩控制集。
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            rd_rsp_row_cnt <= '0; rd_rsp_offset_q <= '0; rd_head_stride_off_q <= '0;
-            rd_rsp_cross <= 1'b0;
-            rd_rsp_beat_cnt <= '0; rd_rsp_prev_beat_cnt <= '0; rd_rsp_first_beat_q <= 1'b1; rd_rsp_prev_data <= '0;
-            rd_rsp_rows_rem <= '0; rd_rsp_beats_rem <= '0;
-            rd_head_blen_q <= '0;
+            rd_rsp_first_beat_q <= 1'b1;
             rd_rsp_row_last_q <= 1'b0; rd_rsp_beat_last_q <= 1'b0;
             rd_done_r <= 1'b0; rd_response_error <= 1'b0; rd_completed_error <= 1'b0;
         end else begin
@@ -946,64 +957,77 @@ module axi_linear_block_dma #(
             if (rd_finish_beat_int) begin
                 rd_completed_error <= rd_response_error || m_axi_rresp[1];
                 rd_response_error <= 1'b0;
-                rd_rsp_row_cnt <= '0;
-                rd_rsp_beat_cnt <= '0;
-                rd_rsp_prev_beat_cnt <= '0;
                 rd_rsp_first_beat_q <= 1'b1;
-                rd_rsp_prev_data <= '0;
                 if (rd_context_count <= context_count_t'(1)) begin
-                    // 队列排空后下一次新命令会重新装载全部响应状态，此处无需由 rd_accept_issuer 门控清零。
-                    rd_rsp_offset_q <= rd_base_addr[ADDR_LSB-1:0];
-                    rd_head_stride_off_q <= rd_row_stride[ADDR_LSB-1:0];
-                    rd_rsp_cross <= rd_in_cross;
-                    rd_rsp_rows_rem <= rd_in_rows_m1;
-                    rd_rsp_beats_rem <= rd_in_row_last_beat;
-                    rd_head_blen_q <= rd_burst_len_m1;
                     rd_rsp_row_last_q <= rd_in_row_last;
                     rd_rsp_beat_last_q <= rd_in_beat_last;
                 end else begin
-                    rd_rsp_offset_q <= rd_nxt_ctx_base_off;
-                    rd_head_stride_off_q <= rd_nxt_ctx_stride_off;
-                    rd_rsp_cross <= rd_nxt_ctx_cross;
-                    rd_rsp_rows_rem <= rd_nxt_ctx_ctrl.rows_m1;
-                    rd_rsp_beats_rem <= rd_nxt_ctx_ctrl.last_beat;
-                    rd_head_blen_q <= rd_nxt_ctx_blen;
                     rd_rsp_row_last_q <= rd_nxt_ctx_ctrl.row_last;
                     rd_rsp_beat_last_q <= rd_nxt_ctx_ctrl.beat_last;
                 end
             end else if (!rd_active && rd_start && !abort) begin
-                rd_rsp_row_cnt <= '0;
-                rd_rsp_offset_q <= rd_base_addr[ADDR_LSB-1:0];
-                rd_head_stride_off_q <= rd_row_stride[ADDR_LSB-1:0];
-                rd_rsp_cross <= rd_in_cross;
-                rd_rsp_beat_cnt <= '0; rd_rsp_prev_beat_cnt <= '0; rd_rsp_first_beat_q <= 1'b1; rd_rsp_prev_data <= '0;
-                rd_rsp_rows_rem <= rd_in_rows_m1;
-                rd_rsp_beats_rem <= rd_in_row_last_beat;
-                rd_head_blen_q <= rd_burst_len_m1;
+                rd_rsp_first_beat_q <= 1'b1;
                 rd_rsp_row_last_q <= rd_in_row_last;
                 rd_rsp_beat_last_q <= rd_in_beat_last;
                 rd_response_error <= 1'b0;
             end else if (rd_r_hs) begin
                 if (m_axi_rresp[1]) rd_response_error <= 1'b1;
-                rd_rsp_prev_data <= m_axi_rdata;
                 if (rd_rsp_done) begin
-                    rd_rsp_beat_cnt <= '0;
-                    rd_rsp_prev_beat_cnt <= '0;
                     rd_rsp_first_beat_q <= 1'b1;
-                    rd_rsp_row_cnt <= rd_rsp_row_cnt + row_count_t'(1);
-                    rd_rsp_rows_rem <= rd_rsp_rows_rem - row_count_t'(1);
                     rd_rsp_row_last_q <= (rd_rsp_rows_rem == row_count_t'(1));
-                    rd_rsp_offset_q <= rd_next_row_off;
-                    rd_rsp_cross <= rd_next_row_cross;
-                    rd_rsp_beats_rem <= rd_next_row_cross ? rd_cur_blen_p1 : rd_cur_blen_ext;
                     rd_rsp_beat_last_q <= (rd_head_blen_q == 8'd0) && !rd_next_row_cross;
                 end else begin
-                    rd_rsp_beat_cnt <= rd_rsp_beat_cnt + ($clog2(SIZE))'(1);
-                    rd_rsp_prev_beat_cnt <= rd_rsp_beat_cnt;
                     rd_rsp_first_beat_q <= 1'b0;
-                    rd_rsp_beats_rem <= rd_rsp_beats_rem - beat_count_t'(1);
                     rd_rsp_beat_last_q <= (rd_rsp_beats_rem == beat_count_t'(1));
                 end
+            end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rd_finish_beat_int) begin
+            rd_rsp_row_cnt <= '0;
+            rd_rsp_beat_cnt <= '0;
+            rd_rsp_prev_beat_cnt <= '0;
+            if (rd_context_count <= context_count_t'(1)) begin
+                // 队列排空后下一次新命令会重新装载全部响应状态，此处无需由 rd_accept_issuer 门控清零。
+                rd_rsp_offset_q <= rd_base_addr[ADDR_LSB-1:0];
+                rd_head_stride_off_q <= rd_row_stride[ADDR_LSB-1:0];
+                rd_rsp_cross <= rd_in_cross;
+                rd_rsp_rows_rem <= rd_in_rows_m1;
+                rd_rsp_beats_rem <= rd_in_row_last_beat;
+                rd_head_blen_q <= rd_burst_len_m1;
+            end else begin
+                rd_rsp_offset_q <= rd_nxt_ctx_base_off;
+                rd_head_stride_off_q <= rd_nxt_ctx_stride_off;
+                rd_rsp_cross <= rd_nxt_ctx_cross;
+                rd_rsp_rows_rem <= rd_nxt_ctx_ctrl.rows_m1;
+                rd_rsp_beats_rem <= rd_nxt_ctx_ctrl.last_beat;
+                rd_head_blen_q <= rd_nxt_ctx_blen;
+            end
+        end else if (!rd_active && rd_start && !abort) begin
+            rd_rsp_row_cnt <= '0;
+            rd_rsp_offset_q <= rd_base_addr[ADDR_LSB-1:0];
+            rd_head_stride_off_q <= rd_row_stride[ADDR_LSB-1:0];
+            rd_rsp_cross <= rd_in_cross;
+            rd_rsp_beat_cnt <= '0; rd_rsp_prev_beat_cnt <= '0;
+            rd_rsp_rows_rem <= rd_in_rows_m1;
+            rd_rsp_beats_rem <= rd_in_row_last_beat;
+            rd_head_blen_q <= rd_burst_len_m1;
+        end else if (rd_r_hs) begin
+            rd_rsp_prev_data <= m_axi_rdata;
+            if (rd_rsp_done) begin
+                rd_rsp_beat_cnt <= '0;
+                rd_rsp_prev_beat_cnt <= '0;
+                rd_rsp_row_cnt <= rd_rsp_row_cnt + row_count_t'(1);
+                rd_rsp_rows_rem <= rd_rsp_rows_rem - row_count_t'(1);
+                rd_rsp_offset_q <= rd_next_row_off;
+                rd_rsp_cross <= rd_next_row_cross;
+                rd_rsp_beats_rem <= rd_next_row_cross ? rd_cur_blen_p1 : rd_cur_blen_ext;
+            end else begin
+                rd_rsp_beat_cnt <= rd_rsp_beat_cnt + ($clog2(SIZE))'(1);
+                rd_rsp_prev_beat_cnt <= rd_rsp_beat_cnt;
+                rd_rsp_beats_rem <= rd_rsp_beats_rem - beat_count_t'(1);
             end
         end
     end
@@ -1034,27 +1058,24 @@ module axi_linear_block_dma #(
         (rd_rsp_logical_beat_comb << $clog2(ELEM_PER_BEAT_S8));
 
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
-            rd_rsp_data_r <= '0; rd_rsp_row_r <= '0; rd_rsp_col_base_r <= '0;
-            rd_rsp_valid_r <= 1'b0; rd_rsp_slot <= '0; rd_rsp_use_16bits <= 1'b0;
-            rd_rsp_zp <= '0; rd_response_tag_int <= '0;
-            rd_rsp_lane_in_data_r <= '0;
-        end else begin
-            rd_rsp_valid_r <= rd_r_hs && rd_rsp_emit;
-            if (rd_r_hs) begin
-                rd_rsp_data_r <= rd_rsp_aligned_data_comb;
-                rd_rsp_row_r <= rd_rsp_row_cnt;
-                rd_rsp_col_base_r <= rd_rsp_col_base_comb;
-                rd_rsp_slot <= rd_head.slot;
-                rd_rsp_use_16bits <= rd_head.use_16bits;
-                rd_rsp_zp <= rd_head.zp;
-                rd_rsp_lane_in_data_r <= rd_rsp_lane_in_data_comb;
-                rd_response_tag_int <= rd_head.tag;
-            end
+        if (!rst_n) rd_rsp_valid_r <= 1'b0;
+        else rd_rsp_valid_r <= rd_r_hs && rd_rsp_emit;
+    end
+
+    always_ff @(posedge clk) begin
+        if (rd_r_hs) begin
+            rd_rsp_data_r <= rd_rsp_aligned_data_comb;
+            rd_rsp_row_r <= rd_rsp_row_cnt[$clog2(SIZE)-1:0];
+            rd_rsp_col_base_r <= rd_rsp_col_base_comb;
+            rd_rsp_slot <= rd_head.slot;
+            rd_rsp_use_16bits <= rd_head.use_16bits;
+            rd_rsp_zp <= rd_head.zp;
+            rd_rsp_lane_in_data_r <= rd_rsp_lane_in_data_comb;
+            rd_response_tag_int <= rd_head.tag;
         end
     end
 
-    assign wr_row = rd_rsp_row_r[$clog2(SIZE)-1:0];
+    assign wr_row = rd_rsp_row_r;
     assign wr_col_base = rd_rsp_col_base_r;
     assign rd_raw_data = rd_rsp_data_r;
     assign rd_raw_valid = rd_rsp_valid_r;
@@ -1118,7 +1139,6 @@ module axi_linear_block_dma #(
     logic [REG_WIDTH-1:0] wr_cmd_cur_addr;
     beat_count_t wr_cmd_rem_last_beat;
     logic [16:0] wr_cmd_next_lo_q;
-    write_row_count_t wr_data_row_cnt;
     logic [11:0] wr_data_row_addr_cur;
     logic [12-ADDR_LSB-1:0] wr_data_page_offset;
     beat_count_t wr_data_rem_last_beat;
@@ -1187,18 +1207,21 @@ module axi_linear_block_dma #(
         if (!rst_n) begin
             wr_abort <= 1'b0;
             wr_abort_hold_valid <= 1'b0;
-            wr_abort_hold_data <= '0;
-            wr_abort_hold_mask <= '0;
         end else begin
             if (abort) wr_abort <= 1'b1;
             else if (!wr_active) wr_abort <= 1'b0;
             if (abort && !wr_abort && m_axi_wvalid && !m_axi_wready) begin
                 wr_abort_hold_valid <= 1'b1;
-                wr_abort_hold_data <= m_axi_wdata;
-                wr_abort_hold_mask <= m_axi_wstrb;
             end else if (wr_abort_hold_valid && wr_w_hs) begin
                 wr_abort_hold_valid <= 1'b0;
             end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (abort && !wr_abort && m_axi_wvalid && !m_axi_wready) begin
+            wr_abort_hold_data <= m_axi_wdata;
+            wr_abort_hold_mask <= m_axi_wstrb;
         end
     end
 
@@ -1298,19 +1321,16 @@ module axi_linear_block_dma #(
         assign wr_shifted_data[BUS_WIDTH-1:0] = '0;
         assign wr_shifted_mask[BYTE_PER_BEAT-1:0] = '0;
         for (genvar lane = 0; lane < 8; lane++) begin : g_wr_byte_sel
-            localparam int unsigned p_swap = (lane ^ 4);
             wire belongs_to_tail = (lane < 7) && (wr_row_offset > 3'(lane));
             wire use_tail_byte   = wr_tail_beat || belongs_to_tail;
             assign wr_aligned_wdata[8*lane +: 8] = use_tail_byte ?
-                wr_tail_data[8*lane +: 8] :
-                (wr_row_offset[2] ? wr_rot_lo_data[8*p_swap +: 8] : wr_rot_lo_data[8*lane +: 8]);
+                wr_tail_data[8*lane +: 8] : wr_rot_data[8*lane +: 8];
             assign wr_aligned_wstrb[lane] = use_tail_byte ?
-                wr_tail_mask[lane] :
-                (wr_row_offset[2] ? wr_rot_lo_mask[p_swap] : wr_rot_lo_mask[lane]);
+                wr_tail_mask[lane] : wr_rot_mask[lane];
             assign wr_shifted_data[BUS_WIDTH+8*lane +: 8] = belongs_to_tail ?
-                (wr_row_offset[2] ? wr_rot_lo_data[8*p_swap +: 8] : wr_rot_lo_data[8*lane +: 8]) : 8'd0;
+                wr_rot_data[8*lane +: 8] : 8'd0;
             assign wr_shifted_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ?
-                (wr_row_offset[2] ? wr_rot_lo_mask[p_swap] : wr_rot_lo_mask[lane]) : 1'b0;
+                wr_rot_mask[lane] : 1'b0;
         end
     end else if (BYTE_PER_BEAT > 1 && BYTE_PER_BEAT == (1 << ADDR_LSB)) begin : g_write_rotation
         logic [2*BUS_WIDTH-1:0] repeated_data;
@@ -1383,17 +1403,9 @@ module axi_linear_block_dma #(
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             wr_active           <= 1'b0;
-            wr_cfg_row_stride   <= '0;
-            wr_cfg_rows         <= '0;
-            wr_cfg_burst_len_m1 <= '0;
-            wr_cfg_burst_len_p1 <= beat_count_t'(1);
             wr_error_r          <= 1'b0;
         end else if (wr_start && !wr_active && !abort) begin
             wr_active           <= 1'b1;
-            wr_cfg_row_stride   <= wr_row_stride;
-            wr_cfg_rows         <= write_row_count_t'(wr_rows_to_write);
-            wr_cfg_burst_len_m1 <= wr_burst_len_m1;
-            wr_cfg_burst_len_p1 <= beat_count_t'(wr_burst_len_m1) + beat_count_t'(1);
             wr_error_r          <= 1'b0;
         end else begin
             if (wr_b_hs && m_axi_bresp[1]) wr_error_r <= 1'b1;
@@ -1402,47 +1414,23 @@ module axi_linear_block_dma #(
     end
 
     always_ff @(posedge clk) begin
+        if (wr_start && !wr_active && !abort) begin
+            wr_cfg_row_stride   <= wr_row_stride;
+            wr_cfg_rows         <= write_row_count_t'(wr_rows_to_write);
+            wr_cfg_burst_len_m1 <= wr_burst_len_m1;
+            wr_cfg_burst_len_p1 <= beat_count_t'(wr_burst_len_m1) + beat_count_t'(1);
+        end
+    end
+
+    // 写通道有效标志与在途计数保留复位；地址、分段拍数与跨字尾缓冲在 wr_start 时完整初始化，无复位且空闲不重复清零。
+    always_ff @(posedge clk) begin
         if (!rst_n) begin
             m_axi_awvalid_int <= 1'b0;
-            m_axi_awaddr_int  <= '0;
-            m_axi_awlen_int   <= '0;
-            wr_cmd_row_cnt <= '0;
-            wr_cmd_row_addr_cur <= '0;
-            wr_cmd_cur_addr <= '0;
-            wr_cmd_rem_last_beat <= '0;
-            wr_cmd_next_lo_q <= '0;
-            wr_data_row_cnt <= '0;
-            wr_data_row_addr_cur <= '0;
-            wr_data_page_offset <= '0;
-            wr_data_rem_last_beat <= '0;
-            wr_row_end_q <= 1'b0;
-            wr_segment_beat_cnt <= '0;
-            wr_segment_last_beat <= '0;
-            wr_tail_data   <= '0;
-            wr_tail_mask   <= '0;
             wr_data_active <= 1'b0;
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
         end else if (wr_start && !wr_active && !abort) begin
             m_axi_awvalid_int <= 1'b0;
-            m_axi_awaddr_int  <= wr_base_addr;
-            m_axi_awlen_int   <= wr_burst_len_m1;
-            wr_cmd_row_cnt <= '0;
-            wr_cmd_row_addr_cur <= wr_base_addr;
-            wr_cmd_cur_addr <= {wr_base_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
-            wr_cmd_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
-                beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
-            wr_data_row_cnt <= '0;
-            wr_cmd_next_lo_q <= '0;
-            wr_data_row_addr_cur <= wr_base_addr[11:0];
-            wr_data_page_offset <= wr_base_addr[11:ADDR_LSB];
-            wr_data_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
-                beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
-            wr_row_end_q <= (wr_burst_len_m1 == 8'd0) && (wr_base_addr[ADDR_LSB-1:0] == '0);
-            wr_segment_beat_cnt <= '0;
-            wr_segment_last_beat <= '0;
-            wr_tail_data   <= '0;
-            wr_tail_mask   <= '0;
             wr_data_active <= 1'b0;
             wr_outstanding_cnt <= '0;
             wr_pending_data_cnt <= '0;
@@ -1453,24 +1441,8 @@ module axi_linear_block_dma #(
                 wr_outstanding_cnt <= '0;
                 wr_pending_data_cnt <= '0;
             end else begin
-                if (wr_aw_hs) begin
-                    m_axi_awvalid_int <= 1'b0;
-                    if (beat_count_t'(m_axi_awlen_int) == wr_cmd_rem_last_beat) begin
-                        wr_cmd_row_cnt <= wr_cmd_row_cnt + write_row_count_t'(1);
-                        wr_cmd_row_addr_cur <= wr_cmd_next_addr;
-                        wr_cmd_cur_addr <= {wr_cmd_next_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
-                        wr_cmd_rem_last_beat <= (wr_cmd_next_addr[ADDR_LSB-1:0] != '0) ?
-                            wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
-                    end else begin
-                        wr_cmd_cur_addr <= wr_cmd_step_addr;
-                        wr_cmd_rem_last_beat <= wr_cmd_rem_last_beat - wr_aw_beats;
-                    end
-                end else if (!m_axi_awvalid_int && wr_can_issue_aw) begin
-                    m_axi_awvalid_int <= 1'b1;
-                    m_axi_awaddr_int  <= wr_cmd_cur_addr;
-                    m_axi_awlen_int   <= 8'(wr_selected_last_beat[0]);
-                    if (REG_WIDTH == 32) wr_cmd_next_lo_q <= {1'b0, wr_cmd_row_addr_cur[15:0]} + {1'b0, wr_cfg_row_stride[15:0]};
-                end
+                if (wr_aw_hs) m_axi_awvalid_int <= 1'b0;
+                else if (!m_axi_awvalid_int && wr_can_issue_aw) m_axi_awvalid_int <= 1'b1;
 
                 unique case ({wr_aw_hs, wr_b_hs})
                     2'b10: wr_outstanding_cnt <= wr_outstanding_cnt + 1'b1;
@@ -1485,61 +1457,84 @@ module axi_linear_block_dma #(
                     default: wr_pending_data_cnt <= wr_pending_data_cnt;
                 endcase
 
-                if (wr_can_start_data) begin
-                    wr_data_active <= 1'b1;
-                    wr_segment_beat_cnt <= '0;
-                    wr_segment_last_beat <= wr_selected_last_beat[1];
-                end
-
-                if (wr_w_hs) begin
-                    if (wr_segment_done) begin
-                        wr_data_active <= 1'b0;
-                        wr_segment_beat_cnt <= '0;
-                    end else begin
-                        wr_segment_beat_cnt <= wr_segment_beat_cnt + beat_count_t'(1);
-                    end
-                    if (wr_need_src_beat && wr_row_cross) begin
-                        wr_tail_data <= wr_shifted_data[2*BUS_WIDTH-1:BUS_WIDTH];
-                        wr_tail_mask <= wr_shifted_mask[2*BYTE_PER_BEAT-1:BYTE_PER_BEAT];
-                    end
-                    if (wr_row_end) begin
-                        wr_data_active <= 1'b0;
-                        wr_data_row_cnt <= wr_data_row_cnt + write_row_count_t'(1);
-                        wr_data_row_addr_cur <= wr_data_next_addr_12b;
-                        wr_data_page_offset <= wr_data_next_addr_12b[11:ADDR_LSB];
-                        wr_data_rem_last_beat <= (wr_data_next_addr_12b[ADDR_LSB-1:0] != '0) ?
-                            wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
-                        wr_row_end_q <= (wr_cfg_burst_len_m1 == 8'd0) &&
-                            (wr_data_next_addr_12b[ADDR_LSB-1:0] == '0);
-                        wr_tail_data   <= '0;
-                        wr_tail_mask   <= '0;
-                    end else begin
-                        wr_data_page_offset <= wr_data_page_offset + (12-ADDR_LSB)'(1);
-                        wr_data_rem_last_beat <= wr_data_rem_last_beat - beat_count_t'(1);
-                        wr_row_end_q <= (wr_data_rem_last_beat == beat_count_t'(1));
-                    end
-                end
-
+                if (wr_can_start_data) wr_data_active <= 1'b1;
+                if (wr_w_hs && (wr_segment_done || wr_row_end)) wr_data_active <= 1'b0;
             end
         end else begin
             m_axi_awvalid_int <= 1'b0;
+            wr_data_active <= 1'b0;
+            wr_outstanding_cnt <= '0;
+            wr_pending_data_cnt <= '0;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (wr_start && !wr_active && !abort) begin
+            m_axi_awaddr_int  <= wr_base_addr;
+            m_axi_awlen_int   <= wr_burst_len_m1;
             wr_cmd_row_cnt <= '0;
-            wr_cmd_row_addr_cur <= '0;
-            wr_cmd_cur_addr <= '0;
-            wr_cmd_rem_last_beat <= '0;
+            wr_cmd_row_addr_cur <= wr_base_addr;
+            wr_cmd_cur_addr <= {wr_base_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
+            wr_cmd_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
+                beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
             wr_cmd_next_lo_q <= '0;
-            wr_data_row_cnt <= '0;
-            wr_data_row_addr_cur <= '0;
-            wr_data_page_offset <= '0;
-            wr_data_rem_last_beat <= '0;
-            wr_row_end_q <= 1'b0;
+            wr_data_row_addr_cur <= wr_base_addr[11:0];
+            wr_data_page_offset <= wr_base_addr[11:ADDR_LSB];
+            wr_data_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
+                beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
+            wr_row_end_q <= (wr_burst_len_m1 == 8'd0) && (wr_base_addr[ADDR_LSB-1:0] == '0);
             wr_segment_beat_cnt <= '0;
             wr_segment_last_beat <= '0;
             wr_tail_data   <= '0;
             wr_tail_mask   <= '0;
-            wr_data_active <= 1'b0;
-            wr_outstanding_cnt <= '0;
-            wr_pending_data_cnt <= '0;
+        end else if (wr_active && !wr_done_r) begin
+            if (wr_aw_hs) begin
+                if (beat_count_t'(m_axi_awlen_int) == wr_cmd_rem_last_beat) begin
+                    wr_cmd_row_cnt <= wr_cmd_row_cnt + write_row_count_t'(1);
+                    wr_cmd_row_addr_cur <= wr_cmd_next_addr;
+                    wr_cmd_cur_addr <= {wr_cmd_next_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
+                    wr_cmd_rem_last_beat <= (wr_cmd_next_addr[ADDR_LSB-1:0] != '0) ?
+                        wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
+                end else begin
+                    wr_cmd_cur_addr <= wr_cmd_step_addr;
+                    wr_cmd_rem_last_beat <= wr_cmd_rem_last_beat - wr_aw_beats;
+                end
+            end else if (!m_axi_awvalid_int && wr_can_issue_aw) begin
+                m_axi_awaddr_int  <= wr_cmd_cur_addr;
+                m_axi_awlen_int   <= 8'(wr_selected_last_beat[0]);
+                if (REG_WIDTH == 32) wr_cmd_next_lo_q <= {1'b0, wr_cmd_row_addr_cur[15:0]} + {1'b0, wr_cfg_row_stride[15:0]};
+            end
+
+            if (wr_can_start_data) begin
+                wr_segment_beat_cnt <= '0;
+                wr_segment_last_beat <= wr_selected_last_beat[1];
+            end
+
+            if (wr_w_hs) begin
+                if (wr_segment_done) begin
+                    wr_segment_beat_cnt <= '0;
+                end else begin
+                    wr_segment_beat_cnt <= wr_segment_beat_cnt + beat_count_t'(1);
+                end
+                if (wr_need_src_beat && wr_row_cross) begin
+                    wr_tail_data <= wr_shifted_data[2*BUS_WIDTH-1:BUS_WIDTH];
+                    wr_tail_mask <= wr_shifted_mask[2*BYTE_PER_BEAT-1:BYTE_PER_BEAT];
+                end
+                if (wr_row_end) begin
+                    wr_data_row_addr_cur <= wr_data_next_addr_12b;
+                    wr_data_page_offset <= wr_data_next_addr_12b[11:ADDR_LSB];
+                    wr_data_rem_last_beat <= (wr_data_next_addr_12b[ADDR_LSB-1:0] != '0) ?
+                        wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
+                    wr_row_end_q <= (wr_cfg_burst_len_m1 == 8'd0) &&
+                        (wr_data_next_addr_12b[ADDR_LSB-1:0] == '0);
+                    wr_tail_data   <= '0;
+                    wr_tail_mask   <= '0;
+                end else begin
+                    wr_data_page_offset <= wr_data_page_offset + (12-ADDR_LSB)'(1);
+                    wr_data_rem_last_beat <= wr_data_rem_last_beat - beat_count_t'(1);
+                    wr_row_end_q <= (wr_data_rem_last_beat == beat_count_t'(1));
+                end
+            end
         end
     end
 

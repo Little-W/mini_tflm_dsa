@@ -115,7 +115,7 @@ module ps_result_ring_bridge #(
     logic [PTR_W-1:0]       rd_ptr_q;
     logic [PTR_W-1:0]       free_rows_q;
     logic                   ws_non_empty_q;
-    logic [p_ring_rows-1:0] ws_row_inplace_q;
+    logic                   ws_row_inplace_q [0:p_ring_rows-1]; // 1R1W 无复位 64x1 阵列，可映射单 RAM64X1D
     logic                   ws_rd_inplace_q;     // 预寄存 ws_row_inplace_q[ws_rd_idx]，消除 64:1 读多路器
     logic [PTR_W-1:0]       ws_inplace_cnt_q;
     logic                   ws_inplace_nonzero_q;
@@ -530,15 +530,13 @@ module ps_result_ring_bridge #(
         endcase
     end
 
-    // 主状态与指针更新
+    // 主状态、指针与水位线控制寄存器（仅控制/指针/计数保留异步复位）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             wr_ptr_q             <= '0;
             rd_ptr_q             <= '0;
             free_rows_q          <= PTR_W'(p_ring_rows);
             ws_non_empty_q       <= 1'b0;
-            ws_row_inplace_q     <= '0;
-            ws_rd_inplace_q      <= 1'b0;
             ws_inplace_cnt_q     <= '0;
             ws_inplace_nonzero_q <= 1'b0;
             ws_seg_ready_q       <= 1'b1;
@@ -548,8 +546,6 @@ module ps_result_ring_bridge #(
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
             seg_wr_open_q        <= 1'b0;
-            seg_wr_expect_addr_q <= '0;
-            ws_inplace_addr_q    <= '0;
             is_wr_slot_q         <= '0;
             is_wr_row_q          <= '0;
             is_rd_slot_q         <= '0;
@@ -559,35 +555,16 @@ module ps_result_ring_bridge #(
             inplace_busy_q       <= 1'b0;
             is_free_slots_q      <= (SLOT_W + 1)'(TILE_SLOTS);
             is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
-            for (int s = 0; s < TILE_SLOTS; s++) begin
-                is_slot_base_q[s]     <= '0;
-                is_slot_last_row_q[s] <= 4'd0;
-            end
-            is_rd_base_lo_q      <= 4'd0;
-            is_rd_base_hi_q      <= '0;
-            is_rd_base_hi_p1_q   <= (p_ps_addr_width - 4)'(1);
-            is_rd_last_row_q     <= 4'd0;
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
             dw_cnt_q             <= 2'd0;
             rsp_valid_q          <= 1'b0;
-            rsp_is_mode_q        <= 1'b0;
-            rsp_bank_q           <= 2'd0;
-            rsp_is_g_q           <= 2'd0;
-            rsp_is_sub_q         <= 2'd0;
             rsp_is_dw_q          <= 1'b0;
-            rsp_dw_tag_q         <= 1'b0;
-            rsp_dw_mask_q        <= '0;
-            rsp_dw_offset_q      <= '0;
-            rsp_dw_min_q         <= '0;
-            rsp_dw_max_q         <= '0;
         end else if (i_clear) begin
             wr_ptr_q             <= '0;
             rd_ptr_q             <= '0;
             free_rows_q          <= PTR_W'(p_ring_rows);
             ws_non_empty_q       <= 1'b0;
-            ws_row_inplace_q     <= '0;
-            ws_rd_inplace_q      <= 1'b0;
             ws_inplace_cnt_q     <= '0;
             ws_inplace_nonzero_q <= 1'b0;
             ws_seg_ready_q       <= 1'b1;
@@ -597,7 +574,6 @@ module ps_result_ring_bridge #(
             seg_rd_ptr_q         <= '0;
             seg_cnt_q            <= '0;
             seg_wr_open_q        <= 1'b0;
-            seg_wr_expect_addr_q <= '0;
             is_wr_slot_q         <= '0;
             is_wr_row_q          <= '0;
             is_rd_slot_q         <= '0;
@@ -607,10 +583,6 @@ module ps_result_ring_bridge #(
             inplace_busy_q       <= 1'b0;
             is_free_slots_q      <= (SLOT_W + 1)'(TILE_SLOTS);
             is_free_slots_eff_q  <= (SLOT_W + 1)'(TILE_SLOTS);
-            is_rd_base_lo_q      <= 4'd0;
-            is_rd_base_hi_q      <= '0;
-            is_rd_base_hi_p1_q   <= (p_ps_addr_width - 4)'(1);
-            is_rd_last_row_q     <= 4'd0;
             dw_wr_ptr_q          <= 1'b0;
             dw_rd_ptr_q          <= 1'b0;
             dw_cnt_q             <= 2'd0;
@@ -620,10 +592,6 @@ module ps_result_ring_bridge #(
             // GEMM 写指针更新
             if (gemm_wr_fire) begin
                 if (i_is_mode) begin
-                    if (is_wr_row_q == 4'd0) begin
-                        is_slot_base_q[is_wr_slot_q] <= wr_addr_eff;
-                    end
-                    is_slot_last_row_q[is_wr_slot_q] <= is_wr_row_q;
                     if (i_gemm_tile_done || (is_wr_row_q == 4'(p_size - 1))) begin
                         is_wr_slot_q <= is_wr_slot_q + SLOT_W'(1);
                         is_wr_row_q  <= 4'd0;
@@ -631,11 +599,6 @@ module ps_result_ring_bridge #(
                         is_wr_row_q <= is_wr_row_q + 4'd1;
                     end
                 end else begin
-                    for (int r = 0; r < p_ring_rows; r++) begin
-                        if (ws_wr_idx == ROW_W'(r)) begin
-                            ws_row_inplace_q[r] <= i_gemm_inplace_valid;
-                        end
-                    end
                     wr_ptr_q <= wr_ptr_q + PTR_W'(1);
                 end
             end
@@ -655,8 +618,7 @@ module ps_result_ring_bridge #(
 
             // WS 原地覆写 RLE 段队列指针与状态更新
             if (ws_inplace_wr) begin
-                seg_wr_open_q        <= 1'b1;
-                seg_wr_expect_addr_q <= i_gemm_inplace_addr + p_ps_addr_width'(1);
+                seg_wr_open_q <= 1'b1;
                 if (seg_push) begin
                     seg_tail_idx_q <= seg_wr_ptr_q;
                     seg_wr_ptr_q   <= seg_wr_ptr_q + SEG_PTR_W'(1);
@@ -666,15 +628,6 @@ module ps_result_ring_bridge #(
             end
             if (seg_pop) begin
                 seg_rd_ptr_q <= seg_rd_ptr_q + SEG_PTR_W'(1);
-                if (ws_inplace_wr && seg_cnt_eq1_q) begin
-                    ws_inplace_addr_q <= i_gemm_inplace_addr;
-                end else begin
-                    ws_inplace_addr_q <= seg_base_q[seg_rd_ptr_q + SEG_PTR_W'(1)];
-                end
-            end else if (ws_inplace_rd_done) begin
-                ws_inplace_addr_q <= ws_inplace_addr_q + p_ps_addr_width'(1);
-            end else if (ws_inplace_wr && (seg_cnt_q == '0)) begin
-                ws_inplace_addr_q <= i_gemm_inplace_addr;
             end
             seg_cnt_q            <= seg_cnt_n;
             ws_seg_ready_q       <= ws_seg_ready_n;
@@ -686,37 +639,6 @@ module ps_result_ring_bridge #(
             ws_inplace_cnt_q     <= ws_inplace_cnt_n;
             ws_inplace_nonzero_q <= ws_inplace_nonzero_n;
 
-            // 预寄存 ws_row_inplace_q[ws_rd_idx]（与 ws_row_inplace_q 和 rd_ptr_q 严格 0-cycle-delta 等价）
-            if (ws_rd_inc) begin
-                ws_rd_inplace_q <= (ws_wr_inc && (ws_wr_idx == (ws_rd_idx + ROW_W'(1)))) ?
-                    i_gemm_inplace_valid : ws_row_inplace_q[ws_rd_idx + ROW_W'(1)];
-            end else if (ws_wr_inc && (ws_wr_idx == ws_rd_idx)) begin
-                ws_rd_inplace_q <= i_gemm_inplace_valid;
-            end
-
-            // 预寄存当前 IS 读槽位基址与末行号（与 is_slot_base_q/is_slot_last_row_q/is_rd_slot_q 0-cycle-delta 等价）
-            begin
-                logic [SLOT_W-1:0]          is_rd_slot_next_v;
-                logic [p_ps_addr_width-1:0] is_rd_base_next_v;
-                is_rd_slot_next_v = is_slot_pop ? (is_rd_slot_q + SLOT_W'(1)) : is_rd_slot_q;
-                if (gemm_wr_fire && i_is_mode && (is_wr_row_q == 4'd0) && (is_wr_slot_q == is_rd_slot_next_v)) begin
-                    is_rd_base_next_v  = wr_addr_eff;
-                    is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
-                    is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
-                    is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
-                end else if (is_slot_pop) begin
-                    is_rd_base_next_v  = is_slot_base_q[is_rd_slot_q + SLOT_W'(1)];
-                    is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
-                    is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
-                    is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
-                end
-                if (gemm_wr_fire && i_is_mode && (is_wr_slot_q == is_rd_slot_next_v)) begin
-                    is_rd_last_row_q <= is_wr_row_q;
-                end else if (is_slot_pop) begin
-                    is_rd_last_row_q <= is_slot_last_row_q[is_rd_slot_q + SLOT_W'(1)];
-                end
-            end
-
             // IS 槽位与原地覆写忙标志预计算寄存器同拍更新
             is_slot_ready_q      <= is_slot_ready_n;
             is_slot_inplace_q    <= is_slot_inplace_n;
@@ -725,30 +647,96 @@ module ps_result_ring_bridge #(
             is_free_slots_q      <= is_free_slots_n;
             is_free_slots_eff_q  <= is_free_slots_eff_n;
 
-            // 读指针与响应对齐更新
+            // 读指针与响应有效标志更新
             rsp_valid_q <= o_fetch_grant;
             if (o_fetch_grant) begin
-                rsp_is_mode_q <= (i_is_mode && !o_fetch_is_dw);
-                rsp_bank_q    <= i_fetch_batch_sel;
-                rsp_is_g_q    <= i_fetch_row_sel[3:2];
-                rsp_is_sub_q  <= i_fetch_row_sel[1:0];
-                rsp_is_dw_q   <= o_fetch_is_dw;
-                if (o_fetch_is_dw) begin
-                    rsp_dw_tag_q    <= dw_q_tag_q[dw_rd_ptr_q];
-                    rsp_dw_offset_q <= dw_q_offset_q[dw_rd_ptr_q];
-                    rsp_dw_min_q    <= dw_q_min_q[dw_rd_ptr_q];
-                    rsp_dw_max_q    <= dw_q_max_q[dw_rd_ptr_q];
-                    for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                        rsp_dw_mask_q[lane] <= dw_q_mask_q[dw_rd_ptr_q][4'((32'(i_fetch_batch_sel) << LANE_SHIFT) + lane)];
+                rsp_is_dw_q <= o_fetch_is_dw;
+                if (!o_fetch_is_dw) begin
+                    if (i_is_mode) begin
+                        if (i_fetch_row_done) begin
+                            is_rd_slot_q <= is_rd_slot_q + SLOT_W'(1);
+                        end
+                    end else begin
+                        if (i_fetch_row_done) begin
+                            rd_ptr_q <= rd_ptr_q + PTR_W'(1);
+                        end
                     end
-                end else if (i_is_mode) begin
-                    if (i_fetch_row_done) begin
-                        is_rd_slot_q <= is_rd_slot_q + SLOT_W'(1);
-                    end
-                end else begin
-                    if (i_fetch_row_done) begin
-                        rd_ptr_q <= rd_ptr_q + PTR_W'(1);
-                    end
+                end
+            end
+        end
+    end
+
+    // 地址表、IS 槽位基址、WS 原地标记与响应对齐元数据（使用前均已写入，无异步复位以省 FDCE 并支持 RAM64X1D）
+    always_ff @(posedge clk) begin
+        if (ws_wr_inc) begin
+            ws_row_inplace_q[ws_wr_idx] <= i_gemm_inplace_valid;
+        end
+
+        // 预寄存 ws_row_inplace_q[ws_rd_idx]（与 ws_row_inplace_q 和 rd_ptr_q 严格 0-cycle-delta 等价）
+        if (ws_rd_inc) begin
+            ws_rd_inplace_q <= (ws_wr_inc && (ws_wr_idx == (ws_rd_idx + ROW_W'(1)))) ?
+                i_gemm_inplace_valid : ws_row_inplace_q[ws_rd_idx + ROW_W'(1)];
+        end else if (ws_wr_inc && (ws_wr_idx == ws_rd_idx)) begin
+            ws_rd_inplace_q <= i_gemm_inplace_valid;
+        end
+
+        if (ws_inplace_wr) begin
+            seg_wr_expect_addr_q <= i_gemm_inplace_addr + p_ps_addr_width'(1);
+        end
+        if (seg_pop) begin
+            if (ws_inplace_wr && seg_cnt_eq1_q) begin
+                ws_inplace_addr_q <= i_gemm_inplace_addr;
+            end else begin
+                ws_inplace_addr_q <= seg_base_q[seg_rd_ptr_q + SEG_PTR_W'(1)];
+            end
+        end else if (ws_inplace_rd_done) begin
+            ws_inplace_addr_q <= ws_inplace_addr_q + p_ps_addr_width'(1);
+        end else if (ws_inplace_wr && (seg_cnt_q == '0)) begin
+            ws_inplace_addr_q <= i_gemm_inplace_addr;
+        end
+
+        if (gemm_wr_fire && i_is_mode) begin
+            if (is_wr_row_q == 4'd0) begin
+                is_slot_base_q[is_wr_slot_q] <= wr_addr_eff;
+            end
+            is_slot_last_row_q[is_wr_slot_q] <= is_wr_row_q;
+        end
+
+        // 预寄存当前 IS 读槽位基址与末行号（与 is_slot_base_q/is_slot_last_row_q/is_rd_slot_q 0-cycle-delta 等价）
+        begin
+            logic [SLOT_W-1:0]          is_rd_slot_next_v;
+            logic [p_ps_addr_width-1:0] is_rd_base_next_v;
+            is_rd_slot_next_v = is_slot_pop ? (is_rd_slot_q + SLOT_W'(1)) : is_rd_slot_q;
+            if (gemm_wr_fire && i_is_mode && (is_wr_row_q == 4'd0) && (is_wr_slot_q == is_rd_slot_next_v)) begin
+                is_rd_base_next_v  = wr_addr_eff;
+                is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
+                is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
+                is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
+            end else if (is_slot_pop) begin
+                is_rd_base_next_v  = is_slot_base_q[is_rd_slot_q + SLOT_W'(1)];
+                is_rd_base_lo_q    <= is_rd_base_next_v[3:0];
+                is_rd_base_hi_q    <= is_rd_base_next_v[p_ps_addr_width-1:4];
+                is_rd_base_hi_p1_q <= is_rd_base_next_v[p_ps_addr_width-1:4] + (p_ps_addr_width - 4)'(1);
+            end
+            if (gemm_wr_fire && i_is_mode && (is_wr_slot_q == is_rd_slot_next_v)) begin
+                is_rd_last_row_q <= is_wr_row_q;
+            end else if (is_slot_pop) begin
+                is_rd_last_row_q <= is_slot_last_row_q[is_rd_slot_q + SLOT_W'(1)];
+            end
+        end
+
+        if (o_fetch_grant) begin
+            rsp_is_mode_q <= (i_is_mode && !o_fetch_is_dw);
+            rsp_bank_q    <= i_fetch_batch_sel;
+            rsp_is_g_q    <= i_fetch_row_sel[3:2];
+            rsp_is_sub_q  <= i_fetch_row_sel[1:0];
+            if (o_fetch_is_dw) begin
+                rsp_dw_tag_q    <= dw_q_tag_q[dw_rd_ptr_q];
+                rsp_dw_offset_q <= dw_q_offset_q[dw_rd_ptr_q];
+                rsp_dw_min_q    <= dw_q_min_q[dw_rd_ptr_q];
+                rsp_dw_max_q    <= dw_q_max_q[dw_rd_ptr_q];
+                for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                    rsp_dw_mask_q[lane] <= dw_q_mask_q[dw_rd_ptr_q][4'((32'(i_fetch_batch_sel) << LANE_SHIFT) + lane)];
                 end
             end
         end

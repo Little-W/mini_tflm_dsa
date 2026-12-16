@@ -100,7 +100,7 @@ module vector_softmax_accumulator (
     //! 1. 输入处理
     //! -----------
 
-    assign sum_clear = !rst_n || i_clear;
+    assign sum_clear = i_clear;
     assign {unused_sum_carry, sum_next} = {1'b0, sum} + {13'd0, value_stage} + 33'(increment_stage);
 
     //! 2. 保存输入与累计结果
@@ -197,9 +197,11 @@ module vector_softmax #(
   logic [19:0] sum_i_value;
   logic sum_i_increment;
   logic [31:0] sum_o_value;
-  logic signed [31:0] half_denominator, estimate, residual, reciprocal;
+  // 复用生命周期互斥寄存器：half_denominator 兼作 norm8_q，reciprocal_q31 兼作 residual，
+  // estimate 兼作最终 reciprocal，共省去 96 FF 并缩减乘法器输入多路器。
+  logic signed [31:0] half_denominator, estimate;
   logic [1:0] iteration;
-  logic [5:0] result_shift;
+  logic [3:0] result_shift;
   logic signed [32:0] reciprocal_quotient_q;
   logic reciprocal_increment_q;
   logic signed [17:0] output_shift_base_q;
@@ -210,7 +212,6 @@ module vector_softmax #(
   logic norm8_zero;
   logic [31:0] norm8;
   logic norm8_zero_q;
-  logic [31:0] norm8_q;
   logic norm4_zero;
   logic [31:0] norm4;
   logic norm2_zero;
@@ -249,12 +250,11 @@ module vector_softmax #(
   assign norm8 = norm8_zero ? {sum[23:0], 8'b0} : sum;
   always_ff @(posedge clk) begin
     if (c_st == NORMALIZE) begin
-      norm8_q <= norm8;
       norm8_zero_q <= norm8_zero;
     end
   end
-  assign norm4_zero =(norm8_q[31:28]==0);
-  assign norm4 =norm4_zero ? {norm8_q[27:0],4'b0} : norm8_q;
+  assign norm4_zero = (half_denominator[31:28] == 4'd0);
+  assign norm4 = norm4_zero ? {half_denominator[27:0], 4'b0} : half_denominator;
   assign norm2_zero =(norm4[31:30]==0);
   assign norm2 =norm2_zero ? {norm4[29:0],2'b0} : norm4;
   assign norm1_zero =!norm2[31];
@@ -304,10 +304,9 @@ module vector_softmax #(
       reciprocal_scaled[32:31]!={2{reciprocal_scaled[31]}} ?
       (reciprocal_scaled[32] ? 32'sh8000_0000 : 32'sh7fff_ffff) : reciprocal_scaled[31:0];
 
-  // 初值与迭代类型随乘法请求保存，完成周期直接使用已准备的操作数选择。
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) estimate_initial_q <= 1'b0;
-    else if (c_st == RECIP_INIT) estimate_initial_q <= 1'b1;
+  // 初值与迭代类型随乘法请求同步保存，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (c_st == RECIP_INIT) estimate_initial_q <= 1'b1;
     else if (c_st == RECIP_UPDATE) estimate_initial_q <= 1'b0;
   end
 
@@ -335,55 +334,33 @@ module vector_softmax #(
 
   // 倒数舍入数据在乘法完成时保存，状态保证下一拍才使用该结果。
   always_ff @(posedge clk) begin
-    if (!rst_n) begin
-    end else begin
-      case (c_st)
-        RECIP_INIT, RECIP_ERROR, RECIP_UPDATE: begin
-          if (MULTIPLIER_LATENCY == 0) begin
-            reciprocal_quotient_q <= reciprocal_input_quotient;
-            reciprocal_increment_q <= reciprocal_input_increment;
-          end
+    case (c_st)
+      RECIP_INIT, RECIP_ERROR, RECIP_UPDATE: begin
+        if (MULTIPLIER_LATENCY == 0) begin
+          reciprocal_quotient_q <= reciprocal_input_quotient;
+          reciprocal_increment_q <= reciprocal_input_increment;
         end
-        MULTIPLY_WAIT: begin
-          if (multiply_wait_count == MW'(1)) begin
-            if (multiply_output) begin
-            end else begin
-              reciprocal_quotient_q <= reciprocal_input_quotient;
-              reciprocal_increment_q <= reciprocal_input_increment;
-            end
-          end
+      end
+      MULTIPLY_WAIT: begin
+        if (multiply_wait_count == MW'(1) && !multiply_output) begin
+          reciprocal_quotient_q <= reciprocal_input_quotient;
+          reciprocal_increment_q <= reciprocal_input_increment;
         end
-        default: begin end
-      endcase
-    end
+      end
+      default: begin end
+    endcase
   end
 
+  // 仅主状态机与错误码保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       c_st <= IDLE;
-      reciprocal_return <= IDLE;
-      reciprocal_q31 <= '0;
-      count <= '0;
-      index <= '0;
-      maximum <= -8'sd128;
-      multiply_wait_count <= '0;
-      multiply_output <= 1'b0;
-      half_denominator <= '0;
-      estimate <= '0;
-      residual <= '0;
-      reciprocal <= '0;
-      iteration <= '0;
-      result_shift <= '0;
-      output_shift_base_q <= '0;
       error_int <= '0;
     end else begin
       case (c_st)
         IDLE: begin
           if (start) begin
             error_int <= '0;
-            count <= CW'(depth);
-            index <= '0;
-            maximum <= -8'sd128;
             if (depth == 32'd0 || depth > 32'(MAX_DEPTH)) begin
               error_int <= 2'b01;
               c_st <= FINISH;
@@ -396,21 +373,14 @@ module vector_softmax #(
         MAX_READ: c_st <= FIND_MAX;
         LUT_READ: c_st <= LUT_REQUEST;
         FIND_MAX: begin
-          if (input_data > maximum) begin
-            maximum <= input_data;
-          end
           if ((CW'(index) + CW'(1)) < count) begin
-            index <= index + IW'(1);
             if (INPUT_REGISTERED) c_st <= MAX_READ;
           end else begin
-            index <= '0;
             c_st <= INPUT_REGISTERED ? LUT_READ : LUT_REQUEST;
           end
         end
         LUT_REQUEST: begin
-          if (lut_req_ready) begin
-            c_st <= LUT_WAIT;
-          end
+          if (lut_req_ready) c_st <= LUT_WAIT;
         end
         LUT_WAIT: begin
           if (lut_rsp_valid) begin
@@ -418,7 +388,6 @@ module vector_softmax #(
               error_int <= 2'b10;
               c_st <= FINISH;
             end else if ((CW'(index) + CW'(1)) < count) begin
-              index <= index + IW'(1);
               c_st <= INPUT_REGISTERED ? LUT_READ : LUT_REQUEST;
             end else begin
               c_st <= LUT_DRAIN;
@@ -426,9 +395,7 @@ module vector_softmax #(
           end
         end
         // 最后一个指数在此边沿完成累加，随后归一化使用完整的累计结果。
-        LUT_DRAIN: begin
-          c_st <= NORMALIZE;
-        end
+        LUT_DRAIN: c_st <= NORMALIZE;
         NORMALIZE: begin
           if (normalization_invalid) begin
             error_int <= 2'b01;
@@ -437,108 +404,132 @@ module vector_softmax #(
             c_st <= NORMALIZE_COMMIT;
           end
         end
-        NORMALIZE_COMMIT: begin
-          half_denominator <= {2'b01, normalized_minus_one[30:2],
-              (normalized_minus_one[1] && normalized_minus_one[0])};
-          result_shift <= 6'(7'd66 - {1'b0, leading_zeros});
-          iteration <= '0;
-          c_st <= RECIP_INIT;
+        NORMALIZE_COMMIT: c_st <= RECIP_INIT;
+        RECIP_INIT, RECIP_ERROR, RECIP_UPDATE: begin
+          c_st <= (MULTIPLIER_LATENCY == 0) ? RECIP_ROUND : MULTIPLY_WAIT;
         end
-        RECIP_INIT: begin
-          reciprocal_return <= RECIP_INIT_WAIT;
-          if (MULTIPLIER_LATENCY == 0) begin
-            c_st <= RECIP_ROUND;
-          end else begin
-            multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
-            multiply_output <= 1'b0;
-            c_st <= MULTIPLY_WAIT;
-          end
-        end
-        RECIP_INIT_WAIT: begin
-          estimate <= $signed(estimate_next);
-          c_st <= RECIP_ERROR;
-        end
-        RECIP_ERROR: begin
-          reciprocal_return <= RECIP_ERROR_WAIT;
-          if (MULTIPLIER_LATENCY == 0) begin
-            c_st <= RECIP_ROUND;
-          end else begin
-            multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
-            multiply_output <= 1'b0;
-            c_st <= MULTIPLY_WAIT;
-          end
-        end
-        RECIP_ERROR_WAIT: begin
-          residual <= $signed(residual_next);
-          c_st <= RECIP_UPDATE;
-        end
-        RECIP_UPDATE: begin
-          reciprocal_return <= RECIP_UPDATE_WAIT;
-          if (MULTIPLIER_LATENCY == 0) begin
-            c_st <= RECIP_ROUND;
-          end else begin
-            multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
-            multiply_output <= 1'b0;
-            c_st <= MULTIPLY_WAIT;
-          end
-        end
-        RECIP_UPDATE_WAIT: begin
-          estimate <= $signed(estimate_next);
-          if (iteration == 2'd2) begin
-            c_st <= RECIP_SCALE;
-          end else begin
-            iteration <= iteration + 2'd1;
-            c_st <= RECIP_ERROR;
-          end
-        end
-        RECIP_ROUND: begin
-          reciprocal_q31 <= reciprocal_rounded_q31;
-          c_st <= reciprocal_return;
-        end
-        RECIP_SCALE: begin
-          reciprocal <= reciprocal_saturated;
-          index <= '0;
-          c_st <= OUTPUT_MULT;
-        end
-        OUTPUT_MULT: begin
-          if (MULTIPLIER_LATENCY == 0) begin
-            output_shift_base_q <= output_input_value;
-            c_st <= OUTPUT_STORE;
-          end else begin
-            multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
-            multiply_output <= 1'b1;
-            c_st <= MULTIPLY_WAIT;
-          end
-        end
+        RECIP_INIT_WAIT: c_st <= RECIP_ERROR;
+        RECIP_ERROR_WAIT: c_st <= RECIP_UPDATE;
+        RECIP_UPDATE_WAIT: c_st <= (iteration == 2'd2) ? RECIP_SCALE : RECIP_ERROR;
+        RECIP_ROUND: c_st <= reciprocal_return;
+        RECIP_SCALE: c_st <= OUTPUT_MULT;
+        OUTPUT_MULT: c_st <= (MULTIPLIER_LATENCY == 0) ? OUTPUT_STORE : MULTIPLY_WAIT;
         MULTIPLY_WAIT: begin
           if (multiply_wait_count == MW'(1)) begin
-            if (multiply_output) begin
-              output_shift_base_q <= output_input_value;
-              c_st <= OUTPUT_STORE;
-            end else begin
-              c_st <= RECIP_ROUND;
-            end
-          end else begin
-            multiply_wait_count <= multiply_wait_count - MW'(1);
+            c_st <= multiply_output ? OUTPUT_STORE : RECIP_ROUND;
           end
         end
         OUTPUT_STORE: begin
-          if ((CW'(index) + CW'(1)) < count) begin
-            index <= index + IW'(1);
-            c_st <= OUTPUT_MULT;
-          end else begin
-            c_st <= FINISH;
-          end
+          if ((CW'(index) + CW'(1)) < count) c_st <= OUTPUT_MULT;
+          else c_st <= FINISH;
         end
-        FINISH: begin
-          c_st <= IDLE;
-        end
+        FINISH: c_st <= IDLE;
         default: begin
           error_int <= 2'b10;
           c_st <= FINISH;
         end
       endcase
     end
+  end
+
+  // 数据通路、迭代计数器与中间结果寄存器先写后用，无需异步复位。
+  always_ff @(posedge clk) begin
+    case (c_st)
+      IDLE: begin
+        if (start) begin
+          count <= CW'(depth);
+          index <= '0;
+          maximum <= -8'sd128;
+        end
+      end
+      FIND_MAX: begin
+        if (input_data > maximum) begin
+          maximum <= input_data;
+        end
+        if ((CW'(index) + CW'(1)) < count) begin
+          index <= index + IW'(1);
+        end else begin
+          index <= '0;
+        end
+      end
+      LUT_WAIT: begin
+        if (lut_rsp_valid && !(lut_rsp_error || lut_rsp_data[31]) && ((CW'(index) + CW'(1)) < count)) begin
+          index <= index + IW'(1);
+        end
+      end
+      NORMALIZE: begin
+        half_denominator <= $signed(norm8);
+      end
+      NORMALIZE_COMMIT: begin
+        half_denominator <= {2'b01, normalized_minus_one[30:2],
+            (normalized_minus_one[1] && normalized_minus_one[0])};
+        result_shift <= 4'(7'd66 - {1'b0, leading_zeros});
+        iteration <= '0;
+      end
+      RECIP_INIT: begin
+        reciprocal_return <= RECIP_INIT_WAIT;
+        if (MULTIPLIER_LATENCY != 0) begin
+          multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
+          multiply_output <= 1'b0;
+        end
+      end
+      RECIP_INIT_WAIT: begin
+        estimate <= $signed(estimate_next);
+      end
+      RECIP_ERROR: begin
+        reciprocal_return <= RECIP_ERROR_WAIT;
+        if (MULTIPLIER_LATENCY != 0) begin
+          multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
+          multiply_output <= 1'b0;
+        end
+      end
+      RECIP_ERROR_WAIT: begin
+        reciprocal_q31 <= $signed(residual_next);
+      end
+      RECIP_UPDATE: begin
+        reciprocal_return <= RECIP_UPDATE_WAIT;
+        if (MULTIPLIER_LATENCY != 0) begin
+          multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
+          multiply_output <= 1'b0;
+        end
+      end
+      RECIP_UPDATE_WAIT: begin
+        estimate <= $signed(estimate_next);
+        if (iteration != 2'd2) begin
+          iteration <= iteration + 2'd1;
+        end
+      end
+      RECIP_ROUND: begin
+        reciprocal_q31 <= reciprocal_rounded_q31;
+      end
+      RECIP_SCALE: begin
+        estimate <= reciprocal_saturated;
+        index <= '0;
+      end
+      OUTPUT_MULT: begin
+        if (MULTIPLIER_LATENCY == 0) begin
+          output_shift_base_q <= output_input_value;
+        end else begin
+          multiply_wait_count <= MW'(MULTIPLIER_LATENCY);
+          multiply_output <= 1'b1;
+        end
+      end
+      MULTIPLY_WAIT: begin
+        if (multiply_wait_count == MW'(1)) begin
+          if (multiply_output) begin
+            output_shift_base_q <= output_input_value;
+          end
+        end else begin
+          multiply_wait_count <= multiply_wait_count - MW'(1);
+        end
+      end
+      OUTPUT_STORE: begin
+        if ((CW'(index) + CW'(1)) < count) begin
+          index <= index + IW'(1);
+        end
+      end
+      default: ;
+    endcase
   end
 
   //! 3. 生成输出
@@ -558,10 +549,10 @@ module vector_softmax #(
       end
       RECIP_UPDATE: begin
         mul_a_int = estimate;
-        mul_b_int = residual;
+        mul_b_int = reciprocal_q31;
       end
       OUTPUT_MULT: begin
-        mul_a_int = reciprocal;
+        mul_a_int = estimate;
         mul_b_int = exp_rdata;
       end
       default: ;

@@ -135,7 +135,8 @@ module ps_window_scheduler #(
     // -------------------------------------------------------------------------
     logic [ROW_COUNT_W-1:0]   cfg_rows, cfg_slice_rows;
     logic [ID_W:0]            cfg_window;
-    logic [31:0]              final_q0, final_column0;
+    logic [TILE_W-1:0]        final_q0_tile, final_column0_tile;
+    wire [31:0]               final_column0 = 32'(final_column0_tile) << SHIFT;
     logic [SHIFT:0]           final_k_count, final_column_count;
     logic [SLICE_SHIFT_W-1:0] slice_shift;
     logic                     sliced;
@@ -171,11 +172,13 @@ module ps_window_scheduler #(
     logic                              protected_valid, resume_valid;
     logic [ID_W-1:0]                   protected_id, resume_id, active_id;
     logic                              active_init, active_final;
-    logic [31:0]                       active_q0, active_column, active_row;
+    logic [TILE_W-1:0]                 active_q0_tile, active_column_tile;
+    logic [31:0]                       active_row;
     logic [ROW_COUNT_W-1:0]            active_rows;
-    logic [31:0]                       active_q_next, reduction_last, stationary_rows_last;
+    logic [TILE_W-1:0]                 active_q_next_tile;
+    logic [31:0]                       reduction_last, stationary_rows_last;
 
-    assign active_q_next        = active_q0 + 32'(SIZE);
+    assign active_q_next_tile   = active_q0_tile + TILE_W'(1);
     assign reduction_last       = reduction - 32'd1;
     assign stationary_rows_last = stationary_rows - 32'd1;
 
@@ -192,22 +195,29 @@ module ps_window_scheduler #(
     logic                              command_buffer_recoverable, command_buffer_opening;
     logic [ID_W-1:0]                   command_buffer_id;
     logic                              command_buffer_init, command_buffer_final;
-    logic [31:0]                       command_buffer_row, command_buffer_q, command_buffer_column;
+    logic [31:0]                       command_buffer_row;
+    logic [TILE_W-1:0]                 command_buffer_q_tile, command_buffer_column_tile;
     logic [ROW_COUNT_W-1:0]            command_buffer_rows;
     logic [SHIFT:0]                    command_buffer_cols, command_buffer_k;
-    logic [31:0]                       candidate_q, candidate_column;
+    logic [TILE_W-1:0]                 candidate_q_tile, candidate_column_tile;
     logic [SHIFT:0]                    candidate_cols, candidate_k;
     logic                              candidate_final;
     logic                              candidate_final_match;
     logic [1:0]                        candidate_final_half;
 
-    for (genvar half_index = 0; half_index < 2; half_index++) begin : g_candidate_final
-        parallel_equal #(.p_width(16)) u_compare (
-            .i_a(candidate_q[16*half_index +: 16]),
-            .i_b(final_q0[16*half_index +: 16]),
-            .o_equal(candidate_final_half[half_index])
-        );
-    end
+    // 仅比较 TILE_W 位块索引（省去低 SHIFT 位恒零比较）
+    localparam int TILE_HALF_LO = TILE_W / 2;
+    localparam int TILE_HALF_HI = TILE_W - TILE_HALF_LO;
+    parallel_equal #(.p_width(TILE_HALF_LO)) u_compare_lo (
+        .i_a(candidate_q_tile[TILE_HALF_LO-1:0]),
+        .i_b(final_q0_tile[TILE_HALF_LO-1:0]),
+        .o_equal(candidate_final_half[0])
+    );
+    parallel_equal #(.p_width(TILE_HALF_HI)) u_compare_hi (
+        .i_a(candidate_q_tile[TILE_W-1:TILE_HALF_LO]),
+        .i_b(final_q0_tile[TILE_W-1:TILE_HALF_LO]),
+        .o_equal(candidate_final_half[1])
+    );
     assign candidate_final_match = &candidate_final_half;
 
     wire candidate_ready = candidate_found && selected_id_valid;
@@ -546,19 +556,19 @@ module ps_window_scheduler #(
         candidate_rows   = candidate_init ?
             ((cfg_slice_rows < selected_slice_remaining) ? cfg_slice_rows : selected_slice_remaining) :
             selected_rows;
-        candidate_q      = candidate_init ? 32'd0 : (32'(frame_k[candidate_id]) << SHIFT);
-        candidate_column = candidate_init ? (32'(next_column_tile) << SHIFT) : (32'(selected_column) << SHIFT);
-        candidate_final  = candidate_final_match;
-        candidate_cols   = (candidate_column == final_column0) ? final_column_count : (SHIFT + 1)'(SIZE);
-        candidate_k      = candidate_final ? final_k_count : (SHIFT + 1)'(SIZE);
+        candidate_q_tile      = candidate_init ? '0 : frame_k[candidate_id];
+        candidate_column_tile = candidate_init ? TILE_W'(next_column_tile) : selected_column;
+        candidate_final       = candidate_final_match;
+        candidate_cols        = (candidate_column_tile == final_column0_tile) ? final_column_count : (SHIFT + 1)'(SIZE);
+        candidate_k           = candidate_final ? final_k_count : (SHIFT + 1)'(SIZE);
 
         command_valid_int = command_buffer_valid && !command_active_int;
         frame_id_int      = command_buffer_id;
         frame_init_int    = command_buffer_init;
         p0_int            = command_buffer_row;
         rows_int          = 32'(command_buffer_rows);
-        q0_int            = command_buffer_q;
-        column0_int       = command_active_int ? active_column : command_buffer_column;
+        q0_int            = 32'(command_buffer_q_tile) << SHIFT;
+        column0_int       = (command_active_int ? 32'(active_column_tile) : 32'(command_buffer_column_tile)) << SHIFT;
         cols_int          = 32'(command_buffer_cols);
         count_k_int       = 32'(command_buffer_k);
         frame_final_int   = command_buffer_final;
@@ -584,8 +594,8 @@ module ps_window_scheduler #(
             command_buffer_final   <= candidate_final;
             command_buffer_row     <= candidate_row;
             command_buffer_rows    <= candidate_rows;
-            command_buffer_q       <= candidate_q;
-            command_buffer_column  <= candidate_column;
+            command_buffer_q_tile      <= candidate_q_tile;
+            command_buffer_column_tile <= candidate_column_tile;
             command_buffer_cols    <= candidate_cols;
             command_buffer_k       <= candidate_k;
         end
@@ -603,11 +613,18 @@ module ps_window_scheduler #(
     logic                   prediction_eligible_is_active, prediction_after_is_active;
     logic                   prediction_is_active;
     logic                   prediction_reads_frame_q [2];
-    logic [31:0]            prediction_direct_q, prediction_direct_column;
+    logic [TILE_W-1:0]      prediction_direct_q, prediction_direct_column;
     logic                   prediction_is_active_q;
     logic [ID_W-1:0]        prediction_frame_q;
-    logic [31:0]            prediction_depth_q [3];
-    logic [31:0]            prediction_column_q [3];
+    logic [TILE_W-1:0]      prediction_depth_q [3];
+    logic [TILE_W-1:0]      prediction_column_q [3];
+    logic [TILE_W-1:0]      lookahead_q0_tile_q, lookahead_column_tile_q;
+    logic [SHIFT:0]         lookahead_cols_q, lookahead_count_k_q;
+
+    assign lookahead_q0_int      = 32'(lookahead_q0_tile_q) << SHIFT;
+    assign lookahead_column_int  = 32'(lookahead_column_tile_q) << SHIFT;
+    assign lookahead_cols_int    = 32'(lookahead_cols_q);
+    assign lookahead_count_k_int = 32'(lookahead_count_k_q);
 
     always_comb begin : select_lookahead
         prediction_request       = 1'b0;
@@ -619,11 +636,11 @@ module ps_window_scheduler #(
         if (command_active_int) begin
             if (phase == OPENING && (opened_after_init < target)) begin
                 prediction_request       = 1'b1;
-                prediction_direct_column = (next_part_is_last ? 32'(column_after_part) : 32'(next_column_tile)) << SHIFT;
+                prediction_direct_column = next_part_is_last ? TILE_W'(column_after_part) : TILE_W'(next_column_tile);
             end else if (phase == DRAINING && !active_final) begin
                 prediction_request       = 1'b1;
-                prediction_direct_q      = active_q_next;
-                prediction_direct_column = active_column;
+                prediction_direct_q      = active_q_next_tile;
+                prediction_direct_column = active_column_tile;
             end else begin
                 prediction_reads_frame = 1'b1;
                 for (int unsigned i = 0; i < FRAME_COUNT; i++) begin
@@ -679,17 +696,17 @@ module ps_window_scheduler #(
         end
         if (prediction_valid[1]) begin
             prediction_depth_q[2] <= prediction_reads_frame_q[1] ?
-                (prediction_is_active_q ? active_q_next : (32'(frame_k[prediction_frame_q]) << SHIFT)) :
+                (prediction_is_active_q ? active_q_next_tile : frame_k[prediction_frame_q]) :
                 prediction_depth_q[1];
             prediction_column_q[2] <= prediction_reads_frame_q[1] ?
-                (prediction_is_active_q ? active_column : (32'(predicted_column) << SHIFT)) :
+                (prediction_is_active_q ? active_column_tile : predicted_column) :
                 prediction_column_q[1];
         end
         if (prediction_valid[2]) begin
-            lookahead_q0_int      <= prediction_depth_q[2];
-            lookahead_column_int  <= prediction_column_q[2];
-            lookahead_cols_int    <= (prediction_column_q[2] == final_column0) ? 32'(final_column_count) : 32'(SIZE);
-            lookahead_count_k_int <= (prediction_depth_q[2]  == final_q0)      ? 32'(final_k_count)      : 32'(SIZE);
+            lookahead_q0_tile_q     <= prediction_depth_q[2];
+            lookahead_column_tile_q <= prediction_column_q[2];
+            lookahead_cols_q        <= (prediction_column_q[2] == final_column0_tile) ? final_column_count : (SHIFT + 1)'(SIZE);
+            lookahead_count_k_q     <= (prediction_depth_q[2]  == final_q0_tile)      ? final_k_count      : (SHIFT + 1)'(SIZE);
         end
     end
 
@@ -720,7 +737,7 @@ module ps_window_scheduler #(
     assign frame_metadata_i_wr_addr = active_id;
     assign frame_metadata_i_wr_mask = 1'b1;
     assign frame_metadata_i_wr_data = {
-        TILE_W'(active_column >> SHIFT),
+        active_column_tile,
         ROW_PART_W'((active_row - row_base) >> SHIFT),
         active_rows
     };
@@ -751,8 +768,8 @@ module ps_window_scheduler #(
 
     always_ff @(posedge clk) begin
         if (phase == IDLE && start) begin
-            final_q0           <= ((reduction_last) >> SHIFT) << SHIFT;
-            final_column0      <= ((stationary_rows_last) >> SHIFT) << SHIFT;
+            final_q0_tile      <= TILE_W'(reduction_last >> SHIFT);
+            final_column0_tile <= TILE_W'(stationary_rows_last >> SHIFT);
             final_k_count      <= ((reduction & 32'(SIZE - 1)) == 32'd0) ?
                                   (SHIFT + 1)'(SIZE) : (SHIFT + 1)'(reduction & 32'(SIZE - 1));
             final_column_count <= ((stationary_rows & 32'(SIZE - 1)) == 32'd0) ?
@@ -761,63 +778,32 @@ module ps_window_scheduler #(
     end
 
     // -------------------------------------------------------------------------
-    // 主状态机与调度寄存器更新
+    // 主状态机与控制标志（仅保留 FSM/有效位/错误码异步复位，切除数据通路 FDCE）
     // -------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            phase                 <= IDLE;
-            column_tiles          <= (SHIFT == 0) ? '0 : ((TILE_W + 1)'(1) << TILE_W);
-            cfg_rows              <= '0;
-            cfg_window            <= '0;
-            cfg_slice_rows        <= '0;
-            slice_shift           <= SLICE_SHIFT_W'(SHIFT);
-            sliced                <= 1'b0;
-            row_base              <= '0;
-            next_column_tile      <= '0;
-            next_row_part         <= '0;
-            next_slice_offset_q   <= '0;
-            stream_rows_remaining <= '0;
-            opened                <= '0;
-            target                <= '0;
-            cursor_mask           <= '1;
-            frame_open            <= '0;
-            live                  <= '0;
-            protected_valid       <= 1'b0;
-            resume_valid          <= 1'b0;
-            candidate_exists      <= 1'b0;
-            protected_id          <= '0;
-            resume_id             <= '0;
-            command_active_int    <= 1'b0;
-            active_id             <= '0;
-            active_init           <= 1'b0;
-            active_final          <= 1'b0;
-            active_q0             <= '0;
-            active_column         <= '0;
-            active_row            <= '0;
-            active_rows           <= '0;
-            err_code_int          <= '0;
+            phase              <= IDLE;
+            opened             <= '0;
+            target             <= '0;
+            cursor_mask        <= '1;
+            frame_open         <= '0;
+            live               <= '0;
+            protected_valid    <= 1'b0;
+            resume_valid       <= 1'b0;
+            candidate_exists   <= 1'b0;
+            command_active_int <= 1'b0;
+            err_code_int       <= '0;
         end else begin
             if (phase == IDLE && start) begin
-                column_tiles          <= incoming_column_tiles;
-                cfg_rows              <= ROW_COUNT_W'(reuse_rows << SHIFT);
-                cfg_window            <= (ID_W + 1)'(window_frames);
-                cfg_slice_rows        <= initial_slice_rows;
-                slice_shift           <= initial_slice_shift;
-                sliced                <= (slice_tiles != 32'd0);
-                row_base              <= '0;
-                next_column_tile      <= '0;
-                next_row_part         <= '0;
-                next_slice_offset_q   <= '0;
-                stream_rows_remaining <= stream_rows;
-                opened                <= '0;
-                cursor_mask           <= '1;
-                frame_open            <= '0;
-                target                <= '0;
-                live                  <= '0;
-                protected_valid       <= 1'b0;
-                resume_valid          <= 1'b0;
-                candidate_exists      <= 1'b0;
-                command_active_int    <= 1'b0;
+                opened             <= '0;
+                cursor_mask        <= '1;
+                frame_open         <= '0;
+                target             <= '0;
+                live               <= '0;
+                protected_valid    <= 1'b0;
+                resume_valid       <= 1'b0;
+                candidate_exists   <= 1'b0;
+                command_active_int <= 1'b0;
 
                 if (config_error != 2'b00 || incoming_dimensions_invalid || incoming_reuse_invalid ||
                     incoming_window_invalid || incoming_slice_invalid) begin
@@ -839,14 +825,6 @@ module ps_window_scheduler #(
                     for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
                         frame_open[frame_index] <= ((ID_W + 1)'(frame_index) < opened_after_init);
                     end
-                    if (next_row_part_is_last) begin
-                        next_column_tile    <= column_after_part;
-                        next_row_part       <= '0;
-                        next_slice_offset_q <= '0;
-                    end else begin
-                        next_row_part       <= next_row_part_inc;
-                        next_slice_offset_q <= next_slice_offset_q + cfg_slice_rows;
-                    end
                 end
                 for (int unsigned frame_index = 0; frame_index < FRAME_COUNT; frame_index++) begin
                     if (active_id == ID_W'(frame_index)) begin
@@ -860,7 +838,6 @@ module ps_window_scheduler #(
                         protected_valid <= 1'b0;
                     end
                 end else begin
-                    protected_id    <= active_id;
                     protected_valid <= 1'b1;
                 end
 
@@ -898,13 +875,8 @@ module ps_window_scheduler #(
                 live             <= '0;
                 candidate_exists <= 1'b0;
                 if (next_column_tile == column_tiles) begin
-                    row_base              <= row_update_sum;
-                    stream_rows_remaining <= next_stream_rows_remaining;
-                    next_column_tile      <= '0;
-                    next_row_part         <= '0;
-                    next_slice_offset_q   <= '0;
-                    target                <= '0;
-                    phase                 <= row_group_complete ? COMPLETE : PREPARING;
+                    target <= '0;
+                    phase  <= row_group_complete ? COMPLETE : PREPARING;
                 end else begin
                     target <= '0;
                     phase  <= PREPARING;
@@ -917,7 +889,6 @@ module ps_window_scheduler #(
                         cursor_mask  <= '1;
                         phase        <= SWEEPING;
                     end else begin
-                        resume_id    <= command_buffer_id;
                         resume_valid <= 1'b1;
                         phase        <= DRAINING;
                     end
@@ -927,21 +898,69 @@ module ps_window_scheduler #(
                 end
             end else if (command_valid_int && command_ready) begin
                 command_active_int <= 1'b1;
-                active_id          <= command_buffer_id;
-                active_init        <= command_buffer_init;
-                active_final       <= frame_final_int;
-                active_q0          <= q0_int;
-                active_column      <= column0_int;
-                active_row         <= p0_int;
-                active_rows        <= command_buffer_rows;
             end
         end
     end
 
-    // 使用 active_q_next 整字回写 frame_k，避免局部自保持写回引发 Vivado [Synth 8-7032]。
+    // 配置载荷、行列索引与在途命令参数（均先写后读，无异步复位，削减 FDCE 与控制集）
+    always_ff @(posedge clk) begin
+        if (phase == IDLE && start) begin
+            column_tiles          <= incoming_column_tiles;
+            cfg_rows              <= ROW_COUNT_W'(reuse_rows << SHIFT);
+            cfg_window            <= (ID_W + 1)'(window_frames);
+            cfg_slice_rows        <= initial_slice_rows;
+            slice_shift           <= initial_slice_shift;
+            sliced                <= (slice_tiles != 32'd0);
+            row_base              <= '0;
+            next_column_tile      <= '0;
+            next_row_part         <= '0;
+            next_slice_offset_q   <= '0;
+            stream_rows_remaining <= stream_rows;
+        end else if (phase == COMPLETE) begin
+        end else if (command_active_int && command_complete) begin
+            if (active_init) begin
+                if (next_row_part_is_last) begin
+                    next_column_tile    <= column_after_part;
+                    next_row_part       <= '0;
+                    next_slice_offset_q <= '0;
+                end else begin
+                    next_row_part       <= next_row_part_inc;
+                    next_slice_offset_q <= next_slice_offset_q + cfg_slice_rows;
+                end
+            end
+            if (!active_final) begin
+                protected_id <= active_id;
+            end
+        end else if (phase == PREPARING || phase == PREPARE_PARTS ||
+                     phase == PREPARE_CAPS || phase == PREPARE_PRODUCTS ||
+                     phase == PREPARE_TARGET) begin
+        end else if (phase == SWEEPING && !command_active_int && !candidate_exists) begin
+            if (next_column_tile == column_tiles) begin
+                row_base              <= row_update_sum;
+                stream_rows_remaining <= next_stream_rows_remaining;
+                next_column_tile      <= '0;
+                next_row_part         <= '0;
+                next_slice_offset_q   <= '0;
+            end
+        end else if (command_valid_int && command_pressure) begin
+            if (command_buffer_recoverable && !command_buffer_opening) begin
+                resume_id <= command_buffer_id;
+            end
+        end else if (command_valid_int && command_ready) begin
+            active_id          <= command_buffer_id;
+            active_init        <= command_buffer_init;
+            active_final       <= frame_final_int;
+            active_q0_tile     <= command_buffer_q_tile;
+            active_column_tile <= command_buffer_column_tile;
+            active_row         <= p0_int;
+            active_rows        <= command_buffer_rows;
+        end
+    end
+
+    // 使用 active_q_next_tile 整字回写 frame_k，避免局部自保持写回引发 Vivado [Synth 8-7032]。
     always_ff @(posedge clk) begin
         if (command_active_int && command_complete) begin
-            frame_k[active_id] <= TILE_W'(active_q_next >> SHIFT);
+            frame_k[active_id] <= active_q_next_tile;
         end
     end
 

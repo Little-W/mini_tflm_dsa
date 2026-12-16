@@ -438,11 +438,10 @@ module kernel_loader #(
     end
   end
 
+  // 预取与传输状态标志保留异步复位；两个宽描述符在使用前均会重新捕获，去除异步复位以压缩 FDCE。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       prefetch_state <= PF_EMPTY;
-      prefetch_descriptor <= '0;
-      active_descriptor <= '0;
       command_mode_q <= 1'b0;
       command_waiting <= 1'b0;
       demand_confirmed <= 1'b0;
@@ -464,10 +463,6 @@ module kernel_loader #(
           prefetch_window_open <= 1'b1;
         end
         if (prefetch_capture) begin
-          prefetch_descriptor <= candidate_descriptor;
-          // 候选行列数在 1..SIZE 范围内，保存块内有效位并扩展至公开接口。
-          prefetch_descriptor.rows <= REG_WIDTH'(p_dimension_width'(candidate_descriptor.rows));
-          prefetch_descriptor.cols <= REG_WIDTH'(p_dimension_width'(candidate_descriptor.cols));
           prefetch_state <= PF_PENDING;
           prefetch_window_open <= 1'b0;
         end
@@ -488,7 +483,6 @@ module kernel_loader #(
         end
       end
       if (dma_start && managed_mode) begin
-        active_descriptor <= issue_descriptor;
         transfer_active <= 1'b1;
         transfer_prefetch <= prefetch_dma_start;
         transfer_discard <= 1'b0;
@@ -497,6 +491,18 @@ module kernel_loader #(
         transfer_active <= 1'b0;
         transfer_discard <= 1'b0;
       end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (!cache_flush && prefetch_capture) begin
+      prefetch_descriptor <= candidate_descriptor;
+      // 候选行列数在 1..SIZE 范围内，保存块内有效位并扩展至公开接口。
+      prefetch_descriptor.rows <= REG_WIDTH'(p_dimension_width'(candidate_descriptor.rows));
+      prefetch_descriptor.cols <= REG_WIDTH'(p_dimension_width'(candidate_descriptor.cols));
+    end
+    if (dma_start && managed_mode) begin
+      active_descriptor <= issue_descriptor;
     end
   end
 
@@ -527,28 +533,17 @@ module kernel_loader #(
       assign ext_dma_use_16bits       = port_descriptor.use16;
       assign ext_dma_lhs_zp           = port_descriptor.zp;
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      im2col_q <= 1'b0; p0_base_q <= '0; q0_base_q <= '0;
-    end else if (init_cfg && !cache_flush) begin
+  always_ff @(posedge clk) begin
+    if (init_cfg && !cache_flush) begin
       im2col_q <= cfg_im2col; p0_base_q <= cfg_p0_base; q0_base_q <= cfg_q0_base;
     end
   end
 
+  // 顶层状态机与配置有效位保留异步复位；任务配置寄存器在 TOP_INIT 装载后再使用，去除异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      top_state          <= TOP_IDLE;
-      cfg_valid          <= 1'b0;
-      cfg_k              <= '0;
-      cfg_n              <= '0;
-      cfg_m              <= '0;
-      cfg_rhs_base       <= '0;
-      cfg_rhs_row_stride_b <= '0;
-      cfg_rhs_zp         <= '0;
-      cfg_use_16bits     <= 1'b0;
-      tile_packed_q      <= 1'b0;
-      cfg_ia_reuse_num   <= '0;
-      cfg_w_reuse_num    <= '0;
+      top_state <= TOP_IDLE;
+      cfg_valid <= 1'b0;
     end else if (cache_flush) begin
       top_state <= TOP_IDLE;
       cfg_valid <= 1'b0;
@@ -562,31 +557,36 @@ module kernel_loader #(
         end
 
         TOP_INIT: begin
-          cfg_k               <= k;
-          cfg_n               <= n;
-          cfg_m               <= m;
-          cfg_rhs_base        <= rhs_base;
-          cfg_rhs_row_stride_b<= rhs_row_stride_b;
-          cfg_rhs_zp          <= rhs_zp;
-          cfg_use_16bits      <= use_16bits;
-          tile_packed_q       <= cfg_tile_packed;
-          cfg_ia_reuse_num    <= ia_reuse_num;
-          cfg_w_reuse_num     <= w_reuse_num;
-          cfg_valid           <= 1'b1;
-          top_state           <= TOP_RUN;
+          cfg_valid <= 1'b1;
+          top_state <= TOP_RUN;
         end
 
-            TOP_RUN: begin
-              if (ctrl_all_done) begin
-                cfg_valid  <= 1'b0;
-                top_state  <= TOP_IDLE;
-              end
-            end
-            default: begin
-              cfg_valid <= 1'b0;
-              top_state <= TOP_IDLE;
-            end
-          endcase
+        TOP_RUN: begin
+          if (ctrl_all_done) begin
+            cfg_valid <= 1'b0;
+            top_state <= TOP_IDLE;
+          end
+        end
+        default: begin
+          cfg_valid <= 1'b0;
+          top_state <= TOP_IDLE;
+        end
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (!cache_flush && (top_state == TOP_INIT)) begin
+      cfg_k                <= k;
+      cfg_n                <= n;
+      cfg_m                <= m;
+      cfg_rhs_base         <= rhs_base;
+      cfg_rhs_row_stride_b <= rhs_row_stride_b;
+      cfg_rhs_zp           <= rhs_zp;
+      cfg_use_16bits       <= use_16bits;
+      tile_packed_q        <= cfg_tile_packed;
+      cfg_ia_reuse_num     <= ia_reuse_num;
+      cfg_w_reuse_num      <= w_reuse_num;
     end
   end
 
@@ -671,19 +671,15 @@ module kernel_loader #(
       logic [5:0] zo_h_idx_q;
 
       always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-          zo_perturb_en_q <= 1'b0;
-          zo_rwh_en_q     <= 1'b0;
-          zo_coord_en_q   <= 1'b0;
-          zo_mu_sel_q     <= 1'b0;
-          zo_h_idx_q      <= 6'd0;
-        end else begin
-          zo_perturb_en_q <= i_zo_perturb_en;
-          zo_rwh_en_q     <= i_zo_rwh_en;
-          zo_coord_en_q   <= i_zo_coord_en;
-          zo_mu_sel_q     <= i_zo_mu_sel;
-          zo_h_idx_q      <= i_zo_h_idx;
-        end
+        if (!rst_n) zo_perturb_en_q <= 1'b0;
+        else zo_perturb_en_q <= i_zo_perturb_en;
+      end
+
+      always_ff @(posedge clk) begin
+        zo_rwh_en_q   <= i_zo_rwh_en;
+        zo_coord_en_q <= i_zo_coord_en;
+        zo_mu_sel_q   <= i_zo_mu_sel;
+        zo_h_idx_q    <= i_zo_h_idx;
       end
 
       assign o_zo_lfsr_step = zo_perturb_en_q && dma_row_valid;
@@ -836,40 +832,34 @@ module kernel_loader #(
     assign row_acc[column] = row_finish_q ? '0 : row_acc_data[column];
   end
 
+  // row_finish_q 复位为 1，确保复位后首拍即通过 row_acc 清零行累积数据，消除 row_acc_data 异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      row_finish_q <= 1'b0;
+      row_finish_q <= 1'b1;
       row_emit_valid_q <= 1'b0;
       row_emit_done_q <= 1'b0;
-      row_emit_slot_q <= 1'b0;
-      row_emit_idx_q <= '0;
-      row_emit_logical_cols_q <= p_dimension_width'(SIZE);
-      for (int bank = 0; bank < 2; bank++) begin
-        ext_dma_valid_cols_r[bank] <= p_dimension_width'(SIZE);
-        ext_dma_logical_cols_r[bank] <= p_dimension_width'(SIZE);
-      end
-      for (int column = 0; column < SIZE; column++) begin
-        row_acc_data[column] <= '0;
-      end
     end else begin
       row_finish_q <= last_ext_beat;
       row_emit_valid_q <= cache_flush ? 1'b0 : last_ext_beat;
       row_emit_done_q  <= cache_flush ? 1'b0 : (raw_dma_done && response_accept);
-      if (last_ext_beat || (raw_dma_done && response_accept)) begin
-        row_emit_slot_q <= ext_dma_wr_slot;
-        row_emit_idx_q  <= ext_dma_wr_row;
-        row_emit_logical_cols_q <= ext_dma_logical_cols_r[ext_dma_wr_slot];
-      end
-      if (dma_start) begin
-        // 图像块保留完整行长度，归约尾部由零元素填充。
-        ext_dma_valid_cols_r[buf_load_slot] <=
-            (port_descriptor.im2col || port_descriptor.tile_packed) ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
-        ext_dma_logical_cols_r[buf_load_slot] <=
-            port_descriptor.im2col ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
-      end
-      for (int column = 0; column < SIZE; column++) begin
-        row_acc_data[column] <= row_emit_n[column];
-      end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (last_ext_beat || (raw_dma_done && response_accept)) begin
+      row_emit_slot_q <= ext_dma_wr_slot;
+      row_emit_idx_q  <= ext_dma_wr_row;
+      row_emit_logical_cols_q <= ext_dma_logical_cols_r[ext_dma_wr_slot];
+    end
+    if (dma_start) begin
+      // 图像块保留完整行长度，归约尾部由零元素填充。
+      ext_dma_valid_cols_r[buf_load_slot] <=
+          (port_descriptor.im2col || port_descriptor.tile_packed) ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
+      ext_dma_logical_cols_r[buf_load_slot] <=
+          port_descriptor.im2col ? p_dimension_width'(SIZE) : p_dimension_width'(port_descriptor.cols);
+    end
+    for (int column = 0; column < SIZE; column++) begin
+      row_acc_data[column] <= row_emit_n[column];
     end
   end
 
@@ -903,23 +893,23 @@ module kernel_loader #(
   // Keep the kernel RAM local to the loader.  The controller observes the
   // delayed done together with the delayed store request, so IA launch remains
   // ordered after the final weight-load beat.
+  // 控制有效位保留异步复位与清空；weight_out_int 仅在 store_weight_req 有效时由阵列采样，去除复位以压缩 FDCE。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       weight_sending_done_int <= 1'b0;
       store_weight_req_int    <= 1'b0;
-      for (int c = 0; c < SIZE; c++) begin
-        weight_out_int[c] <= '0;
-      end
     end else if (cache_flush) begin
       weight_sending_done_int <= 1'b0;
-      store_weight_req_int <= 1'b0;
-      for (int c = 0; c < SIZE; c++) weight_out_int[c] <= '0;
+      store_weight_req_int    <= 1'b0;
     end else begin
       weight_sending_done_int <= buf_weight_sending_done;
       store_weight_req_int    <= buf_store_weight_req;
-      for (int c = 0; c < SIZE; c++) begin
-        weight_out_int[c] <= buf_weight_out[c];
-      end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    for (int c = 0; c < SIZE; c++) begin
+      weight_out_int[c] <= buf_weight_out[c];
     end
   end
 

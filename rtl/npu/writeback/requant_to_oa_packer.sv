@@ -105,21 +105,14 @@ module requant_to_oa_packer #(
                 end
             end
 
+            // 仅有效/模式标志保留异步复位，压缩 FDCE 控制集。
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    out_valid_q   <= 1'b0;
-                    out_data_q    <= '0;
-                    out_mask_q    <= '0;
-                    out_is_dw_q   <= 1'b0;
-                    out_dw_tag_q  <= 1'b0;
-                    skid_valid_q  <= 1'b0;
-                    skid_data_q   <= '0;
-                    skid_mask_q   <= '0;
-                    skid_is_dw_q  <= 1'b0;
-                    skid_dw_tag_q <= 1'b0;
-                    half_valid_q  <= 1'b0;
-                    half_data_q   <= '0;
-                    half_mask_q   <= '0;
+                    out_valid_q  <= 1'b0;
+                    out_is_dw_q  <= 1'b0;
+                    skid_valid_q <= 1'b0;
+                    skid_is_dw_q <= 1'b0;
+                    half_valid_q <= 1'b0;
                 end else if (i_clear) begin
                     out_valid_q  <= 1'b0;
                     skid_valid_q <= 1'b0;
@@ -134,40 +127,55 @@ module requant_to_oa_packer #(
                         end else if (!half_valid_q) begin
                             if (!i_in_row_last) begin
                                 half_valid_q <= 1'b1;
-                                half_data_q  <= in_s8_packed;
-                                half_mask_q  <= i_in_mask;
                             end
                         end else begin
                             half_valid_q <= 1'b0;
                         end
                     end
 
-                    // 输出寄存器与 1 项 Skid Buffer 更新
+                    // 输出寄存器与 1 项 Skid Buffer 控制标志更新
                     if (skid_valid_q) begin
                         if (i_out_ready) begin
                             out_valid_q  <= 1'b1;
-                            out_data_q   <= skid_data_q;
-                            out_mask_q   <= skid_mask_q;
                             out_is_dw_q  <= skid_is_dw_q;
-                            out_dw_tag_q <= skid_dw_tag_q;
                             skid_valid_q <= 1'b0;
                         end
                     end else if (emit_valid) begin
                         if (out_direct) begin
-                            out_valid_q  <= 1'b1;
-                            out_data_q   <= emit_data;
-                            out_mask_q   <= emit_mask;
-                            out_is_dw_q  <= i_in_is_dw;
-                            out_dw_tag_q <= i_in_dw_tag;
+                            out_valid_q <= 1'b1;
+                            out_is_dw_q <= i_in_is_dw;
                         end else begin
-                            skid_valid_q  <= 1'b1;
-                            skid_data_q   <= emit_data;
-                            skid_mask_q   <= emit_mask;
-                            skid_is_dw_q  <= i_in_is_dw;
-                            skid_dw_tag_q <= i_in_dw_tag;
+                            skid_valid_q <= 1'b1;
+                            skid_is_dw_q <= i_in_is_dw;
                         end
                     end else if (out_fire) begin
                         out_valid_q <= 1'b0;
+                    end
+                end
+            end
+
+            // 数据载荷与字节掩码寄存器：随有效标志写入，无异步复位与清零开销。
+            always_ff @(posedge clk) begin
+                if (in_fire && !i_in_s16_mode && !half_valid_q && !i_in_row_last) begin
+                    half_data_q <= in_s8_packed;
+                    half_mask_q <= i_in_mask;
+                end
+
+                if (skid_valid_q) begin
+                    if (i_out_ready) begin
+                        out_data_q   <= skid_data_q;
+                        out_mask_q   <= skid_mask_q;
+                        out_dw_tag_q <= skid_dw_tag_q;
+                    end
+                end else if (emit_valid) begin
+                    if (out_direct) begin
+                        out_data_q   <= emit_data;
+                        out_mask_q   <= emit_mask;
+                        out_dw_tag_q <= i_in_dw_tag;
+                    end else begin
+                        skid_data_q   <= emit_data;
+                        skid_mask_q   <= emit_mask;
+                        skid_dw_tag_q <= i_in_dw_tag;
                     end
                 end
             end
@@ -176,6 +184,7 @@ module requant_to_oa_packer #(
             // - WS/DW S8 单拍直发；
             // - IS S8 半宽（i_in_half_lanes=1）两拍拼一拍；
             // - S16 按低/高半拍拆分为最多两拍（IS S16 仅低半有效时单拍直发）。
+            // S16 高半拍缓存与 IS S8 半拍拼接缓存时间互斥，共享 s16_hi_data_q/s16_hi_mask_q 低半区以省 36 FF 及多路器。
             localparam int unsigned HALF_BYTES = (p_bus_bytes >= 2) ? (p_bus_bytes / 2) : 1;
             localparam int unsigned HALF_BITS  = HALF_BYTES * 8;
 
@@ -186,8 +195,6 @@ module requant_to_oa_packer #(
             logic                   s16_hi_dw_tag_q;
 
             logic                   half_valid_q;
-            logic [HALF_BITS-1:0]   half_data_q;
-            logic [HALF_BYTES-1:0]  half_mask_q;
 
             wire logic will_emit        = i_in_s16_mode || !i_in_half_lanes || half_valid_q || i_in_row_last;
             assign o_in_ready           = !s16_hi_valid_q && (!will_emit || out_can_load);
@@ -197,59 +204,53 @@ module requant_to_oa_packer #(
             wire logic emit_from_in     = !s16_hi_valid_q && in_fire && will_emit;
             wire logic emit_valid       = emit_from_s16_hi || emit_from_in;
 
+            wire logic use_saved_lo     = s16_hi_valid_q || (!i_in_s16_mode && i_in_half_lanes && half_valid_q);
+            wire logic emit_is_dw       = s16_hi_valid_q ? s16_hi_is_dw_q  : i_in_is_dw;
+            wire logic emit_dw_tag      = s16_hi_valid_q ? s16_hi_dw_tag_q : i_in_dw_tag;
+
             logic [p_bus_width-1:0] emit_data;
             logic [p_bus_bytes-1:0] emit_mask;
-            logic                   emit_is_dw;
-            logic                   emit_dw_tag;
             always_comb begin
-                if (s16_hi_valid_q) begin
-                    emit_data   = s16_hi_data_q;
-                    emit_mask   = s16_hi_mask_q;
-                    emit_is_dw  = s16_hi_is_dw_q;
-                    emit_dw_tag = s16_hi_dw_tag_q;
+                // 低半拍：合并 s16_hi 与 half_data 共用缓存通道，将 5 选 1 压缩为 3 选 1。
+                if (use_saved_lo) begin
+                    emit_data[HALF_BITS-1:0]  = s16_hi_data_q[HALF_BITS-1:0];
+                    emit_mask[HALF_BYTES-1:0] = s16_hi_mask_q[HALF_BYTES-1:0];
                 end else if (i_in_s16_mode) begin
-                    emit_data   = in_s16_packed[p_bus_width-1:0];
-                    emit_mask   = in_s16_mask[p_bus_bytes-1:0];
-                    emit_is_dw  = i_in_is_dw;
-                    emit_dw_tag = i_in_dw_tag;
-                end else if (!i_in_half_lanes) begin
-                    emit_data   = in_s8_packed[p_bus_width-1:0];
-                    emit_mask   = i_in_mask[p_bus_bytes-1:0];
-                    emit_is_dw  = i_in_is_dw;
-                    emit_dw_tag = i_in_dw_tag;
-                end else if (!half_valid_q) begin
-                    emit_data   = {{(p_bus_width-HALF_BITS){1'b0}}, in_s8_packed[HALF_BITS-1:0]};
-                    emit_mask   = {{(p_bus_bytes-HALF_BYTES){1'b0}}, i_in_mask[HALF_BYTES-1:0]};
-                    emit_is_dw  = i_in_is_dw;
-                    emit_dw_tag = i_in_dw_tag;
+                    emit_data[HALF_BITS-1:0]  = in_s16_packed[HALF_BITS-1:0];
+                    emit_mask[HALF_BYTES-1:0] = in_s16_mask[HALF_BYTES-1:0];
                 end else begin
-                    emit_data   = p_bus_width'({in_s8_packed[HALF_BITS-1:0], half_data_q});
-                    emit_mask   = p_bus_bytes'({i_in_mask[HALF_BYTES-1:0], half_mask_q});
-                    emit_is_dw  = i_in_is_dw;
-                    emit_dw_tag = i_in_dw_tag;
+                    emit_data[HALF_BITS-1:0]  = in_s8_packed[HALF_BITS-1:0];
+                    emit_mask[HALF_BYTES-1:0] = i_in_mask[HALF_BYTES-1:0];
+                end
+
+                // 高半拍：按模式选择高半拍缓存、S16 低半拍高区、全宽 S8 高区或半宽拼接高区。
+                if (s16_hi_valid_q) begin
+                    emit_data[p_bus_width-1:HALF_BITS]  = s16_hi_data_q[p_bus_width-1:HALF_BITS];
+                    emit_mask[p_bus_bytes-1:HALF_BYTES] = s16_hi_mask_q[p_bus_bytes-1:HALF_BYTES];
+                end else if (i_in_s16_mode) begin
+                    emit_data[p_bus_width-1:HALF_BITS]  = in_s16_packed[p_bus_width-1:HALF_BITS];
+                    emit_mask[p_bus_bytes-1:HALF_BYTES] = in_s16_mask[p_bus_bytes-1:HALF_BYTES];
+                end else if (!i_in_half_lanes) begin
+                    emit_data[p_bus_width-1:HALF_BITS]  = in_s8_packed[p_bus_width-1:HALF_BITS];
+                    emit_mask[p_bus_bytes-1:HALF_BYTES] = i_in_mask[p_bus_bytes-1:HALF_BYTES];
+                end else if (!half_valid_q) begin
+                    emit_data[p_bus_width-1:HALF_BITS]  = '0;
+                    emit_mask[p_bus_bytes-1:HALF_BYTES] = '0;
+                end else begin
+                    emit_data[p_bus_width-1:HALF_BITS]  = (p_bus_width - HALF_BITS)'(in_s8_packed[HALF_BITS-1:0]);
+                    emit_mask[p_bus_bytes-1:HALF_BYTES] = (p_bus_bytes - HALF_BYTES)'(i_in_mask[HALF_BYTES-1:0]);
                 end
             end
 
+            // 仅有效/模式标志保留异步复位，压缩 FDCE 控制集。
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    out_valid_q     <= 1'b0;
-                    out_data_q      <= '0;
-                    out_mask_q      <= '0;
-                    out_is_dw_q     <= 1'b0;
-                    out_dw_tag_q    <= 1'b0;
-                    skid_valid_q    <= 1'b0;
-                    skid_data_q     <= '0;
-                    skid_mask_q     <= '0;
-                    skid_is_dw_q    <= 1'b0;
-                    skid_dw_tag_q   <= 1'b0;
-                    s16_hi_valid_q  <= 1'b0;
-                    s16_hi_data_q   <= '0;
-                    s16_hi_mask_q   <= '0;
-                    s16_hi_is_dw_q  <= 1'b0;
-                    s16_hi_dw_tag_q <= 1'b0;
-                    half_valid_q    <= 1'b0;
-                    half_data_q     <= '0;
-                    half_mask_q     <= '0;
+                    out_valid_q    <= 1'b0;
+                    out_is_dw_q    <= 1'b0;
+                    skid_valid_q   <= 1'b0;
+                    skid_is_dw_q   <= 1'b0;
+                    s16_hi_valid_q <= 1'b0;
+                    half_valid_q   <= 1'b0;
                 end else if (i_clear) begin
                     out_valid_q    <= 1'b0;
                     skid_valid_q   <= 1'b0;
@@ -265,51 +266,69 @@ module requant_to_oa_packer #(
                         if (i_in_s16_mode) begin
                             half_valid_q <= 1'b0;
                             if (s16_need_hi) begin
-                                s16_hi_valid_q  <= 1'b1;
-                                s16_hi_data_q   <= in_s16_packed[p_bus_width +: p_bus_width];
-                                s16_hi_mask_q   <= in_s16_mask[p_bus_bytes +: p_bus_bytes];
-                                s16_hi_is_dw_q  <= i_in_is_dw;
-                                s16_hi_dw_tag_q <= i_in_dw_tag;
+                                s16_hi_valid_q <= 1'b1;
                             end
                         end else if (!i_in_half_lanes) begin
                             half_valid_q <= 1'b0;
                         end else if (!half_valid_q) begin
                             if (!i_in_row_last) begin
                                 half_valid_q <= 1'b1;
-                                half_data_q  <= in_s8_packed[HALF_BITS-1:0];
-                                half_mask_q  <= i_in_mask[HALF_BYTES-1:0];
                             end
                         end else begin
                             half_valid_q <= 1'b0;
                         end
                     end
 
-                    // 输出寄存器与 1 项 Skid Buffer 更新
+                    // 输出寄存器与 1 项 Skid Buffer 控制标志更新
                     if (skid_valid_q) begin
                         if (i_out_ready) begin
                             out_valid_q  <= 1'b1;
-                            out_data_q   <= skid_data_q;
-                            out_mask_q   <= skid_mask_q;
                             out_is_dw_q  <= skid_is_dw_q;
-                            out_dw_tag_q <= skid_dw_tag_q;
                             skid_valid_q <= 1'b0;
                         end
                     end else if (emit_valid) begin
                         if (out_direct) begin
-                            out_valid_q  <= 1'b1;
-                            out_data_q   <= emit_data;
-                            out_mask_q   <= emit_mask;
-                            out_is_dw_q  <= emit_is_dw;
-                            out_dw_tag_q <= emit_dw_tag;
+                            out_valid_q <= 1'b1;
+                            out_is_dw_q <= emit_is_dw;
                         end else begin
-                            skid_valid_q  <= 1'b1;
-                            skid_data_q   <= emit_data;
-                            skid_mask_q   <= emit_mask;
-                            skid_is_dw_q  <= emit_is_dw;
-                            skid_dw_tag_q <= emit_dw_tag;
+                            skid_valid_q <= 1'b1;
+                            skid_is_dw_q <= emit_is_dw;
                         end
                     end else if (out_fire) begin
                         out_valid_q <= 1'b0;
+                    end
+                end
+            end
+
+            // 数据载荷、掩码与共享半拍缓存寄存器：随有效标志写入，无异步复位与清零开销。
+            always_ff @(posedge clk) begin
+                if (in_fire) begin
+                    if (i_in_s16_mode && s16_need_hi) begin
+                        s16_hi_data_q   <= in_s16_packed[p_bus_width +: p_bus_width];
+                        s16_hi_mask_q   <= in_s16_mask[p_bus_bytes +: p_bus_bytes];
+                        s16_hi_is_dw_q  <= i_in_is_dw;
+                        s16_hi_dw_tag_q <= i_in_dw_tag;
+                    end else if (!i_in_s16_mode && i_in_half_lanes && !half_valid_q && !i_in_row_last) begin
+                        s16_hi_data_q[HALF_BITS-1:0]  <= in_s8_packed[HALF_BITS-1:0];
+                        s16_hi_mask_q[HALF_BYTES-1:0] <= i_in_mask[HALF_BYTES-1:0];
+                    end
+                end
+
+                if (skid_valid_q) begin
+                    if (i_out_ready) begin
+                        out_data_q   <= skid_data_q;
+                        out_mask_q   <= skid_mask_q;
+                        out_dw_tag_q <= skid_dw_tag_q;
+                    end
+                end else if (emit_valid) begin
+                    if (out_direct) begin
+                        out_data_q   <= emit_data;
+                        out_mask_q   <= emit_mask;
+                        out_dw_tag_q <= emit_dw_tag;
+                    end else begin
+                        skid_data_q   <= emit_data;
+                        skid_mask_q   <= emit_mask;
+                        skid_dw_tag_q <= emit_dw_tag;
                     end
                 end
             end

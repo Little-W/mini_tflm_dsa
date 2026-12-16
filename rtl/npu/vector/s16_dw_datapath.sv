@@ -72,20 +72,23 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12, parameter bi
   assign o_result_tag = i_quant_rsp_tag;
   assign o_result = i_quant_rsp_data;
   assign o_busy = snapshot_busy || !i_quant_idle || (|slot_reserved);
+  // 槽位计数与当前槽位编号在快照握手时同步写入，无需异步复位。
   always_ff @(posedge clk) begin
-    if (rst_n && !cancel && i_snapshot_valid && o_snapshot_ready) begin
+    if (!cancel && i_snapshot_valid && o_snapshot_ready) begin
       slot_count[i_snapshot_slot] <= i_snapshot_count;
+      slot_saved <= i_snapshot_slot;
     end
   end
   always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin slot_saved <= 0; slot_reserved <= 0; end
-    else if (cancel) slot_reserved <= 0;
-    else begin
+    if (!rst_n) begin
+      slot_reserved <= '0;
+    end else if (cancel) begin
+      slot_reserved <= '0;
+    end else begin
       if (i_snapshot_valid && o_snapshot_ready) begin
-        slot_saved <= i_snapshot_slot;
         slot_reserved[i_snapshot_slot] <= 1'b1;
       end
-      if (o_result_valid && i_result_ready && {1'b0,o_result_tag[3:0]}+5'd1==slot_count[o_result_tag[4]])
+      if (o_result_valid && i_result_ready && {1'b0, o_result_tag[3:0]} + 5'd1 == slot_count[o_result_tag[4]])
         slot_reserved[o_result_tag[4]] <= 1'b0;
     end
   end
@@ -184,32 +187,25 @@ module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer
     end
   endgenerate
 
-  // 控制状态寄存器带异步低电平复位。
+  // 控制状态与故障标志保留异步低电平复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state       <= IDLE;
-      channel     <= 4'd0;
       o_fault_int <= 1'b0;
     end else if (i_flush) begin
       state       <= IDLE;
-      channel     <= 4'd0;
       o_fault_int <= 1'b0;
     end else if (i_storage_error) begin
       state       <= IDLE;
-      channel     <= 4'd0;
       o_fault_int <= 1'b1;
     end else if (!o_fault_int) begin
       case (state)
         IDLE: if (i_snapshot_valid && o_snapshot_ready) begin
-          channel <= 4'd0;
-          state   <= STREAM;
+          state <= STREAM;
         end
         STREAM: if (o_quant_valid && i_quant_ready) begin
           if ({1'b0, channel} + 5'd1 == channel_count) begin
-            channel <= 4'd0;
-            state   <= IDLE;
-          end else begin
-            channel <= channel + 4'd1;
+            state <= IDLE;
           end
         end
         default: state <= IDLE;
@@ -217,11 +213,14 @@ module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer
     end
   end
 
-  // 单深通道计数寄存器独立于异步复位块。
+  // 通道计数器与通道总数在快照握手时同步初始化，独立于异步复位块。
   always_ff @(posedge clk) begin
     if (!i_flush && !i_storage_error && !o_fault_int) begin
       if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
         channel_count <= i_snapshot_count;
+        channel       <= 4'd0;
+      end else if (state == STREAM && o_quant_valid && i_quant_ready) begin
+        channel <= ({1'b0, channel} + 5'd1 == channel_count) ? 4'd0 : (channel + 4'd1);
       end
     end
   end
@@ -257,47 +256,82 @@ module s16_output_packer #(
   localparam int p_bytes=p_bus_width/8;
   localparam int p_lane_bits=$clog2(p_bytes);
   logic active, pending, pending_last;
-  logic [31:0] next_addr, beat_addr;
+  // 仅保存拍内字节偏移与对齐字地址高位，消除 32 位冗余地址寄存器与加法器。
+  logic [p_lane_bits-1:0] next_offset;
+  logic [31:p_lane_bits] beat_addr_word;
   logic [p_count_width-1:0] count_saved, next_channel;
   logic [p_bus_width-1:0] beat_data;
   logic [p_bytes-1:0] beat_mask;
   logic [32:0] end_address;
   logic end_overflow;
+  wire start_bad = i_base[0] || (i_count == '0) || (i_count > p_count_width'(p_channels)) || end_overflow;
+  wire [p_count_width-1:0] next_ch_plus1 = next_channel + 1'b1;
+  wire is_last_ch = (next_ch_plus1 == count_saved);
   assign end_address={1'b0,i_base}+(33'(i_count)<<1);
   assign end_overflow=end_address[32] && (|end_address[31:0]);
   assign o_data_ready=active && !pending && !o_fault_int && !i_flush;
   assign o_write_valid=pending && !o_fault_int && !i_flush;
-  assign o_write_addr=beat_addr;
+  assign o_write_addr={beat_addr_word, {p_lane_bits{1'b0}}};
   assign o_write_data=beat_data;
   assign o_write_mask=beat_mask;
   assign o_write_last=pending_last;
+
+  // 仅激活、待写与故障控制标志保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      active<=0;pending<=0;pending_last<=0;next_addr<=0;beat_addr<=0;
-      count_saved<=0;next_channel<=0;beat_data<=0;beat_mask<=0;o_fault_int<=0;
+      active <= 1'b0;
+      pending <= 1'b0;
+      o_fault_int <= 1'b0;
     end else if (i_flush) begin
-      active<=0;pending<=0;pending_last<=0;beat_mask<=0;o_fault_int<=0;
+      active <= 1'b0;
+      pending <= 1'b0;
+      o_fault_int <= 1'b0;
     end else begin
       if (i_start && !active && !pending) begin
-        o_fault_int <= i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) || end_overflow;
-        active <= !(i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) || end_overflow);
-        next_addr<=i_base;beat_addr<=i_base & ~32'(p_bytes-1);
-        count_saved<=i_count;next_channel<=0;beat_data<=0;beat_mask<=0;pending_last<=0;
+        o_fault_int <= start_bad;
+        active <= !start_bad;
       end else begin
         if (o_write_valid && i_write_ready) begin
-          pending<=0;beat_data<=0;beat_mask<=0;beat_addr<=beat_addr+32'(p_bytes);
-          if (pending_last) active<=0;
-          pending_last<=0;
+          pending <= 1'b0;
+          if (pending_last) active <= 1'b0;
         end
         if (i_data_valid && o_data_ready) begin
-          if (i_channel != next_channel) begin o_fault_int<=1;active<=0;end
-          else begin
-            beat_data[8*next_addr[p_lane_bits-1:0]+:16] <= i_data;
-            beat_mask[next_addr[p_lane_bits-1:0]+:2] <= 2'b11;
-            next_addr<=next_addr+32'd2;next_channel<=next_channel+1'b1;
-            if (next_channel+1'b1 == count_saved || next_addr[p_lane_bits-1:0] == p_lane_bits'(p_bytes-2)) begin
-              pending<=1;pending_last <= next_channel+1'b1 == count_saved;
-            end
+          if (i_channel != next_channel) begin
+            o_fault_int <= 1'b1;
+            active <= 1'b0;
+          end else if (is_last_ch || (next_offset == p_lane_bits'(p_bytes - 2))) begin
+            pending <= 1'b1;
+          end
+        end
+      end
+    end
+  end
+
+  // 地址、通道计数、数据拍与字节掩码在启动时同步初始化，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (!i_flush) begin
+      if (i_start && !active && !pending) begin
+        next_offset <= i_base[p_lane_bits-1:0];
+        beat_addr_word <= i_base[31:p_lane_bits];
+        count_saved <= i_count;
+        next_channel <= '0;
+        beat_data <= '0;
+        beat_mask <= '0;
+        pending_last <= 1'b0;
+      end else begin
+        if (o_write_valid && i_write_ready) begin
+          beat_data <= '0;
+          beat_mask <= '0;
+          beat_addr_word <= beat_addr_word + 1'b1;
+          pending_last <= 1'b0;
+        end
+        if (i_data_valid && o_data_ready && (i_channel == next_channel)) begin
+          beat_data[8 * next_offset +: 16] <= i_data;
+          beat_mask[next_offset +: 2] <= 2'b11;
+          next_offset <= next_offset + p_lane_bits'(2);
+          next_channel <= next_ch_plus1;
+          if (is_last_ch || (next_offset == p_lane_bits'(p_bytes - 2))) begin
+            pending_last <= is_last_ch;
           end
         end
       end
@@ -341,11 +375,11 @@ module s16_output_dma_bridge #(
   logic o_error_int;
   typedef enum logic [1:0] {IDLE, REQUEST, TRANSFER, DRAIN} state_t;
   state_t state;
-  logic [31:0] base_saved;
+  logic [31:p_offset_width] base_saved_word;
+  wire [31:0] base_saved = {base_saved_word, {p_offset_width{1'b0}}};
   logic [7:0] total_beats, sent_beats;
   logic error_saved,cancel_saved,cancel_pending,packer_flush_pending;
   logic write_response_seen;
-  logic fast_known_q;
   logic packer_ready,packer_valid,packer_last,packer_fault;
   logic [31:0] packer_addr;
   logic [p_bus_width-1:0] packer_data;
@@ -375,59 +409,102 @@ module s16_output_dma_bridge #(
     .o_write_valid(packer_valid),.i_write_ready(i_dw_src_wready && !cancel_data),
     .o_write_addr(packer_addr),.o_write_data(packer_data),.o_write_mask(packer_mask),
     .o_write_last(packer_last),.o_fault(packer_fault));
+  // 仅状态机与控制/完成/错误标志保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state<=IDLE;base_saved<=0;total_beats<=0;sent_beats<=0;
-      error_saved<=0;cancel_saved<=0;cancel_pending<=0;packer_flush_pending<=0;write_response_seen<=0;o_done_int<=0;o_error_int<=0;o_cancelled_int<=0;
+      state <= IDLE;
+      error_saved <= 1'b0;
+      cancel_saved <= 1'b0;
+      cancel_pending <= 1'b0;
+      packer_flush_pending <= 1'b0;
+      write_response_seen <= 1'b0;
+      o_done_int <= 1'b0;
+      o_error_int <= 1'b0;
+      o_cancelled_int <= 1'b0;
     end else begin
-      o_done_int<=0;packer_flush_pending<=0;
+      o_done_int <= 1'b0;
+      packer_flush_pending <= 1'b0;
       case (state)
         IDLE: if (i_start && o_start_ready) begin
-          base_saved<={i_base[31:p_offset_width],{p_offset_width{1'b0}}};
-          total_beats<=8'((32'(span_bytes)+p_bytes-1)/p_bytes);sent_beats<=0;
-          error_saved<=0;cancel_saved<=0;cancel_pending<=0;write_response_seen<=0;o_error_int<=0;o_cancelled_int<=0;
-          if (i_base[0] || i_count==0 || i_count>p_count_width'(p_channels) ||
-              (input_end[32] && (|input_end[31:0]))) begin error_saved<=1;state<=DRAIN; end
-          else state<=REQUEST;
+          error_saved <= 1'b0;
+          cancel_saved <= 1'b0;
+          cancel_pending <= 1'b0;
+          write_response_seen <= 1'b0;
+          o_error_int <= 1'b0;
+          o_cancelled_int <= 1'b0;
+          if (i_base[0] || i_count == '0 || i_count > p_count_width'(p_channels) ||
+              (input_end[32] && (|input_end[31:0]))) begin
+            error_saved <= 1'b1;
+            state <= DRAIN;
+          end else begin
+            state <= REQUEST;
+          end
         end
         REQUEST: begin
-          if (i_flush || i_dma_abort) begin cancel_saved<=1;packer_flush_pending<=1;state<=DRAIN; end
-          else if (o_dw_wr_start) state<=TRANSFER;
+          if (i_flush || i_dma_abort) begin
+            cancel_saved <= 1'b1;
+            packer_flush_pending <= 1'b1;
+            state <= DRAIN;
+          end else if (o_dw_wr_start) begin
+            state <= TRANSFER;
+          end
         end
         TRANSFER: begin
-          if (i_dma_abort) begin cancel_saved<=1;cancel_pending<=0;packer_flush_pending<=1; end
-          else if (i_flush || cancel_pending) begin
-            if (packer_valid && !i_dw_src_wready) cancel_pending<=1;
-            else begin cancel_saved<=1;cancel_pending<=0;packer_flush_pending<=1;end
-          end
-          if (packer_fault) error_saved<=1;
-          if (o_dw_src_wvalid && i_dw_src_wready) begin
-            sent_beats<=sent_beats+8'd1;
-            if (!cancel_data && (packer_addr!=base_saved+(32'(sent_beats)*p_bytes) ||
-                packer_last!=(sent_beats+8'd1==total_beats))) begin
-              error_saved<=1;cancel_saved<=1;packer_flush_pending<=1;
+          if (i_dma_abort) begin
+            cancel_saved <= 1'b1;
+            cancel_pending <= 1'b0;
+            packer_flush_pending <= 1'b1;
+          end else if (i_flush || cancel_pending) begin
+            if (packer_valid && !i_dw_src_wready) cancel_pending <= 1'b1;
+            else begin
+              cancel_saved <= 1'b1;
+              cancel_pending <= 1'b0;
+              packer_flush_pending <= 1'b1;
             end
           end
-          if (i_dma_abort) state<=DRAIN;
+          if (packer_fault) error_saved <= 1'b1;
+          if (o_dw_src_wvalid && i_dw_src_wready) begin
+            if (!cancel_data && (packer_addr != base_saved + (32'(sent_beats) * p_bytes) ||
+                packer_last != (sent_beats + 8'd1 == total_beats))) begin
+              error_saved <= 1'b1;
+              cancel_saved <= 1'b1;
+              packer_flush_pending <= 1'b1;
+            end
+          end
+          if (i_dma_abort) state <= DRAIN;
           else if (i_dw_wr_done) begin
-            case ({i_dw_wr_error, sent_beats==total_beats, i_flush, i_dma_abort,
+            case ({i_dw_wr_error, sent_beats == total_beats, i_flush, i_dma_abort,
                    packer_fault, cancel_saved, cancel_pending})
-              7'b0100000: write_response_seen<=1;
-              default: write_response_seen<=0;
+              7'b0100000: write_response_seen <= 1'b1;
+              default: write_response_seen <= 1'b0;
             endcase
-            if (i_dw_wr_error || sent_beats!=total_beats) error_saved<=1;
-            state<=DRAIN;
+            if (i_dw_wr_error || sent_beats != total_beats) error_saved <= 1'b1;
+            state <= DRAIN;
           end
         end
         DRAIN: begin
-          if (i_flush || i_dma_abort) cancel_saved<=1;
+          if (i_flush || i_dma_abort) cancel_saved <= 1'b1;
           if (!i_dw_wr_busy && (i_dma_idle ||
               (write_response_seen && !error_saved && !cancel_saved && !cancel_pending && !i_flush && !i_dma_abort))) begin
-            o_done_int<=1;o_error_int<=error_saved;o_cancelled_int<=cancel_saved || i_flush || i_dma_abort;state<=IDLE;
+            o_done_int <= 1'b1;
+            o_error_int <= error_saved;
+            o_cancelled_int <= cancel_saved || i_flush || i_dma_abort;
+            state <= IDLE;
           end
         end
-        default: state<=IDLE;
+        default: state <= IDLE;
       endcase
+    end
+  end
+
+  // 基址与拍数计数器在 IDLE 启动时同步装载，无需异步复位。
+  always_ff @(posedge clk) begin
+    if (state == IDLE && i_start && o_start_ready) begin
+      base_saved_word <= i_base[31:p_offset_width];
+      total_beats <= 8'((32'(span_bytes) + p_bytes - 1) / p_bytes);
+      sent_beats <= 8'd0;
+    end else if (state == TRANSFER && o_dw_src_wvalid && i_dw_src_wready) begin
+      sent_beats <= sent_beats + 8'd1;
     end
   end
 
@@ -518,7 +595,7 @@ module s16_dw_vector_accum_grouped (
 
   for (genvar lane = 0; lane < p_lane_count; lane++) begin : g_accumulator_update
     always_ff @(posedge clk) begin
-      if (rst_n && !i_flush) begin
+      if (!i_flush) begin
         if (i_initialize || snapshot_fire) begin
           bias[lane] <= $signed(i_bias[64 * lane +: 64]);
           bias[lane + p_lane_count] <=
@@ -536,9 +613,11 @@ module s16_dw_vector_accum_grouped (
     end
   end
 
-  // 无异步复位操作数寄存器，便于综合直接吸收到 DSP48E1 AREG/BREG。
+  // 无异步复位操作数与通道掩码寄存器，便于综合直接吸收到 DSP48E1 AREG/BREG。
   always_ff @(posedge clk) begin
     if (issue_fire) begin
+      pending_group <= i_issue_base[3];
+      pending_mask  <= i_issue_mask;
       for (int lane = 0; lane < p_lane_count; lane++) begin
         pending_act[lane] <= $signed(i_activation[16 * lane +: 16]);
         pending_wgt[lane] <= $signed(i_weight[8 * lane +: 8]);
@@ -548,28 +627,16 @@ module s16_dw_vector_accum_grouped (
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      pending          <= 1'b0;
-      pending_mask     <= '0;
-      pending_group    <= 1'b0;
-      overflow_sticky  <= 1'b0;
-    end else if (i_flush) begin
-      pending          <= 1'b0;
-      pending_mask     <= '0;
-      overflow_sticky  <= 1'b0;
-    end else if (i_initialize || snapshot_fire) begin
-      pending          <= 1'b0;
-      pending_mask     <= '0;
-      overflow_sticky  <= 1'b0;
+      pending         <= 1'b0;
+      overflow_sticky <= 1'b0;
+    end else if (i_flush || i_initialize || snapshot_fire) begin
+      pending         <= 1'b0;
+      overflow_sticky <= 1'b0;
     end else begin
       if (|lane_overflow) begin
         overflow_sticky <= 1'b1;
       end
-
       pending <= issue_fire;
-      if (issue_fire) begin
-        pending_group <= i_issue_base[3];
-        pending_mask  <= i_issue_mask;
-      end
     end
   end
 

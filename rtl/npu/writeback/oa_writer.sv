@@ -127,7 +127,7 @@ module oa_writer #(
 
     logic                 vce_active_q;
     logic [REG_WIDTH-1:0] vce_base_addr_q;
-    logic [7:0]           vce_burst_len_m1_q;
+    logic [3:0]           vce_burst_len_m1_q;
     logic                 vce_tag_q;
     logic                 vce_wr_done_r;
     logic                 vce_wr_tag_r;
@@ -145,7 +145,7 @@ module oa_writer #(
 
     logic [REG_WIDTH-1:0]      vce_cur_addr;
     logic [REG_WIDTH-1:0]      vce_next_addr_w;
-    logic [7:0]                vce_direct_burst_len_m1;
+    logic [3:0]                vce_direct_burst_len_m1;
     logic                      vce_cur_is_last;
     logic                      vce_beat_eligible;
     logic                      vce_coal_empty;
@@ -156,6 +156,9 @@ module oa_writer #(
     logic                      vce_need_flush;
     logic                      vce_in_idle_or_done;
     logic                      vce_absorb_fire;
+    logic                      vce_flush_fire;
+    logic                      vce_direct_fire;
+    logic                      gemm_req_fire;
     logic                      vce_coal_rd_valid;
     logic [VCE_COAL_IDX_W-1:0] vce_coal_rd_ptr;
     logic [VCE_COAL_IDX_W-1:0] vce_coal_wr_ptr;
@@ -166,8 +169,8 @@ module oa_writer #(
     // S_IDLE 与 S_DONE 共用单加法器计算下一连续地址：beat 0 加 +BPB，beat 1 加 +2*BPB。
     assign vce_next_addr_w = i_vce_addr +
         (vce_pix_beat_q ? REG_WIDTH'(2 * BYTE_PER_BEAT) : REG_WIDTH'(BYTE_PER_BEAT));
-    assign vce_direct_burst_len_m1 = vce_pix_beat_q ? 8'd0 :
-        ((vce_beats_calc == 5'd0) ? 8'd0 : (8'(vce_beats_calc) - 8'd1));
+    assign vce_direct_burst_len_m1 = vce_pix_beat_q ? 4'd0 :
+        ((vce_beats_calc == 5'd0) ? 4'd0 : (4'(vce_beats_calc) - 4'd1));
     assign vce_cur_is_last = (vce_beats_calc <= 5'd1) || vce_pix_beat_q;
     assign vce_beat_eligible =
         ((6'({1'b0, i_vce_cols}) == 6'(BYTE_PER_BEAT)) ||
@@ -188,6 +191,12 @@ module oa_writer #(
     // 当 vce_can_append && i_vce_mode 成立时 !vce_need_flush 等价于 (vce_coal_empty || !i_vce_flush)，省去一级组合串联。
     assign vce_absorb_fire     = vce_in_idle_or_done && (vce_coal_empty || !i_vce_flush) &&
                                  i_vce_mode && i_vce_beat_valid && vce_can_append;
+    // 合并 S_IDLE 与 S_DONE 的 VCE 触发条件，消除重复多路控制逻辑。
+    assign vce_flush_fire      = vce_in_idle_or_done && vce_need_flush;
+    assign vce_direct_fire     = vce_in_idle_or_done && !vce_need_flush && !vce_absorb_fire &&
+                                 i_vce_mode && i_vce_beat_valid;
+    assign gemm_req_fire       = (state == S_IDLE) && !vce_need_flush && !vce_absorb_fire &&
+                                 !i_vce_mode && cfg_has_tiles && output_valid;
     assign vce_coal_rd_valid   = vce_coal_draining_q && (vce_coal_rd_idx_q < vce_coal_cnt_q);
     assign vce_coal_rd_ptr     = vce_coal_rd_idx_q[VCE_COAL_IDX_W-1:0];
     assign vce_coal_wr_ptr     = vce_coal_cnt_q[VCE_COAL_IDX_W-1:0];
@@ -398,28 +407,17 @@ module oa_writer #(
     oa_writer_compare #(.p_width(CNT_W)) u_group_total (
         .i_value(row_group_next_base_idx), .i_limit(row_tiles_total), .o_less(group_total_less));
 
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            tile_row_inc_q       <= '0;
-            tile_col_inc_q       <= '0;
-            row_inc_in_range_q   <= 1'b0;
-            col_inc_in_range_q   <= 1'b0;
-            group_inc_in_range_q <= 1'b0;
-            row_inc_is_last_q    <= 1'b0;
-            col_inc_is_last_q    <= 1'b0;
-            group_base_is_last_q <= 1'b0;
-            group_next_is_last_q <= 1'b0;
-        end else begin
-            tile_row_inc_q       <= tile_row_inc;
-            tile_col_inc_q       <= tile_col_inc;
-            row_inc_in_range_q   <= row_total_less && row_group_less;
-            col_inc_in_range_q   <= column_total_less;
-            group_inc_in_range_q <= group_total_less;
-            row_inc_is_last_q    <= (tile_row_inc_q == row_tiles_last_idx);
-            col_inc_is_last_q    <= (tile_col_inc_q == col_tiles_last_idx);
-            group_base_is_last_q <= (row_group_base_idx == row_tiles_last_idx);
-            group_next_is_last_q <= (row_group_next_base_idx == row_tiles_last_idx);
-        end
+    // 纯前瞻打拍寄存器：每拍无条件刷新，仅在 S_START 后使用，无需异步复位。
+    always_ff @(posedge clk) begin
+        tile_row_inc_q       <= tile_row_inc;
+        tile_col_inc_q       <= tile_col_inc;
+        row_inc_in_range_q   <= row_total_less && row_group_less;
+        col_inc_in_range_q   <= column_total_less;
+        group_inc_in_range_q <= group_total_less;
+        row_inc_is_last_q    <= (tile_row_inc_q == row_tiles_last_idx);
+        col_inc_is_last_q    <= (tile_col_inc_q == col_tiles_last_idx);
+        group_base_is_last_q <= (row_group_base_idx == row_tiles_last_idx);
+        group_next_is_last_q <= (row_group_next_base_idx == row_tiles_last_idx);
     end
 
     always_comb begin
@@ -435,15 +433,10 @@ module oa_writer #(
         end
     end
 
-    // 两拍流水地址加法：仅寄存高位操作数，消除低 ADDR_LOW_W 位的冗余死寄存器。
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            next_address_carry <= 1'b0;
-            next_address_low   <= '0;
-        end else begin
-            {next_address_carry, next_address_low} <=
-                {1'b0, address_base[ADDR_LOW_W-1:0]} + {1'b0, address_step[ADDR_LOW_W-1:0]};
-        end
+    // 两拍流水地址加法：仅寄存高位操作数，每拍无条件更新，无需异步复位。
+    always_ff @(posedge clk) begin
+        {next_address_carry, next_address_low} <=
+            {1'b0, address_base[ADDR_LOW_W-1:0]} + {1'b0, address_step[ADDR_LOW_W-1:0]};
     end
     assign next_address[ADDR_LOW_W-1:0] = next_address_low;
     generate
@@ -451,14 +444,9 @@ module oa_writer #(
             localparam int unsigned ADDR_HI_W = REG_WIDTH - ADDR_LOW_W;
             logic [ADDR_HI_W-1:0] next_address_base_hi;
             logic [ADDR_HI_W-1:0] next_address_step_hi;
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin
-                    next_address_base_hi <= '0;
-                    next_address_step_hi <= '0;
-                end else begin
-                    next_address_base_hi <= address_base[REG_WIDTH-1:ADDR_LOW_W];
-                    next_address_step_hi <= address_step[REG_WIDTH-1:ADDR_LOW_W];
-                end
+            always_ff @(posedge clk) begin
+                next_address_base_hi <= address_base[REG_WIDTH-1:ADDR_LOW_W];
+                next_address_step_hi <= address_step[REG_WIDTH-1:ADDR_LOW_W];
             end
             assign {unused_next_address_carry, next_address[REG_WIDTH-1:ADDR_LOW_W]} =
                 {1'b0, next_address_base_hi} +
@@ -487,7 +475,7 @@ module oa_writer #(
     assign dma_row_stride    = vce_active_q ? dst_row_stride_b : cfg_dst_row_stride_b;
     assign dma_rows_to_write = (vce_active_q || coalesced_tile_q)
         ? REG_WIDTH'(1) : REG_WIDTH'(rows_valid_cur_tile);
-    assign dma_burst_len_m1  = vce_active_q ? vce_burst_len_m1_q :
+    assign dma_burst_len_m1  = vce_active_q ? {4'd0, vce_burst_len_m1_q} :
         (coalesced_tile_q ? coalesced_burst_len_m1_q :
          ((beats_per_row_cur_tile == '0) ? 8'd0 : (8'(beats_per_row_cur_tile) - 8'd1)));
 
@@ -502,190 +490,101 @@ module oa_writer #(
 
     wire logic unused_signals = ^{dma_busy, unused_next_address_carry};
 
+    // 配置有效标志保留异步复位，纯配置参数寄存器无异步复位以压缩 FDCE 与控制集。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            cfg_dst_base         <= '0;
-            cfg_dst_row_stride_b <= '0;
-            cfg_ia_reuse_num     <= count_t'(1);
-            cfg_has_tiles        <= 1'b0;
-            cfg_is_mode          <= 1'b0;
-            cfg_output_16bits    <= 1'b0;
-            cfg_lat_tick         <= 1'b0;
-            row_tiles_total      <= '0;
-            col_tiles_total      <= '0;
-            row_tiles_last_idx   <= '0;
-            col_tiles_last_idx   <= '0;
-            k_last_valid         <= '0;
-            m_last_valid         <= '0;
+            cfg_has_tiles <= 1'b0;
+            cfg_lat_tick  <= 1'b0;
         end else if (init_cfg) begin
-            cfg_dst_base         <= dst_base;
-            cfg_dst_row_stride_b <= dst_row_stride_b;
-            cfg_ia_reuse_num     <= (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);
-            cfg_has_tiles        <= (k != '0) && (m != '0);
-            cfg_is_mode          <= is_mode_eff;
-            cfg_output_16bits    <= output_16bits;
-            cfg_lat_tick         <= 1'b1;
-            row_tiles_total      <= row_tiles_total_pre;
-            col_tiles_total      <= col_tiles_total_pre;
-            row_tiles_last_idx   <= '0;
-            col_tiles_last_idx   <= '0;
-            k_last_valid         <= k_last_valid_pre;
-            m_last_valid         <= m_last_valid_pre;
-        end else if (cfg_lat_tick) begin
-            cfg_lat_tick       <= 1'b0;
-            row_tiles_last_idx <= (row_tiles_total == '0) ? '0 : row_tiles_decrement;
-            col_tiles_last_idx <= (col_tiles_total == '0) ? '0 : col_tiles_decrement;
+            cfg_has_tiles <= (k != '0) && (m != '0);
+            cfg_lat_tick  <= 1'b1;
         end else begin
-            cfg_lat_tick <= 1'b0;
+            cfg_lat_tick  <= 1'b0;
         end
     end
 
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
+            cfg_dst_base         <= dst_base;
+            cfg_dst_row_stride_b <= dst_row_stride_b;
+            cfg_ia_reuse_num     <= init_reuse_num_eff;
+            cfg_is_mode          <= is_mode_eff;
+            cfg_output_16bits    <= output_16bits;
+            row_tiles_total      <= row_tiles_total_pre;
+            col_tiles_total      <= col_tiles_total_pre;
+            k_last_valid         <= k_last_valid_pre;
+            m_last_valid         <= m_last_valid_pre;
+            row_addr_step_cur    <= init_row_addr_step;
+            col_addr_step_cur    <= init_col_addr_step;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (cfg_lat_tick) begin
+            row_tiles_last_idx <= (row_tiles_total == '0) ? '0 : row_tiles_decrement;
+            col_tiles_last_idx <= (col_tiles_total == '0) ? '0 : col_tiles_decrement;
+        end
+    end
+
+    // 主控制状态机与 FIFO 指针/计数保留异步复位。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state                     <= S_IDLE;
-            tile_row_idx              <= '0;
-            tile_col_idx              <= '0;
-            row_group_base_idx        <= '0;
-            row_group_next_base_idx   <= count_t'(1);
-            rows_valid_cur_tile       <= '0;
-            beats_per_row_cur_tile    <= '0;
-            coalesced_tile_q          <= 1'b0;
-            coalesced_burst_len_m1_q  <= 8'd0;
-            tile_base_addr_cur        <= '0;
-            row_addr_step_cur         <= '0;
-            col_addr_step_cur         <= '0;
-            group_row_addr_step_cur   <= '0;
-            row_group_base_addr_cur   <= '0;
-            column_base_addr          <= '0;
-            tile_row_is_last          <= 1'b1;
-            tile_col_is_last          <= 1'b1;
-            next_tile_row_is_last_r   <= 1'b1;
-            next_tile_col_is_last_r   <= 1'b1;
-            next_tile_wrap_r          <= 1'b1;
-            next_tile_row_advance_r   <= 1'b0;
-            next_tile_col_advance_r   <= 1'b0;
-            next_tile_group_advance_r <= 1'b0;
-            dma_done_q                <= 1'b0;
-            oa_calc_over_r            <= 1'b0;
-            vce_active_q              <= 1'b0;
-            vce_base_addr_q           <= '0;
-            vce_burst_len_m1_q        <= 8'd0;
-            vce_tag_q                 <= 1'b0;
-            vce_wr_done_r             <= 1'b0;
-            vce_wr_tag_r              <= 1'b0;
-            vce_coal_base_q           <= '0;
-            vce_coal_expect_addr_q    <= '0;
-            vce_coal_next_same_4k_q   <= 1'b0;
-            vce_coal_cnt_q            <= '0;
-            vce_coal_rd_idx_q         <= '0;
-            vce_coal_draining_q       <= 1'b0;
-            vce_pix_beat_q            <= 1'b0;
+            state               <= S_IDLE;
+            dma_done_q          <= 1'b0;
+            oa_calc_over_r      <= 1'b0;
+            vce_active_q        <= 1'b0;
+            vce_wr_done_r       <= 1'b0;
+            vce_coal_cnt_q      <= '0;
+            vce_coal_rd_idx_q   <= '0;
+            vce_coal_draining_q <= 1'b0;
+            vce_pix_beat_q      <= 1'b0;
         end else begin
             dma_done_q     <= dma_done;
             oa_calc_over_r <= 1'b0;
             vce_wr_done_r  <= 1'b0;
 
             if (init_cfg) begin
-                vce_active_q              <= 1'b0;
-                vce_coal_base_q           <= '0;
-                vce_coal_expect_addr_q    <= '0;
-                vce_coal_next_same_4k_q   <= 1'b0;
-                vce_coal_cnt_q            <= '0;
-                vce_coal_rd_idx_q         <= '0;
-                vce_coal_draining_q       <= 1'b0;
-                vce_pix_beat_q            <= 1'b0;
-                state                     <= S_IDLE;
-                tile_row_idx              <= '0;
-                tile_col_idx              <= '0;
-                row_group_base_idx        <= '0;
-                row_group_next_base_idx   <= init_reuse_num_eff;
-                rows_valid_cur_tile       <= '0;
-                beats_per_row_cur_tile    <= '0;
-                coalesced_tile_q          <= 1'b0;
-                coalesced_burst_len_m1_q  <= 8'd0;
-                tile_base_addr_cur        <= dst_base;
-                row_addr_step_cur         <= init_row_addr_step;
-                col_addr_step_cur         <= init_col_addr_step;
-                group_row_addr_step_cur   <= '0;
-                row_group_base_addr_cur   <= dst_base;
-                column_base_addr          <= dst_base;
-                tile_row_is_last          <= row_initial_is_last_pre;
-                tile_col_is_last          <= col_initial_is_last_pre;
-                next_tile_row_is_last_r   <= 1'b1;
-                next_tile_col_is_last_r   <= 1'b1;
-                next_tile_wrap_r          <= 1'b1;
-                next_tile_row_advance_r   <= 1'b0;
-                next_tile_col_advance_r   <= 1'b0;
-                next_tile_group_advance_r <= 1'b0;
-                oa_calc_over_r            <= 1'b0;
+                state               <= S_IDLE;
+                vce_active_q        <= 1'b0;
+                vce_coal_cnt_q      <= '0;
+                vce_coal_rd_idx_q   <= '0;
+                vce_coal_draining_q <= 1'b0;
+                vce_pix_beat_q      <= 1'b0;
             end else begin
                 case (state)
-                    S_IDLE: begin
-                        if (cfg_lat_tick) begin
-                            group_row_addr_step_cur <= init_group_row_addr_step;
-                        end
-                        if (vce_need_flush) begin
+                    S_IDLE, S_DONE: begin
+                        if (vce_flush_fire) begin
                             vce_coal_draining_q <= 1'b1;
                             vce_active_q        <= 1'b1;
-                            vce_base_addr_q     <= vce_coal_base_q;
-                            vce_burst_len_m1_q  <= 8'(vce_coal_cnt_q) - 8'd1;
                             vce_coal_rd_idx_q   <= '0;
                             state               <= S_REQ;
                         end else if (vce_absorb_fire) begin
-                            if (vce_coal_empty) begin
-                                vce_coal_base_q <= vce_cur_addr;
-                            end
-                            vce_coal_expect_addr_q  <= vce_cur_is_last ? vce_next_addr_w : vce_cur_addr;
-                            vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
-                            vce_coal_cnt_q          <= vce_coal_cnt_q + VCE_COAL_CNT_W'(1);
+                            vce_coal_cnt_q <= vce_coal_cnt_q + VCE_COAL_CNT_W'(1);
                             if (vce_cur_is_last) begin
                                 vce_wr_done_r  <= 1'b1;
-                                vce_wr_tag_r   <= i_vce_tag;
                                 vce_pix_beat_q <= 1'b0;
                             end else begin
                                 vce_pix_beat_q <= 1'b1;
                             end
-                        end else if (i_vce_mode && i_vce_beat_valid) begin
-                            vce_active_q       <= 1'b1;
-                            vce_base_addr_q    <= vce_cur_addr;
-                            vce_burst_len_m1_q <= vce_direct_burst_len_m1;
-                            vce_tag_q          <= i_vce_tag;
-                            vce_pix_beat_q     <= 1'b0;
-                            state              <= S_REQ;
-                        end else if (!i_vce_mode && cfg_has_tiles && output_valid) begin
-                            vce_active_q           <= 1'b0;
-                            rows_valid_cur_tile    <= rows_valid_calc;
-                            beats_per_row_cur_tile <= beats_per_row_calc;
-                            state                  <= S_REQ;
+                            state <= S_IDLE;
+                        end else if (vce_direct_fire) begin
+                            vce_active_q   <= 1'b1;
+                            vce_pix_beat_q <= 1'b0;
+                            state          <= S_REQ;
+                        end else if (gemm_req_fire) begin
+                            vce_active_q <= 1'b0;
+                            state        <= S_REQ;
                         end
                     end
 
                     S_REQ: begin
                         if (write_oa_granted) begin
-                            if (vce_active_q) begin
-                                rows_valid_cur_tile      <= (VCOL_W + 1)'(1);
-                                beats_per_row_cur_tile   <= (VCOL_W + 1)'(vce_burst_len_m1_q) + (VCOL_W + 1)'(1);
-                                coalesced_tile_q         <= 1'b0;
-                                coalesced_burst_len_m1_q <= 8'd0;
-                            end else begin
-                                coalesced_tile_q         <= coalesce_tile_calc;
-                                coalesced_burst_len_m1_q <= coalesce_tile_calc
-                                    ? 8'(total_beats_calc - TOTAL_BEATS_W'(1)) : 8'd0;
-                            end
                             state <= S_START;
                         end
                     end
 
                     S_START: begin
                         if (dma_start) begin
-                            if (!vce_active_q) begin
-                                next_tile_row_is_last_r   <= next_tile_row_is_last_cur;
-                                next_tile_col_is_last_r   <= next_tile_col_is_last_cur;
-                                next_tile_wrap_r          <= next_tile_wrap_cur;
-                                next_tile_row_advance_r   <= next_tile_row_advance_cur;
-                                next_tile_col_advance_r   <= next_tile_col_advance_cur;
-                                next_tile_group_advance_r <= next_tile_group_advance_cur;
-                            end
                             state <= S_WRITE;
                         end
                     end
@@ -703,80 +602,114 @@ module oa_writer #(
                                     vce_coal_rd_idx_q   <= '0;
                                 end else begin
                                     vce_wr_done_r <= 1'b1;
-                                    vce_wr_tag_r  <= vce_tag_q;
                                 end
                                 state <= S_IDLE;
                             end else if (next_tile_wrap_r) begin
-                                oa_calc_over_r          <= 1'b1;
-                                state                   <= S_DONE;
-                                tile_row_idx            <= '0;
-                                tile_col_idx            <= '0;
-                                row_group_base_idx      <= '0;
-                                row_group_next_base_idx <= cfg_ia_reuse_num;
-                                tile_base_addr_cur      <= cfg_dst_base;
-                                row_group_base_addr_cur <= cfg_dst_base;
-                                column_base_addr        <= cfg_dst_base;
-                                tile_row_is_last        <= (row_tiles_last_idx == '0);
-                                tile_col_is_last        <= (col_tiles_last_idx == '0);
+                                oa_calc_over_r <= 1'b1;
+                                state          <= S_DONE;
                             end else begin
-                                tile_row_idx     <= next_tile_row_cur;
-                                tile_col_idx     <= next_tile_col_cur;
-                                tile_row_is_last <= next_tile_row_is_last_r;
-                                tile_col_is_last <= next_tile_col_is_last_r;
-                                if (next_tile_row_advance_r) begin
-                                    tile_base_addr_cur <= next_address;
-                                end else if (next_tile_col_advance_r) begin
-                                    tile_base_addr_cur <= next_address;
-                                    column_base_addr   <= next_address;
-                                end else if (next_tile_group_advance_r) begin
-                                    row_group_base_idx      <= row_group_next_base_idx;
-                                    row_group_next_base_idx <= row_group_next_sum;
-                                    row_group_base_addr_cur <= next_address;
-                                    tile_base_addr_cur      <= next_address;
-                                    column_base_addr        <= next_address;
-                                end
                                 state <= S_IDLE;
                             end
-                        end
-                    end
-
-                    S_DONE: begin
-                        if (vce_need_flush) begin
-                            vce_coal_draining_q <= 1'b1;
-                            vce_active_q        <= 1'b1;
-                            vce_base_addr_q     <= vce_coal_base_q;
-                            vce_burst_len_m1_q  <= 8'(vce_coal_cnt_q) - 8'd1;
-                            vce_coal_rd_idx_q   <= '0;
-                            state               <= S_REQ;
-                        end else if (vce_absorb_fire) begin
-                            if (vce_coal_empty) begin
-                                vce_coal_base_q <= vce_cur_addr;
-                            end
-                            vce_coal_expect_addr_q  <= vce_cur_is_last ? vce_next_addr_w : vce_cur_addr;
-                            vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
-                            vce_coal_cnt_q          <= vce_coal_cnt_q + VCE_COAL_CNT_W'(1);
-                            if (vce_cur_is_last) begin
-                                vce_wr_done_r  <= 1'b1;
-                                vce_wr_tag_r   <= i_vce_tag;
-                                vce_pix_beat_q <= 1'b0;
-                            end else begin
-                                vce_pix_beat_q <= 1'b1;
-                            end
-                            state <= S_IDLE;
-                        end else if (i_vce_mode && i_vce_beat_valid) begin
-                            vce_active_q       <= 1'b1;
-                            vce_base_addr_q    <= vce_cur_addr;
-                            vce_burst_len_m1_q <= vce_direct_burst_len_m1;
-                            vce_tag_q          <= i_vce_tag;
-                            vce_pix_beat_q     <= 1'b0;
-                            state              <= S_REQ;
-                        end else begin
-                            state <= S_DONE;
                         end
                     end
 
                     default: state <= S_IDLE;
                 endcase
+            end
+        end
+    end
+
+    // 数据通路/地址/步长/分块坐标寄存器：使用前均由 init_cfg 或前序状态写入，无异步复位。
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
+            tile_row_idx            <= '0;
+            tile_col_idx            <= '0;
+            row_group_base_idx      <= '0;
+            row_group_next_base_idx <= init_reuse_num_eff;
+            tile_base_addr_cur      <= dst_base;
+            row_group_base_addr_cur <= dst_base;
+            column_base_addr        <= dst_base;
+            tile_row_is_last        <= row_initial_is_last_pre;
+            tile_col_is_last        <= col_initial_is_last_pre;
+        end else if (write_done && !vce_active_q) begin
+            if (next_tile_wrap_r) begin
+                tile_row_idx            <= '0;
+                tile_col_idx            <= '0;
+                row_group_base_idx      <= '0;
+                row_group_next_base_idx <= cfg_ia_reuse_num;
+                tile_base_addr_cur      <= cfg_dst_base;
+                row_group_base_addr_cur <= cfg_dst_base;
+                column_base_addr        <= cfg_dst_base;
+                tile_row_is_last        <= (row_tiles_last_idx == '0);
+                tile_col_is_last        <= (col_tiles_last_idx == '0);
+            end else begin
+                tile_row_idx     <= next_tile_row_cur;
+                tile_col_idx     <= next_tile_col_cur;
+                tile_row_is_last <= next_tile_row_is_last_r;
+                tile_col_is_last <= next_tile_col_is_last_r;
+                if (next_tile_row_advance_r) begin
+                    tile_base_addr_cur <= next_address;
+                end else if (next_tile_col_advance_r) begin
+                    tile_base_addr_cur <= next_address;
+                    column_base_addr   <= next_address;
+                end else if (next_tile_group_advance_r) begin
+                    row_group_base_idx      <= row_group_next_base_idx;
+                    row_group_next_base_idx <= row_group_next_sum;
+                    row_group_base_addr_cur <= next_address;
+                    tile_base_addr_cur      <= next_address;
+                    column_base_addr        <= next_address;
+                end
+            end
+        end
+    end
+
+    // 分块尺寸、合并突发、前瞻标志与 VCE 写回元数据寄存器（无异步复位、无冗余 init_cfg 清零）。
+    always_ff @(posedge clk) begin
+        if (!init_cfg) begin
+            if ((state == S_IDLE) && cfg_lat_tick) begin
+                group_row_addr_step_cur <= init_group_row_addr_step;
+            end
+
+            if (gemm_req_fire) begin
+                rows_valid_cur_tile    <= rows_valid_calc;
+                beats_per_row_cur_tile <= beats_per_row_calc;
+            end
+
+            if ((state == S_REQ) && write_oa_granted && !vce_active_q) begin
+                coalesced_tile_q         <= coalesce_tile_calc;
+                coalesced_burst_len_m1_q <= coalesce_tile_calc
+                    ? 8'(total_beats_calc - TOTAL_BEATS_W'(1)) : 8'd0;
+            end
+
+            if ((state == S_START) && dma_start && !vce_active_q) begin
+                next_tile_row_is_last_r   <= next_tile_row_is_last_cur;
+                next_tile_col_is_last_r   <= next_tile_col_is_last_cur;
+                next_tile_wrap_r          <= next_tile_wrap_cur;
+                next_tile_row_advance_r   <= next_tile_row_advance_cur;
+                next_tile_col_advance_r   <= next_tile_col_advance_cur;
+                next_tile_group_advance_r <= next_tile_group_advance_cur;
+            end
+
+            if (vce_flush_fire) begin
+                vce_base_addr_q    <= vce_coal_base_q;
+                vce_burst_len_m1_q <= 4'(vce_coal_cnt_q) - 4'd1;
+            end else if (vce_direct_fire) begin
+                vce_base_addr_q    <= vce_cur_addr;
+                vce_burst_len_m1_q <= vce_direct_burst_len_m1;
+                vce_tag_q          <= i_vce_tag;
+            end
+
+            if (vce_absorb_fire) begin
+                if (vce_coal_empty) begin
+                    vce_coal_base_q <= vce_cur_addr;
+                end
+                vce_coal_expect_addr_q  <= vce_cur_is_last ? vce_next_addr_w : vce_cur_addr;
+                vce_coal_next_same_4k_q <= !(&vce_cur_addr[11:LOG2_BPB]);
+                if (vce_cur_is_last) begin
+                    vce_wr_tag_r <= i_vce_tag;
+                end
+            end else if (write_done && vce_active_q && !vce_coal_draining_q) begin
+                vce_wr_tag_r <= vce_tag_q;
             end
         end
     end
