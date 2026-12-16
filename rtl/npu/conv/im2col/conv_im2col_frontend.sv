@@ -464,12 +464,11 @@ module conv_im2col_frontend #(
     end
   end
 
-  // 切断 BRAM 读出到 u_fmt 的零周期组合旁路：所有直通响应均先寄存于 sp_rsp_head_q / sp_rsp_fifo_q
   wire sp_rsp_empty      = (sp_rsp_cnt_q == '0);
-  wire sp_rsp_valid      = !sp_rsp_empty;
+  wire sp_rsp_valid      = !sp_rsp_empty || sp_r1_valid_q;
   wire data_rsp_valid    = sp_fast_en_q ? sp_rsp_valid : cache_rsp_valid;
   wire data_rsp_error    = sp_fast_en_q ? 1'b0         : cache_rsp_error;
-  wire [BUS_WIDTH-1:0] sp_rsp_word_eff = sp_rsp_head_q;
+  wire [BUS_WIDTH-1:0] sp_rsp_word_eff = sp_rsp_empty ? sp_r1_word : sp_rsp_head_q;
   wire [BUS_WIDTH-1:0] data_rsp_word = sp_fast_en_q ? sp_rsp_word_eff : cache_rsp_data;
 
   // Stage 1 推送至元数据 FIFO（非 pad 拍按地址空间发射直通 SRAM 或缓存读请求）
@@ -1727,14 +1726,19 @@ module conv_im2col_frontend #(
       if (sp_req_fire) begin
       end
       begin
-        logic sp_wr, sp_rd;
-        sp_wr = sp_r1_valid_q;
-        sp_rd = sp_rsp_pop;
+        logic sp_bypass, sp_wr, sp_rd;
+        sp_bypass = sp_rsp_empty && sp_r1_valid_q && sp_rsp_pop;
+        sp_wr     = sp_r1_valid_q && !sp_bypass;
+        sp_rd     = sp_rsp_pop    && !sp_bypass;
         if (sp_wr) begin
-          sp_rsp_wptr_q <= sp_rsp_wptr_q + META_AW'(1);
+          sp_rsp_wptr_q                <= sp_rsp_wptr_q + META_AW'(1);
         end
         if (sp_rd) begin
           sp_rsp_rptr_q <= sp_rsp_rptr_q + META_AW'(1);
+          if ((sp_rsp_cnt_q == (META_AW+1)'(1)) && sp_wr) begin
+          end else begin
+          end
+        end else if (sp_rsp_empty && sp_wr) begin
         end
         sp_rsp_cnt_q <= sp_rsp_cnt_q + {{META_AW{1'b0}}, sp_wr} - {{META_AW{1'b0}}, sp_rd};
       end
@@ -2140,9 +2144,10 @@ module conv_im2col_frontend #(
       sp_r1_lane_q <= s0_sp_lane;
     end
     begin
-      logic sp_wr, sp_rd;
-      sp_wr = sp_r1_valid_q;
-      sp_rd = sp_rsp_pop;
+      logic sp_bypass, sp_wr, sp_rd;
+      sp_bypass = sp_rsp_empty && sp_r1_valid_q && sp_rsp_pop;
+      sp_wr     = sp_r1_valid_q && !sp_bypass;
+      sp_rd     = sp_rsp_pop    && !sp_bypass;
       if (sp_wr) begin
         sp_rsp_fifo_q[sp_rsp_wptr_q] <= sp_r1_word;
       end
