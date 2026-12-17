@@ -473,7 +473,7 @@ module vec_requant #(
             .p_write_unit(32), .p_sync_read(1'b1)
         ) u_is_mul (
             .clk(clk), .i_wr_en(wr_en_mul), .i_wr_addr(wr_addr), .i_wr_data(wr_mul), .i_wr_mask(1'b1),
-            .i_rd_en(i_fetch_grant && is_mode_r && !i_fetch_is_dw),
+            .i_rd_en(is_mode_r),
             .i_rd_addr(is_param_rd_addr), .o_rd_data(rd_mul_raw)
         );
         regfile #(
@@ -481,7 +481,7 @@ module vec_requant #(
             .p_write_unit(7), .p_sync_read(1'b1)
         ) u_is_amt (
             .clk(clk), .i_wr_en(wr_en_amt), .i_wr_addr(wr_addr), .i_wr_data(wr_amt), .i_wr_mask(1'b1),
-            .i_rd_en(i_fetch_grant && is_mode_r && !i_fetch_is_dw),
+            .i_rd_en(is_mode_r),
             .i_rd_addr(is_param_rd_addr), .o_rd_data(rd_amt_raw)
         );
         assign is_bank_mul_rd[bank] = $signed(rd_mul_raw);
@@ -902,34 +902,30 @@ module vec_requant #(
             wire logic signed [31:0] dw1_mul_sel = fetch_batch_q[0] ? dw_mul_slot1_q[lane + p_compute_lanes] : dw_mul_slot1_q[lane];
             wire logic [5:0]         dw1_amt_sel = fetch_batch_q[0] ? dw_amt_slot1_q[lane + p_compute_lanes] : dw_amt_slot1_q[lane];
             always_ff @(posedge clk) begin
-                if (i_fetch_grant) begin
-                    if (can_fetch_dw && i_dw_param_rd_slot) begin
-                        rsp_ws_mul_q[lane] <= dw1_mul_sel;
-                        rsp_ws_amt_q[lane] <= {1'b0, dw1_amt_sel};
-                    end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
-                        rsp_ws_mul_q[lane] <= ws_mul_sel;
-                        rsp_ws_amt_q[lane] <= ws_amt_sel;
-                    end else begin
-                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
-                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
-                    end
+                if (can_fetch_dw && i_dw_param_rd_slot) begin
+                    rsp_ws_mul_q[lane] <= dw1_mul_sel;
+                    rsp_ws_amt_q[lane] <= {1'b0, dw1_amt_sel};
+                end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
+                    rsp_ws_mul_q[lane] <= ws_mul_sel;
+                    rsp_ws_amt_q[lane] <= ws_amt_sel;
+                end else begin
+                    rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                    rsp_ws_amt_q[lane] <= pt_product_amount_r;
                 end
             end
         end
     end else begin : g_rsp_ws_gen
         always_ff @(posedge clk) begin
-            if (i_fetch_grant) begin
-                for (int lane = 0; lane < p_compute_lanes; lane++) begin
-                    if (can_fetch_dw && i_dw_param_rd_slot) begin
-                        rsp_ws_mul_q[lane] <= dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                        rsp_ws_amt_q[lane] <= {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]};
-                    end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
-                        rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                        rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
-                    end else begin
-                        rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
-                        rsp_ws_amt_q[lane] <= pt_product_amount_r;
-                    end
+            for (int lane = 0; lane < p_compute_lanes; lane++) begin
+                if (can_fetch_dw && i_dw_param_rd_slot) begin
+                    rsp_ws_mul_q[lane] <= dw_mul_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    rsp_ws_amt_q[lane] <= {1'b0, dw_amt_slot1_q[VLEN_IDX_W'(ws_col_idx[lane])]};
+                end else if (can_fetch_dw || (!is_mode_r && cfg_per_channel_eff)) begin
+                    rsp_ws_mul_q[lane] <= ws_mul_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                    rsp_ws_amt_q[lane] <= ws_amt_q[VLEN_IDX_W'(ws_col_idx[lane])];
+                end else begin
+                    rsp_ws_mul_q[lane] <= pt_product_multiplier_r;
+                    rsp_ws_amt_q[lane] <= pt_product_amount_r;
                 end
             end
         end

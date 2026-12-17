@@ -60,11 +60,12 @@ module vector_config_check #(
   logic [15:0] multiply_b;
   logic [31:0] multiply_low,multiply_high;
   logic        mul_high_step;
-  wire  [15:0] mul_op_a = (state == IDLE) ? soft_rows :
-      (mul_high_step ? multiply_a[31:16] : multiply_a[15:0]);
-  wire  [15:0] mul_op_b = (state == IDLE) ? {{(16-SOFT_DEPTH_W){1'b0}}, soft_depth[SOFT_DEPTH_W-1:0]} :
-      multiply_b;
-  wire  [31:0] mul_prod = mul_op_a * mul_op_b;
+  logic [1:0]  mul_substep;
+  logic [15:0] mul_op_a_q, mul_op_b_q;
+  logic [23:0] mul_pp_lo_q, mul_pp_hi_q;
+  wire  [15:0] mul_op_a = mul_high_step ? multiply_a[31:16] : multiply_a[15:0];
+  wire  [15:0] mul_op_b = multiply_b;
+  wire  [31:0] mul_prod = {8'd0, mul_pp_lo_q} + {mul_pp_hi_q, 8'd0};
   wire         phase_needs_high_mul = ((phase >= 4'd3) && (phase <= 4'd5)) || (phase == 4'd9);
   // 将 32 位高半字加法拆分为 16 位中段求和与高 16 位并行归约，消除 4 级 CARRY4 关键路径。
   wire  [16:0] product_mid17 = {1'b0, multiply_high[15:0]} + {1'b0, multiply_low[31:16]};
@@ -142,8 +143,8 @@ module vector_config_check #(
   localparam int SOFT_DEPTH_W = $clog2(TILE + 1);
   wire [15:0] soft_depth = cfg.length[15:0];
   wire [15:0] soft_rows = (cfg.length[31:16] == 16'd0) ? 16'd1 : cfg.length[31:16];
-  // 复用主 16x16 乘法器在 IDLE 拍直接计算 Softmax 字节总数，省去独立乘法器。
-  wire [31:0] soft_total_bytes = mul_prod;
+  // Softmax 字节总数仅需 16x5 乘法，独立于 phase 多路器以切断 400MHz 关键路径。
+  wire [31:0] soft_total_bytes = {16'd0, soft_rows} * {{(32-SOFT_DEPTH_W){1'b0}}, soft_depth[SOFT_DEPTH_W-1:0]};
   assign binary_vector=zo_upd || (!zo_any && (cfg.op==VEC_DOT || cfg.op==VEC_HADAMARD || add_s8));
   wire [15:0] last_output_y=cfg.image.output_h-16'd1;
   wire [15:0] last_output_x=cfg.image.output_w-16'd1;
@@ -271,20 +272,27 @@ module vector_config_check #(
       phase <= 4'd0;
       range_index <= 3'd0;
       mul_high_step <= 1'b0;
+      mul_substep <= 2'd0;
     end else case (state)
       IDLE: if (start) begin
         error_int <= 1'b0;
         phase <= 4'd0;
         range_index <= 3'd0;
         mul_high_step <= 1'b0;
+        mul_substep <= 2'd0;
         state <= spatial ? CALCULATE : FIELDS;
       end
       CALCULATE: begin
-        if (!mul_high_step && phase_needs_high_mul) begin
-          mul_high_step <= 1'b1;
+        if (mul_substep != 2'd2) begin
+          mul_substep <= mul_substep + 2'd1;
         end else begin
-          mul_high_step <= 1'b0;
-          state <= CAPTURE;
+          mul_substep <= 2'd0;
+          if (!mul_high_step && phase_needs_high_mul) begin
+            mul_high_step <= 1'b1;
+          end else begin
+            mul_high_step <= 1'b0;
+            state <= CAPTURE;
+          end
         end
       end
       CAPTURE: begin
@@ -402,13 +410,23 @@ module vector_config_check #(
     end else begin
       case (state)
         CALCULATE: begin
-          if (!mul_high_step) begin
-            range_dimension_saved <= range_dimension;
-            range_padding_saved <= range_padding;
-            multiply_low <= mul_prod;
-            if (!phase_needs_high_mul) multiply_high <= 32'd0;
+          if (mul_substep == 2'd0) begin
+            mul_op_a_q <= mul_op_a;
+            mul_op_b_q <= mul_op_b;
+            if (!mul_high_step) begin
+              range_dimension_saved <= range_dimension;
+              range_padding_saved <= range_padding;
+            end
+          end else if (mul_substep == 2'd1) begin
+            mul_pp_lo_q <= {8'd0, mul_op_a_q} * {16'd0, mul_op_b_q[7:0]};
+            mul_pp_hi_q <= {8'd0, mul_op_a_q} * {16'd0, mul_op_b_q[15:8]};
           end else begin
-            multiply_high <= mul_prod;
+            if (!mul_high_step) begin
+              multiply_low <= mul_prod;
+              if (!phase_needs_high_mul) multiply_high <= 32'd0;
+            end else begin
+              multiply_high <= mul_prod;
+            end
           end
         end
         CAPTURE: begin

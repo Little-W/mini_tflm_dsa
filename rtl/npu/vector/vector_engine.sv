@@ -1677,6 +1677,11 @@ module vector_engine #(
     end
   end
 
+  logic signed [15:0] zo_m_cur_q;
+  logic signed [16:0] zo_m_sum_q;
+  logic signed [15:0] zo_m_cur_eff;
+  logic signed [16:0] zo_m_sum_eff;
+
   always_comb begin
     zo_m_cur   = p_input_bank_storage ? add_input_saved16 : input_buf[INPUT_INDEX_W'(compute_index[$clog2(TILE)-1:0])];
     zo_m_decay = i_zo_ema_nodecay ?
@@ -1686,19 +1691,29 @@ module vector_engine #(
     zo_m_delta = $signed({{9{i_zo_diff_i8[7]}}, i_zo_diff_i8});
     zo_m_sum   = zo_z_tile_q[compute_index[$clog2(TILE)-1:0]] ?
                  (zo_m_decay + zo_m_delta) : (zo_m_decay - zo_m_delta);
+    // 非 bank 存储模式在 EXECUTE 拍预计算并寄存 zo_m_sum_q/zo_m_cur_q，EXECUTE_COMMIT 拍仅做限幅与绝对值，零额外周期。
+    zo_m_cur_eff = p_input_bank_storage ? zo_m_cur : zo_m_cur_q;
+    zo_m_sum_eff = p_input_bank_storage ? zo_m_sum : zo_m_sum_q;
     if (!zo_chunk_active_q) begin
-      zo_m_new = zo_m_cur;
-    end else if (zo_m_sum > 17'sd32767) begin
+      zo_m_new = zo_m_cur_eff;
+    end else if (zo_m_sum_eff > 17'sd32767) begin
       zo_m_new = 16'sd32767;
-    end else if (zo_m_sum < -17'sd32767) begin
+    end else if (zo_m_sum_eff < -17'sd32767) begin
       zo_m_new = -16'sd32767;
     end else begin
-      zo_m_new = zo_m_sum[15:0];
+      zo_m_new = zo_m_sum_eff[15:0];
     end
     zo_m_abs   = zo_m_new[15] ? $unsigned(-zo_m_new) : $unsigned(zo_m_new);
     zo_ema_write_en    = zo_ema && (state == EXECUTE_COMMIT);
     zo_ema_write_index = compute_index;
     zo_ema_write_data  = zo_m_new;
+  end
+
+  always_ff @(posedge clk) begin
+    if (zo_ema && (state == EXECUTE)) begin
+      zo_m_cur_q <= zo_m_cur;
+      zo_m_sum_q <= zo_m_sum;
+    end
   end
   // 仅对流水有效位与对外可见 L1 范数累加输出保留异步复位。
   always_ff @(posedge clk or negedge rst_n) begin
@@ -1878,8 +1893,13 @@ module vector_engine #(
   // 标量舍入与激活配置（内部独立路径与外部 vec_requant lane 0 旁路共用）
   // 外部标量量化器直接消费 o_scalar_req_* 端口。
   assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : avg_shift;
+  // ZO_UPD 期间 compute_index 在 ADD_MULT 至 ADD_CLAMP 保持稳定，提前一拍寄存 rhs_buf 读取值以切断跨模块限幅路径。
+  logic [7:0] zo_upd_rhs_q;
+  always_ff @(posedge clk) begin
+    zo_upd_rhs_q <= rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0];
+  end
   assign activation_cfg_output_offset = zo_upd ?
-      $signed({{24{rhs_buf[compute_index[$clog2(TILE)-1:0]][7]}}, rhs_buf[compute_index[$clog2(TILE)-1:0]][7:0]}) :
+      $signed({{24{zo_upd_rhs_q[7]}}, zo_upd_rhs_q}) :
       c.output_offset;
   assign activation_cfg_bounds[0] = zo_upd ? -32'sd127 : c.activation_min;
   assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
