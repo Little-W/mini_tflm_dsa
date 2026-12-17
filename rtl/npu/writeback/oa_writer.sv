@@ -68,7 +68,7 @@ module oa_writer #(
                                           ? (VCOL_W - (LOG2_BPB - 1)) : VCOL_W;
     localparam logic [VCOL_W:0] VLEN_COUNT = (VCOL_W + 1)'(VLEN);
     localparam int unsigned CNT_W         = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
-    localparam int unsigned ADDR_LOW_W    = (REG_WIDTH < 8) ? REG_WIDTH : 8;
+    localparam int unsigned STEP_W        = (REG_WIDTH > VCOL_W) ? (REG_WIDTH - VCOL_W) : 1;
     typedef logic [CNT_W-1:0] count_t;
 
     typedef enum logic [2:0] {
@@ -88,8 +88,6 @@ module oa_writer #(
     logic                 cfg_is_mode;
     logic                 cfg_output_16bits;
     logic                 cfg_lat_tick;
-    count_t               row_tiles_total;
-    count_t               col_tiles_total;
     count_t               row_tiles_last_idx;
     count_t               col_tiles_last_idx;
     logic [VCOL_W:0]      k_last_valid;
@@ -103,17 +101,13 @@ module oa_writer #(
     logic [VCOL_W:0]      beats_per_row_cur_tile;
     logic                 coalesced_tile_q;
     logic [7:0]           coalesced_burst_len_m1_q;
-    logic [REG_WIDTH-1:0] tile_base_addr_cur;
-    logic [REG_WIDTH-1:0] row_addr_step_cur;
-    logic [REG_WIDTH-1:0] col_addr_step_cur;
-    logic [REG_WIDTH-1:0] group_row_addr_step_cur;
-    logic [REG_WIDTH-1:0] row_group_base_addr_cur;
-    logic [REG_WIDTH-1:0] column_base_addr;
-    logic [REG_WIDTH-1:0] address_base, address_step;
-    logic [REG_WIDTH-1:0] next_address;
-    logic [ADDR_LOW_W-1:0] next_address_low;
-    logic                 next_address_carry;
-    logic                 unused_next_address_carry;
+    // 以 1<<VCOL_W 字节为单位追踪相对基址偏移，省去 32-bit 步长寄存器与融合偏移减法器。
+    logic [STEP_W-1:0]    tile_off_cur;
+    logic [STEP_W-1:0]    group_row_step_cur;
+    logic [STEP_W-1:0]    row_group_off_cur;
+    logic [STEP_W-1:0]    col_off_cur;
+    logic [STEP_W-1:0]    off_base, off_step;
+    logic [STEP_W-1:0]    next_off_q;
     logic                 tile_row_is_last;
     logic                 tile_col_is_last;
     logic                 dma_done_q;
@@ -165,10 +159,10 @@ module oa_writer #(
 
     assign vce_beats_calc = (i_vce_cols == 5'd0) ? 5'd1 :
         5'(({1'b0, i_vce_cols} + 6'(BYTE_PER_BEAT - 1)) >> LOG2_BPB);
-    assign vce_cur_addr = vce_pix_beat_q ? (i_vce_addr + REG_WIDTH'(BYTE_PER_BEAT)) : i_vce_addr;
-    // S_IDLE 与 S_DONE 共用单加法器计算下一连续地址：beat 0 加 +BPB，beat 1 加 +2*BPB。
-    assign vce_next_addr_w = i_vce_addr +
-        (vce_pix_beat_q ? REG_WIDTH'(2 * BYTE_PER_BEAT) : REG_WIDTH'(BYTE_PER_BEAT));
+    wire logic [REG_WIDTH-LOG2_BPB-1:0] vce_addr_hi_p1 = i_vce_addr[REG_WIDTH-1:LOG2_BPB] + (REG_WIDTH - LOG2_BPB)'(1);
+    wire logic [REG_WIDTH-LOG2_BPB-1:0] vce_addr_hi_p2 = i_vce_addr[REG_WIDTH-1:LOG2_BPB] + (REG_WIDTH - LOG2_BPB)'(2);
+    assign vce_cur_addr    = vce_pix_beat_q ? {vce_addr_hi_p1, i_vce_addr[LOG2_BPB-1:0]} : i_vce_addr;
+    assign vce_next_addr_w = {vce_pix_beat_q ? vce_addr_hi_p2 : vce_addr_hi_p1, i_vce_addr[LOG2_BPB-1:0]};
     assign vce_direct_burst_len_m1 = vce_pix_beat_q ? 4'd0 :
         ((vce_beats_calc == 5'd0) ? 4'd0 : (4'(vce_beats_calc) - 4'd1));
     assign vce_cur_is_last = (vce_beats_calc <= 5'd1) || vce_pix_beat_q;
@@ -213,8 +207,8 @@ module oa_writer #(
     generate
         if ((VLEN == (1 << VCOL_W)) && (REG_WIDTH > VCOL_W) && (VCOL_W > 0)) begin : g_rounded_tile_counts
             localparam int p_quotient_width = REG_WIDTH - VCOL_W;
-            logic [REG_WIDTH-1:0]        dimensions [2];
-            logic [p_quotient_width-1:0] rounded [2];
+            logic [REG_WIDTH-1:0] dimensions [2];
+            count_t               rounded [2];
 
             assign dimensions[0] = k;
             assign dimensions[1] = m;
@@ -223,18 +217,17 @@ module oa_writer #(
                 logic round_up;
                 assign quotient      = dimensions[axis][REG_WIDTH-1:VCOL_W];
                 assign round_up      = |dimensions[axis][VCOL_W-1:0];
-                assign rounded[axis] = quotient + p_quotient_width'(round_up);
+                assign rounded[axis] = count_t'(quotient) + count_t'(round_up);
                 if ((CNT_W >= p_quotient_width) && (p_quotient_width > 1)) begin : g_fast_last
-                    // (quotient + round_up) mod 2^W <= 1，不等待宽位进位链。
                     assign initial_axis_is_last[axis] =
                         ((quotient[p_quotient_width-1:1] == '0) && !(quotient[0] && round_up)) ||
                         ((&quotient) && round_up);
                 end else begin : g_gen_last
-                    assign initial_axis_is_last[axis] = count_t'(rounded[axis]) <= count_t'(1);
+                    assign initial_axis_is_last[axis] = rounded[axis] <= count_t'(1);
                 end
             end
-            assign k_tiles_pre = count_t'(rounded[0]);
-            assign m_tiles_pre = count_t'(rounded[1]);
+            assign k_tiles_pre = rounded[0];
+            assign m_tiles_pre = rounded[1];
         end else begin : g_general_tile_counts
             logic [REG_WIDTH-1:0] k_tiles_tmp;
             logic [REG_WIDTH-1:0] m_tiles_tmp;
@@ -264,7 +257,6 @@ module oa_writer #(
     count_t tile_row_inc;
     count_t tile_col_inc;
     count_t row_group_next_sum;
-    count_t tile_row_inc_q, tile_col_inc_q;
     logic   row_inc_in_range_q, col_inc_in_range_q, group_inc_in_range_q;
     logic   row_total_less, row_group_less, column_total_less, group_total_less;
     logic   row_inc_is_last_q, col_inc_is_last_q;
@@ -291,37 +283,30 @@ module oa_writer #(
     logic                     rows_contiguous_calc;
     logic                     coalesce_tile_calc;
     count_t                   init_reuse_num_eff;
-    logic [REG_WIDTH-1:0]     init_tile_linear_step;
-    logic [REG_WIDTH-1:0]     init_tile_stride_step;
-    logic [REG_WIDTH-1:0]     init_row_addr_step;
-    logic [REG_WIDTH-1:0]     init_col_addr_step;
-    logic [REG_WIDTH-1:0]     init_group_row_addr_step;
-    count_t                   row_tiles_decrement, col_tiles_decrement;
-    logic [REG_WIDTH-1:0]     row_addr_step_25x;
+    logic [STEP_W-1:0]        init_group_row_step;
+    logic [STEP_W-1:0]        row_step_25x;
 
-    // 采用单锥原生算术由综合器自动映射进位链，省去冗余的双份 carry-select/CSA 面积。
-    assign row_group_next_sum  = row_group_next_base_idx + cfg_ia_reuse_num;
-    assign row_tiles_decrement = row_tiles_total - count_t'(1);
-    assign col_tiles_decrement = col_tiles_total - count_t'(1);
-    assign row_addr_step_25x   = (row_addr_step_cur << 4) + (row_addr_step_cur << 3) + row_addr_step_cur;
+    wire logic [STEP_W-1:0] tile_linear_step_w = cfg_output_16bits ? STEP_W'(2) : STEP_W'(1);
+    wire logic [STEP_W-1:0] tile_stride_step_w = cfg_dst_row_stride_b[STEP_W-1:0];
+    wire logic [STEP_W-1:0] row_step_cur       = cfg_is_mode ? tile_linear_step_w : tile_stride_step_w;
+    wire logic [STEP_W-1:0] col_step_cur       = cfg_is_mode ? tile_stride_step_w : tile_linear_step_w;
+
+    assign row_group_next_sum = row_group_next_base_idx + cfg_ia_reuse_num;
+    assign row_step_25x       = (row_step_cur << 4) + (row_step_cur << 3) + row_step_cur;
 
     always_comb begin
-        init_reuse_num_eff    = (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);
-        init_tile_linear_step = REG_WIDTH'(VLEN) << (output_16bits ? 1 : 0);
-        init_tile_stride_step = dst_row_stride_b << VCOL_W;
-        init_row_addr_step    = is_mode_eff ? init_tile_linear_step : init_tile_stride_step;
-        init_col_addr_step    = is_mode_eff ? init_tile_stride_step : init_tile_linear_step;
+        init_reuse_num_eff = (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);
 
         // 纯移位/加法复用步长选择（支持合法 2 的幂及 25，无需 DSP 乘法器）。
         case (cfg_ia_reuse_num)
-            count_t'(2):  init_group_row_addr_step = row_addr_step_cur << 1;
-            count_t'(4):  init_group_row_addr_step = row_addr_step_cur << 2;
-            count_t'(8):  init_group_row_addr_step = row_addr_step_cur << 3;
-            count_t'(16): init_group_row_addr_step = row_addr_step_cur << 4;
-            count_t'(25): init_group_row_addr_step = row_addr_step_25x;
-            count_t'(32): init_group_row_addr_step = row_addr_step_cur << 5;
-            count_t'(64): init_group_row_addr_step = row_addr_step_cur << 6;
-            default:      init_group_row_addr_step = row_addr_step_cur;
+            count_t'(2):  init_group_row_step = row_step_cur << 1;
+            count_t'(4):  init_group_row_step = row_step_cur << 2;
+            count_t'(8):  init_group_row_step = row_step_cur << 3;
+            count_t'(16): init_group_row_step = row_step_cur << 4;
+            count_t'(25): init_group_row_step = row_step_25x;
+            count_t'(32): init_group_row_step = row_step_cur << 5;
+            count_t'(64): init_group_row_step = row_step_cur << 6;
+            default:      init_group_row_step = row_step_cur;
         endcase
 
         tile_row_inc = tile_row_idx + count_t'(1);
@@ -335,14 +320,14 @@ module oa_writer #(
         next_tile_group_advance_cur = 1'b0;
 
         if (row_inc_in_range_q) begin
-            next_tile_row_cur         = tile_row_inc_q;
+            next_tile_row_cur         = tile_row_inc;
             next_tile_col_cur         = tile_col_idx;
             next_tile_row_is_last_cur = row_inc_is_last_q;
             next_tile_col_is_last_cur = tile_col_is_last;
             next_tile_row_advance_cur = 1'b1;
         end else if (col_inc_in_range_q) begin
             next_tile_row_cur         = row_group_base_idx;
-            next_tile_col_cur         = tile_col_inc_q;
+            next_tile_col_cur         = tile_col_inc;
             next_tile_row_is_last_cur = group_base_is_last_q;
             next_tile_col_is_last_cur = col_inc_is_last_q;
             next_tile_col_advance_cur = 1'b1;
@@ -398,64 +383,39 @@ module oa_writer #(
                                (total_beats_calc <= TOTAL_BEATS_W'(256));
     end
 
-    oa_writer_compare #(.p_width(CNT_W)) u_row_total (
-        .i_value(tile_row_inc_q), .i_limit(row_tiles_total), .o_less(row_total_less));
-    oa_writer_compare #(.p_width(CNT_W)) u_row_group (
-        .i_value(tile_row_inc_q), .i_limit(row_group_next_base_idx), .o_less(row_group_less));
-    oa_writer_compare #(.p_width(CNT_W)) u_column_total (
-        .i_value(tile_col_inc_q), .i_limit(col_tiles_total), .o_less(column_total_less));
-    oa_writer_compare #(.p_width(CNT_W)) u_group_total (
-        .i_value(row_group_next_base_idx), .i_limit(row_tiles_total), .o_less(group_total_less));
+    // 复用 tile_row_is_last / tile_col_is_last 与相等/原生比较替代 4 个手工 oa_writer_compare 模块。
+    assign row_total_less    = !tile_row_is_last;
+    assign row_group_less    = (tile_row_inc != row_group_next_base_idx);
+    assign column_total_less = !tile_col_is_last;
+    assign group_total_less  = cfg_has_tiles && (row_group_next_base_idx <= row_tiles_last_idx);
 
     // 纯前瞻打拍寄存器：每拍无条件刷新，仅在 S_START 后使用，无需异步复位。
     always_ff @(posedge clk) begin
-        tile_row_inc_q       <= tile_row_inc;
-        tile_col_inc_q       <= tile_col_inc;
         row_inc_in_range_q   <= row_total_less && row_group_less;
         col_inc_in_range_q   <= column_total_less;
         group_inc_in_range_q <= group_total_less;
-        row_inc_is_last_q    <= (tile_row_inc_q == row_tiles_last_idx);
-        col_inc_is_last_q    <= (tile_col_inc_q == col_tiles_last_idx);
-        group_base_is_last_q <= (row_group_base_idx == row_tiles_last_idx);
+        row_inc_is_last_q    <= (tile_row_inc == row_tiles_last_idx);
+        col_inc_is_last_q    <= (tile_col_inc == col_tiles_last_idx);
         group_next_is_last_q <= (row_group_next_base_idx == row_tiles_last_idx);
     end
 
     always_comb begin
         if (next_tile_row_advance_cur) begin
-            address_base = tile_base_addr_cur;
-            address_step = row_addr_step_cur;
+            off_base = tile_off_cur;
+            off_step = row_step_cur;
         end else if (next_tile_col_advance_cur) begin
-            address_base = column_base_addr;
-            address_step = col_addr_step_cur;
+            off_base = col_off_cur;
+            off_step = col_step_cur;
         end else begin
-            address_base = row_group_base_addr_cur;
-            address_step = group_row_addr_step_cur;
+            off_base = row_group_off_cur;
+            off_step = group_row_step_cur;
         end
     end
 
-    // 两拍流水地址加法：仅寄存高位操作数，每拍无条件更新，无需异步复位。
+    // 单级寄存原生 CARRY4 28 位偏移加法器，保持 1 拍延迟不变。
     always_ff @(posedge clk) begin
-        {next_address_carry, next_address_low} <=
-            {1'b0, address_base[ADDR_LOW_W-1:0]} + {1'b0, address_step[ADDR_LOW_W-1:0]};
+        next_off_q <= off_base + off_step;
     end
-    assign next_address[ADDR_LOW_W-1:0] = next_address_low;
-    generate
-        if (REG_WIDTH > ADDR_LOW_W) begin : g_address_high
-            localparam int unsigned ADDR_HI_W = REG_WIDTH - ADDR_LOW_W;
-            logic [ADDR_HI_W-1:0] next_address_base_hi;
-            logic [ADDR_HI_W-1:0] next_address_step_hi;
-            always_ff @(posedge clk) begin
-                next_address_base_hi <= address_base[REG_WIDTH-1:ADDR_LOW_W];
-                next_address_step_hi <= address_step[REG_WIDTH-1:ADDR_LOW_W];
-            end
-            assign {unused_next_address_carry, next_address[REG_WIDTH-1:ADDR_LOW_W]} =
-                {1'b0, next_address_base_hi} +
-                {1'b0, next_address_step_hi} +
-                {{ADDR_HI_W{1'b0}}, next_address_carry};
-        end else begin : g_address_low_only
-            assign unused_next_address_carry = next_address_carry;
-        end
-    endgenerate
 
     assign write_oa_req      = (state == S_REQ) || (state == S_START);
     assign output_ready      = ((state == S_WRITE) && !vce_coal_draining_q && dma_src_wready) ||
@@ -468,10 +428,14 @@ module oa_writer #(
         end
     end
 
+    wire logic [REG_WIDTH-1:0] tile_base_addr_w = {
+        cfg_dst_base[REG_WIDTH-1:VCOL_W] + tile_off_cur,
+        cfg_dst_base[VCOL_W-1:0]
+    };
     assign dma_src_wdata     = vce_coal_draining_q ? vce_coal_data_q[vce_coal_rd_ptr] : output_data;
     assign dma_src_wmask     = vce_coal_draining_q ? {BYTE_PER_BEAT{1'b1}} : output_mask;
     assign dma_start         = (state == S_START) && write_oa_granted;
-    assign dma_base_addr     = vce_active_q ? vce_base_addr_q : tile_base_addr_cur;
+    assign dma_base_addr     = vce_active_q ? vce_base_addr_q : tile_base_addr_w;
     assign dma_row_stride    = vce_active_q ? dst_row_stride_b : cfg_dst_row_stride_b;
     assign dma_rows_to_write = (vce_active_q || coalesced_tile_q)
         ? REG_WIDTH'(1) : REG_WIDTH'(rows_valid_cur_tile);
@@ -480,7 +444,7 @@ module oa_writer #(
          ((beats_per_row_cur_tile == '0) ? 8'd0 : (8'(beats_per_row_cur_tile) - 8'd1)));
 
     assign o_fuse_tile_ready    = (state == S_IDLE) && !i_vce_mode && cfg_has_tiles && !cfg_lat_tick;
-    assign o_fuse_tile_offset   = tile_base_addr_cur - cfg_dst_base;
+    assign o_fuse_tile_offset   = {tile_off_cur, {VCOL_W{1'b0}}};
     assign o_fuse_row_stride    = cfg_dst_row_stride_b;
     assign o_fuse_tile_rows     = 5'(rows_valid_calc);
     assign o_fuse_beats_per_row = 5'(beats_per_row_calc);
@@ -488,7 +452,7 @@ module oa_writer #(
     assign write_done   = (state == S_WRITE) && dma_done && !dma_done_q;
     assign oa_calc_over = oa_calc_over_r;
 
-    wire logic unused_signals = ^{dma_busy, unused_next_address_carry};
+    wire logic unused_signals = dma_busy;
 
     // 配置有效标志保留异步复位，纯配置参数寄存器无异步复位以压缩 FDCE 与控制集。
     always_ff @(posedge clk or negedge rst_n) begin
@@ -510,19 +474,10 @@ module oa_writer #(
             cfg_ia_reuse_num     <= init_reuse_num_eff;
             cfg_is_mode          <= is_mode_eff;
             cfg_output_16bits    <= output_16bits;
-            row_tiles_total      <= row_tiles_total_pre;
-            col_tiles_total      <= col_tiles_total_pre;
+            row_tiles_last_idx   <= (row_tiles_total_pre == '0) ? '0 : (row_tiles_total_pre - count_t'(1));
+            col_tiles_last_idx   <= (col_tiles_total_pre == '0) ? '0 : (col_tiles_total_pre - count_t'(1));
             k_last_valid         <= k_last_valid_pre;
             m_last_valid         <= m_last_valid_pre;
-            row_addr_step_cur    <= init_row_addr_step;
-            col_addr_step_cur    <= init_col_addr_step;
-        end
-    end
-
-    always_ff @(posedge clk) begin
-        if (cfg_lat_tick) begin
-            row_tiles_last_idx <= (row_tiles_total == '0) ? '0 : row_tiles_decrement;
-            col_tiles_last_idx <= (col_tiles_total == '0) ? '0 : col_tiles_decrement;
         end
     end
 
@@ -626,38 +581,41 @@ module oa_writer #(
             tile_col_idx            <= '0;
             row_group_base_idx      <= '0;
             row_group_next_base_idx <= init_reuse_num_eff;
-            tile_base_addr_cur      <= dst_base;
-            row_group_base_addr_cur <= dst_base;
-            column_base_addr        <= dst_base;
+            tile_off_cur            <= '0;
+            row_group_off_cur       <= '0;
+            col_off_cur             <= '0;
             tile_row_is_last        <= row_initial_is_last_pre;
             tile_col_is_last        <= col_initial_is_last_pre;
+            group_base_is_last_q    <= row_initial_is_last_pre;
         end else if (write_done && !vce_active_q) begin
             if (next_tile_wrap_r) begin
                 tile_row_idx            <= '0;
                 tile_col_idx            <= '0;
                 row_group_base_idx      <= '0;
                 row_group_next_base_idx <= cfg_ia_reuse_num;
-                tile_base_addr_cur      <= cfg_dst_base;
-                row_group_base_addr_cur <= cfg_dst_base;
-                column_base_addr        <= cfg_dst_base;
+                tile_off_cur            <= '0;
+                row_group_off_cur       <= '0;
+                col_off_cur             <= '0;
                 tile_row_is_last        <= (row_tiles_last_idx == '0);
                 tile_col_is_last        <= (col_tiles_last_idx == '0);
+                group_base_is_last_q    <= (row_tiles_last_idx == '0);
             end else begin
                 tile_row_idx     <= next_tile_row_cur;
                 tile_col_idx     <= next_tile_col_cur;
                 tile_row_is_last <= next_tile_row_is_last_r;
                 tile_col_is_last <= next_tile_col_is_last_r;
                 if (next_tile_row_advance_r) begin
-                    tile_base_addr_cur <= next_address;
+                    tile_off_cur <= next_off_q;
                 end else if (next_tile_col_advance_r) begin
-                    tile_base_addr_cur <= next_address;
-                    column_base_addr   <= next_address;
+                    tile_off_cur <= next_off_q;
+                    col_off_cur  <= next_off_q;
                 end else if (next_tile_group_advance_r) begin
                     row_group_base_idx      <= row_group_next_base_idx;
                     row_group_next_base_idx <= row_group_next_sum;
-                    row_group_base_addr_cur <= next_address;
-                    tile_base_addr_cur      <= next_address;
-                    column_base_addr        <= next_address;
+                    group_base_is_last_q    <= group_next_is_last_q;
+                    row_group_off_cur       <= next_off_q;
+                    tile_off_cur            <= next_off_q;
+                    col_off_cur             <= next_off_q;
                 end
             end
         end
@@ -667,7 +625,7 @@ module oa_writer #(
     always_ff @(posedge clk) begin
         if (!init_cfg) begin
             if ((state == S_IDLE) && cfg_lat_tick) begin
-                group_row_addr_step_cur <= init_group_row_addr_step;
+                group_row_step_cur <= init_group_row_step;
             end
 
             if (gemm_req_fire) begin

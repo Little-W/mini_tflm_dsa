@@ -8,8 +8,8 @@
  * AXI read traffic and OA writeback to run concurrently.
  */
 
-/* 仲裁输入、驻留操作数、偏置及量化读取，并与输出写回共享 AXI DMA。 */ module axi_block_dma_arbiter #(
 `default_nettype none
+/* 仲裁输入、驻留操作数、偏置及量化读取，并与输出写回共享 AXI DMA。 */ module axi_block_dma_arbiter #(
 
     parameter int unsigned DATA_WIDTH   = 16,
     parameter int unsigned KERNEL_WIDTH = DATA_WIDTH,
@@ -291,7 +291,7 @@
                             !rd_dma_start_q && rd_grant_client == C_NONE;
 
     logic rd_dma_im2col;
-    logic [31:0] rd_dma_p0, rd_dma_q0, rd_dma_group;
+    logic [31:0] rd_dma_p0, rd_dma_q0;
     logic [REG_WIDTH-1:0] rd_dma_base_addr;
     logic [REG_WIDTH-1:0] rd_dma_row_stride;
     logic [REG_WIDTH-1:0] rd_dma_rows_to_read;
@@ -445,78 +445,64 @@
     assign bias_done = rd_response_client == C_BIAS && rd_dma_done;
     assign quant_done = rd_response_client == C_QUANT && rd_dma_done;
 
+    // rd_dma_start 仅在 C_IA(000)/C_KERNEL(001)/C_BIAS(010)/C_QUANT(011)/C_DW(100) 时有效；
+    // 按 client[2] (C_DW vs 其余4路) 与 client[1:0] 分级选择，消除不可达的 5/6/7 清零分支。
     always_comb begin
-        rd_dma_im2col           = 1'b0;
-        rd_dma_p0               = '0;
-        rd_dma_q0               = '0;
-        rd_dma_group            = '0;
-        rd_dma_base_addr        = '0;
-        rd_dma_row_stride       = '0;
-        rd_dma_rows_to_read     = '0;
-        rd_dma_valid_cols       = REG_WIDTH'(DMA_SIZE);
-        rd_dma_burst_len_m1     = '0;
-        rd_dma_slot_id          = '0;
-        rd_dma_use_16bits       = 1'b0;
-        rd_dma_lhs_zp           = '0;
+        logic [REG_WIDTH-1:0] quad_base_addr, quad_row_stride, quad_rows_to_read;
+        logic [7:0]           quad_burst_len_m1;
+        logic                 quad_use_16bits;
+        logic                 is_matrix_client;
+        logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] kernel_slot_ext;
 
-        unique case (rd_command_client)
-            C_DW: begin
-                rd_dma_base_addr    = dw_base_addr;
-                rd_dma_row_stride   = dw_row_stride;
-                rd_dma_rows_to_read = dw_rows_to_read;
-                rd_dma_valid_cols   = dw_valid_cols;
-                rd_dma_burst_len_m1 = dw_burst_len_m1;
-                rd_dma_use_16bits   = dw_use_16bits;
+        is_matrix_client = !rd_command_client[2] && !rd_command_client[1];
+        kernel_slot_ext  = '0;
+        kernel_slot_ext[0] = kernel_slot_id;
+
+        // 仅 C_IA/C_KERNEL 使用 im2col 与 p0/q0/slot_id/lhs_zp
+        rd_dma_im2col     = is_matrix_client && (rd_command_client[0] ? kernel_im2col : ia_im2col);
+        rd_dma_p0         = rd_command_client[0] ? kernel_p0 : ia_p0;
+        rd_dma_q0         = rd_command_client[0] ? kernel_q0 : ia_q0;
+        rd_dma_slot_id    = is_matrix_client ? (rd_command_client[0] ? kernel_slot_ext : ia_slot_id) : '0;
+        rd_dma_lhs_zp     = is_matrix_client ?
+            (rd_command_client[0] ? DATA_WIDTH'($signed(kernel_lhs_zp)) : ia_lhs_zp) : '0;
+        rd_dma_valid_cols = rd_command_client[2] ? dw_valid_cols : REG_WIDTH'(DMA_SIZE);
+
+        case (rd_command_client[1:0])
+            2'd0: begin
+                quad_base_addr    = ia_base_addr;
+                quad_row_stride   = ia_row_stride;
+                quad_rows_to_read = ia_rows_to_read;
+                quad_burst_len_m1 = ia_burst_len_m1;
+                quad_use_16bits   = ia_use_16bits;
             end
-            C_IA: begin
-                rd_dma_im2col       = ia_im2col;
-                rd_dma_p0           = ia_p0;
-                rd_dma_q0           = ia_q0;
-                rd_dma_group        = ia_group;
-                rd_dma_base_addr    = ia_base_addr;
-                rd_dma_row_stride   = ia_row_stride;
-                rd_dma_rows_to_read = ia_rows_to_read;
-                rd_dma_burst_len_m1 = ia_burst_len_m1;
-                rd_dma_slot_id      = ia_slot_id;
-                rd_dma_use_16bits   = ia_use_16bits;
-                rd_dma_lhs_zp       = ia_lhs_zp;
+            2'd1: begin
+                quad_base_addr    = kernel_base_addr;
+                quad_row_stride   = kernel_row_stride;
+                quad_rows_to_read = kernel_rows_to_read;
+                quad_burst_len_m1 = kernel_burst_len_m1;
+                quad_use_16bits   = kernel_use_16bits;
             end
-            C_KERNEL: begin
-                rd_dma_im2col       = kernel_im2col;
-                rd_dma_p0           = kernel_p0;
-                rd_dma_q0           = kernel_q0;
-                rd_dma_group        = kernel_group;
-                rd_dma_base_addr    = kernel_base_addr;
-                rd_dma_row_stride   = kernel_row_stride;
-                rd_dma_rows_to_read = kernel_rows_to_read;
-                rd_dma_burst_len_m1 = kernel_burst_len_m1;
-                rd_dma_slot_id      = '0;
-                rd_dma_slot_id[0]   = kernel_slot_id;
-                rd_dma_use_16bits   = kernel_use_16bits;
-                rd_dma_lhs_zp       = DATA_WIDTH'($signed(kernel_lhs_zp));
+            2'd2: begin
+                quad_base_addr    = bias_base_addr;
+                quad_row_stride   = REG_WIDTH'(SIZE * 4);
+                quad_rows_to_read = bias_rows_to_read;
+                quad_burst_len_m1 = bias_burst_len_m1;
+                quad_use_16bits   = 1'b0;
             end
-            C_BIAS: begin
-                rd_dma_base_addr    = bias_base_addr;
-                rd_dma_row_stride   = REG_WIDTH'(SIZE * 4);
-                rd_dma_rows_to_read = bias_rows_to_read;
-                rd_dma_burst_len_m1 = bias_burst_len_m1;
-                rd_dma_slot_id      = '0;
-                rd_dma_use_16bits   = 1'b0;
-                rd_dma_lhs_zp       = '0;
+            default: begin
+                quad_base_addr    = (ENABLE_QUANT_CLIENT != 0) ? quant_base_addr : '0;
+                quad_row_stride   = (ENABLE_QUANT_CLIENT != 0) ? REG_WIDTH'(4) : '0;
+                quad_rows_to_read = (ENABLE_QUANT_CLIENT != 0) ? REG_WIDTH'(1) : '0;
+                quad_burst_len_m1 = (ENABLE_QUANT_CLIENT != 0) ? quant_burst_len_m1 : '0;
+                quad_use_16bits   = 1'b0;
             end
-            C_QUANT: begin
-                if (ENABLE_QUANT_CLIENT != 0) begin
-                    rd_dma_base_addr    = quant_base_addr;
-                    rd_dma_row_stride   = REG_WIDTH'(4);
-                    rd_dma_rows_to_read = REG_WIDTH'(1);
-                    rd_dma_burst_len_m1 = quant_burst_len_m1;
-                    rd_dma_slot_id      = '0;
-                    rd_dma_use_16bits   = 1'b0;
-                    rd_dma_lhs_zp       = '0;
-                end
-            end
-            default: ;
         endcase
+
+        rd_dma_base_addr    = rd_command_client[2] ? dw_base_addr    : quad_base_addr;
+        rd_dma_row_stride   = rd_command_client[2] ? dw_row_stride   : quad_row_stride;
+        rd_dma_rows_to_read = rd_command_client[2] ? dw_rows_to_read : quad_rows_to_read;
+        rd_dma_burst_len_m1 = rd_command_client[2] ? dw_burst_len_m1 : quad_burst_len_m1;
+        rd_dma_use_16bits   = rd_command_client[2] ? dw_use_16bits   : quad_use_16bits;
     end
 
     always_ff @(posedge clk) begin
@@ -611,7 +597,7 @@
         (m_axi_bvalid && m_axi_bready && m_axi_bresp[1]) ||
         completed_error;
     logic rd_dma_im2col_q;
-    logic [31:0] rd_dma_p0_q, rd_dma_q0_q, rd_dma_group_q;
+    logic [31:0] rd_dma_p0_q, rd_dma_q0_q;
     logic [REG_WIDTH-1:0] rd_dma_base_addr_q;
     logic [REG_WIDTH-1:0] rd_dma_row_stride_q;
     logic [REG_WIDTH-1:0] rd_dma_rows_to_read_q;
@@ -626,36 +612,17 @@
     // 向量客户端先检查列数，其余客户端使用固定块宽；授予只选择准备结果。
     assign dw_image_columns = (dw_valid_cols > 0 && dw_valid_cols <= REG_WIDTH'(SIZE)) ?
         p_image_columns_width'(dw_valid_cols) : p_image_columns_width'(SIZE);
-    always_comb begin
-        rd_dma_image_columns = p_default_image_columns;
-        case (rd_command_client)
-            C_DW: rd_dma_image_columns = dw_image_columns;
-            default: ;
-        endcase
-    end
+    assign rd_dma_image_columns = rd_command_client[2] ? dw_image_columns : p_default_image_columns;
     logic [8-1:0] rd_dma_burst_len_m1_q;
     logic [((CACHE_BLOCKS <= 1) ? 1 : $clog2(CACHE_BLOCKS))-1:0] rd_dma_slot_id_q;
     logic rd_dma_use_16bits_q;
     logic rd_dma_bypass_guard_q;
     logic signed [DATA_WIDTH-1:0] rd_dma_lhs_zp_q;
+    // 仅复位读命令有效位与客户端标签；载荷寄存器在 rd_dma_start 同拍写入，无复位以消除同步复位扇出。
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             rd_dma_start_q <= '0;
             rd_dma_tag_q <= '0;
-            rd_dma_im2col_q <= '0;
-            rd_dma_p0_q <= '0;
-            rd_dma_q0_q <= '0;
-            rd_dma_group_q <= '0;
-            rd_dma_base_addr_q <= '0;
-            rd_dma_row_stride_q <= '0;
-            rd_dma_rows_to_read_q <= '0;
-            rd_dma_valid_cols_q <= '0;
-            rd_dma_image_columns_q <= p_image_columns_width'(SIZE);
-            rd_dma_burst_len_m1_q <= '0;
-            rd_dma_slot_id_q <= '0;
-            rd_dma_use_16bits_q <= '0;
-            rd_dma_bypass_guard_q <= 1'b0;
-            rd_dma_lhs_zp_q <= '0;
         end else begin
             // Abort releases the registered descriptor before DMA acceptance.
             // Already accepted contexts keep their ordinary completion path.
@@ -663,21 +630,25 @@
             if (rd_dma_start) begin
                 rd_dma_start_q <= 1'b1;
                 rd_dma_tag_q <= rd_command_client;
-                rd_dma_im2col_q <= rd_dma_im2col;
-                rd_dma_p0_q <= rd_dma_p0;
-                rd_dma_q0_q <= rd_dma_q0;
-                rd_dma_group_q <= rd_dma_group;
-                rd_dma_base_addr_q <= rd_dma_base_addr;
-                rd_dma_row_stride_q <= rd_dma_row_stride;
-                rd_dma_rows_to_read_q <= rd_dma_rows_to_read;
-                rd_dma_valid_cols_q <= rd_dma_valid_cols;
-                rd_dma_image_columns_q <= rd_dma_image_columns;
-                rd_dma_burst_len_m1_q <= rd_dma_burst_len_m1;
-                rd_dma_slot_id_q <= rd_dma_slot_id;
-                rd_dma_use_16bits_q <= rd_dma_use_16bits;
-                rd_dma_bypass_guard_q <= (rd_command_client == C_DW);
-                rd_dma_lhs_zp_q <= rd_dma_lhs_zp;
             end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rd_dma_start) begin
+            rd_dma_im2col_q <= rd_dma_im2col;
+            rd_dma_p0_q <= rd_dma_p0;
+            rd_dma_q0_q <= rd_dma_q0;
+            rd_dma_base_addr_q <= rd_dma_base_addr;
+            rd_dma_row_stride_q <= rd_dma_row_stride;
+            rd_dma_rows_to_read_q <= rd_dma_rows_to_read;
+            rd_dma_valid_cols_q <= rd_dma_valid_cols;
+            rd_dma_image_columns_q <= rd_dma_image_columns;
+            rd_dma_burst_len_m1_q <= rd_dma_burst_len_m1;
+            rd_dma_slot_id_q <= rd_dma_slot_id;
+            rd_dma_use_16bits_q <= rd_dma_use_16bits;
+            rd_dma_bypass_guard_q <= rd_command_client[2];
+            rd_dma_lhs_zp_q <= rd_dma_lhs_zp;
         end
     end
 
@@ -731,7 +702,7 @@
         .rd_wide_im2col     (rd_dma_tag_q == C_KERNEL || (rd_dma_tag_q == C_IA && ia_wide_im2col)),
         .rd_p0              (rd_dma_p0_q),
         .rd_q0              (rd_dma_q0_q),
-        .rd_group           (rd_dma_group_q),
+        .rd_group           (32'd0),
         .rd_base_addr       (rd_dma_base_addr_q),
         .rd_row_stride      (rd_dma_row_stride_q),
         .rd_rows_to_read    (rd_dma_rows_to_read_q),

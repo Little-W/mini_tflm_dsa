@@ -122,9 +122,6 @@
     wire [RAW_LINEAR_BITS-1:0] initial_linear = request_q.initial_linear;
     logic request_rows_high_valid, request_rows_low_valid;
     logic request_frame_valid;
-    logic [FRAME_COUNT-1:0] request_frame_match;
-    localparam integer p_request_length_groups = (LENGTH_BITS+2)/3;
-    logic [p_request_length_groups-1:0] request_length_equal [FRAME_COUNT];
     logic request_valid;
 
     // 高位范围与低位行数并行检查，范围结果不经过低位大小比较的进位逻辑。
@@ -136,42 +133,51 @@
     assign request_rows_low_valid = LENGTH_BITS'(frame_rows) > 0 &&
         LENGTH_BITS'(frame_rows) <= LENGTH_BITS'(MAX_FRAME_ROWS) &&
         LENGTH_BITS'(frame_rows) <= directory_stride_q;
-    // 各帧的初始化与长度资格并行形成，帧编号只选择最终的一位结果。
-    for (genvar frame = 0; frame < FRAME_COUNT; frame++) begin : g_request_frame_match
-        // 三位长度片段独立比较，最终资格同时合并各片段与帧状态。
-        for (genvar group = 0; group < p_request_length_groups; group++) begin : g_length_group
-            localparam integer p_width = (LENGTH_BITS-3*group > 3) ? 3 : LENGTH_BITS-3*group;
-            assign request_length_equal[frame][group] =
-                frame_lengths[frame][3*group+:p_width] == frame_rows[3*group+:p_width];
-        end
-        assign request_frame_match[frame] = frame_init ? !frame_valid[frame] :
-            frame_valid[frame] && (&request_length_equal[frame]);
-    end
+    // 单路 16:1 选择帧目录项后执行一次长度比较，消除 16 份并行比较器。
+    wire [LENGTH_BITS-1:0] selected_frame_length = frame_lengths[frame_id];
+    wire                   selected_frame_valid  = frame_valid[frame_id];
+    wire                   selected_frame_match  = frame_init ? !selected_frame_valid :
+        (selected_frame_valid && (selected_frame_length == LENGTH_BITS'(frame_rows)));
     // 后续命令按当前命令完成后的帧目录检查，
     // 输出尾部写入期间即可保存下一帧描述。
     wire request_uses_active_frame = command_present && command_accepted && frame_id == frame_id_q;
     assign request_frame_valid = 32'(frame_id) < FRAME_COUNT &&
         (request_uses_active_frame ?
-            (frame_init ? frame_final_q : !frame_final_q && 32'(frame_rows_q) == frame_rows) :
-            request_frame_match[frame_id]);
+            (frame_init ? frame_final_q : !frame_final_q && frame_rows_q == LENGTH_BITS'(frame_rows)) :
+            selected_frame_match);
     assign request_valid = request_rows_high_valid && request_rows_low_valid && request_frame_valid;
     localparam int p_pool_words_width = BANK_ADDR_BITS + ROTATION_BITS + 2;
-    localparam int p_capacity_rows_width = (RAW_LINEAR_BITS-2 > p_pool_words_width-2) ?
-        RAW_LINEAR_BITS-2 : p_pool_words_width-2;
+    localparam integer PS_POOL_ROWS = (POOL_BYTES / 64 > 0) ? (POOL_BYTES / 64) : 1;
+    localparam int p_capacity_rows_width = $clog2(PS_POOL_ROWS + 1);
     logic [p_pool_words_width-1:0] configured_pool_words;
     logic [p_capacity_rows_width-1:0] configured_pool_rows;
-    logic [p_capacity_rows_width:0] frame_available_rows_q [FRAME_COUNT];
-    localparam int p_compare_rows_width = p_pool_words_width-2;
+    logic [p_capacity_rows_width-1:0] configured_pool_rows_q;
+    localparam int p_compare_rows_width = p_capacity_rows_width;
     logic compare_rows_bounded;
     logic incoming_request_fits;
     logic [RAW_LINEAR_BITS-3:0] incoming_initial_row;
 
-    // 地址在请求接收边沿保存，容量资格由已选帧的可用行数单次比较形成。
-    assign incoming_initial_row = (RAW_LINEAR_BITS-2)'(frame_id) *
-        (RAW_LINEAR_BITS-2)'(directory_stride_q);
+    // 地址在请求接收边沿保存，容量资格复用 incoming_initial_row 做单次减法比较。
+    // 采用按位移位加替代小位宽乘法，避免综合推断 DSP48E1。
+    always_comb begin
+        incoming_initial_row = '0;
+        for (int b = 0; b < FRAME_ID_BITS; b++) begin
+            if (frame_id[b]) begin
+                incoming_initial_row = incoming_initial_row +
+                    ((RAW_LINEAR_BITS-2)'(directory_stride_q) << b);
+            end
+        end
+    end
 
-    assign configured_pool_words = p_pool_words_width'((BANK_ADDR_BITS+1)'(cfg_pool_bank_words)) *
-        p_pool_words_width'((ROTATION_BITS+1)'(cfg_pool_bank_count));
+    always_comb begin
+        configured_pool_words = '0;
+        for (int b = 0; b <= ROTATION_BITS; b++) begin
+            if (cfg_pool_bank_count[b]) begin
+                configured_pool_words = configured_pool_words +
+                    (p_pool_words_width'((BANK_ADDR_BITS+1)'(cfg_pool_bank_words)) << b);
+            end
+        end
+    end
     assign configured_pool_rows = p_capacity_rows_width'(configured_pool_words >> 2);
     if (p_compare_rows_width < 32) begin : g_compare_rows_bounded
         assign compare_rows_bounded = !(|frame_rows[31:p_compare_rows_width]) &&
@@ -179,93 +185,36 @@
     end else begin : g_compare_rows_full
         assign compare_rows_bounded = 1'b1;
     end
-    // 配置更新时计算各帧容量，单套压缩加法器避免重复实例化。
-    for (genvar frame = 0; frame < FRAME_COUNT; frame++) begin : g_frame_capacity
-        logic [p_capacity_rows_width:0] available_rows;
-        if (LENGTH_BITS < 63 && RAW_LINEAR_BITS-2 < 63 &&
-            64'(frame)*((64'b1 << LENGTH_BITS)-1) < (64'b1 << (RAW_LINEAR_BITS-2))) begin : g_fused_capacity
-            localparam int p_width = p_capacity_rows_width+1;
-            logic [p_width-1:0] sum_terms [FRAME_ID_BITS+1];
-            logic [p_width-1:0] carry_terms [FRAME_ID_BITS+1];
-            logic unused_fused_carry;
-            assign sum_terms[0] = {1'b0, configured_pool_rows};
-            assign carry_terms[0] = p_width'($countones(frame));
-            for (genvar bit_index=0; bit_index<FRAME_ID_BITS; bit_index++) begin : g_term
-                if (((frame >> bit_index) & 1) != 0) begin : g_active
-                    logic [p_width-1:0] negative_stride;
-                    assign negative_stride = ~(p_width'(LENGTH_BITS'(cfg_directory_stride)) << bit_index);
-                    assign sum_terms[bit_index+1] = sum_terms[bit_index] ^ carry_terms[bit_index] ^ negative_stride;
-                    assign carry_terms[bit_index+1] = ((sum_terms[bit_index] & carry_terms[bit_index]) |
-                        ((sum_terms[bit_index] | carry_terms[bit_index]) & negative_stride)) << 1;
-                end else begin : g_zero
-                    assign sum_terms[bit_index+1] = sum_terms[bit_index];
-                    assign carry_terms[bit_index+1] = carry_terms[bit_index];
-                end
+    // 仅寄存单份池总行数 configured_pool_rows_q，请求到来时复用 incoming_initial_row 执行单次减法，
+    // 消除 15 路并行减法器、前缀表及 16 项可用行数寄存器与 16:1 多路选择器。
+    if (EXTERNAL_RAM != 0) begin : g_pool_rows_no_rst
+        always_ff @(posedge clk) begin
+            if (configuration_pending && !configure_start) begin
+                configured_pool_rows_q <= configured_pool_rows;
             end
-            parallel_prefix_add #(.p_width(p_width), .p_dsp_split_width(p_width/2),
-                .p_preserve_groups(1'b0), .p_parallel_high_prefix(1'b0), .p_keep_carry(1'b0)) u_capacity (
-                .i_a(sum_terms[FRAME_ID_BITS]), .i_b(carry_terms[FRAME_ID_BITS]), .i_carry(1'b0),
-                .o_sum(available_rows), .o_carry(unused_fused_carry)
-            );
-        end else begin : g_modular_capacity
-            logic [RAW_LINEAR_BITS-3:0] configured_initial_row;
-            logic [RAW_LINEAR_BITS-3:0] offset_sum [FRAME_ID_BITS+1];
-            logic [RAW_LINEAR_BITS-3:0] offset_carry [FRAME_ID_BITS+1];
-            logic unused_initial_carry, unused_capacity_carry;
-            assign offset_sum[0] = '0;
-            assign offset_carry[0] = '0;
-            for (genvar bit_index = 0; bit_index < FRAME_ID_BITS; bit_index++) begin : g_offset_term
-                if (((frame >> bit_index) & 1) != 0) begin : g_active
-                    logic [RAW_LINEAR_BITS-3:0] shifted_stride;
-                    assign shifted_stride = (RAW_LINEAR_BITS-2)'(LENGTH_BITS'(cfg_directory_stride)) << bit_index;
-                    assign offset_sum[bit_index+1] = offset_sum[bit_index] ^ offset_carry[bit_index] ^ shifted_stride;
-                    assign offset_carry[bit_index+1] = ((offset_sum[bit_index] & offset_carry[bit_index]) |
-                        ((offset_sum[bit_index] | offset_carry[bit_index]) & shifted_stride)) << 1;
-                end else begin : g_zero
-                    assign offset_sum[bit_index+1] = offset_sum[bit_index];
-                    assign offset_carry[bit_index+1] = offset_carry[bit_index];
-                end
-            end
-            parallel_prefix_add #(
-                .p_width(RAW_LINEAR_BITS-2), .p_group_width(1), .p_preserve_groups(1'b0)
-            ) u_initial_row (
-                .i_a(offset_sum[FRAME_ID_BITS]), .i_b(offset_carry[FRAME_ID_BITS]), .i_carry(1'b0),
-                .o_sum(configured_initial_row), .o_carry(unused_initial_carry)
-            );
-            parallel_prefix_add #(
-                .p_width(p_capacity_rows_width+1), .p_group_width(1), .p_preserve_groups(1'b0)
-            ) u_available_rows (
-                .i_a({1'b0, configured_pool_rows}),
-                .i_b(~(p_capacity_rows_width+1)'(configured_initial_row)), .i_carry(1'b1),
-                .o_sum(available_rows), .o_carry(unused_capacity_carry)
-            );
         end
-        if (EXTERNAL_RAM != 0) begin : g_avail_no_rst
-            // 外部共享存储模式下 configuration_ready 复位为 0，配置完成前不接收请求，无需异步复位
-            always_ff @(posedge clk) begin
-                if (configuration_pending && !configure_start) begin
-                    frame_available_rows_q[frame] <= available_rows;
-                end
-            end
-        end else begin : g_avail_rst
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin
-                    frame_available_rows_q[frame] <= (p_capacity_rows_width+1)'(
-                        BANK_DEPTH - frame * MAX_FRAME_ROWS);
-                end else if (configuration_pending && !configure_start) begin
-                    frame_available_rows_q[frame] <= available_rows;
-                end
+    end else begin : g_pool_rows_rst
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) begin
+                configured_pool_rows_q <= p_capacity_rows_width'(BANK_DEPTH);
+            end else if (configuration_pending && !configure_start) begin
+                configured_pool_rows_q <= configured_pool_rows;
             end
         end
     end
-    logic [p_capacity_rows_width:0] selected_available_rows;
+    localparam int p_frame_off_width = (RAW_LINEAR_BITS - 2 > p_capacity_rows_width) ?
+        (RAW_LINEAR_BITS - 2) : p_capacity_rows_width;
+    wire [p_frame_off_width:0] selected_frame_diff =
+        {1'b0, p_frame_off_width'(configured_pool_rows_q)} -
+        {1'b0, p_frame_off_width'(incoming_initial_row)};
+    wire selected_frame_underflow = selected_frame_diff[p_frame_off_width];
+    wire [p_compare_rows_width-1:0] selected_available_rows =
+        selected_frame_diff[p_compare_rows_width-1:0];
     logic selected_capacity_match;
-    assign selected_available_rows = frame_available_rows_q[frame_id];
-    // 每次请求先选择帧容量，再单次检查该帧的有效行数与预留行数。
     assign selected_capacity_match = (32'(frame_id) < FRAME_COUNT) && compare_rows_bounded &&
-        !selected_available_rows[p_capacity_rows_width] &&
-        (p_compare_rows_width'(frame_rows) <= selected_available_rows[p_compare_rows_width-1:0]) &&
-        (p_compare_rows_width'(frame_reserve_rows) <= selected_available_rows[p_compare_rows_width-1:0]);
+        !selected_frame_underflow &&
+        (p_compare_rows_width'(frame_rows) <= selected_available_rows) &&
+        (p_compare_rows_width'(frame_reserve_rows) <= selected_available_rows);
     assign incoming_request_fits = (frame_init && frame_final) || selected_capacity_match;
     logic complete_now;
     logic complete_eligible, prepare_eligible;
@@ -371,18 +320,12 @@
     assign capture_end_i_b = '0;
     assign capture_end_i_target = p_capture_width'(frame_rows_q);
     assign capture_end_i_carry_in = 1'b1;
-    add_equal #(.p_width(p_capture_width)) u_capture_end (
-        .i_a(capture_end_i_a), .i_b(capture_end_i_b), .i_target(capture_end_i_target),
-        .i_carry_in(capture_end_i_carry_in), .o_equal(capture_end_o_equal)
-    );
+    assign capture_end_o_equal = ((capture_end_i_a + p_capture_width'(1)) == capture_end_i_target);
     assign capture_length_match = encoder_start ? capture_end_o_equal : (capture_count == frame_rows_q);
     reg [511:0] encode_commit_packet;
     wire encode_commit_valid=encoder_done && !capacity_fault_q;
     logic commit_following_equal;
-    add_equal #(.p_width(LENGTH_BITS)) u_commit_following (
-        .i_a(commit_count), .i_b(LENGTH_BITS'(2)), .i_target(frame_rows_q),
-        .i_carry_in(1'b0), .o_equal(commit_following_equal)
-    );
+    assign commit_following_equal = ((commit_count + LENGTH_BITS'(2)) == frame_rows_q);
     // 提交计数更新时保存本行和下一行的结束条件，帧交接使用保存的状态。
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -517,7 +460,11 @@
     wire replay_bypass=replay_active && decoded_count==0 && decoder_done && !capacity_fault_q;
     wire decoded_write_en=decoder_done && !replay_bypass && !capacity_fault_q;
     wire replay_consume=decoded_read_en || replay_bypass;
+`ifdef SYNTHESIS
+    assign replay_data = replay_row_data;
+`else
     assign replay_data = replay_valid_q ? replay_row_data : 512'd0;
+`endif
     // 已发出的首行读请求可覆盖接受命令后的重放准备时间，
     // 接受与重放触发同拍时也保持同步读写顺序。
     logic complete_data_idle;

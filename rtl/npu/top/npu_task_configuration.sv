@@ -217,38 +217,29 @@ module npu_task_configuration #(
     logic cfg_stream_source_s8;
     logic [32:0] column_sum_i_a;
     logic [32:0] column_sum_i_b;
-    logic [8:0] conv_bias_end_high;
-    logic [24:0] conv_bias_end_low;
+    logic conv_bias_ovf_q;
+    logic conv_mult_ovf_q;
     logic conv_config_invalid;
-    logic conv_dimension_invalid;
+    logic conv_dimension_invalid_comb;
     logic conv_group_within_input;
     logic [31:0] conv_input_area;
     logic [47:0] conv_input_bytes;
-    logic conv_input_end_carry;
-    logic [8:0] conv_input_end_high;
-    logic [24:0] conv_input_end_low;
     logic [31:0] conv_input_high;
-    logic [15:0] conv_input_high_merged;
     logic [31:0] conv_input_low;
-    logic [16:0] conv_input_middle_q;
     logic [16:0] conv_input_middle_sum;
-    logic conv_input_range_invalid;
+    logic conv_input_range_invalid_comb;
     logic [31:0] conv_kernel_area;
-    logic [47:0] conv_kernel_elements;
+    logic [47:0] conv_kernel_elements_comb;
     logic [31:0] conv_kernel_high;
     logic [31:0] conv_kernel_low;
     logic [16:0] conv_kernel_middle_sum;
-    logic [8:0] conv_mult_end_high;
-    logic [24:0] conv_mult_end_low;
     logic [31:0] conv_output_area;
     logic [31:0] conv_parameter_bytes_low;
     logic conv_parameter_range_invalid;
-    logic [3:0] conv_range_end_carry;
-    logic [8:0] conv_rhs_end_high;
-    logic [24:0] conv_rhs_end_low;
     logic conv_rhs_range_invalid;
-    logic [8:0] conv_shift_end_high;
-    logic [24:0] conv_shift_end_low;
+    logic [31:0] range_add_a;
+    logic [31:0] range_add_b;
+    logic [32:0] range_add_sum;
     logic conv_syntax_invalid;
     logic conv_validation_invalid;
     logic [p_reg_width-1:0] ext_ia_capacity;
@@ -310,15 +301,15 @@ module npu_task_configuration #(
     logic [17:0] rhs_mid_lo_q;
     logic [17:0] rhs_hi_lo_q;
     logic [16:0] rhs_seg2_sum;
-    logic [15:0] rhs_seg3_c0, rhs_seg3_c1, rhs_seg3_final;
+    logic [15:0] rhs_seg3_final;
     logic [63:0] rhs_product_final;
     logic [31:0] rhs_product_hh;
     logic [31:0] rhs_product_hl;
     logic [31:0] rhs_product_lh;
     logic [31:0] rhs_product_ll;
-    logic [15:0] cfg_mul_a [0:3];
-    logic [15:0] cfg_mul_b [0:3];
-    logic [31:0] cfg_mul_p [0:3];
+    logic [15:0] cfg_mul_a [0:1];
+    logic [15:0] cfg_mul_b [0:1];
+    logic [31:0] cfg_mul_p [0:1];
     logic shared_allocation_invalid_q;
     logic tiling_invalid_calc;
     logic unused_column_sum_carry;
@@ -330,69 +321,92 @@ module npu_task_configuration #(
     assign o_conv_range_base[1] = 32'(i_bias_base);
     assign o_conv_range_base[2] = i_use_per_channel ? 32'(i_q_mult_pt) : 32'd0;
     assign o_conv_range_base[3] = i_use_per_channel ? 32'(i_q_shift_pt) : 32'd0;
-    // 各段算术保留原有宽度，准备相位只选择对应的完整结果。
-    // 四个部分积沿既有配置流水边界分段归并，并在相位 1 以 16 位进位选择完成高位合成（0 周期开销）。
+    // 各段算术保留原有宽度，沿既有配置流水时分复用 2 组 16x16 乘法器与单路 33 位范围加法器（0 周期开销）。
     assign rhs_seg2_sum   = {1'b0, rhs_hi_lo_q[15:0]} + {15'd0, rhs_mid_lo_q[17:16]};
-    assign rhs_seg3_c0    = rhs_product_hh[31:16] + {14'd0, rhs_hi_lo_q[17:16]};
-    assign rhs_seg3_c1    = rhs_product_hh[31:16] + {14'd0, rhs_hi_lo_q[17:16]} + 16'd1;
-    assign rhs_seg3_final = rhs_seg2_sum[16] ? rhs_seg3_c1 : rhs_seg3_c0;
+    assign rhs_seg3_final = rhs_product_hh[31:16] + {14'd0, rhs_hi_lo_q[17:16]} + 16'(rhs_seg2_sum[16]);
     assign rhs_product_final = {
         rhs_seg3_final, rhs_seg2_sum[15:0], rhs_mid_lo_q[15:0], rhs_product_ll[15:0]
     };
-    assign conv_input_high_merged = conv_input_high[31:16] + 16'(conv_input_middle_q[16]);
     assign conv_input_middle_sum = {1'b0, conv_input_low[31:16]} +
         {1'b0, conv_input_high[15:0]};
     assign conv_kernel_middle_sum = {1'b0, conv_kernel_low[31:16]} +
         {1'b0, conv_kernel_high[15:0]};
+    assign conv_kernel_elements_comb = {
+        conv_kernel_high[31:16] + 16'(conv_kernel_middle_sum[16]),
+        conv_kernel_middle_sum[15:0], conv_kernel_low[15:0]
+    };
     always_comb begin
         if (o_cfg_valid_q_int[0]) begin
-            cfg_mul_a[0] = i_conv_cfg_q.input_h;
-            cfg_mul_b[0] = i_conv_cfg_q.input_w;
-            cfg_mul_a[1] = i_conv_cfg_q.kernel_h;
-            cfg_mul_b[1] = i_conv_cfg_q.kernel_w;
-            cfg_mul_a[2] = rhs_extent_n[15:0];
-            cfg_mul_b[2] = rhs_extent_m[15:0];
-            cfg_mul_a[3] = rhs_extent_n[15:0];
-            cfg_mul_b[3] = rhs_extent_m[31:16];
+            cfg_mul_a[0] = rhs_extent_n[15:0];
+            cfg_mul_b[0] = rhs_extent_m[15:0];
+            cfg_mul_a[1] = rhs_extent_n[15:0];
+            cfg_mul_b[1] = rhs_extent_m[31:16];
         end else if (o_cfg_valid_q_int[1]) begin
-            cfg_mul_a[0] = conv_input_area[15:0];
-            cfg_mul_b[0] = i_conv_cfg_q.input_c;
-            cfg_mul_a[1] = conv_input_area[31:16];
-            cfg_mul_b[1] = i_conv_cfg_q.input_c;
-            cfg_mul_a[2] = rhs_extent_n[31:16];
-            cfg_mul_b[2] = rhs_extent_m[15:0];
-            cfg_mul_a[3] = rhs_extent_n[31:16];
-            cfg_mul_b[3] = rhs_extent_m[31:16];
+            cfg_mul_a[0] = rhs_extent_n[31:16];
+            cfg_mul_b[0] = rhs_extent_m[15:0];
+            cfg_mul_a[1] = rhs_extent_n[31:16];
+            cfg_mul_b[1] = rhs_extent_m[31:16];
         end else begin
-            cfg_mul_a[0] = conv_kernel_area[15:0];
-            cfg_mul_b[0] = i_conv_cfg_q.group_c;
-            cfg_mul_a[1] = conv_kernel_area[31:16];
-            cfg_mul_b[1] = i_conv_cfg_q.group_c;
-            cfg_mul_a[2] = i_conv_cfg_q.output_h;
-            cfg_mul_b[2] = i_conv_cfg_q.output_w;
-            cfg_mul_a[3] = 16'(ps_rows_bounded);
-            cfg_mul_b[3] = 16'(ps_frames_bounded);
+            case (cfg_capacity_phase)
+                3'd0: begin
+                    cfg_mul_a[0] = i_conv_cfg_q.input_h;
+                    cfg_mul_b[0] = i_conv_cfg_q.input_w;
+                    cfg_mul_a[1] = i_conv_cfg_q.kernel_h;
+                    cfg_mul_b[1] = i_conv_cfg_q.kernel_w;
+                end
+                3'd1: begin
+                    cfg_mul_a[0] = conv_input_area[15:0];
+                    cfg_mul_b[0] = i_conv_cfg_q.input_c;
+                    cfg_mul_a[1] = 16'(ps_rows_bounded);
+                    cfg_mul_b[1] = 16'(ps_frames_bounded);
+                end
+                3'd2: begin
+                    cfg_mul_a[0] = conv_input_area[31:16];
+                    cfg_mul_b[0] = i_conv_cfg_q.input_c;
+                    cfg_mul_a[1] = conv_kernel_area[15:0];
+                    cfg_mul_b[1] = i_conv_cfg_q.group_c;
+                end
+                default: begin
+                    cfg_mul_a[0] = conv_kernel_area[31:16];
+                    cfg_mul_b[0] = i_conv_cfg_q.group_c;
+                    cfg_mul_a[1] = i_conv_cfg_q.output_h;
+                    cfg_mul_b[1] = i_conv_cfg_q.output_w;
+                end
+            endcase
         end
-        for (int mi = 0; mi < 4; mi++) begin
+        for (int mi = 0; mi < 2; mi++) begin
             cfg_mul_p[mi] = cfg_mul_a[mi] * cfg_mul_b[mi];
         end
     end
-assign conv_parameter_bytes_low = {30'(i_m), 2'b00};
-    assign conv_rhs_end_low = {1'b0, 24'(i_rhs_base)} + {1'b0, rhs_allocation_bytes[23:0]};
-    assign conv_input_end_low = {1'b0, i_conv_cfg_q.input_base[23:0]} + {1'b0, conv_input_bytes[23:0]};
-    assign conv_bias_end_low = {1'b0, 24'(i_bias_base)} + {1'b0, conv_parameter_bytes_low[23:0]};
-    assign conv_mult_end_low = {1'b0, 24'(i_q_mult_pt)} + {1'b0, conv_parameter_bytes_low[23:0]};
-    assign conv_shift_end_low = {1'b0, 24'(i_q_shift_pt)} + {1'b0, conv_parameter_bytes_low[23:0]};
-    assign conv_rhs_end_high = {1'b0, 8'(i_rhs_base >> 24)} +
-        {1'b0, rhs_allocation_bytes[31:24]} + 9'(conv_range_end_carry[0]);
-    assign conv_input_end_high = {1'b0, i_conv_cfg_q.input_base[31:24]} +
-        {1'b0, conv_input_bytes[31:24]} + 9'(conv_input_end_carry);
-    assign conv_bias_end_high = {1'b0, 8'(i_bias_base >> 24)} +
-        {1'b0, conv_parameter_bytes_low[31:24]} + 9'(conv_range_end_carry[1]);
-    assign conv_mult_end_high = {1'b0, 8'(i_q_mult_pt >> 24)} +
-        {1'b0, conv_parameter_bytes_low[31:24]} + 9'(conv_range_end_carry[2]);
-    assign conv_shift_end_high = {1'b0, 8'(i_q_shift_pt >> 24)} +
-        {1'b0, conv_parameter_bytes_low[31:24]} + 9'(conv_range_end_carry[3]);
+    assign conv_parameter_bytes_low = {30'(i_m), 2'b00};
+    always_comb begin
+        case (cfg_capacity_phase)
+            3'd0: begin
+                range_add_a = 32'(i_bias_base);
+                range_add_b = conv_parameter_bytes_low;
+            end
+            3'd1: begin
+                range_add_a = 32'(i_q_mult_pt);
+                range_add_b = conv_parameter_bytes_low;
+            end
+            3'd2: begin
+                range_add_a = 32'(i_rhs_base);
+                range_add_b = rhs_allocation_bytes[31:0];
+            end
+            3'd3: begin
+                range_add_a = 32'(i_q_shift_pt);
+                range_add_b = conv_parameter_bytes_low;
+            end
+            default: begin
+                range_add_a = i_conv_cfg_q.input_base;
+                range_add_b = conv_input_bytes[31:0];
+            end
+        endcase
+        range_add_sum = {1'b0, range_add_a} + {1'b0, range_add_b};
+    end
+    assign conv_input_range_invalid_comb = (|conv_input_bytes[47:32]) || range_add_sum[32];
+    assign conv_dimension_invalid_comb = (64'(conv_output_area) != 64'(i_k)) ||
+        (64'(conv_kernel_elements_comb) != 64'(i_n));
     // 完整通道和值直接参与上限检查，各组进位并行归并。
     assign conv_group_within_input =
         ({1'b0, i_conv_cfg_q.group_offset} + {1'b0, i_conv_cfg_q.group_c}) <= {1'b0, i_conv_cfg_q.input_c};
@@ -410,20 +424,26 @@ assign conv_syntax_invalid = (!CONV_CORE_SUPPORTED ||
 assign conv_config_invalid = i_run_conv && conv_validation_invalid;
 localparam int unsigned p_min_ps_banks = p_fixed_ps_channels ? 32'd1 : 32'd4;
 localparam int unsigned p_max_ia_banks_lim = (p_shared_physical_banks >= 8) ? 32'd4 : 32'd2;
-wire [31:0] effective_shared_banks = (p_shared_ram_enabled && (32'(i_cfg_scratch_banks) < 32'(p_shared_physical_banks))) ?
-        (32'(p_shared_physical_banks) - 32'(i_cfg_scratch_banks)) : 32'(p_shared_physical_banks);
-assign requested_shared_ia_banks = i_cfg_shared_ia_banks == 0 ?
-        ((p_shared_ram_enabled && !cfg_stream_compact && (effective_shared_banks >= (32'd2 + p_min_ps_banks))) ? 32'd2 : 32'd1) :
+localparam int unsigned p_bank_cmp_w = (p_shared_physical_banks_width + 1 > 4) ? (p_shared_physical_banks_width + 1) : 4;
+wire [p_bank_cmp_w-1:0] eff_banks_narrow = (p_shared_ram_enabled && (p_bank_cmp_w'(i_cfg_scratch_banks) < p_bank_cmp_w'(p_shared_physical_banks))) ?
+        (p_bank_cmp_w'(p_shared_physical_banks) - p_bank_cmp_w'(i_cfg_scratch_banks)) : p_bank_cmp_w'(p_shared_physical_banks);
+wire [31:0] effective_shared_banks = 32'(eff_banks_narrow);
+wire cfg_ia_banks_zero = (i_cfg_shared_ia_banks == 32'd0);
+assign requested_shared_ia_banks = cfg_ia_banks_zero ?
+        ((p_shared_ram_enabled && !cfg_stream_compact && (eff_banks_narrow >= p_bank_cmp_w'(2 + p_min_ps_banks))) ? 32'd2 : 32'd1) :
         i_cfg_shared_ia_banks;
+wire req_ia_high_nz = |(requested_shared_ia_banks >> p_bank_cmp_w);
+wire [p_bank_cmp_w-1:0] req_ia_narrow = requested_shared_ia_banks[p_bank_cmp_w-1:0];
 assign requested_ps_bank_count = p_shared_ram_enabled ?
-        (requested_shared_ia_banks < effective_shared_banks ?
-         effective_shared_banks - requested_shared_ia_banks : 32'd1) : 32'd4;
+        ((!req_ia_high_nz && (req_ia_narrow < eff_banks_narrow)) ?
+         32'(eff_banks_narrow - req_ia_narrow) : 32'd1) : 32'd4;
 assign requested_allocation_invalid = p_shared_ram_enabled &&
-        (effective_shared_banks < (32'd1 + p_min_ps_banks) ||
-         requested_shared_ia_banks == 0 ||
-         requested_shared_ia_banks > p_max_ia_banks_lim ||
-         (requested_shared_ia_banks + p_min_ps_banks) > effective_shared_banks ||
-         (requested_shared_ia_banks != 1 && requested_shared_ia_banks != 2 && requested_shared_ia_banks != 4));
+        (eff_banks_narrow < p_bank_cmp_w'(1 + p_min_ps_banks) ||
+         req_ia_high_nz ||
+         req_ia_narrow == '0 ||
+         req_ia_narrow > p_bank_cmp_w'(p_max_ia_banks_lim) ||
+         ({1'b0, req_ia_narrow} + {1'b0, p_bank_cmp_w'(p_min_ps_banks)}) > {1'b0, eff_banks_narrow} ||
+         (req_ia_narrow != p_bank_cmp_w'(1) && req_ia_narrow != p_bank_cmp_w'(2) && req_ia_narrow != p_bank_cmp_w'(4)));
 assign o_active_ia_cache_blocks = p_shared_ram_enabled ?
         o_shared_ia_banks_q_int * (p_shared_bank_bytes / 512) : 32'(p_ia_cache_blocks);
 assign active_ps_pool_bytes = p_shared_ram_enabled ?
@@ -498,68 +518,52 @@ assign cfg_ps_w_s0 = (cfg_ps_col_rem_s0 ?
                 rhs_extent_m <= rhs_extent_m_next;
             end
             if (o_cfg_valid_q_int[0]) begin
-                conv_input_area <= cfg_mul_p[0];
-                conv_kernel_area <= cfg_mul_p[1];
-                rhs_product_ll <= cfg_mul_p[2];
-                rhs_product_lh <= cfg_mul_p[3];
+                rhs_product_ll <= cfg_mul_p[0];
+                rhs_product_lh <= cfg_mul_p[1];
             end
             if (o_cfg_valid_q_int[1]) begin
-                conv_input_low <= cfg_mul_p[0];
-                conv_input_high <= cfg_mul_p[1];
-                rhs_product_hl <= cfg_mul_p[2];
-                rhs_product_hh <= cfg_mul_p[3];
+                rhs_product_hl <= cfg_mul_p[0];
+                rhs_product_hh <= cfg_mul_p[1];
                 rhs_ll_lh_lo_q <= {1'b0, rhs_product_ll[31:16]} + {1'b0, rhs_product_lh[15:0]};
             end
             if (o_cfg_valid_q_int[2]) begin
                 case (cfg_capacity_phase)
                     3'd0: begin
-                        // 在相位 0 完成剩余 3 组乘法并分段归并 RHS 部分积与输入中段进位。
-                        conv_kernel_low <= cfg_mul_p[0];
-                        conv_kernel_high <= cfg_mul_p[1];
-                        conv_output_area <= cfg_mul_p[2];
+                        conv_input_area <= cfg_mul_p[0];
+                        conv_kernel_area <= cfg_mul_p[1];
                         rhs_mid_lo_q <= {1'b0, rhs_ll_lh_lo_q} + {2'b00, rhs_product_hl[15:0]};
                         rhs_hi_lo_q  <= {2'b00, rhs_product_hh[15:0]} +
                             {2'b00, rhs_product_lh[31:16]} + {2'b00, rhs_product_hl[31:16]};
-                        conv_input_middle_q <= conv_input_middle_sum;
+                        o_conv_range_end_int[1] <= {range_add_sum[32] ^ i_m[30], range_add_sum[31:0]};
+                        conv_bias_ovf_q <= range_add_sum[32];
                     end
                     3'd1: begin
+                        conv_input_low <= cfg_mul_p[0];
                         rhs_allocation_bytes <= rhs_product_final <<
                             (i_run_rhs_tile_packed ? (2 * p_size_shift) : 0);
-                        conv_input_bytes <= {
-                            conv_input_high_merged,
-                            conv_input_middle_q[15:0], conv_input_low[15:0]};
-                        conv_kernel_elements <= {
-                            conv_kernel_high[31:16] + 16'(conv_kernel_middle_sum[16]),
-                            conv_kernel_middle_sum[15:0], conv_kernel_low[15:0]};
+                        o_conv_range_end_int[2] <= {range_add_sum[32] ^ i_m[30], range_add_sum[31:0]};
+                        conv_mult_ovf_q <= range_add_sum[32];
                     end
                     3'd2: begin
-                        // 范围寄存器按位段分别使能，进位独立保存供下一相位使用。
-                        o_conv_range_end_int[0][23:0] <= conv_rhs_end_low[23:0];
-                        o_conv_range_end_int[1][23:0] <= conv_bias_end_low[23:0];
-                        o_conv_range_end_int[2][23:0] <= conv_mult_end_low[23:0];
-                        o_conv_range_end_int[3][23:0] <= conv_shift_end_low[23:0];
-                        conv_range_end_carry <= {conv_shift_end_low[24], conv_mult_end_low[24],
-                            conv_bias_end_low[24], conv_rhs_end_low[24]};
-                        conv_input_end_carry <= conv_input_end_low[24];
-                        conv_dimension_invalid <= 64'(conv_output_area) != 64'(i_k) ||
-                            64'(conv_kernel_elements) != 64'(i_n);
+                        conv_input_high <= cfg_mul_p[0];
+                        conv_kernel_low <= cfg_mul_p[1];
+                        o_conv_range_end_int[0] <= {range_add_sum[32] ^ rhs_allocation_bytes[32], range_add_sum[31:0]};
+                        conv_rhs_range_invalid <= (|rhs_allocation_bytes[63:32]) || range_add_sum[32];
                     end
                     3'd3: begin
-                        o_conv_range_end_int[0][32:24] <= conv_rhs_end_high ^ {rhs_allocation_bytes[32], 8'd0};
-                        o_conv_range_end_int[1][32:24] <= conv_bias_end_high ^ {i_m[30], 8'd0};
-                        o_conv_range_end_int[2][32:24] <= conv_mult_end_high ^ {i_m[30], 8'd0};
-                        o_conv_range_end_int[3][32:24] <= conv_shift_end_high ^ {i_m[30], 8'd0};
-                        conv_input_range_invalid <= (|conv_input_bytes[47:32]) ||
-                            conv_input_end_high[8];
-                        conv_rhs_range_invalid <= (|rhs_allocation_bytes[63:32]) ||
-                            conv_rhs_end_high[8];
+                        conv_kernel_high <= cfg_mul_p[0];
+                        conv_output_area <= cfg_mul_p[1];
+                        conv_input_bytes <= {
+                            conv_input_high[31:16] + 16'(conv_input_middle_sum[16]),
+                            conv_input_middle_sum[15:0], conv_input_low[15:0]};
+                        o_conv_range_end_int[3] <= {range_add_sum[32] ^ i_m[30], range_add_sum[31:0]};
                         conv_parameter_range_invalid <= (|(32'(i_m) >> 30)) ||
-                            conv_bias_end_high[8] ||
-                            (i_use_per_channel && (conv_mult_end_high[8] || conv_shift_end_high[8]));
+                            conv_bias_ovf_q ||
+                            (i_use_per_channel && (conv_mult_ovf_q || range_add_sum[32]));
                     end
                     3'd4: conv_validation_invalid <= conv_syntax_invalid ||
-                        conv_input_range_invalid || conv_rhs_range_invalid ||
-                        conv_parameter_range_invalid || conv_dimension_invalid;
+                        conv_input_range_invalid_comb || conv_rhs_range_invalid ||
+                        conv_parameter_range_invalid || conv_dimension_invalid_comb;
                     default: begin end
                 endcase
             end
@@ -613,31 +617,36 @@ assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0
             (p_frame_exec_enabled || w_reuse_shape_o_valid || (p_allow_w_reuse_25 && (ext_w_small == p_w_reuse_w'(25))));
     generate if (p_ps_compress_enable) begin : g_ps_compress
 
+        localparam int unsigned p_col_bound_w = p_w_reuse_w + p_size_shift;
         assign ps_unchecked_rows = CAP_ROWS_W'(ext_r_small) << p_size_shift;
         assign ps_unchecked_group_rows = 32'(ps_unchecked_rows);
-        assign ps_stream_rows_less  = (configuration.stream_k < ps_unchecked_group_rows);
-        assign ps_stream_rows_equal = (configuration.stream_k == ps_unchecked_group_rows);
+        wire logic stream_k_high_nz = |(configuration.stream_k >> CAP_ROWS_W);
+        assign ps_stream_rows_less  = !stream_k_high_nz && (configuration.stream_k[CAP_ROWS_W-1:0] < ps_unchecked_rows);
+        assign ps_stream_rows_equal = !stream_k_high_nz && (configuration.stream_k[CAP_ROWS_W-1:0] == ps_unchecked_rows);
         // 行数比较与容量资格并行完成，非法配置在最终选择处生成零行数。
-assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
-            CAP_ROWS_W'(configuration.stream_k) : CAP_ROWS_W'(ps_unchecked_group_rows);
+        assign ps_rows_bounded_calc = !ext_r_legal ? '0 : ps_stream_rows_less ?
+            CAP_ROWS_W'(configuration.stream_k) : CAP_ROWS_W'(ps_unchecked_rows);
         always_ff @(posedge clk) begin
             if (o_cfg_valid_q_int[2] && cfg_capacity_phase==0) begin
                 ps_rows_bounded <= ps_rows_bounded_calc;
                 ps_frames_bounded <= ps_frames_bounded_calc;
             end
         end
-assign ps_max_frame_rows = 64'(ps_rows_bounded);
-assign ps_output_column_tiles = 64'(ps_column_sum >> p_size_shift);
-        // 三十三位保存完整取整结果，分组加法限制配置到调度器的进位深度。
-        assign column_sum_i_a = {1'b0, configuration.stream_m};
-        assign column_sum_i_b = 33'(p_size - 1);
-        assign {unused_column_sum_carry, ps_column_sum} = {1'b0, column_sum_i_a} + {1'b0, column_sum_i_b};
-assign ps_column_sum_overflow = 64'(configuration.stream_m) > (64'hffffffffffffffff - 64'(p_size - 1));
-        // 先比较未取整的列数与窗口上界，取整结果只保留容量计数需要的低位。
-        assign ps_frames_bounded_calc = (!ext_w_legal || ps_column_sum_overflow) ? '0 :
-            (64'(configuration.stream_m) >= (64'(ext_w_small) << p_size_shift) ?
-             CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(ps_output_column_tiles));
-assign ps_rows_frames = (CAP_ROWS_W + CAP_FRAMES_W)'(cfg_mul_p[3]);
+        assign ps_max_frame_rows = 64'(ps_rows_bounded);
+        // 仅在 stream_m < (ext_w_small << p_size_shift) 时使用列分块取整值，窄位宽加法与比较完全等价。
+        wire logic stream_m_ge_w = (|(configuration.stream_m >> p_col_bound_w)) ||
+            (configuration.stream_m[p_col_bound_w-1:0] >= {ext_w_small, {p_size_shift{1'b0}}});
+        wire [p_col_bound_w:0] col_sum_narrow =
+            {1'b0, configuration.stream_m[p_col_bound_w-1:0]} + (p_col_bound_w+1)'(p_size - 1);
+        assign column_sum_i_a = '0;
+        assign column_sum_i_b = '0;
+        assign unused_column_sum_carry = 1'b0;
+        assign ps_column_sum = 33'(col_sum_narrow);
+        assign ps_output_column_tiles = 64'(col_sum_narrow >> p_size_shift);
+        assign ps_column_sum_overflow = 1'b0;
+        assign ps_frames_bounded_calc = !ext_w_legal ? '0 :
+            (stream_m_ge_w ? CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(col_sum_narrow >> p_size_shift));
+assign ps_rows_frames = (CAP_ROWS_W + CAP_FRAMES_W)'(cfg_mul_p[1]);
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
 assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
 assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
@@ -854,14 +863,18 @@ assign ps_capacity_config_invalid_calc = (p_size == 16) &&
                 ext_w_legal_q <= ext_w_legal;
             end
         end
+wire logic row_tail_gt_reuse = (|(i_cfg_row_tail_tiles >> p_ia_reuse_w)) ||
+            (i_cfg_row_tail_tiles[p_ia_reuse_w-1:0] > ext_r_small);
+wire logic col_tail_gt_reuse = (|(i_cfg_col_tail_tiles >> p_w_reuse_w)) ||
+            (i_cfg_col_tail_tiles[p_w_reuse_w-1:0] > ext_w_small);
 assign tiling_invalid_calc = conv_config_invalid || ps_capacity_config_invalid || !ext_r_legal_q || !ext_w_legal_q ||
             ((p_oa_fifo_banks < p_ia_reuse_num_max) && !configuration.mode_16x8 &&
-             configuration.ia_reuse > p_oa_fifo_banks) ||
-            (configuration.mode_16x8 && configuration.ia_reuse > p_oa_s16_fifo_banks) ||
+             ext_r_small > p_ia_reuse_w'(p_oa_fifo_banks)) ||
+            (configuration.mode_16x8 && ext_r_small > p_ia_reuse_w'(p_oa_s16_fifo_banks)) ||
             (i_ps_control_q[31:6] != 0) || (i_ps_control_q[5:4] == 2'd3) ||
             (!p_frame_exec_enabled && i_ps_control_q != 0) ||
             i_cfg_row_groups == 0 || i_cfg_col_groups == 0 || i_cfg_row_tail_tiles == 0 || i_cfg_col_tail_tiles == 0 ||
-            i_cfg_row_tail_tiles > configuration.ia_reuse || i_cfg_col_tail_tiles > configuration.w_reuse ||
+            row_tail_gt_reuse || col_tail_gt_reuse ||
             (i_cfg_row_groups >> p_dim_count_width) != 0 || (i_cfg_col_groups >> p_dim_count_width) != 0;
 assign frame_config_error_calc = (i_lhs_base == 0 || i_rhs_base == 0 || i_dst_base == 0) ? 2'b10 :
             ((o_tiling_invalid_int || i_lhs_row_stride_b == 0 || i_rhs_col_stride_b == 0 || i_dst_row_stride_b == 0 ||
@@ -951,47 +964,49 @@ module ps_capacity_limits #(
     localparam int p_frame_codes = 1 << p_frames_width;
     localparam int p_bank_words = (p_bank_bytes / 16 > p_reserved_bank_words) ? (p_bank_bytes / 16 - p_reserved_bank_words) : 0;
     localparam int p_max_ps_banks = (p_total_banks > 1) ? (p_total_banks - 1) : 1;
+    localparam int p_bk_w = (p_max_ps_banks > 1) ? $clog2(p_max_ps_banks + 1) : 1;
+    localparam int p_q_w = (p_bank_words > 0) ? $clog2(p_bank_words + 1) : 1;
+    localparam int p_prod_w = p_bk_w + p_q_w;
 
-    logic [p_max_ps_banks-1:0] bank_select;
-    logic bank_valid;
-    logic [p_rows_width-1:0] row_limit_table [0:p_frame_codes-1];
-    logic [p_rows_width-1:0] frame_row_limit;
-    logic [p_rows_width-1:0] admission_row_limit;
-    logic [31:0] admission_tile_limit;
+    wire [p_bk_w-1:0] bk_low = i_bank_count[p_bk_w-1:0];
+    wire bank_valid = !(|(i_bank_count >> p_bk_w)) && (bk_low != '0) && (bk_low <= p_bk_w'(p_max_ps_banks));
 
-    for (genvar bk = 1; bk <= p_max_ps_banks; bk++) begin : g_bank_sel
-        assign bank_select[bk-1] = (i_bank_count == 32'(bk));
-    end
-    assign bank_valid = |bank_select;
-
-    //! 1. 每个帧数对应的常量行数上限（支持 1 .. p_total_banks-1 动态 PS 块数）
-    //! ------------------------------------------------------------------------
-
-    assign row_limit_table[0] = '0;
-    for (genvar frame_count = 1; frame_count < p_frame_codes; frame_count++) begin : g_frame_limit
-        logic [p_rows_width-1:0] bank_rows [0:p_max_ps_banks-1];
-        for (genvar bk = 1; bk <= p_max_ps_banks; bk++) begin : g_bk_lim
-            localparam int p_lim = (bk * (p_bank_words / frame_count)) / 4;
-            localparam int p_cap = (p_lim < p_max_rows) ? p_lim : p_max_rows;
-            assign bank_rows[bk-1] = {p_rows_width{bank_select[bk-1]}} & p_rows_width'(p_cap);
-        end
-        always_comb begin
-            row_limit_table[frame_count] = '0;
-            for (int bk = 0; bk < p_max_ps_banks; bk++) begin
-                row_limit_table[frame_count] = row_limit_table[frame_count] | bank_rows[bk];
+    //! 1. 一维常量商查表 + 窄位移位加，替代 32x6 二维译码与选择树（零 DSP48E1、位级精确等价）
+    //! ------------------------------------------------------------------------------------
+    logic [p_q_w-1:0] per_bank_words;
+    always_comb begin
+        per_bank_words = '0;
+        for (int fc = 1; fc < p_frame_codes; fc++) begin
+            if (i_frames == p_frames_width'(fc)) begin
+                per_bank_words = p_q_w'(p_bank_words / fc);
             end
         end
     end
-    assign frame_row_limit = row_limit_table[i_frames];
+
+    logic [p_prod_w-1:0] frame_words_total;
+    logic [p_prod_w-1:0] admission_words_total;
+    always_comb begin
+        frame_words_total = '0;
+        admission_words_total = '0;
+        for (int b = 0; b < p_bk_w; b++) begin
+            if (bk_low[b]) begin
+                frame_words_total = frame_words_total + (p_prod_w'(per_bank_words) << b);
+                admission_words_total = admission_words_total + (p_prod_w'(p_bank_words) << b);
+            end
+        end
+    end
+
+    wire [p_prod_w-1:0] frame_lim_raw = frame_words_total >> 2;
+    wire [p_prod_w-1:0] admission_lim_raw = admission_words_total >> 2;
+    wire [p_rows_width-1:0] frame_row_limit = (frame_lim_raw < p_prod_w'(p_max_rows)) ?
+        p_rows_width'(frame_lim_raw) : p_rows_width'(p_max_rows);
+    wire [p_rows_width-1:0] admission_row_limit = (admission_lim_raw < p_prod_w'(p_max_rows)) ?
+        p_rows_width'(admission_lim_raw) : p_rows_width'(p_max_rows);
+    wire [31:0] admission_tile_limit = 32'(admission_row_limit) >> p_tile_shift;
+
     // 零个活动帧及索引零的空存储项沿用配置检查中的空集合结果。
     assign o_frames_fit = (i_frames == '0) || (i_bank_count == 32'd0) ||
         (bank_valid && (i_frame_rows <= frame_row_limit));
-
-    //! 2. 单个命令的存储容量
-    //! ---------------------
-
-    assign admission_row_limit = row_limit_table[p_frames_width'(1)];
-    assign admission_tile_limit = 32'(admission_row_limit) >> p_tile_shift;
     // 分帧命令使用 min(rows, slice_tiles*SIZE)，直接比较两个候选值的上限。
     assign o_admission_fit = (i_bank_count == 32'd0) ||
         (bank_valid && ((i_frame_rows <= admission_row_limit) ||

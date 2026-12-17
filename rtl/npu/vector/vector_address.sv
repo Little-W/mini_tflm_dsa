@@ -60,11 +60,11 @@ module vector_read_address_add #(
   input wire clk, // 保留的时钟接口。
   input wire [31:0] i_base, // 读取范围的字节基址。
   input wire [31:0] i_offset, // 读取位置相对基址的字节偏移。
-  input wire [15:0] i_channel, // 本次读取通道的字节偏移。
+  input wire [16:0] i_channel, // 本次读取通道的字节偏移（支持 S16 移位后 17 位偏移）。
   output wire [31:0] o_address, // 三个地址分量相加后的低三十二位。
   output wire [1:0] o_carry // 完整地址和超出三十二位的两位高位。
 );
-  assign {o_carry, o_address} = {2'b00, i_base} + {2'b00, i_offset} + {18'd0, i_channel};
+  assign {o_carry, o_address} = {2'b00, i_base} + {2'b00, i_offset} + {17'd0, i_channel};
   wire _unused_vraa = &{1'b0, clk, p_preserve_groups};
 endmodule
 
@@ -322,7 +322,8 @@ module vector_engine_address #(
   output wire [31:0] o_position_next, // 当前线性输出位置加一后的结果。
   output wire [31:0] o_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire i_zo_ema,
-  input wire i_zo_upd
+  input wire i_zo_upd,
+  input wire [1:0] i_fetch_step_sel = 2'd0
 );
   logic start;
   vector_engine_pkg::vector_engine_cfg_t cfg;
@@ -735,48 +736,63 @@ module vector_engine_address #(
   logic unused_parameter_bias_equal;
   logic [31:0] write_address_offset;
   logic [31:0] write_main_offset;
-  logic [15:0] write_channel_offset;
+  logic [16:0] write_channel_offset;
   logic [1:0] unused_write_origin_carry;
   logic [31:0] write_origin_fast;
 
   assign fetch_ox_next = fetch_ox + 16'd1;
-  // 宽计数和地址偏移并行计算，状态只选择各自已完成的下一值。
+  // 宽计数和地址偏移按互斥工作模式复用 32 位加法器。
   assign fetch_position_next = fetch_position + 32'd1;
-  assign fetch_tap_offset_next = fetch_tap_offset + channels;
+  wire [31:0] shared_tap_pool_offset_next = (global_pool ? pool_byte_offset : fetch_tap_offset) + channels;
+  assign fetch_tap_offset_next = shared_tap_pool_offset_next;
+  assign pool_byte_offset_next = shared_tap_pool_offset_next;
   assign position_offset_next = position_offset + channels;
-  assign pool_byte_offset_next = pool_byte_offset + 32'(channels);
-  assign vector_offset_next = vector_offset + 32'(active);
-  assign window_request_offset = fetch_tap_offset + {16'd0, channel_base};
+  wire [31:0] shared_vec_win_offset_next =
+      (spatial ? fetch_tap_offset : vector_offset) +
+      (spatial ? {16'd0, channel_base} : 32'(active));
+  assign vector_offset_next = shared_vec_win_offset_next;
+  assign window_request_offset = shared_vec_win_offset_next;
 
-  // 输入扫描和预取扫描各自并行准备坐标；状态只选择已完成的计算结果。
-  assign coordinate_step_i_value[0] = $unsigned(input_x);
-  assign coordinate_step_i_value[1] = $unsigned(input_y);
-  assign coordinate_step_i_value[2] = $unsigned(input_origin_x);
-  assign coordinate_step_i_value[3] = $unsigned(input_origin_y);
-  assign coordinate_step_i_value[4] = $unsigned(fetch_x);
-  assign coordinate_step_i_value[5] = $unsigned(fetch_y);
-  assign coordinate_step_i_value[6] = $unsigned(fetch_origin_x);
-  assign coordinate_step_i_value[7] = $unsigned(fetch_origin_y);
-  for (genvar coordinate_group = 0; coordinate_group < 2; coordinate_group++) begin : g_coordinate_delta
-    assign coordinate_step_i_delta[4*coordinate_group] = c.image.dilation_w;
-    assign coordinate_step_i_delta[4*coordinate_group+1] = c.image.dilation_h;
-    assign coordinate_step_i_delta[4*coordinate_group+2] = c.image.stride_w;
-    assign coordinate_step_i_delta[4*coordinate_group+3] = c.image.stride_h;
+  assign kernel_column_end = (kx == kernel_last_column);
+  // 8 路坐标步进按互斥分组复用为 3 路 19 位饱和加法器：
+  // 0: 卷积核列/行步进 (kernel_column_end 互斥)
+  // 1: 输出窗口原点列/行步进 (ox == output_last_column 互斥)
+  // 2: 预取扫描四路步进 (i_fetch_step_sel 互斥)
+  logic [17:0] shared_step_val [3];
+  logic [15:0] shared_step_delta [3];
+  logic [17:0] shared_step_out [3];
+  wire ox_at_last_col = (ox == output_last_column);
+  assign shared_step_val[0] = kernel_column_end ? $unsigned(input_y) : $unsigned(input_x);
+  assign shared_step_delta[0] = kernel_column_end ? c.image.dilation_h : c.image.dilation_w;
+  assign shared_step_val[1] = ox_at_last_col ? $unsigned(input_origin_y) : $unsigned(input_origin_x);
+  assign shared_step_delta[1] = ox_at_last_col ? c.image.stride_h : c.image.stride_w;
+  always_comb begin
+    case (i_fetch_step_sel)
+      2'd0: begin shared_step_val[2] = $unsigned(fetch_x);        shared_step_delta[2] = c.image.dilation_w; end
+      2'd1: begin shared_step_val[2] = $unsigned(fetch_y);        shared_step_delta[2] = c.image.dilation_h; end
+      2'd2: begin shared_step_val[2] = $unsigned(fetch_origin_x); shared_step_delta[2] = c.image.stride_w;   end
+      default: begin shared_step_val[2] = $unsigned(fetch_origin_y); shared_step_delta[2] = c.image.stride_h; end
+    endcase
   end
-  for (genvar coordinate = 0; coordinate < 8; coordinate++) begin : g_coordinate_step
+  for (genvar coordinate = 0; coordinate < 3; coordinate++) begin : g_coordinate_step
     logic signed [18:0] coordinate_extended, increment_extended;
     logic signed [18:0] coordinate_sum;
     logic signed [17:0] coordinate_next;
-    // 步长非负，越界坐标只会继续增大；行切换时重新装载对应起点。
-    // 完整十九位和保留符号与进位，多路相同宽度算术共同推断 SIMD 加法。
-    assign coordinate_extended = $signed({coordinate_step_i_value[coordinate][17],
-                                          coordinate_step_i_value[coordinate][17:0]});
-    assign increment_extended = $signed({3'b000, coordinate_step_i_delta[coordinate][15:0]});
+    assign coordinate_extended = $signed({shared_step_val[coordinate][17], shared_step_val[coordinate]});
+    assign increment_extended = $signed({3'b000, shared_step_delta[coordinate]});
     assign coordinate_sum = coordinate_extended + increment_extended;
     assign coordinate_next = !coordinate_sum[18] && (|coordinate_sum[17:16]) ?
         18'sd65536 : coordinate_sum[17:0];
-    assign coordinate_step_o_value[coordinate] = coordinate_next;
+    assign shared_step_out[coordinate] = coordinate_next;
   end
+  assign coordinate_step_o_value[0] = shared_step_out[0];
+  assign coordinate_step_o_value[1] = shared_step_out[0];
+  assign coordinate_step_o_value[2] = shared_step_out[1];
+  assign coordinate_step_o_value[3] = shared_step_out[1];
+  assign coordinate_step_o_value[4] = shared_step_out[2];
+  assign coordinate_step_o_value[5] = shared_step_out[2];
+  assign coordinate_step_o_value[6] = shared_step_out[2];
+  assign coordinate_step_o_value[7] = shared_step_out[2];
   // 完成条件逐位检查所需进位，保留接收计数的三十二位回绕行为。
   assign window_count_i_value = window_received;
   assign window_count_i_increment = 5'(window_response_count);
@@ -785,9 +801,8 @@ module vector_engine_address #(
   assign window_count_o_sum = window_count_i_value + window_count_i_increment;
   assign window_count_o_equal = (window_count_o_sum == window_count_i_target);
   assign unused_window_count_carry = 1'b0;
-  assign kernel_column_end = (kx == kernel_last_column);
-  assign next_column_x = $signed(coordinate_step_o_value[0]);
-  assign next_row_y = $signed(coordinate_step_o_value[1]);
+  assign next_column_x = $signed(shared_step_out[0]);
+  assign next_row_y = $signed(shared_step_out[0]);
 
   // 配置阶段保存坐标增量对应的有效区间。运行时并行比较当前坐标与两个端点，
   // 十七位符号扩展检查覆盖完整三十四位坐标，范围判断不再依赖坐标加法的进位。
@@ -820,30 +835,44 @@ module vector_engine_address #(
   assign next_origin_row_valid = (c.image.pad_left == 16'd0) && (c.image.input_w != 16'd0) &&
       origin_y_fits_interval && coordinate_interval_valid[3];
 
-  // 配置增量的完整差值先由普通算术表达，寄存边沿分别保存各有效区间。
-  assign dilation_x_negative = 16'd0 - c.image.dilation_w;
-  assign dilation_x_maximum = $signed({1'b0, c.image.input_w}) - $signed({1'b0, c.image.dilation_w});
-  assign dilation_y_negative = 16'd0 - c.image.dilation_h;
-  assign dilation_y_maximum = $signed({1'b0, c.image.input_h}) - $signed({1'b0, c.image.dilation_h});
-  assign stride_x_negative = 16'd0 - c.image.stride_w;
-  assign stride_x_maximum = $signed({1'b0, c.image.input_w}) - $signed({1'b0, c.image.stride_w});
-  assign stride_y_negative = 16'd0 - c.image.stride_h;
-  assign stride_y_maximum = $signed({1'b0, c.image.input_h}) - $signed({1'b0, c.image.stride_h});
-  assign output_last_column_next = c.image.output_w - 16'd1;
-  assign padding_x_negative = 16'd0 - c.image.pad_left;
-  assign padding_y_negative = 16'd0 - c.image.pad_top;
+  // 空间任务 CHECK_WAIT 持续 >200 拍，复用单个 17 位减法器在 11 拍内串行计算全部配置区间与负填充。
+  logic [3:0] cfg_sub_step;
+  logic [15:0] cfg_sub_lhs_nz, cfg_sub_rhs_lo, cfg_sub_rhs_hi;
+  logic [16:0] cfg_sub_lhs, cfg_sub_rhs, cfg_sub_diff;
+  always_comb begin
+    cfg_sub_lhs_nz = cfg_sub_step[3] ? c.image.output_w :
+                     cfg_sub_step[1] ? c.image.input_h : c.image.input_w;
+    cfg_sub_lhs = cfg_sub_step[0] ? {1'b0, cfg_sub_lhs_nz} : 17'd0;
+    case (cfg_sub_step[2:1])
+      2'd0: cfg_sub_rhs_lo = c.image.dilation_w;
+      2'd1: cfg_sub_rhs_lo = c.image.dilation_h;
+      2'd2: cfg_sub_rhs_lo = c.image.stride_w;
+      default: cfg_sub_rhs_lo = c.image.stride_h;
+    endcase
+    cfg_sub_rhs_hi = cfg_sub_step[0] ? 16'd1 :
+                     cfg_sub_step[1] ? c.image.pad_top : c.image.pad_left;
+    cfg_sub_rhs = {1'b0, cfg_sub_step[3] ? cfg_sub_rhs_hi : cfg_sub_rhs_lo};
+    cfg_sub_diff = cfg_sub_lhs - cfg_sub_rhs;
+  end
 
   always_ff @(posedge clk) begin
-    if (state == vector_engine_control_pkg::CHECK_WAIT && config_check_done) begin
-      dilation_x_min <= $signed({(|c.image.dilation_w), dilation_x_negative});
-      dilation_x_max <= dilation_x_maximum;
-      dilation_y_min <= $signed({(|c.image.dilation_h), dilation_y_negative});
-      dilation_y_max <= dilation_y_maximum;
-      stride_x_min <= $signed({(|c.image.stride_w), stride_x_negative});
-      stride_x_max <= stride_x_maximum;
-      stride_y_min <= $signed({(|c.image.stride_h), stride_y_negative});
-      stride_y_max <= stride_y_maximum;
-      output_last_column <= output_last_column_next;
+    if (state == vector_engine_control_pkg::CHECK) begin
+      cfg_sub_step <= 4'd0;
+    end else if (state == vector_engine_control_pkg::CHECK_WAIT && cfg_sub_step < 4'd11) begin
+      case (cfg_sub_step)
+        4'd0:  dilation_x_min <= $signed({(|c.image.dilation_w), cfg_sub_diff[15:0]});
+        4'd1:  dilation_x_max <= $signed(cfg_sub_diff);
+        4'd2:  dilation_y_min <= $signed({(|c.image.dilation_h), cfg_sub_diff[15:0]});
+        4'd3:  dilation_y_max <= $signed(cfg_sub_diff);
+        4'd4:  stride_x_min <= $signed({(|c.image.stride_w), cfg_sub_diff[15:0]});
+        4'd5:  stride_x_max <= $signed(cfg_sub_diff);
+        4'd6:  stride_y_min <= $signed({(|c.image.stride_h), cfg_sub_diff[15:0]});
+        4'd7:  stride_y_max <= $signed(cfg_sub_diff);
+        4'd8:  padding_x_negative <= cfg_sub_diff[15:0];
+        4'd9:  output_last_column <= cfg_sub_diff[15:0];
+        default: padding_y_negative <= cfg_sub_diff[15:0];
+      endcase
+      cfg_sub_step <= cfg_sub_step + 4'd1;
     end
   end
   // 单拍数量由已保存的行长度决定，完成条件在响应到达前并行计算。
@@ -864,11 +893,9 @@ module vector_engine_address #(
   assign position_next = position + 32'd1;
   assign unused_position_carry = 1'b0;
 
-  // 共用一次 33 位减法同时生成剩余元素数与 vector_has_more_comb。
-  logic [31:0] vector_offset_next_val;
+  // 共用一次 33 位减法同时生成剩余元素数与 vector_has_more_comb（复用 vector_offset_next）。
   logic [32:0] vector_remaining_ext;
-  assign vector_offset_next_val = vector_offset + 32'(active);
-  assign vector_remaining_ext = {1'b0, c.length} - {1'b0, vector_offset_next_val};
+  assign vector_remaining_ext = {1'b0, c.length} - {1'b0, vector_offset_next};
   assign vector_has_more_comb = !vector_remaining_ext[32] && (vector_remaining_ext[31:0] != 32'd0);
   assign vector_next_active_comb = (vector_remaining_ext[31:0] < 32'(p_tile)) ?
       p_active_count_w'(vector_remaining_ext[31:0]) : p_active_count_w'(p_tile);
@@ -1133,15 +1160,16 @@ module vector_engine_address #(
   // 等距参数数组由二维 DMA 连续读取，接收端在每行结束后切换参数类型。
   // 共用一次 33 位减法计算参数行步长与顺序关系（仅在 CHECK 状态寄存一次）。
   logic [32:0] parameter_row_stride_ext;
+  logic [32:0] parameter_bias_stride_ext;
   assign parameter_row_stride_ext = {1'b0, c.shift_base} - {1'b0, c.multiplier_base};
+  assign parameter_bias_stride_ext = {1'b0, c.multiplier_base} - {1'b0, c.bias_base};
   assign parameter_row_stride_next = parameter_row_stride_ext[31:0];
-  assign parameter_stride_equal = (c.bias_base + c.shift_base) == {c.multiplier_base[30:0], 1'b0};
+  assign parameter_stride_equal = !parameter_bias_stride_ext[32] &&
+      (parameter_bias_stride_ext[31:0] == parameter_row_stride_next);
   assign parameter_two_rows_next = !parameter_row_stride_ext[32] && (parameter_row_stride_ext[31:0] != 32'd0);
-  assign parameter_bias_before_multiplier = c.bias_base < c.multiplier_base;
-  assign parameter_three_rows_next = c.bias_base!=0 &&
+  assign parameter_three_rows_next = (c.bias_base != 32'd0) &&
       !(depthwise && c.vector_s16) &&
-      parameter_bias_before_multiplier && parameter_two_rows_next &&
-      parameter_stride_equal;
+      parameter_two_rows_next && parameter_stride_equal;
   // 配置检查期间保存参数行描述符，随后各通道复用相同的步长与行数判断。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -1210,7 +1238,7 @@ module vector_engine_address #(
   );
   vector_read_address_add u_read_address (
     .clk(clk), .i_base(read_address_base), .i_offset(read_address_offset),
-    .i_channel(read_address_channel), .o_address(rd_base_addr),
+    .i_channel({1'b0, read_address_channel}), .o_address(rd_base_addr),
     .o_carry(unused_read_address_carry)
   );
   always_comb begin
@@ -1285,29 +1313,23 @@ module vector_engine_address #(
     end
   end
 
-  // 任务模式选择完整偏移，公共加法器生成各有效写入阶段的输出地址。
+  // 任务模式选择完整偏移，公共三输入加法器直接处理 S16 左移后的通道偏移，省去额外 32 位加法器。
   always_comb begin
-    write_address_offset = 32'd0;
     write_main_offset = 32'd0;
-    write_channel_offset = 16'd0;
+    write_channel_offset = 17'd0;
     if (spatial) begin
       if (c.vector_s16) begin
-        write_address_offset = (position_offset + {16'd0, channel_base}) << 1;
-        write_main_offset = write_address_offset;
-        write_channel_offset = 0;
+        write_main_offset = {position_offset[30:0], 1'b0};
+        write_channel_offset = {channel_base, 1'b0};
       end else begin
-        write_address_offset = position_offset + {16'd0, channel_base};
         write_main_offset = position_offset;
-        write_channel_offset = channel_base;
+        write_channel_offset = {1'b0, channel_base};
       end
     end else if (i_zo_ema || (i_add_s8 && c.vector_s16)) begin
-      write_address_offset = vector_offset << 1;
-      write_main_offset = vector_offset << 1;
+      write_main_offset = {vector_offset[30:0], 1'b0};
     end else if (i_vector_hadamard) begin
-      write_address_offset = vector_offset << 2;
-      write_main_offset = vector_offset << 2;
+      write_main_offset = {vector_offset[29:0], 2'b00};
     end else if (i_add_s8 || i_zo_upd || softmax_s8) begin
-      write_address_offset = vector_offset;
       write_main_offset = vector_offset;
     end
   end

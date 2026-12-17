@@ -77,7 +77,141 @@ module requant_to_oa_packer #(
     assign o_out_dw_tag = out_dw_tag_q;
 
     generate
-        if (p_bus_bytes >= p_compute_lanes * 2) begin : g_wide_bus
+        if (p_bus_bytes == p_compute_lanes * 4) begin : g_quad_bus
+            // 64-bit 总线 + 2 路（8B/beat）：S8 最多 4 拍拼 1 拍，S16 最多 2 拍拼 1 拍，i_in_row_last 提前发拍
+            localparam int unsigned S8_BITS   = p_compute_lanes * 8;
+            localparam int unsigned S8_BYTES  = p_compute_lanes;
+            localparam int unsigned S16_BITS  = p_compute_lanes * 16;
+            localparam int unsigned S16_BYTES = p_compute_lanes * 2;
+
+            logic [1:0]                beat_cnt_q;
+            logic [S8_BITS*3-1:0]      acc_data_q;
+            logic [S8_BYTES*3-1:0]     acc_mask_q;
+
+            wire logic unused_half_lanes = i_in_half_lanes;
+
+            wire logic will_emit  = i_in_row_last || (i_in_s16_mode ? (beat_cnt_q == 2'd1) : (beat_cnt_q == 2'd3));
+            assign o_in_ready     = !will_emit || out_can_load;
+            wire logic in_fire    = i_in_valid && o_in_ready;
+            wire logic emit_valid = in_fire && will_emit;
+
+            logic [p_bus_width-1:0] emit_data;
+            logic [p_bus_bytes-1:0] emit_mask;
+            always_comb begin
+                if (i_in_s16_mode) begin
+                    if (beat_cnt_q == 2'd0) begin
+                        emit_data = {{(p_bus_width - S16_BITS){1'b0}}, in_s16_packed};
+                        emit_mask = {{(p_bus_bytes - S16_BYTES){1'b0}}, in_s16_mask};
+                    end else begin
+                        emit_data = {in_s16_packed, acc_data_q[S16_BITS-1:0]};
+                        emit_mask = {in_s16_mask, acc_mask_q[S16_BYTES-1:0]};
+                    end
+                end else begin
+                    unique case (beat_cnt_q)
+                        2'd0: begin
+                            emit_data = {{(p_bus_width - S8_BITS){1'b0}}, in_s8_packed};
+                            emit_mask = {{(p_bus_bytes - S8_BYTES){1'b0}}, i_in_mask};
+                        end
+                        2'd1: begin
+                            emit_data = {{(p_bus_width - 2*S8_BITS){1'b0}}, in_s8_packed, acc_data_q[S8_BITS-1:0]};
+                            emit_mask = {{(p_bus_bytes - 2*S8_BYTES){1'b0}}, i_in_mask, acc_mask_q[S8_BYTES-1:0]};
+                        end
+                        2'd2: begin
+                            emit_data = {{(p_bus_width - 3*S8_BITS){1'b0}}, in_s8_packed, acc_data_q[2*S8_BITS-1:0]};
+                            emit_mask = {{(p_bus_bytes - 3*S8_BYTES){1'b0}}, i_in_mask, acc_mask_q[2*S8_BYTES-1:0]};
+                        end
+                        default: begin
+                            emit_data = {in_s8_packed, acc_data_q[3*S8_BITS-1:0]};
+                            emit_mask = {i_in_mask, acc_mask_q[3*S8_BYTES-1:0]};
+                        end
+                    endcase
+                end
+            end
+
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    out_valid_q  <= 1'b0;
+                    out_is_dw_q  <= 1'b0;
+                    skid_valid_q <= 1'b0;
+                    skid_is_dw_q <= 1'b0;
+                    beat_cnt_q   <= 2'd0;
+                end else if (i_clear) begin
+                    out_valid_q  <= 1'b0;
+                    skid_valid_q <= 1'b0;
+                    beat_cnt_q   <= 2'd0;
+                    out_is_dw_q  <= 1'b0;
+                    skid_is_dw_q <= 1'b0;
+                end else begin
+                    if (in_fire) begin
+                        if (will_emit) begin
+                            beat_cnt_q <= 2'd0;
+                        end else begin
+                            beat_cnt_q <= beat_cnt_q + 2'd1;
+                        end
+                    end
+
+                    if (skid_valid_q) begin
+                        if (i_out_ready) begin
+                            out_valid_q  <= 1'b1;
+                            out_is_dw_q  <= skid_is_dw_q;
+                            skid_valid_q <= 1'b0;
+                        end
+                    end else if (emit_valid) begin
+                        if (out_direct) begin
+                            out_valid_q <= 1'b1;
+                            out_is_dw_q <= i_in_is_dw;
+                        end else begin
+                            skid_valid_q <= 1'b1;
+                            skid_is_dw_q <= i_in_is_dw;
+                        end
+                    end else if (out_fire) begin
+                        out_valid_q <= 1'b0;
+                    end
+                end
+            end
+
+            always_ff @(posedge clk) begin
+                if (in_fire && !will_emit) begin
+                    if (i_in_s16_mode) begin
+                        acc_data_q[S16_BITS-1:0]  <= in_s16_packed;
+                        acc_mask_q[S16_BYTES-1:0] <= in_s16_mask;
+                    end else begin
+                        case (beat_cnt_q)
+                            2'd0: begin
+                                acc_data_q[0 +: S8_BITS]   <= in_s8_packed;
+                                acc_mask_q[0 +: S8_BYTES]  <= i_in_mask;
+                            end
+                            2'd1: begin
+                                acc_data_q[S8_BITS +: S8_BITS]   <= in_s8_packed;
+                                acc_mask_q[S8_BYTES +: S8_BYTES] <= i_in_mask;
+                            end
+                            default: begin
+                                acc_data_q[2*S8_BITS +: S8_BITS]   <= in_s8_packed;
+                                acc_mask_q[2*S8_BYTES +: S8_BYTES] <= i_in_mask;
+                            end
+                        endcase
+                    end
+                end
+
+                if (skid_valid_q) begin
+                    if (i_out_ready) begin
+                        out_data_q   <= skid_data_q;
+                        out_mask_q   <= skid_mask_q;
+                        out_dw_tag_q <= skid_dw_tag_q;
+                    end
+                end else if (emit_valid) begin
+                    if (out_direct) begin
+                        out_data_q   <= emit_data;
+                        out_mask_q   <= emit_mask;
+                        out_dw_tag_q <= i_in_dw_tag;
+                    end else begin
+                        skid_data_q   <= emit_data;
+                        skid_mask_q   <= emit_mask;
+                        skid_dw_tag_q <= i_in_dw_tag;
+                    end
+                end
+            end
+        end else if (p_bus_bytes >= p_compute_lanes * 2) begin : g_wide_bus
             // 64-bit 总线 + 4 路（8B/beat）：S8 两拍拼一拍，S16 单拍直发
             logic                         half_valid_q;
             logic [p_compute_lanes*8-1:0] half_data_q;

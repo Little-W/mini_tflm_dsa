@@ -112,46 +112,19 @@ module axi_write_page_guard #(
         assign address_nxt = address_q + (ADDR_W'(segment_beats) << SIZE);
     end
 
-    // 长度字段与页内剩余字数并行比较，最高地址组独立判断是否保留整页余量。
+    // 页内末字号直接由原生加法器（CARRY4）判定，替代手工 3 组并行比较器以节省 LUT。
     if (SIZE <= 4 && ADDR_W >= 12) begin : g_direct_page
         localparam int p_word_bits = 12 - SIZE;
         logic [p_word_bits:0] last_word;
-        logic [7:0] remaining_words;
-        logic unaligned, upper_full;
-        logic [2:0] length_less, length_equal;
-        logic lower_allowed;
+        logic unaligned;
         if (SIZE == 0) begin : g_byte_bus
             assign unaligned = 1'b0;
         end else begin : g_word_bus
             assign unaligned = |s_awaddr[SIZE-1:0];
         end
-        if (SIZE < 4) begin : g_upper_words
-            assign upper_full = &s_awaddr[11:SIZE+8];
-        end else begin : g_full_length
-            assign upper_full = 1'b1;
-        end
-        assign remaining_words = ~s_awaddr[SIZE+:8];
-        for (genvar group_index = 0; group_index < 3; group_index++) begin : g_length
-            localparam int p_low = group_index * 3;
-            localparam int p_bits = group_index == 2 ? 2 : 3;
-            assign length_less[group_index] =
-                s_awlen[p_low+:p_bits] < remaining_words[p_low+:p_bits];
-            assign length_equal[group_index] =
-                s_awlen[p_low+:p_bits] == remaining_words[p_low+:p_bits];
-        end
-        assign lower_allowed = length_less[0] || (length_equal[0] && !unaligned);
-        always_comb begin
-            page_local = !upper_full || length_less[2] ||
-                (length_equal[2] && length_less[1]) ||
-                (length_equal[2] && length_equal[1] && lower_allowed);
-`ifndef SYNTHESIS
-            // 四态输入采用完整模加表达式，保留部分未知地址的传播结果。
-            if ((^{s_awaddr[11:0], s_awlen}) === 1'bx)
-                page_local = !(last_word[p_word_bits] ||
-                    (unaligned && (&last_word[p_word_bits-1:0])));
-`endif
-        end
         assign last_word = (p_word_bits+1)'(s_awaddr[11:SIZE]) + (p_word_bits+1)'(s_awlen);
+        assign page_local = !(last_word[p_word_bits] ||
+            (unaligned && (&last_word[p_word_bits-1:0])));
     end else begin : g_direct_wide_transfer
         assign page_local = ({1'b0,s_awaddr[11:0]} + ((13'(s_awlen)+13'd1)<<SIZE)) <= 13'd4096;
     end
@@ -745,13 +718,9 @@ module axi_linear_block_dma #(
     logic [12:0] rd_plan_page_beats;
     logic rd_plan_page_limited, rd_plan_burst_limited;
     beat_count_t rd_plan_limited;
-    logic [REG_WIDTH:0] rd_plan_next_addr_sum;
-    // 命令起始地址和后续行地址分别提前求和，接收条件仅选择已计算的结果。
-    logic [REG_WIDTH:0] rd_cmd_start_addr_sum;
-    logic [16:0] rd_cmd_next_lo_q;
-    logic [REG_WIDTH-1:0] rd_cmd_next_addr;
-    logic [REG_WIDTH-1:0] merge_i_stride_a, merge_i_stride_b, merge_i_stride_target;
-    logic merge_i_carry, merge_o_stride_equal;
+    logic rd_cmd_row_addr_init_q;
+    logic [REG_WIDTH-1:0] rd_addr_add_a, rd_addr_add_b, rd_addr_add_sum;
+    logic merge_o_stride_equal;
     // 多行合并节拍计算与起始接收解耦：单拍行直接判定，多拍行在寄存器边界后分两拍完成 8x8 乘加。
     logic rd_merge_base_ok, rd_merge_1beat, rd_merge_need_mul;
     logic [7:0] rd_cfg_rows_u8;
@@ -760,11 +729,17 @@ module axi_linear_block_dma #(
     logic rd_merge_fits_256;
     beat_count_t rd_first_beats, rd_next_row_beats;
 
-    assign merge_i_stride_a = REG_WIDTH'(rd_burst_len_m1) << ADDR_LSB;
-    assign merge_i_stride_b = REG_WIDTH'(1) << ADDR_LSB;
-    assign merge_i_stride_target = rd_row_stride;
-    assign merge_i_carry = 1'b0;
-    assign merge_o_stride_equal = ((merge_i_stride_a + merge_i_stride_b + REG_WIDTH'(merge_i_carry)) == merge_i_stride_target);
+    // 窄位宽行步长相等判定：(rd_burst_len_m1 + 1) << ADDR_LSB == rd_row_stride，省去 32 位全宽加法器。
+    if (REG_WIDTH > ADDR_LSB + 9) begin : g_merge_stride_narrow
+        wire [8:0] rd_burst_beats_9b = {1'b0, rd_burst_len_m1} + 9'd1;
+        wire rd_stride_lo_zero = (ADDR_LSB == 0) ? 1'b1 : (rd_row_stride[ADDR_LSB-1:0] == '0);
+        wire rd_stride_hi_zero = (rd_row_stride[REG_WIDTH-1:ADDR_LSB+9] == '0);
+        assign merge_o_stride_equal = rd_stride_lo_zero && rd_stride_hi_zero &&
+            (rd_row_stride[ADDR_LSB +: 9] == rd_burst_beats_9b);
+    end else begin : g_merge_stride_gen
+        assign merge_o_stride_equal =
+            (((REG_WIDTH'(rd_burst_len_m1) + REG_WIDTH'(1)) << ADDR_LSB) == rd_row_stride);
+    end
 
     assign rd_merge_base_ok = (rd_base_addr[ADDR_LSB-1:0] == '0) && merge_o_stride_equal &&
         (row_count_t'(rd_rows_to_read) > row_count_t'(1));
@@ -814,25 +789,11 @@ module axi_linear_block_dma #(
     assign rd_plan_limited = rd_plan_page_limited ? beat_count_t'(rd_plan_page_beats) :
         (rd_plan_burst_limited ? beat_count_t'(MAX_BURST_BEATS) : rd_plan_remaining);
 
-    // 32 位地址更新拆分：rd_plan 采用低段进位选择，rd_cmd 复用空闲周期两拍完成 16+16 加法。
-    if (REG_WIDTH == 32) begin : g_rd_addr_csel
-        logic [16:0] rd_plan_lo;
-        logic [15:0] rd_plan_hi1;
-        assign rd_plan_lo = {1'b0, rd_plan_addr[15:0]} +
-            (17'(rd_plan_selected) << ADDR_LSB);
-        assign rd_plan_hi1 = rd_plan_addr[31:16] + 16'd1;
-        assign rd_plan_next_addr_sum = {1'b0, rd_plan_lo[16] ? rd_plan_hi1 : rd_plan_addr[31:16], rd_plan_lo[15:0]};
-
-        assign rd_cmd_next_addr = {
-            rd_cmd_row_addr[31:16] + rd_cfg_row_stride[31:16] + {15'd0, rd_cmd_next_lo_q[16]},
-            rd_cmd_next_lo_q[15:0]
-        };
-    end else begin : g_rd_addr_plain
-        assign rd_plan_next_addr_sum = {1'b0, rd_plan_addr} +
-            ((REG_WIDTH+1)'(rd_plan_selected) << ADDR_LSB);
-        assign rd_cmd_next_addr = rd_cmd_row_addr + rd_cfg_row_stride;
-    end
-    assign rd_cmd_start_addr_sum = {1'b0, rd_base_addr} + {1'b0, rd_row_stride};
+    // 读规划三路互斥 32 位地址更新复用同一原生 CARRY4 加法器（RD_ISSUE_COMMIT 算段尾地址，其余算行步进地址）。
+    assign rd_addr_add_a = (rd_issue_phase == RD_ISSUE_COMMIT) ? rd_plan_addr : rd_cmd_row_addr;
+    assign rd_addr_add_b = (rd_issue_phase == RD_ISSUE_COMMIT) ?
+        (REG_WIDTH'(rd_plan_selected) << ADDR_LSB) : rd_cfg_row_stride;
+    assign rd_addr_add_sum = rd_addr_add_a + rd_addr_add_b;
 
     // 读规划控制状态保留复位；地址、步长、拍数与合并部分积寄存器在接收命令时装载，无复位以压缩控制集。
     always_ff @(posedge clk) begin
@@ -886,7 +847,8 @@ module axi_linear_block_dma #(
             rd_plan_remaining <= rd_merge_1beat ? beat_count_t'(rd_rows_to_read) : rd_first_beats;
             rd_plan_has_rows <= row_count_t'(rd_rows_to_read) != '0;
             rd_cmd_row_cnt <= rd_merge_1beat ? row_count_t'(rd_rows_to_read) : row_count_t'(1);
-            rd_cmd_row_addr <= rd_cmd_start_addr_sum[REG_WIDTH-1:0];
+            rd_cmd_row_addr <= rd_base_addr;
+            rd_cmd_row_addr_init_q <= 1'b1;
         end else if (rd_issue_active) begin
             case (rd_issue_phase)
                 RD_ISSUE_MERGE_LO: begin
@@ -909,13 +871,16 @@ module axi_linear_block_dma #(
                 end
                 RD_ISSUE_LIMIT: begin
                     rd_plan_selected <= rd_plan_limited;
+                    if (rd_cmd_row_addr_init_q) begin
+                        rd_cmd_row_addr <= rd_addr_add_sum;
+                        rd_cmd_row_addr_init_q <= 1'b0;
+                    end
                 end
                 RD_ISSUE_COMMIT: begin
                     rd_araddr_r <= rd_plan_addr;
                     rd_arlen_r <= 8'(rd_plan_selected - beat_count_t'(1));
-                    rd_follow_addr <= rd_plan_next_addr_sum[REG_WIDTH-1:0];
+                    rd_follow_addr <= rd_addr_add_sum;
                     rd_follow_beats <= rd_plan_remaining - rd_plan_selected;
-                    if (REG_WIDTH == 32) rd_cmd_next_lo_q <= {1'b0, rd_cmd_row_addr[15:0]} + {1'b0, rd_cfg_row_stride[15:0]};
                 end
                 RD_ISSUE_WAIT: begin
                     if (!rd_ar_hs && !rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
@@ -926,7 +891,7 @@ module axi_linear_block_dma #(
                         rd_plan_has_rows <= 1'b1;
                         if (rd_follow_beats == '0) begin
                             rd_cmd_row_cnt <= rd_cmd_row_cnt + row_count_t'(1);
-                            rd_cmd_row_addr <= rd_cmd_next_addr;
+                            rd_cmd_row_addr <= rd_addr_add_sum;
                         end
                     end
                 end
@@ -1042,16 +1007,38 @@ module axi_linear_block_dma #(
     // 有效列数高段判零在入队时预计算并随上下文保存。
     assign rd_rsp_columns_high_zero = rd_head.valid_cols_high_zero;
 
-    // 跨字读取先连接相邻两个总线字，再按字节偏移选择连续数据。
+    // 跨字读取连接相邻两个总线字；64 位总线直接映射 8:1 字节多路器（rd_rsp_offset==0 对应 m_axi_rdata），省去桶形移位器+2:1 选通。
     assign rd_rsp_joined_data = {m_axi_rdata, rd_rsp_prev_data};
-    assign rd_rsp_shifted_data = rd_rsp_joined_data >> {rd_rsp_offset, 3'b000};
-    always_comb begin
-        rd_rsp_logical_beat_comb = rd_rsp_beat_cnt[COL_W-1:0];
-        rd_rsp_aligned_data_comb = m_axi_rdata;
-        if (rd_rsp_cross) begin
-            rd_rsp_logical_beat_comb = rd_rsp_prev_beat_cnt[COL_W-1:0];
-            rd_rsp_aligned_data_comb = rd_rsp_shifted_data[BUS_WIDTH-1:0];
+    assign rd_rsp_logical_beat_comb = rd_rsp_cross ?
+        rd_rsp_prev_beat_cnt[COL_W-1:0] : rd_rsp_beat_cnt[COL_W-1:0];
+    if (BYTE_PER_BEAT == 8 && ADDR_LSB == 3) begin : g_rd_rsp_align_64b
+        // 两级共享字节对齐：先按 rd_rsp_offset[2] 粗选 10 字节共享中间窗与 8 字节零偏窗，再按 [1:0] 4:1 精选。
+        logic [7:0] rd_sel0_byte [8];
+        logic [7:0] rd_sel_mid_byte [11];
+        assign rd_rsp_shifted_data = '0;
+        assign rd_sel_mid_byte[0] = 8'd0;
+        for (genvar k = 0; k < 8; k++) begin : g_rd_sel0
+            assign rd_sel0_byte[k] = rd_rsp_offset[2] ?
+                rd_rsp_joined_data[8*(k+4) +: 8] : m_axi_rdata[8*k +: 8];
         end
+        for (genvar k = 1; k <= 10; k++) begin : g_rd_sel_mid
+            assign rd_sel_mid_byte[k] = rd_rsp_offset[2] ?
+                rd_rsp_joined_data[8*(k+4) +: 8] : rd_rsp_joined_data[8*k +: 8];
+        end
+        for (genvar b = 0; b < 8; b++) begin : g_byte
+            always_comb begin
+                case (rd_rsp_offset[1:0])
+                    2'd0: rd_rsp_aligned_data_comb[8*b +: 8] = rd_sel0_byte[b];
+                    2'd1: rd_rsp_aligned_data_comb[8*b +: 8] = rd_sel_mid_byte[b+1];
+                    2'd2: rd_rsp_aligned_data_comb[8*b +: 8] = rd_sel_mid_byte[b+2];
+                    default: rd_rsp_aligned_data_comb[8*b +: 8] = rd_sel_mid_byte[b+3];
+                endcase
+            end
+        end
+    end else begin : g_rd_rsp_align_gen
+        assign rd_rsp_shifted_data = rd_rsp_joined_data >> {rd_rsp_offset, 3'b000};
+        assign rd_rsp_aligned_data_comb = rd_rsp_cross ?
+            rd_rsp_shifted_data[BUS_WIDTH-1:0] : m_axi_rdata;
     end
     assign rd_rsp_col_base_comb = rd_head.use_16bits ?
         (rd_rsp_logical_beat_comb << $clog2(ELEM_PER_BEAT_S16)) :
@@ -1138,7 +1125,6 @@ module axi_linear_block_dma #(
     logic [REG_WIDTH-1:0] wr_cmd_row_addr_cur;
     logic [REG_WIDTH-1:0] wr_cmd_cur_addr;
     beat_count_t wr_cmd_rem_last_beat;
-    logic [16:0] wr_cmd_next_lo_q;
     logic [11:0] wr_data_row_addr_cur;
     logic [12-ADDR_LSB-1:0] wr_data_page_offset;
     beat_count_t wr_data_rem_last_beat;
@@ -1150,22 +1136,10 @@ module axi_linear_block_dma #(
     logic wr_data_active;
     logic [WR_OUTS_W-1:0] wr_outstanding_cnt;
     logic [WR_OUTS_W-1:0] wr_pending_data_cnt;
-    // 相邻计数提前并行形成，握手条件仅选择已经计算的结果。
+    // 原生窄位宽加一/减一，由综合器直接打包至 LUT/CARRY4。
     logic [WR_OUTS_W-1:0] wr_pending_increment, wr_pending_decrement;
-    logic [WR_OUTS_W-1:0] wr_pending_inc_bits, wr_pending_dec_bits;
-    assign wr_pending_inc_bits[0] = ~wr_pending_data_cnt[0];
-    assign wr_pending_dec_bits[0] = ~wr_pending_data_cnt[0];
-    for (genvar bit_index = 1; bit_index < WR_OUTS_W; bit_index++) begin : g_pending_count
-        assign wr_pending_inc_bits[bit_index] = wr_pending_data_cnt[bit_index] ^
-            (&wr_pending_data_cnt[bit_index-1:0]);
-        assign wr_pending_dec_bits[bit_index] = wr_pending_data_cnt[bit_index] ^
-            !(|wr_pending_data_cnt[bit_index-1:0]);
-    end
-    always_comb begin
-        wr_pending_increment = wr_pending_inc_bits;
-        wr_pending_decrement = wr_pending_dec_bits;
-
-    end
+    assign wr_pending_increment = wr_pending_data_cnt + WR_OUTS_W'(1);
+    assign wr_pending_decrement = wr_pending_data_cnt - WR_OUTS_W'(1);
     logic wr_done_r;
     logic wr_error_r;
     logic wr_abort;
@@ -1173,33 +1147,19 @@ module axi_linear_block_dma #(
     logic [BUS_WIDTH-1:0] wr_abort_hold_data;
     logic [BUS_WIDTH/8-1:0] wr_abort_hold_mask;
 
-    logic [REG_WIDTH-1:0] wr_cmd_next_addr;
     logic [11:0] wr_data_next_addr_12b;
-    logic [REG_WIDTH-1:0] wr_cmd_step_addr;
     beat_count_t wr_aw_beats;
+    logic wr_aw_row_last;
+    logic [REG_WIDTH-1:0] wr_addr_add_a, wr_addr_add_b, wr_addr_add_sum;
     assign wr_aw_beats = beat_count_t'(m_axi_awlen_int) + beat_count_t'(1);
+    assign wr_aw_row_last = (beat_count_t'(m_axi_awlen_int) == wr_cmd_rem_last_beat);
     // 写数据侧仅需 4 KiB 页内 12 位地址即可确定页偏移与跨字状态（3 级 CARRY4）。
     assign wr_data_next_addr_12b = wr_data_row_addr_cur + wr_cfg_row_stride[11:0];
 
-    if (REG_WIDTH == 32) begin : g_wr_addr_csel
-        // wr_cmd_next_addr: 在发送 AW 有效周期提前寄存低 16 位和，握手周期仅执行高 16 位加法（4 级 CARRY4）。
-        assign wr_cmd_next_addr = {
-            wr_cmd_row_addr_cur[31:16] + wr_cfg_row_stride[31:16] + {15'd0, wr_cmd_next_lo_q[16]},
-            wr_cmd_next_lo_q[15:0]
-        };
-
-        // wr_cmd_step_addr: 直接将 +1 融入低段拍地址加法，消除串行 CARRY4
-        logic [16-ADDR_LSB:0] wr_step_lo;
-        logic [15:0] wr_step_hi1;
-        assign wr_step_lo = {1'b0, wr_cmd_cur_addr[15:ADDR_LSB]} +
-            (17-ADDR_LSB)'(m_axi_awlen_int) + (17-ADDR_LSB)'(1);
-        assign wr_step_hi1 = wr_cmd_cur_addr[31:16] + 16'd1;
-        assign wr_cmd_step_addr = {wr_step_lo[16-ADDR_LSB] ? wr_step_hi1 : wr_cmd_cur_addr[31:16],
-            wr_step_lo[15-ADDR_LSB:0], {ADDR_LSB{1'b0}}};
-    end else begin : g_wr_addr_plain
-        assign wr_cmd_next_addr = wr_cmd_row_addr_cur + wr_cfg_row_stride;
-        assign wr_cmd_step_addr = wr_cmd_cur_addr + (REG_WIDTH'(wr_aw_beats) << ADDR_LSB);
-    end
+    // 写地址换行步进与行内分段步进互斥，复用同一原生 32 位 CARRY4 加法器。
+    assign wr_addr_add_a = wr_aw_row_last ? wr_cmd_row_addr_cur : wr_cmd_cur_addr;
+    assign wr_addr_add_b = wr_aw_row_last ? wr_cfg_row_stride : (REG_WIDTH'(wr_aw_beats) << ADDR_LSB);
+    assign wr_addr_add_sum = wr_addr_add_a + wr_addr_add_b;
 
     // 中止期间保留已有效且正在等待接收的写数据拍。
     // 后续已接收写地址对应的突发使用零字节使能完成，不再等待上游数据。
@@ -1323,12 +1283,17 @@ module axi_linear_block_dma #(
         for (genvar lane = 0; lane < 8; lane++) begin : g_wr_byte_sel
             wire belongs_to_tail = (lane < 7) && (wr_row_offset > 3'(lane));
             wire use_tail_byte   = wr_tail_beat || belongs_to_tail;
-            assign wr_aligned_wdata[8*lane +: 8] = use_tail_byte ?
-                wr_tail_data[8*lane +: 8] : wr_rot_data[8*lane +: 8];
+            if (lane < 7) begin : g_tail_lane
+                assign wr_aligned_wdata[8*lane +: 8] = use_tail_byte ?
+                    wr_tail_data[8*lane +: 8] : wr_rot_data[8*lane +: 8];
+            end else begin : g_top_lane
+                // lane 7 永不进入尾缓冲（wr_tail_mask[7] 恒为 0），直接透传旋转字节。
+                assign wr_aligned_wdata[8*lane +: 8] = wr_rot_data[8*lane +: 8];
+            end
             assign wr_aligned_wstrb[lane] = use_tail_byte ?
                 wr_tail_mask[lane] : wr_rot_mask[lane];
-            assign wr_shifted_data[BUS_WIDTH+8*lane +: 8] = belongs_to_tail ?
-                wr_rot_data[8*lane +: 8] : 8'd0;
+            // 尾数据仅在 wr_tail_mask 置位字节上有效，省去 56 位 belongs_to_tail 与门。
+            assign wr_shifted_data[BUS_WIDTH+8*lane +: 8] = wr_rot_data[8*lane +: 8];
             assign wr_shifted_mask[BYTE_PER_BEAT+lane] = belongs_to_tail ?
                 wr_rot_mask[lane] : 1'b0;
         end
@@ -1477,7 +1442,6 @@ module axi_linear_block_dma #(
             wr_cmd_cur_addr <= {wr_base_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
             wr_cmd_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
                 beat_count_t'(wr_base_addr[ADDR_LSB-1:0] != '0);
-            wr_cmd_next_lo_q <= '0;
             wr_data_row_addr_cur <= wr_base_addr[11:0];
             wr_data_page_offset <= wr_base_addr[11:ADDR_LSB];
             wr_data_rem_last_beat <= beat_count_t'(wr_burst_len_m1) +
@@ -1485,24 +1449,21 @@ module axi_linear_block_dma #(
             wr_row_end_q <= (wr_burst_len_m1 == 8'd0) && (wr_base_addr[ADDR_LSB-1:0] == '0);
             wr_segment_beat_cnt <= '0;
             wr_segment_last_beat <= '0;
-            wr_tail_data   <= '0;
             wr_tail_mask   <= '0;
         end else if (wr_active && !wr_done_r) begin
             if (wr_aw_hs) begin
-                if (beat_count_t'(m_axi_awlen_int) == wr_cmd_rem_last_beat) begin
+                wr_cmd_cur_addr <= {wr_addr_add_sum[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
+                if (wr_aw_row_last) begin
                     wr_cmd_row_cnt <= wr_cmd_row_cnt + write_row_count_t'(1);
-                    wr_cmd_row_addr_cur <= wr_cmd_next_addr;
-                    wr_cmd_cur_addr <= {wr_cmd_next_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};
-                    wr_cmd_rem_last_beat <= (wr_cmd_next_addr[ADDR_LSB-1:0] != '0) ?
+                    wr_cmd_row_addr_cur <= wr_addr_add_sum;
+                    wr_cmd_rem_last_beat <= (wr_addr_add_sum[ADDR_LSB-1:0] != '0) ?
                         wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
                 end else begin
-                    wr_cmd_cur_addr <= wr_cmd_step_addr;
                     wr_cmd_rem_last_beat <= wr_cmd_rem_last_beat - wr_aw_beats;
                 end
             end else if (!m_axi_awvalid_int && wr_can_issue_aw) begin
                 m_axi_awaddr_int  <= wr_cmd_cur_addr;
                 m_axi_awlen_int   <= 8'(wr_selected_last_beat[0]);
-                if (REG_WIDTH == 32) wr_cmd_next_lo_q <= {1'b0, wr_cmd_row_addr_cur[15:0]} + {1'b0, wr_cfg_row_stride[15:0]};
             end
 
             if (wr_can_start_data) begin
@@ -1527,7 +1488,6 @@ module axi_linear_block_dma #(
                         wr_cfg_burst_len_p1 : wr_cfg_burst_len_ext;
                     wr_row_end_q <= (wr_cfg_burst_len_m1 == 8'd0) &&
                         (wr_data_next_addr_12b[ADDR_LSB-1:0] == '0);
-                    wr_tail_data   <= '0;
                     wr_tail_mask   <= '0;
                 end else begin
                     wr_data_page_offset <= wr_data_page_offset + (12-ADDR_LSB)'(1);

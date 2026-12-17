@@ -3,15 +3,14 @@
 
 // ============================================================================
 // 模块名称: conv_im2col_cache
-// 功能概述: conv_im2col_frontend 专用时序优化输入缓存引擎（基于 conv_windowed_cache）。
+// 功能概述: conv_im2col_frontend 专用时序与面积优化输入缓存引擎（基于 conv_windowed_cache）。
 //           - 1-bit PLRU 2-way 组相联（支持 WAYS=1 退化为 Direct-Mapped）。
 //           - 0 周期开销时序与面积压缩：
 //             1) req_accept_blocked 代数化简，彻底切除 fill_line_addr_q 比较与 fill_retire_direct；
-//             2) 3-bit 分组平衡 Tag 比较，避免综合工具级联深层 MUXF7/MUXF8；
-//             3) 解耦 valid_q / plru_q 读地址与写使能（独立 meta_rd_set），消除 22 级深路径；
-//             4) 并行计算 demand/prefetch 裁剪边界并在末端 2:1 选择，消除 19 级 fill_req_bytes 路径；
-//             5) cfg 阶段预计算 end_m_1line_q / end_m_2line_q，消除预取越界加后比路径；
-//             6) 控制/有效位与数据/配置/PLRU 寄存器分离，切除数据通路与 PLRU 异步复位，
+//             2) L1 与 Prefetch 互斥共享 Tag 比较器、裁剪器与替换路选择逻辑；
+//             3) 解耦 valid_q / plru_q 读地址与写使能（独立 meta_rd_set），消除深组合路径；
+//             4) cfg 阶段预计算行粒度边界 end_ceil_m1_q / end_ceil_m2_q，缩窄预取比较器位宽；
+//             5) 控制/有效位与数据/配置/PLRU 寄存器分离，切除数据通路与 PLRU 异步复位，
 //                同时按行地址位宽裁剪预取/填充行地址并复用 fill_line_q 派生 set/tag。
 // 时钟复位: 单时钟域 clk，异步低有效复位 rst_n。
 // 综合说明: 100% ASIC-First 可综合 SystemVerilog，全部端口显式声明 wire。
@@ -81,14 +80,14 @@ module conv_im2col_cache #(
   // --------------------------------------------------------------------------
   // 2. 配置寄存器与元数据（valid + 1-bit PLRU）
   // --------------------------------------------------------------------------
-  logic [31:0] base_q;
-  logic [31:0] end_q;
-  logic [31:0] end_m_1line_q;
-  logic [31:0] end_m_2line_q;
-  logic        end_ge_1line_q;
-  logic        end_ge_2line_q;
-  logic        bypass_q;
-  logic        prefetch_q;
+  logic [31:0]       base_q;
+  logic [31:0]       end_q;
+  logic [LINE_W-1:0] end_ceil_m1_q;
+  logic [LINE_W-1:0] end_ceil_m2_q;
+  logic              end_ge_1line_q;
+  logic              end_ge_2line_q;
+  logic              bypass_q;
+  logic              prefetch_q;
 
   logic [SETS-1:0][WAYS-1:0] valid_q;
   logic [SETS-1:0]           plru_q;
@@ -160,11 +159,8 @@ module conv_im2col_cache #(
   logic [SW-1:0]     l1_set;
   logic [TAG_W-1:0]  l1_tag;
   logic [LINE_W-1:0] l1_line_hi;
-  logic [31:0]       l1_line_addr;
   logic [SW-1:0]     pf0_set;
-  logic [SW-1:0]     pf_probe_set;
   logic [TAG_W-1:0]  pf_probe_tag;
-  logic [31:0]       pf_probe_line_addr;
 
   assign req_set = (SETS <= 1) ? SW'(0) : req_addr[LB +: SW];
   if (WORDS_PER_LINE <= 1) begin : g_req_ram_1w
@@ -181,10 +177,9 @@ module conv_im2col_cache #(
     assign req_ram_addr = (SETS <= 1) ? RAM_AW'(req_word_idx) : {req_set, req_word_idx};
   end
 
-  assign l1_set       = (SETS <= 1) ? SW'(0) : l1_addr_q[LB +: SW];
-  assign l1_tag       = l1_addr_q[31 -: TAG_W];
-  assign l1_line_hi   = l1_addr_q[31:LB];
-  assign l1_line_addr = {l1_line_hi, {LB{1'b0}}};
+  assign l1_set     = (SETS <= 1) ? SW'(0) : l1_addr_q[LB +: SW];
+  assign l1_tag     = l1_addr_q[31 -: TAG_W];
+  assign l1_line_hi = l1_addr_q[31:LB];
 
   logic [RAM_AW-1:0] l1_ram_addr;
   if (WORDS_PER_LINE <= 1) begin : g_l1_ram_1w
@@ -201,10 +196,8 @@ module conv_im2col_cache #(
     assign l1_ram_addr = (SETS <= 1) ? RAM_AW'(l1_word_idx) : {l1_set, l1_word_idx};
   end
 
-  assign pf0_set            = (SETS <= 1) ? SW'(0) : pf_addr_q[0][0 +: SW];
-  assign pf_probe_set       = (SETS <= 1) ? SW'(0) : pf_probe_addr_q[0 +: SW];
-  assign pf_probe_tag       = pf_probe_addr_q[LINE_W-1 -: TAG_W];
-  assign pf_probe_line_addr = {pf_probe_addr_q, {LB{1'b0}}};
+  assign pf0_set      = (SETS <= 1) ? SW'(0) : pf_addr_q[0][0 +: SW];
+  assign pf_probe_tag = pf_probe_addr_q[LINE_W-1 -: TAG_W];
 
   // 解耦 L1 元数据读地址：仅依赖 fill_replay_rd_q（寄存器）与 req_set，彻底隔离 tag_rdata -> ram_rd_en_demand
   wire [SW-1:0]   meta_rd_set   = fill_replay_rd_q ? l1_set : req_set;
@@ -253,28 +246,15 @@ module conv_im2col_cache #(
 
   assign fill_busy = (fill_st_q != FILL_IDLE);
 
-  // 平衡分组 Tag 比较（每组 <= 3-bit，显式两级 4-input 规约，压缩 l1_addr_q -> req_ready 级数）
-  localparam int TAG_GROUPS = (TAG_W + 2) / 3;
-  localparam int TAG_HALF   = (TAG_GROUPS + 1) / 2;
-  (* keep = "true" *) wire [WAYS-1:0] l1_eq_lo;
-  (* keep = "true" *) wire [WAYS-1:0] l1_eq_hi;
+  // L1 与 Prefetch 互斥共享 Tag 比较器（pf_launch 恒要求 !l1_valid_q）
+  wire [TAG_W-1:0] cmp_tag = l1_valid_q ? l1_tag : pf_probe_tag;
   for (genvar w = 0; w < WAYS; w++) begin : g_hit_cmp
-    (* keep = "true" *) wire [TAG_GROUPS-1:0] l1_eq_grp;
-    logic [TAG_GROUPS-1:0] pf_eq_grp;
-    for (genvar g = 0; g < TAG_GROUPS; g++) begin : g_tag_grp
-      localparam int LO = g * 3;
-      localparam int HI = ((g * 3 + 2) < TAG_W) ? (g * 3 + 2) : (TAG_W - 1);
-      assign l1_eq_grp[g] = (tag_rdata[w][HI:LO] == l1_tag[HI:LO]);
-      assign pf_eq_grp[g] = (tag_rdata[w][HI:LO] == pf_probe_tag[HI:LO]);
-    end
-    assign l1_eq_lo[w]   = &l1_eq_grp[TAG_HALF-1:0];
-    assign l1_eq_hi[w]   = l1_valid_ways_q[w] && (&l1_eq_grp[TAG_GROUPS-1:TAG_HALF]);
-    assign l1_way_hit[w] = l1_eq_lo[w] && l1_eq_hi[w];
-    assign pf_way_hit[w] = pf_probe_valid_ways_q[w] && (&pf_eq_grp);
+    wire tag_eq = (tag_rdata[w] == cmp_tag);
+    assign l1_way_hit[w] = l1_valid_ways_q[w] && tag_eq;
+    assign pf_way_hit[w] = pf_probe_valid_ways_q[w] && tag_eq;
   end
 
-  wire l1_any_way_hit = (WAYS == 1) ? (l1_eq_lo[0] && l1_eq_hi[0]) :
-                                      ((l1_eq_lo[0] && l1_eq_hi[0]) || (l1_eq_lo[1] && l1_eq_hi[1]));
+  wire l1_any_way_hit = |l1_way_hit;
   assign l1_oob  = l1_valid_q && !fill_replay_rd_q && !l1_in_range_q;
   assign l1_hit  = l1_valid_q && !fill_replay_rd_q && l1_in_range_q && !bypass_q && l1_any_way_hit;
   assign l1_miss = l1_valid_q && !fill_replay_rd_q && l1_in_range_q && (bypass_q || !l1_any_way_hit);
@@ -288,16 +268,7 @@ module conv_im2col_cache #(
     assign l1_hit_data = l1_way_hit[1] ? data_rdata[1] : data_rdata[0];
   end
 
-  // 平衡的 LINE_W 位行地址比较（按 4-bit 分组规约，省去低 LB 位恒零比较）
-  localparam int LINE_NIBS     = (LINE_W + 3) / 4;
-  localparam int LINE_NIB_HALF = (LINE_NIBS + 1) / 2;
-  logic [LINE_NIBS-1:0] line_eq_nib;
-  for (genvar nb = 0; nb < LINE_NIBS; nb++) begin : g_line_eq_nib
-    localparam int NLO = nb * 4;
-    localparam int NHI = ((nb * 4 + 3) < LINE_W) ? (nb * 4 + 3) : (LINE_W - 1);
-    assign line_eq_nib[nb] = (fill_line_q[NHI:NLO] == l1_line_hi[NHI:NLO]);
-  end
-  wire fill_line_eq_l1 = (&line_eq_nib[LINE_NIBS-1:LINE_NIB_HALF]) && (&line_eq_nib[LINE_NIB_HALF-1:0]);
+  wire fill_line_eq_l1 = (fill_line_q == l1_line_hi);
 
   assign l1_can_retire_hit  = (l1_hit || l1_oob) && (!rsp_valid_q || rsp_ready);
   assign l1_matches_pf_fill = l1_miss && !bypass_q && fill_busy && !fill_for_demand_q && fill_line_eq_l1;
@@ -341,16 +312,13 @@ module conv_im2col_cache #(
 
   assign fill_rsp_word = fill_demand_word_nxt;
 
-  // 代数等价化简的请求接收阻塞条件：
-  // fill_retire_direct 仅在 fill_st_q==FILL_DATA && span_rsp_valid 时成立（该项已恒阻塞），
-  // 且 l1_matches_pf_fill 成立时 l1_valid_q && !l1_can_retire_hit 已恒阻塞，
-  // 因此 req_ready 彻底不依赖 fill_line_eq_l1 / fill_retire_direct / span_rsp_last。
+  // 代数等价化简的请求接收阻塞条件
   wire req_ready_base = !fill_replay_rd_q &&
                         !(fill_busy && fill_for_demand_q) &&
                         !((fill_st_q == FILL_DATA) && span_rsp_valid);
   wire l1_retire_or_idle = !l1_valid_q ||
                            ((!rsp_valid_q || rsp_ready) && (!l1_in_range_q || (!bypass_q && l1_any_way_hit)));
-  assign req_ready       = req_ready_base && l1_retire_or_idle;
+  assign req_ready        = req_ready_base && l1_retire_or_idle;
   assign ram_rd_en_demand = req_valid && req_ready;
 
   wire pf_probe_fire = !fill_busy && !fill_replay_rd_q && !l1_valid_q && !req_valid && !pf_probe_q &&
@@ -455,71 +423,54 @@ module conv_im2col_cache #(
   );
 
   // --------------------------------------------------------------------------
-  // 8. 填充裁剪地址与替换路选择（并行预计算 L1 与 PF 两路裁剪，末端 2:1 选择）
+  // 8. 共享填充裁剪地址与替换路选择（l1_launch_miss 与 pf_launch 由 l1_valid_q 互斥）
   // --------------------------------------------------------------------------
-  logic [WAY_W-1:0]      demand_victim_way;
-  logic [WAY_W-1:0]      pf_victim_way;
-  logic [31:0]           l1_clip_start_c;
-  logic [SPAN_OFF_W-1:0] l1_clip_bytes_c;
-  logic [31:0]           pf_clip_start_c;
-  logic [SPAN_OFF_W-1:0] pf_clip_bytes_c;
+  logic [WAY_W-1:0]      launch_victim_way;
   logic [31:0]           launch_clipped_start;
   logic [SPAN_OFF_W-1:0] launch_clipped_bytes;
 
   always_comb begin
-    logic [31:0]           l1_span_base;
-    logic                  l1_clip_s, l1_clip_e;
-    logic [SPAN_OFF_W-1:0] l1_s_off, l1_e_off;
-    logic                  pf_clip_s, pf_clip_e;
-    logic [SPAN_OFF_W-1:0] pf_s_off, pf_e_off;
+    logic [WAYS-1:0]       victim_valid;
+    logic                  victim_plru;
+    logic                  clip_bypass;
+    logic [LINE_W-1:0]     clip_line_hi;
+    logic [31:0]           clip_span_base;
+    logic                  clip_s, clip_e;
+    logic [SPAN_OFF_W-1:0] s_off, e_off;
+
+    victim_valid = l1_valid_q ? l1_valid_ways_q : pf_probe_valid_ways_q;
+    victim_plru  = l1_valid_q ? l1_plru_q       : pf_probe_plru_q;
 
     if (WAYS == 1) begin
-      demand_victim_way = 1'b0;
-      pf_victim_way     = 1'b0;
+      launch_victim_way = 1'b0;
     end else begin
-      if (!l1_valid_ways_q[0]) begin
-        demand_victim_way = 1'b0;
-      end else if (!l1_valid_ways_q[1]) begin
-        demand_victim_way = 1'b1;
+      if (!victim_valid[0]) begin
+        launch_victim_way = 1'b0;
+      end else if (!victim_valid[1]) begin
+        launch_victim_way = 1'b1;
       end else begin
-        demand_victim_way = l1_plru_q;
-      end
-
-      if (!pf_probe_valid_ways_q[0]) begin
-        pf_victim_way = 1'b0;
-      end else if (!pf_probe_valid_ways_q[1]) begin
-        pf_victim_way = 1'b1;
-      end else begin
-        pf_victim_way = pf_probe_plru_q;
+        launch_victim_way = victim_plru;
       end
     end
 
-    // L1 路径裁剪（仅依赖寄存器 l1_addr_q / base_q / end_q / bypass_q，与 Tag 比较并行）
-    l1_span_base = bypass_q ? {l1_addr_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}} : l1_line_addr;
-    l1_clip_s    = (l1_span_base < base_q);
-    if (bypass_q) begin
-      l1_clip_e = (l1_span_base[31:READ_SHIFT] >= end_q[31:READ_SHIFT]);
-      l1_s_off  = l1_clip_s ? SPAN_OFF_W'(base_q[READ_SHIFT-1:0]) : '0;
-      l1_e_off  = l1_clip_e ? SPAN_OFF_W'(end_q[READ_SHIFT-1:0])  : SPAN_OFF_W'(READ_BYTES);
+    clip_bypass    = l1_valid_q && bypass_q;
+    clip_line_hi   = l1_valid_q ? l1_line_hi : pf_probe_addr_q;
+    clip_span_base = clip_bypass ? {l1_addr_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}} : {clip_line_hi, {LB{1'b0}}};
+    clip_s         = (clip_span_base < base_q);
+    if (LB > READ_SHIFT) begin
+      clip_e = ({clip_line_hi, clip_bypass ? l1_addr_q[LB-1:READ_SHIFT] : {(LB-READ_SHIFT){1'b1}}} >= end_q[31:READ_SHIFT]);
     end else begin
-      l1_clip_e = (l1_line_hi >= end_q[31:LB]);
-      l1_s_off  = l1_clip_s ? SPAN_OFF_W'(base_q[LB-1:0]) : '0;
-      l1_e_off  = l1_clip_e ? SPAN_OFF_W'(end_q[LB-1:0])  : SPAN_OFF_W'(LINE_BYTES);
+      clip_e = (clip_line_hi >= end_q[31:LB]);
     end
-    l1_clip_start_c = l1_clip_s ? base_q : l1_span_base;
-    l1_clip_bytes_c = l1_e_off - l1_s_off;
-
-    // Prefetch 路径裁剪（仅依赖寄存器 pf_probe_addr_q / base_q / end_q，与 Tag 比较并行）
-    pf_clip_s       = (pf_probe_line_addr < base_q);
-    pf_clip_e       = (pf_probe_addr_q >= end_q[31:LB]);
-    pf_s_off        = pf_clip_s ? SPAN_OFF_W'(base_q[LB-1:0]) : '0;
-    pf_e_off        = pf_clip_e ? SPAN_OFF_W'(end_q[LB-1:0])  : SPAN_OFF_W'(LINE_BYTES);
-    pf_clip_start_c = pf_clip_s ? base_q : pf_probe_line_addr;
-    pf_clip_bytes_c = pf_e_off - pf_s_off;
-
-    // 末端单级 2:1 选择
-    launch_clipped_start = l1_launch_miss ? l1_clip_start_c : pf_clip_start_c;
-    launch_clipped_bytes = l1_launch_miss ? l1_clip_bytes_c : pf_clip_bytes_c;
+    if (clip_bypass) begin
+      s_off  = clip_s ? SPAN_OFF_W'(base_q[READ_SHIFT-1:0]) : '0;
+      e_off  = clip_e ? SPAN_OFF_W'(end_q[READ_SHIFT-1:0])  : SPAN_OFF_W'(READ_BYTES);
+    end else begin
+      s_off  = clip_s ? SPAN_OFF_W'(base_q[LB-1:0]) : '0;
+      e_off  = clip_e ? SPAN_OFF_W'(end_q[LB-1:0])  : SPAN_OFF_W'(LINE_BYTES);
+    end
+    launch_clipped_start = clip_s ? base_q : clip_span_base;
+    launch_clipped_bytes = e_off - s_off;
   end
 
   // --------------------------------------------------------------------------
@@ -530,6 +481,8 @@ module conv_im2col_cache #(
   wire              pf_next1_ok   = l1_pf_next1_ok_q;
   wire              pf_next2_ok   = l1_pf_next2_ok_q;
   wire [31:0]       cfg_end_c     = cfg_base + cfg_bytes;
+  wire [LINE_W-1:0] cfg_end_m1_hi = cfg_end_c[31:LB] - LINE_W'(1) + LINE_W'(|cfg_end_c[LB-1:0]);
+  wire [LINE_W-1:0] cfg_end_m2_hi = cfg_end_c[31:LB] - LINE_W'(2) + LINE_W'(|cfg_end_c[LB-1:0]);
 
   // 解耦元数据装载与写使能
   wire meta_ld_en      = fill_replay_rd_q || ram_rd_en_demand;
@@ -582,7 +535,7 @@ module conv_im2col_cache #(
         fill_replay_rd_q <= 1'b0;
       end
 
-      // 显式定值地址译码更新 valid_q（7-bit 定值比较，消除 CARRY4/MUXF8 链）
+      // 显式定值地址译码更新 valid_q
       for (int s = 0; s < SETS; s++) begin
         if (fill_meta_wr_en && (fill_set_q == SW'(s))) begin
           if (fill_way_q == '0) begin
@@ -657,10 +610,10 @@ module conv_im2col_cache #(
     if (cfg_valid && cfg_ready) begin
       base_q         <= cfg_base;
       end_q          <= cfg_end_c;
-      end_ge_1line_q <= (cfg_end_c >= 32'(LINE_BYTES));
-      end_ge_2line_q <= (cfg_end_c >= 32'(2 * LINE_BYTES));
-      end_m_1line_q  <= cfg_end_c - 32'(LINE_BYTES);
-      end_m_2line_q  <= cfg_end_c - 32'(2 * LINE_BYTES);
+      end_ge_1line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (|cfg_end_c[31:LB]) : (cfg_end_c >= 32'(LINE_BYTES));
+      end_ge_2line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (|cfg_end_c[31:LB+1]) : (cfg_end_c >= 32'(2 * LINE_BYTES));
+      end_ceil_m1_q  <= cfg_end_m1_hi;
+      end_ceil_m2_q  <= cfg_end_m2_hi;
       bypass_q       <= cfg_bypass;
       prefetch_q     <= cfg_prefetch && !cfg_bypass;
     end else begin
@@ -709,7 +662,7 @@ module conv_im2col_cache #(
         fill_line_q        <= l1_line_hi;
         fill_req_addr_q    <= launch_clipped_start;
         fill_req_bytes_q   <= launch_clipped_bytes;
-        fill_way_q         <= demand_victim_way;
+        fill_way_q         <= launch_victim_way;
         fill_demand_word_q <= '0;
         if (prefetch_q && !bypass_q) begin
           pf_addr_q[0] <= pf_next1_line;
@@ -720,7 +673,7 @@ module conv_im2col_cache #(
         fill_line_q      <= pf_probe_addr_q;
         fill_req_addr_q  <= launch_clipped_start;
         fill_req_bytes_q <= launch_clipped_bytes;
-        fill_way_q       <= pf_victim_way;
+        fill_way_q       <= launch_victim_way;
       end
 
       if (!pf_probe_q && pf_probe_fire) begin
@@ -732,9 +685,9 @@ module conv_im2col_cache #(
 
       if (ram_rd_en_demand) begin
         l1_addr_q        <= req_addr;
-        l1_in_range_q    <= (req_addr >= {base_q[31:READ_SHIFT], {READ_SHIFT{1'b0}}}) && (req_addr < end_q);
-        l1_pf_next1_ok_q <= end_ge_1line_q && ({req_addr[31:LB], {LB{1'b0}}} < end_m_1line_q);
-        l1_pf_next2_ok_q <= end_ge_2line_q && ({req_addr[31:LB], {LB{1'b0}}} < end_m_2line_q);
+        l1_in_range_q    <= (req_addr[31:READ_SHIFT] >= base_q[31:READ_SHIFT]) && (req_addr < end_q);
+        l1_pf_next1_ok_q <= end_ge_1line_q && (req_addr[31:LB] < end_ceil_m1_q);
+        l1_pf_next2_ok_q <= end_ge_2line_q && (req_addr[31:LB] < end_ceil_m2_q);
       end
     end
   end

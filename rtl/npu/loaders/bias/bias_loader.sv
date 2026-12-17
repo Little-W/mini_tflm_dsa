@@ -109,200 +109,91 @@ module bias_loader #(
     // IS 模式偏置组内读索引自治追踪（原 npu_output_pipeline 追踪逻辑归位）
     // -------------------------------------------------------------------------
     logic [p_is_bias_valid_w-1:0] is_bias_group_rows_target;
-    logic [REG_WIDTH-1:0]         is_bias_group_rows_target_ext;
-    logic [REG_WIDTH-1:0]         is_bias_exec_m_ext;
-    logic [REG_WIDTH-1:0]         is_bias_target_mask_ext;
-    logic [REG_WIDTH-1:0]         is_bias_full_group_base;
-    logic [p_bias_count_bits:0]   is_bias_low_difference;
-    logic [p_bias_mask_groups-1:0] is_bias_mask_group_zero;
-    logic [(p_bias_high_groups > 0 ? p_bias_high_groups : 1)-1:0] is_bias_high_group_zero;
-    logic                         is_bias_rows_less, is_bias_rows_equal, is_bias_rows_fit;
-    logic [REG_WIDTH-1:0]         is_bias_tail_rows_raw;
+    logic [p_is_bias_valid_w-1:0] is_bias_target_mask_lo;
+    logic                         is_bias_target_zero;
+    count_t                       is_bias_m_cnt;
+    count_t                       is_bias_target_mask_ext;
+    count_t                       is_bias_full_group_base;
+    logic                         is_bias_rows_fit;
+    count_t                       is_bias_tail_rows_raw;
     logic [p_is_bias_valid_w-1:0] is_bias_tail_rows_calc;
-    logic [REG_WIDTH-1:0]         is_bias_last_group_base_calc;
+    count_t                       is_bias_last_group_base_calc;
     logic [p_is_bias_valid_w-1:0] is_bias_first_rows_valid;
-    logic [REG_WIDTH-1:0]         is_bias_rem_to_last;
-    logic [REG_WIDTH-1:0]         is_bias_last_group_base;
+    count_t                       is_bias_rem_to_last;
+    count_t                       is_bias_last_group_base;
     logic [p_is_bias_valid_w-1:0] is_bias_last_rows;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_pending;
     logic                         is_bias_next_less;
     logic                         is_bias_current_less;
-    logic [REG_WIDTH-1:0]         is_bias_rem_sub;
+    count_t                       is_bias_rem_sub;
     logic                         is_bias_group_wrap_step;
-    logic [REG_WIDTH-1:0]         is_bias_rem_step;
+    count_t                       is_bias_rem_step;
     logic                         is_bias_group_step_is_last;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_step;
     logic [p_is_bias_row_w-1:0]   is_bias_row_idx;
     logic [p_is_bias_row_w-1:0]   is_bias_read_idx;
     logic [p_is_bias_row_w-1:0]   is_bias_row_increment;
-    logic [p_is_bias_valid_w:0]   is_bias_row_distance;
     logic                         is_bias_row_wrap;
     logic [p_is_bias_row_w-1:0]   is_bias_row_step;
     logic [p_is_bias_row_w-1:0]   is_bias_row_next;
     logic                         group_read_start_int;
 
+    // 与 bias_loader_ctrl 一致按 CNT_W 截断维度 m，收窄 IS 偏置分组剩余行计数与减法位宽。
+    assign is_bias_m_cnt = count_t'(m);
     assign is_bias_group_rows_target = p_is_bias_valid_w'(bias_step_blocks << p_size_shift);
-    assign is_bias_group_rows_target_ext = REG_WIDTH'(is_bias_group_rows_target);
-    assign is_bias_rows_fit = is_bias_rows_less || is_bias_rows_equal;
-
-    unsigned_compare #(.p_width(p_bias_compare_width)) u_bias_rows_bound (
-        .i_a(p_bias_compare_width'(m)),
-        .i_b(p_bias_compare_width'(is_bias_group_rows_target_ext)),
-        .o_less(is_bias_rows_less), .o_equal(is_bias_rows_equal)
-    );
-
-    assign is_bias_exec_m_ext = REG_WIDTH'(m);
-    for (genvar group = 0; group < p_bias_mask_groups; group++) begin : g_bias_mask_zero
-        localparam int unsigned p_first = 4 * group;
-        localparam int unsigned p_bits = (p_bias_count_bits - p_first < 4) ? p_bias_count_bits - p_first : 4;
-        assign is_bias_mask_group_zero[group] = ~|is_bias_group_rows_target_ext[p_first +: p_bits];
-    end
-    for (genvar group = 0; group < p_bias_high_groups; group++) begin : g_bias_high_zero
-        localparam int unsigned p_first = p_bias_count_bits + 4 * group;
-        localparam int unsigned p_bits = (REG_WIDTH - p_first < 4) ? REG_WIDTH - p_first : 4;
-        assign is_bias_high_group_zero[group] = ~|is_bias_exec_m_ext[p_first +: p_bits];
-    end
-    if (p_bias_high_groups == 0) begin : g_bias_no_high_bits
-        assign is_bias_high_group_zero = '1;
+    if (CNT_W > p_is_bias_valid_w) begin : g_bias_rows_fit_narrow
+        assign is_bias_rows_fit = (~|is_bias_m_cnt[CNT_W-1:p_is_bias_valid_w]) &&
+            (is_bias_m_cnt[p_is_bias_valid_w-1:0] <= is_bias_group_rows_target);
+        assign is_bias_target_zero = (is_bias_group_rows_target == '0);
+        assign is_bias_target_mask_lo = is_bias_group_rows_target - p_is_bias_valid_w'(1);
+        assign is_bias_target_mask_ext = {
+            {(CNT_W - p_is_bias_valid_w){is_bias_target_zero}},
+            is_bias_target_mask_lo
+        };
+    end else begin : g_bias_rows_fit_gen
+        assign is_bias_rows_fit = (is_bias_m_cnt <= count_t'(is_bias_group_rows_target));
+        assign is_bias_target_zero = (is_bias_group_rows_target == '0);
+        assign is_bias_target_mask_lo = is_bias_group_rows_target - p_is_bias_valid_w'(1);
+        assign is_bias_target_mask_ext = count_t'(is_bias_target_mask_lo);
     end
 
-`ifdef SYNTHESIS
-    logic is_bias_target_zero;
-    npu_output_bias_mask #(.p_width(p_bias_count_bits)) u_bias_target_mask (
-        .i_target(is_bias_group_rows_target_ext[p_bias_count_bits-1:0]),
-        .o_mask(is_bias_target_mask_ext[p_bias_count_bits-1:0]),
-        .o_zero(is_bias_target_zero)
-    );
-    if (REG_WIDTH > p_bias_count_bits) begin : g_bias_mask_high
-        assign is_bias_target_mask_ext[REG_WIDTH-1:p_bias_count_bits] =
-            {(REG_WIDTH - p_bias_count_bits){is_bias_target_zero}};
-    end
-`else
-    for (genvar bit_idx = 0; bit_idx < p_bias_count_bits; bit_idx++) begin : g_bias_mask_low
-        if (bit_idx == 0) begin : g_first
-            assign is_bias_target_mask_ext[bit_idx] = ~is_bias_group_rows_target_ext[bit_idx];
-        end else if (bit_idx < 4) begin : g_low
-            assign is_bias_target_mask_ext[bit_idx] = is_bias_group_rows_target_ext[bit_idx] ^
-                (~|is_bias_group_rows_target_ext[bit_idx-1:0]);
-        end else if (bit_idx % 4 == 0) begin : g_boundary
-            assign is_bias_target_mask_ext[bit_idx] = is_bias_group_rows_target_ext[bit_idx] ^
-                (&is_bias_mask_group_zero[bit_idx/4-1:0]);
-        end else begin : g_later
-            assign is_bias_target_mask_ext[bit_idx] = is_bias_group_rows_target_ext[bit_idx] ^
-                ((&is_bias_mask_group_zero[bit_idx/4-1:0]) &&
-                 (~|is_bias_group_rows_target_ext[4*(bit_idx/4) +: bit_idx%4]));
-        end
-    end
-    if (REG_WIDTH > p_bias_count_bits) begin : g_bias_mask_high
-        assign is_bias_target_mask_ext[REG_WIDTH-1:p_bias_count_bits] =
-            {(REG_WIDTH - p_bias_count_bits){is_bias_group_rows_target_ext == REG_WIDTH'(0)}};
-    end
-`endif
-
-    assign is_bias_low_difference =
-        {1'b0, is_bias_exec_m_ext[p_bias_count_bits-1:0]} -
-        {1'b0, is_bias_group_rows_target_ext[p_bias_count_bits-1:0]};
-    assign is_bias_full_group_base[p_bias_count_bits-1:0] =
-        is_bias_low_difference[p_bias_count_bits-1:0];
-
-    for (genvar group = p_bias_count_bits; group < REG_WIDTH; group += 8) begin : g_bias_high
-        localparam int unsigned p_bits = (REG_WIDTH - group < 8) ? REG_WIDTH - group : 8;
-        logic [p_bits-1:0] decremented;
-        logic borrow;
-        logic low_nibble_zero;
-        if (p_bits > 4) begin : g_low_nibble
-            assign low_nibble_zero = ~|is_bias_exec_m_ext[group +: 4];
-        end else begin : g_short_group
-            assign low_nibble_zero = 1'b0;
-        end
-        for (genvar bit_idx = 0; bit_idx < p_bits; bit_idx++) begin : g_bit
-            if (bit_idx == 0) begin : g_first
-                assign decremented[bit_idx] = ~is_bias_exec_m_ext[group+bit_idx];
-            end else if (bit_idx <= 4) begin : g_low
-                assign decremented[bit_idx] = is_bias_exec_m_ext[group+bit_idx] ^
-                    (~|is_bias_exec_m_ext[group +: bit_idx]);
-            end else begin : g_high
-                assign decremented[bit_idx] = is_bias_exec_m_ext[group+bit_idx] ^
-                    (low_nibble_zero && (~|is_bias_exec_m_ext[group+4 +: bit_idx-4]));
-            end
-        end
-        if (group == p_bias_count_bits) begin : g_first_borrow
-            assign borrow = is_bias_low_difference[p_bias_count_bits];
-        end else begin : g_later_borrow
-            assign borrow = is_bias_low_difference[p_bias_count_bits] &&
-                (&is_bias_high_group_zero[(group-p_bias_count_bits)/4-1:0]);
-        end
-        assign is_bias_full_group_base[group +: p_bits] = borrow ?
-            decremented : is_bias_exec_m_ext[group +: p_bits];
-    end
-
-    assign is_bias_tail_rows_raw = m & is_bias_target_mask_ext;
-    assign is_bias_tail_rows_calc = (is_bias_tail_rows_raw == '0)
+    assign is_bias_full_group_base = is_bias_m_cnt - count_t'(is_bias_group_rows_target);
+    assign is_bias_tail_rows_raw   = is_bias_m_cnt & is_bias_target_mask_ext;
+    assign is_bias_tail_rows_calc  = (is_bias_tail_rows_raw == '0)
         ? is_bias_group_rows_target
         : is_bias_tail_rows_raw[p_is_bias_valid_w-1:0];
+    assign is_bias_last_group_base_calc = is_bias_rows_fit ? count_t'(0) :
+        (is_bias_tail_rows_raw == count_t'(0)) ? is_bias_full_group_base :
+        (is_bias_m_cnt & ~count_t'(is_bias_target_mask_lo));
 
-`ifdef SYNTHESIS
-    assign is_bias_last_group_base_calc[p_bias_count_bits-1:0] = is_bias_rows_fit ? '0 :
-        (is_bias_tail_rows_raw == '0) ? is_bias_full_group_base[p_bias_count_bits-1:0] :
-        (is_bias_exec_m_ext[p_bias_count_bits-1:0] &
-         ~p_bias_count_bits'(p_is_bias_valid_w'(is_bias_target_mask_ext)));
-    if (REG_WIDTH > p_bias_count_bits) begin : g_bias_last_high
-        localparam int unsigned p_high_width = REG_WIDTH - p_bias_count_bits;
-        logic [p_high_width-1:0] decremented;
-        logic unused_high_zero;
-        logic decrement_selected;
-        npu_output_bias_mask #(.p_width(p_high_width)) u_decrement (
-            .i_target(is_bias_exec_m_ext[REG_WIDTH-1:p_bias_count_bits]),
-            .o_mask(decremented), .o_zero(unused_high_zero)
-        );
-        assign decrement_selected = (is_bias_tail_rows_raw == '0) &&
-            is_bias_low_difference[p_bias_count_bits];
-        assign is_bias_last_group_base_calc[REG_WIDTH-1:p_bias_count_bits] =
-            is_bias_rows_fit ? '0 : decrement_selected ? decremented :
-            is_bias_exec_m_ext[REG_WIDTH-1:p_bias_count_bits];
-    end
-`else
-    assign is_bias_last_group_base_calc = is_bias_rows_fit ? REG_WIDTH'(0) :
-        (is_bias_tail_rows_raw == REG_WIDTH'(0)) ? is_bias_full_group_base :
-        (is_bias_exec_m_ext & ~REG_WIDTH'(p_is_bias_valid_w'(is_bias_target_mask_ext)));
-`endif
-
-    assign is_bias_first_rows_valid = (m == '0) ? p_is_bias_valid_w'(1) :
-        !is_bias_rows_fit ? is_bias_group_rows_target : m[p_is_bias_valid_w-1:0];
+    assign is_bias_first_rows_valid = (is_bias_m_cnt == '0) ? p_is_bias_valid_w'(1) :
+        !is_bias_rows_fit ? is_bias_group_rows_target : is_bias_m_cnt[p_is_bias_valid_w-1:0];
 
     // 维护到末组基址的剩余行数，用高位或归约+窄位宽比较替代全宽加法后串联全宽比较。
-    assign is_bias_current_less = (is_bias_rem_to_last != REG_WIDTH'(0));
-    assign is_bias_next_less    = (|is_bias_rem_to_last[REG_WIDTH-1:p_is_bias_valid_w]) ||
-        (is_bias_rem_to_last[p_is_bias_valid_w-1:0] > is_bias_rows_valid);
-    assign is_bias_rem_sub      = is_bias_rem_to_last - REG_WIDTH'(is_bias_rows_valid);
+    assign is_bias_current_less = (is_bias_rem_to_last != count_t'(0));
+    if (CNT_W > p_is_bias_valid_w) begin : g_bias_next_less_narrow
+        assign is_bias_next_less = (|is_bias_rem_to_last[CNT_W-1:p_is_bias_valid_w]) ||
+            (is_bias_rem_to_last[p_is_bias_valid_w-1:0] > is_bias_rows_valid);
+    end else begin : g_bias_next_less_gen
+        assign is_bias_next_less = (is_bias_rem_to_last > count_t'(is_bias_rows_valid));
+    end
+    assign is_bias_rem_sub      = is_bias_rem_to_last - count_t'(is_bias_rows_valid);
 
     assign is_bias_group_wrap_step = !is_bias_current_less;
     assign is_bias_rem_step = is_bias_group_wrap_step ? is_bias_last_group_base :
-        (is_bias_next_less ? is_bias_rem_sub : REG_WIDTH'(0));
+        (is_bias_next_less ? is_bias_rem_sub : count_t'(0));
     assign is_bias_group_step_is_last = is_bias_group_wrap_step ?
-        (is_bias_last_group_base == REG_WIDTH'(0)) : !is_bias_next_less;
+        (is_bias_last_group_base == count_t'(0)) : !is_bias_next_less;
     assign is_bias_rows_valid_step = is_bias_group_step_is_last ? is_bias_last_rows : is_bias_group_rows_target;
 
-    always_comb begin
-        is_bias_read_idx = is_bias_row_idx;
-        if (is_mode && ia_row_valid) begin
-            if (is_bias_row_wrap)
-                is_bias_read_idx = '0;
-            else
-                is_bias_read_idx = is_bias_row_idx + 1'b1;
-        end
-        if (init_cfg)
-            is_bias_read_idx = '0;
-    end
-
     assign is_bias_row_increment = is_bias_row_idx + p_is_bias_row_w'(1);
-    assign is_bias_row_distance = {1'b0, is_bias_rows_valid} +
-        ~((p_is_bias_valid_w + 1)'(is_bias_row_idx));
-    assign is_bias_row_wrap = (is_bias_rows_valid <= p_is_bias_valid_w'(1)) ||
-        is_bias_row_distance[p_is_bias_valid_w] || (is_bias_row_distance == '0);
+    assign is_bias_row_wrap =
+        ((p_is_bias_valid_w + 1)'(is_bias_row_idx) + (p_is_bias_valid_w + 1)'(1)) >=
+        {1'b0, is_bias_rows_valid};
     assign is_bias_row_step = (is_mode && ia_row_valid) ?
         (is_bias_row_wrap ? p_is_bias_row_w'(0) : is_bias_row_increment) : is_bias_row_idx;
+    assign is_bias_read_idx = init_cfg ? p_is_bias_row_w'(0) : is_bias_row_step;
 
     npu_output_bias_row_select #(.p_width(p_is_bias_row_w)) u_bias_row_select (
         .i_step(is_bias_row_step), .i_init(init_cfg), .i_mode(is_mode),
@@ -314,28 +205,21 @@ module bias_loader #(
         else is_bias_row_idx <= is_bias_row_next;
     end
 
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            is_bias_rem_to_last <= '0;
-            is_bias_last_group_base <= '0;
-            is_bias_last_rows <= p_is_bias_valid_w'(1);
+    // IS 偏置分组计数与边界寄存器均在 init_cfg 时初始化，无异步复位以消除 FDCE/FDPE。
+    always_ff @(posedge clk) begin
+        if (init_cfg) begin
+            is_bias_rem_to_last <= is_bias_last_group_base_calc;
+            is_bias_last_group_base <= is_bias_last_group_base_calc;
+            is_bias_last_rows <= is_bias_tail_rows_calc;
             is_bias_rows_valid <= p_is_bias_valid_w'(1);
-            is_bias_rows_valid_pending <= p_is_bias_valid_w'(1);
+            is_bias_rows_valid_pending <= is_bias_first_rows_valid;
         end else begin
-            if (init_cfg) begin
-                is_bias_rem_to_last <= is_bias_last_group_base_calc;
-                is_bias_last_group_base <= is_bias_last_group_base_calc;
-                is_bias_last_rows <= is_bias_tail_rows_calc;
-                is_bias_rows_valid <= p_is_bias_valid_w'(1);
-                is_bias_rows_valid_pending <= is_bias_first_rows_valid;
-            end else begin
-                if (is_mode && bias_switch) begin
-                    is_bias_rem_to_last <= is_bias_rem_step;
-                    is_bias_rows_valid_pending <= is_bias_rows_valid_step;
-                end
-                if (is_mode && send_ia_trigger) begin
-                    is_bias_rows_valid <= is_bias_rows_valid_pending;
-                end
+            if (is_mode && bias_switch) begin
+                is_bias_rem_to_last <= is_bias_rem_step;
+                is_bias_rows_valid_pending <= is_bias_rows_valid_step;
+            end
+            if (is_mode && send_ia_trigger) begin
+                is_bias_rows_valid <= is_bias_rows_valid_pending;
             end
         end
     end
@@ -391,8 +275,12 @@ module bias_loader #(
         end
     endgenerate
 
-    wire [REG_WIDTH-1:0] load_word_row =
-        REG_WIDTH'(dma_wr_row) + REG_WIDTH'(ctrl_dma_row_offset);
+    localparam int unsigned OFFSET_W = $clog2(33'(GROUP_BLOCKS_MAX) + 33'd1);
+    localparam int unsigned LOAD_ROW_W =
+        ((OFFSET_W > $clog2(DMA_SIZE)) ? OFFSET_W : $clog2(DMA_SIZE)) + 1;
+    wire [LOAD_ROW_W-1:0] load_word_row_narrow =
+        LOAD_ROW_W'(dma_wr_row) + LOAD_ROW_W'(ctrl_dma_row_offset[OFFSET_W-1:0]);
+    wire [REG_WIDTH-1:0] load_word_row = REG_WIDTH'(load_word_row_narrow);
 
     bias_loader_buffer #(
         .BUS_WIDTH(BUS_WIDTH),

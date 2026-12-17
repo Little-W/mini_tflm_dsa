@@ -58,39 +58,20 @@ module conv_serial_divmod (
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      busy_q   <= 1'b0;
-      done_q   <= 1'b0;
-      step_q   <= 5'd0;
-      quot_q   <= 32'd0;
-      rem_q    <= 17'd0;
-      div_q    <= 16'd1;
-      div_3x_q <= 18'd3;
+      busy_q <= 1'b0;
+      done_q <= 1'b0;
+      step_q <= 5'd0;
     end else begin
       done_q <= 1'b0;
       if (i_start) begin
-        div_3x_q <= {2'b00, i_divisor} + {1'b0, i_divisor, 1'b0};
-        if ((i_divisor == 16'd0) || (i_dividend < {16'd0, i_divisor})) begin
+        if ((i_divisor == 16'd0) || (i_dividend < {16'd0, i_divisor}) || (i_divisor == 16'd1)) begin
           busy_q <= 1'b0;
           done_q <= 1'b1;
-          quot_q <= 32'd0;
-          rem_q  <= {1'b0, i_dividend[15:0]};
-          div_q  <= i_divisor;
-        end else if (i_divisor == 16'd1) begin
-          busy_q <= 1'b0;
-          done_q <= 1'b1;
-          quot_q <= i_dividend;
-          rem_q  <= 17'd0;
-          div_q  <= 16'd1;
         end else begin
           busy_q <= 1'b1;
           step_q <= 5'd16;
-          quot_q <= i_dividend;
-          rem_q  <= 17'd0;
-          div_q  <= i_divisor;
         end
       end else if (busy_q) begin
-        quot_q <= {quot_q[29:0], q_bits_nxt};
-        rem_q  <= rem_nxt;
         if (step_q == 5'd1) begin
           busy_q <= 1'b0;
           done_q <= 1'b1;
@@ -102,6 +83,28 @@ module conv_serial_divmod (
     end
   end
 
+  always_ff @(posedge clk) begin
+    if (i_start) begin
+      div_3x_q <= {2'b00, i_divisor} + {1'b0, i_divisor, 1'b0};
+      if ((i_divisor == 16'd0) || (i_dividend < {16'd0, i_divisor})) begin
+        quot_q <= 32'd0;
+        rem_q  <= {1'b0, i_dividend[15:0]};
+        div_q  <= i_divisor;
+      end else if (i_divisor == 16'd1) begin
+        quot_q <= i_dividend;
+        rem_q  <= 17'd0;
+        div_q  <= 16'd1;
+      end else begin
+        quot_q <= i_dividend;
+        rem_q  <= 17'd0;
+        div_q  <= i_divisor;
+      end
+    end else if (busy_q) begin
+      quot_q <= {quot_q[29:0], q_bits_nxt};
+      rem_q  <= rem_nxt;
+    end
+  end
+
   assign o_busy      = busy_q;
   assign o_done      = done_q;
   assign o_quotient  = quot_q;
@@ -110,8 +113,8 @@ endmodule
 
 // ============================================================================
 // 模块名称: conv_stream_formatter
-// 功能概述: Stage 2 流式对齐打包器。单份紧凑字节选择 + LANES 路 9-bit 有符号偏置
-//           加法 + S8/S16 复用 + 越界/掩码清零，在缓存命中时维持 1 beat/cycle 满吞吐。
+// 功能概述: Stage 2 流式对齐打包器。共享单份两级字节右旋网络（S8 与 S16 复用同一组旋转字节，
+//           消除 S16 重复的 8:1 字节多路选择器）+ LANES 路 9-bit 有符号偏置加法 + 越界清零。
 // 综合说明: 纯组合逻辑，100% ASIC-First，全部端口显式声明 wire。
 // ============================================================================
 module conv_stream_formatter #(
@@ -128,37 +131,40 @@ module conv_stream_formatter #(
   input  wire signed [15:0]    i_input_offset,
   output wire signed [15:0]    o_data [LANES]
 );
-  logic signed [15:0] lane_out [LANES];
+  logic [7:0] rot_byte [BUS_BYTES];
 
-  always_comb begin
-    for (int l = 0; l < LANES; l++) begin
-      logic [OFF_W:0]    bidx_lo;
-      logic [OFF_W:0]    bidx_hi;
-      logic [7:0]        blo;
-      logic [7:0]        bhi;
-      logic [OFF_W:0]    bidx;
-      logic signed [7:0] s8_val;
-      logic signed [8:0] sum9;
-      bidx_lo     = {1'b0, i_byte_off} + (OFF_W+1)'(l * 2);
-      bidx_hi     = bidx_lo + (OFF_W+1)'(1);
-      blo         = (bidx_lo < (OFF_W+1)'(BUS_BYTES)) ? i_word_data[bidx_lo[OFF_W-1:0]*8 +: 8] : 8'd0;
-      bhi         = (bidx_hi < (OFF_W+1)'(BUS_BYTES)) ? i_word_data[bidx_hi[OFF_W-1:0]*8 +: 8] : 8'd0;
-      bidx        = {1'b0, i_byte_off} + (OFF_W+1)'(l);
-      s8_val      = (bidx < (OFF_W+1)'(BUS_BYTES)) ? $signed(i_word_data[bidx[OFF_W-1:0]*8 +: 8]) : 8'sd0;
-      sum9        = $signed({s8_val[7], s8_val}) + $signed(i_input_offset[8:0]);
-      lane_out[l] = 16'sd0;
-      if (!i_is_pad && i_lane_mask[l]) begin
-        if (i_input_s16) begin
-          lane_out[l] = $signed({bhi, blo});
-        end else begin
-          lane_out[l] = {{7{sum9[8]}}, sum9};
-        end
+  if (BUS_BYTES == 8 && OFF_W == 3) begin : g_rot_64b
+    wire [63:0] rot_hi = i_byte_off[2] ? {i_word_data[31:0], i_word_data[63:32]} : i_word_data;
+    for (genvar k = 0; k < 8; k++) begin : g_b
+      always_comb begin
+        unique case (i_byte_off[1:0])
+          2'd0: rot_byte[k] = rot_hi[8 * ((k + 0) & 7) +: 8];
+          2'd1: rot_byte[k] = rot_hi[8 * ((k + 1) & 7) +: 8];
+          2'd2: rot_byte[k] = rot_hi[8 * ((k + 2) & 7) +: 8];
+          2'd3: rot_byte[k] = rot_hi[8 * ((k + 3) & 7) +: 8];
+        endcase
       end
+    end
+  end else begin : g_rot_gen
+    for (genvar k = 0; k < BUS_BYTES; k++) begin : g_b
+      wire [OFF_W-1:0] bidx = i_byte_off + OFF_W'(k);
+      assign rot_byte[k] = i_word_data[bidx * 8 +: 8];
     end
   end
 
-  for (genvar g = 0; g < LANES; g++) begin : g_out
-    assign o_data[g] = lane_out[g];
+  for (genvar l = 0; l < LANES; l++) begin : g_lane
+    wire signed [7:0]  s8_val = $signed(rot_byte[l % BUS_BYTES]);
+    wire signed [8:0]  sum9   = $signed({s8_val[7], s8_val}) + $signed(i_input_offset[8:0]);
+    wire signed [15:0] s8_ext = {{7{sum9[8]}}, sum9};
+    wire               en     = !i_is_pad && i_lane_mask[l];
+
+    if ((2 * l + 1) < BUS_BYTES) begin : g_s16_capable
+      wire [7:0] blo = rot_byte[2 * l];
+      wire [7:0] bhi = rot_byte[2 * l + 1];
+      assign o_data[l] = en ? (i_input_s16 ? $signed({bhi, blo}) : s8_ext) : 16'sd0;
+    end else begin : g_s8_only
+      assign o_data[l] = en ? s8_ext : 16'sd0;
+    end
   end
 endmodule
 

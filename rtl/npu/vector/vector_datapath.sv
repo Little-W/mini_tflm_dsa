@@ -178,7 +178,7 @@ module vector_softmax #(
     IDLE, FIND_MAX, LUT_REQUEST, LUT_WAIT, NORMALIZE, RECIP_INIT,
     RECIP_ERROR, RECIP_UPDATE, RECIP_SCALE, OUTPUT_MULT, OUTPUT_STORE, FINISH,
     RECIP_INIT_WAIT, RECIP_ERROR_WAIT, RECIP_UPDATE_WAIT, RECIP_ROUND, MULTIPLY_WAIT, LUT_DRAIN,
-    NORMALIZE_COMMIT, MAX_READ, LUT_READ
+    NORMALIZE_COMMIT, MAX_READ, LUT_READ, OUTPUT_SHIFT
   } state_t;
   state_t c_st, reciprocal_return;
   logic signed [31:0] reciprocal_q31;
@@ -202,29 +202,14 @@ module vector_softmax #(
   logic signed [31:0] half_denominator, estimate;
   logic [1:0] iteration;
   logic [3:0] result_shift;
+  logic [3:0] output_shift_cnt;
   logic signed [32:0] reciprocal_quotient_q;
   logic reciprocal_increment_q;
   logic signed [17:0] output_shift_base_q;
-  logic [5:0] leading_zeros;
-  logic [31:0] normalized_minus_one;
-
   logic normalization_invalid;
-  logic norm8_zero;
-  logic [31:0] norm8;
-  logic norm8_zero_q;
-  logic norm4_zero;
-  logic [31:0] norm4;
-  logic norm2_zero;
-  logic [31:0] norm2;
-  logic norm1_zero;
-  logic [31:0] norm1;
   logic signed [32:0] reciprocal_input_quotient;
   logic reciprocal_input_increment;
   logic signed [17:0] output_input_value;
-  logic signed [17:0] output_shift8;
-  logic signed [17:0] output_shift4;
-  logic signed [17:0] output_shift2;
-  logic signed [17:0] output_shift1;
   logic output_increment;
   logic [7:0] output_rounded_byte;
   logic output_above_range;
@@ -243,45 +228,21 @@ module vector_softmax #(
   //! 1. 输入处理
   //! -----------
 
-  // 有效累计值位于 [2^19, 2^31)，所需左移量为一至十二位。
-  // 八位粗移位先寄存，四位、两位和一位细移位在下一周期合并。
+  // 有效累计值位于 [2^19, 2^31)，在 NORMALIZE_COMMIT 中逐拍左移 1 位直至最高位为 1，
+  // 消除 4 级 32 位桶形移位器；输出阶段同理在 OUTPUT_SHIFT 逐拍带粘滞右移 1 位。
   assign normalization_invalid = sum[31] || !(|sum[30:19]);
-  assign norm8_zero = (sum[31:24] == 0);
-  assign norm8 = norm8_zero ? {sum[23:0], 8'b0} : sum;
-  always_ff @(posedge clk) begin
-    if (c_st == NORMALIZE) begin
-      norm8_zero_q <= norm8_zero;
-    end
-  end
-  assign norm4_zero = (half_denominator[31:28] == 4'd0);
-  assign norm4 = norm4_zero ? {half_denominator[27:0], 4'b0} : half_denominator;
-  assign norm2_zero =(norm4[31:30]==0);
-  assign norm2 =norm2_zero ? {norm4[29:0],2'b0} : norm4;
-  assign norm1_zero =!norm2[31];
-  assign norm1 =norm1_zero ? {norm2[30:0],1'b0} : norm2;
-  assign leading_zeros = {2'b00, norm8_zero_q, norm4_zero, norm2_zero, norm1_zero};
-  assign normalized_minus_one={1'b0,norm1[30:0]};
 
   // 接收乘积时保存商、保护位和舍弃位信息，随后寄存阶段完成舍入。
   assign reciprocal_input_quotient = mul_product[63:31];
   assign reciprocal_input_increment = mul_product[30] && ((|mul_product[29:0]) || mul_product[31]);
 
-  // 深度不超过 256 时，输出右移量为 54 至 62。接收边沿先固定移出 48 位，
-  // 后续组合逻辑完成剩余移位；保护位和舍弃位保留最近偶数舍入所需信息。
+  // 深度不超过 256 时，输出右移量为 54 至 62。接收边沿先固定移出 48 位。
   assign output_input_value = {mul_product[63:48], mul_product[47], (|mul_product[46:0])};
-  assign output_shift8 =result_shift[3] ?
-      {{8{output_shift_base_q[17]}},output_shift_base_q[17:9],(|output_shift_base_q[8:0])} : output_shift_base_q;
-  assign output_shift4 =result_shift[2] ?
-      {{4{output_shift8[17]}},output_shift8[17:5],(|output_shift8[4:0])} : output_shift8;
-  assign output_shift2 =result_shift[1] ?
-      {{2{output_shift4[17]}},output_shift4[17:3],(|output_shift4[2:0])} : output_shift4;
-  assign output_shift1 =result_shift[0] ?
-      {output_shift2[17],output_shift2[17:2],(|output_shift2[1:0])} : output_shift2;
-  assign output_increment =output_shift1[1] && (output_shift1[0] || output_shift1[2]);
+  assign output_increment = output_shift_base_q[1] && (output_shift_base_q[0] || output_shift_base_q[2]);
   // 原生八位舍入与饱和判断。
-  assign output_rounded_byte = output_shift1[9:2] + 8'(output_increment);
-  assign output_above_range = (output_shift1[9:2] == 8'd255) ||
-      (output_increment && (output_shift1[9:2] == 8'd254));
+  assign output_rounded_byte = output_shift_base_q[9:2] + 8'(output_increment);
+  assign output_above_range = (output_shift_base_q[9:2] == 8'd255) ||
+      (output_increment && (output_shift_base_q[9:2] == 8'd254));
 
   // 正向饱和条件由舍入前的商确定，原生 32 位递增利用 CARRY4。
   assign reciprocal_above_range = !reciprocal_quotient_q[32] &&
@@ -404,7 +365,9 @@ module vector_softmax #(
             c_st <= NORMALIZE_COMMIT;
           end
         end
-        NORMALIZE_COMMIT: c_st <= RECIP_INIT;
+        NORMALIZE_COMMIT: begin
+          if (half_denominator[31]) c_st <= RECIP_INIT;
+        end
         RECIP_INIT, RECIP_ERROR, RECIP_UPDATE: begin
           c_st <= (MULTIPLIER_LATENCY == 0) ? RECIP_ROUND : MULTIPLY_WAIT;
         end
@@ -413,11 +376,14 @@ module vector_softmax #(
         RECIP_UPDATE_WAIT: c_st <= (iteration == 2'd2) ? RECIP_SCALE : RECIP_ERROR;
         RECIP_ROUND: c_st <= reciprocal_return;
         RECIP_SCALE: c_st <= OUTPUT_MULT;
-        OUTPUT_MULT: c_st <= (MULTIPLIER_LATENCY == 0) ? OUTPUT_STORE : MULTIPLY_WAIT;
+        OUTPUT_MULT: c_st <= (MULTIPLIER_LATENCY == 0) ? OUTPUT_SHIFT : MULTIPLY_WAIT;
         MULTIPLY_WAIT: begin
           if (multiply_wait_count == MW'(1)) begin
-            c_st <= multiply_output ? OUTPUT_STORE : RECIP_ROUND;
+            c_st <= multiply_output ? OUTPUT_SHIFT : RECIP_ROUND;
           end
+        end
+        OUTPUT_SHIFT: begin
+          if (output_shift_cnt == 4'd0) c_st <= OUTPUT_STORE;
         end
         OUTPUT_STORE: begin
           if ((CW'(index) + CW'(1)) < count) c_st <= OUTPUT_MULT;
@@ -458,13 +424,18 @@ module vector_softmax #(
         end
       end
       NORMALIZE: begin
-        half_denominator <= $signed(norm8);
+        half_denominator <= $signed(sum);
+        result_shift <= 4'd2;
       end
       NORMALIZE_COMMIT: begin
-        half_denominator <= {2'b01, normalized_minus_one[30:2],
-            (normalized_minus_one[1] && normalized_minus_one[0])};
-        result_shift <= 4'(7'd66 - {1'b0, leading_zeros});
-        iteration <= '0;
+        if (!half_denominator[31]) begin
+          half_denominator <= {half_denominator[30:0], 1'b0};
+          result_shift <= result_shift - 4'd1;
+        end else begin
+          half_denominator <= {2'b01, half_denominator[30:2],
+              (half_denominator[1] && half_denominator[0])};
+          iteration <= '0;
+        end
       end
       RECIP_INIT: begin
         reciprocal_return <= RECIP_INIT_WAIT;
@@ -507,6 +478,7 @@ module vector_softmax #(
         index <= '0;
       end
       OUTPUT_MULT: begin
+        output_shift_cnt <= result_shift;
         if (MULTIPLIER_LATENCY == 0) begin
           output_shift_base_q <= output_input_value;
         end else begin
@@ -518,9 +490,17 @@ module vector_softmax #(
         if (multiply_wait_count == MW'(1)) begin
           if (multiply_output) begin
             output_shift_base_q <= output_input_value;
+            output_shift_cnt <= result_shift;
           end
         end else begin
           multiply_wait_count <= multiply_wait_count - MW'(1);
+        end
+      end
+      OUTPUT_SHIFT: begin
+        if (output_shift_cnt != 4'd0) begin
+          output_shift_base_q <= {output_shift_base_q[17], output_shift_base_q[17:2],
+              (output_shift_base_q[1] | output_shift_base_q[0])};
+          output_shift_cnt <= output_shift_cnt - 4'd1;
         end
       end
       OUTPUT_STORE: begin
@@ -559,7 +539,7 @@ module vector_softmax #(
     endcase
     if (output_shift_base_q[17]) begin
       out_data_int = -8'sd128;
-    end else if ((|output_shift1[17:10]) || output_above_range) begin
+    end else if ((|output_shift_base_q[17:10]) || output_above_range) begin
       out_data_int = 8'sd127;
     end else begin
       out_data_int = {~output_rounded_byte[7], output_rounded_byte[6:0]};

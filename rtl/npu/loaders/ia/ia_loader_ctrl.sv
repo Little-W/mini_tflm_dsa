@@ -364,13 +364,10 @@ module ia_loader_ctrl #(
 
   // 计数和末项索引形成完整模运算结果，在各自的更新边沿保存。
    count_t l2_group_last_value, w_group_last_value, last_column_value;
-   count_t l1_index_advance, l1_next_index_advance, l2_tile_row_advance;
-   logic [REG_WIDTH-1:0] load_cursor_p0_advance;
+   count_t l2_tile_row_advance;
   assign l2_group_last_value = count_t'(l2_group_num - REG_WIDTH'(1));
   assign w_group_last_value = count_t'(w_groups_total - REG_WIDTH'(1));
   assign last_column_value = count_t'(horizontal_tile_num - REG_WIDTH'(1));
-  assign l1_index_advance = l1_idx + 1;
-  assign l1_next_index_advance = l1_idx_next + 1;
 
   // =====================================================================
   // Loop-boundary flags
@@ -430,18 +427,13 @@ module ia_loader_ctrl #(
     end
   end
 
-  // tile 行列坐标
-  count_t tile_row_idx;
+  // tile 列坐标与 L2 行分块基址
   count_t tile_col_idx;
   count_t l2_tile_row_base;
   assign l2_tile_row_advance = l2_tile_row_base + count_t'(cfg_ia_reuse_num);
-  always_comb begin
-    tile_row_idx = l2_tile_row_base + count_t'(ia_idx);
-    tile_col_idx = l1_idx;
-  end
+  assign tile_col_idx = l1_idx;
 
-  logic is_last_row_tile, is_first_tile;
-  assign is_last_row_tile = (tile_row_idx == count_t'(vertical_tile_num - REG_WIDTH'(1)));
+  logic is_first_tile;
   // 首列标志与列计数器同时更新，部分和帧直接读取保存结果。
 
   logic load_is_last_row_tile;
@@ -510,13 +502,10 @@ module ia_loader_ctrl #(
     end
   end
 
-  // tile 基地址
-  logic [REG_WIDTH-1:0] tile_col_byte_offset;
-  assign tile_col_byte_offset = REG_WIDTH'(tile_col_idx) <<
-      ((cfg_tile_packed ? 2*LOG2_SIZE : LOG2_SIZE) + (cfg_use_16bits ? 1 : 0));
-
-  // prefetch 地址参数
-  assign pf_tile_col_byte_offset = REG_WIDTH'(next_l1_idx) <<
+  // 先选择当前/预取列索引，再共用单套可变移位器生成列字节偏移。
+  count_t sel_load_col_idx;
+  assign sel_load_col_idx = prefetch_active ? next_l1_idx : tile_col_idx;
+  assign pf_tile_col_byte_offset = REG_WIDTH'(sel_load_col_idx) <<
       ((cfg_tile_packed ? 2*LOG2_SIZE : LOG2_SIZE) + (cfg_use_16bits ? 1 : 0));
   always_comb begin
     if (next_group_advances_l2)
@@ -528,17 +517,18 @@ module ia_loader_ctrl #(
    logic [REG_WIDTH-1:0] computed_tile_base;
    logic [REG_WIDTH-1:0] load_row_base_advanced;
   logic [REG_WIDTH-1:0] load_cursor_row_base;
-  logic [REG_WIDTH-1:0] load_cursor_p0;
-  assign load_cursor_p0_advance = load_cursor_p0 + REG_WIDTH'(SIZE);
-  wire [REG_WIDTH-1:0] next_group_p0 =
-      (REG_WIDTH'(l2_tile_row_base) +
-       (next_group_advances_l2 ? cfg_ia_reuse_num : REG_WIDTH'(0))) << LOG2_SIZE;
+  localparam int unsigned P0_TILE_W = COUNT_WIDTH;
+  logic [P0_TILE_W-1:0] load_cursor_p0_tile;
+  wire [P0_TILE_W-1:0] next_group_p0_tile =
+      next_group_advances_l2 ? l2_tile_row_advance : l2_tile_row_base;
+  wire [REG_WIDTH-1:0] load_cursor_p0 = REG_WIDTH'(load_cursor_p0_tile) << LOG2_SIZE;
+  wire [REG_WIDTH-1:0] next_group_p0 = REG_WIDTH'(next_group_p0_tile) << LOG2_SIZE;
   assign o_coord_next_group_p0 = next_group_p0;
   assign o_coord_next_l1 = REG_WIDTH'(next_l1_idx);
   assign load_row_base_advanced = load_cursor_row_base + tile_row_step_b;
   logic [REG_WIDTH-1:0] tile_base_i_base, tile_base_i_step, tile_base_o_address;
   assign tile_base_i_base = load_cursor_row_base;
-  assign tile_base_i_step = prefetch_active ? pf_tile_col_byte_offset : tile_col_byte_offset;
+  assign tile_base_i_step = pf_tile_col_byte_offset;
   assign computed_tile_base = tile_base_o_address;
 
   // 选定列偏移后计算完整地址，部分和并行形成并保留低段进位。
@@ -591,60 +581,24 @@ module ia_loader_ctrl #(
   // 当前 ia_idx 要发送的 slot 是否 valid
   logic send_group_ready_r;
 
-  logic completion_eligible;
-  logic group_ready_reference;
-  logic [3:0] group_ready_cases;
-  logic in_l1_output_after;
-  logic [3:0][1:0] completion_candidates;
-  logic [1:0] completion_qualified, completion_next;
+  logic group_ready_next;
+  logic [1:0] completion_next;
   logic stream_ready_i_eligible, stream_ready_i_clear_output, stream_ready_i_output_active;
   logic stream_ready_i_send_trigger, stream_ready_i_current_valid, stream_ready_i_output_done;
   logic stream_ready_o_valid;
   logic data_stream_eligible;
-  assign completion_eligible = load_state_active && completion_count_ready;
 
-  function automatic logic group_readiness(
-      input logic current_ready, // 已保存的分组就绪标志
-      input logic initializing, // 当前周期清理初始化状态
-      input logic retiring, // 当前输入组完成发送并退休
-      input logic prefetch, // 当前正在预取下一组数据
-      input logic complete, // 已保存计数表明当前装载完成
-      input logic event_ready // 当周期完成事件使当前装载结束
-  );
-    group_readiness = current_ready;
-    if (initializing) begin
-      group_readiness = 1'b0;
-    end else if (retiring) begin
-      group_readiness = prefetch && (complete || event_ready);
-    end else if (!prefetch && (complete || event_ready)) begin
-      group_readiness = 1'b1;
-    end
-  endfunction
-
-  // 装载事件到达前并行形成两种资格，事件仅选择当前周期的最终结果。
   always_comb begin
-    group_ready_reference = group_readiness(send_group_ready_r, state == S_INIT,
-        retirement_l1, prefetch_active, l1_load_complete, l1_load_complete_event);
-    in_l1_output_after = in_l1_output;
-    if (state == S_IDLE || state == S_INIT) begin
-      in_l1_output_after = 1'b0;
-    end else if (send_ia_trigger && ia_data_valid_int) begin
-      in_l1_output_after = 1'b1;
-    end else if (cache_l1_done) begin
-      in_l1_output_after = 1'b0;
+    group_ready_next = send_group_ready_r;
+    if (state == S_INIT) begin
+      group_ready_next = 1'b0;
+    end else if (retirement_l1) begin
+      group_ready_next = prefetch_active && (l1_load_complete || l1_load_complete_event);
+    end else if (!prefetch_active && (l1_load_complete || l1_load_complete_event)) begin
+      group_ready_next = 1'b1;
     end
-    for (int event_case = 0; event_case < 4; event_case++) begin
-      group_ready_cases[event_case] = group_readiness(send_group_ready_r, state == S_INIT,
-          1'(event_case >> 1), prefetch_active, l1_load_complete,
-          event_case[0] ? completion_eligible : 1'b0);
-      completion_candidates[event_case] = {1'b0, group_ready_cases[event_case]};
-    end
-    completion_next = {stream_ready_o_valid && completion_qualified[0], completion_qualified[0]};
+    completion_next = {stream_ready_o_valid && group_ready_next, group_ready_next};
   end
-  ia_completion_select u_completion_candidates (
-      .i_events({retirement_l1, tl_tile_done}), .i_ready(completion_candidates),
-      .o_ready(completion_qualified)
-  );
   // 控制状态和输出活动并行形成发送许可，已选定的分组就绪条件在寄存器前合并。
   assign stream_ready_i_eligible = data_stream_eligible;
   assign stream_ready_i_clear_output = state == S_IDLE || state == S_INIT;
@@ -708,7 +662,10 @@ module ia_loader_ctrl #(
     if (!rst_n)
       can_overlap_prefetch <= 1'b0;
     else if (state == S_IDLE && init_start)
-      can_overlap_prefetch <= (cfg_ia_reuse_num <= (REG_WIDTH'(slot_mask) + REG_WIDTH'(1)) / 2);
+      can_overlap_prefetch <= (REG_WIDTH > SLOT_W) ?
+          ((cfg_ia_reuse_num[REG_WIDTH-1:SLOT_W] == '0) &&
+           ({1'b0, cfg_ia_reuse_num[SLOT_W-1:0]} <= (({1'b0, slot_mask} + (SLOT_W+1)'(1)) >> 1))) :
+          (cfg_ia_reuse_num <= (REG_WIDTH'(slot_mask) + REG_WIDTH'(1)) >> 1);
   end
 
   // 可以进入预取的条件：
@@ -848,8 +805,8 @@ module ia_loader_ctrl #(
   logic load_issue;
   logic [REG_WIDTH-1:0] tl_base_addr_r;
   logic [REG_WIDTH-1:0] tl_row_stride_r;
-  logic [REG_WIDTH-1:0] tl_rows_to_read_r;
-  logic [REG_WIDTH-1:0] tl_valid_cols_r;
+  logic [ROW_CNT_W-1:0] tl_rows_to_read_r;
+  logic [ROW_CNT_W-1:0] tl_valid_cols_r;
   logic [7:0]           tl_burst_len_m1_r;
   logic [SLOT_W-1:0]    tl_slot_id_r;
   logic                 tl_use_16bits_r;
@@ -868,24 +825,18 @@ module ia_loader_ctrl #(
   end
   assign request_unchanged = request_unchanged_r;
   assign request_p0 = load_cursor_p0;
-  assign request_q0 = REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
+  assign request_q0 = REG_WIDTH'(sel_load_col_idx) << LOG2_SIZE;
   // 同组下一块的位置可在当前输入块装载期间提前准备。
-  assign coord_next_in_group = 32'(load_ia_cursor) + 32'd1 < 32'(load_r_target);
+  assign coord_next_in_group =
+      ({1'b0, load_ia_cursor} + (LOAD_CNT_W+1)'(1)) < {1'b0, load_r_target};
   assign coord_next_group_valid = !is_final_l1_group && !prefetch_active;
   assign coord_context_change = prefetch_entering || retirement_l1;
 
   if (p_parallel_request_match) begin : g_request_q0_match
     localparam int unsigned p_coordinate_width = REG_WIDTH - LOG2_SIZE;
     logic [p_coordinate_width-1:0] req_col_sel;
-    logic [p_coordinate_width-1:0] q0_ntarget, q0_csa_s, q0_csa_c;
-    assign req_col_sel = prefetch_active ? p_coordinate_width'(next_l1_idx) : p_coordinate_width'(tile_col_idx);
-    // Carry-free identity: (a + b) == c (mod 2^W) <=> (a + b + ~c) == 2^W - 1 <=> (csa_s ^ csa_c) == '1.
-    assign q0_ntarget = ~request_q0_target;
-    assign q0_csa_s   = req_col_sel ^ request_q0_base ^ q0_ntarget;
-    assign q0_csa_c   = {((req_col_sel[p_coordinate_width-2:0] & request_q0_base[p_coordinate_width-2:0]) |
-                          (req_col_sel[p_coordinate_width-2:0] & q0_ntarget[p_coordinate_width-2:0]) |
-                          (request_q0_base[p_coordinate_width-2:0] & q0_ntarget[p_coordinate_width-2:0])), 1'b0};
-    assign request_q0_matches = &(q0_csa_s ^ q0_csa_c);
+    assign req_col_sel = p_coordinate_width'(sel_load_col_idx);
+    assign request_q0_matches = ((req_col_sel + request_q0_base) == request_q0_target);
   end else begin : g_unused_request_match
     assign request_q0_matches = 1'b0;
   end
@@ -909,12 +860,12 @@ module ia_loader_ctrl #(
   always_ff @(posedge clk) begin
     tl_base_addr_r    <= computed_tile_base;
     tl_p0_int         <= load_cursor_p0;
-    tl_q0_int         <= REG_WIDTH'(prefetch_active ? next_l1_idx : tile_col_idx) << LOG2_SIZE;
+    tl_q0_int         <= REG_WIDTH'(sel_load_col_idx) << LOG2_SIZE;
     tl_group_int      <= REG_WIDTH'(prefetch_active ? next_w_group_idx : w_group_idx);
     tl_row_stride_r   <= cfg_tile_packed ?
         (REG_WIDTH'(SIZE) << (cfg_use_16bits ? 1 : 0)) : cfg_lhs_row_stride_b;
-    tl_rows_to_read_r <= load_rows_cur;
-    tl_valid_cols_r   <= load_cols_cur;
+    tl_rows_to_read_r <= load_rows_cur[ROW_CNT_W-1:0];
+    tl_valid_cols_r   <= load_cols_cur[ROW_CNT_W-1:0];
     tl_burst_len_m1_r <= load_burst_len_m1;
     tl_slot_id_r      <= wr_slot_ptr;
     tl_use_16bits_r   <= cfg_use_16bits;
@@ -924,8 +875,8 @@ module ia_loader_ctrl #(
   assign tl_start       = tl_start_r;
   assign tl_base_addr    = tl_base_addr_r;
   assign tl_row_stride   = tl_row_stride_r;
-  assign tl_rows_to_read = tl_rows_to_read_r;
-  assign tl_valid_cols   = tl_valid_cols_r;
+  assign tl_rows_to_read = REG_WIDTH'(tl_rows_to_read_r);
+  assign tl_valid_cols   = REG_WIDTH'(tl_valid_cols_r);
   assign tl_burst_len_m1 = tl_burst_len_m1_r;
   assign tl_slot_id      = tl_slot_id_r;
   assign tl_use_16bits   = tl_use_16bits_r;
@@ -941,26 +892,26 @@ module ia_loader_ctrl #(
         load_ia_cursor      <= '0;
         load_tiles_done     <= '0;
         load_cursor_row_base <= next_l2_row_base;
-        load_cursor_p0       <= next_group_p0;
+        load_cursor_p0_tile  <= next_group_p0_tile;
         load_l2_is_last     <= next_group_is_last_l2;
       end else if (state == S_INIT) begin
         load_ia_cursor      <= '0;
         load_tiles_done     <= '0;
         load_cursor_row_base <= cfg_lhs_base;
-        load_cursor_p0       <= '0;
+        load_cursor_p0_tile  <= '0;
         load_l2_is_last     <= is_last_l2_group;
       end else if (prefetch_entering) begin
         // 进入预取模式：重置计数器，开始为下一组加载
         load_ia_cursor      <= '0;
         load_tiles_done     <= '0;
         load_cursor_row_base <= next_l2_row_base;
-        load_cursor_p0       <= next_group_p0;
+        load_cursor_p0_tile  <= next_group_p0_tile;
         load_l2_is_last     <= next_group_is_last_l2;
       end else if ((state == S_LOAD || state == S_SEND) && tl_tile_done) begin
         load_tiles_done     <= load_tiles_done + 1;
         load_ia_cursor      <= load_ia_cursor + 1;
         load_cursor_row_base <= load_row_base_advanced;
-        load_cursor_p0       <= load_cursor_p0_advance;
+        load_cursor_p0_tile  <= load_cursor_p0_tile + P0_TILE_W'(1);
       end
     end
   end
@@ -985,7 +936,7 @@ module ia_loader_ctrl #(
 
   always_ff @(posedge clk) begin
     if (tl_tile_done) begin
-      slot_rows_reg[wr_slot_ptr] <= ROW_CNT_W'(tl_rows_to_read_r);
+      slot_rows_reg[wr_slot_ptr] <= tl_rows_to_read_r;
     end
   end
 
@@ -993,11 +944,8 @@ module ia_loader_ctrl #(
   // Cache Block 状态表管理
   // =====================================================================
   for (genvar slot_index = 0; slot_index < SLOT_BLOCKS; slot_index++) begin : g_slot_state
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) begin
-        blk_valid[slot_index] <= 1'b0;
-        blk_busy[slot_index] <= 1'b0;
-      end else if (state == S_INIT) begin
+    always_ff @(posedge clk) begin
+      if (state == S_INIT) begin
         blk_valid[slot_index] <= 1'b0;
         blk_busy[slot_index] <= 1'b0;
       end else begin
@@ -1041,9 +989,9 @@ module ia_loader_ctrl #(
         end else begin
           w_cnt <= '0;
           if (!is_last_l1_group) begin
-            l1_idx <= l1_index_advance;
+            l1_idx <= l1_idx_next;
             is_first_tile <= &l1_idx;
-            l1_idx_next <= l1_next_index_advance;
+            l1_idx_next <= l1_idx_plus2;
             l1_idx_plus2 <= l1_idx_plus2 + count_t'(1);
           end else begin
             l1_idx <= '0;
@@ -1077,35 +1025,27 @@ module ia_loader_ctrl #(
 
   // 一个完整 L1 组对应一个部分和帧，末组按实际尾部行数计算。
   // 预计算末组/常规组行数并在 is_last_l2_group 相同更新边沿寄存输出，实现零周期偏差与零组合逻辑输出延迟。
-  logic [31:0] ps_frame_rows_last_val /* 末 L2 组部分和帧有效行数候选 */;
-  logic [31:0] ps_frame_rows_norm_val /* 非末 L2 组部分和帧有效行数候选 */;
-  logic [31:0] ps_frame_rows_q /* 寄存输出的部分和帧有效行数 */;
+  localparam int unsigned PS_ROWS_W = ((COUNT_WIDTH + LOG2_SIZE) < 32) ? (COUNT_WIDTH + LOG2_SIZE) : 32;
+  logic [PS_ROWS_W-1:0] ps_frame_rows_last_val /* 末 L2 组部分和帧有效行数候选 */;
+  logic [PS_ROWS_W-1:0] ps_frame_rows_norm_val /* 非末 L2 组部分和帧有效行数候选 */;
+  logic [PS_ROWS_W-1:0] ps_frame_rows_q /* 寄存输出的部分和帧有效行数 */;
 
   if (p_precomputed_frame_rows) begin : g_ps_frame_rows_saved
     // 配置接收时已保存尾组行数；运行期间只选择本组对应的已保存结果。
-    assign ps_frame_rows_last_val = cfg_frame_rows_last;
-    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
+    assign ps_frame_rows_last_val = cfg_frame_rows_last[PS_ROWS_W-1:0];
+    assign ps_frame_rows_norm_val = PS_ROWS_W'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE;
   end else if ((SIZE > 1) && ((SIZE & (SIZE-1)) == 0) && (LOG2_SIZE < 32)) begin : g_ps_frame_rows
-    localparam int p_tile_count_width = 32-LOG2_SIZE;
-    logic [p_tile_count_width-1:0] tiles_before_tail;
-    logic [p_tile_count_width-1:0] tail_high;
-    logic [p_tile_count_width-1:0] total_high;
-    logic [31:0] tail_rows;
-    logic unused_tile_borrow;
-    logic unused_row_carry;
-
-    // 完整分块的低位为零，尾部低位可直接连接，避免先减再加传播进位。
-    assign {unused_tile_borrow, tiles_before_tail} =
-        {1'b0, p_tile_count_width'(count_t'(ia_reuse_num_act))} - (p_tile_count_width+1)'(1);
-    assign tail_rows = 32'(rsp_rows_last_tile);
-    assign tail_high = tail_rows[31:LOG2_SIZE];
-    assign {unused_row_carry, total_high} = {1'b0, tiles_before_tail} + {1'b0, tail_high};
-    assign ps_frame_rows_last_val = {total_high, tail_rows[LOG2_SIZE-1:0]};
-    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
+    count_t total_high;
+    // rsp_rows_last_tile in [0..SIZE]: bit LOG2_SIZE is 1 iff full tile (SIZE rows).
+    assign total_high = rsp_rows_last_tile[LOG2_SIZE] ?
+        count_t'(ia_reuse_num_act) :
+        (count_t'(ia_reuse_num_act) - count_t'(1));
+    assign ps_frame_rows_last_val = {total_high, rsp_rows_last_tile[LOG2_SIZE-1:0]};
+    assign ps_frame_rows_norm_val = {count_t'(cfg_ia_reuse_num), {LOG2_SIZE{1'b0}}};
   end else begin : g_ps_frame_rows_general
-    assign ps_frame_rows_last_val = (32'(count_t'(ia_reuse_num_act)) << LOG2_SIZE) -
-        (32'(SIZE) - 32'(rsp_rows_last_tile));
-    assign ps_frame_rows_norm_val = (32'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE);
+    assign ps_frame_rows_last_val = PS_ROWS_W'((32'(count_t'(ia_reuse_num_act)) << LOG2_SIZE) -
+        (32'(SIZE) - 32'(rsp_rows_last_tile)));
+    assign ps_frame_rows_norm_val = PS_ROWS_W'(count_t'(cfg_ia_reuse_num)) << LOG2_SIZE;
   end
 
   always_ff @(posedge clk) begin
@@ -1123,7 +1063,7 @@ module ia_loader_ctrl #(
     end
   end
 
-  assign ps_frame_rows = ps_frame_rows_q;
+  assign ps_frame_rows = 32'(ps_frame_rows_q);
   assign ps_frame_id = 32'(w_cnt);
   assign ps_frame_init = is_first_tile;
   assign ps_frame_final = is_last_l1_group;
@@ -1209,42 +1149,51 @@ module ia_row_step_register #(
     output wire [p_width-1:0] o_group_step /* 已保存的整个复用组地址步长 */
 );
     localparam int p_log2_size = $clog2(p_size);
-    logic [p_width-1:0] tile_step_nxt, group_step_nxt;
-    logic [p_width-1:0] tile_step, group_step;
-    logic [6:0] reuse_factor;
-    logic [p_width-1:0] row_product;
+    localparam int p_hi_w = p_width - p_log2_size;
+    logic [p_hi_w-1:0] tile_hi_nxt, group_hi_nxt;
+    logic [p_hi_w-1:0] tile_hi_q, group_hi_q;
+    logic [p_hi_w-1:0] shift_s1, shift_s2, mul3_hi, mul25_hi;
+    logic reuse_hi_zero, is_pow2, is_25;
+    logic [2:0] sh_amt;
 
-    assign tile_step_nxt = i_tile_packed ?
-        (i_packed_tiles << (2*p_log2_size + (i_use_16bits ? 1 : 0))) :
-        (i_row_stride << p_log2_size);
+    assign tile_hi_nxt = i_tile_packed ?
+        (i_packed_tiles[p_hi_w-1:0] << (p_log2_size + (i_use_16bits ? 1 : 0))) :
+        i_row_stride[p_hi_w-1:0];
 
-    // 复用系数限定为 2 的幂或 25，纯移位加实现，节省 2 个 DSP48E1 并消除 DSP 拥塞
-    assign reuse_factor = 7'd0;
-    assign row_product  = '0;
+    // 复用系数限定为 2 的幂(1..64)或 25，低 p_log2_size 位恒为 0，2 级移位器 + 移位加无 DSP 实现
+    assign reuse_hi_zero = (i_reuse_num[p_width-1:7] == '0);
+    assign is_25 = reuse_hi_zero && (i_reuse_num[6:0] == 7'd25);
+    assign is_pow2 = reuse_hi_zero && (
+        i_reuse_num[6:0] == 7'd1  || i_reuse_num[6:0] == 7'd2  ||
+        i_reuse_num[6:0] == 7'd4  || i_reuse_num[6:0] == 7'd8  ||
+        i_reuse_num[6:0] == 7'd16 || i_reuse_num[6:0] == 7'd32 ||
+        i_reuse_num[6:0] == 7'd64);
+    assign sh_amt[0] = is_pow2 && (i_reuse_num[1] || i_reuse_num[3] || i_reuse_num[5]);
+    assign sh_amt[1] = is_pow2 && (i_reuse_num[2] || i_reuse_num[3] || i_reuse_num[6]);
+    assign sh_amt[2] = is_pow2 && (i_reuse_num[4] || i_reuse_num[5] || i_reuse_num[6]);
+
     always_comb begin
-        group_step_nxt = tile_step_nxt;
-        case (i_reuse_num)
-            p_width'(1):  group_step_nxt = tile_step_nxt;
-            p_width'(2):  group_step_nxt = tile_step_nxt << 1;
-            p_width'(4):  group_step_nxt = tile_step_nxt << 2;
-            p_width'(8):  group_step_nxt = tile_step_nxt << 3;
-            p_width'(16): group_step_nxt = tile_step_nxt << 4;
-            p_width'(25): group_step_nxt = (tile_step_nxt << 4) + (tile_step_nxt << 3) + tile_step_nxt;
-            p_width'(32): group_step_nxt = tile_step_nxt << 5;
-            p_width'(64): group_step_nxt = tile_step_nxt << 6;
-            default: ;
+        case (sh_amt[1:0])
+            2'd0: shift_s1 = tile_hi_nxt;
+            2'd1: shift_s1 = tile_hi_nxt << 1;
+            2'd2: shift_s1 = tile_hi_nxt << 2;
+            default: shift_s1 = tile_hi_nxt << 3;
         endcase
     end
+    assign shift_s2 = sh_amt[2] ? (shift_s1 << 4) : shift_s1;
+    assign mul3_hi  = tile_hi_nxt + (tile_hi_nxt << 1);
+    assign mul25_hi = (mul3_hi << 3) + tile_hi_nxt;
+    assign group_hi_nxt = is_25 ? mul25_hi : shift_s2;
 
     always_ff @(posedge clk) begin
         if (i_enable) begin
-            tile_step <= tile_step_nxt;
-            group_step <= group_step_nxt;
+            tile_hi_q <= tile_hi_nxt;
+            group_hi_q <= group_hi_nxt;
         end
     end
 
-    assign o_tile_step = tile_step;
-    assign o_group_step = group_step;
+    assign o_tile_step  = {tile_hi_q,  {p_log2_size{1'b0}}};
+    assign o_group_step = {group_hi_q, {p_log2_size{1'b0}}};
 endmodule
 
 `default_nettype wire

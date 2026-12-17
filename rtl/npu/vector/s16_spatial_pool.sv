@@ -41,29 +41,15 @@ module s16_avg_pool_pipelined #(
   logic [p_count_width:0] trial, difference;
   logic quotient_bit;
   logic [p_count_width-1:0] remainder_next;
-  logic [32:0] sign_bits;
-  logic signed [32:0] rounded_q, clamped_value;
-  logic [31:0] abs_sum_in, pow2_quotient_in;
-  logic pow2_divisor_in, pow2_inc_in;
+  logic signed [32:0] rounded_q;
+  logic signed [15:0] clamped_value;
 
-  assign abs_sum_in = i_sum[31] ? (~$unsigned(i_sum) + 32'd1) : $unsigned(i_sum);
-  always_comb begin
-    pow2_divisor_in  = 1'b0;
-    pow2_quotient_in = abs_sum_in;
-    pow2_inc_in      = 1'b0;
-    case (9'(i_count))
-      9'd1:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in;           pow2_inc_in = 1'b0; end
-      9'd2:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 1;      pow2_inc_in = abs_sum_in[0] && abs_sum_in[1]; end
-      9'd4:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 2;      pow2_inc_in = abs_sum_in[1] && (abs_sum_in[2] || abs_sum_in[0]); end
-      9'd8:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 3;      pow2_inc_in = abs_sum_in[2] && (abs_sum_in[3] || (|abs_sum_in[1:0])); end
-      9'd16:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 4;      pow2_inc_in = abs_sum_in[3] && (abs_sum_in[4] || (|abs_sum_in[2:0])); end
-      9'd32:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 5;      pow2_inc_in = abs_sum_in[4] && (abs_sum_in[5] || (|abs_sum_in[3:0])); end
-      9'd64:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 6;      pow2_inc_in = abs_sum_in[5] && (abs_sum_in[6] || (|abs_sum_in[4:0])); end
-      9'd128: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 7;      pow2_inc_in = abs_sum_in[6] && (abs_sum_in[7] || (|abs_sum_in[5:0])); end
-      9'd256: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 8;      pow2_inc_in = abs_sum_in[7] && (abs_sum_in[8] || (|abs_sum_in[6:0])); end
-      default: begin end
-    endcase
-  end
+  // IDLE 绝对值与 SIGN 符号恢复互斥，共用单一 33 位取反加一进位链。
+  wire        sign_op_idle = (state == IDLE);
+  wire        sign_op_neg  = sign_op_idle ? i_sum[31] : negative;
+  wire [31:0] sign_op_val  = sign_op_idle ? $unsigned(i_sum) : quotient;
+  wire        sign_op_cin  = sign_op_idle ? i_sum[31] : (negative ^ increment_q);
+  wire [32:0] sign_op_res  = ({1'b0, sign_op_val} ^ {33{sign_op_neg}}) + {32'd0, sign_op_cin};
 
   assign o_ready = i_enable && !i_abort && state == IDLE;
   assign o_valid = !i_abort && state == RESULT;
@@ -72,19 +58,20 @@ module s16_avg_pool_pipelined #(
   assign quotient_bit = trial >= {1'b0, divisor};
   assign difference = trial - {1'b0, divisor};
   assign remainder_next = quotient_bit ? difference[p_count_width-1:0] : trial[p_count_width-1:0];
-  assign sign_bits = {1'b0, quotient} ^ {33{negative}};
-  wire signed [32:0] avg_min_ext = $signed({{17{activation_min[15]}}, activation_min});
-  wire signed [32:0] avg_max_ext = $signed({{17{activation_max[15]}}, activation_max});
-  wire               avg_lt_min  = (rounded_q < avg_min_ext);
-  wire               avg_gt_max  = (rounded_q > avg_max_ext);
-  wire               avg_min_gt  = (activation_min > activation_max);
+
+  // 高位符号扩展溢出判断 + 16 位有符号比较替代 33 位双比较器。
+  wire avg_hi_neg = rounded_q[32] && !(&rounded_q[31:15]);
+  wire avg_hi_pos = !rounded_q[32] && (|rounded_q[31:15]);
+  wire avg_lt_min = avg_hi_neg || (!avg_hi_pos && ($signed(rounded_q[15:0]) < activation_min));
+  wire avg_gt_max = avg_hi_pos || (!avg_hi_neg && ($signed(rounded_q[15:0]) > activation_max));
+  wire avg_min_gt = (activation_min > activation_max);
   always_comb begin
     if (avg_gt_max || (avg_lt_min && avg_min_gt))
-      clamped_value = avg_max_ext;
+      clamped_value = activation_max;
     else if (avg_lt_min)
-      clamped_value = avg_min_ext;
+      clamped_value = activation_min;
     else
-      clamped_value = rounded_q;
+      clamped_value = rounded_q[15:0];
   end
 
   // 仅对状态机与错误标志保留异步复位，压缩 FDCE 与复位扇出。
@@ -105,7 +92,7 @@ module s16_avg_pool_pipelined #(
             state <= RESULT;
           end else begin
             o_error_int <= 1'b0;
-            state <= pow2_divisor_in ? SIGN : DIVIDE;
+            state <= DIVIDE;
           end
         end
         DIVIDE: begin
@@ -134,12 +121,7 @@ module s16_avg_pool_pipelined #(
             negative <= i_sum[31];
             activation_min <= i_activation_min;
             activation_max <= i_activation_max;
-            if (pow2_divisor_in) begin
-              quotient <= pow2_quotient_in;
-              increment_q <= pow2_inc_in;
-            end else begin
-              quotient <= abs_sum_in;
-            end
+            quotient <= sign_op_res[31:0];
           end
         end
         DIVIDE: begin
@@ -153,10 +135,10 @@ module s16_avg_pool_pipelined #(
               (({remainder, 1'b0} == {1'b0, divisor}) && quotient[0]);
         end
         SIGN: begin
-          rounded_q <= $signed(sign_bits + {32'd0, (negative ^ increment_q)});
+          rounded_q <= $signed(sign_op_res);
         end
         CLAMP: begin
-          o_data_int <= clamped_value[15:0];
+          o_data_int <= clamped_value;
         end
         default: ;
       endcase
@@ -265,7 +247,7 @@ module s16_pool_shared_finish #(
   logic signed [15:0] max_data;
   logic [p_tag_width-1:0] max_tag;
   logic mode_allowed, request_fire, result_fire;
-  logic signed [31:0] max_clamped;
+  logic signed [15:0] max_clamped;
 
   assign mode_allowed = (pending == '0) || (mode_average == i_average);
   assign o_busy = pending != '0;
@@ -279,19 +261,19 @@ module s16_pool_shared_finish #(
   assign request_fire = i_valid && o_ready;
   assign result_fire = o_valid && i_ready;
 
-  // 并行比较上下限（单级比较器替代两级串联 32-bit 进位链，保持 min>max 语义完全一致）。
-  wire signed [31:0] act_min_ext = $signed({{16{i_activation_min[15]}}, i_activation_min});
-  wire signed [31:0] act_max_ext = $signed({{16{i_activation_max[15]}}, i_activation_max});
-  wire               max_lt_min  = (i_value < act_min_ext);
-  wire               max_gt_max  = (i_value > act_max_ext);
-  wire               min_gt_max  = (i_activation_min > i_activation_max);
+  // 高位符号扩展溢出判断 + 16 位有符号比较替代 32 位双比较器，保持 min>max 语义完全一致。
+  wire max_hi_neg = i_value[31] && !(&i_value[30:15]);
+  wire max_hi_pos = !i_value[31] && (|i_value[30:15]);
+  wire max_lt_min = max_hi_neg || (!max_hi_pos && ($signed(i_value[15:0]) < i_activation_min));
+  wire max_gt_max = max_hi_pos || (!max_hi_neg && ($signed(i_value[15:0]) > i_activation_max));
+  wire min_gt_max = (i_activation_min > i_activation_max);
   always_comb begin
     if (max_gt_max || (max_lt_min && min_gt_max))
-      max_clamped = act_max_ext;
+      max_clamped = i_activation_max;
     else if (max_lt_min)
-      max_clamped = act_min_ext;
+      max_clamped = i_activation_min;
     else
-      max_clamped = i_value;
+      max_clamped = i_value[15:0];
   end
 
   s16_avg_pool_parallel #(.p_max_taps(p_max_taps), .p_count_width(p_count_width),
@@ -347,7 +329,7 @@ module s16_pool_shared_finish #(
       if (i_average) begin
         tags[tail] <= i_tag;
       end else begin
-        max_data <= max_taps_bad ? 16'sd0 : max_clamped[15:0];
+        max_data <= max_taps_bad ? 16'sd0 : max_clamped;
         max_tag <= i_tag;
       end
     end

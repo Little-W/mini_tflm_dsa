@@ -11,7 +11,9 @@
 module s16_bias_loader #(
   parameter int p_channels=16,
   parameter int p_bus_width=64,
-  localparam int p_count_width=$clog2(p_channels+1)
+  parameter bit p_indexed_read=1'b0,
+  localparam int p_count_width=$clog2(p_channels+1),
+  localparam int p_idx_width = (p_channels <= 1) ? 1 : $clog2(p_channels)
 ) (
   input wire clk, rst_n, i_flush, i_start, i_bias_present,
   input wire [p_count_width-1:0] i_active,
@@ -19,13 +21,13 @@ module s16_bias_loader #(
   input wire [31:0] i_byte_offset,
   input wire [p_bus_width-1:0] i_data,
   input wire i_error,
+  input wire [p_idx_width-1:0] i_rd_index,
   output wire o_ready, o_fault,
+  output wire signed [63:0] o_rd_bias,
   output wire signed [63:0] o_bias[p_channels]
 );
 
-  logic signed [63:0] o_bias_int [p_channels];
   logic o_fault_int;
-  localparam int p_idx_width = (p_channels <= 1) ? 1 : $clog2(p_channels);
   localparam int p_align_bits = $clog2(p_bus_width/8);
 
   logic armed, present;
@@ -35,8 +37,6 @@ module s16_bias_loader #(
   logic all_seen, offset_ok, load_fire;
   logic [28:0] channel_index;
   logic [p_idx_width-1:0] ch_idx;
-  logic [63:0] shared_wr_data64;
-  logic [31:0] shared_wr_data32;
 
   assign channel_index = i_byte_offset[31:3];
   assign ch_idx = channel_index[p_idx_width-1:0];
@@ -55,9 +55,6 @@ module s16_bias_loader #(
   end
   assign o_ready = armed && !o_fault_int && (!present || all_seen);
 
-  // 跨所有通道共享清零与写入数据多路器，避免每个偏置触发器前重复生成 2:1 LUT。
-  assign shared_wr_data64 = i_start ? 64'd0 : 64'(i_data);
-  assign shared_wr_data32 = i_start ? 32'd0 : 32'(i_data);
 
   // 仅使能与故障控制位保留异步复位，消除 1,078 个偏置与掩码 FDCE 复位扇出。
   always_ff @(posedge clk or negedge rst_n) begin
@@ -98,24 +95,57 @@ module s16_bias_loader #(
         end
       end
 
-      for (int n = 0; n < p_channels; n++) begin
-        if (p_bus_width == 64) begin
-          if (i_start || (load_fire && (ch_idx == p_idx_width'(n)))) begin
-            o_bias_int[n] <= shared_wr_data64;
-          end
-        end else begin
-          if (i_start || (load_fire && (ch_idx == p_idx_width'(n)) && !i_byte_offset[2])) begin
-            o_bias_int[n][31:0] <= shared_wr_data32;
-          end
-          if (i_start || (load_fire && (ch_idx == p_idx_width'(n)) && i_byte_offset[2])) begin
-            o_bias_int[n][63:32] <= shared_wr_data32;
-          end
-        end
-      end
     end
   end
 
-  assign o_bias = o_bias_int;
+  // 单写口无复位数组（p_indexed_read=1 时仅保留单异步读口，自动推断为 16x64 分布式 RAM）。
+  generate
+    if (p_bus_width == 64) begin : g_bias_mem64
+      logic signed [63:0] bias_mem [p_channels];
+      always_ff @(posedge clk) begin
+        if (!i_flush && !i_start && load_fire) begin
+          bias_mem[ch_idx] <= $signed(64'(i_data));
+        end
+      end
+      if (p_indexed_read) begin : g_idx_rd
+        assign o_rd_bias = (present && low_seen[i_rd_index]) ? bias_mem[i_rd_index] : 64'sd0;
+        for (genvar n = 0; n < p_channels; n++) begin : g_bias_zero
+          assign o_bias[n] = 64'sd0;
+        end
+      end else begin : g_par_rd
+        assign o_rd_bias = (present && low_seen[i_rd_index]) ? bias_mem[i_rd_index] : 64'sd0;
+        for (genvar n = 0; n < p_channels; n++) begin : g_bias_out
+          assign o_bias[n] = (present && low_seen[n]) ? bias_mem[n] : 64'sd0;
+        end
+      end
+    end else begin : g_bias_mem32
+      logic [31:0] bias_mem_lo [p_channels];
+      logic [31:0] bias_mem_hi [p_channels];
+      always_ff @(posedge clk) begin
+        if (!i_flush && !i_start && load_fire && !i_byte_offset[2]) begin
+          bias_mem_lo[ch_idx] <= 32'(i_data);
+        end
+        if (!i_flush && !i_start && load_fire && i_byte_offset[2]) begin
+          bias_mem_hi[ch_idx] <= 32'(i_data);
+        end
+      end
+      if (p_indexed_read) begin : g_idx_rd
+        assign o_rd_bias = $signed({(present && high_seen[i_rd_index]) ? bias_mem_hi[i_rd_index] : 32'd0,
+                                    (present && low_seen[i_rd_index])  ? bias_mem_lo[i_rd_index] : 32'd0});
+        for (genvar n = 0; n < p_channels; n++) begin : g_bias_zero
+          assign o_bias[n] = 64'sd0;
+        end
+      end else begin : g_par_rd
+        assign o_rd_bias = $signed({(present && high_seen[i_rd_index]) ? bias_mem_hi[i_rd_index] : 32'd0,
+                                    (present && low_seen[i_rd_index])  ? bias_mem_lo[i_rd_index] : 32'd0});
+        for (genvar n = 0; n < p_channels; n++) begin : g_bias_out
+          assign o_bias[n] = $signed({(present && high_seen[n]) ? bias_mem_hi[n] : 32'd0,
+                                      (present && low_seen[n])  ? bias_mem_lo[n] : 32'd0});
+        end
+      end
+    end
+  endgenerate
+
   assign o_fault = o_fault_int;
 endmodule
 
@@ -168,6 +198,7 @@ module vector_banked_writeback #(
   logic [31:0]           payload_address_q;
   logic [7:0]            payload_burst_len_q;
   logic [ROW_WIDTH:0]    beats_remaining_q;
+  logic [ROW_WIDTH:0]    beat_idx_q;
   logic [BUS_SHIFT-1:0]  start_offset_q;
   logic [BUS_BYTES-1:0]  src_wmask_q;
   logic [BUS_BYTES-1:0]  last_mask_q;
@@ -229,6 +260,9 @@ module vector_banked_writeback #(
     endcase
   end
 
+  wire logic [BUS_WIDTH-1:0] curr_word = (beat_idx_q >= (ROW_WIDTH+1)'(GROUP_COUNT)) ?
+      '0 : payload_buf_q[BUS_WIDTH * beat_idx_q[ROW_WIDTH-1:0] +: BUS_WIDTH];
+
   always_ff @(posedge clk) begin
     if (request_fire) begin
       payload_buf_q       <= packed_payload;
@@ -236,19 +270,20 @@ module vector_banked_writeback #(
       payload_address_q   <= {request_address[31:BUS_SHIFT], {BUS_SHIFT{1'b0}}};
       payload_burst_len_q <= 8'((req_span >> BUS_SHIFT) - 1'b1);
       beats_remaining_q   <= (ROW_WIDTH+1)'(req_span >> BUS_SHIFT);
+      beat_idx_q          <= '0;
       start_offset_q      <= req_offset;
       src_wmask_q         <= first_mask;
       last_mask_q         <= final_mask;
     end else if (data_fire) begin
-      prev_word_q         <= payload_buf_q[BUS_WIDTH-1:0];
-      payload_buf_q       <= payload_buf_q >> BUS_WIDTH;
+      prev_word_q         <= curr_word;
       beats_remaining_q   <= beats_remaining_q - (ROW_WIDTH+1)'(1);
+      beat_idx_q          <= beat_idx_q + (ROW_WIDTH+1)'(1);
       src_wmask_q         <= (beats_remaining_q == (ROW_WIDTH+1)'(2)) ? last_mask_q : '1;
     end
   end
 
   // 从双字滑窗 {curr_word, prev_word} 按起始字节偏移直接截取对齐输出拍。
-  wire logic [2*BUS_WIDTH-1:0] align_window = {payload_buf_q[BUS_WIDTH-1:0], prev_word_q};
+  wire logic [2*BUS_WIDTH-1:0] align_window = {curr_word, prev_word_q};
   wire logic [BUS_SHIFT:0]     slice_byte   = (BUS_SHIFT+1)'(BUS_BYTES) - {1'b0, start_offset_q};
   logic [BUS_WIDTH-1:0] aligned_wdata;
   always_comb begin
@@ -743,7 +778,8 @@ module vector_subsystem #(
   parameter int p_pool_max_taps = 256,
   parameter bit p_enable_s16_spatial = 1'b1,
   parameter int p_s16_channels = 16,
-  parameter bit p_use_external_scalar_requant = 1'b1
+  parameter bit p_use_external_scalar_requant = 1'b1,
+  parameter bit ENABLE_ADD_S8_BURST = 1'b0
 ) (
   input wire clk,
   input wire rst_n,
@@ -1126,9 +1162,8 @@ module vector_subsystem #(
         end
       end
 
-      for (genvar s16_lane = 0; s16_lane < 16; s16_lane++) begin : g_s16_bias_data
-        assign s16_bias_data[64*s16_lane +: 64] = s16_bias_absent_q ? 64'd0 : s16_loaded_bias[s16_lane];
-      end
+      // vector_engine 在 p_defer_bias_add=1 时忽略 i_s16_bias，仅后端按单通道索引读取 s16_loaded_bias。
+      assign s16_bias_data = '0;
     end else begin : g_no_s16_ctrl_regs
       assign s16_dw_mode_q           = 1'b0;
       assign s16_pool_mode_q         = 1'b0;
@@ -1143,12 +1178,14 @@ module vector_subsystem #(
     end
   endgenerate
 
-  // S8 / S16 PS SRAM 复用
-  assign o_ps_read_en    = s16_dw_mode_q ? backend_ps_read_en    : engine_ps_read_en;
-  assign o_ps_write_en   = s16_dw_mode_q ? backend_ps_write_en   : engine_ps_write_en;
-  assign o_ps_read_addr  = s16_dw_mode_q ? backend_ps_read_addr  : '0;
-  assign o_ps_write_addr = s16_dw_mode_q ? backend_ps_write_addr : '0;
-  assign o_ps_write_data = s16_dw_mode_q ? backend_ps_write_data : engine_ps_write_data;
+  // S8 与 S16 均已采用直出快照寄存，不再经由共享 PS SRAM 往返读写，消除 512-bit 写数据多路器。
+  assign o_ps_read_en    = 1'b0;
+  assign o_ps_write_en   = 1'b0;
+  assign o_ps_read_addr  = '0;
+  assign o_ps_write_addr = '0;
+  assign o_ps_write_data = '0;
+  wire _unused_ps_mux = &{1'b0, backend_ps_read_en, backend_ps_write_en, backend_ps_read_addr,
+      backend_ps_write_addr, backend_ps_write_data, engine_ps_read_en, engine_ps_write_en, engine_ps_write_data};
 
   // S8 / S16 DMA 写回复用
   assign o_dw_wr_req           = s16_any ? backend_wr_req           : engine_wr_req;
@@ -1162,9 +1199,20 @@ module vector_subsystem #(
 
   generate
     if (p_enable_s16_spatial) begin : g_s16_spatial
+      logic               backend_quant_req_valid;
+      logic               backend_quant_req_ready;
+      logic signed [63:0] backend_quant_req_acc;
+      logic [4:0]         backend_quant_req_tag;
+      logic signed [31:0] backend_quant_req_multiplier;
+      logic signed [6:0]  backend_quant_req_shift;
+      logic signed [15:0] backend_quant_req_min, backend_quant_req_max;
+      logic               backend_quant_flush;
+      logic signed [63:0] s16_rd_bias;
+
       s16_bias_loader #(
-        .p_channels  (p_s16_channels),
-        .p_bus_width (p_bus_width)
+        .p_channels     (p_s16_channels),
+        .p_bus_width    (p_bus_width),
+        .p_indexed_read (1'b1)
       ) u_s16_bias (
         .clk            (clk),
         .rst_n          (core_rst_n),
@@ -1176,22 +1224,16 @@ module vector_subsystem #(
         .i_byte_offset  ({23'd0, s16_bias_offset_q}),
         .i_data         (i_dw_rd_raw_data),
         .i_error        (s16_bias_done_event && s16_bias_error),
+        .i_rd_index     (backend_quant_req_tag[3:0]),
         .o_ready        (s16_bias_ready),
         .o_fault        (s16_bias_fault),
+        .o_rd_bias      (s16_rd_bias),
         .o_bias         (s16_loaded_bias)
       );
 
-      logic               backend_quant_req_valid;
-      logic               backend_quant_req_ready;
-      logic signed [63:0] backend_quant_req_acc;
-      logic [4:0]         backend_quant_req_tag;
-      logic signed [31:0] backend_quant_req_multiplier;
-      logic signed [6:0]  backend_quant_req_shift;
-      logic signed [15:0] backend_quant_req_min, backend_quant_req_max;
-      logic               backend_quant_flush;
       // 延迟 64 位偏置累加并单级寄存出口：切断 channel_reg -> 64-bit CARRY4 -> vec_requant 跨模块关键路径。
       wire signed [63:0]  backend_quant_req_acc_sum = backend_quant_req_acc +
-          (s16_bias_absent_q ? 64'sd0 : s16_loaded_bias[backend_quant_req_tag[3:0]]);
+          (s16_bias_absent_q ? 64'sd0 : s16_rd_bias);
 
       logic               s16_qreq_valid_q;
       logic [4:0]         s16_qreq_tag_q;
@@ -1368,6 +1410,24 @@ module vector_subsystem #(
         assign dw_rd_data_s16[lane] = 16'($signed(i_dw_rd_data[lane]));
       end
 
+      logic eng_ready, eng_done_valid, eng_dma_cfg_valid, eng_dma_conv_en, eng_dma_range_en;
+      logic [1:0] eng_error;
+      logic eng_rd_req, eng_rd_start, eng_rd_use_16bits;
+      logic [31:0] eng_rd_base_addr, eng_rd_row_stride, eng_rd_rows_to_read, eng_rd_valid_cols;
+      logic [7:0] eng_rd_burst_len_m1;
+      logic eng_wr_req, eng_wr_start, eng_src_wvalid;
+      logic [31:0] eng_wr_base_addr, eng_wr_rows_to_write;
+      logic [7:0] eng_wr_burst_len_m1;
+      logic [p_bus_width-1:0] eng_src_wdata;
+      logic [p_bus_bytes-1:0] eng_src_wmask;
+      logic eng_vec_add_en, eng_vec_add_valid, eng_vec_add_s16;
+      logic signed [31:0] eng_vec_add_value [p_add_lanes];
+      logic signed [31:0] eng_vec_add_multiplier, eng_vec_add_offset, eng_vec_add_min, eng_vec_add_max;
+      logic [5:0] eng_vec_add_shift;
+      logic add_burst_eligible_q;
+      logic ab_ready;
+
+      if (ENABLE_ADD_S8_BURST) begin : g_add_s8_burst
       // 64-bit AXI / 4 通道对齐 ADD_S8 突发快路径资格判定（不满足时 100% 透传原 vector_engine）
       // 采用 21-bit |O-A|、|O-B| >= len 的紧凑充分判据（限定 <16MB 张量与非高位地址），
       // 相比 3 组 30-bit 加法 + 4 组 30-bit 比较，ASIC 组合面积减半、深度显著降低。
@@ -1412,7 +1472,6 @@ module vector_subsystem #(
           addb_len_ok && addb_no_ovf && addb_no_olp && addb_params_ok;
 
       // 逐拍寄存 ADD_S8 突发资格判定（MMIO 配置在 i_start 前稳定，零额外周期切断 20 级启动级联）
-      logic add_burst_eligible_q;
       always_ff @(posedge clk or negedge core_rst_n) begin
         if (!core_rst_n) begin
           add_burst_eligible_q <= 1'b0;
@@ -1422,22 +1481,7 @@ module vector_subsystem #(
       end
 
       logic add_burst_active_q;
-      logic eng_ready, eng_done_valid, eng_dma_cfg_valid, eng_dma_conv_en, eng_dma_range_en;
-      logic [1:0] eng_error;
-      logic eng_rd_req, eng_rd_start, eng_rd_use_16bits;
-      logic [31:0] eng_rd_base_addr, eng_rd_row_stride, eng_rd_rows_to_read, eng_rd_valid_cols;
-      logic [7:0] eng_rd_burst_len_m1;
-      logic eng_wr_req, eng_wr_start, eng_src_wvalid;
-      logic [31:0] eng_wr_base_addr, eng_wr_rows_to_write;
-      logic [7:0] eng_wr_burst_len_m1;
-      logic [p_bus_width-1:0] eng_src_wdata;
-      logic [p_bus_bytes-1:0] eng_src_wmask;
-      logic eng_vec_add_en, eng_vec_add_valid, eng_vec_add_s16;
-      logic signed [31:0] eng_vec_add_value [p_add_lanes];
-      logic signed [31:0] eng_vec_add_multiplier, eng_vec_add_offset, eng_vec_add_min, eng_vec_add_max;
-      logic [5:0] eng_vec_add_shift;
-
-      logic ab_ready, ab_done_valid, ab_dma_cfg_valid;
+      logic ab_done_valid, ab_dma_cfg_valid;
       logic [1:0] ab_error;
       logic ab_rd_req, ab_rd_start, ab_rd_use_16bits;
       logic [31:0] ab_rd_base_addr, ab_rd_row_stride, ab_rd_rows_to_read, ab_rd_valid_cols;
@@ -1546,6 +1590,43 @@ module vector_subsystem #(
       assign o_vec_add_max           = add_burst_active_q ? ab_vec_add_max : eng_vec_add_max;
       for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_vec_add_mux
         assign o_vec_add_value[lane] = add_burst_active_q ? ab_vec_add_value[lane] : eng_vec_add_value[lane];
+      end
+      end else begin : g_no_add_s8_burst
+        assign add_burst_eligible_q    = 1'b0;
+        assign ab_ready                = 1'b1;
+        assign o_ready                 = eng_ready;
+        assign o_done_valid            = eng_done_valid;
+        assign o_error                 = eng_error;
+        assign o_dma_cfg_valid         = eng_dma_cfg_valid;
+        assign o_dma_conv_enable       = eng_dma_conv_en;
+        assign o_dma_range_enable      = eng_dma_range_en;
+        assign o_dw_rd_req             = eng_rd_req;
+        assign o_dw_rd_start           = eng_rd_start;
+        assign o_dw_rd_base_addr       = eng_rd_base_addr;
+        assign o_dw_rd_row_stride      = eng_rd_row_stride;
+        assign o_dw_rd_rows_to_read    = eng_rd_rows_to_read;
+        assign o_dw_rd_valid_cols      = eng_rd_valid_cols;
+        assign o_dw_rd_burst_len_m1    = eng_rd_burst_len_m1;
+        assign o_dw_rd_use_16bits      = eng_rd_use_16bits;
+        assign engine_wr_req           = eng_wr_req;
+        assign engine_wr_start         = eng_wr_start;
+        assign engine_wr_base_addr     = eng_wr_base_addr;
+        assign engine_wr_rows_to_write = eng_wr_rows_to_write;
+        assign engine_wr_burst_len_m1  = eng_wr_burst_len_m1;
+        assign engine_src_wdata        = eng_src_wdata;
+        assign engine_src_wmask        = eng_src_wmask;
+        assign engine_src_wvalid       = eng_src_wvalid;
+        assign o_vec_add_en            = eng_vec_add_en;
+        assign o_vec_add_valid         = eng_vec_add_valid;
+        assign o_vec_add_s16           = eng_vec_add_s16;
+        assign o_vec_add_multiplier    = eng_vec_add_multiplier;
+        assign o_vec_add_shift         = eng_vec_add_shift;
+        assign o_vec_add_offset        = eng_vec_add_offset;
+        assign o_vec_add_min           = eng_vec_add_min;
+        assign o_vec_add_max           = eng_vec_add_max;
+        for (genvar lane = 0; lane < p_add_lanes; lane++) begin : g_vec_add_direct
+          assign o_vec_add_value[lane] = eng_vec_add_value[lane];
+        end
       end
 
       vector_engine #(

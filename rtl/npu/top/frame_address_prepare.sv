@@ -49,16 +49,16 @@ module frame_address_prepare #(
     state_t c_st, n_st;
     logic [1:0] operation, phase;
     logic start_fire, multiply_en;
-    logic [31:0] depth_rounded, depth_tiles;
+    logic [31:0] depth_rounded;
+    logic [31-p_size_shift:0] depth_tiles_next, depth_tiles_q;
     logic unused_depth_carry;
     logic [31:0] depth_round_i_size;
-    logic depth_round_i_carry;
-    logic [31:0] ia_factor, weight_factor;
-    logic [31:0] packed_depth_offset, ia_packed_offset, weight_packed_offset;
-    logic [31:0] factor_a [0:2];
-    logic [31:0] factor_b [0:2];
-    logic [31:0] base [0:2];
-    logic [31:0] offset [0:2];
+    logic [31:0] p0_q, q0_q, col_q;
+    logic [31:0] ia_base_q, weight_base_q, dst_base_q;
+    logic [31:0] ia_stride_q, weight_stride_q, dst_stride_q;
+    logic ia_packed_q, ia_s16_q, weight_packed_q, weight_s16_q, is_mode_q, output_s16_q;
+    logic [31:0] op_coord, op_raw_offset, op_packed_factor, op_packed_offset, op_stride;
+    logic op_packed, op_s16;
     logic [31:0] selected_a, selected_b, selected_base, selected_offset;
     logic [31:0] addend;
     logic unused_addend_carry;
@@ -79,55 +79,65 @@ module frame_address_prepare #(
 
     // 分块计数保留三十二位回绕，直接使用原生加法映射快速进位链。
     assign depth_round_i_size  = 32'(p_size - 1);
-    assign depth_round_i_carry = 1'b0;
     assign {unused_depth_carry, depth_rounded} = {1'b0, i_total_depth} + {1'b0, depth_round_i_size};
-    assign depth_tiles = depth_rounded >> p_size_shift;
-    assign ia_factor = (i_p0 >> p_size_shift) << (2*p_size_shift + int'(i_ia_s16));
-    assign weight_factor = (i_column >> p_size_shift) << (2*p_size_shift + int'(i_weight_s16));
-    assign packed_depth_offset = (i_q0 >> p_size_shift) << (2*p_size_shift);
-    assign ia_packed_offset = (packed_depth_offset | ((i_p0 & 32'(p_size-1)) << p_size_shift)) << i_ia_s16;
-    assign weight_packed_offset = (packed_depth_offset | ((i_column & 32'(p_size-1)) << p_size_shift)) << i_weight_s16;
+    assign depth_tiles_next = depth_rounded[31:p_size_shift];
 
-    // 输入接收后全部运算只访问这三个记录，随后变化的配置不影响当前结果。
+    // 仅保存原始帧上下文，按当前 operation 共享单套分块移位与多路选择逻辑，削减输入端移位器与捕获寄存器。
     always_ff @(posedge clk) begin
         if (start_fire) begin
-            factor_a[0] <= i_ia_packed ? ia_factor : i_p0;
-            factor_b[0] <= i_ia_packed ? depth_tiles : i_ia_stride;
-            base[0] <= i_ia_base;
-            offset[0] <= i_ia_packed ? ia_packed_offset : (i_q0 << i_ia_s16);
-            factor_a[1] <= i_weight_packed ? weight_factor : i_column;
-            factor_b[1] <= i_weight_packed ? depth_tiles : i_weight_stride;
-            base[1] <= i_weight_base;
-            offset[1] <= i_weight_packed ? weight_packed_offset : (i_q0 << i_weight_s16);
-            factor_a[2] <= i_is_mode ? i_column : i_p0;
-            factor_b[2] <= i_dst_stride;
-            base[2] <= i_dst_base;
-            offset[2] <= (i_is_mode ? i_p0 : i_column) << i_output_s16;
+            p0_q            <= i_p0;
+            q0_q            <= i_q0;
+            col_q           <= i_column;
+            depth_tiles_q   <= depth_tiles_next;
+            ia_base_q       <= i_ia_base;
+            weight_base_q   <= i_weight_base;
+            dst_base_q      <= i_dst_base;
+            ia_stride_q     <= i_ia_stride;
+            weight_stride_q <= i_weight_stride;
+            dst_stride_q    <= i_dst_stride;
+            ia_packed_q     <= i_ia_packed;
+            ia_s16_q        <= i_ia_s16;
+            weight_packed_q <= i_weight_packed;
+            weight_s16_q    <= i_weight_s16;
+            is_mode_q       <= i_is_mode;
+            output_s16_q    <= i_output_s16;
         end
     end
 
-    // 每个地址共用一次基址加法；乘法的高位乘高位项从第三十四位开始，无需进入地址低三十二位。
+    // 每个地址共用一次基址加法及单套打包移位逻辑；乘法的高位乘高位项从第三十四位开始，无需进入地址低三十二位。
     always_comb begin
-        selected_a = factor_a[0];
-        selected_b = factor_b[0];
-        selected_base = base[0];
-        selected_offset = offset[0];
+        op_coord      = p0_q;
+        op_raw_offset = q0_q;
+        op_stride     = ia_stride_q;
+        selected_base = ia_base_q;
+        op_packed     = ia_packed_q;
+        op_s16        = ia_s16_q;
         case (operation)
             2'd1: begin
-                selected_a = factor_a[1];
-                selected_b = factor_b[1];
-                selected_base = base[1];
-                selected_offset = offset[1];
+                op_coord      = col_q;
+                op_raw_offset = q0_q;
+                op_stride     = weight_stride_q;
+                selected_base = weight_base_q;
+                op_packed     = weight_packed_q;
+                op_s16        = weight_s16_q;
             end
             2'd2: begin
-                selected_a = factor_a[2];
-                selected_b = factor_b[2];
-                selected_base = base[2];
-                selected_offset = offset[2];
+                op_coord      = is_mode_q ? col_q : p0_q;
+                op_raw_offset = is_mode_q ? p0_q  : col_q;
+                op_stride     = dst_stride_q;
+                selected_base = dst_base_q;
+                op_packed     = 1'b0;
+                op_s16        = output_s16_q;
             end
             default: begin end
         endcase
     end
+    assign op_packed_factor = (op_coord >> p_size_shift) << (2*p_size_shift + int'(op_s16));
+    assign op_packed_offset = ((q0_q >> p_size_shift) << (2*p_size_shift)) |
+                              ((op_coord & 32'(p_size - 1)) << p_size_shift);
+    assign selected_a       = op_packed ? op_packed_factor : op_coord;
+    assign selected_b       = op_packed ? {{p_size_shift{1'b0}}, depth_tiles_q} : op_stride;
+    assign selected_offset  = (op_packed ? op_packed_offset : op_raw_offset) << op_s16;
     // 直接使用原生 32-bit 加法计算基址与偏移之和。
     assign addend_i_carry = 1'b0;
     assign {unused_addend_carry, addend} = {1'b0, selected_base} + {1'b0, selected_offset};

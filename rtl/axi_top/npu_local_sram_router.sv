@@ -32,6 +32,7 @@ module npu_local_sram_router #(
     output wire [SP_ADDR_WIDTH-1:0]    o_sp_wr_addr,
     output wire [127:0]                o_sp_wr_data,
     output wire [15:0]                 o_sp_wr_mask,
+    input  wire                        i_sp_wr_stall,
 
     // Slave side (from NPU merged master)
     input  wire                        s_axi_arvalid,
@@ -99,6 +100,7 @@ module npu_local_sram_router #(
             assign o_sp_wr_mask      = 16'd0;
             wire unused_sp_rd_data   = ^i_sp_rd_data;
             wire unused_local_bytes  = ^i_local_sram_bytes;
+            wire unused_sp_wr_stall  = i_sp_wr_stall;
 
             assign m_ext_axi_arvalid = s_axi_arvalid;
             assign s_axi_arready     = m_ext_axi_arready;
@@ -201,8 +203,13 @@ module npu_local_sram_router #(
             logic [WR_Q_BITS:0]     wr_w_cnt_q;
             logic [WR_Q_BITS:0]     wr_b_cnt_q;
             logic [WR_Q_BITS:0]     wr_local_b_cnt_q;
-            logic                   wr_w_in_burst_q;
-            logic [SRAM_ADDR_W-1:0] wr_w_cur_addr_q;
+            logic                     wr_w_in_burst_q;
+            logic [SRAM_ADDR_W-1:0]   wr_w_cur_addr_q;
+            logic                     sp_wr_en_q;
+            logic                     sp_wr_last_q;
+            logic [SP_ADDR_WIDTH-1:0] sp_wr_addr_q;
+            logic [BUS_WIDTH-1:0]     sp_wr_data_q;
+            logic [15:0]              sp_wr_mask_q;
 
             (* keep = "true" *) wire aw_base_ok   = is_local_base_match(s_axi_awaddr, local_en_q);
             (* keep = "true" *) wire aw_offset_ok = is_local_offset_ok(s_axi_awaddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
@@ -225,16 +232,21 @@ module npu_local_sram_router #(
             wire [SRAM_ADDR_W-1:0] wr_w_beat_addr =
                 wr_w_in_burst_q ? wr_w_cur_addr_q : wr_w_head_addr;
 
+            // PS/SP 共享写总线反压：仅在已寄存写拍 sp_wr_en_q 被 PS 阻塞时保持该拍并拉低 s_axi_wready，
+            // i_sp_wr_stall 仅依赖 i_ps_write_en 与寄存地址 sp_wr_addr_q，与 s_axi_wvalid/wready 零组合环。
+            wire sp_wr_hold        = sp_wr_en_q && i_sp_wr_stall;
+
             assign m_ext_axi_wvalid = s_axi_wvalid && wr_w_has_entry && !wr_w_cur_local;
             assign m_ext_axi_wdata  = s_axi_wdata;
             assign m_ext_axi_wstrb  = s_axi_wstrb;
             assign m_ext_axi_wlast  = s_axi_wlast;
-            assign s_axi_wready     = wr_w_has_entry && (wr_w_cur_local ? 1'b1 : m_ext_axi_wready);
+            assign s_axi_wready     = wr_w_has_entry && (wr_w_cur_local ? !sp_wr_hold : m_ext_axi_wready);
 
-            wire w_fire       = s_axi_wvalid && s_axi_wready;
-            wire w_local_fire = s_axi_wvalid && wr_w_has_entry && wr_w_cur_local;
-            wire w_last_fire  = w_fire && s_axi_wlast;
-            wire w_local_last = w_local_fire && s_axi_wlast;
+            wire w_fire            = s_axi_wvalid && s_axi_wready;
+            wire w_local_fire      = w_fire && wr_w_cur_local;
+            wire w_last_fire       = w_fire && s_axi_wlast;
+            wire w_local_last      = w_local_fire && s_axi_wlast;
+            wire sp_wr_commit_last = sp_wr_en_q && sp_wr_last_q && !i_sp_wr_stall;
 
             wire wr_b_has_entry = (wr_b_cnt_q != '0);
             wire wr_b_cur_local = wr_q_local[wr_b_ptr_q];
@@ -294,7 +306,7 @@ module npu_local_sram_router #(
                         default: ;
                     endcase
 
-                    case ({w_local_last, b_local_fire})
+                    case ({sp_wr_commit_last, b_local_fire})
                         2'b10:   wr_local_b_cnt_q <= wr_local_b_cnt_q + (WR_Q_BITS+1)'(1);
                         2'b01:   wr_local_b_cnt_q <= wr_local_b_cnt_q - (WR_Q_BITS+1)'(1);
                         default: ;
@@ -381,22 +393,19 @@ module npu_local_sram_router #(
             assign o_sp_rd_en   = sram_re;
             assign o_sp_rd_addr = SP_ADDR_WIDTH'(sram_raddr[SRAM_ADDR_W-1:1]);
 
-            // 本地 SRAM 写端口单拍寄存切分：切断 W 通道至 24x BRAM DIBDI 的跨芯片长路径
-            logic                     sp_wr_en_q;
-            logic [SP_ADDR_WIDTH-1:0] sp_wr_addr_q;
-            logic [BUS_WIDTH-1:0]     sp_wr_data_q;
-            logic [15:0]              sp_wr_mask_q;
-
+            // 本地 SRAM 写端口单拍寄存切分：切断 W 通道至 BRAM DIBDI 跨芯片长路径，并在 sp_wr_hold 时无损保持
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    sp_wr_en_q <= 1'b0;
-                end else begin
-                    sp_wr_en_q <= w_local_fire;
+                    sp_wr_en_q   <= 1'b0;
+                    sp_wr_last_q <= 1'b0;
+                end else if (!sp_wr_hold) begin
+                    sp_wr_en_q   <= w_local_fire;
+                    sp_wr_last_q <= w_local_last;
                 end
             end
 
             always_ff @(posedge clk) begin
-                if (w_local_fire) begin
+                if (!sp_wr_hold && w_local_fire) begin
                     sp_wr_addr_q <= SP_ADDR_WIDTH'(wr_w_beat_addr[SRAM_ADDR_W-1:1]);
                     sp_wr_data_q <= s_axi_wdata;
                     sp_wr_mask_q <= wr_w_beat_addr[0] ? {s_axi_wstrb, 8'h00} : {8'h00, s_axi_wstrb};

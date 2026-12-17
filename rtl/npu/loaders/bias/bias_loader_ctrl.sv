@@ -67,9 +67,7 @@ module bias_loader_ctrl #(
   logic load_bank_int;
   logic [COUNT_WIDTH-1:0] current_block_idx_int;
   logic [COUNT_WIDTH-1:0] load_block_idx_int;
-  logic [COUNT_WIDTH-1:0] group_blocks_needed_int;
   logic [COUNT_WIDTH-1:0] o_current_block_idx_nxt_int;
-  logic [COUNT_WIDTH-1:0] o_group_blocks_needed_nxt_int;
   logic [COUNT_WIDTH:0]   current_block_end_int;
   logic [COUNT_WIDTH:0]   prepared_group_end;
   logic [COUNT_WIDTH:0]   o_current_block_end_nxt_int;
@@ -85,9 +83,9 @@ module bias_loader_ctrl #(
   assign load_bank = load_bank_int;
   assign current_block_idx = current_block_idx_int;
   assign load_block_idx = load_block_idx_int;
-  assign group_blocks_needed = group_blocks_needed_int;
+  assign group_blocks_needed = '0;
   assign o_current_block_idx_nxt = o_current_block_idx_nxt_int;
-  assign o_group_blocks_needed_nxt = o_group_blocks_needed_nxt_int;
+  assign o_group_blocks_needed_nxt = '0;
   assign o_current_block_end_nxt = o_current_block_end_nxt_int;
   assign load_blocks_count = count_t'(load_blocks_count_r);
   assign active_bank = active_bank_int;
@@ -120,27 +118,31 @@ module bias_loader_ctrl #(
   logic                 bias_switch_d;
   logic                 tail_pending;
   count_t remaining_blocks;
-  count_t prepared_group_blocks;
   load_count_t bounded_load_count_narrow;
-  load_count_t load_tail_offset;
   count_t initial_num_blocks;
   logic load_window_last;
-  logic [REG_WIDTH-1:0] tail_base_addr;
 
-  // 各状态地址与计数加减法独立实现，消除状态选择多路器串入进位链的组合深度。
-  count_t init_last_diff;
-  logic [REG_WIDTH-1:0] cmd_base_addr_calc;
-  logic [REG_WIDTH-1:0] req_tail_addr_calc;
-  count_t next_block_idx_calc;
-  count_t next_remaining_calc;
-  logic [CNT_W:0] next_group_end_step_calc;
+  // 互斥状态共享地址加法器（仅加高位，低 BLOCK_ADDR_SHIFT 位恒由 cfg_bias_base 透传）及计数加减器。
+  localparam int unsigned ADDR_HI_W = (REG_WIDTH > BLOCK_ADDR_SHIFT) ? (REG_WIDTH - BLOCK_ADDR_SHIFT) : 1;
+  logic [ADDR_HI_W-1:0] addr_add_a, addr_add_b, addr_add_sum;
+  logic [REG_WIDTH-1:0] shared_addr_calc;
+  count_t geom_sub_b, geom_sub_diff;
+  count_t step_add_a;
+  logic [CNT_W:0] step_add_sum;
 
-  assign init_last_diff           = geometry_count - step_blocks;
-  assign cmd_base_addr_calc       = cfg_bias_base + (REG_WIDTH'(load_block_idx_int) << BLOCK_ADDR_SHIFT);
-  assign req_tail_addr_calc       = dma_base_addr_int + (REG_WIDTH'(load_tail_offset) << BLOCK_ADDR_SHIFT);
-  assign next_block_idx_calc      = current_block_idx_int + step_blocks;
-  assign next_remaining_calc      = geometry_count - load_block_idx_int;
-  assign next_group_end_step_calc = {1'b0, load_block_idx_int} + {1'b0, step_blocks};
+  assign addr_add_a = (state == S_CMD) ?
+      cfg_bias_base[REG_WIDTH-1:BLOCK_ADDR_SHIFT] :
+      dma_base_addr_int[REG_WIDTH-1:BLOCK_ADDR_SHIFT];
+  assign addr_add_b = (state == S_CMD) ?
+      ADDR_HI_W'(load_block_idx_int) :
+      ADDR_HI_W'(load_blocks_count_m1);
+  assign addr_add_sum = addr_add_a + addr_add_b;
+  assign shared_addr_calc = {addr_add_sum, cfg_bias_base[BLOCK_ADDR_SHIFT-1:0]};
+
+  assign geom_sub_b    = (state == S_INIT_LAST) ? step_blocks : load_block_idx_int;
+  assign geom_sub_diff = geometry_count - geom_sub_b;
+  assign step_add_a    = (state == S_NEXT_IDX) ? current_block_idx_int : load_block_idx_int;
+  assign step_add_sum  = {1'b0, step_add_a} + {1'b0, step_blocks};
   assign bounded_load_count_narrow = (remaining_blocks < count_t'(GROUP_BLOCKS_MAX)) ?
       load_count_t'(remaining_blocks) : load_count_t'(GROUP_BLOCKS_MAX);
 
@@ -191,13 +193,11 @@ module bias_loader_ctrl #(
   // 控制器和驻留比较共用本边沿的分组位置，命中状态与分组寄存器同时更新。
   always_comb begin
     o_current_block_idx_nxt_int = current_block_idx_int;
-    o_group_blocks_needed_nxt_int = group_blocks_needed_int;
     o_current_block_end_nxt_int = current_block_end_int;
     case (state)
       S_INIT_MARK: o_current_block_idx_nxt_int = '0;
       S_NEXT_MARK: o_current_block_idx_nxt_int = load_block_idx_int;
       S_INIT_GROUP, S_NEXT_GROUP: begin
-        o_group_blocks_needed_nxt_int = prepared_group_blocks;
         o_current_block_end_nxt_int = prepared_group_end;
       end
       default: begin
@@ -256,7 +256,7 @@ module bias_loader_ctrl #(
 
           S_CMD: begin
             tail_pending <= split_tail_group;
-            if (group_blocks_needed_int == '0) begin
+            if (geometry_count == '0) begin
               switch_pending_int <= 1'b0;
               load_bias_req_int  <= 1'b0;
               state              <= S_IDLE;
@@ -332,26 +332,12 @@ module bias_loader_ctrl #(
     if (init_cfg) begin
       cfg_bias_base           <= bias_base;
       geometry_count          <= count_t'(m);
-      last_block_elems        <= '0;
       step_blocks             <= (count_t'(bias_step_blocks) == '0) ? count_t'(1) :
                                  count_t'(bias_step_blocks);
-      last_group_start_idx    <= '0;
       current_block_idx_int   <= '0;
-      load_block_idx_int      <= '0;
-      group_blocks_needed_int <= '0;
-      load_blocks_count_r     <= '0;
-      dma_base_addr_int       <= bias_base;
-      dma_rows_to_read_r      <= '0;
-      dma_burst_len_m1_int    <= '0;
-      dma_row_offset_r        <= '0;
-      remaining_blocks        <= '0;
-      prepared_group_blocks   <= '0;
       current_block_end_int   <= '0;
-      load_tail_offset        <= '0;
-      tail_base_addr          <= '0;
     end else begin
       current_block_idx_int   <= o_current_block_idx_nxt_int;
-      group_blocks_needed_int <= o_group_blocks_needed_nxt_int;
       current_block_end_int   <= o_current_block_end_nxt_int;
       case (state)
         S_INIT_GEOM: begin
@@ -366,27 +352,23 @@ module bias_loader_ctrl #(
 
         S_INIT_LAST: begin
           last_group_start_idx <= (geometry_count <= step_blocks) ? '0 :
-                                  init_last_diff;
+                                  geom_sub_diff;
         end
 
         S_INIT_MARK: begin
-          // 在分组标记边沿保存下一状态使用的块数。
-          prepared_group_blocks <= (geometry_count == '0) ? '0 :
-              ((last_group_start_idx == '0) ? geometry_count : step_blocks);
           load_block_idx_int    <= '0;
           remaining_blocks      <= geometry_count;
         end
 
-        S_INIT_GROUP: begin
+        S_INIT_GROUP, S_NEXT_GROUP: begin
           load_blocks_count_r <= bounded_load_count_narrow;
-          load_tail_offset    <= bounded_load_count_narrow - load_count_t'(1);
         end
 
         S_CMD: begin
-          dma_base_addr_int  <= cmd_base_addr_calc;
+          dma_base_addr_int  <= shared_addr_calc;
           dma_rows_to_read_r <= split_tail_group ? load_blocks_count_m1 : load_blocks_count_r;
           dma_row_offset_r   <= '0;
-          if (group_blocks_needed_int == '0) begin
+          if (geometry_count == '0) begin
             dma_burst_len_m1_int <= 8'd0;
           end else if ((load_blocks_count_r == load_count_t'(1)) && load_window_last) begin
             dma_burst_len_m1_int <= last_block_burst_len_m1;
@@ -395,14 +377,10 @@ module bias_loader_ctrl #(
           end
         end
 
-        S_REQ: begin
-          if (tail_pending) tail_base_addr <= req_tail_addr_calc;
-        end
-
         S_LOAD: begin
           if (dma_done && tail_pending) begin
             // 尾部不足一块时单独请求，两次装载完成后才公开该驻留分组。
-            dma_base_addr_int    <= tail_base_addr;
+            dma_base_addr_int    <= shared_addr_calc;
             dma_rows_to_read_r   <= load_count_t'(1);
             dma_burst_len_m1_int <= last_block_burst_len_m1;
             dma_row_offset_r     <= load_blocks_count_m1;
@@ -411,19 +389,11 @@ module bias_loader_ctrl #(
 
         S_NEXT_IDX: begin
           load_block_idx_int <= current_is_last_group ? '0 :
-                                next_block_idx_calc;
+                                step_add_sum[CNT_W-1:0];
         end
 
         S_NEXT_MARK: begin
-          // 使用本边沿的剩余块数和末组条件准备下一组大小。
-          prepared_group_blocks <= (geometry_count == '0) ? '0 :
-              ((load_block_idx_int >= last_group_start_idx) ? next_remaining_calc : step_blocks);
-          remaining_blocks      <= next_remaining_calc;
-        end
-
-        S_NEXT_GROUP: begin
-          load_blocks_count_r <= bounded_load_count_narrow;
-          load_tail_offset    <= bounded_load_count_narrow - load_count_t'(1);
+          remaining_blocks      <= geom_sub_diff;
         end
 
         default: ;
@@ -435,13 +405,11 @@ module bias_loader_ctrl #(
   logic next_mark_is_last;
   assign next_mark_is_last = (load_block_idx_int >= last_group_start_idx);
   always_ff @(posedge clk) begin
-    if (init_cfg) begin
-      prepared_group_end <= '0;
-    end else if (state == S_INIT_MARK) begin
+    if (state == S_INIT_MARK) begin
       prepared_group_end <= (geometry_count == '0) ? '0 :
           ((last_group_start_idx == '0) ? {1'b0, geometry_count} : {1'b0, step_blocks});
     end else if (state == S_NEXT_MARK) begin
-      prepared_group_end <= next_mark_is_last ? {1'b0, geometry_count} : next_group_end_step_calc;
+      prepared_group_end <= next_mark_is_last ? {1'b0, geometry_count} : step_add_sum;
     end
   end
 

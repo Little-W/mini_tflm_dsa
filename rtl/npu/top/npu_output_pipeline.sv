@@ -15,7 +15,7 @@ module npu_output_pipeline #(
     parameter int unsigned p_reg_width             = 32'd32,
     parameter int unsigned p_requant_max_ia_reuse  = 32'd32,
     parameter int unsigned p_size                  = 32'd16,
-    parameter int unsigned p_requant_compute_lanes = 32'd4,
+    parameter int unsigned p_requant_compute_lanes = 32'd2,
     parameter bit          p_shared_ram_enabled    = 1'b1,
     parameter int unsigned p_ps_addr_width         = 32'd12,
     parameter int unsigned p_ring_rows             = 32'd64,
@@ -192,7 +192,16 @@ module npu_output_pipeline #(
     // 默认收敛至 4-lane（与 npu_top REQUANT_COMPUTE_LANES=4 对齐），兼顾吞吐与写回通路面积：
     // 4-lane 下 ps_result_ring_bridge 自动关闭 2-line 4x8 IS 缓存，vec_requant 量化通道与 IS 参数 bank 减半。
 
-    wire logic requant_in_clear = i_exec_init_requant || i_ps_capacity_fault;
+    // 1-cycle FF isolates sticky ps_capacity_fault from cross-hierarchy clear/reset fanout
+    logic ps_capacity_fault_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            ps_capacity_fault_q <= 1'b0;
+        end else begin
+            ps_capacity_fault_q <= i_ps_capacity_fault;
+        end
+    end
+    wire logic requant_in_clear = i_exec_init_requant || ps_capacity_fault_q;
     wire logic requant_init_cfg = i_exec_init_requant && !i_run_vector;
 
 `ifdef NPU_SIM_ASSERT
@@ -206,7 +215,7 @@ module npu_output_pipeline #(
     logic                       fetch_avail, fetch_is_dw, fetch_req, fetch_row_done, fetch_grant;
     logic [4:0]                 fetch_dw_count;
     logic [3:0]                 fetch_row_sel;
-    logic [1:0]                 fetch_batch_sel;
+    logic [2:0]                 fetch_batch_sel;
     logic                       fetch_rsp_valid, fetch_rsp_is_dw;
     logic signed [31:0]         fetch_rsp_data [p_eff_compute_lanes];
     logic                       dw_param_we, dw_param_wr_slot, dw_param_rd_slot;

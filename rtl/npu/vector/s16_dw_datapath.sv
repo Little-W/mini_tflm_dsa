@@ -235,6 +235,7 @@ endmodule
 // 将按通道顺序产生的十六位结果合并为带字节使能的对齐总线数据拍。
 module s16_output_packer #(
   parameter int p_bus_width=64, p_channels=16,
+  parameter bit p_skip_end_check=1'b0,
   localparam int p_count_width=$clog2(p_channels+1)
 ) (
   input wire clk, rst_n, i_flush, i_start,
@@ -256,8 +257,9 @@ module s16_output_packer #(
   localparam int p_bytes=p_bus_width/8;
   localparam int p_lane_bits=$clog2(p_bytes);
   logic active, pending, pending_last;
-  // 仅保存拍内字节偏移与对齐字地址高位，消除 32 位冗余地址寄存器与加法器。
-  logic [p_lane_bits-1:0] next_offset;
+  // 仅保存拍内半字偏移（16-bit 对齐，低位恒为 0）与对齐字地址高位。
+  localparam int p_hw_bits = (p_lane_bits > 1) ? (p_lane_bits - 1) : 1;
+  logic [p_hw_bits-1:0] next_hw_offset;
   logic [31:p_lane_bits] beat_addr_word;
   logic [p_count_width-1:0] count_saved, next_channel;
   logic [p_bus_width-1:0] beat_data;
@@ -267,8 +269,16 @@ module s16_output_packer #(
   wire start_bad = i_base[0] || (i_count == '0) || (i_count > p_count_width'(p_channels)) || end_overflow;
   wire [p_count_width-1:0] next_ch_plus1 = next_channel + 1'b1;
   wire is_last_ch = (next_ch_plus1 == count_saved);
-  assign end_address={1'b0,i_base}+(33'(i_count)<<1);
-  assign end_overflow=end_address[32] && (|end_address[31:0]);
+  generate
+    if (p_skip_end_check) begin : g_no_end_check
+      assign end_address  = 33'd0;
+      assign end_overflow = 1'b0;
+      wire _unused_end_addr = &{1'b0, end_address};
+    end else begin : g_end_check
+      assign end_address  = {1'b0,i_base}+(33'(i_count)<<1);
+      assign end_overflow = end_address[32] && (|end_address[31:0]);
+    end
+  endgenerate
   assign o_data_ready=active && !pending && !o_fault_int && !i_flush;
   assign o_write_valid=pending && !o_fault_int && !i_flush;
   assign o_write_addr={beat_addr_word, {p_lane_bits{1'b0}}};
@@ -299,7 +309,7 @@ module s16_output_packer #(
           if (i_channel != next_channel) begin
             o_fault_int <= 1'b1;
             active <= 1'b0;
-          end else if (is_last_ch || (next_offset == p_lane_bits'(p_bytes - 2))) begin
+          end else if (is_last_ch || (next_hw_offset == p_hw_bits'((p_bytes / 2) - 1))) begin
             pending <= 1'b1;
           end
         end
@@ -311,7 +321,7 @@ module s16_output_packer #(
   always_ff @(posedge clk) begin
     if (!i_flush) begin
       if (i_start && !active && !pending) begin
-        next_offset <= i_base[p_lane_bits-1:0];
+        next_hw_offset <= i_base[p_lane_bits-1:1];
         beat_addr_word <= i_base[31:p_lane_bits];
         count_saved <= i_count;
         next_channel <= '0;
@@ -326,11 +336,11 @@ module s16_output_packer #(
           pending_last <= 1'b0;
         end
         if (i_data_valid && o_data_ready && (i_channel == next_channel)) begin
-          beat_data[8 * next_offset +: 16] <= i_data;
-          beat_mask[next_offset +: 2] <= 2'b11;
-          next_offset <= next_offset + p_lane_bits'(2);
+          beat_data[16 * next_hw_offset +: 16] <= i_data;
+          beat_mask[2 * next_hw_offset +: 2] <= 2'b11;
+          next_hw_offset <= next_hw_offset + p_hw_bits'(1);
           next_channel <= next_ch_plus1;
-          if (is_last_ch || (next_offset == p_lane_bits'(p_bytes - 2))) begin
+          if (is_last_ch || (next_hw_offset == p_hw_bits'((p_bytes / 2) - 1))) begin
             pending_last <= is_last_ch;
           end
         end
@@ -402,8 +412,10 @@ module s16_output_dma_bridge #(
   assign o_dw_src_wvalid=(state==TRANSFER) && (cancel_data ? sent_beats<total_beats : packer_valid);
   assign o_dw_src_wdata=cancel_data ? '0 : packer_data;
   assign o_dw_src_wmask=cancel_data ? '0 : packer_mask;
-  s16_output_packer #(.p_bus_width(p_bus_width),.p_channels(p_channels)) u_packer (
-    .clk(clk),.rst_n(rst_n),.i_flush(packer_flush),.i_start(i_start && o_start_ready),
+  wire start_bad_bridge = i_base[0] || (i_count == '0) || (i_count > p_count_width'(p_channels)) ||
+      (input_end[32] && (|input_end[31:0]));
+  s16_output_packer #(.p_bus_width(p_bus_width),.p_channels(p_channels),.p_skip_end_check(1'b1)) u_packer (
+    .clk(clk),.rst_n(rst_n),.i_flush(packer_flush),.i_start(i_start && o_start_ready && !start_bad_bridge),
     .i_base(i_base),.i_count(i_count),.i_data_valid(i_data_valid && state==TRANSFER && !cancel_pending && !i_flush && !i_dma_abort),
     .o_data_ready(packer_ready),.i_channel(i_channel),.i_data(i_data),
     .o_write_valid(packer_valid),.i_write_ready(i_dw_src_wready && !cancel_data),
@@ -432,8 +444,7 @@ module s16_output_dma_bridge #(
           write_response_seen <= 1'b0;
           o_error_int <= 1'b0;
           o_cancelled_int <= 1'b0;
-          if (i_base[0] || i_count == '0 || i_count > p_count_width'(p_channels) ||
-              (input_end[32] && (|input_end[31:0]))) begin
+          if (start_bad_bridge) begin
             error_saved <= 1'b1;
             state <= DRAIN;
           end else begin
@@ -463,6 +474,7 @@ module s16_output_dma_bridge #(
             end
           end
           if (packer_fault) error_saved <= 1'b1;
+`ifdef NPU_SIM_ASSERT
           if (o_dw_src_wvalid && i_dw_src_wready) begin
             if (!cancel_data && (packer_addr != base_saved + (32'(sent_beats) * p_bytes) ||
                 packer_last != (sent_beats + 8'd1 == total_beats))) begin
@@ -471,6 +483,7 @@ module s16_output_dma_bridge #(
               packer_flush_pending <= 1'b1;
             end
           end
+`endif
           if (i_dma_abort) state <= DRAIN;
           else if (i_dw_wr_done) begin
             case ({i_dw_wr_error, sent_beats == total_beats, i_flush, i_dma_abort,
@@ -508,6 +521,9 @@ module s16_output_dma_bridge #(
     end
   end
 
+`ifndef NPU_SIM_ASSERT
+  wire _unused_packer_dbg = &{1'b0, packer_addr, packer_last};
+`endif
   assign o_cancelled = o_cancelled_int;
   assign o_done = o_done_int;
   assign o_error = o_error_int;

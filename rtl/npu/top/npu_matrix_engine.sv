@@ -278,7 +278,8 @@ module npu_matrix_engine #(
     localparam int unsigned p_controller_bias_w = (p_reg_width < 32) ? p_reg_width : 32;
 
 typedef struct packed {
-            logic [31:0] p0, q0, rows, cols;
+            logic [31:0] p0, q0;
+            logic [DIM_COUNT_WIDTH-1:0] rows, cols;
             logic [2:0] sequence_id;
         } weight_prediction_t;
     logic signed [31:0] acc_data_out [p_size];
@@ -499,30 +500,25 @@ typedef struct packed {
         // 更大银行配置保留全并行量化，使可寻址缓冲容量继续满足原有预算。
 
         generate if (p_frame_exec_enabled) begin : g_frame_exec_regs
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) frame_cache_slot_base_q <= '0;
-                else if (frame_command_start)
+            // 帧执行数据寄存器在 frame_command_start 时装载，无异步复位以压缩 FDCE。
+            always_ff @(posedge clk) begin
+                if (frame_command_start) begin
                     frame_cache_slot_base_q <= p_ia_cache_slot_w'(frame_cache_slot_base_calc);
-            end
-            // 接收帧命令时保存尺寸、起始位置、首末帧标志以及预计算偏置地址与零值标志。
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin
-                    frame_exec_rows <= '0;
-                    frame_exec_cols <= '0;
-                    frame_exec_p0 <= '0;
-                    frame_exec_column <= '0;
-                    frame_exec_init <= 1'b0;
-                    frame_exec_final <= 1'b0;
-                    frame_exec_bias_addr_q <= 32'd0;
-                    frame_exec_bias_zero_q <= 1'b1;
-                end else if (frame_command_start) begin
                     frame_exec_rows <= frame_command_rows;
                     frame_exec_cols <= frame_command_cols;
                     frame_exec_p0 <= frame_command_p0;
                     frame_exec_column <= frame_command_column;
+                    frame_exec_bias_addr_q <= bias_execution_address_o_address;
+                end
+            end
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    frame_exec_init <= 1'b0;
+                    frame_exec_final <= 1'b0;
+                    frame_exec_bias_zero_q <= 1'b1;
+                end else if (frame_command_start) begin
                     frame_exec_init <= frame_command_init;
                     frame_exec_final <= frame_command_final;
-                    frame_exec_bias_addr_q <= bias_execution_address_o_address;
                     frame_exec_bias_zero_q <= bias_zero_o_equal;
                 end
             end
@@ -702,13 +698,8 @@ typedef struct packed {
     assign exec_bias_base = o_frame_mode_q_int ?
             ((bias_base_nonzero && frame_exec_init) ?
                 exec_bias_address : 32'd0) : i_bias_base;
-    // 两种数据流的地址条件在帧命令锁存拍并行计算并寄存，执行期直接查寄存器。
-    npu_bias_address_zero #(.p_width(p_controller_bias_w)) u_bias_zero (
-        .i_base(p_controller_bias_w'(i_bias_base)),
-        .i_ws_channel(frame_command_column), .i_is_channel(frame_command_p0),
-        .i_is_mode(o_is_mode), .o_zero(bias_zero_o_equal),
-        .o_issue()
-    );
+    // 复用 u_bias_execution_address 已算出的偏置字节地址，直接归约零值，省去重复 32 位加法器与选择树。
+    assign bias_zero_o_equal = (bias_execution_address_o_address[p_controller_bias_w-1:0] == '0);
     npu_bias_presence u_bias_presence (
         .i_frame_mode(o_frame_mode_q_int), .i_base_nonzero(bias_base_nonzero),
         .i_frame_init(frame_exec_init),
@@ -717,12 +708,11 @@ typedef struct packed {
         .o_frame_phase(exec_frame_bias_phase)
     );
     assign exec_dst_base = o_frame_mode_q_int ? frame_address_o_dst_base : i_dst_base;
-    assign exec_q_mult = i_q_mult_pt +
-            ((o_frame_mode_q_int && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
-    assign exec_q_shift = i_q_shift_pt +
-            ((o_frame_mode_q_int && use_per_channel_eff) ? (exec_channel << 2) : 32'd0);
-    assign exec_init_requant = init_cfg_requant && (!o_frame_mode_q_int || frame_exec_final);
-    assign exec_init_oa = init_cfg_oa && (!o_frame_mode_q_int || frame_exec_final);
+    wire [29:0] exec_q_chan_off = (o_frame_mode_q_int && use_per_channel_eff) ? exec_channel[29:0] : 30'd0;
+    assign exec_q_mult  = {i_q_mult_pt[31:2]  + exec_q_chan_off, i_q_mult_pt[1:0]};
+    assign exec_q_shift = {i_q_shift_pt[31:2] + exec_q_chan_off, i_q_shift_pt[1:0]};
+    assign exec_init_requant = init_cfg_requant && exec_init_allow_q;
+    assign exec_init_oa = init_cfg_oa && exec_init_allow_q;
     assign o_exec_dma_job_init = frame_dma_init_q || (init_cfg_ia && !o_frame_mode_q_int);
     // 计算、部分和与输出资格提前形成，命令活动状态只参与最后的完成选择。
     assign frame_complete_i_mode = o_frame_mode_q_int;
@@ -758,25 +748,36 @@ typedef struct packed {
                 frame_execution_started <= 1'b0;
             end
         end
+        // 移除 keep="true" 避免 Vivado 将 o_frame_mode_q_int 合并到被锁定的 ps_frame_mode_q 上并阻塞 physopt 复制；
+        // 独立预寄存 exec_init_allow_q 彻底切断 o_frame_mode_q_int/ps_frame_mode_q 到 u_output_pipeline.u_vec_requant 的组合路径。
+        (* equivalent_register_removal = "no" *) logic ps_frame_mode_q;
+        (* equivalent_register_removal = "no" *) logic exec_init_allow_q;
         generate if (p_frame_exec_enabled) begin : g_frame_state_regs
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     o_frame_mode_q_int <= 1'b0;
+                    ps_frame_mode_q <= 1'b0;
+                    exec_init_allow_q <= 1'b1;
                     frame_whole_rows_q <= 1'b0;
                     frame_dma_init_q <= 1'b0;
-                    stationary_valid <= 1'b0; stationary_q0 <= '0; stationary_column <= '0; frame_stationary_hit <= 1'b0;
+                    stationary_valid <= 1'b0; frame_stationary_hit <= 1'b0;
                     frame_ps_accepted <= 1'b0; frame_compute_seen <= 1'b0; frame_store_seen <= 1'b0;
                     frame_output_seen <= 1'b0; frame_output_armed <= 1'b0;
                 end else begin
                     frame_dma_init_q <= cfg_stage2_fire && use_frame_commands_s2 && !matrix_storage_invalid;
                     if (cfg_stage2_fire) begin
                         o_frame_mode_q_int <= use_frame_commands_s2;
+                        ps_frame_mode_q <= use_frame_commands_s2;
+                        exec_init_allow_q <= !use_frame_commands_s2 || (frame_command_start ? frame_command_final : frame_exec_final);
                         frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
                         stationary_valid <= 1'b0;
-                    end else if (o_frame_mode_q_int && frame_execution_started && weight_commit) begin
-                        stationary_valid <= 1'b1;
-                        stationary_q0 <= frame_command_q0;
-                        stationary_column <= frame_command_column;
+                    end else begin
+                        if (frame_command_start) begin
+                            exec_init_allow_q <= !o_frame_mode_q_int || frame_command_final;
+                        end
+                        if (o_frame_mode_q_int && frame_execution_started && weight_commit) begin
+                            stationary_valid <= 1'b1;
+                        end
                     end
                     if (frame_command_start) begin
                         frame_stationary_hit <= stationary_valid && stationary_q0 == frame_command_q0 &&
@@ -792,8 +793,17 @@ typedef struct packed {
                     end
                 end
             end
+            // stationary_q0/stationary_column 仅在 stationary_valid==1 时读取，无异步复位以消除 64 FDCE。
+            always_ff @(posedge clk) begin
+                if (!cfg_stage2_fire && o_frame_mode_q_int && frame_execution_started && weight_commit) begin
+                    stationary_q0 <= frame_command_q0;
+                    stationary_column <= frame_command_column;
+                end
+            end
         end else begin : g_no_frame_state_regs
             assign o_frame_mode_q_int       = 1'b0;
+            assign ps_frame_mode_q          = 1'b0;
+            assign exec_init_allow_q        = 1'b1;
             assign frame_whole_rows_q   = 1'b0;
             assign frame_dma_init_q     = 1'b0;
             assign stationary_valid     = 1'b0;
@@ -1013,12 +1023,8 @@ typedef struct packed {
             wire [31:0] depth_offset = packed_weights ?
                 ((frame_lookahead_q0 >> p_size_shift) << (2*p_size_shift + 32'(weight_use_16bits_eff))) :
                 (frame_lookahead_q0 << weight_use_16bits_eff);
-            wire same_prediction;
-            // 两个完整坐标按组比较，预测接收资格只组合最终的一位结果。
-            parallel_equal #(.p_width(64)) u_prediction_equal (
-                .i_a({frame_lookahead_column, frame_lookahead_q0}),
-                .i_b({frame_command_column, frame_command_q0}), .o_equal(same_prediction)
-            );
+            wire same_prediction = ({frame_lookahead_column, frame_lookahead_q0} ==
+                                    {frame_command_column, frame_command_q0});
             wire prediction_start = o_frame_mode_q_int && frame_command_active && frame_execution_started &&
                 frame_lookahead_valid && !same_prediction;
             logic [31:0] product_low;
@@ -1026,17 +1032,13 @@ typedef struct packed {
             logic [15:0] product_high;
             logic [15:0] product_low_half;
             logic [31:0] relative_address;
-            // 同一字段按流水阶段保存，阶段使能控制各数组元素的更新。
+            // weight_base_eff / packed_weights / weight_use_16bits_eff 在单次任务执行期间恒定，无需逐级流水寄存。
             logic [31:0] offset_q [2];
-            logic [31:0] base_q [3];
             logic [31:0] relative_address_sum, prefetch_address_sum;
-            logic packed_q [2];
-            logic wide_q [2];
-            // 相对地址和基地址分处两个寄存阶段，每个阶段独立完成一次加法。
-            assign relative_address_sum = (packed_q[1] ?
-                ({product_high,product_low_half} << (2*p_size_shift + 32'(wide_q[1]))) :
+            assign relative_address_sum = (packed_weights ?
+                ({product_high,product_low_half} << (2*p_size_shift + 32'(weight_use_16bits_eff))) :
                 {product_high,product_low_half}) + offset_q[1];
-            assign prefetch_address_sum = base_q[2] + relative_address;
+            assign prefetch_address_sum = weight_base_eff + relative_address;
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     weight_prediction_valid <= '0;
@@ -1053,25 +1055,18 @@ typedef struct packed {
                     product_lh <= factor_a[15:0] * factor_b[31:16];
                     product_hl <= factor_a[31:16] * factor_b[15:0];
                     offset_q[0] <= depth_offset;
-                    base_q[0] <= weight_base_eff;
-                    packed_q[0] <= packed_weights;
-                    wide_q[0] <= weight_use_16bits_eff;
                     weight_prediction[0] <= '{p0:frame_lookahead_column, q0:frame_lookahead_q0,
-                        rows:frame_lookahead_cols, cols:frame_lookahead_k,
+                        rows:DIM_COUNT_WIDTH'(frame_lookahead_cols), cols:DIM_COUNT_WIDTH'(frame_lookahead_k),
                         sequence_id:frame_command_sequence};
                 end
                 if (weight_prediction_valid[0]) begin
                     product_high <= product_low[31:16] + product_lh + product_hl;
                     product_low_half <= product_low[15:0];
                     offset_q[1] <= offset_q[0];
-                    base_q[1] <= base_q[0];
-                    packed_q[1] <= packed_q[0];
-                    wide_q[1] <= wide_q[0];
                     weight_prediction[1] <= weight_prediction[0];
                 end
                 if (weight_prediction_valid[1]) begin
                     relative_address <= relative_address_sum;
-                    base_q[2] <= base_q[1];
                     weight_prediction[2] <= weight_prediction[1];
                 end
                 if (weight_prediction_valid[2]) begin
@@ -1109,8 +1104,8 @@ typedef struct packed {
         .prefetch_base_addr (weight_prefetch_base),
         .prefetch_p0        (weight_prediction[3].p0),
         .prefetch_q0        (weight_prediction[3].q0),
-        .prefetch_rows      (weight_prediction[3].rows),
-        .prefetch_valid_cols(weight_prediction[3].cols),
+        .prefetch_rows      (32'(weight_prediction[3].rows)),
+        .prefetch_valid_cols(32'(weight_prediction[3].cols)),
         .prefetch_idle      (o_kernel_prefetch_idle),
         .o_prefetch_quiescent(kernel_loader_o_quiescent),
         .o_admission_request(kernel_loader_o_admission_request),
@@ -1207,21 +1202,18 @@ typedef struct packed {
   // 脉动阵列计算核心
     assign capture_compute_bias = !o_is_mode && bias_base_nonzero &&
                               ia_tile_start && !compute_bias_sleep;
-    // 偏置来源和同步清零共用数据选择，两组寄存器分别保存自己的写入使能。
+    // 偏置缓存与计算锁存寄存器均在 init_cfg_bias 时同步清零，映射为 FDRE，消除 1024 FDCE 及 bias_data_hold 512-bit 前置选择树。
     for (genvar bias_lane = 0; bias_lane < p_size; bias_lane++) begin : g_bias_capture
-        always_comb begin
-            bias_capture_data[bias_lane] = bias_group_valid ?
-                bias_data_out[bias_lane] : bias_data_hold[bias_lane];
-            if (init_cfg_bias) bias_capture_data[bias_lane] = '0;
-        end
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
+        assign bias_capture_data[bias_lane] = bias_group_valid ?
+            bias_data_out[bias_lane] : bias_data_hold[bias_lane];
+        always_ff @(posedge clk) begin
+            if (init_cfg_bias) begin
                 bias_data_hold[bias_lane] <= '0;
                 compute_bias_latched[bias_lane] <= '0;
             end else begin
-                if (init_cfg_bias || bias_group_valid)
-                    bias_data_hold[bias_lane] <= bias_capture_data[bias_lane];
-                if (init_cfg_bias || capture_compute_bias)
+                if (bias_group_valid)
+                    bias_data_hold[bias_lane] <= bias_data_out[bias_lane];
+                if (capture_compute_bias)
                     compute_bias_latched[bias_lane] <= bias_capture_data[bias_lane];
             end
         end
@@ -1256,14 +1248,14 @@ typedef struct packed {
         .ps_ram_read_en(o_ps_ram_read_en), .ps_ram_read_addr(o_ps_ram_read_addr), .ps_ram_read_data(i_ps_ram_read_data),
         .ps_ram_write_en(o_ps_ram_write_en), .ps_ram_write_addr(o_ps_ram_write_addr), .ps_ram_write_data(o_ps_ram_write_data),
         .ps_capacity_fault(o_ps_capacity_fault),
-        .ps_frame_request((o_frame_mode_q_int ? (frame_command_valid || (frame_command_active && !frame_ps_accepted)) : ia_data_valid) && !i_abort_pending),
-        .ps_frame_id(o_frame_mode_q_int ? frame_command_id : p_ps_frame_id_w'(loader_frame_id)),
-        .ps_frame_reserve_rows(o_frame_mode_q_int ? frame_command_reserve : 32'd0),
+        .ps_frame_request((ps_frame_mode_q ? (frame_command_valid || (frame_command_active && !frame_ps_accepted)) : ia_data_valid) && !i_abort_pending),
+        .ps_frame_id(ps_frame_mode_q ? frame_command_id : p_ps_frame_id_w'(loader_frame_id)),
+        .ps_frame_reserve_rows(ps_frame_mode_q ? frame_command_reserve : 32'd0),
         .ps_frame_pressure(ps_frame_pressure),
         .ps_frame_complete(ps_frame_complete),
-        .ps_frame_rows   (o_frame_mode_q_int ? frame_command_rows : ps_frame_rows),
-        .ps_frame_init   (o_frame_mode_q_int ? frame_command_init : ps_frame_init),
-        .ps_frame_final  (o_frame_mode_q_int ? frame_command_final : ps_frame_final),
+        .ps_frame_rows   (ps_frame_mode_q ? frame_command_rows : ps_frame_rows),
+        .ps_frame_init   (ps_frame_mode_q ? frame_command_init : ps_frame_init),
+        .ps_frame_final  (ps_frame_mode_q ? frame_command_final : ps_frame_final),
         .ps_frame_ready  (ps_frame_ready),
         .clk             (clk),
         .rst_n           (rst_n),
@@ -1275,8 +1267,8 @@ typedef struct packed {
         .final_output_overlap(!o_is_mode && !use_per_channel_eff),
         .direct_final_stream(direct_final_stream),
         .ia_tile_start   (ia_tile_start),
-        .ia_calc_done    (o_frame_mode_q_int ? frame_command_final : ia_calc_done),
-        .ia_is_init_data (o_frame_mode_q_int ? frame_command_init : ia_is_init_data),
+        .ia_calc_done    (ps_frame_mode_q ? frame_command_final : ia_calc_done),
+        .ia_is_init_data (ps_frame_mode_q ? frame_command_init : ia_is_init_data),
         .ia_sending_done (ia_sending_done),
         .send_ia_trigger (send_ia_trigger),
         .bias_sleep      (compute_bias_sleep),

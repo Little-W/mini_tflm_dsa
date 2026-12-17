@@ -7,10 +7,10 @@
 //   两级有符号算术右移流水线，将 64 位有符号乘积按总右移量移位，保留 34 位
 //   有符号商以及保护位与粘滞位（舍弃位或值），支持向最近偶数舍入与饱和限幅。
 // 关键流水与设计说明:
-//   - 第 1 级（粗移位）: 按 i_amount[5:3] 依次完成 32/16/8 位算术右移与溢出检测，
-//     采用独立阶段信号消除非压缩数组自依赖警告。
-//   - 第 2 级（细移位）: 按寄存后的 fine_amount_q 完成 4/2/1 位算术右移、溢出饱和
-//     与最近偶数进位判断，寄存输出商和舍入加一标志。
+//   - 第 1 级（粗移位）: 按 i_amount[5:3] 通过单级 8:1 选择器与字节级粘滞掩码完成
+//     0..56 位粗右移，并并行完成高段溢出检测。
+//   - 第 2 级（细移位）: 按寄存后的 fine_amount_q 通过单级 8:1 选择器完成 0..7 位
+//     细右移、溢出饱和与最近偶数进位判断，寄存输出商和舍入加一标志。
 // =============================================================================
 module requant_shift_pipeline #(
     parameter bit p_enable_scalar_sr = 1'b0      // 1: 启用 ORCA-QZO 8-bit 随机舍入钩子 (仅 Lane 0)
@@ -29,19 +29,14 @@ module requant_shift_pipeline #(
     //! 0. 移位与舍入信号
     //! ------------------
 
-    logic signed [65:0] coarse_s0;
-    logic signed [65:0] coarse_s1;
-    logic signed [65:0] coarse_s2;
-    logic signed [65:0] coarse_s3;
+    logic [6:0]         coarse_byte_nz;
+    logic signed [42:0] coarse_next;
     logic signed [42:0] coarse_q;
     logic [2:0]         fine_amount_q;
     logic               coarse_overflow_q;
     logic               sign_q;
     logic               zero_q;
-    logic signed [42:0] fine_s0;
-    logic signed [42:0] fine_s1;
-    logic signed [42:0] fine_s2;
-    logic signed [42:0] fine_s3;
+    logic [35:0]        fine_shifted;
     logic               fine_overflow;
     logic               coarse_overflow;
     logic               coarse_overflow_fast;
@@ -55,14 +50,28 @@ module requant_shift_pipeline #(
     //! 1. 保存粗移位结果
     //! ------------------
 
-    // 低两位依次保存保护位与全部已舍弃位的或值。
-    assign coarse_s0 = {i_product, 2'b00};
-    assign coarse_s1 = i_amount[5] ?
-        {{32{coarse_s0[65]}}, coarse_s0[65:33], (|coarse_s0[32:0])} : coarse_s0;
-    assign coarse_s2 = i_amount[4] ?
-        {{16{coarse_s1[65]}}, coarse_s1[65:17], (|coarse_s1[16:0])} : coarse_s1;
-    assign coarse_s3 = i_amount[3] ?
-        {{8{coarse_s2[65]}},  coarse_s2[65:9],  (|coarse_s2[8:0])}  : coarse_s2;
+    // 预计算 7 段舍弃字节的非零标志，单级 8:1 选择器直接生成 43 位粗移位结果与粘滞位。
+    assign coarse_byte_nz[0] = |i_product[6:0];
+    assign coarse_byte_nz[1] = |i_product[14:7];
+    assign coarse_byte_nz[2] = |i_product[22:15];
+    assign coarse_byte_nz[3] = |i_product[30:23];
+    assign coarse_byte_nz[4] = |i_product[38:31];
+    assign coarse_byte_nz[5] = |i_product[46:39];
+    assign coarse_byte_nz[6] = |i_product[54:47];
+
+    always_comb begin
+        unique case (i_amount[5:3])
+            3'd0: coarse_next = $signed({i_product[40:0], 2'b00});
+            3'd1: coarse_next = $signed({i_product[48:7], coarse_byte_nz[0]});
+            3'd2: coarse_next = $signed({i_product[56:15], |coarse_byte_nz[1:0]});
+            3'd3: coarse_next = $signed({i_product[63], i_product[63:23], |coarse_byte_nz[2:0]});
+            3'd4: coarse_next = $signed({{9{i_product[63]}}, i_product[63:31], |coarse_byte_nz[3:0]});
+            3'd5: coarse_next = $signed({{17{i_product[63]}}, i_product[63:39], |coarse_byte_nz[4:0]});
+            3'd6: coarse_next = $signed({{25{i_product[63]}}, i_product[63:47], |coarse_byte_nz[5:0]});
+            3'd7: coarse_next = $signed({{33{i_product[63]}}, i_product[63:55], |coarse_byte_nz[6:0]});
+            default: coarse_next = '0;
+        endcase
+    end
 
     // 粗移位的溢出只检查仍可能超出保留范围的三个原始高段。
     always_comb begin
@@ -78,7 +87,7 @@ module requant_shift_pipeline #(
 
     always_ff @(posedge clk) begin
         if (i_en) begin
-            coarse_q          <= coarse_s3[42:0];
+            coarse_q          <= coarse_next;
             coarse_overflow_q <= coarse_overflow;
             fine_amount_q     <= i_amount[2:0];
             sign_q            <= i_product[63];
@@ -89,14 +98,20 @@ module requant_shift_pipeline #(
     //! 2. 保存细移位与舍入结果
     //! ------------------------
 
-    // 剩余移位最多七位，四十三位中间值保留最终商的全部有效位。
-    assign fine_s0 = coarse_q;
-    assign fine_s1 = fine_amount_q[2] ?
-        {{4{fine_s0[42]}}, fine_s0[42:5], (|fine_s0[4:0])} : fine_s0;
-    assign fine_s2 = fine_amount_q[1] ?
-        {{2{fine_s1[42]}}, fine_s1[42:3], (|fine_s1[2:0])} : fine_s1;
-    assign fine_s3 = fine_amount_q[0] ?
-        {{1{fine_s2[42]}}, fine_s2[42:2], (|fine_s2[1:0])} : fine_s2;
+    // 剩余移位最多七位，单级 8:1 选择器直接生成最终 34 位商、保护位与粘滞位。
+    always_comb begin
+        unique case (fine_amount_q)
+            3'd0: fine_shifted = coarse_q[35:0];
+            3'd1: fine_shifted = {coarse_q[36:2], |coarse_q[1:0]};
+            3'd2: fine_shifted = {coarse_q[37:3], |coarse_q[2:0]};
+            3'd3: fine_shifted = {coarse_q[38:4], |coarse_q[3:0]};
+            3'd4: fine_shifted = {coarse_q[39:5], |coarse_q[4:0]};
+            3'd5: fine_shifted = {coarse_q[40:6], |coarse_q[5:0]};
+            3'd6: fine_shifted = {coarse_q[41:7], |coarse_q[6:0]};
+            3'd7: fine_shifted = {coarse_q[42:8], |coarse_q[7:0]};
+            default: fine_shifted = '0;
+        endcase
+    end
 
     // 符号扩展检查直接读取已寄存高位，各位是否保留由细移位量并行决定。
     assign fine_difference = coarse_q[41:35] ^ {7{coarse_q[42]}};
@@ -109,7 +124,7 @@ module requant_shift_pipeline #(
     assign fine_overflow = coarse_overflow_q || fine_overflow_fast;
 
     always_comb begin
-        bounded_quotient = $signed(fine_s3[35:2]);
+        bounded_quotient = $signed(fine_shifted[35:2]);
         if (zero_q) begin
             bounded_quotient = '0;
         end else if (fine_overflow) begin
@@ -120,20 +135,21 @@ module requant_shift_pipeline #(
     logic fine_increment;
     generate
         if (p_enable_scalar_sr) begin : g_scalar_sr
-            logic [31:0] sr_shifted_low;
+            logic [14:0] sr_win15;
             logic [7:0]  sr_frac8_comb;
             logic [7:0]  sr_frac8_q;
             logic        sr_en_q;
 
-            assign sr_shifted_low = i_product[31:0] >> i_amount[2:0];
+            // 先按粗移位选出 15-bit 窗口再执行 8-bit 细移位，替代 32-bit 桶形移位器。
             always_comb begin
                 unique case (i_amount[5:3])
-                    3'd1:    sr_frac8_comb = sr_shifted_low[7:0];
-                    3'd2:    sr_frac8_comb = sr_shifted_low[15:8];
-                    3'd3:    sr_frac8_comb = sr_shifted_low[23:16];
-                    3'd4:    sr_frac8_comb = sr_shifted_low[31:24];
-                    default: sr_frac8_comb = 8'd0;
+                    3'd1:    sr_win15 = i_product[14:0];
+                    3'd2:    sr_win15 = i_product[22:8];
+                    3'd3:    sr_win15 = i_product[30:16];
+                    3'd4:    sr_win15 = {7'd0, i_product[31:24]};
+                    default: sr_win15 = 15'd0;
                 endcase
+                sr_frac8_comb = sr_win15[i_amount[2:0] +: 8];
             end
 
             always_ff @(posedge clk) begin
@@ -147,10 +163,10 @@ module requant_shift_pipeline #(
 
             assign fine_increment = sr_en_q ?
                 (sr_frac8_q > i_sr_rand8) :
-                (!zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]));
+                (!zero_q && fine_shifted[1] && (fine_shifted[0] || fine_shifted[2]));
             
         end else begin : g_no_scalar_sr
-            assign fine_increment = !zero_q && fine_s3[1] && (fine_s3[0] || fine_s3[2]);
+            assign fine_increment = !zero_q && fine_shifted[1] && (fine_shifted[0] || fine_shifted[2]);
             wire logic _unused_sr_inputs = &{1'b0, i_sr_en, i_sr_rand8};
         end
     endgenerate

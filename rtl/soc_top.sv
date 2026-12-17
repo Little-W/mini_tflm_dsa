@@ -41,7 +41,7 @@
     parameter CPU_ENABLE_ICACHE = 0,
     parameter int unsigned CPU_ICACHE_LINES = 256,
     parameter CPU_ENABLE_MUL = 1,
-    parameter CPU_ENABLE_FAST_MUL = 1,
+    parameter CPU_ENABLE_FAST_MUL = 0,
     parameter CPU_ENABLE_DIV = 1,
     parameter CPU_ENABLE_REGS_DUALPORT = 1,
     parameter CPU_TWO_STAGE_SHIFT = 1,
@@ -512,7 +512,9 @@
         if (CPU_AXI_WRITE_TIMING_BUFFER) begin : g_cpu_axi_write_timing_buffer
             soc_axi_write_pingpong_buffer #(
                 .ADDR_WIDTH(REG_WIDTH),
-                .DATA_WIDTH(32)
+                .DATA_WIDTH(32),
+                .CHAN_MODE(2),
+                .DROP_UNUSED_SIDEBAND(1'b1)
             ) u_cpu_axi_write_pingpong (
                 .clk(clk),
                 .rst_n(rst_n),
@@ -756,7 +758,9 @@
 
     soc_axil_pingpong_buffer #(
         .ADDR_WIDTH(AXIL_ADDR_WIDTH),
-        .DATA_WIDTH(AXIL_DATA_WIDTH)
+        .DATA_WIDTH(AXIL_DATA_WIDTH),
+        .CHAN_MODE(2),
+        .DROP_UNUSED_SIDEBAND(1'b1)
     ) u_npu_axil_pingpong (
         .clk(clk),
         .rst_n(rst_n),
@@ -894,7 +898,10 @@
         if (NPU_AXI_TIMING_BUFFER) begin : g_npu_axi_timing_buffer
             soc_axi_pingpong_buffer #(
                 .ADDR_WIDTH(AXI_ADDR_WIDTH),
-                .DATA_WIDTH(BUS_WIDTH)
+                .DATA_WIDTH(BUS_WIDTH),
+                .CHAN_MODE(1),
+                .AR_MODE(2),
+                .DROP_UNUSED_SIDEBAND(1'b1)
             ) u_npu_axi_pingpong (
                 .clk(clk),
                 .rst_n(rst_n),
@@ -1017,7 +1024,9 @@
             if (RAM_WRITE_TIMING_BUFFER) begin : g_ram_write_timing_buffer
                 soc_axi_write_pingpong_buffer #(
                     .ADDR_WIDTH(REG_WIDTH),
-                    .DATA_WIDTH(BUS_WIDTH)
+                    .DATA_WIDTH(BUS_WIDTH),
+                    .CHAN_MODE(1),
+                    .DROP_UNUSED_SIDEBAND(1'b1)
                 ) u_ram_axi_write_pingpong (
                     .clk(clk),
                     .rst_n(rst_n),
@@ -1078,7 +1087,9 @@
         end else begin : g_ram_pingpong
             soc_axi_pingpong_buffer #(
                 .ADDR_WIDTH(REG_WIDTH),
-                .DATA_WIDTH(BUS_WIDTH)
+                .DATA_WIDTH(BUS_WIDTH),
+                .CHAN_MODE(1),
+                .DROP_UNUSED_SIDEBAND(1'b1)
             ) u_ram_axi_pingpong (
                 .clk(clk),
                 .rst_n(rst_n),

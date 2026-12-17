@@ -352,6 +352,7 @@
     wire [SP_BRIDGE_ADDR_W-1:0] sp_sram_wr_addr;
     wire [127:0]                sp_sram_wr_data;
     wire [15:0]                 sp_sram_wr_mask;
+    wire                        sp_sram_wr_stall;
     wire s16_start_ready, s16_terminal, s16_dma_idle, s16_bridge_idle, s16_internal_idle, s16_core_reset;
     wire s16_range_event, s16_bus_event, s16_abort_event, s16_task_active;
     wire [4:0] s16_status;
@@ -531,6 +532,7 @@
         .o_sp_wr_addr(sp_sram_wr_addr),
         .o_sp_wr_data(sp_sram_wr_data),
         .o_sp_wr_mask(sp_sram_wr_mask),
+        .i_sp_wr_stall(sp_sram_wr_stall),
         .s_axi_arvalid(int_m_axi_arvalid),
         .s_axi_arready(int_m_axi_arready),
         .s_axi_araddr(int_m_axi_araddr),
@@ -833,6 +835,7 @@
         .i_sp_wr_addr(16'(sp_sram_wr_addr)),
         .i_sp_wr_data(sp_sram_wr_data),
         .i_sp_wr_mask(sp_sram_wr_mask),
+        .o_sp_wr_stall(sp_sram_wr_stall),
         .cfg_zo_perturb_en(cfg_zo_perturb_en_reg),
         .cfg_zo_vpu_mode(cfg_zo_vpu_mode_reg),
         .zo_seed_load_pulse(zo_seed_load_pulse_reg),

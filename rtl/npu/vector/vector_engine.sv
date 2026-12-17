@@ -455,7 +455,6 @@ module vector_engine #(
   logic avg_power_two;
   logic avg_done;
   logic [5:0] avg_shift;
-  logic [AVG_SCALE_BITS:0] avg_reciprocal [0:POOL_MAX_TAPS];
   logic [AVG_SCALE_BITS:0] avg_reciprocal_data;
   logic [AVG_SCALE_BITS-1:0] avg_numerator_q;
   logic [7:0] avg_estimate_q;
@@ -493,6 +492,7 @@ module vector_engine #(
   logic signed [17:0] fetch_origin_x;
   logic signed [17:0] fetch_origin_y;
   logic [17:0] coordinate_step_o_value [8];
+  logic [1:0] fetch_step_sel;
   logic next_window_valid_q;
   logic signed [17:0] next_window_x;
   logic signed [17:0] next_window_y;
@@ -608,6 +608,7 @@ module vector_engine #(
     .i_zo_vpu_mode(i_zo_vpu_mode),
     .o_zo_ema(zo_ema),
     .o_zo_upd(zo_upd),
+    .o_fetch_step_sel(fetch_step_sel),
     .i_s16_pool_active(s16_pool_active),.i_s16_pool_allow(s16_pool_allow),
     .i_s16_pool_fault(s16_pool_fault),.i_s16_pool_done(s16_pool_done),.i_s16_pool_backend_busy(s16_pool_backend_busy),
     .o_ready(ready),
@@ -960,7 +961,8 @@ module vector_engine #(
     .o_pool_beat_count(pool_beat_count),
     .o_pool_read_complete_saved(pool_read_complete_saved),
     .o_position_next(position_next),
-    .o_write_origin_next(write_origin_next)
+    .o_write_origin_next(write_origin_next),
+    .i_fetch_step_sel(fetch_step_sel)
   );
   vector_engine_operand_store #(
     .p_tile(TILE),
@@ -1150,17 +1152,6 @@ module vector_engine #(
     .busy(writeback_busy_raw),.done(writeback_done),.error(writeback_error),
     .wr_req,.wr_start,.wr_granted,.wr_base_addr,.wr_rows_to_write,
     .wr_burst_len_m1,.src_wdata,.src_wmask,.src_wvalid,.src_wready,.wr_done(write_response_done_q),.wr_error(write_response_error_q));
-  // 倒数表使用完整精度的静态常量，同步读取阶段保存当前分母对应的数值。
-  assign avg_reciprocal[0]='0;
-  for (genvar denominator=1;denominator<=POOL_MAX_TAPS;denominator++) begin : g_avg_reciprocal
-    localparam logic [AVG_SCALE_BITS:0] RECIPROCAL =
-      (AVG_SCALE_BITS+1)'(((64'd1 << AVG_SCALE_BITS) + denominator - 1) / denominator);
-    assign avg_reciprocal[denominator]=RECIPROCAL;
-  end
-  // AVG_START 的前一拍已保持分母，同步读取结果在原乘法采样边沿消费。
-  always_ff @(posedge clk) begin
-    avg_reciprocal_data <= avg_reciprocal[valid_taps];
-  end
   assign pool_response_fire = state==POOL_LOAD_WAIT && rd_valid[0];
 
   // 并行 ADD_S8 / ADD_S16 直接复用 vec_requant 的 ADD_LANES 路 requant_compute_lane（支持 4/8 通道自动适配）。
@@ -1186,10 +1177,9 @@ module vector_engine #(
 
   wire [4:0] add_s0_grp    = add_vec_step;
   wire [4:0] add_s1_grp    = add_vec_step - 5'(ADD_GROUPS);
-  wire [4:0] add_s2_grp    = add_vec_step - 5'(8 + ADD_GROUPS);
   wire [4:0] add_wb_s1_grp = add_vec_step - 5'(7 + ADD_GROUPS);
+  // add_wb_s1 仅写入 1 拍直通寄存器 wb_sum_q 供下一拍 add_launch_s2 消费，无需回写 acc_buf。
   wire [4:0] add_wb_grp    = add_wb_s0 ? (add_vec_step - 5'd7) :
-                             add_wb_s1 ? add_wb_s1_grp :
                                          (add_vec_step - 5'(16 + ADD_GROUPS));
 
   wire add_launch_any_d = add_in_mult && (add_launch_s0 || add_launch_s1 || add_launch_s2);
@@ -1239,17 +1229,15 @@ module vector_engine #(
   assign o_vec_add_offset     = vec_add_offset_q;
   assign o_vec_add_min        = c.activation_min;
   assign o_vec_add_max        = c.activation_max;
-  assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s1 || add_wb_s2);
+  assign add_vec_acc_we       = add_in_mult && (add_wb_s0 || add_wb_s2);
   assign add_vec_wb_base      = ADD_LANES_POW2 ?
       (TILE_INDEX_W'(add_wb_grp) << ADD_LANE_SHIFT) :
       TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
 
   localparam int ADD_GRP_W = (ADD_GROUPS <= 1) ? 1 : $clog2(ADD_GROUPS);
   wire [ADD_GRP_W-1:0] add_s1_grp_sel    = add_s1_grp[ADD_GRP_W-1:0];
-  wire [ADD_GRP_W-1:0] add_s2_grp_sel    = add_s2_grp[ADD_GRP_W-1:0];
   wire [ADD_GRP_W-1:0] add_wb_s1_grp_sel = add_wb_s1_grp[ADD_GRP_W-1:0];
   for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
-    // 显式按组切片（TILE=16, ADD_LANES=4 时为 4:1 LUT6 单级多路器），避免 16:1 宽多路器膨胀。
     logic signed [15:0] rhs_grp_slice [ADD_GROUPS];
     logic signed [31:0] acc_grp_slice [ADD_GROUPS];
     for (genvar grp = 0; grp < ADD_GROUPS; grp++) begin : g_add_grp_slice
@@ -1264,20 +1252,22 @@ module vector_engine #(
         $clog2(PE_COUNT)'(lhs_elem_idx % 5'(PE_COUNT));
     wire signed [15:0] lhs_raw   = input_lane[lhs_pe_idx];
     wire signed [15:0] rhs_raw   = rhs_grp_slice[add_s1_grp_sel];
-    wire signed [31:0] acc_s2    = acc_grp_slice[add_s2_grp_sel];
     wire signed [31:0] acc_wb_s1 = acc_grp_slice[add_wb_s1_grp_sel];
-    // 并行计算 lhs/rhs 9-bit 偏移加法，消除 RAMD32 -> CARRY4 前的 LUT6 多路器级联。
-    wire signed [8:0]  lhs_s8    = $signed({lhs_raw[7], lhs_raw[7:0]}) + $signed(c.add.input1_offset[8:0]);
-    wire signed [8:0]  rhs_s8    = $signed({rhs_raw[7], rhs_raw[7:0]}) + $signed(c.add.input2_offset[8:0]);
-    wire signed [31:0] s0_val    = add_s16 ? {{16{lhs_raw[15]}}, lhs_raw} : {{23{lhs_s8[8]}}, lhs_s8};
-    wire signed [31:0] s1_val    = add_s16 ? {{16{rhs_raw[15]}}, rhs_raw} : {{23{rhs_s8[8]}}, rhs_s8};
-    assign add_value_d[lane]     = add_launch_s0 ? s0_val :
-                                   add_launch_s1 ? s1_val : acc_s2;
+    // add_wb_s1 求和结果直接寄存供下一拍 add_launch_s2 消费，省去 2 路 8:1×32-bit acc_s2 多路器并移出 acc_buf 写路径。
+    logic signed [31:0] wb_sum_q;
+    wire signed [31:0] wb_sum = acc_wb_s1 + i_vec_add_rounded[lane];
+    always_ff @(posedge clk) begin
+      if (add_in_mult && add_wb_s1) wb_sum_q <= wb_sum;
+    end
+    // s0 与 s1 互斥，共享单 9-bit 偏移加法器。
+    wire signed [15:0] raw_s01   = add_launch_s0 ? lhs_raw : rhs_raw;
+    wire signed [8:0]  off_s01   = add_launch_s0 ? $signed(c.add.input1_offset[8:0]) : $signed(c.add.input2_offset[8:0]);
+    wire signed [8:0]  sum_s8    = $signed({raw_s01[7], raw_s01[7:0]}) + off_s01;
+    wire signed [31:0] s01_val   = add_s16 ? {{16{raw_s01[15]}}, raw_s01} : {{23{sum_s8[8]}}, sum_s8};
+    assign add_value_d[lane]     = (add_launch_s0 || add_launch_s1) ? s01_val : wb_sum_q;
     assign o_vec_add_value[lane] = vec_add_value_q[lane];
-    // 合并 add_wb_s0 (0 + rounded) 与 add_wb_s1 (acc + rounded) 为单加法器 + 2:1 多路器。
-    wire signed [31:0] wb_sum    = (add_wb_s1 ? acc_wb_s1 : 32'sd0) + i_vec_add_rounded[lane];
     assign add_vec_acc_wdata[lane] = add_wb_s2 ?
-        (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]}) : wb_sum;
+        (add_s16 ? {16'd0, i_vec_add_s16[lane]} : {24'd0, i_vec_add_s8[lane]}) : i_vec_add_rounded[lane];
   end
   assign dw_group_last = compute_index + TILE_INDEX_W'(PE_COUNT) >= TILE_INDEX_W'(active);
   // 在 DW_EXECUTE 且 s16_initialized 为高时，s16_initialize 与快照请求恒为零；
@@ -1433,13 +1423,38 @@ module vector_engine #(
     else           taps_floor_log2 = 4'd0;
   endfunction
 
+  function automatic logic [3:0] taps_ctz9(input logic [8:0] n);
+    if (n[0])      taps_ctz9 = 4'd0;
+    else if (n[1]) taps_ctz9 = 4'd1;
+    else if (n[2]) taps_ctz9 = 4'd2;
+    else if (n[3]) taps_ctz9 = 4'd3;
+    else if (n[4]) taps_ctz9 = 4'd4;
+    else if (n[5]) taps_ctz9 = 4'd5;
+    else if (n[6]) taps_ctz9 = 4'd6;
+    else if (n[7]) taps_ctz9 = 4'd7;
+    else           taps_ctz9 = 4'd8;
+  endfunction
+
   wire [TAP_COUNT_W-1:0] dw_valid_taps_after = dw_in_bounds ? (valid_taps + TAP_COUNT_W'(1)) : valid_taps;
   wire [TAP_COUNT_W-1:0] dw_snap_taps = dw_finish_pending_q ? dw_finish_taps_q : valid_taps;
   wire [8:0] dw_snap_taps_9 = 9'(dw_snap_taps);
   wire [3:0] dw_snap_taps_log2 = taps_floor_log2(dw_snap_taps_9);
-  wire signed [31:0] dw_snap_pool_mult_next = (avg_pool && dw_snap_taps_9[0]) ?
-      avg_odd_recip_lut(dw_snap_taps_9[7:1]) : 32'sh40000000;
+  // 统一将 N in [1..256] 分解为 N = 2^k * N_odd，复用唯一一张 128 项 avg_odd_recip_lut
+  // 同时服务 S8 空间 avg-pool 量化乘法与串行 AVG_START 倒数初值估算（0-LSB 等价）。
+  wire [3:0] dw_snap_taps_ctz = taps_ctz9(dw_snap_taps_9);
+  wire [8:0] dw_snap_taps_odd = dw_snap_taps_9 >> dw_snap_taps_ctz;
+  wire signed [31:0] dw_snap_odd_recip = avg_odd_recip_lut(dw_snap_taps_odd[7:1]);
+  wire signed [31:0] dw_snap_pool_mult_next = avg_pool ? dw_snap_odd_recip : 32'sh40000000;
   wire [5:0] dw_snap_pool_shift_next = avg_pool ? (6'd30 + {2'b00, dw_snap_taps_log2}) : 6'd30;
+  // AVG_SCALE_BITS<=30，固定移去低 (30-AVG_SCALE_BITS) 位后仅对高位执行 0..8 位移位。
+  localparam int AVG_RECIP_DROP = 30 - AVG_SCALE_BITS;
+  wire [AVG_SCALE_BITS:0] avg_recip_top = $unsigned(dw_snap_odd_recip[30:AVG_RECIP_DROP]);
+  wire [AVG_SCALE_BITS:0] avg_recip_scaled = avg_recip_top >> dw_snap_taps_log2;
+  // AVG_START 的前一拍已保持分母，同步读取结果在原乘法采样边沿消费。
+  always_ff @(posedge clk) begin
+    avg_reciprocal_data <= (dw_snap_taps_9 == 9'd0) ? '0 :
+        (avg_recip_scaled + (AVG_SCALE_BITS+1)'(1));
+  end
 
   assign dw_fold_stall = dw_finish_pending_q && dw_snapshot_vld;
   s16_dw_issue_control u_s16_issue_control (
@@ -1480,10 +1495,14 @@ module vector_engine #(
     assign pe_a[lane]=enabled ? input_lane[lane] : 16'sd0;
     // 无效通道的 a 和 acc 已为零，各运算结果与 b 的取值无关。
     assign pe_b[lane]=depthwise ? 16'($signed(weight_lane[lane])) : rhs_lane[lane];
-    // 同一通道连续发射时使用上一拍乘加结果，其余通道读取已提交的累加值。
+    // 同一通道连续发射时使用上一拍乘加结果，折叠快照拍直接注入 S8 池化/无偏置初值（吸收进既有 6 输入 LUT6）。
     // 逐元素乘法的零累加值由 PE 在操作数接收边沿选择。
-    assign pe_acc[lane]=!enabled ? 32'sd0 :
-        ((depthwise || (spatial && !c.vector_s16)) && !dw_finish_pending_q && dw_commit_vld && dw_commit_index==compute_index) ? pe_result[lane] : accum_lane[lane];
+    wire pe_dw_snap_pool = dw_snapshot_fire && !c.vector_s16 && (!depthwise || (c.bias_base == 32'd0));
+    wire signed [31:0] pe_dw_snap_pool_val = $signed({{25{max_pool}}, {7{min_pool}}});
+    wire pe_acc_fwd = (depthwise || (spatial && !c.vector_s16)) && !dw_finish_pending_q && dw_commit_vld && (dw_commit_index == compute_index);
+    assign pe_acc[lane] = !enabled ? 32'sd0 :
+        pe_dw_snap_pool ? pe_dw_snap_pool_val :
+        pe_acc_fwd ? pe_result[lane] : accum_lane[lane];
   end
   // 操作码与操作数共同等待写出允许，在统一 PE 内保存并计算。
   for (genvar lane = 0; lane < PE_COUNT; lane++) begin : g_pe
@@ -2023,33 +2042,20 @@ module vector_engine #(
   // 完成的像素保存到独立存储行，同一边沿将累加存储初始化为下一像素的偏置。
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
-    logic read_pending;
-    // !s16_dw_active 时 dw_snapshot_fire 恒等于 state_dw_finish && !dw_snapshot_vld；
-    // 独立展开以切断 S16 偏置/快照控制链到共享 PS BRAM WEBWE 的 18 级伪路径。
+    // 直接复用已有的 512-bit 快照寄存器直出给共享量化器，取消冗余的 PS SRAM 回环读写与 512-bit 写数据扇出。
+    logic signed [31:0] dw_snapshot [TILE];
     wire dw_s8_snapshot_fire = (state_dw_finish || dw_finish_pending_q) && !dw_snapshot_vld && !s16_dw_active;
-    assign o_ps_write_en = rst_n && dw_s8_snapshot_fire && !i_storage_error;
-    // 仅在下游结果池就绪且槽位空闲时发起 PS SRAM 读取，避免长时间占用读口并保证响应同拍直通写入结果池。
-    assign o_ps_read_en = read_pending && quant_req_ready && !dw_result_reserved[dw_quant_next_slot] &&
-        !state_failed && !i_storage_error && !s16_dw_active;
-    assign dw_snapshot_data_ready = i_ps_read_valid;
-    for (genvar entry=0;entry<TILE;entry++) begin : g_channel
-      assign o_ps_write_data[32*entry+:32] = dw_snapshot_value[entry];
-      assign quant_req_accumulator[entry] = $signed(i_ps_read_data[32*entry+:32]);
-    end
-    // 若响应拍未成功握手（下游瞬态反压），自动重挂 read_pending，不依赖共享 SRAM 读口跨拍保持。
-    always_ff @(posedge clk or negedge rst_n) begin
-      if (!rst_n) begin
-        read_pending <= 1'b0;
-      end else if ((state==CHECK) || state_failed) begin
-        read_pending <= 1'b0;
-      end else begin
-        if (o_ps_read_en) read_pending <= 1'b0;
-        if (i_ps_read_valid && !dw_quant_last_issue) read_pending <= 1'b1;
-        if (dw_s8_snapshot_fire) begin
-          read_pending <= 1'b1;
-        end
+    assign dw_snapshot_data_ready = 1'b1;
+    assign quant_req_accumulator  = dw_snapshot;
+    assign o_ps_read_en           = 1'b0;
+    assign o_ps_write_en          = 1'b0;
+    assign o_ps_write_data        = '0;
+    for (genvar entry = 0; entry < TILE; entry++) begin : g_channel
+      always_ff @(posedge clk) begin
+        if (dw_s8_snapshot_fire) dw_snapshot[entry] <= dw_snapshot_value[entry];
       end
     end
+    wire _unused_ps_read_shared = &{1'b0, i_ps_read_valid, i_ps_read_data};
   end else begin : g_private_snapshot
     logic signed [31:0] dw_snapshot[TILE];
     assign dw_snapshot_data_ready = 1'b1;

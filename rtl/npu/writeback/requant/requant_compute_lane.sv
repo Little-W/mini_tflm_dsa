@@ -15,13 +15,15 @@
 // =============================================================================
 module requant_compute_lane #(
     // 1: 同步参数存储在数据接收后的下一个有效边沿提供乘数和移位量; 0: 同拍提供
-    parameter bit p_delayed_parameters = 1'b0,
+    parameter bit p_delayed_parameters   = 1'b0,
     // 1: 支持 NMSIS 64 位宽输入模式及范围错误检查; 0: 仅常规 32x32 通道
-    parameter bit p_enable_wide        = 1'b1,
+    parameter bit p_enable_wide          = 1'b1,
     // 1: 外部已按流水级数对齐偏移与激活上下限，省去本通道重复移位寄存器; 0: 通道内移位对齐
-    parameter bit p_external_bounds    = 1'b0,
+    parameter bit p_external_bounds      = 1'b0,
     // 1: 启用 vector_engine 标量旁路（仅 Lane 0：含 64-bit 乘积抽头、8-bit SR 与组合限幅复用）
-    parameter bit p_enable_scalar_bypass = 1'b0
+    parameter bit p_enable_scalar_bypass = 1'b0,
+    // 1: 宽模式 Q15 系数仅由 i_wide_multiplier 驱动
+    parameter bit p_dedicated_wide_mult  = 1'b0
 ) (
     input  wire logic               clk,                 // 工作时钟
     input  wire logic               rst_n,               // 异步低有效复位
@@ -52,6 +54,7 @@ module requant_compute_lane #(
     input  wire logic signed [31:0] i_scalar_offset      = 32'sd0,
     input  wire logic signed [31:0] i_scalar_min         = 32'sd0,
     input  wire logic signed [31:0] i_scalar_max         = 32'sd0,
+    input  wire logic signed [31:0] i_wide_multiplier    = 32'sd0,
     output wire logic signed [63:0]      o_scalar_product,
     output wire logic signed [31:0]      o_rounded,
     output wire logic signed [7:0]       o_scalar_floor_s8,
@@ -98,13 +101,12 @@ module requant_compute_lane #(
     logic               s16_above;
     logic               s8_below;
     logic               s8_above;
-    logic signed [7:0]  s8_q;
-    logic signed [15:0] s16_q;
 
     //! 1. 接收数据与参数
     //! ------------------
 
-    assign arithmetic_en = rst_n && i_en && !i_clear;
+    // Datapath FFs are qualified by valid_q (cleared on !rst_n/i_clear); omit rst_n/i_clear from CE to cut fanout & reset cones.
+    assign arithmetic_en = i_en;
     assign o_valid       = valid_q[p_stages-1];
     assign o_wide_error  = p_enable_wide ? wide_error_q[p_stages-1] : 1'b0;
 
@@ -118,8 +120,9 @@ module requant_compute_lane #(
         {1'b0, i_amount[5:0]} : amount_q[p_amount_stages-1];
 
     requant_shared_multiplier #(
-        .p_delayed_parameters (p_delayed_parameters),
-        .p_enable_wide        (p_enable_wide)
+        .p_delayed_parameters  (p_delayed_parameters),
+        .p_enable_wide         (p_enable_wide),
+        .p_dedicated_wide_mult (p_dedicated_wide_mult)
     ) u_product (
         .clk                 (clk),
         .i_en                (product_i_en),
@@ -127,6 +130,7 @@ module requant_compute_lane #(
         .i_value             (product_i_a),
         .i_wide_value        (i_wide_value),
         .i_multiplier        (product_i_b),
+        .i_wide_multiplier   (i_wide_multiplier),
         .o_product           (product_o_product)
     );
 
@@ -163,7 +167,6 @@ module requant_compute_lane #(
             assign active_offset      = i_dst_offset;
             assign active_min         = i_activation_min;
             assign active_max         = i_activation_max;
-            wire logic _unused_ext_s16 = &{1'b0, i_s16};
         end else begin : g_int_bounds
             logic signed [31:0] offset_q  [p_stages-2];
             logic signed [31:0] minimum_q [p_stages-1];
@@ -228,41 +231,25 @@ module requant_compute_lane #(
     //! 3. 裁剪输出并传递有效位
     //! ------------------------
 
-    assign below_min = $signed(rounded_q) < $signed({{3{active_min[31]}}, active_min});
-    assign above_max = $signed({{3{active_max[31]}}, active_max}) < $signed(rounded_q);
+    generate
+        if (p_external_bounds) begin : g_ext_clamp_cmp
+            // vec_requant 外部限幅已饱和为 16-bit 有符号数，复用 s16_below/s16_above 后仅需 16-bit 比较。
+            assign below_min = s16_below ? 1'b1 : (s16_above ? 1'b0 : ($signed(rounded_q[15:0]) < $signed(active_min[15:0])));
+            assign above_max = s16_above ? 1'b1 : (s16_below ? 1'b0 : ($signed(active_max[15:0]) < $signed(rounded_q[15:0])));
+        end else begin : g_full_clamp_cmp
+            assign below_min = $signed(rounded_q) < $signed({{3{active_min[31]}}, active_min});
+            assign above_max = $signed({{3{active_max[31]}}, active_max}) < $signed(rounded_q);
+        end
+    endgenerate
 
     logic scalar_below_min, scalar_above_max;
     generate
-        if (p_enable_scalar_bypass) begin : g_scalar_clamp_csa
-            // Parallel 3:2 CSA comparison against i_scalar_min / i_scalar_max:
-            //   (A + B + c) < M  <=>  (A + B + ~M + c + 1)[35] == 1
-            //   (A + B + c) > X  <=>  (A + B + ~X + c)[35]     == 0
-            // Narrow to exact 35-bit signed range and split 16/19 carry-select to halve carry depth.
-            wire logic [34:0] csa_a   = {shift_o_quotient[33], shift_o_quotient};
-            wire logic [34:0] csa_b   = {{3{i_scalar_offset[31]}}, i_scalar_offset};
-            wire logic [34:0] csa_nm  = ~{{3{i_scalar_min[31]}}, i_scalar_min};
-            wire logic [34:0] csa_nx  = ~{{3{i_scalar_max[31]}}, i_scalar_max};
-            wire logic [34:0] sum_min = csa_a ^ csa_b ^ csa_nm;
-            wire logic [34:0] cry_min = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nm[33:0]) | (csa_b[33:0] & csa_nm[33:0])), shift_o_increment};
-            wire logic [12:0] min_s0   = {1'b0, sum_min[11:0]}  + {1'b0, cry_min[11:0]} + 13'd1;
-            wire logic [12:0] min_s1_0 = {1'b0, sum_min[23:12]} + {1'b0, cry_min[23:12]};
-            wire logic [12:0] min_s1_1 = {1'b0, sum_min[23:12]} + {1'b0, cry_min[23:12]} + 13'd1;
-            wire logic [10:0] min_s2_0 = sum_min[34:24] + cry_min[34:24];
-            wire logic [10:0] min_s2_1 = sum_min[34:24] + cry_min[34:24] + 11'd1;
-            wire logic        min_c1   = min_s0[12] ? min_s1_1[12] : min_s1_0[12];
-            wire logic [34:0] sum_max  = csa_a ^ csa_b ^ csa_nx;
-            wire logic [34:0] cry_max  = {((csa_a[33:0] & csa_b[33:0]) | (csa_a[33:0] & csa_nx[33:0]) | (csa_b[33:0] & csa_nx[33:0])), shift_o_increment};
-            wire logic [12:0] max_s0   = {1'b0, sum_max[11:0]}  + {1'b0, cry_max[11:0]};
-            wire logic [12:0] max_s1_0 = {1'b0, sum_max[23:12]} + {1'b0, cry_max[23:12]};
-            wire logic [12:0] max_s1_1 = {1'b0, sum_max[23:12]} + {1'b0, cry_max[23:12]} + 13'd1;
-            wire logic [10:0] max_s2_0 = sum_max[34:24] + cry_max[34:24];
-            wire logic [10:0] max_s2_1 = sum_max[34:24] + cry_max[34:24] + 11'd1;
-            wire logic        max_c1   = max_s0[12] ? max_s1_1[12] : max_s1_0[12];
-            assign scalar_below_min = min_c1 ? min_s2_1[10] : min_s2_0[10];
-            assign scalar_above_max = !(max_c1 ? max_s2_1[10] : max_s2_0[10]);
-            wire logic _unused_csa_lo = &{1'b0, min_s0[11:0], min_s1_0[11:0], min_s1_1[11:0], min_s2_0[9:0], min_s2_1[9:0],
-                                                max_s0[11:0], max_s1_0[11:0], max_s1_1[11:0], max_s2_0[9:0], max_s2_1[9:0]};
-        end else begin : g_no_scalar_clamp_csa
+        if (p_enable_scalar_bypass) begin : g_scalar_clamp_cmp
+            wire logic signed [34:0] scalar_min_ext = {{3{i_scalar_min[31]}}, i_scalar_min};
+            wire logic signed [34:0] scalar_max_ext = {{3{i_scalar_max[31]}}, i_scalar_max};
+            assign scalar_below_min = $signed(round_value) < $signed(scalar_min_ext);
+            assign scalar_above_max = $signed(round_value) > $signed(scalar_max_ext);
+        end else begin : g_no_scalar_clamp_cmp
             assign scalar_below_min = 1'b0;
             assign scalar_above_max = 1'b0;
         end
@@ -298,7 +285,7 @@ module requant_compute_lane #(
 
     // 有效位与尾列掩码随算术共同暂停，复位或清除时清空整条流水。
     wire logic wide_bounds_err_s6 = p_enable_wide && p_external_bounds &&
-        wide_mode_q[p_stages-2] && ($signed(active_min) > $signed(active_max));
+        wide_mode_q[p_stages-2] && ($signed(active_min[15:0]) > $signed(active_max[15:0]));
     wire logic wide_err_s6 = p_enable_wide && (wide_error_q[p_stages-2] || wide_bounds_err_s6);
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -331,29 +318,63 @@ module requant_compute_lane #(
 
     // lane_enable_q and clamped output payloads are qualified by valid_q;
     // omitting async reset lets lane_enable_q infer SRL16E and removes FDCE control-set fanout.
-    always_ff @(posedge clk) begin
-        if (i_en) begin
-            lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
-            if (!lane_enable_q[p_stages-2] || wide_err_s6) begin
-                s8_q  <= '0;
-                s16_q <= '0;
-            end else begin
-                if (below_min)          s16_q <= active_min[15:0];
-                else if (above_max)     s16_q <= active_max[15:0];
-                else if (s16_below)     s16_q <= -16'sd32768;
-                else if (s16_above)     s16_q <= 16'sd32767;
-                else                    s16_q <= rounded_q[15:0];
-
-                if (below_min)          s8_q  <= active_min[7:0];
-                else if (above_max)     s8_q  <= active_max[7:0];
-                else if (s8_above)      s8_q  <= 8'sd127;
-                else if (s8_below)      s8_q  <= -8'sd128;
-                else                    s8_q  <= rounded_q[7:0];
+    // Under p_external_bounds (vec_requant), S8 and S16 outputs are mutually exclusive per beat,
+    // so merge s8_q/s16_q into a single 16-bit clamped_q register.
+    generate
+        if (p_external_bounds) begin : g_merged_clamped_out
+            logic [p_stages-2:0] s16_pipe_q;
+            logic signed [15:0]  clamped_q;
+            always_ff @(posedge clk) begin
+                if (i_en) begin
+                    lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
+                    s16_pipe_q    <= {s16_pipe_q[p_stages-3:0], i_s16};
+                    if (!lane_enable_q[p_stages-2] || wide_err_s6) begin
+                        clamped_q <= '0;
+                    end else if (s16_pipe_q[p_stages-2]) begin
+                        if (below_min)          clamped_q <= active_min[15:0];
+                        else if (above_max)     clamped_q <= active_max[15:0];
+                        else if (s16_below)     clamped_q <= -16'sd32768;
+                        else if (s16_above)     clamped_q <= 16'sd32767;
+                        else                    clamped_q <= rounded_q[15:0];
+                    end else begin
+                        if (below_min)          clamped_q <= {{8{active_min[7]}}, active_min[7:0]};
+                        else if (above_max)     clamped_q <= {{8{active_max[7]}}, active_max[7:0]};
+                        else if (s8_above)      clamped_q <= 16'sd127;
+                        else if (s8_below)      clamped_q <= -16'sd128;
+                        else                    clamped_q <= {{8{rounded_q[7]}}, rounded_q[7:0]};
+                    end
+                end
             end
+            assign o_s8  = clamped_q[7:0];
+            assign o_s16 = clamped_q;
+        end else begin : g_dual_clamped_out
+            logic signed [7:0]  s8_q;
+            logic signed [15:0] s16_q;
+            always_ff @(posedge clk) begin
+                if (i_en) begin
+                    lane_enable_q <= {lane_enable_q[p_stages-3:0], i_valid && i_lane_enable};
+                    if (!lane_enable_q[p_stages-2] || wide_err_s6) begin
+                        s8_q  <= '0;
+                        s16_q <= '0;
+                    end else begin
+                        if (below_min)          s16_q <= active_min[15:0];
+                        else if (above_max)     s16_q <= active_max[15:0];
+                        else if (s16_below)     s16_q <= -16'sd32768;
+                        else if (s16_above)     s16_q <= 16'sd32767;
+                        else                    s16_q <= rounded_q[15:0];
+
+                        if (below_min)          s8_q  <= active_min[7:0];
+                        else if (above_max)     s8_q  <= active_max[7:0];
+                        else if (s8_above)      s8_q  <= 8'sd127;
+                        else if (s8_below)      s8_q  <= -8'sd128;
+                        else                    s8_q  <= rounded_q[7:0];
+                    end
+                end
+            end
+            assign o_s8  = s8_q;
+            assign o_s16 = s16_q;
         end
-    end
-    assign o_s8  = s8_q;
-    assign o_s16 = s16_q;
+    endgenerate
 endmodule
 
 `default_nettype wire

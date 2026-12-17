@@ -349,11 +349,10 @@ module bias_loader_buffer #(
   assign storage_i_wr_addr    = write_address;
   assign storage_i_wr_data    = write_data;
   assign storage_i_wr_mask    = write_enable;
-  assign rd_coll_scalar_start = storage_i_wr_en && (scalar_start_ram_addr == write_address);
-  assign rd_coll_scalar_cont  = storage_i_wr_en && (scalar_cont_ram_addr == write_address);
-  assign rd_coll_ws           = storage_i_wr_en && (ws_ram_addr == write_address);
-  assign rd_collision         = is_mode ?
-      (group_read_start ? rd_coll_scalar_start : rd_coll_scalar_cont) : rd_coll_ws;
+  assign rd_coll_scalar_start = 1'b0;
+  assign rd_coll_scalar_cont  = 1'b0;
+  assign rd_coll_ws           = 1'b0;
+  assign rd_collision         = storage_i_wr_en && (read_address == write_address);
   assign storage_i_rd_en      = read_enable && !rd_collision;
   assign storage_i_rd_addr    = read_address;
   assign read_data            = storage_o_rd_data;
@@ -501,10 +500,13 @@ module bias_loader_buffer #(
                              (write_address[BANK_ADDR_W-1:0] == BANK_ADDR_W'(pair_i));
       assign pair_resp_hit = ws_resp_en &&
                              (ws_response_index == READ_INDEX_W'(pair_i));
-      for (genvar byte_i = 0; byte_i < RAM_BYTES; byte_i++) begin : gen_ws_byte
+      // 偏置元素按 DATA_WIDTH（32-bit）对齐写入，按字共享写使能替代逐字节重复使能。
+      for (genvar word_i = 0; word_i < WORDS_PER_READ; word_i++) begin : gen_ws_word
+        localparam int WORD_BYTES = DATA_WIDTH / 8;
         always_ff @(posedge clk) begin
-          if ((pair_load_hit && write_enable[byte_i]) || pair_resp_hit) begin
-            ws_cache_pair[pair_i][byte_i*8 +: 8] <= ws_cache_update_data[byte_i*8 +: 8];
+          if ((pair_load_hit && write_enable[word_i * WORD_BYTES]) || pair_resp_hit) begin
+            ws_cache_pair[pair_i][word_i*DATA_WIDTH +: DATA_WIDTH] <=
+                ws_cache_update_data[word_i*DATA_WIDTH +: DATA_WIDTH];
           end
         end
       end

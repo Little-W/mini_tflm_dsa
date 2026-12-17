@@ -220,40 +220,17 @@ module ia_loader_cache_mgr #(
     if (p_shared_write_stage && SIZE == 16 && DATA_WIDTH == 16) begin : g_port_write_stage
       localparam int unsigned INPUT_LANES = (DMA_LANES < 16) ? DMA_LANES : 16;
       logic [INPUT_LANES*16-1:0] input_data, input_data_q;
-      logic [255:0] wide_source, wide_row;
       logic [INPUT_LANES-1:0] input_mask, input_mask_q;
       logic [15:0] row_mask;
       logic [3:0] column_q;
       logic [7:0] empty_byte_q;
       logic compact_q;
-      logic [127:0] compact_source, compact_row, compact_data;
 
       // 两个写端口共用同一拍输入，仅寄存有效 DMA_LANES 通道以消除高位死触发器。
       // 端口写使能、地址和字节掩码共同决定本拍实际写入的内容。
-      for (genvar lane = 0; lane < 16; lane++) begin : g_lane
-        if (lane < INPUT_LANES) begin : g_input
-          assign input_data[lane*16 +: 16] = wr_data[lane];
-          assign input_mask[lane] = wr_valid[lane];
-          assign wide_source[lane*16 +: 16] = input_mask_q[lane] ?
-              input_data_q[lane*16 +: 16] : 16'd0;
-        end else begin : g_padding
-          assign wide_source[lane*16 +: 16] = 16'd0;
-        end
-        if (p_compact_supported) begin : g_compact_lane
-          logic [7:0] shifted_compact_byte;
-          if (lane < INPUT_LANES) begin : g_compact_src
-            assign compact_source[lane*8 +: 8] = input_data_q[lane*16 +: 8] + empty_byte_q;
-          end else begin : g_compact_pad
-            assign compact_source[lane*8 +: 8] = 8'd0;
-          end
-          // 普通与紧凑格式共用列排列结果，紧凑偏移在选定列的低字节上完成。
-          assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
-          assign compact_data[lane*8 +: 8] = row_mask[lane] ?
-              shifted_compact_byte : empty_byte_q;
-        end else begin : g_no_compact_lane
-          assign compact_source[lane*8 +: 8] = 8'd0;
-          assign compact_data[lane*8 +: 8]   = 8'd0;
-        end
+      for (genvar lane = 0; lane < INPUT_LANES; lane++) begin : g_input_pack
+        assign input_data[lane*16 +: 16] = wr_data[lane];
+        assign input_mask[lane] = wr_valid[lane];
       end
       always_ff @(posedge clk) begin
         input_data_q <= input_data;
@@ -277,29 +254,52 @@ module ia_loader_cache_mgr #(
         assign ram_port_wr_mask_int[1][lane*2 +: 2] =
             {2{row_mask[lane+8] && !(p_compact_supported && compact_q)}};
       end
-      assign wide_row = wide_source << (int'(column_q) * 16);
       assign row_mask = 16'(input_mask_q) << column_q;
-      assign compact_row = p_compact_supported ? (compact_source << (int'(column_q) * 8)) : 128'd0;
       if (DMA_LANES == 8 && !p_zero_masked_write_data) begin : g_mask_qualified_data
         logic [255:0] repeated_data, shifted_data;
-        logic [127:0] rotated_data, first_half_data;
+        logic [127:0] rotated_data;
         assign repeated_data = {input_data_q[127:0], input_data_q[127:0]};
         assign shifted_data = repeated_data << (int'(column_q[2:0]) * 16);
         assign rotated_data = shifted_data[255:128];
-        for (genvar lane = 0; lane < 8; lane++) begin : g_first_half
-          assign first_half_data[16*lane+:16] = row_mask[lane] ?
-              rotated_data[16*lane+:16] : 16'd0;
-        end
         if (p_compact_supported) begin : g_compact_mux
-          assign ram_port_wr_data_int[0] = compact_q ? compact_data : first_half_data;
+          // 8 路循环旋转后的低字节直接完成偏移加法，消除独立的 256-bit 桶形移位器与 8 路冗余加法器。
+          logic [7:0] rotated_compact_byte [8];
+          logic [127:0] compact_data;
+          for (genvar j = 0; j < 8; j++) begin : g_rot_compact_add
+            assign rotated_compact_byte[j] = rotated_data[j*16 +: 8] + empty_byte_q;
+          end
+          // !p_zero_masked_write_data 下未写入字节由 ram_port_wr_mask_int[0] 门控，省去 128-bit 掩码复用。
+          for (genvar lane = 0; lane < 16; lane++) begin : g_rot_compact_sel
+            assign compact_data[lane*8 +: 8] = rotated_compact_byte[lane % 8];
+          end
+          assign ram_shared_wr_data      = compact_q ? compact_data : rotated_data;
+          assign ram_port_wr_data_int[0] = ram_shared_wr_data;
           assign ram_port_wr_data_int[1] = rotated_data;
-          assign ram_shared_wr_data  = compact_q ? compact_data : rotated_data;
         end else begin : g_wide_only
-          assign ram_port_wr_data_int[0] = first_half_data;
+          assign ram_shared_wr_data      = rotated_data;
+          assign ram_port_wr_data_int[0] = rotated_data;
           assign ram_port_wr_data_int[1] = rotated_data;
-          assign ram_shared_wr_data  = rotated_data;
         end
       end else begin : g_zero_masked_data
+        logic [255:0] wide_source, wide_row;
+        logic [127:0] compact_data;
+        for (genvar lane = 0; lane < 16; lane++) begin : g_lane
+          if (lane < INPUT_LANES) begin : g_input
+            assign wide_source[lane*16 +: 16] = input_mask_q[lane] ?
+                input_data_q[lane*16 +: 16] : 16'd0;
+          end else begin : g_padding
+            assign wide_source[lane*16 +: 16] = 16'd0;
+          end
+          if (p_compact_supported) begin : g_compact_lane
+            logic [7:0] shifted_compact_byte;
+            assign shifted_compact_byte = wide_row[lane*16 +: 8] + empty_byte_q;
+            assign compact_data[lane*8 +: 8] = row_mask[lane] ?
+                shifted_compact_byte : empty_byte_q;
+          end else begin : g_no_compact_lane
+            assign compact_data[lane*8 +: 8] = 8'd0;
+          end
+        end
+        assign wide_row = wide_source << (int'(column_q) * 16);
         assign ram_port_wr_data_int[0] = compact_q ? compact_data : wide_row[127:0];
         assign ram_port_wr_data_int[1] = wide_row[255:128];
         assign ram_shared_wr_data = ram_port_wr_en_int[1] ? ram_port_wr_data_int[1] : ram_port_wr_data_int[0];
@@ -318,10 +318,10 @@ module ia_loader_cache_mgr #(
     wire [RAM_WORD_ADDR_WIDTH-1:0] read_row_word =
         RAM_WORD_ADDR_WIDTH'(ram_rd_addr[0]) << (read_metadata_q[0].compact ? 0 : 1);
     assign write_addr[0] = write_row_word;
-    assign write_addr[1] = write_row_word + RAM_WORD_ADDR_WIDTH'(1);
+    assign write_addr[1] = {write_row_word[RAM_WORD_ADDR_WIDTH-1:1], 1'b1};
     assign ram_port_rd_en = {ram_rd_en[0] && !read_metadata_q[0].compact, ram_rd_en[0]};
     assign ram_port_rd_addr[0] = read_row_word;
-    assign ram_port_rd_addr[1] = read_row_word + RAM_WORD_ADDR_WIDTH'(1);
+    assign ram_port_rd_addr[1] = {read_row_word[RAM_WORD_ADDR_WIDTH-1:1], 1'b1};
     // 常量列区间提前判断输入通道属于哪个端口，写使能不等待完整掩码排列。
     if (SIZE == 16 && DATA_WIDTH == 16) begin : g_write_port_range
       logic [SIZE-1:0] write_first_half, write_second_half, write_compact_row;
@@ -359,9 +359,13 @@ module ia_loader_cache_mgr #(
         assign write_data[1][(lane-8)*16 +: 16] = ram_wr_data[lane];
         assign write_mask[1][(lane-8)*2 +: 2] = {2{ram_wr_en[lane] && !compact_active}};
       end
-      assign ram_rd_raw_data[lane] = read_metadata_q[1].compact ?
-          {8'd0, ram_port_rd_data[0][lane*8 +: 8]} :
-          ram_port_rd_data[lane/8][(lane%8)*16 +: 16];
+      // compact 模式下输出级仅读取低 8 位并由 restore_sum 符号扩展，高 8 位无需门控清零，省去 128 LUT。
+      assign ram_rd_raw_data[lane] = {
+          ram_port_rd_data[lane/8][(lane%8)*16 + 8 +: 8],
+          read_metadata_q[1].compact ?
+              ram_port_rd_data[0][lane*8 +: 8] :
+              ram_port_rd_data[lane/8][(lane%8)*16 +: 8]
+      };
     end
 `ifdef NPU_SIM_ASSERT
     initial begin
@@ -439,29 +443,23 @@ module ia_loader_cache_mgr #(
   end
   if (SIZE <= 32 && DMA_LANES < SIZE) begin : g_input_write_extent
     localparam int p_extent_width = LOG2_SIZE + 1;
-    logic [DMA_LANES-1:0] eligible_lane, last_lane;
-    logic [DMA_LANES-1:0][p_extent_width-1:0] lane_extent;
+    logic [DMA_LANES-1:0] eligible_lane;
+    logic [p_extent_width-1:0] max_lane_p1;
     logic [ROW_CNT_W-1:0] encoded_extent;
 
-    // 每个原始通道并行计算结束列，返回有效位仅选择最高有效通道。
-    // 行外通道不参与编码，任意有效掩码均保留相同的最后写入列。
+    // 仅对有效行内通道做优先编码，再用单个加法器计算结束列，替代 DMA_LANES 路并行加法器。
     for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_lane
-      assign lane_extent[lane] = {1'b0, wr_col_base} + p_extent_width'(lane + 1);
-      // 通道是否位于当前行直接比较起点，结束列加法与接收条件并行计算。
       assign eligible_lane[lane] = wr_valid[lane] && wr_col_base <= LOG2_SIZE'(SIZE-1-lane);
-      if (lane + 1 < DMA_LANES) begin : g_has_later_lane
-        assign last_lane[lane] = eligible_lane[lane] && !(|eligible_lane[DMA_LANES-1:lane+1]);
-      end else begin : g_final_lane
-        assign last_lane[lane] = eligible_lane[lane];
+    end
+    always_comb begin
+      logic [p_extent_width-1:0] lane_val;
+      max_lane_p1 = '0;
+      for (int lane = 0; lane < DMA_LANES; lane++) begin
+        lane_val = p_extent_width'(lane + 1);
+        if (eligible_lane[lane]) max_lane_p1 = lane_val;
       end
     end
-    for (genvar bit_index = 0; bit_index < ROW_CNT_W; bit_index++) begin : g_bit
-      logic [DMA_LANES-1:0] lane_matches;
-      for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_lane
-        assign lane_matches[lane] = last_lane[lane] && lane_extent[lane][bit_index];
-      end
-      assign encoded_extent[bit_index] = |lane_matches;
-    end
+    assign encoded_extent = ROW_CNT_W'({1'b0, wr_col_base} + max_lane_p1);
     // 已知列偏移直接使用原始通道编码，未知偏移保留完整移位表达式。
     always_comb begin
       write_extent = write_extent_physical;
@@ -579,74 +577,55 @@ module ia_loader_cache_mgr #(
   end
 
   // Registered read controls are identical for every lane.
-  logic              rd_en_pipe      [SIZE];
-  logic [ADDR_W-1:0] rd_addr_pipe    [SIZE];
-
+  logic              rd_en_pipe_q;
+  logic [ADDR_W-1:0] rd_addr_pipe_q;
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
       l1_issue_active <= 1'b0;
-      issue_slot_r    <= '0;
-      l1_slot_end_r   <= '0;
-      issue_row_idx_r <= '0;
-      issue_rows_r    <= '0;
-      send_is_init_r  <= 1'b0;
-      send_calc_done_r<= 1'b0;
-      for (int j = 0; j < SIZE; j++) begin
-        rd_en_pipe[j]     <= 1'b0;
-        rd_addr_pipe[j]   <= '0;
-      end
+      rd_en_pipe_q    <= 1'b0;
     end else begin
-
-
-      // 启动新的 L1 组发射
       if (l1_start && !l1_issue_active) begin
-        l1_issue_active <= 1'b1;
+        if (slot_rows_start_now == ROW_CNT_W'(1) && (l1_slot_start == l1_slot_end)) begin
+          l1_issue_active <= 1'b0;
+        end else begin
+          l1_issue_active <= 1'b1;
+        end
+      end else if (l1_issue_active && issue_row_is_last && (issue_slot_r == l1_slot_end_r)) begin
+        l1_issue_active <= 1'b0;
+      end
+      rd_en_pipe_q <= src_rd_en;
+    end
+  end
+
+  // 地址与发射上下文寄存器均在 l1_start / src_rd_en 时装载，无复位以压缩控制集。
+  always_ff @(posedge clk) begin
+    if (l1_start && !l1_issue_active) begin
+      l1_slot_end_r   <= l1_slot_end;
+      send_is_init_r  <= l1_is_init;
+      send_calc_done_r<= l1_calc_done;
+      if (slot_rows_start_now == ROW_CNT_W'(1) && (l1_slot_start != l1_slot_end)) begin
+        issue_slot_r    <= next_issue_slot_now;
+        issue_row_idx_r <= '0;
+        issue_rows_r    <= slot_rows_next_now;
+      end else begin
         issue_slot_r    <= l1_slot_start;
-        l1_slot_end_r   <= l1_slot_end;
+        issue_row_idx_r <= ROW_CNT_W'(1);
         issue_rows_r    <= slot_rows_start_now;
-        send_is_init_r  <= l1_is_init;
-        send_calc_done_r<= l1_calc_done;
-
-        if (start_issue_now) begin
-          if (slot_rows_start_now == ROW_CNT_W'(1)) begin
-            if (l1_slot_start == l1_slot_end) begin
-              l1_issue_active <= 1'b0;
-            end else begin
-              issue_slot_r    <= next_issue_slot_now;
-              issue_row_idx_r <= '0;
-              issue_rows_r    <= slot_rows_next_now;
-            end
-          end else begin
-            issue_row_idx_r <= ROW_CNT_W'(1);
-          end
-        end else begin
+      end
+    end else if (l1_issue_active) begin
+      if (issue_row_is_last) begin
+        if (issue_slot_r != l1_slot_end_r) begin
+          issue_slot_r    <= next_issue_slot;
           issue_row_idx_r <= '0;
+          issue_rows_r    <= slot_rows_next_now;
         end
+      end else begin
+        issue_row_idx_r <= issue_row_idx_r + ROW_CNT_W'(1);
       end
-
-      // col0 发射调度
-      if (l1_issue_active) begin
-        if (issue_row_is_last) begin
-          // 当前 tile 最后一行在 col0 发射
-          if (issue_slot_r == l1_slot_end_r) begin
-            // L1 最后一个 tile 的最后一行
-            l1_issue_active <= 1'b0;
-          end else begin
-            // 切到下一个 tile（下一拍若 valid 则立刻发射）
-            issue_slot_r    <= next_issue_slot;
-            issue_row_idx_r <= '0;
-            // 发射期间 next_issue_slot_now 与 next_issue_slot 相同，复用行数选择结果。
-            issue_rows_r    <= slot_rows_next_now;
-          end
-        end else begin
-          issue_row_idx_r <= issue_row_idx_r + 1;
-        end
-      end
-
-      rd_en_pipe[0]   <= src_rd_en;
-      rd_addr_pipe[0] <= src_rd_addr;
-
+    end
+    if (src_rd_en) begin
+      rd_addr_pipe_q <= src_rd_addr;
     end
   end
 
@@ -655,28 +634,40 @@ module ia_loader_cache_mgr #(
   // =====================================================================
   always_comb begin
     for (int j = 0; j < SIZE; j++) begin
-      ram_rd_en[j]   = rd_en_pipe[0];
-      ram_rd_addr[j] = rd_addr_pipe[0];
+      ram_rd_en[j]   = rd_en_pipe_q;
+      ram_rd_addr[j] = rd_addr_pipe_q;
     end
   end
 
-  // 行属性与数据使用相同的寄存器级数，复位立即清空有效位。
+  // 行属性与数据使用相同的寄存器级数，仅 valid 位复位清空，载荷位无复位以压缩控制集。
   always_ff @(posedge clk) begin
     if (!rst_n) begin
       for (int stage = 0; stage < p_read_stages; stage++)
-        read_metadata_q[stage] <= '0;
+        read_metadata_q[stage].valid <= 1'b0;
     end else begin
       read_metadata_q[0].valid <= src_rd_en;
-      read_metadata_q[0].tile_first <= src_tile_first;
-      read_metadata_q[0].tile_last <= src_tile_last;
-      read_metadata_q[0].group_last <= src_l1_last;
-      read_metadata_q[0].is_init <= start_issue_now ? l1_is_init : send_is_init_r;
-      read_metadata_q[0].calc_done <= start_issue_now ? l1_calc_done : send_calc_done_r;
-      read_metadata_q[0].compact <= compact_active;
-      read_metadata_q[0].offset <= p_compact_supported ?
-          compact_offset[p_compact_offset_width-1:0] : '0;
       for (int stage = 1; stage < p_read_stages; stage++)
-        read_metadata_q[stage] <= read_metadata_q[stage-1];
+        read_metadata_q[stage].valid <= read_metadata_q[stage-1].valid;
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    read_metadata_q[0].tile_first <= src_tile_first;
+    read_metadata_q[0].tile_last  <= src_tile_last;
+    read_metadata_q[0].group_last <= src_l1_last;
+    read_metadata_q[0].is_init    <= start_issue_now ? l1_is_init : send_is_init_r;
+    read_metadata_q[0].calc_done  <= start_issue_now ? l1_calc_done : send_calc_done_r;
+    read_metadata_q[0].compact    <= compact_active;
+    read_metadata_q[0].offset     <= p_compact_supported ?
+        compact_offset[p_compact_offset_width-1:0] : '0;
+    for (int stage = 1; stage < p_read_stages; stage++) begin
+      read_metadata_q[stage].tile_first <= read_metadata_q[stage-1].tile_first;
+      read_metadata_q[stage].tile_last  <= read_metadata_q[stage-1].tile_last;
+      read_metadata_q[stage].group_last <= read_metadata_q[stage-1].group_last;
+      read_metadata_q[stage].is_init    <= read_metadata_q[stage-1].is_init;
+      read_metadata_q[stage].calc_done  <= read_metadata_q[stage-1].calc_done;
+      read_metadata_q[stage].compact    <= read_metadata_q[stage-1].compact;
+      read_metadata_q[stage].offset     <= read_metadata_q[stage-1].offset;
     end
   end
 

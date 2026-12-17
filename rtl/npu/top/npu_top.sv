@@ -87,6 +87,7 @@ module npu_top #(
     input wire [15:0] i_sp_wr_addr = 16'd0, // 统一 Scratchpad 128 位字写地址。
     input wire [127:0] i_sp_wr_data = 128'd0, // 统一 Scratchpad 128 位写数据。
     input wire [15:0] i_sp_wr_mask = 16'd0, // 统一 Scratchpad 16 位逐字节写掩码。
+    output wire       o_sp_wr_stall, // 统一 Scratchpad 写通道反压信号（与 PS 共享写总线冲突时拉高）。
     input wire        cfg_zo_perturb_en = 1'b0,
     input wire [1:0]  cfg_zo_vpu_mode = 2'b00,
     input wire        zo_seed_load_pulse = 1'b0,
@@ -218,9 +219,9 @@ module npu_top #(
     SHARED_TOTAL_BYTES <= 9 * SHARED_BANK_BYTES &&
     SHARED_TOTAL_BYTES % SHARED_BANK_BYTES == 0;
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
-    // 共享重量化并行通道数：主动 Fetch 模式下对齐 Shared PS SRAM 128-bit（4 × 32-bit）读位宽，彻底解耦 SIZE 与并行通道数
+    // 共享重量化并行通道数：主动 Fetch 模式下按 2-lane 半字拆分 Shared PS SRAM 128-bit（4 × 32-bit）读位宽，兼顾面积与吞吐
     localparam int unsigned REQUANT_COMPUTE_LANES =
-    (SIZE >= 4 && (SIZE % 4) == 0) ? 4 : SIZE;
+    (SIZE >= 4 && (SIZE % 4) == 0) ? 2 : SIZE;
     localparam int unsigned SHARED_PHYSICAL_BANKS_WIDTH =
     ($clog2(SHARED_PHYSICAL_BANKS+1) > 0) ? $clog2(SHARED_PHYSICAL_BANKS+1) : 1;
     localparam int unsigned SHARED_MAX_IA_BANKS =
@@ -283,8 +284,11 @@ module npu_top #(
     typedef enum logic [1:0] {AB_IDLE, AB_DRAIN, AB_RESET, AB_DONE} abort_t;
     abort_t abort_state;
 
-    // 中止资格与状态转换同时保存，DMA 接收控制直接读取该寄存结果。
-    logic abort_pending_q;
+    // 中止资格与状态转换同时保存，按四大功能域复制 4 个独立触发器以降低全局布线扇出（周期严格等价）。
+    (* dont_touch = "true" *) logic abort_pending_ram_q;
+    (* dont_touch = "true" *) logic abort_pending_out_q;
+    (* dont_touch = "true" *) logic abort_pending_mat_q;
+    (* dont_touch = "true" *) logic abort_pending_dma_q;
     logic core_rst_n;
     logic [1:0] abort_error_code;
     logic [31:0] conv_range_base [4];
@@ -453,14 +457,17 @@ module npu_top #(
     logic [1:0] legacy_axi_rresp;
     logic abort_pending;
 
-    assign abort_pending = abort_pending_q;
+    assign abort_pending = abort_pending_out_q;
 
     assign core_rst_n = rst_n && (abort_state != AB_RESET);
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             run_conv <= 1'b0; conv_cfg_q <= '0; abort_state <= AB_IDLE;
-            abort_pending_q <= 1'b0;
+            abort_pending_ram_q <= 1'b0;
+            abort_pending_out_q <= 1'b0;
+            abort_pending_mat_q <= 1'b0;
+            abort_pending_dma_q <= 1'b0;
             ps_control_q <= '0;
             abort_error_code <= 2'b11;
 
@@ -474,7 +481,10 @@ module npu_top #(
             case (abort_state)
                 AB_IDLE: if (task_fault) begin
                     abort_state <= AB_DRAIN;
-                    abort_pending_q <= 1'b1;
+                    abort_pending_ram_q <= 1'b1;
+                    abort_pending_out_q <= 1'b1;
+                    abort_pending_mat_q <= 1'b1;
+                    abort_pending_dma_q <= 1'b1;
                     abort_error_code <= (dma_bus_error || ((run_conv || run_vector) && conv_error))
                                         ? 2'b11 : 2'b10;
                 end
@@ -486,12 +496,18 @@ module npu_top #(
                 AB_RESET: abort_state <= AB_DONE;
                 AB_DONE: if (done_valid && done_ready) begin
                     abort_state <= AB_IDLE;
-                    abort_pending_q <= 1'b0;
+                    abort_pending_ram_q <= 1'b0;
+                    abort_pending_out_q <= 1'b0;
+                    abort_pending_mat_q <= 1'b0;
+                    abort_pending_dma_q <= 1'b0;
                     run_conv <= 1'b0;
                 end
                 default: begin
                     abort_state <= AB_IDLE;
-                    abort_pending_q <= 1'b0;
+                    abort_pending_ram_q <= 1'b0;
+                    abort_pending_out_q <= 1'b0;
+                    abort_pending_mat_q <= 1'b0;
+                    abort_pending_dma_q <= 1'b0;
                 end
             endcase
         end
@@ -576,7 +592,7 @@ module npu_top #(
         .i_task_fault(task_fault), .i_engine_done(vector_engine_done), .i_dma_idle(dma_idle),
         .i_conv_busy(conv_busy), .i_operand_cache_idle(operand_cache_idle),
         .o_terminal(o_s16_terminal), .o_dma_idle(o_s16_dma_idle));
-    assign o_s16_abort_event = s16_any && abort_pending;
+    assign o_s16_abort_event = s16_any && abort_pending_out_q;
     assign o_s16_internal_idle = vector_shared_store_o_idle && o_s16_bridge_idle && s16_shared_idle;
     assign o_s16_core_reset_active = !core_rst_n;
 
@@ -845,7 +861,7 @@ module npu_top #(
         .i_task_done_fire(done_valid && done_ready),
         .i_s16_spatial_allowed(s16_spatial_allowed),
         .i_run_vector(run_vector),
-        .i_abort_pending(abort_pending),
+        .i_abort_pending(abort_pending_out_q),
         .i_dma_idle(dma_idle),
         .i_dma_bus_error(dma_bus_error),
         .i_raw_storage_error(s16_raw_storage_error),
@@ -1011,7 +1027,7 @@ module npu_top #(
         .o_ready(task_accept_ready_raw), .o_vector_start(vector_start_raw), .o_fault(task_fault)
     );
     // 全局中止由已保存的任务状态驱动；总线错误仍由 DMA 本地同周期阻止接收。
-    assign block_dma_arbiter_i_abort = abort_pending;
+    assign block_dma_arbiter_i_abort = abort_pending_dma_q;
     logic controller_done_valid;
     logic [1:0] controller_err_code;
     logic operand_completion_seen;
@@ -1127,7 +1143,7 @@ module npu_top #(
         .win_req_valid,.win_req_ready,.win_req_p0,.win_req_q0,.win_req_cols,.win_req_tag,
         .win_rsp_valid,.win_rsp_ready,.win_rsp_tag,.win_rsp_col,.win_rsp_data,.win_rsp_mask,
         .win_rsp_last,.win_rsp_error,.win_busy,
-        .dw_req((run_vector ? dw_rd_req : fuse_dw_rd_req) && !abort_pending),
+        .dw_req((run_vector ? dw_rd_req : fuse_dw_rd_req) && !abort_pending_dma_q),
         .dw_granted(dw_rd_granted),
         .dw_start(run_vector ? dw_rd_start : fuse_dw_rd_start),
         .dw_base_addr(run_vector ? dw_rd_base_addr : fuse_dw_rd_base_addr),
@@ -1139,13 +1155,13 @@ module npu_top #(
         .dw_busy(dw_rd_busy), .dw_done(dw_rd_done), .dw_error(dw_rd_error),
         .dw_data(vector_dma_data), .dw_valid(dw_rd_valid), .dw_col_base(dw_rd_col_base),
         .dw_raw_data(dw_rd_raw_data), .dw_raw_valid(dw_rd_raw_valid),
-        .dw_wr_req(dw_wr_req && !abort_pending), .dw_wr_granted(dw_wr_granted), .dw_wr_start(dw_wr_start),
+        .dw_wr_req(dw_wr_req && !abort_pending_dma_q), .dw_wr_granted(dw_wr_granted), .dw_wr_start(dw_wr_start),
         .dw_wr_base_addr(dw_wr_base_addr),
         .dw_wr_rows_to_write(dw_wr_rows_to_write), .dw_wr_burst_len_m1(dw_wr_burst_len_m1),
         .dw_src_wdata(dw_src_wdata), .dw_src_wmask(dw_src_wmask),
         .dw_src_wvalid(dw_src_wvalid), .dw_src_wready(dw_src_wready),
         .dw_wr_busy(dw_wr_busy), .dw_wr_done(dw_wr_done), .dw_wr_error(dw_wr_error),
-        .ia_req                  (load_ia_req && !abort_pending),
+        .ia_req                  (load_ia_req && !abort_pending_dma_q),
         .ia_granted              (arbiter_ia_granted),
         .ia_start                (ia_dma_start),
         .ia_im2col               (ia_dma_im2col),
@@ -1167,7 +1183,7 @@ module npu_top #(
         .ia_wr_data              (ia_dma_wr_data),
         .ia_wr_valid             (ia_dma_wr_valid),
         .ia_wide_im2col          (block_dma_arbiter_i_ia_wide_im2col),
-        .kernel_req              (load_weight_req && !abort_pending),
+        .kernel_req              (load_weight_req && !abort_pending_dma_q),
         .kernel_granted          (load_weight_granted),
         .o_kernel_eligible       (),
         .kernel_start            (kernel_dma_start),
@@ -1189,7 +1205,7 @@ module npu_top #(
         .kernel_wr_col_base      (kernel_dma_wr_col_base),
         .kernel_wr_data          (kernel_dma_wr_data),
         .kernel_wr_valid         (kernel_dma_wr_valid),
-        .bias_req                (load_bias_req && !abort_pending),
+        .bias_req                (load_bias_req && !abort_pending_dma_q),
         .bias_granted            (load_bias_granted),
         .bias_start              (bias_dma_start),
         .bias_base_addr          (bias_dma_base_addr),
@@ -1200,7 +1216,7 @@ module npu_top #(
         .bias_wr_col_base        (bias_dma_wr_col_base),
         .bias_wr_data            (bias_dma_wr_data),
         .bias_wr_valid           (bias_dma_wr_valid),
-        .quant_req               (load_quant_req && !abort_pending),
+        .quant_req               (load_quant_req && !abort_pending_dma_q),
         .quant_granted           (load_quant_granted),
         .quant_start             (quant_dma_start),
         .quant_base_addr         (quant_dma_base_addr),
@@ -1209,7 +1225,7 @@ module npu_top #(
         .quant_done              (),
         .quant_raw_data          (quant_dma_raw_data),
         .quant_raw_valid         (quant_dma_raw_valid),
-        .oa_req                  (write_oa_req && !abort_pending),
+        .oa_req                  (write_oa_req && !abort_pending_dma_q),
         .oa_granted              (write_oa_granted),
         .oa_start                (oa_dma_start),
         .oa_base_addr            (oa_dma_base_addr),
@@ -1217,9 +1233,9 @@ module npu_top #(
         .oa_rows_to_write        (oa_dma_rows_to_write),
         .oa_burst_len_m1         (oa_dma_burst_len_m1),
         // 排空期间完成已接收的写事务，并用字节掩码保护其余输出。
-        .oa_src_wdata            (abort_pending ? '0 : oa_dma_src_wdata),
-        .oa_src_wmask            (abort_pending ? '0 : oa_dma_src_wmask),
-        .oa_src_wvalid           (abort_pending || oa_dma_src_wvalid),
+        .oa_src_wdata            (abort_pending_dma_q ? '0 : oa_dma_src_wdata),
+        .oa_src_wmask            (abort_pending_dma_q ? '0 : oa_dma_src_wmask),
+        .oa_src_wvalid           (abort_pending_dma_q || oa_dma_src_wvalid),
         .oa_src_wready           (oa_dma_src_wready),
         .oa_busy                 (oa_dma_busy),
         .oa_done                 (oa_dma_done),
@@ -1310,7 +1326,7 @@ module npu_top #(
             end
         end
         assign ram_access_en = core_rst_n && !ram_config_request && !ram_i_cfg_valid &&
-            !abort_pending;
+            !abort_pending_ram_q;
         // 固定通道在存储器内部最后合并访问资格，通用布局保持端口输入屏蔽。
         assign ram_request_enable = p_fixed_ps_channels || ram_access_en;
         assign shared_ram_capacity_fault = ram_o_capacity_fault;
@@ -1318,7 +1334,7 @@ module npu_top #(
         assign vector_shared_store_i_cfg_valid = ram_i_cfg_valid;
         assign vector_shared_store_i_cfg_ia_banks = ram_i_cfg_ia_banks;
         assign vector_shared_store_i_enable = run_vector;
-        assign vector_shared_store_i_flush = abort_pending;
+        assign vector_shared_store_i_flush = abort_pending_ram_q;
         assign vector_shared_store_i_weight_read_en = engine_o_weight_read_en;
         assign vector_shared_store_i_weight_read_addr = engine_o_weight_read_addr;
         assign vector_shared_store_i_weight_write_en = engine_o_weight_write_en;
@@ -1347,11 +1363,12 @@ module npu_top #(
         assign ram_i_ia_write_addr[0] = run_vector ? vector_shared_store_o_ia_write_addr : ia_ram_write_addr[0];
         assign ram_i_ia_write_addr[1] = run_vector ? '0 : ia_ram_write_addr[1];
         assign ram_i_ia_write_data[0] = run_vector ? vector_shared_store_o_ia_write_data : ia_ram_write_data[0];
-        assign ram_i_ia_write_data[1] = run_vector ? '0 : ia_ram_write_data[1];
+        assign ram_i_ia_write_data[1] = ia_ram_write_data[1];
         assign ram_i_ia_write_mask[0] = run_vector ? vector_shared_store_o_ia_write_mask : ia_ram_write_mask[0];
-        assign ram_i_ia_write_mask[1] = run_vector ? '0 : ia_ram_write_mask[1];
-        assign ram_i_ia_shared_write_data = run_vector ?
-            vector_shared_store_o_ia_write_data : ia_ram_shared_write_data;
+        assign ram_i_ia_write_mask[1] = ia_ram_write_mask[1];
+        assign ram_i_ia_shared_write_data = (VECTOR_SHARED_IA_BANKS == 1) ?
+            ia_ram_shared_write_data :
+            (run_vector ? vector_shared_store_o_ia_write_data : ia_ram_shared_write_data);
         // 顶部 64 行作为统一结果池（ps_result_ring_bridge），上游 ps_buffer / vector_shared_store 享有 1-bit 严格优先仲裁。
         localparam int unsigned PS_ROWS_PER_BANK_SHIFT = $clog2(SHARED_BANK_BYTES / 64);
         wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] cfg_scratch_banks_eff =
@@ -1474,9 +1491,11 @@ module npu_top #(
                 .i_ps_write_en(ram_i_ps_write_en), .i_ps_write_addr(ram_i_ps_write_addr), .i_ps_write_data(ram_i_ps_write_data),
                 .i_sp_rd_en(sp_rd_en_eff), .i_sp_rd_addr(sp_rd_addr_eff[SHARED_IA_ADDR_WIDTH-1:0]), .o_sp_rd_data(u_ram_sp_rd_data),
                 .i_sp_wr_en(i_sp_wr_en), .i_sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
-                .i_sp_wr_data(i_sp_wr_data), .i_sp_wr_mask(i_sp_wr_mask)
+                .i_sp_wr_data(i_sp_wr_data), .i_sp_wr_mask(i_sp_wr_mask),
+                .o_sp_wr_stall(o_sp_wr_stall)
             );
         end else begin : g_rotating
+            assign o_sp_wr_stall = 1'b0;
             ia_ps_shared_ram #(
                 .BANK_BYTES(SHARED_BANK_BYTES), .TOTAL_BYTES(SHARED_TOTAL_BYTES),
                 .IA_ADDR_BITS(SHARED_IA_ADDR_WIDTH), .PS_ADDR_BITS(SHARED_PS_ADDR_WIDTH)
@@ -1512,6 +1531,7 @@ module npu_top #(
         assign out_ps_ram_wr_busy = 1'b0;
         assign out_ps_ram_rd_data = '{default: '0};
         assign o_sp_rd_data       = 128'd0;
+        assign o_sp_wr_stall      = 1'b0;
         assign fe_sp_fast_bytes   = 32'd0;
         assign fe_sp_fast_rd_gnt  = 1'b0;
         assign fe_sp_fast_rd_data = 128'd0;
@@ -1570,7 +1590,7 @@ module npu_top #(
         .i_coord_final_ready(coord_final_ready && run_conv && !run_vector), .o_coord_final_id(coord_final_id), .o_coord_final_config(coord_final_config),
         .o_coord_final_fields(coord_final_fields), .o_coord_cancel_valid(coord_cancel_valid),
         .o_coord_cancel_id(coord_cancel_id), .o_coord_cancel_config(coord_cancel_config), .o_coord_cancel_all(coord_cancel_all),
-        .i_abort_pending(abort_pending),
+        .i_abort_pending(abort_pending_mat_q),
         .i_bias_base(bias_base),
         .i_bias_dma_done(bias_dma_done),
         .i_bias_dma_wr_col_base(bias_dma_wr_col_base),

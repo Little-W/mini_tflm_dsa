@@ -6,7 +6,9 @@
 // 分别缓存 AXI-Lite 五个通道的数据与握手状态，支持读写背压。
 module soc_axil_pingpong_buffer #(
     parameter int unsigned ADDR_WIDTH = 32,
-    parameter int unsigned DATA_WIDTH = 32
+    parameter int unsigned DATA_WIDTH = 32,
+    parameter int unsigned CHAN_MODE = 0,
+    parameter bit          DROP_UNUSED_SIDEBAND = 1'b0
 ) (
     input wire                         clk /* 模块工作时钟。 */,
     input wire                         rst_n /* 低电平有效复位。 */,
@@ -53,10 +55,10 @@ module soc_axil_pingpong_buffer #(
 );
 
     localparam int unsigned STRB_WIDTH = DATA_WIDTH / 8;
-    localparam int unsigned AW_WIDTH = ADDR_WIDTH + 3;
+    localparam int unsigned AW_WIDTH = DROP_UNUSED_SIDEBAND ? ADDR_WIDTH : (ADDR_WIDTH + 3);
     localparam int unsigned W_WIDTH  = DATA_WIDTH + STRB_WIDTH;
     localparam int unsigned B_WIDTH  = 2;
-    localparam int unsigned AR_WIDTH = ADDR_WIDTH + 3;
+    localparam int unsigned AR_WIDTH = DROP_UNUSED_SIDEBAND ? ADDR_WIDTH : (ADDR_WIDTH + 3);
     localparam int unsigned R_WIDTH  = DATA_WIDTH + 2;
 
     wire [AW_WIDTH-1:0] s_aw_payload;
@@ -70,8 +72,21 @@ module soc_axil_pingpong_buffer #(
     wire [R_WIDTH-1:0]  s_r_payload;
     wire [R_WIDTH-1:0]  m_r_payload;
 
-    assign s_aw_payload = {s_axil_awaddr, s_axil_awprot};
-    assign {m_axil_awaddr, m_axil_awprot} = m_aw_payload;
+    generate
+        if (DROP_UNUSED_SIDEBAND) begin : g_drop_sb
+            assign s_aw_payload  = s_axil_awaddr;
+            assign m_axil_awaddr = m_aw_payload;
+            assign m_axil_awprot = s_axil_awprot;
+            assign s_ar_payload  = s_axil_araddr;
+            assign m_axil_araddr = m_ar_payload;
+            assign m_axil_arprot = s_axil_arprot;
+        end else begin : g_full_sb
+            assign s_aw_payload = {s_axil_awaddr, s_axil_awprot};
+            assign {m_axil_awaddr, m_axil_awprot} = m_aw_payload;
+            assign s_ar_payload = {s_axil_araddr, s_axil_arprot};
+            assign {m_axil_araddr, m_axil_arprot} = m_ar_payload;
+        end
+    endgenerate
 
     assign s_w_payload = {s_axil_wdata, s_axil_wstrb};
     assign {m_axil_wdata, m_axil_wstrb} = m_w_payload;
@@ -79,13 +94,10 @@ module soc_axil_pingpong_buffer #(
     assign s_b_payload = m_axil_bresp;
     assign s_axil_bresp = m_b_payload;
 
-    assign s_ar_payload = {s_axil_araddr, s_axil_arprot};
-    assign {m_axil_araddr, m_axil_arprot} = m_ar_payload;
-
     assign s_r_payload = {m_axil_rdata, m_axil_rresp};
     assign {s_axil_rdata, s_axil_rresp} = m_r_payload;
 
-    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH)) u_aw_buf (
+    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH), .MODE(CHAN_MODE)) u_aw_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axil_awvalid),
@@ -96,7 +108,7 @@ module soc_axil_pingpong_buffer #(
         .m_data(m_aw_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH)) u_w_buf (
+    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH), .MODE(CHAN_MODE)) u_w_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axil_wvalid),
@@ -107,7 +119,7 @@ module soc_axil_pingpong_buffer #(
         .m_data(m_w_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH)) u_b_buf (
+    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH), .MODE(CHAN_MODE)) u_b_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(m_axil_bvalid),
@@ -118,7 +130,7 @@ module soc_axil_pingpong_buffer #(
         .m_data(m_b_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(AR_WIDTH)) u_ar_buf (
+    soc_axi_pingpong_chan #(.WIDTH(AR_WIDTH), .MODE(CHAN_MODE)) u_ar_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axil_arvalid),
@@ -129,7 +141,7 @@ module soc_axil_pingpong_buffer #(
         .m_data(m_ar_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(R_WIDTH)) u_r_buf (
+    soc_axi_pingpong_chan #(.WIDTH(R_WIDTH), .MODE(CHAN_MODE)) u_r_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(m_axil_rvalid),
@@ -227,7 +239,9 @@ endmodule
 // 缓存 AXI 写地址、写数据与写响应，分别处理各通道握手。
 module soc_axi_write_pingpong_buffer #(
     parameter int unsigned ADDR_WIDTH = 32,
-    parameter int unsigned DATA_WIDTH = 32
+    parameter int unsigned DATA_WIDTH = 32,
+    parameter int unsigned CHAN_MODE = 0,
+    parameter bit          DROP_UNUSED_SIDEBAND = 1'b0
 ) (
     input wire                         clk /* 模块工作时钟。 */,
     input wire                         rst_n /* 低电平有效复位。 */,
@@ -270,7 +284,7 @@ module soc_axi_write_pingpong_buffer #(
 );
 
     localparam int unsigned STRB_WIDTH = DATA_WIDTH / 8;
-    localparam int unsigned AW_WIDTH = ADDR_WIDTH + 4 + 3 + 2 + 2 + 8 + 3;
+    localparam int unsigned AW_WIDTH = DROP_UNUSED_SIDEBAND ? (ADDR_WIDTH + 2 + 8 + 3) : (ADDR_WIDTH + 4 + 3 + 2 + 2 + 8 + 3);
     localparam int unsigned W_WIDTH  = DATA_WIDTH + STRB_WIDTH + 1;
     localparam int unsigned B_WIDTH  = 2;
 
@@ -281,11 +295,21 @@ module soc_axi_write_pingpong_buffer #(
     wire [B_WIDTH-1:0]  s_b_payload;
     wire [B_WIDTH-1:0]  m_b_payload;
 
-    assign s_aw_payload = {s_axi_awaddr, s_axi_awcache, s_axi_awprot,
-                           s_axi_awlock, s_axi_awburst, s_axi_awlen,
-                           s_axi_awsize};
-    assign {m_axi_awaddr, m_axi_awcache, m_axi_awprot, m_axi_awlock,
-            m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+    generate
+        if (DROP_UNUSED_SIDEBAND) begin : g_drop_sb
+            assign s_aw_payload = {s_axi_awaddr, s_axi_awburst, s_axi_awlen, s_axi_awsize};
+            assign {m_axi_awaddr, m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+            assign m_axi_awcache = s_axi_awcache;
+            assign m_axi_awprot  = s_axi_awprot;
+            assign m_axi_awlock  = s_axi_awlock;
+        end else begin : g_full_sb
+            assign s_aw_payload = {s_axi_awaddr, s_axi_awcache, s_axi_awprot,
+                                   s_axi_awlock, s_axi_awburst, s_axi_awlen,
+                                   s_axi_awsize};
+            assign {m_axi_awaddr, m_axi_awcache, m_axi_awprot, m_axi_awlock,
+                    m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+        end
+    endgenerate
 
     assign s_w_payload = {s_axi_wdata, s_axi_wstrb, s_axi_wlast};
     assign {m_axi_wdata, m_axi_wstrb, m_axi_wlast} = m_w_payload;
@@ -293,7 +317,7 @@ module soc_axi_write_pingpong_buffer #(
     assign s_b_payload = m_axi_bresp;
     assign s_axi_bresp = m_b_payload;
 
-    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH)) u_aw_buf (
+    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH), .MODE(CHAN_MODE)) u_aw_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axi_awvalid),
@@ -304,7 +328,7 @@ module soc_axi_write_pingpong_buffer #(
         .m_data(m_aw_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH)) u_w_buf (
+    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH), .MODE(CHAN_MODE)) u_w_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axi_wvalid),
@@ -315,7 +339,7 @@ module soc_axi_write_pingpong_buffer #(
         .m_data(m_w_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH)) u_b_buf (
+    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH), .MODE(CHAN_MODE)) u_b_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(m_axi_bvalid),
@@ -332,7 +356,10 @@ endmodule
 // 分别缓存 AXI 读写地址、写数据和返回响应，在背压期间保持事务内容。
 module soc_axi_pingpong_buffer #(
     parameter int unsigned ADDR_WIDTH = 32,
-    parameter int unsigned DATA_WIDTH = 32
+    parameter int unsigned DATA_WIDTH = 32,
+    parameter int unsigned CHAN_MODE = 0,
+    parameter int unsigned AR_MODE = CHAN_MODE,
+    parameter bit          DROP_UNUSED_SIDEBAND = 1'b0
 ) (
     input wire                         clk /* 模块工作时钟。 */,
     input wire                         rst_n /* 低电平有效复位。 */,
@@ -403,7 +430,7 @@ module soc_axi_pingpong_buffer #(
 );
 
     localparam int unsigned STRB_WIDTH = DATA_WIDTH / 8;
-    localparam int unsigned AR_WIDTH = ADDR_WIDTH + 4 + 3 + 2 + 2 + 8 + 3;
+    localparam int unsigned AR_WIDTH = DROP_UNUSED_SIDEBAND ? (ADDR_WIDTH + 2 + 8 + 3) : (ADDR_WIDTH + 4 + 3 + 2 + 2 + 8 + 3);
     localparam int unsigned AW_WIDTH = AR_WIDTH;
     localparam int unsigned W_WIDTH  = DATA_WIDTH + STRB_WIDTH + 1;
     localparam int unsigned R_WIDTH  = DATA_WIDTH + 2 + 1;
@@ -420,17 +447,33 @@ module soc_axi_pingpong_buffer #(
     wire [B_WIDTH-1:0]  s_b_payload;
     wire [B_WIDTH-1:0]  m_b_payload;
 
-    assign s_ar_payload = {s_axi_araddr, s_axi_arcache, s_axi_arprot,
-                           s_axi_arlock, s_axi_arburst, s_axi_arlen,
-                           s_axi_arsize};
-    assign {m_axi_araddr, m_axi_arcache, m_axi_arprot, m_axi_arlock,
-            m_axi_arburst, m_axi_arlen, m_axi_arsize} = m_ar_payload;
+    generate
+        if (DROP_UNUSED_SIDEBAND) begin : g_drop_sb
+            assign s_ar_payload = {s_axi_araddr, s_axi_arburst, s_axi_arlen, s_axi_arsize};
+            assign {m_axi_araddr, m_axi_arburst, m_axi_arlen, m_axi_arsize} = m_ar_payload;
+            assign m_axi_arcache = s_axi_arcache;
+            assign m_axi_arprot  = s_axi_arprot;
+            assign m_axi_arlock  = s_axi_arlock;
 
-    assign s_aw_payload = {s_axi_awaddr, s_axi_awcache, s_axi_awprot,
-                           s_axi_awlock, s_axi_awburst, s_axi_awlen,
-                           s_axi_awsize};
-    assign {m_axi_awaddr, m_axi_awcache, m_axi_awprot, m_axi_awlock,
-            m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+            assign s_aw_payload = {s_axi_awaddr, s_axi_awburst, s_axi_awlen, s_axi_awsize};
+            assign {m_axi_awaddr, m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+            assign m_axi_awcache = s_axi_awcache;
+            assign m_axi_awprot  = s_axi_awprot;
+            assign m_axi_awlock  = s_axi_awlock;
+        end else begin : g_full_sb
+            assign s_ar_payload = {s_axi_araddr, s_axi_arcache, s_axi_arprot,
+                                   s_axi_arlock, s_axi_arburst, s_axi_arlen,
+                                   s_axi_arsize};
+            assign {m_axi_araddr, m_axi_arcache, m_axi_arprot, m_axi_arlock,
+                    m_axi_arburst, m_axi_arlen, m_axi_arsize} = m_ar_payload;
+
+            assign s_aw_payload = {s_axi_awaddr, s_axi_awcache, s_axi_awprot,
+                                   s_axi_awlock, s_axi_awburst, s_axi_awlen,
+                                   s_axi_awsize};
+            assign {m_axi_awaddr, m_axi_awcache, m_axi_awprot, m_axi_awlock,
+                    m_axi_awburst, m_axi_awlen, m_axi_awsize} = m_aw_payload;
+        end
+    endgenerate
 
     assign s_w_payload = {s_axi_wdata, s_axi_wstrb, s_axi_wlast};
     assign {m_axi_wdata, m_axi_wstrb, m_axi_wlast} = m_w_payload;
@@ -441,7 +484,7 @@ module soc_axi_pingpong_buffer #(
     assign s_b_payload = m_axi_bresp;
     assign s_axi_bresp = m_b_payload;
 
-    soc_axi_pingpong_chan #(.WIDTH(AR_WIDTH)) u_ar_buf (
+    soc_axi_pingpong_chan #(.WIDTH(AR_WIDTH), .MODE(AR_MODE)) u_ar_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axi_arvalid),
@@ -452,7 +495,7 @@ module soc_axi_pingpong_buffer #(
         .m_data(m_ar_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH)) u_aw_buf (
+    soc_axi_pingpong_chan #(.WIDTH(AW_WIDTH), .MODE(CHAN_MODE)) u_aw_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axi_awvalid),
@@ -463,7 +506,7 @@ module soc_axi_pingpong_buffer #(
         .m_data(m_aw_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH)) u_w_buf (
+    soc_axi_pingpong_chan #(.WIDTH(W_WIDTH), .MODE(CHAN_MODE)) u_w_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(s_axi_wvalid),
@@ -474,7 +517,7 @@ module soc_axi_pingpong_buffer #(
         .m_data(m_w_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(R_WIDTH)) u_r_buf (
+    soc_axi_pingpong_chan #(.WIDTH(R_WIDTH), .MODE(CHAN_MODE)) u_r_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(m_axi_rvalid),
@@ -485,7 +528,7 @@ module soc_axi_pingpong_buffer #(
         .m_data(m_r_payload)
     );
 
-    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH)) u_b_buf (
+    soc_axi_pingpong_chan #(.WIDTH(B_WIDTH), .MODE(CHAN_MODE)) u_b_buf (
         .clk(clk),
         .rst_n(rst_n),
         .s_valid(m_axi_bvalid),

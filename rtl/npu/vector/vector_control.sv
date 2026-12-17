@@ -28,16 +28,22 @@ module vector_config_check #(
   logic [31:0] kernel_count_int;
   logic [32:0] o_read_end_int [4];
   logic [31:0] position_count_int;
-  // 仅保存低 32 位字节数及 1 位高位溢出标志，替代 3 组 64 位寄存器与高位归约树。
-  logic [31:0] input_bytes_val, output_bytes_val, weight_bytes_val;
-  logic input_bytes_ovf, output_bytes_ovf, weight_bytes_ovf;
-  // 定宽范围先检查高位扩展，再比较低位边界。
+
+  // 定宽范围检查辅助函数。
   function automatic logic input_offset_valid(input logic signed [31:0] value);
     logic high_zero, high_one, low_nonzero;
     high_zero = !(|value[31:8]);
     high_one = &value[31:8];
     low_nonzero = |value[6:0];
     input_offset_valid =
+        (high_zero && (!value[7] || !low_nonzero)) || (high_one && value[7] && low_nonzero);
+  endfunction
+  function automatic logic input_offset16_valid(input logic signed [15:0] value);
+    logic high_zero, high_one, low_nonzero;
+    high_zero = !(|value[15:8]);
+    high_one = &value[15:8];
+    low_nonzero = |value[6:0];
+    input_offset16_valid =
         (high_zero && (!value[7] || !low_nonzero)) || (high_one && value[7] && low_nonzero);
   endfunction
   function automatic logic output_offset_valid(input logic signed [31:0] value);
@@ -51,422 +57,450 @@ module vector_config_check #(
   function automatic logic left_shift_valid(input logic signed [31:0] value);
     left_shift_valid = !(|value[31:5]) && value[4:0] <= 5'd22;
   endfunction
-  typedef enum logic [3:0] {IDLE,CALCULATE,CAPTURE,FIELDS,
-    RANGE_SELECT,RANGE_ADD,RANGE_COMPARE,COMPLETE} state_t;
+
+  // 流式配置校验：乘法与区间算术复用单一 33 位 ALU，RANGE_PREP 预锁存基址与字节长度消除堆叠宽多路器。
+  typedef enum logic [3:0] {
+    IDLE,
+    MUL_LOAD,
+    MUL_RUN,
+    CAPTURE,
+    RANGE_PREP,
+    RANGE_ADD,
+    RANGE_DELTA,
+    RANGE_CMP1,
+    RANGE_CMP2,
+    RANGE_CMP3,
+    COMPLETE
+  } state_t;
   state_t state;
   logic [3:0] phase;
   logic [2:0] range_index;
-  logic [31:0] input_pixels,multiply_a;
-  logic [15:0] multiply_b;
-  logic [31:0] multiply_low,multiply_high;
-  logic        mul_high_step;
-  logic [1:0]  mul_substep;
-  logic [15:0] mul_op_a_q, mul_op_b_q;
-  logic [23:0] mul_pp_lo_q, mul_pp_hi_q;
-  wire  [15:0] mul_op_a = mul_high_step ? multiply_a[31:16] : multiply_a[15:0];
-  wire  [15:0] mul_op_b = multiply_b;
-  wire  [31:0] mul_prod = {8'd0, mul_pp_lo_q} + {mul_pp_hi_q, 8'd0};
-  wire         phase_needs_high_mul = ((phase >= 4'd3) && (phase <= 4'd5)) || (phase == 4'd9);
-  // 将 32 位高半字加法拆分为 16 位中段求和与高 16 位并行归约，消除 4 级 CARRY4 关键路径。
-  wire  [16:0] product_mid17 = {1'b0, multiply_high[15:0]} + {1'b0, multiply_low[31:16]};
-  wire         product_ovf_hi16 = (|multiply_high[31:16]) || product_mid17[16];
-  wire  [31:0] product_low32 = {product_mid17[15:0], multiply_low[15:0]};
-  logic [15:0] range_dimension, range_padding;
-  logic [15:0] range_dimension_saved, range_padding_saved;
-  logic [16:0] range_limit_sum;
-  logic output_coordinate_in_range;
-  logic output_x_in_range, output_y_in_range;
-  logic fields_ok,spatial,depthwise,binary_vector,add_s8,softmax_s8;
-  logic static_fields_ok, static_fields_ok_q;
-  logic kernel_limit_ok_q;
-  logic activation_range_ok;
-  logic activation_range_s16_ok;
+
+  logic [31:0] mul_a, mul_acc;
+  logic [15:0] mul_b;
+  logic        mul_a_hi_ovf, mul_ovf;
+
+  logic        spatial, depthwise, binary_vector, add_s8, softmax_s8;
+  logic        static_fields_ok, static_fields_ok_q;
+  logic        activation_range_ok, activation_range_s16_ok;
   wire act_min_hi16_ok = (cfg.activation_min[31:16] == {16{cfg.activation_min[15]}});
   wire act_max_hi16_ok = (cfg.activation_max[31:16] == {16{cfg.activation_max[15]}});
   wire act_s16_order_ok = ($signed(cfg.activation_min[15:0]) <= $signed(cfg.activation_max[15:0]));
   assign activation_range_s16_ok = act_min_hi16_ok && act_max_hi16_ok && act_s16_order_ok;
-  logic [31:0] selected_base,range_base_q;
-  logic [31:0] selected_bytes,range_bytes_q;
-  logic selected_bytes_overflow,range_bytes_overflow_q;
-  logic selected_enable,range_enable_q,range_size_ok,safe_overlap_ok_q;
-  logic [32:0] range_end_q,output_end_q;
-  logic [32:0] range_delta_q;
-  logic [31:0] safe_margin_pixels, safe_margin_bytes_q;
-  logic safe_margin_ovf_q;
-  logic range_before_output, output_before_range;
-  // 两个完整三十三位端点原生比较，利用 FPGA 进位链节省 LUT。
-  assign range_before_output = ({1'b0, cfg.output_base} >= range_end_q);
-  assign output_before_range = ({1'b0, range_base_q} >= output_end_q);
-  logic [7:0] range_end_low;
-  logic range_end_carry;
-  logic [24:0] range_end_high;
-
-  assign range_end_high = {1'b0, range_base_q[31:8]} +
-      {1'b0, range_bytes_q[31:8]} + {24'd0, range_end_carry};
-  // 复用高 16 位符号扩展与有符号比较器检查 INT8 范围。
   assign activation_range_ok =
       act_min_hi16_ok && (cfg.activation_min[15:8] == {8{cfg.activation_min[7]}}) &&
       act_max_hi16_ok && (cfg.activation_max[15:8] == {8{cfg.activation_max[7]}}) &&
       act_s16_order_ok;
-  assign ready=state==IDLE;
-  assign done=state==COMPLETE;
+
+  logic [31:0] selected_base, selected_bytes, range_base_q;
+  logic        selected_bytes_overflow, selected_enable;
+  logic        range_enable_q, range_size_ok;
+  logic [32:0] range_end_q, output_end_q;
+  logic [31:0] safe_margin_bytes_q;
+  logic        safe_margin_ovf_q;
+  logic        output_le_range_q, exact_inplace_q;
+  logic        range_before_output_q, output_before_range_q;
+
+  assign ready = (state == IDLE);
+  assign done  = (state == COMPLETE);
   wire zo_ema = (i_zo_vpu_mode == 2'b01);
   wire zo_upd = (i_zo_vpu_mode == 2'b10);
   wire zo_any = zo_ema || zo_upd;
-  assign spatial=!zo_any && (cfg.op<=MINPOOL_S8);
-  assign depthwise=!zo_any && (cfg.op==DW_S8);
-  assign add_s8=!zo_any && (cfg.op==ADD_S8);
-  assign softmax_s8=!zo_any && (cfg.op==SOFTMAX_S8);
+  assign spatial       = !zo_any && (cfg.op <= MINPOOL_S8);
+  assign depthwise     = !zo_any && (cfg.op == DW_S8);
+  assign add_s8        = !zo_any && (cfg.op == ADD_S8);
+  assign softmax_s8    = !zo_any && (cfg.op == SOFTMAX_S8);
+  assign binary_vector = zo_upd || (!zo_any && (cfg.op == VEC_DOT || cfg.op == VEC_HADAMARD || add_s8));
+
   wire spatial_stride_zero_margin =
       (cfg.image.stride_h >= 16'd2) && (cfg.image.stride_w >= 16'd2) &&
       (cfg.image.pad_top < cfg.image.stride_h) && (cfg.image.pad_left < cfg.image.stride_w);
-  wire output_le_range = !range_delta_q[32];
-  wire [31:0] range_delta_val = range_delta_q[31:0];
-  wire exact_inplace = output_le_range && (range_delta_val == 32'd0);
-  wire [16:0] spatial_c_bytes = cfg.vector_s16 ? {cfg.image.input_c, 1'b0} : {1'b0, cfg.image.input_c};
-  wire [16:0] spatial_c_bytes_m1 = spatial_c_bytes - 17'd1;
-  wire spatial_c_bytes_pow2 = (spatial_c_bytes != 17'd0) && ((spatial_c_bytes & spatial_c_bytes_m1) == 17'd0);
-  wire spatial_delta_c_aligned = (range_delta_val == safe_margin_bytes_q) ||
-      (spatial_c_bytes_pow2 && ((range_delta_val[16:0] & spatial_c_bytes_m1) == 17'd0));
-  wire zo_overlap_ok =
-      ((zo_ema && range_index == 3'd1) || (zo_upd && range_index == 3'd2)) && exact_inplace;
-  wire add_overlap_ok =
-      add_s8 && (range_index == 3'd1 || range_index == 3'd2) && output_le_range;
-  wire softmax_overlap_ok =
-      softmax_s8 && (range_index == 3'd1) && output_le_range;
-  wire spatial_overlap_ok =
-      spatial && (range_index == 3'd1) && output_le_range &&
-      (cfg.image.output_w <= cfg.image.input_w) && !safe_margin_ovf_q &&
-      (range_delta_val >= safe_margin_bytes_q) &&
-      ((cfg.image.input_c <= 16'(TILE)) || spatial_delta_c_aligned);
-  wire safe_overlap_ok = zo_overlap_ok || add_overlap_ok || softmax_overlap_ok || spatial_overlap_ok;
+
   localparam int SOFT_DEPTH_W = $clog2(TILE + 1);
   wire [15:0] soft_depth = cfg.length[15:0];
-  wire [15:0] soft_rows = (cfg.length[31:16] == 16'd0) ? 16'd1 : cfg.length[31:16];
-  // Softmax 字节总数仅需 16x5 乘法，独立于 phase 多路器以切断 400MHz 关键路径。
-  wire [31:0] soft_total_bytes = {16'd0, soft_rows} * {{(32-SOFT_DEPTH_W){1'b0}}, soft_depth[SOFT_DEPTH_W-1:0]};
-  assign binary_vector=zo_upd || (!zo_any && (cfg.op==VEC_DOT || cfg.op==VEC_HADAMARD || add_s8));
-  wire [15:0] last_output_y=cfg.image.output_h-16'd1;
-  wire [15:0] last_output_x=cfg.image.output_w-16'd1;
+  wire [15:0] soft_rows  = (cfg.length[31:16] == 16'd0) ? 16'd1 : cfg.length[31:16];
+
+  // 共享 16/17 位坐标边界计算（phase 8 / phase 9 复用）。
+  wire [15:0] coord_out_m1  = ((phase == 4'd8) ? cfg.image.output_h : cfg.image.output_w) - 16'd1;
+  wire [16:0] coord_lim_sum = {1'b0, (phase == 4'd8) ? cfg.image.input_h : cfg.image.input_w} +
+                              {1'b0, (phase == 4'd8) ? cfg.image.pad_top : cfg.image.pad_left};
+  wire        coord_in_range = !mul_ovf && !(|mul_acc[31:17]) && (mul_acc[16:0] < coord_lim_sum);
+
+  wire [31:0] product_scaled_val = cfg.vector_s16 ? {mul_acc[30:0], 1'b0} : mul_acc;
+  wire        product_scaled_ovf = mul_ovf || (cfg.vector_s16 && mul_acc[31]);
+
+  // 统一合并所有区间的字节长度生成：先 4 选 1 取基础长度，再做单一 0/1/2 位左移。
+  wire nonspatial_in_x2  = zo_any || cfg.vector_s16;
+  wire nonspatial_out_x2 = zo_ema || (add_s8 && cfg.vector_s16);
+  wire nonspatial_out_x1 = zo_upd || add_s8;
+  wire nonspatial_out_x4 = !nonspatial_out_x2 && !nonspatial_out_x1 && (cfg.op == VEC_HADAMARD);
+  wire nonspatial_out_const4 = (range_index == 3'd0) && !nonspatial_out_x2 && !nonspatial_out_x1 && !nonspatial_out_x4;
+  wire [1:0] nonspatial_shift =
+      (range_index == 3'd0) ? (nonspatial_out_x4 ? 2'd2 : nonspatial_out_x2 ? 2'd1 : 2'd0) :
+      (range_index == 3'd2 && zo_upd) ? 2'd0 :
+      (nonspatial_in_x2 ? 2'd1 : 2'd0);
+
+  logic [1:0] len_raw_sel, len_shift_sel;
+  logic [31:0] len_raw;
   always_comb begin
-    multiply_a=0;multiply_b=0;
-    case (phase)
-      0: begin multiply_a={16'd0,cfg.image.kernel_h};multiply_b=cfg.image.kernel_w;end
-      1: begin multiply_a={16'd0,cfg.image.output_h};multiply_b=cfg.image.output_w;end
-      2: begin multiply_a={16'd0,cfg.image.input_h};multiply_b=cfg.image.input_w;end
-      3: begin multiply_a=kernel_count_int;multiply_b=cfg.image.input_c;end
-      4: begin multiply_a=input_pixels;multiply_b=cfg.image.input_c;end
-      5: begin multiply_a=position_count_int;multiply_b=cfg.image.input_c;end
-      6: begin multiply_a={16'd0,last_output_y};multiply_b=cfg.image.stride_h;end
-      7: begin multiply_a={16'd0,last_output_x};multiply_b=cfg.image.stride_w;end
-      8: begin multiply_a={16'd0,cfg.image.pad_top};multiply_b=cfg.image.input_w;end
-      9: begin multiply_a=safe_margin_pixels;multiply_b=cfg.image.input_c;end
-      default: ;
+    if (spatial) begin
+      if (range_index >= 3'd3) begin
+        len_raw_sel   = 2'd2; // input_c << 2
+        len_shift_sel = (range_index == 3'd3 && cfg.vector_s16 && depthwise) ? 2'd1 : 2'd0;
+      end else begin
+        len_raw_sel   = 2'd0; // mul_acc
+        len_shift_sel = (range_index != 3'd2 && cfg.vector_s16) ? 2'd1 : 2'd0;
+      end
+    end else if (softmax_s8) begin
+      len_raw_sel   = (range_index == 3'd2) ? 2'd3 : 2'd0;
+      len_shift_sel = 2'd0;
+    end else begin
+      len_raw_sel   = nonspatial_out_const4 ? 2'd3 : 2'd1;
+      len_shift_sel = nonspatial_out_const4 ? 2'd0 : nonspatial_shift;
+    end
+
+    case (len_raw_sel)
+      2'd0:    len_raw = mul_acc;
+      2'd1:    len_raw = cfg.length;
+      2'd2:    len_raw = {14'd0, cfg.image.input_c, 2'b00};
+      default: len_raw = softmax_s8 ? 32'd1024 : 32'd4;
+    endcase
+
+    case (len_shift_sel)
+      2'd1:    selected_bytes = {len_raw[30:0], 1'b0};
+      2'd2:    selected_bytes = {len_raw[29:0], 2'b00};
+      default: selected_bytes = len_raw;
+    endcase
+
+    case (len_raw_sel)
+      2'd0:    selected_bytes_overflow = spatial && (mul_ovf || (len_shift_sel[0] && mul_acc[31]));
+      2'd1:    selected_bytes_overflow = (len_shift_sel == 2'd2) ? (|cfg.length[31:30]) :
+                                         (len_shift_sel == 2'd1) ? cfg.length[31] : 1'b0;
+      default: selected_bytes_overflow = 1'b0;
     endcase
   end
-  // 纵、横坐标按乘积阶段共用范围检查器，分别保存检查结果。
-  assign range_dimension = phase == 4'd6 ? cfg.image.input_h : cfg.image.input_w;
-  assign range_padding = phase == 4'd6 ? cfg.image.pad_top : cfg.image.pad_left;
-  assign range_limit_sum = {1'b0, range_dimension_saved} + {1'b0, range_padding_saved};
-  assign output_coordinate_in_range = !product_ovf_hi16 && !(|product_mid17[15:1]) &&
-      (range_limit_sum > product_low32[16:0]);
-  wire output_offset_ok = output_offset_valid(cfg.output_offset);
 
   always_comb begin
-    static_fields_ok=cfg.op<=SOFTMAX_S8;
+    case (range_index)
+      3'd0:    begin selected_base = cfg.output_base;     selected_enable = 1'b1; end
+      3'd1:    begin selected_base = cfg.input_base;      selected_enable = 1'b1; end
+      3'd2:    begin selected_base = cfg.rhs_base;        selected_enable = depthwise || binary_vector || softmax_s8; end
+      3'd3:    begin selected_base = cfg.bias_base;       selected_enable = depthwise && (cfg.bias_base != 32'd0); end
+      3'd4:    begin selected_base = cfg.multiplier_base; selected_enable = depthwise; end
+      default: begin selected_base = cfg.shift_base;      selected_enable = depthwise; end
+    endcase
+  end
+
+  // 单一 33 位共享 ALU：同时执行移位乘法累加（MUL_RUN）与区间加减比较（RANGE_*）。
+  logic [32:0] ralu_a, ralu_b;
+  logic        ralu_sub;
+  always_comb begin
+    ralu_a   = {1'b0, mul_acc};
+    ralu_b   = {1'b0, mul_a};
+    ralu_sub = 1'b0;
+    case (state)
+      MUL_RUN:     begin ralu_a = {1'b0, mul_acc};         ralu_b = {1'b0, mul_a};               ralu_sub = 1'b0; end
+      RANGE_ADD:   begin ralu_a = {1'b0, range_base_q};    ralu_b = {1'b0, mul_a};               ralu_sub = 1'b0; end
+      RANGE_DELTA: begin ralu_a = {1'b0, range_base_q};    ralu_b = {1'b0, cfg.output_base};     ralu_sub = 1'b1; end
+      RANGE_CMP1:  begin ralu_a = {1'b0, cfg.output_base}; ralu_b = range_end_q;                 ralu_sub = 1'b1; end
+      RANGE_CMP2:  begin ralu_a = {1'b0, range_base_q};    ralu_b = output_end_q;                ralu_sub = 1'b1; end
+      default:     begin ralu_a = {1'b0, mul_acc};         ralu_b = {1'b0, safe_margin_bytes_q}; ralu_sub = 1'b1; end
+    endcase
+  end
+  wire [33:0] ralu_res = {1'b0, ralu_a} + {1'b0, (ralu_sub ? ~ralu_b : ralu_b)} + {33'd0, ralu_sub};
+  wire        ralu_ge  = ralu_res[33];
+
+  wire [16:0] spatial_c_bytes    = cfg.vector_s16 ? {cfg.image.input_c, 1'b0} : {1'b0, cfg.image.input_c};
+  wire [16:0] spatial_c_bytes_m1 = spatial_c_bytes - 17'd1;
+  wire        spatial_c_bytes_pow2 = (spatial_c_bytes != 17'd0) && ((spatial_c_bytes & spatial_c_bytes_m1) == 17'd0);
+  wire        delta_eq_margin = (ralu_res[31:0] == 32'd0);
+  wire        delta_ge_margin = ralu_ge;
+  wire        spatial_delta_c_aligned = delta_eq_margin ||
+      (spatial_c_bytes_pow2 && ((mul_acc[16:0] & spatial_c_bytes_m1) == 17'd0));
+  wire        zo_overlap_ok =
+      ((zo_ema && range_index == 3'd1) || (zo_upd && range_index == 3'd2)) && exact_inplace_q;
+  wire        add_overlap_ok =
+      add_s8 && (range_index == 3'd1 || range_index == 3'd2) && output_le_range_q;
+  wire        softmax_overlap_ok =
+      softmax_s8 && (range_index == 3'd1) && output_le_range_q;
+  wire        spatial_overlap_ok =
+      spatial && (range_index == 3'd1) && output_le_range_q &&
+      (cfg.image.output_w <= cfg.image.input_w) && !safe_margin_ovf_q &&
+      delta_ge_margin &&
+      ((cfg.image.input_c <= 16'(TILE)) || spatial_delta_c_aligned);
+  wire        safe_overlap_ok = zo_overlap_ok || add_overlap_ok || softmax_overlap_ok || spatial_overlap_ok;
+
+  wire output_offset_ok = output_offset_valid(cfg.output_offset);
+  always_comb begin
+    static_fields_ok = cfg.op <= SOFTMAX_S8;
     if (zo_any) begin
       static_fields_ok = (cfg.length != 0) && (cfg.input_base[0] == 1'b0) &&
                          (zo_upd || cfg.output_base[0] == 1'b0);
     end else if (spatial) begin
-      static_fields_ok=static_fields_ok && cfg.image.input_h!=0 && cfg.image.input_w!=0 && cfg.image.input_c!=0 &&
-        cfg.image.output_h!=0 && cfg.image.output_w!=0 && cfg.image.kernel_h!=0 && cfg.image.kernel_w!=0 &&
-        cfg.image.stride_h!=0 && cfg.image.stride_w!=0 && cfg.image.dilation_h!=0 && cfg.image.dilation_w!=0 &&
-        !cfg.image.input_s16 && (cfg.vector_s16 ? ((depthwise || cfg.op==AVGPOOL_S8 || cfg.op==MAXPOOL_S8) &&
+      static_fields_ok = static_fields_ok && cfg.image.input_h != 0 && cfg.image.input_w != 0 && cfg.image.input_c != 0 &&
+        cfg.image.output_h != 0 && cfg.image.output_w != 0 && cfg.image.kernel_h != 0 && cfg.image.kernel_w != 0 &&
+        cfg.image.stride_h != 0 && cfg.image.stride_w != 0 && cfg.image.dilation_h != 0 && cfg.image.dilation_w != 0 &&
+        !cfg.image.input_s16 && (cfg.vector_s16 ? ((depthwise || cfg.op == AVGPOOL_S8 || cfg.op == MAXPOOL_S8) &&
         activation_range_s16_ok && !cfg.input_base[0] && !cfg.output_base[0]) : activation_range_ok);
       if (depthwise) begin
-        static_fields_ok=static_fields_ok && (cfg.vector_s16 ?
-          (cfg.image.input_offset==0 && cfg.output_offset==0) :
-          (input_offset_valid({{16{cfg.image.input_offset[15]}},cfg.image.input_offset}) &&
+        static_fields_ok = static_fields_ok && (cfg.vector_s16 ?
+          (cfg.image.input_offset == 0 && cfg.output_offset == 0) :
+          (input_offset16_valid(cfg.image.input_offset) &&
            output_offset_ok)) &&
-          cfg.multiplier_base[1:0]==0 && cfg.shift_base[1:0]==0;
-        if (cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8;
-        if (cfg.bias_base!=0) static_fields_ok=static_fields_ok &&
-            (cfg.vector_s16 ? cfg.bias_base[2:0]==0 : cfg.bias_base[1:0]==0);
+          cfg.multiplier_base[1:0] == 0 && cfg.shift_base[1:0] == 0;
+        if (cfg.vector_s16) static_fields_ok = static_fields_ok && TILE == 16 && PE_COUNT == 8;
+        if (cfg.bias_base != 0) static_fields_ok = static_fields_ok &&
+            (cfg.vector_s16 ? cfg.bias_base[2:0] == 0 : cfg.bias_base[1:0] == 0);
       end else begin
-        static_fields_ok=static_fields_ok && cfg.image.input_offset==0 && cfg.output_offset==0 &&
-          cfg.image.dilation_h==1 && cfg.image.dilation_w==1 &&
-          cfg.image.pad_top<cfg.image.kernel_h && cfg.image.pad_left<cfg.image.kernel_w;
-        // 全局池化由软件处理，普通空间池化支持十六位输入和输出。
-        if(cfg.vector_s16) static_fields_ok=static_fields_ok && TILE==16 && PE_COUNT==8 &&
-            !(cfg.image.output_h==1 && cfg.image.output_w==1 &&
-              cfg.image.kernel_h==cfg.image.input_h && cfg.image.kernel_w==cfg.image.input_w &&
-              cfg.image.pad_top==0 && cfg.image.pad_left==0);
+        static_fields_ok = static_fields_ok && cfg.image.input_offset == 0 && cfg.output_offset == 0 &&
+          cfg.image.dilation_h == 1 && cfg.image.dilation_w == 1 &&
+          cfg.image.pad_top < cfg.image.kernel_h && cfg.image.pad_left < cfg.image.kernel_w;
+        if (cfg.vector_s16) static_fields_ok = static_fields_ok && TILE == 16 && PE_COUNT == 8 &&
+            !(cfg.image.output_h == 1 && cfg.image.output_w == 1 &&
+              cfg.image.kernel_h == cfg.image.input_h && cfg.image.kernel_w == cfg.image.input_w &&
+              cfg.image.pad_top == 0 && cfg.image.pad_left == 0);
       end
     end else begin
-      static_fields_ok=static_fields_ok && cfg.length!=0 && (add_s8 || softmax_s8 || cfg.output_base[1:0]==0);
-      if (cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.input_base[0]==0;
-      if (binary_vector && cfg.vector_s16) static_fields_ok=static_fields_ok && cfg.rhs_base[0]==0;
-      if (softmax_s8) static_fields_ok=static_fields_ok && !cfg.vector_s16 && soft_depth!=16'd0 && soft_depth<=16'(TILE) && cfg.rhs_base[1:0]==0;
-      if (add_s8) static_fields_ok=static_fields_ok &&
-        cfg.add.input1_multiplier>=0 && cfg.add.input2_multiplier>=0 && cfg.add.output_multiplier>=0 &&
+      static_fields_ok = static_fields_ok && cfg.length != 0 && (add_s8 || softmax_s8 || cfg.output_base[1:0] == 0);
+      if (cfg.vector_s16) static_fields_ok = static_fields_ok && cfg.input_base[0] == 0;
+      if (binary_vector && cfg.vector_s16) static_fields_ok = static_fields_ok && cfg.rhs_base[0] == 0;
+      if (softmax_s8) static_fields_ok = static_fields_ok && !cfg.vector_s16 && soft_depth != 16'd0 && soft_depth <= 16'(TILE) && cfg.rhs_base[1:0] == 0;
+      if (add_s8) static_fields_ok = static_fields_ok &&
+        cfg.add.input1_multiplier >= 0 && cfg.add.input2_multiplier >= 0 && cfg.add.output_multiplier >= 0 &&
         shift_valid(cfg.add.input1_shift, 1'b0) &&
         shift_valid(cfg.add.input2_shift, 1'b0) &&
         left_shift_valid(cfg.add.left_shift) &&
         shift_valid(cfg.add.output_shift, 1'b1) &&
         (cfg.vector_s16 ?
-          (!cfg.output_base[0] && cfg.add.input1_offset==32'sd0 && cfg.add.input2_offset==32'sd0 &&
-           cfg.output_offset==32'sd0 && activation_range_s16_ok) :
+          (!cfg.output_base[0] && cfg.add.input1_offset == 32'sd0 && cfg.add.input2_offset == 32'sd0 &&
+           cfg.output_offset == 32'sd0 && activation_range_s16_ok) :
           (input_offset_valid(cfg.add.input1_offset) && input_offset_valid(cfg.add.input2_offset) &&
            output_offset_ok && activation_range_ok));
     end
   end
-  // 静态字段提前检查，乘积和末坐标在各自计算阶段完成后检查。
+
   always_ff @(posedge clk) begin
     static_fields_ok_q <= static_fields_ok;
   end
-  assign fields_ok = static_fields_ok_q && (!spatial ||
-      (kernel_limit_ok_q &&
-       !weight_bytes_ovf && (depthwise || (output_y_in_range && output_x_in_range))));
-  always_comb begin
-    selected_base=0;selected_bytes=0;selected_bytes_overflow=1'b0;selected_enable=0;
-    case (range_index)
-      0: begin
-        selected_base=cfg.output_base;
-        selected_bytes=output_bytes_val;
-        selected_bytes_overflow=output_bytes_ovf;
-        selected_enable=1;
-      end
-      1: begin
-        selected_base=cfg.input_base;
-        selected_bytes=input_bytes_val;
-        selected_bytes_overflow=input_bytes_ovf;
-        selected_enable=1;
-      end
-      2: begin
-        selected_base=cfg.rhs_base;
-        selected_bytes=depthwise ? weight_bytes_val : softmax_s8 ? 32'd1024 : zo_upd ? cfg.length : input_bytes_val;
-        selected_bytes_overflow=depthwise ? weight_bytes_ovf : (softmax_s8 || zo_upd) ? 1'b0 : input_bytes_ovf;
-        selected_enable=depthwise || binary_vector || softmax_s8;
-      end
-      3: begin
-        selected_base=cfg.bias_base;
-        selected_bytes=cfg.vector_s16 && depthwise ? {13'd0,cfg.image.input_c,3'b000} : {14'd0,cfg.image.input_c,2'b00};
-        selected_enable=depthwise && cfg.bias_base!=0;
-      end
-      4: begin
-        selected_base=cfg.multiplier_base;selected_bytes={14'd0,cfg.image.input_c,2'b00};
-        selected_enable=depthwise;
-      end
-      5: begin
-        selected_base=cfg.shift_base;selected_bytes={14'd0,cfg.image.input_c,2'b00};
-        selected_enable=depthwise;
-      end
-      default: ;
-    endcase
-  end
-  // 控制状态保留异步复位，纯数据/范围寄存移至无异步复位块以省去 290+ FDCE。
+
+  wire range_fail = range_enable_q && (!range_size_ok || range_end_q[32] ||
+      (range_index != 3'd0 && !(range_before_output_q || output_before_range_q) && !safe_overlap_ok));
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      state <= IDLE;
-      error_int <= 1'b0;
-      phase <= 4'd0;
+      state       <= IDLE;
+      error_int   <= 1'b0;
+      phase       <= 4'd0;
       range_index <= 3'd0;
-      mul_high_step <= 1'b0;
-      mul_substep <= 2'd0;
     end else case (state)
       IDLE: if (start) begin
-        error_int <= 1'b0;
-        phase <= 4'd0;
+        error_int   <= 1'b0;
         range_index <= 3'd0;
-        mul_high_step <= 1'b0;
-        mul_substep <= 2'd0;
-        state <= spatial ? CALCULATE : FIELDS;
-      end
-      CALCULATE: begin
-        if (mul_substep != 2'd2) begin
-          mul_substep <= mul_substep + 2'd1;
+        if (spatial) begin
+          phase <= 4'd0;
+          state <= MUL_LOAD;
+        end else if (softmax_s8) begin
+          phase <= 4'd10;
+          state <= MUL_LOAD;
         end else begin
-          mul_substep <= 2'd0;
-          if (!mul_high_step && phase_needs_high_mul) begin
-            mul_high_step <= 1'b1;
-          end else begin
-            mul_high_step <= 1'b0;
-            state <= CAPTURE;
-          end
+          phase <= 4'd10;
+          state <= RANGE_PREP;
         end
+      end
+      MUL_LOAD: begin
+        if (!static_fields_ok_q && (phase == 4'd0 || phase == 4'd10)) begin
+          error_int <= 1'b1;
+          state     <= COMPLETE;
+        end else begin
+          state <= MUL_RUN;
+        end
+      end
+      MUL_RUN: begin
+        if (mul_b == 16'd0) state <= CAPTURE;
       end
       CAPTURE: begin
-        if (phase == 4'd9) state <= FIELDS;
-        else begin
-          phase <= phase + 4'd1;
-          state <= CALCULATE;
-        end
+        case (phase)
+          4'd1: begin range_index <= 3'd0; state <= RANGE_PREP; end
+          4'd5: begin range_index <= 3'd1; state <= RANGE_PREP; end
+          4'd6: begin
+            if ((|mul_acc[31:9]) || (depthwise ? (mul_acc[8:0] > 9'(MAX_TAPS)) : (mul_acc[8:0] > 9'(POOL_MAX_TAPS)))) begin
+              error_int <= 1'b1;
+              state     <= COMPLETE;
+            end else begin
+              phase <= 4'd7;
+              state <= MUL_LOAD;
+            end
+          end
+          4'd7: begin
+            if (mul_ovf) begin
+              error_int <= 1'b1;
+              state     <= COMPLETE;
+            end else begin
+              range_index <= 3'd2;
+              state       <= RANGE_PREP;
+            end
+          end
+          4'd8: begin
+            if (!depthwise && !coord_in_range) begin
+              error_int <= 1'b1;
+              state     <= COMPLETE;
+            end else begin
+              phase <= 4'd9;
+              state <= MUL_LOAD;
+            end
+          end
+          4'd9: begin
+            if (!depthwise && !coord_in_range) begin
+              error_int <= 1'b1;
+              state     <= COMPLETE;
+            end else if (depthwise) begin
+              range_index <= 3'd3;
+              state       <= RANGE_PREP;
+            end else begin
+              state <= COMPLETE;
+            end
+          end
+          4'd10: begin range_index <= 3'd0; state <= RANGE_PREP; end
+          default: begin
+            phase <= phase + 4'd1;
+            state <= MUL_LOAD;
+          end
+        endcase
       end
-      FIELDS: begin
-        if (!fields_ok) begin
+      RANGE_PREP: begin
+        if (!spatial && range_index == 3'd0 && !static_fields_ok_q) begin
           error_int <= 1'b1;
-          state <= COMPLETE;
+          state     <= COMPLETE;
         end else begin
-          range_index <= 3'd0;
-          state <= RANGE_SELECT;
+          state <= RANGE_ADD;
         end
       end
-      RANGE_SELECT: state <= RANGE_ADD;
-      RANGE_ADD: state <= RANGE_COMPARE;
-      RANGE_COMPARE: begin
-        if (range_enable_q && (!range_size_ok || range_end_q[32] ||
-            (range_index != 3'd0 && !(range_before_output || output_before_range) && !safe_overlap_ok_q))) begin
+      RANGE_ADD:   state <= RANGE_DELTA;
+      RANGE_DELTA: state <= RANGE_CMP1;
+      RANGE_CMP1:  state <= RANGE_CMP2;
+      RANGE_CMP2:  state <= RANGE_CMP3;
+      RANGE_CMP3: begin
+        if (range_fail) begin
           error_int <= 1'b1;
-          state <= COMPLETE;
+          state     <= COMPLETE;
+        end else if (!spatial) begin
+          if (range_index == 3'd2) state <= COMPLETE;
+          else begin
+            range_index <= range_index + 3'd1;
+            state       <= RANGE_PREP;
+          end
+        end else if (range_index == 3'd0) begin
+          phase <= 4'd2;
+          state <= MUL_LOAD;
+        end else if (range_index == 3'd1) begin
+          phase <= 4'd6;
+          state <= MUL_LOAD;
+        end else if (range_index == 3'd2) begin
+          phase <= 4'd8;
+          state <= MUL_LOAD;
         end else if (range_index == 3'd5) begin
           state <= COMPLETE;
         end else begin
           range_index <= range_index + 3'd1;
-          state <= RANGE_SELECT;
+          state       <= RANGE_PREP;
         end
       end
       COMPLETE: state <= IDLE;
       default: begin
         error_int <= 1'b1;
-        state <= COMPLETE;
+        state     <= COMPLETE;
       end
     endcase
   end
 
-  wire [31:0] product_scaled_val = cfg.vector_s16 ? {product_low32[30:0], 1'b0} : product_low32;
-  wire        product_scaled_ovf = product_ovf_hi16 || (cfg.vector_s16 && product_low32[31]);
+  // mul_a 高 16 位仅在 phase 1/3/5/7 从 mul_acc 加载，其余全为 0（2:1 MUX）。
+  wire mul_load_from_acc = (phase == 4'd1) || (phase == 4'd3) || (phase == 4'd5) || (phase == 4'd7);
+  logic [15:0] mul_a_lo_src, mul_b_src;
+  always_comb begin
+    mul_a_lo_src = mul_acc[15:0];
+    mul_b_src    = cfg.image.input_c;
+    case (phase)
+      4'd0:  begin mul_a_lo_src = cfg.image.output_h;  mul_b_src = cfg.image.output_w; end
+      4'd2:  begin mul_a_lo_src = cfg.image.pad_top;   mul_b_src = cfg.image.input_w;  end
+      4'd4:  begin mul_a_lo_src = cfg.image.input_h;   mul_b_src = cfg.image.input_w;  end
+      4'd6:  begin mul_a_lo_src = cfg.image.kernel_h;  mul_b_src = cfg.image.kernel_w; end
+      4'd8:  begin mul_a_lo_src = coord_out_m1;        mul_b_src = cfg.image.stride_h; end
+      4'd9:  begin mul_a_lo_src = coord_out_m1;        mul_b_src = cfg.image.stride_w; end
+      4'd10: begin mul_a_lo_src = soft_rows;           mul_b_src = {{(16-SOFT_DEPTH_W){1'b0}}, soft_depth[SOFT_DEPTH_W-1:0]}; end
+      default: ; // phase 1, 3, 5, 7: mul_acc * input_c
+    endcase
+  end
 
+  // 数据寄存器（无异步复位）。
   always_ff @(posedge clk) begin
     case (state)
       IDLE: if (start && !spatial) begin
-        kernel_count_int <= 32'd0;
+        kernel_count_int   <= 32'd0;
         position_count_int <= 32'd0;
-        weight_bytes_val <= 32'd0;
-        weight_bytes_ovf <= 1'b0;
-        input_bytes_val <= softmax_s8 ? soft_total_bytes :
-            (zo_any || cfg.vector_s16) ? {cfg.length[30:0], 1'b0} : cfg.length;
-        input_bytes_ovf <= !softmax_s8 && (zo_any || cfg.vector_s16) && cfg.length[31];
-        output_bytes_val <= softmax_s8 ? soft_total_bytes :
-            (zo_ema || (add_s8 && cfg.vector_s16)) ? {cfg.length[30:0], 1'b0} :
-            (zo_upd || add_s8) ? cfg.length :
-            cfg.op == VEC_HADAMARD ? {cfg.length[29:0], 2'b00} : 32'd4;
-        output_bytes_ovf <= !softmax_s8 && ((zo_ema || (add_s8 && cfg.vector_s16)) ? cfg.length[31] :
-            (zo_upd || add_s8) ? 1'b0 :
-            cfg.op == VEC_HADAMARD ? (|cfg.length[31:30]) : 1'b0);
       end
-      CALCULATE: begin
-        if (!mul_high_step && (phase == 4'd1)) begin
-          kernel_limit_ok_q <= (kernel_count_int <= 32'(depthwise ? MAX_TAPS : POOL_MAX_TAPS));
+      MUL_LOAD: begin
+        mul_acc      <= (phase == 4'd2) ? {16'd0, cfg.image.pad_left} : 32'd0;
+        mul_ovf      <= 1'b0;
+        mul_a_hi_ovf <= 1'b0;
+        mul_a        <= {mul_load_from_acc ? mul_acc[31:16] : 16'd0, mul_a_lo_src};
+        mul_b        <= mul_b_src;
+      end
+      MUL_RUN: begin
+        if (mul_b != 16'd0) begin
+          if (mul_b[0]) begin
+            mul_acc <= ralu_res[31:0];
+            mul_ovf <= mul_ovf || ralu_res[32] || mul_a_hi_ovf;
+          end
+          mul_b        <= {1'b0, mul_b[15:1]};
+          mul_a_hi_ovf <= mul_a_hi_ovf || mul_a[31];
+          mul_a        <= {mul_a[30:0], 1'b0};
         end
       end
       CAPTURE: begin
         case (phase)
-          4'd0: kernel_count_int <= product_low32;
-          4'd1: position_count_int <= product_low32;
-          4'd2: input_pixels <= product_low32;
+          4'd0: position_count_int <= mul_acc;
           4'd3: begin
-            weight_bytes_val <= product_low32;
-            weight_bytes_ovf <= product_ovf_hi16;
-          end
-          4'd4: begin
-            input_bytes_val <= product_scaled_val;
-            input_bytes_ovf <= product_scaled_ovf;
-          end
-          4'd5: begin
-            output_bytes_val <= product_scaled_val;
-            output_bytes_ovf <= product_scaled_ovf;
-          end
-          4'd8: begin
-            safe_margin_pixels <= product_low32 + {16'd0, cfg.image.pad_left};
-          end
-          4'd9: begin
             if (spatial_stride_zero_margin) begin
               safe_margin_bytes_q <= 32'd0;
-              safe_margin_ovf_q <= 1'b0;
+              safe_margin_ovf_q   <= 1'b0;
             end else begin
               safe_margin_bytes_q <= product_scaled_val;
-              safe_margin_ovf_q <= product_scaled_ovf;
+              safe_margin_ovf_q   <= product_scaled_ovf;
             end
           end
+          4'd6: kernel_count_int <= mul_acc;
           default: ;
         endcase
       end
-      RANGE_SELECT: begin
+      RANGE_PREP: begin
+        range_base_q   <= selected_base;
+        mul_a          <= selected_bytes;
         range_enable_q <= selected_enable;
+        range_size_ok  <= (selected_bytes != 32'd0) && !selected_bytes_overflow;
       end
       RANGE_ADD: begin
-        range_size_ok <= (range_bytes_q != 32'd0) && !range_bytes_overflow_q;
+        range_end_q    <= ralu_res[32:0];
       end
-      RANGE_COMPARE: begin
+      RANGE_DELTA: begin
+        if (spatial) mul_acc <= ralu_res[31:0];
+        output_le_range_q    <= ralu_ge;
+        exact_inplace_q      <= ralu_ge && (ralu_res[31:0] == 32'd0);
+      end
+      RANGE_CMP1: range_before_output_q <= ralu_ge;
+      RANGE_CMP2: output_before_range_q <= ralu_ge;
+      RANGE_CMP3: begin
         if (range_index == 3'd0) output_end_q <= range_end_q;
       end
       default: ;
     endcase
   end
 
-  // 准备数据只在对应阶段接收，异步复位由状态和有效资格统一处理。
-  always_ff @(posedge clk) begin
-    if (!rst_n) begin
-    end else begin
-      case (state)
-        CALCULATE: begin
-          if (mul_substep == 2'd0) begin
-            mul_op_a_q <= mul_op_a;
-            mul_op_b_q <= mul_op_b;
-            if (!mul_high_step) begin
-              range_dimension_saved <= range_dimension;
-              range_padding_saved <= range_padding;
-            end
-          end else if (mul_substep == 2'd1) begin
-            mul_pp_lo_q <= {8'd0, mul_op_a_q} * {16'd0, mul_op_b_q[7:0]};
-            mul_pp_hi_q <= {8'd0, mul_op_a_q} * {16'd0, mul_op_b_q[15:8]};
-          end else begin
-            if (!mul_high_step) begin
-              multiply_low <= mul_prod;
-              if (!phase_needs_high_mul) multiply_high <= 32'd0;
-            end else begin
-              multiply_high <= mul_prod;
-            end
-          end
-        end
-        CAPTURE: begin
-          case (phase)
-            4'd6: output_y_in_range <= output_coordinate_in_range;
-            4'd7: output_x_in_range <= output_coordinate_in_range;
-            default: begin end
-          endcase
-        end
-        RANGE_SELECT: begin
-          range_base_q <= selected_base;
-          range_bytes_q <= selected_bytes;
-          range_bytes_overflow_q <= selected_bytes_overflow;
-          // 仅在 range_index==1(input) 或 2(rhs) 消费 range_delta_q，直接用 range_index[1] 省去译码层级。
-          range_delta_q <= {1'b0, range_index[1] ? cfg.rhs_base : cfg.input_base} - {1'b0, cfg.output_base};
-        end
-        RANGE_ADD: begin
-          range_end_q[7:0] <= range_end_low;
-          range_end_q[32:8] <= range_end_high;
-          safe_overlap_ok_q <= safe_overlap_ok;
-        end
-        default: begin end
-      endcase
-    end
-  end
-
-  // 选择范围时先完成低字节求和，高位在下一状态使用已保存的进位。
-  always_ff @(posedge clk) begin
-    if (rst_n && state == RANGE_SELECT) begin
-      {range_end_carry, range_end_low} <=
-          {1'b0, selected_base[7:0]} + {1'b0, selected_bytes[7:0]};
-    end
-  end
-
   // 四个读取槽位复用检查阶段的完整末地址，未启用槽位保持零值。
-  // 开始新配置、复位和错误完成均清零；调用方仅在检查成功后消费。
+  wire read_end_clr = !rst_n || (state == IDLE && start) || (state == COMPLETE && error_int);
   always_ff @(posedge clk) begin
-    if (!rst_n || (state == IDLE && start) || (state == COMPLETE && error_int)) begin
+    if (read_end_clr) begin
       for (int slot = 0; slot < 4; slot++) o_read_end_int[slot] <= '0;
-    end else if (state == RANGE_COMPARE) begin
+    end else if (state == RANGE_CMP3) begin
       case (range_index)
         3'd1: if (i_input_range || !spatial) o_read_end_int[0] <= range_end_q;
         3'd2: begin
@@ -478,17 +512,16 @@ module vector_config_check #(
             o_read_end_int[1] <= range_end_q;
         3'd4: if (!i_input_range && depthwise) o_read_end_int[2] <= range_end_q;
         3'd5: if (!i_input_range && depthwise) o_read_end_int[3] <= range_end_q;
-        default: begin end
+        default: ;
       endcase
     end
   end
 
-  assign error = error_int;
-  assign kernel_count = kernel_count_int;
-  assign o_read_end = o_read_end_int;
+  assign error          = error_int;
+  assign kernel_count   = kernel_count_int;
+  assign o_read_end     = o_read_end_int;
   assign position_count = position_count_int;
 endmodule
-
 // ============================================================================
 // Consolidated from: rtl/npu/conv/vector/control/vector_engine_error_select.sv
 // ============================================================================
@@ -794,7 +827,8 @@ module vector_engine_control #(
   input wire signed [31:0] i_serial_acc_read_data, // 当前串行归约或量化读取的累加结果。
   input wire [1:0] i_zo_vpu_mode,
   output wire o_zo_ema,
-  output wire o_zo_upd
+  output wire o_zo_upd,
+  output wire [1:0] o_fetch_step_sel
 );
 
 
@@ -858,7 +892,8 @@ module vector_engine_control #(
   logic [p_active_count_w-1:0] active;
   logic [p_tile-1:0] active_lane_mask;
   logic [p_tap_count_w-1:0] taps;
-  logic [15:0] ox;
+  (* direct_reset = "no" *) logic [15:0] ox;
+  logic [15:0] ox_next_val;
   logic [15:0] oy;
   logic [15:0] fetch_ox_next;
   logic [15:0] ox_next;
@@ -1048,6 +1083,7 @@ module vector_engine_control #(
   assign o_oy = oy;
   assign fetch_ox_next = i_fetch_ox_next;
   assign ox_next = i_ox_next;
+  assign ox_next_val = ((state == vector_engine_control_pkg::TILE_INIT) || ox_is_last) ? 16'd0 : ox_next;
   assign oy_next = i_oy_next;
   assign o_kx = kx;
   assign o_kernel_last_column = kernel_last_column;
@@ -1366,6 +1402,9 @@ module vector_engine_control #(
   assign ox_is_last = (ox == output_last_column);
   assign read_bank_next = (read_bank + 2'd1) & input_bank_mask;
   assign fetch_tap_inc1 = fetch_tap + p_tap_count_w'(1);
+  assign o_fetch_step_sel = (fetch_tap_inc1 == taps) ?
+      ((fetch_ox == output_last_column) ? 2'd3 : 2'd2) :
+      ((fetch_kx == kernel_last_column) ? 2'd1 : 2'd0);
   assign compute_index_inc1 = compute_index + p_tile_index_w'(1);
   assign compute_index_inc_pe = compute_index + p_tile_index_w'(p_pe_count);
   logic [p_active_count_w-1:0] active_m1_q;
@@ -2041,10 +2080,12 @@ module vector_engine_control #(
       channel_base <= channel_next;
     end
 
+    if ((state == vector_engine_control_pkg::TILE_INIT) || advance_output_pos) begin
+      ox <= ox_next_val;
+    end
     if (state == vector_engine_control_pkg::TILE_INIT) begin
       position <= 32'd0;
       position_offset <= 32'd0;
-      ox <= 16'd0;
       oy <= 16'd0;
       input_origin_x <= pad_x_neg_18;
       input_origin_y <= pad_y_neg_18;
@@ -2052,12 +2093,10 @@ module vector_engine_control #(
       position <= position_next;
       position_offset <= position_offset_next;
       if (ox_is_last) begin
-        ox <= 16'd0;
         oy <= oy_next;
         input_origin_x <= pad_x_neg_18;
         input_origin_y <= 18'($signed(coordinate_step_o_value[3]));
       end else begin
-        ox <= ox_next;
         input_origin_x <= 18'($signed(coordinate_step_o_value[2]));
       end
     end

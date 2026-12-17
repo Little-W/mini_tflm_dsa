@@ -48,7 +48,8 @@ module ia_ps_channel_ram #(
     input wire i_sp_wr_en = 1'b0 /* 跨层 Scratchpad 128 位写使能 */,
     input wire [p_addr_width-1:0] i_sp_wr_addr = '0 /* 跨层 Scratchpad 128 位字写地址 */,
     input wire [127:0] i_sp_wr_data = 128'd0 /* 跨层 Scratchpad 128 位写数据 */,
-    input wire [15:0] i_sp_wr_mask = 16'd0 /* 跨层 Scratchpad 16 位逐字节写掩码 */
+    input wire [15:0] i_sp_wr_mask = 16'd0 /* 跨层 Scratchpad 16 位逐字节写掩码 */,
+    output wire o_sp_wr_stall /* Scratchpad 写通道与 PS 写通道冲突时的 1-bit 写反压信号 */
 );
     // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
     logic o_capacity_fault_int;
@@ -76,21 +77,21 @@ module ia_ps_channel_ram #(
     (* max_fanout = 64 *) logic ia_layout_4_q;
     logic [p_bank_count_width-1:0] ia_layout_banks;
     logic valid_configuration, access_enabled, memory_access_enabled;
-    (* keep = "true" *) logic [1:0] ia_read_range, ia_write_range;
-    (* keep = "true" *) logic [3:0] ps_read_range, ps_write_range;
-    (* keep = "true" *) logic [3:0] ps_address_equal;
-    (* keep = "true" *) logic [1:0] ia_request_fault;
-    (* keep = "true" *) logic ia_pair_coll_any;
-    (* keep = "true" *) logic ia_non_coll_fault;
-    (* keep = "true" *) logic [3:0] ps_read_fault_ready, ps_write_fault;
-    (* keep = "true" *) logic ps_write_fault_any;
+    logic [1:0] ia_read_range, ia_write_range;
+    logic [3:0] ps_read_range, ps_write_range;
+    logic [3:0] ps_address_equal;
+    logic [1:0] ia_request_fault;
+    logic ia_pair_coll_any;
+    logic ia_non_coll_fault;
+    logic [3:0] ps_read_fault_ready, ps_write_fault;
+    logic ps_write_fault_any;
     logic capacity_next;
 
     // 保留参数引用避免综合/lint告警
     wire unused_allow_inactive = p_allow_inactive_return_updates;
 
     // 物理块是否为 Scratchpad 掩码（每块单个 LUT4，消除级联减法器链；保持组合以支持任务配置前的 Scratchpad DMA 访问）
-    (* keep = "true" *) logic [p_banks-1:0] bank_is_scratch;
+    logic [p_banks-1:0] bank_is_scratch;
     assign bank_is_scratch[0] = 1'b0;
     for (genvar sb = 1; sb < p_banks; sb++) begin : g_scratch_mask
         assign bank_is_scratch[sb] = (p_bank_count_width'(p_banks - 1 - sb) < i_cfg_scratch_banks);
@@ -138,11 +139,11 @@ module ia_ps_channel_ram #(
     assign ps_write_fault_any = |ps_write_fault;
 
     // 单级 LUT3 归并配置/历史故障，再以单级 LUT5 直接合并 3 路故障源（省去一层中间 OR）。
-    (* keep = "true" *) wire cfg_base_fault =
+    wire cfg_base_fault =
         (!i_cfg_valid && o_capacity_fault_int) || (i_cfg_valid && !valid_configuration);
-    (* keep = "true" *) wire prepared_fault_fast =
+    wire prepared_fault_fast =
         cfg_base_fault || (i_access_enable && (ia_pair_coll_any || ia_non_coll_fault || ps_write_fault_any));
-    (* keep = "true" *) wire [1:0] ps_read_group_fault = {
+    wire [1:0] ps_read_group_fault = {
         i_access_enable && ((i_ps_read_en[2] && ps_read_fault_ready[2]) || (i_ps_read_en[3] && ps_read_fault_ready[3])),
         i_access_enable && ((i_ps_read_en[0] && ps_read_fault_ready[0]) || (i_ps_read_en[1] && ps_read_fault_ready[1]))
     };
@@ -195,17 +196,17 @@ module ia_ps_channel_ram #(
     logic [p_row_bits-1:0] ia_read_row [2], ia_write_row [2];
     logic [1:0] ia_rd_chunk_p [2], ia_wr_chunk_p [2];
     logic [p_max_ia_banks-1:0] ia_bank_read_en, ia_bank_write_en;
-    (* keep = "true" *) logic [p_max_ia_banks-1:0] ia_bank_read_eligible;
-    (* keep = "true" *) logic [p_max_ia_banks-1:0] ia_bank_write_eligible;
+    logic [p_max_ia_banks-1:0] ia_bank_read_eligible;
+    logic [p_max_ia_banks-1:0] ia_bank_write_eligible;
     logic [1:0] ia_route_rd_req [p_max_ia_banks], ia_route_wr_req [p_max_ia_banks];
     logic [p_max_ia_banks-1:0] ia_route_coll_p0, ia_route_coll_p1;
     logic [p_row_bits-1:0] ia_bank_read_addr [p_max_ia_banks];
     logic [p_row_bits-1:0] ia_bank_write_addr [p_max_ia_banks];
     logic [127:0] ia_bank_write_data [p_max_ia_banks], ia_bank_read_data [p_max_ia_banks];
     logic [15:0] ia_bank_write_mask [p_max_ia_banks];
-    (* keep = "true" *) logic [3:0] ia_row_address_equal;
-    (* keep = "true" *) logic [1:0] ia_wr_nonempty;
-    (* keep = "true" *) logic [3:0] ia_pair_addr_coll;
+    logic [3:0] ia_row_address_equal;
+    logic [1:0] ia_wr_nonempty;
+    logic [3:0] ia_pair_addr_coll;
     logic [127:0] bank0_sub_rd_data [2];
 
     for (genvar port_index = 0; port_index < 2; port_index++) begin : g_ia_address
@@ -243,23 +244,25 @@ module ia_ps_channel_ram #(
         assign ia_write_range[port_index] = ia_layout_4_q ? wr_hi2_zero :
             (ia_layout_2_q ? wr_hi1_zero : wr_hi0_zero);
 
-        (* keep = "true" *) wire [3:0] wr_mask_nyb = {
-            |i_ia_write_mask[port_index][15:12],
-            |i_ia_write_mask[port_index][11:8],
-            |i_ia_write_mask[port_index][7:4],
-            |i_ia_write_mask[port_index][3:0]
-        };
-        assign ia_wr_nonempty[port_index] = p_ia_nonempty_writes || (|wr_mask_nyb);
+        if (p_ia_nonempty_writes) begin : g_ia_wr_nonempty_const
+            assign ia_wr_nonempty[port_index] = 1'b1;
+        end else begin : g_ia_wr_nonempty_mask
+            assign ia_wr_nonempty[port_index] = |i_ia_write_mask[port_index];
+        end
 
         logic ia_return_sub_q;
         logic ia_return_use_split_q;
         if (p_paired_ia_ports && p_max_ia_banks == 2 && port_index == 1) begin : g_paired_return
+            // 配对端口 1 恒访问奇数地址（分体模式固定 sub=1，双块模式固定 bank=1），仅需单级 2:1 多路选择。
             assign o_ia_read_data[port_index] = (p_bank_bytes >= 8192 && ia_return_use_split_q) ?
-                bank0_sub_rd_data[ia_return_sub_q] : ia_bank_read_data[1];
+                bank0_sub_rd_data[1] : ia_bank_read_data[1];
+        end else if (p_max_ia_banks == 2 && p_bank_bytes >= 8192) begin : g_two_bank_split_return
+            // 合并分体/非分体 Bank 0 返回选择，单级 3:1 LUT5 直接选出 bank0_sub_rd_data[sub] 或 ia_bank_read_data[1]。
+            assign o_ia_read_data[port_index] = ia_return_bank_q[port_index][0] ?
+                ia_bank_read_data[1] : bank0_sub_rd_data[ia_return_sub_q];
         end else if (p_max_ia_banks == 2) begin : g_two_bank_return
-            assign o_ia_read_data[port_index] = (p_bank_bytes >= 8192 && ia_return_use_split_q) ?
-                bank0_sub_rd_data[ia_return_sub_q] :
-                (ia_return_bank_q[port_index][0] ? ia_bank_read_data[1] : ia_bank_read_data[0]);
+            assign o_ia_read_data[port_index] =
+                ia_return_bank_q[port_index][0] ? ia_bank_read_data[1] : ia_bank_read_data[0];
         end else begin : g_general_return
             assign o_ia_read_data[port_index] = (p_bank_bytes >= 8192 && ia_return_use_split_q) ?
                 bank0_sub_rd_data[ia_return_sub_q] : ia_bank_read_data[ia_return_bank_q[port_index]];
@@ -271,7 +274,7 @@ module ia_ps_channel_ram #(
                 ia_return_use_split_q <= 1'b0;
             end else if (memory_access_enabled && i_ia_read_en[port_index]) begin
                 ia_return_bank_q[port_index] <= ia_read_bank[port_index];
-                ia_return_sub_q <= i_ia_read_addr[port_index][0];
+                ia_return_sub_q <= ia_layout_1_q ? i_ia_read_addr[port_index][0] : ia_read_row[port_index][0];
                 ia_return_use_split_q <= (p_bank_bytes >= 8192) && ia_layout_1_q;
             end
         end
@@ -283,7 +286,7 @@ module ia_ps_channel_ram #(
     localparam int p_ia_eq_chunks = (p_addr_width + 2) / 3;
     for (genvar read_port = 0; read_port < 2; read_port++) begin : g_ia_row_compare
         for (genvar write_port = 0; write_port < 2; write_port++) begin : g_write
-            (* keep = "true" *) logic [p_ia_eq_chunks-1:0] ia_addr_eq_chunk;
+            logic [p_ia_eq_chunks-1:0] ia_addr_eq_chunk;
             for (genvar eq_idx = 0; eq_idx < p_ia_eq_chunks; eq_idx++) begin : g_chunk
                 localparam int p_lo = eq_idx * 3;
                 localparam int p_hi = ((p_lo + 3) > p_addr_width) ? p_addr_width : (p_lo + 3);
@@ -301,39 +304,44 @@ module ia_ps_channel_ram #(
         ((ia_pair_addr_coll[1] || ia_pair_addr_coll[3]) && ia_wr_nonempty[1]);
 
     // 全局 IA 非碰撞故障归并（单级 LUT4）
-    (* keep = "true" *) wire ia_rd_same_slot = ia_layout_4_q ?
+    wire ia_rd_same_slot = ia_layout_4_q ?
         (i_ia_read_addr[0][1:0] == i_ia_read_addr[1][1:0]) :
         ((ia_layout_2_q || (p_bank_bytes >= 8192)) ? (i_ia_read_addr[0][0] == i_ia_read_addr[1][0]) : 1'b1);
-    (* keep = "true" *) wire ia_wr_same_slot = ia_layout_4_q ?
+    wire ia_wr_same_slot = ia_layout_4_q ?
         (i_ia_write_addr[0][1:0] == i_ia_write_addr[1][1:0]) :
         ((ia_layout_2_q || (p_bank_bytes >= 8192)) ? (i_ia_write_addr[0][0] == i_ia_write_addr[1][0]) : 1'b1);
-    (* keep = "true" *) wire ia_same_slot_rd_conflict =
+    wire ia_same_slot_rd_conflict =
         i_ia_read_en[0] && i_ia_read_en[1] && ia_read_range[0] && ia_read_range[1] && ia_rd_same_slot;
-    (* keep = "true" *) wire ia_same_slot_wr_conflict =
+    wire ia_same_slot_wr_conflict =
         i_ia_write_en[0] && i_ia_write_en[1] && ia_write_range[0] && ia_write_range[1] && ia_wr_same_slot;
     assign ia_non_coll_fault =
         ia_request_fault[0] || ia_request_fault[1] || ia_same_slot_rd_conflict || ia_same_slot_wr_conflict;
 
     for (genvar bank = 0; bank < p_max_ia_banks; bank++) begin : g_ia_route
-        (* keep = "true" *) logic [1:0] read_request, write_request;
+        logic [1:0] read_request, write_request;
         logic read_port_one, write_port_one;
-        (* keep = "true" *) logic coll_p0, coll_p1;
+        logic coll_p0, coll_p1;
         for (genvar port_index = 0; port_index < 2; port_index++) begin : g_request
             assign read_request[port_index] = i_ia_read_en[port_index] &&
                 ia_read_range[port_index] && ia_read_bank[port_index] == p_ia_bank_bits'(bank);
             assign write_request[port_index] = i_ia_write_en[port_index] &&
                 ia_write_range[port_index] && ia_write_bank[port_index] == p_ia_bank_bits'(bank);
         end
-        assign read_port_one = read_request[1] && !read_request[0];
-        assign write_port_one = write_request[1] && !write_request[0];
-        assign ia_bank_read_addr[bank] = read_port_one ? ia_read_row[1] : ia_read_row[0];
-        assign ia_bank_write_addr[bank] = write_port_one ? ia_write_row[1] : ia_write_row[0];
-        if (p_paired_ia_ports && p_max_ia_banks == 2 && bank == 0) begin : g_paired_write
+        if (p_paired_ia_ports && p_max_ia_banks == 2 && bank == 0) begin : g_paired_bank0_route
+            assign read_port_one = 1'b0;
+            assign write_port_one = 1'b0;
+            assign ia_bank_read_addr[bank] = ia_read_row[0];
+            assign ia_bank_write_addr[bank] = ia_write_row[0];
             assign ia_bank_write_data[bank] = i_ia_write_data[0];
-        end else begin : g_general_write
+            assign ia_bank_write_mask[bank] = i_ia_write_mask[0];
+        end else begin : g_general_bank_route
+            assign read_port_one = read_request[1] && !read_request[0];
+            assign write_port_one = write_request[1] && !write_request[0];
+            assign ia_bank_read_addr[bank] = read_port_one ? ia_read_row[1] : ia_read_row[0];
+            assign ia_bank_write_addr[bank] = write_port_one ? ia_write_row[1] : ia_write_row[0];
             assign ia_bank_write_data[bank] = write_port_one ? i_ia_write_data[1] : i_ia_write_data[0];
+            assign ia_bank_write_mask[bank] = write_port_one ? i_ia_write_mask[1] : i_ia_write_mask[0];
         end
-        assign ia_bank_write_mask[bank] = write_port_one ? i_ia_write_mask[1] : i_ia_write_mask[0];
         assign coll_p0 = read_request[0] && (ia_pair_addr_coll[0] || (ia_pair_addr_coll[1] && !write_request[0]));
         assign coll_p1 = read_request[1] && !read_request[0] && (ia_pair_addr_coll[2] || (ia_pair_addr_coll[3] && !write_request[0]));
         assign ia_route_rd_req[bank]  = read_request;
@@ -351,12 +359,16 @@ module ia_ps_channel_ram #(
 
     logic [3:0] ps_read_fire;
     logic [p_banks-1:0] ps_read_selection_eligible [4];
-    (* keep = "true" *) logic [p_banks-1:0] ps_write_selection_eligible [4];
+    logic [p_banks-1:0] ps_write_selection_eligible [4];
     logic [p_banks-1:0] ps_read_bank_match [4];
     logic [p_banks-1:0] ps_write_bank_match [4];
     logic [p_banks-1:0] ps_write_access_eligible [4];
-    logic [p_bank_bits-1:0] ps_return_select_q [4];
-    logic [127:0] ps_segment_read_data [4][p_banks];
+    localparam int p_ps_banks       = (p_banks > 1) ? (p_banks - 1) : 1;
+    localparam int p_ps_bank_bits   = (p_ps_banks <= 1) ? 1 : $clog2(p_ps_banks);
+    localparam int p_ps_ret_entries = (1 << p_ps_bank_bits);
+    localparam int p_ps_ret_slices  = 4;
+    localparam int p_ps_slice_bits  = 128 / p_ps_ret_slices;
+    logic [127:0] ps_segment_read_data [4][p_ps_banks];
 
     for (genvar channel = 0; channel < 4; channel++) begin : g_ps_address
         wire [p_high_bits-1:0] ps_rd_hi = i_ps_read_addr[channel][p_addr_width-1:p_chunk_bits];
@@ -375,10 +387,10 @@ module ia_ps_channel_ram #(
         wire ps_wr_hi_in_window = (p_high_bits <= p_bank_bits) ? 1'b1 :
             (ps_wr_hi[p_high_bits-1:((p_high_bits > p_bank_bits) ? p_bank_bits : 0)] == '0);
         if (p_banks == 8) begin : g_ps_range_8
-            (* keep = "true" *) wire ps_rd_v_lo = ps_rel_valid_q[ps_rd_hi[1:0]];
-            (* keep = "true" *) wire ps_rd_v_hi = ps_rel_valid_q[{1'b1, ps_rd_hi[1:0]}];
-            (* keep = "true" *) wire ps_wr_v_lo = ps_rel_valid_q[ps_wr_hi[1:0]];
-            (* keep = "true" *) wire ps_wr_v_hi = ps_rel_valid_q[{1'b1, ps_wr_hi[1:0]}];
+            wire ps_rd_v_lo = ps_rel_valid_q[ps_rd_hi[1:0]];
+            wire ps_rd_v_hi = ps_rel_valid_q[{1'b1, ps_rd_hi[1:0]}];
+            wire ps_wr_v_lo = ps_rel_valid_q[ps_wr_hi[1:0]];
+            wire ps_wr_v_hi = ps_rel_valid_q[{1'b1, ps_wr_hi[1:0]}];
             assign ps_read_range[channel]  = ps_rd_hi_in_window && (ps_rd_hi[2] ? ps_rd_v_hi : ps_rd_v_lo);
             assign ps_write_range[channel] = ps_wr_hi_in_window && (ps_wr_hi[2] ? ps_wr_v_hi : ps_wr_v_lo);
         end else begin : g_ps_range_gen
@@ -388,7 +400,7 @@ module ia_ps_channel_ram #(
 
         // 3 位分段并行比较后合并（每段 LUT6，汇总 LUT4，0 CARRY4）。
         localparam int p_eq_chunks = (p_addr_width + 2) / 3;
-        (* keep = "true" *) logic [p_eq_chunks-1:0] ps_addr_eq_chunk;
+        logic [p_eq_chunks-1:0] ps_addr_eq_chunk;
         for (genvar eq_idx = 0; eq_idx < p_eq_chunks; eq_idx++) begin : g_ps_addr_eq_chunk
             localparam int p_lo = eq_idx * 3;
             localparam int p_hi = ((p_lo + 3) > p_addr_width) ? p_addr_width : (p_lo + 3);
@@ -403,7 +415,6 @@ module ia_ps_channel_ram #(
         assign ps_read_selection_eligible[channel][0]  = 1'b0;
         assign ps_write_selection_eligible[channel][0] = 1'b0;
         assign ps_write_access_eligible[channel][0]    = 1'b0;
-        assign ps_segment_read_data[channel][0]        = 128'd0;
 
         for (genvar bank = 1; bank < p_banks; bank++) begin : g_ps_bank_match
             localparam int p_rel2 = (bank >= 2) ? (bank - 2) : 0;
@@ -435,28 +446,41 @@ module ia_ps_channel_ram #(
             .i_path_enable(i_access_enable), .o_enable(ps_read_fire[channel])
         );
 
-        assign o_ps_read_data[channel] = ps_segment_read_data[channel][ps_return_select_q[channel]];
-
-        // ps_read_fire 有效时，目标物理块号精确等于 ps_rd_hi + ia_layout_banks（每比特 1 级 LUT5，0 CARRY4）。
-        logic [p_bank_bits-1:0] ps_rd_phys_bank_next;
-        if (p_bank_bits == 3) begin : g_ps_ret_3b
-            wire [2:0] b_p1 = {ps_rd_hi[2] ^ (ps_rd_hi[1] & ps_rd_hi[0]), ps_rd_hi[1] ^ ps_rd_hi[0], ~ps_rd_hi[0]};
-            wire [2:0] b_p2 = {ps_rd_hi[2] ^ ps_rd_hi[1], ~ps_rd_hi[1], ps_rd_hi[0]};
-            wire [2:0] b_p4 = {~ps_rd_hi[2], ps_rd_hi[1], ps_rd_hi[0]};
-            assign ps_rd_phys_bank_next = ia_layout_4_q ? b_p4 : (ia_layout_2_q ? b_p2 : b_p1);
+        // 将 PS 物理块 1..p_banks-1 重编码为 0..p_banks-2（bank-1 = ps_rd_hi + ia_layout_banks - 1），
+        // 并将返回选择寄存器复制为 4 个 32-bit 分片以降低扇出与布线延迟。
+        logic [p_ps_bank_bits-1:0] ps_rd_bank_m1_next;
+        if (p_ps_bank_bits == 3) begin : g_ps_ret_3b
+            wire [2:0] b_m1_p0 = ps_rd_hi[2:0];
+            wire [2:0] b_m1_p1 = {ps_rd_hi[2] ^ (ps_rd_hi[1] & ps_rd_hi[0]), ps_rd_hi[1] ^ ps_rd_hi[0], ~ps_rd_hi[0]};
+            wire [2:0] b_m1_p3 = ps_rd_hi[2:0] + 3'd3;
+            assign ps_rd_bank_m1_next = ia_layout_4_q ? b_m1_p3 : (ia_layout_2_q ? b_m1_p1 : b_m1_p0);
         end else begin : g_ps_ret_gen
-            assign ps_rd_phys_bank_next =
-                ia_layout_4_q ? (ps_rd_hi[p_bank_bits-1:0] + p_bank_bits'(4)) :
-                (ia_layout_2_q ? (ps_rd_hi[p_bank_bits-1:0] + p_bank_bits'(2)) :
-                                 (ps_rd_hi[p_bank_bits-1:0] + p_bank_bits'(1)));
+            assign ps_rd_bank_m1_next =
+                ia_layout_4_q ? (ps_rd_hi[p_ps_bank_bits-1:0] + p_ps_bank_bits'(3)) :
+                (ia_layout_2_q ? (ps_rd_hi[p_ps_bank_bits-1:0] + p_ps_bank_bits'(1)) :
+                                 ps_rd_hi[p_ps_bank_bits-1:0]);
         end
 
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                ps_return_select_q[channel] <= '0;
-            end else if (ps_read_fire[channel]) begin
-                ps_return_select_q[channel] <= ps_rd_phys_bank_next;
+        for (genvar sl = 0; sl < p_ps_ret_slices; sl++) begin : g_ps_rd_return
+            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [p_ps_bank_bits-1:0] ps_return_select_slice_q;
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    ps_return_select_slice_q <= '0;
+                end else if (ps_read_fire[channel]) begin
+                    ps_return_select_slice_q <= ps_rd_bank_m1_next;
+                end
             end
+
+            logic [p_ps_slice_bits-1:0] ps_bank_slice_rd [p_ps_ret_entries];
+            for (genvar pb = 0; pb < p_ps_ret_entries; pb++) begin : g_ps_ret_entry
+                localparam int p_ps_alias = (pb < p_ps_banks) ? pb :
+                    ((pb >= (p_ps_ret_entries / 2) && (pb - (p_ps_ret_entries / 2)) < p_ps_banks) ?
+                        (pb - (p_ps_ret_entries / 2)) : (p_ps_banks - 1));
+                assign ps_bank_slice_rd[pb] =
+                    ps_segment_read_data[channel][p_ps_alias][sl*p_ps_slice_bits +: p_ps_slice_bits];
+            end
+            assign o_ps_read_data[channel][sl*p_ps_slice_bits +: p_ps_slice_bits] =
+                ps_bank_slice_rd[ps_return_select_slice_q];
         end
     end
 
@@ -473,81 +497,53 @@ module ia_ps_channel_ram #(
         localparam int p_half_rows = p_rows / 2;
         localparam int p_half_bits = p_row_bits - 1;
         wire split_mode = ia_layout_1_q;
-        logic bank0_non_split_sub_q;
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) bank0_non_split_sub_q <= 1'b0;
-            else if (ia_ram_i_rd_en) bank0_non_split_sub_q <= ia_bank_read_addr[0][0];
+        if (p_max_ia_banks > 2) begin : g_bank0_non_split_mux
+            logic bank0_non_split_sub_q;
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) bank0_non_split_sub_q <= 1'b0;
+                else if (ia_ram_i_rd_en) bank0_non_split_sub_q <= ia_bank_read_addr[0][0];
+            end
+            assign ia_bank_read_data[0] = bank0_sub_rd_data[bank0_non_split_sub_q];
+        end else begin : g_bank0_direct_sub
+            assign ia_bank_read_data[0] = 128'd0;
         end
-        assign ia_bank_read_data[0] = bank0_sub_rd_data[bank0_non_split_sub_q];
         assign ia_ram_i_wr_addr = '0;
         assign ia_ram_i_rd_addr = '0;
         assign ia_ram_i_wr_data = '0;
         assign ia_ram_i_wr_mask = '0;
         assign ia_ram_o_rd_data = bank0_sub_rd_data[0];
 
-        // 非分片模式（split_mode=0，仅 2-bank/4-bank）下在两个 sub 之间共享 6 输入单级 LUT6 的请求与碰撞信号，
-        // 避免穿透 ia_route_wr_req[0]/ia_route_coll_p*[0] 的 8 输入 MUXF8 链路。
-        (* keep = "true" *) logic [1:0] b0_ns_wr_req, b0_ns_rd_req;
-        for (genvar bp = 0; bp < 2; bp++) begin : g_b0_ns_req
-            wire w_hi1 = (p_addr_width <= p_row_bits + 1) ? 1'b1 :
-                (i_ia_write_addr[bp][p_addr_width-1:((p_addr_width > p_row_bits + 1) ? (p_row_bits + 1) : p_row_bits)] == '0);
-            wire w_hi2 = (p_addr_width <= p_row_bits + 2) ? 1'b1 :
-                (i_ia_write_addr[bp][p_addr_width-1:((p_addr_width > p_row_bits + 2) ? (p_row_bits + 2) : p_row_bits)] == '0);
-            wire r_hi1 = (p_addr_width <= p_row_bits + 1) ? 1'b1 :
-                (i_ia_read_addr[bp][p_addr_width-1:((p_addr_width > p_row_bits + 1) ? (p_row_bits + 1) : p_row_bits)] == '0);
-            wire r_hi2 = (p_addr_width <= p_row_bits + 2) ? 1'b1 :
-                (i_ia_read_addr[bp][p_addr_width-1:((p_addr_width > p_row_bits + 2) ? (p_row_bits + 2) : p_row_bits)] == '0);
-            assign b0_ns_wr_req[bp] = i_ia_write_en[bp] && (ia_layout_4_q ?
-                (w_hi2 && (i_ia_write_addr[bp][1:0] == 2'b00)) :
-                (w_hi1 && !i_ia_write_addr[bp][0]));
-            assign b0_ns_rd_req[bp] = i_ia_read_en[bp] && (ia_layout_4_q ?
-                (r_hi2 && (i_ia_read_addr[bp][1:0] == 2'b00)) :
-                (r_hi1 && !i_ia_read_addr[bp][0]));
-        end
-        (* keep = "true" *) wire b0_ns_coll_p0 = b0_ns_rd_req[0] &&
-            (ia_pair_addr_coll[0] || (ia_pair_addr_coll[1] && !b0_ns_wr_req[0]));
-        (* keep = "true" *) wire b0_ns_coll_p1 = b0_ns_rd_req[1] && !b0_ns_rd_req[0] &&
-            (ia_pair_addr_coll[2] || (ia_pair_addr_coll[3] && !b0_ns_wr_req[0]));
-
         for (genvar sub = 0; sub < 2; sub++) begin : g_sub
-            (* keep = "true" *) wire [1:0] s_rd_req = {
-                i_ia_read_en[1] && (i_ia_read_addr[1][p_addr_width-1:p_row_bits] == '0) && (i_ia_read_addr[1][0] == 1'(sub)),
+            localparam bit p_sub_p0_only = p_paired_ia_ports && (p_max_ia_banks == 2) && (sub == 0);
+            wire [1:0] s_rd_req = {
+                p_sub_p0_only ? 1'b0 : (i_ia_read_en[1] && (i_ia_read_addr[1][p_addr_width-1:p_row_bits] == '0) && (i_ia_read_addr[1][0] == 1'(sub))),
                 i_ia_read_en[0] && (i_ia_read_addr[0][p_addr_width-1:p_row_bits] == '0) && (i_ia_read_addr[0][0] == 1'(sub))
             };
-            (* keep = "true" *) wire [1:0] s_wr_req = {
-                i_ia_write_en[1] && (i_ia_write_addr[1][p_addr_width-1:p_row_bits] == '0) && (i_ia_write_addr[1][0] == 1'(sub)),
+            wire [1:0] s_wr_req = {
+                p_sub_p0_only ? 1'b0 : (i_ia_write_en[1] && (i_ia_write_addr[1][p_addr_width-1:p_row_bits] == '0) && (i_ia_write_addr[1][0] == 1'(sub))),
                 i_ia_write_en[0] && (i_ia_write_addr[0][p_addr_width-1:p_row_bits] == '0) && (i_ia_write_addr[0][0] == 1'(sub))
             };
-            wire s_rd_p1 = s_rd_req[1] && !s_rd_req[0];
-            wire s_wr_p1 = s_wr_req[1] && !s_wr_req[0];
+            wire s_rd_p1 = p_sub_p0_only ? 1'b0 : (s_rd_req[1] && !s_rd_req[0]);
+            wire s_wr_p1 = p_sub_p0_only ? 1'b0 : (s_wr_req[1] && !s_wr_req[0]);
             wire [p_half_bits-1:0] s_rd_addr = split_mode ?
                 (s_rd_p1 ? i_ia_read_addr[1][p_row_bits-1:1] : i_ia_read_addr[0][p_row_bits-1:1]) :
                 ia_bank_read_addr[0][p_row_bits-1:1];
             wire [p_half_bits-1:0] s_wr_addr = split_mode ?
                 (s_wr_p1 ? i_ia_write_addr[1][p_row_bits-1:1] : i_ia_write_addr[0][p_row_bits-1:1]) :
                 ia_bank_write_addr[0][p_row_bits-1:1];
-            wire [127:0] s_wr_data = split_mode ?
-                (s_wr_p1 ? i_ia_write_data[1] : i_ia_write_data[0]) : ia_bank_write_data[0];
-            wire [15:0] s_wr_mask = split_mode ?
-                (s_wr_p1 ? i_ia_write_mask[1] : i_ia_write_mask[0]) : ia_bank_write_mask[0];
-            wire wr_p0_sub_m = ((ia_layout_4_q ? i_ia_write_addr[0][2] : i_ia_write_addr[0][1]) == 1'(sub));
-            wire wr_p1_sub_m = ((ia_layout_4_q ? i_ia_write_addr[1][2] : i_ia_write_addr[1][1]) == 1'(sub));
-            wire rd_p0_sub_m = ((ia_layout_4_q ? i_ia_read_addr[0][2]  : i_ia_read_addr[0][1])  == 1'(sub));
-            wire rd_p1_sub_m = ((ia_layout_4_q ? i_ia_read_addr[1][2]  : i_ia_read_addr[1][1])  == 1'(sub));
-            (* keep = "true" *) wire bank0_sub_wr_req = (b0_ns_wr_req[0] && wr_p0_sub_m) ||
-                (b0_ns_wr_req[1] && !b0_ns_wr_req[0] && wr_p1_sub_m);
-            (* keep = "true" *) wire bank0_sub_rd_req = (b0_ns_rd_req[0] && rd_p0_sub_m) ||
-                (b0_ns_rd_req[1] && !b0_ns_rd_req[0] && rd_p1_sub_m);
-            (* keep = "true" *) wire bank0_sub_wr_en =
-                memory_access_enabled && bank0_sub_wr_req && !b0_ns_coll_p0 && !b0_ns_coll_p1;
-            (* keep = "true" *) wire s_coll_p0 =
+            wire [127:0] s_wr_data = p_sub_p0_only ? i_ia_write_data[0] :
+                (split_mode ? (s_wr_p1 ? i_ia_write_data[1] : i_ia_write_data[0]) : ia_bank_write_data[0]);
+            wire [15:0] s_wr_mask = p_sub_p0_only ? i_ia_write_mask[0] :
+                (split_mode ? (s_wr_p1 ? i_ia_write_mask[1] : i_ia_write_mask[0]) : ia_bank_write_mask[0]);
+            wire bank0_sub_rd_en = ia_bank_read_en[0]  && (ia_bank_read_addr[0][0]  == 1'(sub));
+            wire bank0_sub_wr_en = ia_bank_write_en[0] && (ia_bank_write_addr[0][0] == 1'(sub));
+            wire s_coll_p0 =
                 (i_ia_read_addr[0][0] == 1'(sub)) && (ia_pair_addr_coll[0] || (ia_pair_addr_coll[1] && !s_wr_req[0]));
-            (* keep = "true" *) wire s_coll_p1 =
+            wire s_coll_p1 =
                 (i_ia_read_addr[1][0] == 1'(sub)) && !s_rd_req[0] && (ia_pair_addr_coll[2] || (ia_pair_addr_coll[3] && !s_wr_req[0]));
-            (* keep = "true" *) wire s_wr_en_split = memory_access_enabled && (|s_wr_req) && !s_coll_p0 && !s_coll_p1;
-            (* keep = "true" *) wire s_rd_en = memory_access_enabled &&
-                (split_mode ? (|s_rd_req) : bank0_sub_rd_req);
-            (* keep = "true" *) wire s_wr_en = split_mode ? s_wr_en_split : bank0_sub_wr_en;
+            wire s_wr_en_split = memory_access_enabled && (|s_wr_req) && !s_coll_p0 && !s_coll_p1;
+            wire s_rd_en = split_mode ? (memory_access_enabled && (|s_rd_req)) : bank0_sub_rd_en;
+            wire s_wr_en = split_mode ? s_wr_en_split : bank0_sub_wr_en;
 
             regfile #(.p_data_width(128), .p_depth(p_half_rows), .p_addr_width(p_half_bits), .p_write_unit(8)) u_ia_sub_ram (
                 .clk(clk), .i_wr_en(s_wr_en), .i_wr_addr(s_wr_addr),
@@ -573,20 +569,38 @@ module ia_ps_channel_ram #(
     //! 4. 统一可分配存储块（物理块 1 .. p_banks-1，按块互斥服务 IA / PS / Scratchpad）
     //! --------------------------------------------------------------------------------
 
-    logic [127:0] sp_bank_chunk_rd_data [p_banks][4];
-    for (genvar ch0 = 0; ch0 < 4; ch0++) begin : g_sp_bank0_zero
-        assign sp_bank_chunk_rd_data[0][ch0] = 128'd0;
+    // 共享 4 通道 PS/SP 写总线：PS 写与 SP 写通过 o_sp_wr_stall 严格互斥（PS 优先，不依赖 i_sp_wr_en，无组合环）。
+    assign o_sp_wr_stall = i_ps_write_en[sp_wr_chunk];
+
+    logic [p_chunk_bits-1:0] ch_wr_addr [4];
+    logic [127:0]            ch_wr_data [4];
+    logic [15:0]             ch_wr_mask [4];
+    for (genvar ch = 0; ch < 4; ch++) begin : g_shared_wr_bus
+        wire ps_wr_owns_ch = i_ps_write_en[ch];
+        assign ch_wr_addr[ch] = ps_wr_owns_ch ? i_ps_write_addr[ch][p_chunk_bits-1:0] : sp_wr_row;
+        assign ch_wr_data[ch] = ps_wr_owns_ch ? i_ps_write_data[ch] : i_sp_wr_data;
+        assign ch_wr_mask[ch] = ps_wr_owns_ch ? 16'hffff : i_sp_wr_mask;
     end
+
+    // Scratchpad 仅映射顶部最多 p_banks-2 块（Bank 0 恒归 IA，至少 1 块归 PS，Bank 1 恒非 Scratchpad）
+    localparam int p_max_scratch_banks = (p_banks > 2) ? (p_banks - 2) : 0;
+    localparam int p_sp_arr_banks      = (p_max_scratch_banks > 0) ? p_max_scratch_banks : 1;
+    logic [127:0] sp_bank_chunk_rd_data [p_sp_arr_banks][4];
 
     for (genvar bank = 1; bank < p_banks; bank++) begin : g_unified_bank
         localparam int p_sp_rel_bank = p_banks - 1 - bank;
         (* max_fanout = 64 *) wire sp_bank_en = bank_is_scratch[bank];
+        // 将块级 Scratchpad 地址命中提升出 4 通道循环
+        wire sp_wr_bank_hit = (sp_wr_rel_bank == p_sp_bank_bits'(p_sp_rel_bank));
+        wire sp_rd_bank_hit = (sp_rd_rel_bank == p_sp_bank_bits'(p_sp_rel_bank));
 
         if (bank < p_max_ia_banks) begin : g_ia_ps_sp_bank
+            localparam bit p_bank_has_sp = (bank >= 2);
             (* max_fanout = 64 *) logic ia_selected;
             logic [1:0] return_chunk_q;
             logic [127:0] chunk_read_data [4];
-            assign ia_selected = !sp_bank_en && ((bank == 1) ? !ia_layout_1_q : ia_layout_4_q);
+            wire bank_sp_en = p_bank_has_sp ? sp_bank_en : 1'b0;
+            assign ia_selected = !bank_sp_en && ((bank == 1) ? !ia_layout_1_q : ia_layout_4_q);
             assign ia_bank_read_data[bank] = chunk_read_data[return_chunk_q];
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
@@ -595,19 +609,20 @@ module ia_ps_channel_ram #(
                     return_chunk_q <= ia_bank_read_addr[bank][p_row_bits-1:p_chunk_bits];
                 end
             end
+            // Bank 1 恒非 Scratchpad：4 通道共享单个 16-bit 写掩码（IA 模式用 ia_bank_write_mask[1]，PS 模式恒全 1）。
+            wire [15:0] bank_no_sp_wr_mask = ia_selected ? ia_bank_write_mask[bank] : 16'hffff;
             for (genvar channel = 0; channel < 4; channel++) begin : g_channel
-                (* keep = "true" *) logic ram_i_wr_en, ram_i_rd_en;
-                (* keep = "true" *) logic ia_ch_wr_req, ia_ch_rd_req, ia_ch_wr_elig;
-                (* keep = "true" *) logic ia_ps_wr_en, ia_ps_rd_en;
-                (* keep = "true" *) logic sp_wr_addr_match, sp_rd_addr_match;
+                logic ram_i_wr_en, ram_i_rd_en;
+                logic ia_ch_wr_req, ia_ch_rd_req, ia_ch_wr_elig;
+                logic ia_ps_wr_en, ia_ps_rd_en;
+                logic sp_wr_addr_match, sp_rd_addr_match;
                 logic [p_chunk_bits-1:0] ram_i_wr_addr, ram_i_rd_addr;
                 logic [127:0] ram_i_wr_data, ram_o_rd_data;
                 logic [15:0] ram_i_wr_mask;
                 logic [127:0] ia_wr_data_sel;
 
-                // 5-bit 常量地址匹配（单级 LUT5），将晚到的 i_sp_rd_en / i_sp_wr_en 压至末级 LUT。
-                assign sp_wr_addr_match = (sp_wr_rel_bank == p_sp_bank_bits'(p_sp_rel_bank)) && (sp_wr_chunk == 2'(channel));
-                assign sp_rd_addr_match = (sp_rd_rel_bank == p_sp_bank_bits'(p_sp_rel_bank)) && (sp_rd_chunk == 2'(channel));
+                assign sp_wr_addr_match = sp_wr_bank_hit && (sp_wr_chunk == 2'(channel));
+                assign sp_rd_addr_match = sp_rd_bank_hit && (sp_rd_chunk == 2'(channel));
 
                 // 端口级 chunk 预匹配（各 1 级 LUT4），消除地址多路选择后的 MUXF8 链。
                 wire wr_p0_ch_m = (ia_wr_chunk_p[0] == 2'(channel));
@@ -624,29 +639,35 @@ module ia_ps_channel_ram #(
                 assign ia_ps_wr_en = memory_access_enabled && (ia_ch_wr_elig || ps_write_selection_eligible[channel][bank]);
                 assign ia_ps_rd_en = memory_access_enabled && (ia_ch_rd_req  || ps_read_selection_eligible[channel][bank]);
 
-                assign ram_i_wr_en = sp_bank_en ? (i_sp_wr_en && sp_wr_addr_match) : ia_ps_wr_en;
-                assign ram_i_rd_en = sp_bank_en ? (i_sp_rd_en && sp_rd_addr_match) : ia_ps_rd_en;
-                assign ram_i_wr_addr = sp_bank_en ? sp_wr_row :
-                    (ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] :
-                                   i_ps_write_addr[channel][p_chunk_bits-1:0]);
-                assign ram_i_rd_addr = sp_bank_en ? sp_rd_row :
-                    (ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] :
-                                   i_ps_read_addr[channel][p_chunk_bits-1:0]);
-
                 if (p_shared_write_stage && p_max_ia_banks == 2) begin : g_shared_write_stage
                     assign ia_wr_data_sel = i_ia_shared_write_data;
                 end else begin : g_general_write_stage
                     assign ia_wr_data_sel = ia_bank_write_data[bank];
                 end
 
-                assign ram_i_wr_data = sp_bank_en ? i_sp_wr_data :
-                    (ia_selected ? ia_wr_data_sel : i_ps_write_data[channel]);
-                assign ram_i_wr_mask = sp_bank_en ? i_sp_wr_mask :
-                    (ia_selected ? ia_bank_write_mask[bank] : 16'hffff);
+                if (p_bank_has_sp) begin : g_bank_with_sp
+                    assign ram_i_wr_en = bank_sp_en ? (i_sp_wr_en && sp_wr_addr_match && !i_ps_write_en[channel]) : ia_ps_wr_en;
+                    assign ram_i_rd_en = bank_sp_en ? (i_sp_rd_en && sp_rd_addr_match) : ia_ps_rd_en;
+                    assign ram_i_wr_addr = ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] : ch_wr_addr[channel];
+                    assign ram_i_rd_addr = bank_sp_en ? sp_rd_row :
+                        (ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] :
+                                       i_ps_read_addr[channel][p_chunk_bits-1:0]);
+                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel : ch_wr_data[channel];
+                    assign ram_i_wr_mask = ia_selected ? ia_bank_write_mask[bank] : ch_wr_mask[channel];
+                end else begin : g_bank1_no_sp
+                    assign ram_i_wr_en   = ia_ps_wr_en;
+                    assign ram_i_rd_en   = ia_ps_rd_en;
+                    assign ram_i_wr_addr = ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] : i_ps_write_addr[channel][p_chunk_bits-1:0];
+                    assign ram_i_rd_addr = ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] : i_ps_read_addr[channel][p_chunk_bits-1:0];
+                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel : i_ps_write_data[channel];
+                    assign ram_i_wr_mask = bank_no_sp_wr_mask;
+                end
 
                 assign chunk_read_data[channel] = ram_o_rd_data;
-                assign ps_segment_read_data[channel][bank] = ram_o_rd_data;
-                assign sp_bank_chunk_rd_data[bank][channel] = ram_o_rd_data;
+                assign ps_segment_read_data[channel][bank - 1] = ram_o_rd_data;
+                if (bank >= 2) begin : g_sp_rd_tap
+                    assign sp_bank_chunk_rd_data[p_sp_rel_bank][channel] = ram_o_rd_data;
+                end
 
                 regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8)) u_ram (
                     .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
@@ -656,69 +677,84 @@ module ia_ps_channel_ram #(
             end
         end else begin : g_ps_sp_bank
             for (genvar channel = 0; channel < 4; channel++) begin : g_channel
-                (* keep = "true" *) logic ram_i_wr_en, ram_i_rd_en;
-                (* keep = "true" *) logic ps_wr_en, ps_rd_en;
-                (* keep = "true" *) logic sp_wr_addr_match, sp_rd_addr_match;
-                logic [p_chunk_bits-1:0] ram_i_wr_addr, ram_i_rd_addr;
-                logic [127:0] ram_i_wr_data, ram_o_rd_data;
-                logic [15:0] ram_i_wr_mask;
+                logic ram_i_wr_en, ram_i_rd_en;
+                logic ps_wr_en, ps_rd_en;
+                logic sp_wr_addr_match, sp_rd_addr_match;
+                logic [p_chunk_bits-1:0] ram_i_rd_addr;
+                logic [127:0] ram_o_rd_data;
 
-                assign sp_wr_addr_match = (sp_wr_rel_bank == p_sp_bank_bits'(p_sp_rel_bank)) && (sp_wr_chunk == 2'(channel));
-                assign sp_rd_addr_match = (sp_rd_rel_bank == p_sp_bank_bits'(p_sp_rel_bank)) && (sp_rd_chunk == 2'(channel));
+                assign sp_wr_addr_match = sp_wr_bank_hit && (sp_wr_chunk == 2'(channel));
+                assign sp_rd_addr_match = sp_rd_bank_hit && (sp_rd_chunk == 2'(channel));
 
                 assign ps_wr_en = memory_access_enabled && ps_write_selection_eligible[channel][bank];
                 assign ps_rd_en = memory_access_enabled && ps_read_selection_eligible[channel][bank];
 
-                assign ram_i_wr_en   = sp_bank_en ? (i_sp_wr_en && sp_wr_addr_match) : ps_wr_en;
+                assign ram_i_wr_en   = sp_bank_en ? (i_sp_wr_en && sp_wr_addr_match && !i_ps_write_en[channel]) : ps_wr_en;
                 assign ram_i_rd_en   = sp_bank_en ? (i_sp_rd_en && sp_rd_addr_match) : ps_rd_en;
-                assign ram_i_wr_addr = sp_bank_en ? sp_wr_row : i_ps_write_addr[channel][p_chunk_bits-1:0];
                 assign ram_i_rd_addr = sp_bank_en ? sp_rd_row : i_ps_read_addr[channel][p_chunk_bits-1:0];
-                assign ram_i_wr_data = sp_bank_en ? i_sp_wr_data : i_ps_write_data[channel];
-                assign ram_i_wr_mask = sp_bank_en ? i_sp_wr_mask : 16'hffff;
 
-                assign ps_segment_read_data[channel][bank] = ram_o_rd_data;
-                assign sp_bank_chunk_rd_data[bank][channel] = ram_o_rd_data;
+                assign ps_segment_read_data[channel][bank - 1] = ram_o_rd_data;
+                if (bank >= 2) begin : g_sp_rd_tap
+                    assign sp_bank_chunk_rd_data[p_sp_rel_bank][channel] = ram_o_rd_data;
+                end
 
                 regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8)) u_ram (
-                    .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
-                    .i_wr_data(ram_i_wr_data), .i_wr_mask(ram_i_wr_mask),
+                    .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ch_wr_addr[channel]),
+                    .i_wr_data(ch_wr_data[channel]), .i_wr_mask(ch_wr_mask[channel]),
                     .i_rd_en(ram_i_rd_en), .i_rd_addr(ram_i_rd_addr), .o_rd_data(ram_o_rd_data)
                 );
             end
         end
     end
 
-    //! 5. Scratchpad 1-cycle 同步读返回选择（4 分片寄存器副本降低扇出）
-    //! ---------------------------------------------------------------
+    //! 5. Scratchpad 1-cycle 同步读返回选择（4 分片寄存器副本降低扇出，排除 Bank 0/1）
+    //! ----------------------------------------------------------------------------
 
-    localparam int p_sp_ret_slices = 4;
-    localparam int p_sp_slice_bits = 128 / p_sp_ret_slices;
-    wire [p_bank_bits-1:0] sp_rd_phys_bank_next =
-        (p_banks == (1 << p_bank_bits)) ? ~sp_rd_rel_bank[p_bank_bits-1:0] :
-        (p_bank_bits'(p_banks - 1) - p_bank_bits'(sp_rd_rel_bank));
+    localparam int p_sp_ret_slices    = 4;
+    localparam int p_sp_slice_bits    = 128 / p_sp_ret_slices;
+    localparam int p_sp_ret_bank_bits = (p_max_scratch_banks <= 1) ? 1 : $clog2(p_max_scratch_banks);
+    localparam int p_sp_ret_entries   = (1 << p_sp_ret_bank_bits);
 
-    for (genvar sl = 0; sl < p_sp_ret_slices; sl++) begin : g_sp_rd_return
-        (* equivalent_register_removal = "no", max_fanout = 64 *) logic [p_bank_bits-1:0] sp_rd_phys_bank_q;
-        (* equivalent_register_removal = "no", max_fanout = 64 *) logic [1:0]             sp_rd_chunk_q;
+    if (p_max_scratch_banks > 0) begin : g_sp_rd_return_en
+        for (genvar sl = 0; sl < p_sp_ret_slices; sl++) begin : g_sp_rd_return
+            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [p_sp_ret_bank_bits-1:0] sp_rd_rel_bank_q;
+            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [1:0]                    sp_rd_chunk_q;
 
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                sp_rd_phys_bank_q <= '0;
-                sp_rd_chunk_q     <= 2'd0;
-            end else if (i_sp_rd_en) begin
-                sp_rd_phys_bank_q <= sp_rd_phys_bank_next;
-                sp_rd_chunk_q     <= sp_rd_chunk;
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    sp_rd_rel_bank_q <= '0;
+                    sp_rd_chunk_q    <= 2'd0;
+                end else if (i_sp_rd_en) begin
+                    sp_rd_rel_bank_q <= sp_rd_rel_bank[p_sp_ret_bank_bits-1:0];
+                    sp_rd_chunk_q    <= sp_rd_chunk;
+                end
+            end
+
+            // 先按块做 4:1 chunk 选择（每块每 bit 严格映射为单个 LUT6），再做块级选择，避免 ABC9 跨级拆成双 LUT5。
+            (* keep = "true" *) logic [p_sp_slice_bits-1:0] sp_bank_chunk_sel [p_max_scratch_banks];
+            for (genvar sb_r = 0; sb_r < p_max_scratch_banks; sb_r++) begin : g_sp_chunk_mux
+                assign sp_bank_chunk_sel[sb_r] =
+                    sp_bank_chunk_rd_data[sb_r][sp_rd_chunk_q][sl*p_sp_slice_bits +: p_sp_slice_bits];
+            end
+            if (p_max_scratch_banks == 5) begin : g_sp_bank_mux_5
+                wire [p_sp_slice_bits-1:0] sp_bank_0123 =
+                    sp_rd_rel_bank_q[1] ?
+                        (sp_rd_rel_bank_q[0] ? sp_bank_chunk_sel[3] : sp_bank_chunk_sel[2]) :
+                        (sp_rd_rel_bank_q[0] ? sp_bank_chunk_sel[1] : sp_bank_chunk_sel[0]);
+                assign o_sp_rd_data[sl*p_sp_slice_bits +: p_sp_slice_bits] =
+                    sp_rd_rel_bank_q[2] ? sp_bank_chunk_sel[4] : sp_bank_0123;
+            end else begin : g_sp_bank_mux_gen
+                logic [p_sp_slice_bits-1:0] sp_bank_slice_rd [p_sp_ret_entries];
+                for (genvar sb_r = 0; sb_r < p_sp_ret_entries; sb_r++) begin : g_sp_alias_ent
+                    localparam int p_sp_alias = (sb_r < p_max_scratch_banks) ? sb_r : (p_max_scratch_banks - 1);
+                    assign sp_bank_slice_rd[sb_r] = sp_bank_chunk_sel[p_sp_alias];
+                end
+                assign o_sp_rd_data[sl*p_sp_slice_bits +: p_sp_slice_bits] =
+                    sp_bank_slice_rd[sp_rd_rel_bank_q];
             end
         end
-
-        logic [p_sp_slice_bits-1:0] sp_bank_slice_rd [p_banks];
-        assign sp_bank_slice_rd[0] = '0;
-        for (genvar sb_r = 1; sb_r < p_banks; sb_r++) begin : g_sp_chunk_mux
-            assign sp_bank_slice_rd[sb_r] =
-                sp_bank_chunk_rd_data[sb_r][sp_rd_chunk_q][sl*p_sp_slice_bits +: p_sp_slice_bits];
-        end
-        assign o_sp_rd_data[sl*p_sp_slice_bits +: p_sp_slice_bits] =
-            sp_bank_slice_rd[sp_rd_phys_bank_q];
+    end else begin : g_sp_rd_return_zero
+        assign o_sp_rd_data = 128'd0;
     end
 
 `ifdef NPU_SIM_ASSERT

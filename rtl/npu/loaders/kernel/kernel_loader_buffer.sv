@@ -6,7 +6,8 @@
 // 管理两个逻辑装载槽和独立发送存储，输出计算阵列需要的权重排列。
 module kernel_loader_buffer #(
     parameter int unsigned DATA_WIDTH = 8,
-    parameter int unsigned SIZE = 4
+    parameter int unsigned SIZE = 4,
+    parameter bit p_external_lane_gate = 1'b0
 ) (
     input  wire logic clk, // 权重存储及槽位控制的工作时钟。
     input  wire logic rst_n, // 低有效同步复位。
@@ -127,8 +128,7 @@ module kernel_loader_buffer #(
         end else begin : g_rd_addr_gen
             assign column_i_rd_addr[column] = p_addr_width'(active_storage * SIZE) + p_addr_width'(read_row[column]);
         end
-        assign weight_out[column] = output_lane_valid_q[column] ?
-            $signed(output_column_data[column]) : '0;
+        assign weight_out[column] = $signed(output_column_data[column]);
     end
 
     if ((SIZE & (SIZE - 1)) == 0) begin : g_output_rotation
@@ -142,15 +142,35 @@ module kernel_loader_buffer #(
             localparam int p_low_bit = (p_index_width > 2 * stage + 1) ?
                 p_index_width - 2 * stage - 2 : 0;
             localparam int p_select_bits = (p_index_width > 2 * stage + 1) ? 2 : 1;
-            for (genvar column = 0; column < SIZE; column++) begin : g_column
-                kernel_column_select4 #(.p_width(DATA_WIDTH)) u_select (
-                    .i_select(2'(output_column_q[p_low_bit +: p_select_bits])),
-                    .i_data0(rotated_data[stage][column]),
-                    .i_data1(rotated_data[stage][(column + (1 << p_low_bit)) % SIZE]),
-                    .i_data2(rotated_data[stage][(column + (2 << p_low_bit)) % SIZE]),
-                    .i_data3(rotated_data[stage][(column + (3 << p_low_bit)) % SIZE]),
-                    .o_data(rotated_data[stage+1][column])
-                );
+            if ((stage == p_stages - 1) && !p_external_lane_gate) begin : g_last_stage
+                // 末级旋转复用器内联折叠 output_lane_valid_q 置零门控，消除独立的 256-LUT2 后置清零层。
+                for (genvar column = 0; column < SIZE; column++) begin : g_column
+                    logic [1:0] sel;
+                    assign sel = 2'(output_column_q[p_low_bit +: p_select_bits]);
+                    always_comb begin
+                        if (!output_lane_valid_q[column]) begin
+                            rotated_data[stage+1][column] = '0;
+                        end else begin
+                            unique case (sel)
+                                2'd0:    rotated_data[stage+1][column] = rotated_data[stage][column];
+                                2'd1:    rotated_data[stage+1][column] = rotated_data[stage][(column + (1 << p_low_bit)) % SIZE];
+                                2'd2:    rotated_data[stage+1][column] = rotated_data[stage][(column + (2 << p_low_bit)) % SIZE];
+                                default: rotated_data[stage+1][column] = rotated_data[stage][(column + (3 << p_low_bit)) % SIZE];
+                            endcase
+                        end
+                    end
+                end
+            end else begin : g_mid_stage
+                for (genvar column = 0; column < SIZE; column++) begin : g_column
+                    kernel_column_select4 #(.p_width(DATA_WIDTH)) u_select (
+                        .i_select(2'(output_column_q[p_low_bit +: p_select_bits])),
+                        .i_data0(rotated_data[stage][column]),
+                        .i_data1(rotated_data[stage][(column + (1 << p_low_bit)) % SIZE]),
+                        .i_data2(rotated_data[stage][(column + (2 << p_low_bit)) % SIZE]),
+                        .i_data3(rotated_data[stage][(column + (3 << p_low_bit)) % SIZE]),
+                        .o_data(rotated_data[stage+1][column])
+                    );
+                end
             end
         end
         for (genvar column = 0; column < SIZE; column++) begin : g_output
@@ -158,7 +178,8 @@ module kernel_loader_buffer #(
         end
     end else begin : g_output_index
         for (genvar column = 0; column < SIZE; column++) begin : g_column
-            assign output_column_data[column] = column_o_rd_data[output_bank[column]];
+            assign output_column_data[column] = (p_external_lane_gate || output_lane_valid_q[column]) ?
+                column_o_rd_data[output_bank[column]] : '0;
         end
     end
 

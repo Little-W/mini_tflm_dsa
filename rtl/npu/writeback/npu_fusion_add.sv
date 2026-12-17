@@ -89,7 +89,13 @@ module npu_fusion_add #(
     input  wire logic signed [7:0]          i_vec_add_s8 [p_compute_lanes]
 );
 
-    localparam int unsigned BYTE_PER_BEAT = p_bus_width / 8;
+    localparam int unsigned BYTE_PER_BEAT   = p_bus_width / 8;
+    localparam int unsigned GROUPS_PER_BEAT = BYTE_PER_BEAT / p_compute_lanes;
+    localparam int unsigned GROUP_W         = (GROUPS_PER_BEAT <= 1) ? 1 : $clog2(GROUPS_PER_BEAT);
+    localparam int unsigned BEATS_PER_SB    = 8 / GROUPS_PER_BEAT;
+    localparam int unsigned SB_BEAT_W       = (BEATS_PER_SB <= 1) ? 1 : $clog2(BEATS_PER_SB);
+    localparam int unsigned SB_W            = 5 - SB_BEAT_W;
+    localparam int unsigned GRP_BITS        = p_compute_lanes * 8;
 
     wire logic fuse_active = i_fuse_add_en && !i_run_vector;
 
@@ -113,23 +119,24 @@ module npu_fusion_add #(
     state_e    st_q;
     rd_state_e st_rd_q;
 
-    // 分块数据缓冲：最多 32 x 64-bit 拍（16 行 x 16 字节）
-    logic [31:0]              buf_a_lo  [0:31];
-    logic [31:0]              buf_a_hi  [0:31];
+    // 分块数据缓冲：最多 32 x 64-bit 拍（16 行 x 16 字节），buf_a 按 4x16-bit 分区支持 2-lane/4-lane 单写口回写
+    logic [15:0]              buf_a_q0  [0:31];
+    logic [15:0]              buf_a_q1  [0:31];
+    logic [15:0]              buf_a_q2  [0:31];
+    logic [15:0]              buf_a_q3  [0:31];
     logic [BYTE_PER_BEAT-1:0] buf_mask  [0:31];
     logic [31:0]              buf_b_lo  [0:31];
     logic [31:0]              buf_b_hi  [0:31];
-    logic signed [31:0]       buf_acc   [p_compute_lanes][0:7];
     logic signed [31:0]       acc_wb_rd_q [p_compute_lanes];
 
     // 分块几何与 DMA 参数寄存器（使用前由 ST_WAIT_TILE 加载，无异步复位）
-    logic [4:0]  tile_rows_q;
-    logic [1:0]  tile_beats_per_row_q;
-    logic [5:0]  total_beats_q;
-    logic [2:0]  last_sb_q;
-    logic [31:0] rd_base_addr_q;
-    logic [31:0] rd_row_stride_q;
-    logic        rd_coalesce_q;
+    logic [4:0]        tile_rows_q;
+    logic [1:0]        tile_beats_per_row_q;
+    logic [5:0]        total_beats_q;
+    logic [SB_W-1:0]   last_sb_q;
+    logic [31:0]       rd_base_addr_q;
+    logic [31:0]       rd_row_stride_q;
+    logic              rd_coalesce_q;
 
     logic [5:0]  wr_beat_q;
     logic [4:0]  rd_beat_q;
@@ -137,13 +144,13 @@ module npu_fusion_add #(
     logic        fuse_hold_fetch_q;
 
     // 计算流水线控制与边带寄存器
-    logic [2:0]  sb_q;
-    logic [1:0]  phase_q;
-    logic [2:0]  slot_q;
-    logic [7:0]  pipe_vld_q;
-    logic [1:0]  pipe_ph_q   [0:7];
-    logic [2:0]  pipe_sb_q   [0:7];
-    logic [2:0]  pipe_slot_q [0:7];
+    logic [SB_W-1:0] sb_q;
+    logic [1:0]      phase_q;
+    logic [2:0]      slot_q;
+    logic [7:0]      pipe_vld_q;
+    logic [1:0]      pipe_ph_q   [0:7];
+    logic [SB_W-1:0] pipe_sb_q   [0:7];
+    logic [2:0]      pipe_slot_q [0:7];
 
     logic               vec_add_en_q;
     logic               vec_add_valid_q;
@@ -164,8 +171,8 @@ module npu_fusion_add #(
 
     wire logic in_run    = (st_q == ST_COMPUTE);
     wire logic in_active = (st_q == ST_COMPUTE) || (st_q == ST_DRAIN);
-    wire [4:0] rd_beat_idx = {sb_q, slot_q[2:1]};
-    // n_groups = 2 * total_beats_q，故 {sb_q, slot_q} < 2 * total_beats_q 等价于 rd_beat_idx < total_beats_q，省去冗余 n_groups_q。
+    wire [4:0] rd_beat_idx = {sb_q, slot_q[2:GROUP_W]};
+    // n_groups = GROUPS_PER_BEAT * total_beats_q，故 {sb_q, slot_q} < n_groups 等价于 rd_beat_idx < total_beats_q。
     wire logic grp_in_rng = ({1'b0, rd_beat_idx} < total_beats_q);
     wire logic launch_s0  = in_run && (phase_q == 2'd0) && grp_in_rng;
     wire logic launch_s1  = in_run && (phase_q == 2'd1) && grp_in_rng;
@@ -177,30 +184,49 @@ module npu_fusion_add #(
     wire logic wb_s2 = in_active && pipe_vld_q[7] && (pipe_ph_q[7] == 2'd2);
 
     // ST_COMPUTE 与 ST_OUT 互斥读 buf_a，合并为单读口消除冗余 64-bit 32:1 读多路器/双倍 LUTRAM。
-    wire [4:0]  buf_a_rd_idx = (st_q == ST_OUT) ? out_beat_q[4:0] : rd_beat_idx;
-    wire [31:0] buf_a_lo_rd  = buf_a_lo[buf_a_rd_idx];
-    wire [31:0] buf_a_hi_rd  = buf_a_hi[buf_a_rd_idx];
-    wire [31:0] raw_a_half   = slot_q[0] ? buf_a_hi_rd : buf_a_lo_rd;
-    wire [31:0] raw_b_half   = slot_q[0] ? buf_b_hi[rd_beat_idx] : buf_b_lo[rd_beat_idx];
-    wire [4:0]  wb_s2_beat   = {pipe_sb_q[7], pipe_slot_q[7][2:1]};
-    wire        wb_s2_hi     = pipe_slot_q[7][0];
-    wire [2:0]  wb_acc_idx   = pipe_slot_q[6];
-    wire [2:0]  pre_acc_idx  = pipe_slot_q[5];
+    wire [4:0]         buf_a_rd_idx  = (st_q == ST_OUT) ? out_beat_q[4:0] : rd_beat_idx;
+    wire [63:0]        buf_a_word_rd = {buf_a_q3[buf_a_rd_idx], buf_a_q2[buf_a_rd_idx],
+                                        buf_a_q1[buf_a_rd_idx], buf_a_q0[buf_a_rd_idx]};
+    wire [63:0]        buf_b_word_rd = {buf_b_hi[rd_beat_idx], buf_b_lo[rd_beat_idx]};
+    wire [GRP_BITS-1:0] raw_a_grp    = buf_a_word_rd[slot_q[GROUP_W-1:0] * GRP_BITS +: GRP_BITS];
+    wire [GRP_BITS-1:0] raw_b_grp    = buf_b_word_rd[slot_q[GROUP_W-1:0] * GRP_BITS +: GRP_BITS];
+    wire [4:0]         wb_s2_beat    = {pipe_sb_q[7], pipe_slot_q[7][2:GROUP_W]};
+    wire [GROUP_W-1:0] wb_s2_sub     = pipe_slot_q[7][GROUP_W-1:0];
+    wire [2:0]         wb_acc_idx    = pipe_slot_q[6];
+    wire [2:0]         pre_acc_idx   = pipe_slot_q[5];
 
-    logic signed [31:0] add_val_d [p_compute_lanes];
-    logic [31:0]        wb_out_half;
+    logic signed [31:0]  add_val_d [p_compute_lanes];
+    logic [GRP_BITS-1:0] wb_out_grp;
+
+    // phase_q==0 (A) 与 phase_q==1 (B) 严格互斥，共享 p_compute_lanes 路 9-bit 零点加法器。
+    wire [GRP_BITS-1:0] raw_ab_grp = (phase_q == 2'd1) ? raw_b_grp : raw_a_grp;
+    wire signed [8:0]   ab_zp      = (phase_q == 2'd1) ? i_fuse_in2_zp : i_fuse_in1_zp;
+
+    wire logic        buf_acc_we    = wb_s0 || wb_s1;
+    wire logic [2:0]  buf_acc_waddr = wb_acc_idx;
 
     for (genvar lane = 0; lane < p_compute_lanes; lane++) begin : g_fuse_lanes
-        wire signed [7:0]  a_byte = $signed(raw_a_half[8*lane +: 8]);
-        wire signed [7:0]  b_byte = $signed(raw_b_half[8*lane +: 8]);
-        wire signed [8:0]  a_off  = $signed({a_byte[7], a_byte}) + i_fuse_in1_zp;
-        wire signed [8:0]  b_off  = $signed({b_byte[7], b_byte}) + i_fuse_in2_zp;
-        wire signed [31:0] acc_rd = buf_acc[lane][slot_q];
+        // 1D 无复位 8x32-bit 单写双读阵列，便于综合器直接映射分布式 RAM32M。
+        logic signed [31:0] lane_acc_mem [0:7];
+        wire signed [7:0]   ab_byte     = $signed(raw_ab_grp[8*lane +: 8]);
+        wire signed [8:0]   ab_off      = $signed({ab_byte[7], ab_byte}) + ab_zp;
+        wire signed [31:0]  acc_rd      = lane_acc_mem[slot_q];
+        wire signed [31:0]  acc_wb_rd_d = lane_acc_mem[pre_acc_idx];
+        wire signed [31:0]  acc_wdata   = wb_s0 ? i_vec_add_rounded[lane] :
+            (acc_wb_rd_q[lane] + i_vec_add_rounded[lane]);
 
-        assign add_val_d[lane] = (phase_q == 2'd0) ? {{23{a_off[8]}}, a_off} :
-                                 (phase_q == 2'd1) ? {{23{b_off[8]}}, b_off} : acc_rd;
-        assign wb_out_half[8*lane +: 8] = i_vec_add_s8[lane];
-        assign o_vec_add_value[lane]    = vec_add_value_q[lane];
+        always_ff @(posedge clk) begin
+            if (buf_acc_we) begin
+                lane_acc_mem[buf_acc_waddr] <= acc_wdata;
+            end
+            if (in_active) begin
+                acc_wb_rd_q[lane] <= acc_wb_rd_d;
+            end
+        end
+
+        assign add_val_d[lane] = (phase_q == 2'd2) ? acc_rd : {{23{ab_off[8]}}, ab_off};
+        assign wb_out_grp[8*lane +: 8] = i_vec_add_s8[lane];
+        assign o_vec_add_value[lane]   = vec_add_value_q[lane];
     end
 
     wire logic last_sb = (sb_q >= last_sb_q);
@@ -323,7 +349,7 @@ module npu_fusion_add #(
                         tile_rows_q          <= i_tile_rows;
                         tile_beats_per_row_q <= i_tile_beats_per_row[1:0];
                         total_beats_q        <= total_beats_c;
-                        last_sb_q            <= total_beats_m1_c[4:2];
+                        last_sb_q            <= total_beats_m1_c[4:SB_BEAT_W];
                         rd_base_addr_q       <= i_fuse_rhs_base + i_tile_offset;
                         rd_row_stride_q      <= i_row_stride;
                         rd_coalesce_q        <= rd_coalesce_c;
@@ -337,7 +363,7 @@ module npu_fusion_add #(
                         wr_beat_q <= wr_beat_q + 6'd1;
                     end
                     if (collect_full && (st_rd_q == RD_DONE) && !i_rq_pipe_busy) begin
-                        sb_q    <= 3'd0;
+                        sb_q    <= '0;
                         phase_q <= 2'd0;
                         slot_q  <= 3'd0;
                     end
@@ -349,7 +375,7 @@ module npu_fusion_add #(
                         if (phase_q == 2'd2) begin
                             phase_q <= 2'd0;
                             if (!last_sb) begin
-                                sb_q <= sb_q + 3'd1;
+                                sb_q <= sb_q + SB_W'(1);
                             end
                         end else begin
                             phase_q <= phase_q + 2'd1;
@@ -376,25 +402,60 @@ module npu_fusion_add #(
         end
     end
 
-    // 数据通路与片上缓冲阵列（无异步复位以支持 LUTRAM/SRL 映射）
+    // 单写口多路选择（4x16-bit 分区支持 2-lane/4-lane 干净分布式 RAM 映射）
+    wire logic        wb_q0_hit      = (p_compute_lanes == 2) ? (wb_s2_sub == GROUP_W'(0)) : !wb_s2_sub[0];
+    wire logic        wb_q1_hit      = (p_compute_lanes == 2) ? (wb_s2_sub == GROUP_W'(1)) : !wb_s2_sub[0];
+    wire logic        wb_q2_hit      = (p_compute_lanes == 2) ? (wb_s2_sub == GROUP_W'(2)) :  wb_s2_sub[0];
+    wire logic        wb_q3_hit      = (p_compute_lanes == 2) ? (wb_s2_sub == GROUP_W'(3)) :  wb_s2_sub[0];
+    wire logic [15:0] wb_out_lo16    = wb_out_grp[15:0];
+    wire logic [15:0] wb_out_hi16    = (p_compute_lanes == 2) ? wb_out_grp[15:0] : wb_out_grp[GRP_BITS-1 -: 16];
+
+    wire logic        buf_a_q0_we    = collect_fire || (wb_s2 && wb_q0_hit);
+    wire logic [4:0]  buf_a_q0_waddr = collect_fire ? wr_beat_q[4:0] : wb_s2_beat;
+    wire logic [15:0] buf_a_q0_wdata = collect_fire ? i_in_data[15:0] : wb_out_lo16;
+
+    wire logic        buf_a_q1_we    = collect_fire || (wb_s2 && wb_q1_hit);
+    wire logic [4:0]  buf_a_q1_waddr = collect_fire ? wr_beat_q[4:0] : wb_s2_beat;
+    wire logic [15:0] buf_a_q1_wdata = collect_fire ? i_in_data[31:16] : wb_out_hi16;
+
+    wire logic        buf_a_q2_we    = collect_fire || (wb_s2 && wb_q2_hit);
+    wire logic [4:0]  buf_a_q2_waddr = collect_fire ? wr_beat_q[4:0] : wb_s2_beat;
+    wire logic [15:0] buf_a_q2_wdata = collect_fire ? i_in_data[47:32] : wb_out_lo16;
+
+    wire logic        buf_a_q3_we    = collect_fire || (wb_s2 && wb_q3_hit);
+    wire logic [4:0]  buf_a_q3_waddr = collect_fire ? wr_beat_q[4:0] : wb_s2_beat;
+    wire logic [15:0] buf_a_q3_wdata = collect_fire ? i_in_data[63:48] : wb_out_hi16;
+
+
+
+    always_ff @(posedge clk) begin
+        if (buf_a_q0_we) buf_a_q0[buf_a_q0_waddr] <= buf_a_q0_wdata;
+    end
+    always_ff @(posedge clk) begin
+        if (buf_a_q1_we) buf_a_q1[buf_a_q1_waddr] <= buf_a_q1_wdata;
+    end
+    always_ff @(posedge clk) begin
+        if (buf_a_q2_we) buf_a_q2[buf_a_q2_waddr] <= buf_a_q2_wdata;
+    end
+    always_ff @(posedge clk) begin
+        if (buf_a_q3_we) buf_a_q3[buf_a_q3_waddr] <= buf_a_q3_wdata;
+    end
+
     always_ff @(posedge clk) begin
         if (collect_fire) begin
-            buf_a_lo[wr_beat_q[4:0]] <= i_in_data[31:0];
-            buf_a_hi[wr_beat_q[4:0]] <= i_in_data[63:32];
             buf_mask[wr_beat_q[4:0]] <= i_in_mask;
-        end else if (wb_s2) begin
-            if (!wb_s2_hi) begin
-                buf_a_lo[wb_s2_beat] <= wb_out_half;
-            end else begin
-                buf_a_hi[wb_s2_beat] <= wb_out_half;
-            end
         end
+    end
 
+    always_ff @(posedge clk) begin
         if ((st_rd_q == RD_WAIT) && i_dw_rd_raw_valid) begin
             buf_b_lo[rd_beat_q] <= i_dw_rd_raw_data[31:0];
             buf_b_hi[rd_beat_q] <= i_dw_rd_raw_data[63:32];
         end
+    end
 
+    // 数据通路与流水元数据寄存器（无异步复位）
+    always_ff @(posedge clk) begin
         if (in_active) begin
             pipe_ph_q[0]   <= phase_q;
             pipe_sb_q[0]   <= sb_q;
@@ -403,9 +464,6 @@ module npu_fusion_add #(
                 pipe_ph_q[p]   <= pipe_ph_q[p-1];
                 pipe_sb_q[p]   <= pipe_sb_q[p-1];
                 pipe_slot_q[p] <= pipe_slot_q[p-1];
-            end
-            for (int lane_i = 0; lane_i < p_compute_lanes; lane_i++) begin
-                acc_wb_rd_q[lane_i] <= buf_acc[lane_i][pre_acc_idx];
             end
         end
 
@@ -419,16 +477,6 @@ module npu_fusion_add #(
                 vec_add_value_q[lane_i] <= add_val_d[lane_i];
             end
         end
-
-        if (wb_s0) begin
-            for (int lane_i = 0; lane_i < p_compute_lanes; lane_i++) begin
-                buf_acc[lane_i][wb_acc_idx] <= i_vec_add_rounded[lane_i];
-            end
-        end else if (wb_s1) begin
-            for (int lane_i = 0; lane_i < p_compute_lanes; lane_i++) begin
-                buf_acc[lane_i][wb_acc_idx] <= acc_wb_rd_q[lane_i] + i_vec_add_rounded[lane_i];
-            end
-        end
     end
 
     // 输出口（!fuse_active 时保持 0 周期组合旁路）
@@ -436,7 +484,7 @@ module npu_fusion_add #(
 
     assign o_in_ready   = fuse_active ? ((st_q == ST_COLLECT) && !collect_full) : i_out_ready;
     assign o_out_valid  = fuse_active ? (st_q == ST_OUT) : i_in_valid;
-    assign o_out_data   = fuse_active ? {buf_a_hi_rd, buf_a_lo_rd} : i_in_data;
+    assign o_out_data   = fuse_active ? buf_a_word_rd : i_in_data;
     assign o_out_mask   = fuse_active ? buf_mask[out_beat_q[4:0]] : i_in_mask;
     assign o_out_is_dw  = fuse_active ? 1'b0 : i_in_is_dw;
     assign o_out_dw_tag = fuse_active ? 1'b0 : i_in_dw_tag;

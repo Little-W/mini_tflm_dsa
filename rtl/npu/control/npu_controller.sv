@@ -108,16 +108,18 @@ module npu_controller #(
     // -----------------------------------------------------------------------------
     // 内部控制输出寄存器（经连续赋值驱动 output wire 端口，满足显式 wire 端口规范）
     // -----------------------------------------------------------------------------
-    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_ia_q;
-    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_weight_q;
-    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_bias_q;
-    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_requant_q;
-    (* equivalent_register_removal = "no", max_fanout = 64 *) logic init_cfg_oa_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic sa_ready_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_ia_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_weight_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_bias_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_requant_q;
+    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_oa_q;
     logic weight_commit_q;
     logic send_weight_trigger_q;
     logic done_valid_q;
     logic [1:0] err_code_q;
 
+    assign sa_ready             = sa_ready_q;
     assign init_cfg_ia          = init_cfg_ia_q;
     assign init_cfg_weight      = init_cfg_weight_q;
     assign init_cfg_bias        = init_cfg_bias_q;
@@ -167,72 +169,47 @@ module npu_controller #(
     assign issue_ia_now     = ps_frame_ready && issue_core_ready;
     assign send_ia_trigger  = ps_frame_ready && issue_pre_ready;
 
-    // 参数校验函数
-    function automatic logic check_config_valid();
-        logic ptr_error;
-        logic dim_error;
-        logic stride_error;
-        logic quant_error;
+    // 共享参数校验组合逻辑（避免重复 32-bit 零值比较器）
+    wire cfg_ptr_error = (lhs_base == '0) || (rhs_base == '0) || (dst_base == '0);
+    wire cfg_param_error = cfg_tiling_error ||
+                           (k == '0) || (n == '0) || (m == '0) ||
+                           (lhs_row_stride_b == '0) || (rhs_col_stride_b == '0) || (dst_row_stride_b == '0) ||
+                           (use_per_channel && (q_mult_pt == '0) && (q_shift_pt == '0));
+    wire cfg_invalid = cfg_ptr_error || cfg_param_error;
+    wire [1:0] cfg_error_type = cfg_ptr_error ? 2'b10 : (cfg_param_error ? 2'b01 : 2'b00);
 
-        // 检查必需指针（bias_base 允许为 0）
-        ptr_error = (lhs_base == '0) || (rhs_base == '0) || (dst_base == '0);
-
-        // 检查矩阵维度
-        dim_error = cfg_tiling_error || (k == '0) || (n == '0) || (m == '0);
-
-        // 检查行步长
-        stride_error = (lhs_row_stride_b == '0) || (rhs_col_stride_b == '0) || (dst_row_stride_b == '0);
-
-        // 检查量化参数（仅当 use_per_channel = 1 时）
-        quant_error = use_per_channel && (q_mult_pt == '0) && (q_shift_pt == '0);
-
-        return ptr_error || dim_error || stride_error || quant_error;
-    endfunction
-
-    // 确定错误类型
-    function automatic logic [1:0] get_error_type();
-        logic ptr_error;
-        logic config_err;
-
-        // 必需资源缺失（指针错误）
-        ptr_error = (lhs_base == '0) || (rhs_base == '0) || (dst_base == '0);
-
-        // 配置错误（维度、步长、量化参数）
-        config_err = cfg_tiling_error || (k == '0) || (n == '0) || (m == '0) ||
-                     (lhs_row_stride_b == '0) || (rhs_col_stride_b == '0) || (dst_row_stride_b == '0) ||
-                     (use_per_channel && (q_mult_pt == '0) && (q_shift_pt == '0));
-
-        if (ptr_error) return 2'b10;  // 资源缺失
-        else if (config_err) return 2'b01;  // 配置错误
-        else return 2'b00;  // 无错误
-    endfunction
+    // 预译码下一拍 IDLE 状态，直接寄存驱动 sa_ready（0 周期额外延迟，切除 current_state[2:0] -> LUT2 -> LUT2 关键路径）
+    wire next_is_idle = (current_state == IDLE && !calc_start) ||
+                        (current_state == WEIGHT_START && oa_calc_over && done_ready) ||
+                        ((current_state == WAIT_DONE || current_state == ERROR) && done_ready);
 
     // 状态寄存器
-        always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) begin
-                current_state     <= IDLE;
-                error_type        <= 2'b00;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            current_state      <= IDLE;
+            sa_ready_q         <= 1'b1;
+            error_type         <= 2'b00;
+            compute_tail_count <= '0;
+        end else begin
+            current_state <= next_state;
+            sa_ready_q    <= next_is_idle;
+
+            if (current_state == IDLE && calc_start) begin
+                // 在收到 calc_start 时检查参数配置
+                error_type <= cfg_error_type;
+            end
+
+            if (current_state == INIT) begin
                 compute_tail_count <= '0;
             end else begin
-                current_state <= next_state;
-
-                    if (current_state == IDLE && calc_start) begin
-                    // 在收到 calc_start 时检查参数配置
-                    error_type        <= get_error_type();
-                    end
-
-                if (current_state == INIT) begin
-                    compute_tail_count <= '0;
-                end else begin
-                        case ({send_ia_trigger, compute_tail_done})
-                        2'b10: compute_tail_count <= compute_tail_count + 1'b1;
-                        2'b01: compute_tail_count <= compute_tail_count - 1'b1;
-                        default: ;
-                    endcase
-
-                end
+                case ({send_ia_trigger, compute_tail_done})
+                    2'b10: compute_tail_count <= compute_tail_count + 1'b1;
+                    2'b01: compute_tail_count <= compute_tail_count - 1'b1;
+                    default: ;
+                endcase
             end
         end
+    end
 
     // Loading fills the inactive bank. Selection follows physical input rows,
     // while activation admission retains PS, parameter, and output capacity checks.
@@ -247,7 +224,7 @@ module npu_controller #(
     always_comb begin
         next_state=current_state;
         case(current_state)
-            IDLE: if(calc_start) next_state=check_config_valid()?ERROR:INIT;
+            IDLE: if(calc_start) next_state=cfg_invalid?ERROR:INIT;
             INIT: next_state=WEIGHT_START;
             WEIGHT_START: begin
                 if(oa_calc_over) next_state=done_ready?IDLE:WAIT_DONE;
@@ -288,7 +265,6 @@ module npu_controller #(
     end
     assign issue_state_available = current_state==IA_START ||
         (current_state==WEIGHT_START && (shadow_ready || (weight_resident && !resident_used)));
-    assign sa_ready=current_state==IDLE;
     always_ff @(posedge clk or negedge rst_n) begin
         if(!rst_n) done_valid_q<=0;
         else done_valid_q<=oa_calc_over || current_state==WAIT_DONE || current_state==ERROR;
