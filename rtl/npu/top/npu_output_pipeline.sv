@@ -465,7 +465,8 @@ module npu_output_pipeline #(
         .REG_WIDTH      (p_reg_width),
         .BUS_WIDTH      (p_bus_width),
         .COUNT_WIDTH    (p_dim_count_width),
-        .ENABLE_IS_MODE (p_enable_is_mode)
+        .ENABLE_IS_MODE (p_enable_is_mode),
+        .MAX_IA_REUSE   (p_requant_max_ia_reuse)
     ) u_oa_writer (
         .clk               (clk),
         .rst_n             (rst_n),

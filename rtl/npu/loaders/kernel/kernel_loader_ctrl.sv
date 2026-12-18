@@ -6,9 +6,10 @@
 `default_nettype none
 // 按复用分组遍历矩阵分块，生成 DMA 描述符并控制装载与发送顺序。
 module kernel_loader_ctrl #(
-    parameter int unsigned SIZE      = 4,
-    parameter int unsigned REG_WIDTH = 32,
-    parameter int unsigned COUNT_WIDTH = REG_WIDTH
+    parameter int unsigned SIZE            = 4,
+    parameter int unsigned REG_WIDTH       = 32,
+    parameter int unsigned COUNT_WIDTH     = REG_WIDTH,
+    parameter int unsigned W_REUSE_NUM_MAX = 16
 ) (
     input  wire logic                        clk, // 分块调度与地址控制的工作时钟。
     input  wire logic                        rst_n, // 低有效异步复位。
@@ -84,8 +85,10 @@ module kernel_loader_ctrl #(
   localparam int unsigned SIZE_SHIFT = $clog2(SIZE);
   localparam int unsigned CNT_W = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
   localparam int unsigned ROW_CNT_W = $clog2(SIZE + 1);
-  typedef logic [CNT_W-1:0] count_t;
+  localparam int unsigned REUSE_W   = (W_REUSE_NUM_MAX <= 1) ? 1 : $clog2(W_REUSE_NUM_MAX + 1);
+  typedef logic [CNT_W-1:0]     count_t;
   typedef logic [ROW_CNT_W-1:0] row_count_t;
+  typedef logic [REUSE_W-1:0]   reuse_t;
   // 任务总数覆盖三个遍历维度的乘积，计数宽度保留每个维度的完整范围。
   localparam int unsigned TOTAL_CNT_W = 3 * CNT_W;
   typedef logic [TOTAL_CNT_W-1:0] total_count_t;
@@ -99,11 +102,11 @@ module kernel_loader_ctrl #(
   count_t tile_cols_total;
   count_t l2_groups_total;
   count_t repeat_total;
-  count_t current_group_width;
+  reuse_t current_group_width;
   row_count_t valid_n_rows;
   row_count_t valid_m_cols;
   logic [REG_WIDTH-1:0] elem_bytes;
-  count_t w_reuse_norm;
+  reuse_t w_reuse_norm;
   count_t ia_reuse_norm;
   count_t cfg_tile_rows_total;
   count_t cfg_tile_cols_total;
@@ -114,19 +117,19 @@ module kernel_loader_ctrl #(
   row_count_t last_m_cols;
   row_count_t cfg_last_n_rows;
   row_count_t cfg_last_m_cols;
-  count_t cfg_group_tail_cols;
-  count_t cfg_last_group_width;
-  count_t first_group_width, first_tile_width, first_reuse_width;
+  reuse_t cfg_group_tail_cols;
+  reuse_t cfg_last_group_width;
+  reuse_t first_group_width, first_tile_width, first_reuse_width;
 
   count_t load_tile_row;
   count_t load_repeat;
   count_t load_col_in_group;
-  count_t rem_col_q;
+  reuse_t rem_col_q;
   count_t rem_row_q;
   count_t rem_l2_q;
   count_t rem_repeat_q;
   count_t group_base_col;
-  count_t column_position_q, column_position_next;
+  count_t column_position_q;
   count_t load_tile_col;
   logic [1:0] pending_loads;
   logic [1:0] pending_sends;
@@ -142,7 +145,7 @@ module kernel_loader_ctrl #(
   logic                 sending_completes_task;
   logic issued_zero, issued_one;
   logic load_count_reached;
-  count_t w_reuse_total;
+  reuse_t w_reuse_total;
   logic [REG_WIDTH-1:0] base_addr_reg;
   logic [REG_WIDTH-1:0] col_addr_step;
   logic [REG_WIDTH-1:0] row_addr_step;
@@ -155,7 +158,7 @@ module kernel_loader_ctrl #(
   logic [REG_WIDTH-1:0] group_addr_step_next;
   localparam int unsigned STEP_HI_W = (REG_WIDTH > SIZE_SHIFT) ? (REG_WIDTH - SIZE_SHIFT) : 1;
   logic [STEP_HI_W-1:0] group_step_i_step, group_step_o_product;
-  count_t group_step_i_reuse;
+  reuse_t group_step_i_reuse;
 
   // col_addr_step 与 group_addr_step_q 低 SIZE_SHIFT 位恒为零，仅对高位做步长乘法与地址累加。
   wire [REG_WIDTH-1:0] col_addr_step_aligned =
@@ -165,15 +168,19 @@ module kernel_loader_ctrl #(
   assign group_step_i_step = col_addr_step[REG_WIDTH-1:SIZE_SHIFT];
   assign group_step_i_reuse = w_reuse_total;
   assign group_addr_step_next = {group_step_o_product, {SIZE_SHIFT{1'b0}}};
-  kernel_group_step #(.p_width(STEP_HI_W), .p_count_width(CNT_W)) u_group_step (
+  kernel_group_step #(
+      .p_width(STEP_HI_W),
+      .p_count_width(REUSE_W),
+      .p_max_reuse(W_REUSE_NUM_MAX)
+  ) u_group_step (
       .i_step(group_step_i_step), .i_reuse(group_step_i_reuse),
       .o_product(group_step_o_product)
   );
 
-  count_t last_group_width;
-  count_t following_group_width;
+  reuse_t last_group_width;
+  reuse_t following_group_width;
   count_t tile_cols_total_m1;
-  count_t first_group_width_q;
+  reuse_t first_group_width_q;
   logic first_group_single_next;
   logic first_group_single_q;
   logic current_group_single_q;
@@ -191,7 +198,6 @@ module kernel_loader_ctrl #(
   logic column_last_equal_o_equal;
 
   // 列位置与组内索引同时更新，描述符坐标直接读取定宽列位置状态。
-  assign column_position_next = column_position_q + count_t'(1);
   assign last_l2_group = last_l2_saved_q;
   assign last_repeat = last_repeat_saved_q;
   assign load_tile_col = column_position_q;
@@ -211,16 +217,21 @@ module kernel_loader_ctrl #(
 
   // 4 个剩余计数器递减同样严格互斥，共享单一 CNT_W-bit 减一器。
   count_t rem_dec_in, rem_dec_out;
-  assign rem_dec_in = !last_col_in_group ? rem_col_q :
+  assign rem_dec_in = !last_col_in_group ? count_t'(rem_col_q) :
                       !last_tile_row     ? rem_row_q :
                       !last_l2_group     ? rem_l2_q  :
                                            rem_repeat_q;
   assign rem_dec_out = rem_dec_in - count_t'(1);
 
-  logic [2:0][CNT_W-1:0] traversal_i_value;
-  logic [2:0][CNT_W-1:0] traversal_o_next;
-  count_t group_column_increment;
-  assign group_column_increment = group_base_col + current_group_width;
+  // S_RUN 的 4 路索引递增严格互斥，共享单一 CNT_W-bit 加法器。
+  count_t idx_add_a, idx_add_b, idx_add_sum;
+  assign idx_add_a = !last_col_in_group ? column_position_q :
+                     !last_tile_row     ? load_tile_row :
+                     !last_l2_group     ? group_base_col :
+                                          load_repeat;
+  assign idx_add_b = (!last_col_in_group || !last_tile_row || last_l2_group) ?
+                     count_t'(1) : count_t'(current_group_width);
+  assign idx_add_sum = idx_add_a + idx_add_b;
   count_t tile_cols_total_m1_fast;
   assign tile_cols_total_m1_fast = tile_cols_total - count_t'(1);
   logic last_col_saved_q;
@@ -275,21 +286,14 @@ module kernel_loader_ctrl #(
       end
     end
   end
-  assign traversal_i_value[0] = '0;
-  assign traversal_i_value[1] = load_tile_row;
-  assign traversal_i_value[2] = load_repeat;
-  assign traversal_o_next[0]  = '0;
-  assign traversal_o_next[1]  = traversal_i_value[1] + count_t'(1);
-  assign traversal_o_next[2]  = traversal_i_value[2] + count_t'(1);
-
-  assign column_two_ahead_equal = (rem_col_q == count_t'(2));
+  assign column_two_ahead_equal = (rem_col_q == reuse_t'(2));
   assign row_two_ahead_equal    = (rem_row_q == count_t'(2));
   assign last_tile_row = last_row_saved_q;
   assign row_last_equal_o_equal = last_row_saved_q;
   assign l2_two_ahead_equal     = (rem_l2_q == count_t'(2));
   assign repeat_two_ahead_equal = (rem_repeat_q == count_t'(2));
 
-  assign first_group_below_limit = (tile_cols_total < w_reuse_total);
+  assign first_group_below_limit = (tile_cols_total < count_t'(w_reuse_total));
   assign following_group_below_limit = !l2_two_ahead_equal;
 
   function automatic count_t divide_rounded_pow2(input logic [REG_WIDTH-1:0] biased,
@@ -314,7 +318,7 @@ module kernel_loader_ctrl #(
 
   always_comb begin
     ia_reuse_norm = (cfg_ia_reuse_num == 0) ? count_t'(1) : count_t'(cfg_ia_reuse_num);
-    w_reuse_norm  = (cfg_w_reuse_num  == 0) ? count_t'(1) : count_t'(cfg_w_reuse_num);
+    w_reuse_norm  = (cfg_w_reuse_num[REUSE_W-1:0] == '0) ? reuse_t'(1) : cfg_w_reuse_num[REUSE_W-1:0];
 
     cfg_tile_rows_total        = cfg_normalized_tiles[0];
     cfg_tile_cols_total        = cfg_normalized_tiles[1];
@@ -329,20 +333,20 @@ module kernel_loader_ctrl #(
     if (cfg_last_n_rows == '0) cfg_last_n_rows = row_count_t'(SIZE);
     if (cfg_last_m_cols == '0) cfg_last_m_cols = row_count_t'(SIZE);
 
-    cfg_group_tail_cols = count_t'(cfg_col_tail_tiles);
-    cfg_last_group_width = count_t'(cfg_col_tail_tiles);
+    cfg_group_tail_cols = cfg_col_tail_tiles[REUSE_W-1:0];
+    cfg_last_group_width = cfg_col_tail_tiles[REUSE_W-1:0];
 
-    first_tile_width = tile_cols_total;
+    first_tile_width = tile_cols_total[REUSE_W-1:0];
     first_reuse_width = w_reuse_total;
-    if (first_tile_width == 0) first_tile_width = count_t'(1);
-    if (first_reuse_width == 0) first_reuse_width = count_t'(1);
+    if (first_tile_width == '0) first_tile_width = reuse_t'(1);
+    if (first_reuse_width == '0) first_reuse_width = reuse_t'(1);
     if (first_group_below_limit) begin
       first_group_width = first_tile_width;
     end else begin
       first_group_width = first_reuse_width;
     end
     // Algebraic identity: min(tile_cols_total, w_reuse_total) <= 1 <=> (tile_cols_total <= 1) || (w_reuse_total <= 1).
-    first_group_single_next = (tile_cols_total <= count_t'(1)) || (w_reuse_total <= count_t'(1));
+    first_group_single_next = (tile_cols_total <= count_t'(1)) || (w_reuse_total <= reuse_t'(1));
 
     if (!following_group_below_limit) begin
       following_group_width = last_group_width;
@@ -487,8 +491,8 @@ module kernel_loader_ctrl #(
           l2_single_q            <= (l2_groups_total == count_t'(1));
           last_l2_saved_q        <= (l2_groups_total == count_t'(1));
           last_repeat_saved_q    <= (repeat_total == count_t'(1));
-          w_reuse_single_q       <= (w_reuse_total <= count_t'(1));
-          last_group_single_q    <= (last_group_width <= count_t'(1));
+          w_reuse_single_q       <= (w_reuse_total <= reuse_t'(1));
+          last_group_single_q    <= (last_group_width <= reuse_t'(1));
           state                  <= S_RUN;
           load_pending_q         <= !all_loads_issued;
         end
@@ -572,7 +576,7 @@ module kernel_loader_ctrl #(
             last_group_width    <= cfg_last_group_width;
             last_n_rows         <= cfg_last_n_rows;
             last_m_cols         <= cfg_last_m_cols;
-            current_group_width <= count_t'(1);
+            current_group_width <= reuse_t'(1);
             w_reuse_total       <= w_reuse_norm;
             base_addr_reg       <= cfg_rhs_base;
             col_addr_step       <= cfg_col_addr_step;
@@ -602,8 +606,8 @@ module kernel_loader_ctrl #(
         S_RUN: begin
           if (dma_start_int) begin
             if (!last_col_in_group) begin
-              rem_col_q         <= rem_dec_out;
-              column_position_q <= column_position_next;
+              rem_col_q         <= rem_dec_out[REUSE_W-1:0];
+              column_position_q <= idx_add_sum;
               dma_address_q     <= addr_add_sum;
             end else begin
               rem_col_q         <= current_group_width;
@@ -611,7 +615,7 @@ module kernel_loader_ctrl #(
             end
             if (advance_row) begin
               if (!last_tile_row) begin
-                load_tile_row      <= traversal_o_next[1];
+                load_tile_row      <= idx_add_sum;
                 rem_row_q          <= rem_dec_out;
                 row_base_address_q <= addr_add_sum;
                 dma_address_q      <= addr_add_sum;
@@ -624,8 +628,8 @@ module kernel_loader_ctrl #(
               if (!last_l2_group) begin
                 rem_l2_q               <= rem_dec_out;
                 rem_col_q              <= following_group_width;
-                group_base_col         <= group_column_increment;
-                column_position_q      <= group_column_increment;
+                group_base_col         <= idx_add_sum;
+                column_position_q      <= idx_add_sum;
                 current_group_width    <= following_group_width;
                 group_base_addr        <= addr_add_sum;
                 row_base_address_q     <= addr_add_sum;
@@ -642,7 +646,7 @@ module kernel_loader_ctrl #(
               end
             end
             if (advance_repeat) begin
-              load_repeat  <= traversal_o_next[2];
+              load_repeat  <= idx_add_sum;
               rem_repeat_q <= rem_dec_out;
             end
           end

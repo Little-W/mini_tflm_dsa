@@ -236,8 +236,7 @@ module vector_banked_writeback #(
       assign packed_payload[8*idx +: 8] = request_byte_output ?
           result_words[32*idx +: 8] : result_words[8*idx +: 8];
     end else begin : g_high_bytes
-      assign packed_payload[8*idx +: 8] = request_byte_output ?
-          8'd0 : result_words[8*idx +: 8];
+      assign packed_payload[8*idx +: 8] = result_words[8*idx +: 8];
     end
   end
 
@@ -282,15 +281,32 @@ module vector_banked_writeback #(
     end
   end
 
-  // 从双字滑窗 {curr_word, prev_word} 按起始字节偏移直接截取对齐输出拍。
-  wire logic [2*BUS_WIDTH-1:0] align_window = {curr_word, prev_word_q};
-  wire logic [BUS_SHIFT:0]     slice_byte   = (BUS_SHIFT+1)'(BUS_BYTES) - {1'b0, start_offset_q};
+  // 从双字滑窗 {curr_word, prev_word} 按起始字节偏移显式 8 路截取对齐输出拍。
   logic [BUS_WIDTH-1:0] aligned_wdata;
-  always_comb begin
-    for (int lane = 0; lane < BUS_BYTES; lane++) begin
-      aligned_wdata[8*lane +: 8] = align_window[8*(int'(slice_byte) + lane) +: 8];
+  generate
+    if (BUS_WIDTH == 64) begin : g_align_64
+      always_comb begin
+        case (start_offset_q)
+          3'd0: aligned_wdata = curr_word;
+          3'd1: aligned_wdata = {curr_word[55:0], prev_word_q[63:56]};
+          3'd2: aligned_wdata = {curr_word[47:0], prev_word_q[63:48]};
+          3'd3: aligned_wdata = {curr_word[39:0], prev_word_q[63:40]};
+          3'd4: aligned_wdata = {curr_word[31:0], prev_word_q[63:32]};
+          3'd5: aligned_wdata = {curr_word[23:0], prev_word_q[63:24]};
+          3'd6: aligned_wdata = {curr_word[15:0], prev_word_q[63:16]};
+          default: aligned_wdata = {curr_word[7:0], prev_word_q[63:8]};
+        endcase
+      end
+    end else begin : g_align_generic
+      wire logic [2*BUS_WIDTH-1:0] align_window = {curr_word, prev_word_q};
+      wire logic [BUS_SHIFT:0]     slice_byte   = (BUS_SHIFT+1)'(BUS_BYTES) - {1'b0, start_offset_q};
+      always_comb begin
+        for (int lane = 0; lane < BUS_BYTES; lane++) begin
+          aligned_wdata[8*lane +: 8] = align_window[8*(int'(slice_byte) + lane) +: 8];
+        end
+      end
     end
-  end
+  endgenerate
 
   assign request_ready    = (c_st == IDLE) && !flush;
   assign busy             = (c_st != IDLE);
@@ -995,6 +1011,7 @@ module vector_subsystem #(
   logic signed [63:0] s16_loaded_bias [16];
   logic [1023:0] s16_bias_data;
   logic [1023:0] s16_snapshot_data;
+  logic signed [31:0] s16_snapshot_word;
   logic s16_snapshot_valid;
   logic s16_snapshot_ready;
   logic s16_snapshot_retired;
@@ -1300,6 +1317,7 @@ module vector_subsystem #(
         .i_snapshot_valid       (s16_snapshot_valid),
         .o_snapshot_ready       (s16_snapshot_ready),
         .i_snapshot_data        (s16_snapshot_data),
+        .i_snapshot_word        (s16_snapshot_word),
         .i_snapshot_count       (s16_snapshot_count),
         .i_snapshot_address     (s16_snapshot_address),
         .o_param_index          (s16_param_index),
@@ -1395,7 +1413,7 @@ module vector_subsystem #(
         i_s16_quant_req_ready, i_s16_quant_rsp_valid, i_s16_quant_rsp_tag,
         i_s16_quant_rsp_data, i_s16_quant_rsp_error, i_s16_quant_idle,
         s16_flush, s16_bias_start, s16_bias_valid, s16_bias_done_event, s16_bias_error,
-        s16_snapshot_data, s16_snapshot_valid, s16_snapshot_count, s16_snapshot_address,
+        s16_snapshot_data, s16_snapshot_word, s16_snapshot_valid, s16_snapshot_count, s16_snapshot_address,
         s16_param_multiplier, s16_param_shift, s16_activation_min, s16_activation_max,
         s16_pool_start, s16_pool_valid, s16_pool_cancel, s16_pool_address,
         s16_pool_count, s16_pool_channel, s16_pool_data, s16_ps_drain_ready_q,
@@ -1673,6 +1691,7 @@ module vector_subsystem #(
         .i_s16_param_index        (s16_param_index),
         .o_s16_snapshot_valid     (s16_snapshot_valid),
         .o_s16_snapshot_data      (s16_snapshot_data),
+        .o_s16_snapshot_word      (s16_snapshot_word),
         .o_s16_snapshot_count     (s16_snapshot_count),
         .o_s16_snapshot_address   (s16_snapshot_address),
         .o_s16_accum_error        (s16_accum_error),
@@ -1844,6 +1863,7 @@ module vector_subsystem #(
       assign engine_ps_write_data   = '0;
       assign s16_snapshot_valid     = 1'b0;
       assign s16_snapshot_data      = '0;
+      assign s16_snapshot_word      = '0;
       assign s16_snapshot_count     = '0;
       assign s16_snapshot_address   = '0;
       assign s16_accum_error        = 1'b0;

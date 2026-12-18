@@ -181,7 +181,8 @@ module vector_engine #(
   input wire i_s16_backend_busy, // S16 深度卷积写回后端仍在处理
   input wire [4:0] i_s16_param_index, // S16 后端查询的通道量化参数索引
   output wire o_s16_snapshot_valid, // S16 深度卷积累加快照输出有效
-  output wire [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据
+  output wire [1023:0] o_s16_snapshot_data, // S16 深度卷积十六通道六十四位累加快照数据（p_defer_bias_add=1 时置零）
+  output wire signed [31:0] o_s16_snapshot_word, // 共享 dw_snapshot[16] 按 i_s16_param_index 索引的单通道 32 位快照字
   output wire [4:0] o_s16_snapshot_count, // S16 深度卷积快照有效通道数
   output wire [31:0] o_s16_snapshot_address, // S16 深度卷积快照写回起始字节地址
   output wire o_s16_accum_error, // S16 深度卷积累加器溢出错误标志
@@ -412,9 +413,7 @@ module vector_engine #(
   logic dw_fold_fire;
   logic dw_finish_pending_q;
   logic [31:0] dw_finish_addr_q;
-  logic [TAP_COUNT_W-1:0] dw_finish_taps_q;
-  logic signed [31:0] dw_snapshot_pool_mult_q;
-  logic [5:0] dw_snapshot_pool_shift_q;
+  // S8 平均池化已统一复用 u_pool_control 共享除法器。
   logic signed [31:0] dw_param_multiplier [TILE];
   logic [5:0] dw_param_right [TILE];
   logic dw_fold_stall;
@@ -455,19 +454,9 @@ module vector_engine #(
   logic avg_power_two;
   logic avg_done;
   logic [5:0] avg_shift;
-  logic [AVG_SCALE_BITS:0] avg_reciprocal_data;
-  logic [AVG_SCALE_BITS-1:0] avg_numerator_q;
-  logic [7:0] avg_estimate_q;
-  logic [7:0] avg_quotient_q;
-  logic [7:0] avg_magnitude_q;
-  logic signed [8:0] avg_signed_q;
-  logic [AVG_SCALE_BITS:0] avg_check_q;
-  logic signed [AVG_SCALE_BITS+1:0] avg_residual_q;
-  logic [TAP_COUNT_W-1:0] avg_remainder_q;
-  logic [TAP_COUNT_W:0] avg_twice_remainder;
-  logic [3:0] avg_phase;
-  logic [31:0] avg_input_magnitude;
-  logic avg_overestimate;
+  logic s8_avg_div_valid;
+  logic signed [15:0] s8_avg_div_data;
+  wire _unused_avg_legacy = &{1'b0, avg_negative, avg_power_two, avg_shift};
   logic input_range_mode;
   logic [1:0] read_bank;
   logic [1:0] wf_bank;
@@ -550,15 +539,9 @@ module vector_engine #(
   logic signed [31:0] reduce_rhs_q;
   logic reduce_alu_i_max;
   logic reduce_alu_i_min;
-  wire signed [POOL_SUM_WIDTH-1:0] avg_pool_sum;
-  logic signed [POOL_SUM_WIDTH-1:0] avg_sum_q;
-  logic [POOL_SUM_WIDTH-1:0] avg_negated_sum;
-  logic signed [AVG_SCALE_BITS+1:0] avg_residual_next;
-  wire [POOL_SUM_WIDTH-1:0] avg_unsigned_magnitude;
   logic signed [31:0] params_o_multiplier;
   logic [5:0] params_o_right_shift;
   wire [5:0] rounding_amount;
-  wire signed [7:0]  avg_clamped_s8;
   logic result_background_write;
   logic [TILE_INDEX_W-1:0] result_background_index;
   logic result_serial_write;
@@ -1089,13 +1072,15 @@ module vector_engine #(
 
   assign kernel_count = {32'd0,checked_kernel_count};
   assign position_count = {32'd0,checked_position_count};
+  logic signed [31:0] vcc_mul_a, vcc_mul_b;
   vector_config_check #(.TILE(TILE),.PE_COUNT(PE_COUNT),.MAX_TAPS(MAX_TAPS),.POOL_MAX_TAPS(POOL_MAX_TAPS)) u_config_check (
     .clk,.rst_n,.start(state==CHECK),.cfg(c),.ready(config_check_ready),
     .i_input_range(global_pool),
     .i_zo_vpu_mode(zo_ema ? 2'b01 : zo_upd ? 2'b10 : 2'b00),
     .done(config_check_done),.error(config_check_error),
     .kernel_count(checked_kernel_count),.position_count(checked_position_count),
-    .o_read_end(checked_range_end));
+    .o_read_end(checked_range_end),
+    .o_mul_a(vcc_mul_a),.o_mul_b(vcc_mul_b),.i_mul_product(multiplier_product));
   // DW 前台每周期发射一组操作数，提交下标独立保存，连续卷积位置转发累加结果。
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
     wire [31:0] word_value = word_index==0 && !byte_output && !vector_hadamard ?
@@ -1277,184 +1262,7 @@ module vector_engine #(
       (rst_n && !state_failed && (state != CHECK) &&
        ((compute_index == '0) || (compute_index == TILE_INDEX_W'(8)))) : 1'b0;
   // 4-lane 倒数乘法平均池化查找表（复用 vec_requant 乘法器，0 额外 DSP，奇数与 2^k 窗口 0-LSB 精确）
-  function automatic logic signed [31:0] avg_odd_recip_lut(input logic [6:0] idx);
-    case (idx)
-      7'd  0: avg_odd_recip_lut = 32'sh40000000; // N=  1, S=30
-      7'd  1: avg_odd_recip_lut = 32'sh2aaaaaab; // N=  3, S=31
-      7'd  2: avg_odd_recip_lut = 32'sh33333333; // N=  5, S=32
-      7'd  3: avg_odd_recip_lut = 32'sh24924925; // N=  7, S=32
-      7'd  4: avg_odd_recip_lut = 32'sh38e38e39; // N=  9, S=33
-      7'd  5: avg_odd_recip_lut = 32'sh2e8ba2e9; // N= 11, S=33
-      7'd  6: avg_odd_recip_lut = 32'sh27627627; // N= 13, S=33
-      7'd  7: avg_odd_recip_lut = 32'sh22222222; // N= 15, S=33
-      7'd  8: avg_odd_recip_lut = 32'sh3c3c3c3c; // N= 17, S=34
-      7'd  9: avg_odd_recip_lut = 32'sh35e50d79; // N= 19, S=34
-      7'd 10: avg_odd_recip_lut = 32'sh30c30c31; // N= 21, S=34
-      7'd 11: avg_odd_recip_lut = 32'sh2c8590b2; // N= 23, S=34
-      7'd 12: avg_odd_recip_lut = 32'sh28f5c28f; // N= 25, S=34
-      7'd 13: avg_odd_recip_lut = 32'sh25ed097b; // N= 27, S=34
-      7'd 14: avg_odd_recip_lut = 32'sh234f72c2; // N= 29, S=34
-      7'd 15: avg_odd_recip_lut = 32'sh21084211; // N= 31, S=34
-      7'd 16: avg_odd_recip_lut = 32'sh3e0f83e1; // N= 33, S=35
-      7'd 17: avg_odd_recip_lut = 32'sh3a83a83b; // N= 35, S=35
-      7'd 18: avg_odd_recip_lut = 32'sh3759f22a; // N= 37, S=35
-      7'd 19: avg_odd_recip_lut = 32'sh34834835; // N= 39, S=35
-      7'd 20: avg_odd_recip_lut = 32'sh31f3831f; // N= 41, S=35
-      7'd 21: avg_odd_recip_lut = 32'sh2fa0be83; // N= 43, S=35
-      7'd 22: avg_odd_recip_lut = 32'sh2d82d82e; // N= 45, S=35
-      7'd 23: avg_odd_recip_lut = 32'sh2b931057; // N= 47, S=35
-      7'd 24: avg_odd_recip_lut = 32'sh29cbc14e; // N= 49, S=35
-      7'd 25: avg_odd_recip_lut = 32'sh28282828; // N= 51, S=35
-      7'd 26: avg_odd_recip_lut = 32'sh26a439f6; // N= 53, S=35
-      7'd 27: avg_odd_recip_lut = 32'sh253c8254; // N= 55, S=35
-      7'd 28: avg_odd_recip_lut = 32'sh23ee08fc; // N= 57, S=35
-      7'd 29: avg_odd_recip_lut = 32'sh22b63cbf; // N= 59, S=35
-      7'd 30: avg_odd_recip_lut = 32'sh2192e29f; // N= 61, S=35
-      7'd 31: avg_odd_recip_lut = 32'sh20820821; // N= 63, S=35
-      7'd 32: avg_odd_recip_lut = 32'sh3f03f03f; // N= 65, S=36
-      7'd 33: avg_odd_recip_lut = 32'sh3d226358; // N= 67, S=36
-      7'd 34: avg_odd_recip_lut = 32'sh3b5cc0ed; // N= 69, S=36
-      7'd 35: avg_odd_recip_lut = 32'sh39b0ad12; // N= 71, S=36
-      7'd 36: avg_odd_recip_lut = 32'sh381c0e07; // N= 73, S=36
-      7'd 37: avg_odd_recip_lut = 32'sh369d036a; // N= 75, S=36
-      7'd 38: avg_odd_recip_lut = 32'sh3531dec1; // N= 77, S=36
-      7'd 39: avg_odd_recip_lut = 32'sh33d91d2a; // N= 79, S=36
-      7'd 40: avg_odd_recip_lut = 32'sh329161fa; // N= 81, S=36
-      7'd 41: avg_odd_recip_lut = 32'sh3159721f; // N= 83, S=36
-      7'd 42: avg_odd_recip_lut = 32'sh30303030; // N= 85, S=36
-      7'd 43: avg_odd_recip_lut = 32'sh2f149903; // N= 87, S=36
-      7'd 44: avg_odd_recip_lut = 32'sh2e05c0b8; // N= 89, S=36
-      7'd 45: avg_odd_recip_lut = 32'sh2d02d02d; // N= 91, S=36
-      7'd 46: avg_odd_recip_lut = 32'sh2c0b02c1; // N= 93, S=36
-      7'd 47: avg_odd_recip_lut = 32'sh2b1da461; // N= 95, S=36
-      7'd 48: avg_odd_recip_lut = 32'sh2a3a0fd6; // N= 97, S=36
-      7'd 49: avg_odd_recip_lut = 32'sh295fad41; // N= 99, S=36
-      7'd 50: avg_odd_recip_lut = 32'sh288df0cb; // N=101, S=36
-      7'd 51: avg_odd_recip_lut = 32'sh27c4597a; // N=103, S=36
-      7'd 52: avg_odd_recip_lut = 32'sh27027027; // N=105, S=36
-      7'd 53: avg_odd_recip_lut = 32'sh2647c694; // N=107, S=36
-      7'd 54: avg_odd_recip_lut = 32'sh2593f69b; // N=109, S=36
-      7'd 55: avg_odd_recip_lut = 32'sh24e6a171; // N=111, S=36
-      7'd 56: avg_odd_recip_lut = 32'sh243f6f02; // N=113, S=36
-      7'd 57: avg_odd_recip_lut = 32'sh239e0d5b; // N=115, S=36
-      7'd 58: avg_odd_recip_lut = 32'sh23023023; // N=117, S=36
-      7'd 59: avg_odd_recip_lut = 32'sh226b9022; // N=119, S=36
-      7'd 60: avg_odd_recip_lut = 32'sh21d9ead8; // N=121, S=36
-      7'd 61: avg_odd_recip_lut = 32'sh214d0215; // N=123, S=36
-      7'd 62: avg_odd_recip_lut = 32'sh20c49ba6; // N=125, S=36
-      7'd 63: avg_odd_recip_lut = 32'sh20408102; // N=127, S=36
-      7'd 64: avg_odd_recip_lut = 32'sh3f80fe04; // N=129, S=37
-      7'd 65: avg_odd_recip_lut = 32'sh3e88cb3d; // N=131, S=37
-      7'd 66: avg_odd_recip_lut = 32'sh3d980f66; // N=133, S=37
-      7'd 67: avg_odd_recip_lut = 32'sh3cae7592; // N=135, S=37
-      7'd 68: avg_odd_recip_lut = 32'sh3bcbadc8; // N=137, S=37
-      7'd 69: avg_odd_recip_lut = 32'sh3aef6ca9; // N=139, S=37
-      7'd 70: avg_odd_recip_lut = 32'sh3a196b1f; // N=141, S=37
-      7'd 71: avg_odd_recip_lut = 32'sh3949660b; // N=143, S=37
-      7'd 72: avg_odd_recip_lut = 32'sh387f1e04; // N=145, S=37
-      7'd 73: avg_odd_recip_lut = 32'sh37ba5713; // N=147, S=37
-      7'd 74: avg_odd_recip_lut = 32'sh36fad87c; // N=149, S=37
-      7'd 75: avg_odd_recip_lut = 32'sh36406c81; // N=151, S=37
-      7'd 76: avg_odd_recip_lut = 32'sh358ae036; // N=153, S=37
-      7'd 77: avg_odd_recip_lut = 32'sh34da034e; // N=155, S=37
-      7'd 78: avg_odd_recip_lut = 32'sh342da7f3; // N=157, S=37
-      7'd 79: avg_odd_recip_lut = 32'sh3385a29e; // N=159, S=37
-      7'd 80: avg_odd_recip_lut = 32'sh32e1c9f0; // N=161, S=37
-      7'd 81: avg_odd_recip_lut = 32'sh3241f694; // N=163, S=37
-      7'd 82: avg_odd_recip_lut = 32'sh31a6031a; // N=165, S=37
-      7'd 83: avg_odd_recip_lut = 32'sh310dcbe1; // N=167, S=37
-      7'd 84: avg_odd_recip_lut = 32'sh30792ef5; // N=169, S=37
-      7'd 85: avg_odd_recip_lut = 32'sh2fe80bfa; // N=171, S=37
-      7'd 86: avg_odd_recip_lut = 32'sh2f5a4412; // N=173, S=37
-      7'd 87: avg_odd_recip_lut = 32'sh2ecfb9c8; // N=175, S=37
-      7'd 88: avg_odd_recip_lut = 32'sh2e4850ff; // N=177, S=37
-      7'd 89: avg_odd_recip_lut = 32'sh2dc3eed7; // N=179, S=37
-      7'd 90: avg_odd_recip_lut = 32'sh2d4279a3; // N=181, S=37
-      7'd 91: avg_odd_recip_lut = 32'sh2cc3d8d5; // N=183, S=37
-      7'd 92: avg_odd_recip_lut = 32'sh2c47f4ee; // N=185, S=37
-      7'd 93: avg_odd_recip_lut = 32'sh2bceb772; // N=187, S=37
-      7'd 94: avg_odd_recip_lut = 32'sh2b580ad6; // N=189, S=37
-      7'd 95: avg_odd_recip_lut = 32'sh2ae3da79; // N=191, S=37
-      7'd 96: avg_odd_recip_lut = 32'sh2a721292; // N=193, S=37
-      7'd 97: avg_odd_recip_lut = 32'sh2a02a02a; // N=195, S=37
-      7'd 98: avg_odd_recip_lut = 32'sh2995710e; // N=197, S=37
-      7'd 99: avg_odd_recip_lut = 32'sh292a73c7; // N=199, S=37
-      7'd100: avg_odd_recip_lut = 32'sh28c19790; // N=201, S=37
-      7'd101: avg_odd_recip_lut = 32'sh285acc4c; // N=203, S=37
-      7'd102: avg_odd_recip_lut = 32'sh27f6027f; // N=205, S=37
-      7'd103: avg_odd_recip_lut = 32'sh27932b49; // N=207, S=37
-      7'd104: avg_odd_recip_lut = 32'sh27323858; // N=209, S=37
-      7'd105: avg_odd_recip_lut = 32'sh26d31be8; // N=211, S=37
-      7'd106: avg_odd_recip_lut = 32'sh2675c8b7; // N=213, S=37
-      7'd107: avg_odd_recip_lut = 32'sh261a3202; // N=215, S=37
-      7'd108: avg_odd_recip_lut = 32'sh25c04b81; // N=217, S=37
-      7'd109: avg_odd_recip_lut = 32'sh2568095a; // N=219, S=37
-      7'd110: avg_odd_recip_lut = 32'sh25116025; // N=221, S=37
-      7'd111: avg_odd_recip_lut = 32'sh24bc44e1; // N=223, S=37
-      7'd112: avg_odd_recip_lut = 32'sh2468acf1; // N=225, S=37
-      7'd113: avg_odd_recip_lut = 32'sh24168e19; // N=227, S=37
-      7'd114: avg_odd_recip_lut = 32'sh23c5de76; // N=229, S=37
-      7'd115: avg_odd_recip_lut = 32'sh23769481; // N=231, S=37
-      7'd116: avg_odd_recip_lut = 32'sh2328a701; // N=233, S=37
-      7'd117: avg_odd_recip_lut = 32'sh22dc0d13; // N=235, S=37
-      7'd118: avg_odd_recip_lut = 32'sh2290be1c; // N=237, S=37
-      7'd119: avg_odd_recip_lut = 32'sh2246b1cf; // N=239, S=37
-      7'd120: avg_odd_recip_lut = 32'sh21fde022; // N=241, S=37
-      7'd121: avg_odd_recip_lut = 32'sh21b64151; // N=243, S=37
-      7'd122: avg_odd_recip_lut = 32'sh216fcdd8; // N=245, S=37
-      7'd123: avg_odd_recip_lut = 32'sh212a7e72; // N=247, S=37
-      7'd124: avg_odd_recip_lut = 32'sh20e64c15; // N=249, S=37
-      7'd125: avg_odd_recip_lut = 32'sh20a32ff0; // N=251, S=37
-      7'd126: avg_odd_recip_lut = 32'sh2061236a; // N=253, S=37
-      7'd127: avg_odd_recip_lut = 32'sh20202020; // N=255, S=37
-      default: avg_odd_recip_lut = 32'sh40000000;
-    endcase
-  endfunction
-
-  function automatic logic [3:0] taps_floor_log2(input logic [8:0] n);
-    if (n[8])      taps_floor_log2 = 4'd8;
-    else if (n[7]) taps_floor_log2 = 4'd7;
-    else if (n[6]) taps_floor_log2 = 4'd6;
-    else if (n[5]) taps_floor_log2 = 4'd5;
-    else if (n[4]) taps_floor_log2 = 4'd4;
-    else if (n[3]) taps_floor_log2 = 4'd3;
-    else if (n[2]) taps_floor_log2 = 4'd2;
-    else if (n[1]) taps_floor_log2 = 4'd1;
-    else           taps_floor_log2 = 4'd0;
-  endfunction
-
-  function automatic logic [3:0] taps_ctz9(input logic [8:0] n);
-    if (n[0])      taps_ctz9 = 4'd0;
-    else if (n[1]) taps_ctz9 = 4'd1;
-    else if (n[2]) taps_ctz9 = 4'd2;
-    else if (n[3]) taps_ctz9 = 4'd3;
-    else if (n[4]) taps_ctz9 = 4'd4;
-    else if (n[5]) taps_ctz9 = 4'd5;
-    else if (n[6]) taps_ctz9 = 4'd6;
-    else if (n[7]) taps_ctz9 = 4'd7;
-    else           taps_ctz9 = 4'd8;
-  endfunction
-
-  wire [TAP_COUNT_W-1:0] dw_valid_taps_after = dw_in_bounds ? (valid_taps + TAP_COUNT_W'(1)) : valid_taps;
-  wire [TAP_COUNT_W-1:0] dw_snap_taps = dw_finish_pending_q ? dw_finish_taps_q : valid_taps;
-  wire [8:0] dw_snap_taps_9 = 9'(dw_snap_taps);
-  wire [3:0] dw_snap_taps_log2 = taps_floor_log2(dw_snap_taps_9);
-  // 统一将 N in [1..256] 分解为 N = 2^k * N_odd，复用唯一一张 128 项 avg_odd_recip_lut
-  // 同时服务 S8 空间 avg-pool 量化乘法与串行 AVG_START 倒数初值估算（0-LSB 等价）。
-  wire [3:0] dw_snap_taps_ctz = taps_ctz9(dw_snap_taps_9);
-  wire [8:0] dw_snap_taps_odd = dw_snap_taps_9 >> dw_snap_taps_ctz;
-  wire signed [31:0] dw_snap_odd_recip = avg_odd_recip_lut(dw_snap_taps_odd[7:1]);
-  wire signed [31:0] dw_snap_pool_mult_next = avg_pool ? dw_snap_odd_recip : 32'sh40000000;
-  wire [5:0] dw_snap_pool_shift_next = avg_pool ? (6'd30 + {2'b00, dw_snap_taps_log2}) : 6'd30;
-  // AVG_SCALE_BITS<=30，固定移去低 (30-AVG_SCALE_BITS) 位后仅对高位执行 0..8 位移位。
-  localparam int AVG_RECIP_DROP = 30 - AVG_SCALE_BITS;
-  wire [AVG_SCALE_BITS:0] avg_recip_top = $unsigned(dw_snap_odd_recip[30:AVG_RECIP_DROP]);
-  wire [AVG_SCALE_BITS:0] avg_recip_scaled = avg_recip_top >> dw_snap_taps_log2;
-  // AVG_START 的前一拍已保持分母，同步读取结果在原乘法采样边沿消费。
-  always_ff @(posedge clk) begin
-    avg_reciprocal_data <= (dw_snap_taps_9 == 9'd0) ? '0 :
-        (avg_recip_scaled + (AVG_SCALE_BITS+1)'(1));
-  end
+  // S8 平均池化已统一复用 u_pool_control 共享除法器，删除倒数查表与桶形移位。
 
   assign dw_fold_stall = dw_finish_pending_q && dw_snapshot_vld;
   s16_dw_issue_control u_s16_issue_control (
@@ -1468,11 +1276,11 @@ module vector_engine #(
   assign quant_req_valid = !s16_dw_active && dw_snapshot_vld && dw_snapshot_data_ready &&
       !dw_result_reserved[dw_quant_next_slot] && !state_failed;
   assign quant_req_tag = dw_quant_next_slot;
-  for (genvar lane = 0; lane < TILE; lane++) begin : g_quant_req_param_mux
-    assign quant_req_multiplier[lane] = depthwise ? dw_param_multiplier[lane] : dw_snapshot_pool_mult_q;
-    assign quant_req_right[lane]      = depthwise ? dw_param_right[lane]      : dw_snapshot_pool_shift_q;
+  for (genvar lane = 0; lane < TILE; lane++) begin : g_quant_req_param
+    assign quant_req_multiplier[lane] = dw_param_multiplier[lane];
+    assign quant_req_right[lane]      = dw_param_right[lane];
   end
-  assign quant_req_offset = depthwise ? c.output_offset : 32'sd0;
+  assign quant_req_offset = c.output_offset;
   assign quant_req_minimum = c.activation_min;
   assign quant_req_maximum = c.activation_max;
   assign quant_req_address = dw_snapshot_address;
@@ -1497,11 +1305,9 @@ module vector_engine #(
     assign pe_b[lane]=depthwise ? 16'($signed(weight_lane[lane])) : rhs_lane[lane];
     // 同一通道连续发射时使用上一拍乘加结果，折叠快照拍直接注入 S8 池化/无偏置初值（吸收进既有 6 输入 LUT6）。
     // 逐元素乘法的零累加值由 PE 在操作数接收边沿选择。
-    wire pe_dw_snap_pool = dw_snapshot_fire && !c.vector_s16 && (!depthwise || (c.bias_base == 32'd0));
-    wire signed [31:0] pe_dw_snap_pool_val = $signed({{25{max_pool}}, {7{min_pool}}});
+    wire pe_dw_snap_zero = dw_snapshot_fire && depthwise && !c.vector_s16 && (c.bias_base == 32'd0);
     wire pe_acc_fwd = (depthwise || (spatial && !c.vector_s16)) && !dw_finish_pending_q && dw_commit_vld && (dw_commit_index == compute_index);
-    assign pe_acc[lane] = !enabled ? 32'sd0 :
-        pe_dw_snap_pool ? pe_dw_snap_pool_val :
+    assign pe_acc[lane] = (!enabled || pe_dw_snap_zero) ? 32'sd0 :
         pe_acc_fwd ? pe_result[lane] : accum_lane[lane];
   end
   // 操作码与操作数共同等待写出允许，在统一 PE 内保存并计算。
@@ -1567,9 +1373,7 @@ module vector_engine #(
       assign snapshot_valid_internal = rst_n && !state_failed && (state != CHECK) &&
           s16_dw_active && s16_initialized && state_dw_finish &&
           !dw_snapshot_vld && !dw_commit_vld;
-      for (genvar ch = 0; ch < 16; ch++) begin : g_s16_snap_out
-        assign o_s16_snapshot_data[64*ch +: 64] = {{32{acc_buf[ch][31]}}, acc_buf[ch]};
-      end
+      assign o_s16_snapshot_data = '0;
       wire _unused_s16_bias_defer = &{1'b0, i_s16_bias};
     end else begin : g_dedicated_accum
       logic [127:0] activation_data;
@@ -1649,8 +1453,18 @@ module vector_engine #(
       .i_activation_min(c.activation_min[15:0]),.i_activation_max(c.activation_max[15:0]),
       .i_window_tag(1'b0),.o_acc_read_index(s16_pool_acc_read_index),.i_acc_read_data(serial_acc_read_data),
       .o_valid(result_valid),.i_ready(i_s16_pool_data_ready),.o_data(result_data),.o_tag(result_tag),
-      .o_last(),.o_error(result_error),.o_busy());
+      .o_last(),.o_error(result_error),.o_busy(),
+      .i_s8_avg_valid((state == AVG_START) && avg_pool && !c.vector_s16),
+      .i_s8_avg_sum(serial_acc_read_data),
+      .i_s8_avg_count(valid_taps),
+      .i_s8_avg_min(c.activation_min[15:0]),
+      .i_s8_avg_max(c.activation_max[15:0]),
+      .i_s8_avg_ready(state == AVG_WAIT),
+      .o_s8_avg_valid(s8_avg_div_valid),
+      .o_s8_avg_data(s8_avg_div_data));
   end else begin : g_s16_pool_unsupported
+    assign s8_avg_div_valid = 1'b0;
+    assign s8_avg_div_data  = 16'sd0;
     assign s16_pool_acc_read_index=4'd0;
     assign s16_pool_active=1'b0;
     assign s16_pool_allow=1'b0;
@@ -1817,62 +1631,13 @@ module vector_engine #(
     .clk(clk), .i_lhs(reduce_alu_i_lhs), .i_rhs(reduce_alu_i_rhs),
     .i_max(reduce_alu_i_max), .i_min(reduce_alu_i_min), .o_result(reduce_next)
   );
-  assign avg_pool_sum = avg_sum_q;
-  assign avg_negated_sum = $unsigned(-avg_pool_sum);
-  assign avg_residual_next = $signed({2'b00,avg_numerator_q}) - $signed({1'b0,avg_check_q});
-  assign avg_unsigned_magnitude = avg_pool_sum<0 ?
-      avg_negated_sum : $unsigned(avg_pool_sum);
-  assign avg_input_magnitude=32'(avg_unsigned_magnitude);
-  assign avg_overestimate=avg_residual_q[AVG_SCALE_BITS+1];
-  assign avg_twice_remainder={avg_remainder_q,1'b0};
-  localparam logic [3:0] AVG_PHASE_EST  = 4'd2;
-  localparam logic [3:0] AVG_PHASE_CHK  = 4'd6;
-  localparam logic [3:0] AVG_PHASE_RES  = 4'd7;
-  localparam logic [3:0] AVG_PHASE_QUO  = 4'd8;
-  localparam logic [3:0] AVG_PHASE_MAG  = 4'd9;
-  localparam logic [3:0] AVG_PHASE_SGN  = 4'd10;
-  localparam logic [3:0] AVG_PHASE_CLMP = 4'd11;
-  localparam logic [3:0] AVG_PHASE_DONE = 4'd12;
+  // S8 平均池化统一复用 u_pool_control 共享除法器，零额外除法器/倒数表开销。
+  assign avg_done = (state == AVG_WAIT) && s8_avg_div_valid;
 
-  assign avg_done = (state == AVG_WAIT) && (avg_phase == AVG_PHASE_DONE);
-  always_ff @(posedge clk) begin
-    // 累加项在 QUANT_INIT 保存，下一周期准备绝对值并启动倒数乘法。
-    if (state==QUANT_INIT && avg_pool)
-      avg_sum_q<=serial_acc_read_data[POOL_SUM_WIDTH-1:0];
-    if (state==AVG_START && !avg_power_two) begin
-      avg_numerator_q<=AVG_SCALE_BITS'(avg_input_magnitude);
-      avg_phase<=0;
-    end else if (state==AVG_WAIT) begin
-      if (avg_phase==AVG_PHASE_EST) avg_estimate_q<=8'(multiplier_product >> AVG_SCALE_BITS);
-      if (avg_phase==AVG_PHASE_CHK) avg_check_q<=(AVG_SCALE_BITS+1)'(multiplier_product);
-      if (avg_phase==AVG_PHASE_RES) avg_residual_q<=avg_residual_next;
-      // 向上取整的倒数可使商增加一；修正后的余数小于 valid_taps，
-      // 因而可由 TAP_COUNT_W 位完整保存。
-      if (avg_phase==AVG_PHASE_QUO) begin
-        avg_quotient_q<=avg_estimate_q-8'(avg_overestimate);
-        avg_remainder_q<=TAP_COUNT_W'(avg_residual_q)+
-            (avg_overestimate ? valid_taps : TAP_COUNT_W'(0));
-      end
-      if (avg_phase==AVG_PHASE_MAG) begin
-        avg_magnitude_q<=avg_quotient_q+8'(
-            avg_twice_remainder>{1'b0,valid_taps} ||
-            (avg_twice_remainder=={1'b0,valid_taps} && avg_quotient_q[0]));
-      end
-      // 符号恢复与激活范围比较分处两个寄存阶段，保存完整九位结果。
-      if (avg_phase==AVG_PHASE_SGN) begin
-        avg_signed_q <= avg_negative ? -$signed({1'b0,avg_magnitude_q}) :
-            $signed({1'b0,avg_magnitude_q});
-      end
-      avg_phase<=avg_phase+1'b1;
-    end
-  end
-
-  assign multiplier_a=avg_pool ?
-      (state==AVG_START ? $signed(32'(avg_input_magnitude)) : $signed({24'd0,avg_estimate_q})) :
+  assign multiplier_a=(state==CHECK_WAIT) ? vcc_mul_a :
       zo_upd ? (zo_chunk_active_q ? add_operand : 32'sd0) :
       softmax_s8 ? soft_mul_a : 32'sd0;
-  assign multiplier_b=avg_pool ?
-      (state==AVG_START ? $signed(32'(avg_reciprocal_data)) : $signed(32'(valid_taps))) :
+  assign multiplier_b=(state==CHECK_WAIT) ? vcc_mul_b :
       zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
       softmax_s8 ? soft_mul_b : 32'sd0;
 
@@ -1911,7 +1676,7 @@ module vector_engine #(
 
   // 标量舍入与激活配置（内部独立路径与外部 vec_requant lane 0 旁路共用）
   // 外部标量量化器直接消费 o_scalar_req_* 端口。
-  assign rounding_amount = zo_upd ? ({1'b0, o_zo_clz_k} + 6'd8) : avg_shift;
+  assign rounding_amount = {1'b0, o_zo_clz_k} + 6'd8;
   // ZO_UPD 期间 compute_index 在 ADD_MULT 至 ADD_CLAMP 保持稳定，提前一拍寄存 rhs_buf 读取值以切断跨模块限幅路径。
   logic [7:0] zo_upd_rhs_q;
   always_ff @(posedge clk) begin
@@ -1923,12 +1688,10 @@ module vector_engine #(
   assign activation_cfg_bounds[0] = zo_upd ? -32'sd127 : c.activation_min;
   assign activation_cfg_bounds[1] = zo_upd ?  32'sd127 : c.activation_max;
 
-  wire avg_serial_state = (state == AVG_START) || (state == AVG_WAIT) ||
-      (state == AVG_POWER_DELAY) || (state == AVG_POWER_CLAMP) || (state == AVG_POWER_STORE);
-  assign o_scalar_req_en         = !depthwise &&
-      ((avg_pool && avg_serial_state) || softmax_s8 || zo_upd) && (state != IDLE);
-  assign o_scalar_req_shift_only = avg_pool && avg_power_two;
-  assign o_scalar_req_value      = o_scalar_req_shift_only ? serial_acc_read_data : multiplier_a;
+  assign o_scalar_req_en         = (state == CHECK_WAIT) || (!depthwise &&
+      (softmax_s8 || zo_upd) && (state != IDLE));
+  assign o_scalar_req_shift_only = 1'b0;
+  assign o_scalar_req_value      = multiplier_a;
   assign o_scalar_req_multiplier = multiplier_b;
   assign o_scalar_req_shift      = rounding_amount;
   assign o_scalar_req_sr_en      = zo_upd && i_zo_sr_en && zo_chunk_active_q;
@@ -1937,29 +1700,14 @@ module vector_engine #(
   assign o_scalar_req_min        = activation_cfg_bounds[0];
   assign o_scalar_req_max        = activation_cfg_bounds[1];
 
-  // 外部标量量化响应直连，并合并 avg_power 与 avg_div 互斥状态的 9 位限幅比较器。
-  wire logic signed [8:0] avg_clamp_in = (state == AVG_POWER_CLAMP) ?
-      {i_scalar_rsp_floor_s8[7], i_scalar_rsp_floor_s8} : avg_signed_q;
-  wire logic signed [8:0] avg_clamp_min = {activation_cfg_bounds[0][7], activation_cfg_bounds[0][7:0]};
-  wire logic signed [8:0] avg_clamp_max = {activation_cfg_bounds[1][7], activation_cfg_bounds[1][7:0]};
-  wire logic avg_clamp_below = (avg_clamp_in < avg_clamp_min);
-  wire logic avg_clamp_above = (state == AVG_POWER_CLAMP) ?
-      (avg_clamp_in >= avg_clamp_max) : (avg_clamp_in > avg_clamp_max);
-
-  assign avg_clamped_s8 =
-      avg_clamp_below ? activation_cfg_bounds[0][7:0] :
-      avg_clamp_above ? activation_cfg_bounds[1][7:0] :
-      ((state == AVG_POWER_CLAMP) ? i_scalar_rsp_shift_rounded_s8 : avg_signed_q[7:0]);
-
   assign multiplier_product = i_scalar_rsp_product;
 
-  wire logic _unused_scalar_ext = &{1'b0, p_use_external_scalar_requant};
+  wire logic _unused_scalar_ext = &{1'b0, p_use_external_scalar_requant,
+      i_scalar_rsp_floor_s8, i_scalar_rsp_shift_rounded_s8};
 
   // 标量限幅先保存字节结果，存储写使能仅选择已经完成的数值。
   always_ff @(posedge clk) begin
     if (state == ADD_CLAMP) serial_clamped_q <= i_scalar_rsp_clamped_s8;
-    else if ((state == AVG_POWER_CLAMP) || (state == AVG_WAIT && avg_phase == AVG_PHASE_CLMP))
-      serial_clamped_q <= avg_clamped_s8;
   end
 
   // 串行结果共用字节数据选择，每个存储项仅保留地址使能和并行结果选择。
@@ -1975,15 +1723,10 @@ module vector_engine #(
         result_serial_index = compute_index;
         result_serial_data = serial_clamped_q;
       end
-      AVG_POWER_STORE: begin
-        result_serial_write = 1'b1;
-        result_serial_index = quant_index;
-        result_serial_data = serial_clamped_q;
-      end
       AVG_WAIT: begin
         result_serial_write = avg_done;
         result_serial_index = quant_index;
-        result_serial_data = serial_clamped_q;
+        result_serial_data = s8_avg_div_data[7:0];
       end
       default: ;
     endcase
@@ -2042,17 +1785,17 @@ module vector_engine #(
   // 完成的像素保存到独立存储行，同一边沿将累加存储初始化为下一像素的偏置。
   // 量化读取快照期间，PE 继续累加下一像素。
   if (SHARED_STORAGE_ENABLE) begin : g_shared_snapshot
-    // 直接复用已有的 512-bit 快照寄存器直出给共享量化器，取消冗余的 PS SRAM 回环读写与 512-bit 写数据扇出。
+    // S8 DW 与 S16 DW 共享同一组 512-bit dw_snapshot[TILE] 快照寄存器，消除 s16_snapshot_store 中的重复 512 FF。
     logic signed [31:0] dw_snapshot [TILE];
-    wire dw_s8_snapshot_fire = (state_dw_finish || dw_finish_pending_q) && !dw_snapshot_vld && !s16_dw_active;
     assign dw_snapshot_data_ready = 1'b1;
     assign quant_req_accumulator  = dw_snapshot;
+    assign o_s16_snapshot_word    = dw_snapshot[i_s16_param_index[$clog2(TILE)-1:0]];
     assign o_ps_read_en           = 1'b0;
     assign o_ps_write_en          = 1'b0;
     assign o_ps_write_data        = '0;
     for (genvar entry = 0; entry < TILE; entry++) begin : g_channel
       always_ff @(posedge clk) begin
-        if (dw_s8_snapshot_fire) dw_snapshot[entry] <= dw_snapshot_value[entry];
+        if (dw_snapshot_fire) dw_snapshot[entry] <= dw_snapshot_value[entry];
       end
     end
     wire _unused_ps_read_shared = &{1'b0, i_ps_read_valid, i_ps_read_data};
@@ -2060,6 +1803,7 @@ module vector_engine #(
     logic signed [31:0] dw_snapshot[TILE];
     assign dw_snapshot_data_ready = 1'b1;
     assign quant_req_accumulator = dw_snapshot;
+    assign o_s16_snapshot_word   = dw_snapshot[i_s16_param_index[$clog2(TILE)-1:0]];
     assign o_ps_read_en = 1'b0;
     assign o_ps_write_en = 1'b0;
     assign o_ps_write_data = '0;
@@ -2115,12 +1859,9 @@ module vector_engine #(
       end
       if (dw_fold_fire) begin
         dw_finish_addr_q <= write_origin_next;
-        dw_finish_taps_q <= dw_valid_taps_after;
       end
       if (dw_snapshot_fire) begin
         dw_snapshot_address      <= dw_finish_pending_q ? dw_finish_addr_q : write_origin_next;
-        dw_snapshot_pool_mult_q  <= dw_snap_pool_mult_next;
-        dw_snapshot_pool_shift_q <= dw_snap_pool_shift_next;
       end
     end
   end

@@ -11,8 +11,9 @@ module kernel_loader #(
         parameter int unsigned BUS_WIDTH    = 32,
         parameter int unsigned DMA_LANES    = BUS_WIDTH / 8,
         parameter int unsigned REG_WIDTH    = 32,
-        parameter int unsigned COUNT_WIDTH  = REG_WIDTH,
-        parameter int unsigned CACHE_BLOCKS = 1
+        parameter int unsigned COUNT_WIDTH     = REG_WIDTH,
+        parameter int unsigned CACHE_BLOCKS    = 1,
+        parameter int unsigned W_REUSE_NUM_MAX = 16
     ) (
     input wire                        clk, // 权重装载、预取和发送控制的工作时钟。
     input wire                        rst_n, // 低有效异步复位。
@@ -98,7 +99,7 @@ module kernel_loader #(
 
   typedef enum logic [1:0] {TOP_IDLE, TOP_INIT, TOP_RUN} top_state_t;
 
-  (* fsm_encoding = "sequential" *) top_state_t top_state;
+  top_state_t top_state;
 
   logic [REG_WIDTH-1:0] cfg_k, cfg_n, cfg_m;
   logic [REG_WIDTH-1:0] cfg_rhs_base, cfg_rhs_row_stride_b;
@@ -603,9 +604,10 @@ module kernel_loader #(
   end
 
   kernel_loader_ctrl #(
-    .SIZE      (SIZE),
-    .REG_WIDTH (REG_WIDTH),
-    .COUNT_WIDTH(COUNT_WIDTH)
+    .SIZE           (SIZE),
+    .REG_WIDTH      (REG_WIDTH),
+    .COUNT_WIDTH    (COUNT_WIDTH),
+    .W_REUSE_NUM_MAX(W_REUSE_NUM_MAX)
   ) u_ctrl (
     .clk                   (clk),
     .rst_n                 (rst_n),
@@ -657,7 +659,6 @@ module kernel_loader #(
   logic row_emit_valid_q;
   logic row_emit_slot_q;
   logic [$clog2(SIZE)-1:0] row_emit_idx_q;
-  logic [p_dimension_width-1:0] row_emit_logical_cols_q;
   logic signed [DATA_WIDTH-1:0] row_emit_n [SIZE];
   logic [SIZE-1:0]              row_col_zero;
   logic [SIZE-1:0]              row_col_we;
@@ -666,116 +667,6 @@ module kernel_loader #(
   logic last_ext_beat;
   logic [p_dimension_width-1:0] ext_dma_valid_cols_r[2];
   logic [p_dimension_width-1:0] ext_dma_logical_cols_r[2];
-
-      // The buffer registers each assembled row before writing its RAM.
-      // Completion uses the same register stage as the final row.
-      assign dma_row_valid = row_emit_valid_q && !cache_flush;
-      assign dma_row_idx = row_emit_idx_q;
-      assign raw_dma_done = ext_dma_done;
-      logic [3:0] zo_cls_cnt_q;
-      logic [1:0] zo_tile_cnt_q;
-      logic [3:0] zo_eff_num_classes;
-      logic       zo_h_tile_flip;
-      logic [SIZE-1:0] zo_z_eff;
-
-      // 本地寄存静态 ZO 配置信号，切断跨芯片控制布线长路径
-      logic       zo_perturb_en_q;
-      logic       zo_rwh_en_q;
-      logic       zo_coord_en_q;
-      logic       zo_mu_sel_q;
-      logic [5:0] zo_h_idx_q;
-
-      always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) zo_perturb_en_q <= 1'b0;
-        else zo_perturb_en_q <= i_zo_perturb_en;
-      end
-
-      always_ff @(posedge clk) begin
-        zo_rwh_en_q   <= i_zo_rwh_en;
-        zo_coord_en_q <= i_zo_coord_en;
-        zo_mu_sel_q   <= i_zo_mu_sel;
-        zo_h_idx_q    <= i_zo_h_idx;
-      end
-
-      assign o_zo_lfsr_step = zo_perturb_en_q && dma_row_valid;
-      assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
-      assign zo_h_tile_flip = ^(zo_h_idx_q[5:4] & zo_tile_cnt_q);
-
-      always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-          zo_cls_cnt_q  <= 4'd0;
-          zo_tile_cnt_q <= 2'd0;
-        end else if (i_zo_seed_load) begin
-          zo_cls_cnt_q  <= 4'd0;
-          zo_tile_cnt_q <= 2'd0;
-        end else if (o_zo_lfsr_step) begin
-          if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
-            zo_cls_cnt_q  <= 4'd0;
-            zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
-          end else begin
-            zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
-          end
-        end
-      end
-
-      // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（将 16 路重复加减/比较合并为 1 路）
-      localparam int p_col_idx_w = (SIZE > 1) ? $clog2(SIZE) : 1;
-      wire [3:0] zo_coord_col_sel = zo_h_idx_q[3:0];
-      wire       zo_coord_tile_hit = (zo_tile_cnt_q == zo_h_idx_q[5:4]);
-      logic signed [DATA_WIDTH-1:0] zo_coord_val_shared;
-      always_comb begin
-        logic signed [DATA_WIDTH-1:0] x_sel;
-        logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
-        logic z_sel, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
-        x_sel = row_acc_data[zo_coord_col_sel[p_col_idx_w-1:0]];
-        z_sel = i_zo_lfsr_z[zo_coord_col_sel[p_col_idx_w-1:0]];
-        x_ext     = {x_sel[DATA_WIDTH-1], x_sel};
-        mu_ext    = zo_mu_sel_q ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
-        coord_add = x_ext + mu_ext;
-        coord_sub = x_ext - mu_ext;
-        coord_hi_ovf        = (coord_add > $signed((DATA_WIDTH+1)'(127)));
-        coord_lo_ovf        = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
-        coord_eff_plus      = z_sel ? !coord_hi_ovf : coord_lo_ovf;
-        zo_coord_val_shared = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
-      end
-
-      always_comb begin
-        for (int c = 0; c < SIZE; c++) begin
-          logic signed [DATA_WIDTH-1:0] x_val, step_val, sat_val;
-          logic signed [8:0] x_s9, step_s9;
-          logic ge_127, le_m127, is_sat;
-          logic coord_hit;
-          x_val = row_acc_data[c];
-          // ORCA-QZO v3.2: zo_coord_en_q automatically masks v2.0 RWH perturbation.
-          zo_z_eff[c] = (zo_rwh_en_q && !zo_coord_en_q) ?
-                        (i_zo_lfsr_z[c] ^ (^(zo_h_idx_q[3:0] & 4'(c))) ^ zo_h_tile_flip) :
-                        i_zo_lfsr_z[c];
-          // v2.0 ±1 perturbation with [-127, 127] saturation using 9-bit signed adder.
-          x_s9 = {x_val[7], x_val[7:0]};
-          step_s9 = x_s9 + (zo_z_eff[c] ? 9'sd1 : -9'sd1);
-          if (DATA_WIDTH > 8) begin
-            localparam int p_hi_msb = (DATA_WIDTH > 8) ? (DATA_WIDTH - 2) : 7;
-            ge_127  = !x_val[DATA_WIDTH-1] && ((|x_val[p_hi_msb:7]) || (&x_val[6:0]));
-            le_m127 =  x_val[DATA_WIDTH-1] && ((~&x_val[p_hi_msb:7]) || (~|x_val[6:1]));
-          end else begin
-            ge_127  = !x_val[DATA_WIDTH-1] && (&x_val[6:0]);
-            le_m127 =  x_val[DATA_WIDTH-1] && (~|x_val[6:1]);
-          end
-          step_val = $signed(DATA_WIDTH'($signed(step_s9[7:0])));
-          is_sat  = zo_z_eff[c] ? ge_127 : le_m127;
-          sat_val = zo_z_eff[c] ? $signed(DATA_WIDTH'(127)) : -$signed(DATA_WIDTH'(127));
-          coord_hit = zo_coord_tile_hit && (4'(c) == zo_coord_col_sel);
-          if (zo_perturb_en_q && (p_dimension_width'(c) < row_emit_logical_cols_q)) begin
-            if (zo_coord_en_q) begin
-              dma_row_data[c] = coord_hit ? zo_coord_val_shared : x_val;
-            end else begin
-              dma_row_data[c] = is_sat ? sat_val : step_val;
-            end
-          end else begin
-            dma_row_data[c] = x_val;
-          end
-        end
-      end
 
   // 有效传输的最后一个元素决定整行完成：优先编码最高有效通道后仅用单组加法与比较。
   always_comb begin
@@ -795,11 +686,110 @@ module kernel_loader #(
          ext_dma_valid_cols_r[ext_dma_wr_slot]);
   end
 
+  // The buffer registers each assembled row before writing its RAM.
+  // Completion uses the same register stage as the final row.
+  assign dma_row_valid = row_emit_valid_q && !cache_flush;
+  assign dma_row_idx   = row_emit_idx_q;
+  assign raw_dma_done  = ext_dma_done;
+
+  // ZO 扰动前移至 row_acc_data 之前，仅作用于 DMA_LANES（8 路）有效输入；LFSR 在末拍推进。
+  localparam int p_col_idx_w = (SIZE > 1) ? $clog2(SIZE) : 1;
+  logic [3:0] zo_cls_cnt_q;
+  logic [1:0] zo_tile_cnt_q;
+  logic [3:0] zo_eff_num_classes;
+  logic       zo_h_tile_flip;
+
+  // 本地寄存静态 ZO 配置信号，切断跨芯片控制布线长路径
+  logic       zo_perturb_en_q;
+  logic       zo_rwh_en_q;
+  logic       zo_coord_en_q;
+  logic       zo_mu_sel_q;
+  logic [5:0] zo_h_idx_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) zo_perturb_en_q <= 1'b0;
+    else zo_perturb_en_q <= i_zo_perturb_en;
+  end
+
+  always_ff @(posedge clk) begin
+    zo_rwh_en_q   <= i_zo_rwh_en;
+    zo_coord_en_q <= i_zo_coord_en;
+    zo_mu_sel_q   <= i_zo_mu_sel;
+    zo_h_idx_q    <= i_zo_h_idx;
+  end
+
+  assign o_zo_lfsr_step     = zo_perturb_en_q && last_ext_beat && !cache_flush;
+  assign zo_eff_num_classes = (i_zo_num_classes == 4'd0) ? 4'd1 : i_zo_num_classes;
+  assign zo_h_tile_flip     = ^(zo_h_idx_q[5:4] & zo_tile_cnt_q);
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      zo_cls_cnt_q  <= 4'd0;
+      zo_tile_cnt_q <= 2'd0;
+    end else if (i_zo_seed_load) begin
+      zo_cls_cnt_q  <= 4'd0;
+      zo_tile_cnt_q <= 2'd0;
+    end else if (o_zo_lfsr_step) begin
+      if ((zo_cls_cnt_q + 4'd1) >= zo_eff_num_classes) begin
+        zo_cls_cnt_q  <= 4'd0;
+        zo_tile_cnt_q <= zo_tile_cnt_q + 2'd1;
+      end else begin
+        zo_cls_cnt_q  <= zo_cls_cnt_q + 4'd1;
+      end
+    end
+  end
+
+  wire [3:0] zo_coord_col_sel  = zo_h_idx_q[3:0];
+  wire       zo_coord_tile_hit = (zo_tile_cnt_q == zo_h_idx_q[5:4]);
+
+  function automatic logic signed [DATA_WIDTH-1:0] zo_perturb_elem(
+    input logic signed [DATA_WIDTH-1:0] x_val,
+    input logic [p_col_idx_w-1:0]       col_idx,
+    input logic signed [DATA_WIDTH-1:0] coord_val
+  );
+    logic z_eff, ge_127, le_m127, is_sat, coord_hit;
+    logic signed [8:0] x_s9, step_s9;
+    logic signed [DATA_WIDTH-1:0] step_val, sat_val;
+    z_eff = (zo_rwh_en_q && !zo_coord_en_q) ?
+            (i_zo_lfsr_z[col_idx] ^ (^(zo_h_idx_q[3:0] & 4'(col_idx))) ^ zo_h_tile_flip) :
+            i_zo_lfsr_z[col_idx];
+    x_s9    = {x_val[7], x_val[7:0]};
+    step_s9 = x_s9 + (z_eff ? 9'sd1 : -9'sd1);
+    if (DATA_WIDTH > 8) begin
+      localparam int p_hi_msb = (DATA_WIDTH > 8) ? (DATA_WIDTH - 2) : 7;
+      ge_127  = !x_val[DATA_WIDTH-1] && ((|x_val[p_hi_msb:7]) || (&x_val[6:0]));
+      le_m127 =  x_val[DATA_WIDTH-1] && ((~&x_val[p_hi_msb:7]) || (~|x_val[6:1]));
+    end else begin
+      ge_127  = !x_val[DATA_WIDTH-1] && (&x_val[6:0]);
+      le_m127 =  x_val[DATA_WIDTH-1] && (~|x_val[6:1]);
+    end
+    step_val  = $signed(DATA_WIDTH'($signed(step_s9[7:0])));
+    is_sat    = z_eff ? ge_127 : le_m127;
+    sat_val   = z_eff ? $signed(DATA_WIDTH'(127)) : -$signed(DATA_WIDTH'(127));
+    coord_hit = zo_coord_tile_hit && (4'(col_idx) == zo_coord_col_sel);
+    if (zo_perturb_en_q) begin
+      if (zo_coord_en_q) begin
+        return coord_hit ? coord_val : x_val;
+      end else begin
+        return is_sat ? sat_val : step_val;
+      end
+    end else begin
+      return x_val;
+    end
+  endfunction
+
+  for (genvar c = 0; c < SIZE; c++) begin : g_dma_row_out
+    assign dma_row_data[c] = row_acc_data[c];
+  end
+
   if (DMA_LANES > 1 && (DMA_LANES & (DMA_LANES-1)) == 0) begin : g_rotated_rows
     localparam int p_lane_bits = $clog2(DMA_LANES);
-    logic signed [DATA_WIDTH-1:0] rotated_data [DMA_LANES];
+    logic signed [DATA_WIDTH-1:0] rotated_data    [DMA_LANES];
+    logic signed [DATA_WIDTH-1:0] rotated_data_zo [DMA_LANES];
     logic rotated_valid [DMA_LANES];
     logic row_clear;
+    logic signed [DATA_WIDTH-1:0] zo_coord_val_shared;
+
     // 相隔一个总线通道组的列使用同一输入数据，只计算一组循环选择结果。
     assign row_clear = cache_flush || (managed_mode && transfer_discard);
     if (DMA_LANES == 8) begin : g_rotate_8_aligned4
@@ -818,6 +808,37 @@ module kernel_loader #(
         assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
       end
     end
+
+    // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（直接从 8 路 rotated_data 选取目标列）
+    always_comb begin
+      logic signed [DATA_WIDTH-1:0] x_sel;
+      logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
+      logic z_sel, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
+      x_sel = rotated_data[zo_coord_col_sel[p_lane_bits-1:0]];
+      z_sel = i_zo_lfsr_z[zo_coord_col_sel[p_col_idx_w-1:0]];
+      x_ext     = {x_sel[DATA_WIDTH-1], x_sel};
+      mu_ext    = zo_mu_sel_q ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
+      coord_add = x_ext + mu_ext;
+      coord_sub = x_ext - mu_ext;
+      coord_hi_ovf        = (coord_add > $signed((DATA_WIDTH+1)'(127)));
+      coord_lo_ovf        = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
+      coord_eff_plus      = z_sel ? !coord_hi_ovf : coord_lo_ovf;
+      zo_coord_val_shared = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
+    end
+
+    for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_zo_lane
+      logic [p_col_idx_w-1:0] lane_col;
+      if (SIZE > DMA_LANES) begin : g_col_hi
+        localparam int p_hi_w = p_col_idx_w - p_lane_bits;
+        wire [p_hi_w-1:0] col_hi = ext_dma_wr_col_base[p_col_idx_w-1:p_lane_bits] +
+            ((p_lane_bits'(lane) < ext_dma_wr_col_base[p_lane_bits-1:0]) ? p_hi_w'(1) : p_hi_w'(0));
+        assign lane_col = {col_hi, p_lane_bits'(lane)};
+      end else begin : g_col_lo
+        assign lane_col = p_col_idx_w'(lane);
+      end
+      assign rotated_data_zo[lane] = zo_perturb_elem(rotated_data[lane], lane_col, zo_coord_val_shared);
+    end
+
     for (genvar column = 0; column < SIZE; column++) begin : g_column
       logic column_in_beat, column_update, column_logical;
       if (column < DMA_LANES) begin : g_first_group
@@ -834,7 +855,7 @@ module kernel_loader #(
       // 将填零与保持逻辑映射至 row_acc_data 寄存器的同步复位 R 与时钟使能 CE，消除 256-bit 组合反馈复用树。
       assign row_col_zero[column] = column_update ? !column_logical : (row_clear || row_finish_q);
       assign row_col_we[column]   = column_update;
-      assign row_col_din[column]  = rotated_data[column % DMA_LANES];
+      assign row_col_din[column]  = rotated_data_zo[column % DMA_LANES];
       assign row_emit_n[column]   = '0;
     end
   end else begin : g_general_rows
@@ -851,9 +872,23 @@ module kernel_loader #(
       if (beat_valid) begin
         for (int i = 0; i < DMA_LANES; i++) begin
           automatic int col;
+          automatic logic signed [DATA_WIDTH-1:0] x_sel_g, coord_val_g;
+          automatic logic signed [DATA_WIDTH:0] x_ext_g, mu_ext_g, c_add_g, c_sub_g;
+          automatic logic z_sel_g, hi_ovf_g, lo_ovf_g, eff_p_g;
           col = int'(ext_dma_wr_col_base) + i;
           if (ext_dma_wr_valid[i] && col < SIZE && p_dimension_width'(col) < ext_dma_valid_cols_r[ext_dma_wr_slot]) begin
-            row_emit_n[col] = p_dimension_width'(col) < ext_dma_logical_cols_r[ext_dma_wr_slot] ? ext_dma_wr_data[i] : '0;
+            x_sel_g  = ext_dma_wr_data[i];
+            z_sel_g  = i_zo_lfsr_z[p_col_idx_w'(col)];
+            x_ext_g  = {x_sel_g[DATA_WIDTH-1], x_sel_g};
+            mu_ext_g = zo_mu_sel_q ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
+            c_add_g  = x_ext_g + mu_ext_g;
+            c_sub_g  = x_ext_g - mu_ext_g;
+            hi_ovf_g = (c_add_g > $signed((DATA_WIDTH+1)'(127)));
+            lo_ovf_g = (c_sub_g < -$signed((DATA_WIDTH+1)'(127)));
+            eff_p_g  = z_sel_g ? !hi_ovf_g : lo_ovf_g;
+            coord_val_g = eff_p_g ? c_add_g[DATA_WIDTH-1:0] : c_sub_g[DATA_WIDTH-1:0];
+            row_emit_n[col] = (p_dimension_width'(col) < ext_dma_logical_cols_r[ext_dma_wr_slot])
+                ? zo_perturb_elem(ext_dma_wr_data[i], p_col_idx_w'(col), coord_val_g) : '0;
           end
         end
       end
@@ -887,7 +922,6 @@ module kernel_loader #(
     if (last_ext_beat || (raw_dma_done && response_accept)) begin
       row_emit_slot_q <= ext_dma_wr_slot;
       row_emit_idx_q  <= ext_dma_wr_row;
-      row_emit_logical_cols_q <= ext_dma_logical_cols_r[ext_dma_wr_slot];
     end
     if (dma_start) begin
       // 图像块保留完整行长度，归约尾部由零元素填充。
@@ -1147,43 +1181,57 @@ endmodule
 // --- kernel_group_step.sv ---
 // 计算权重列组步长与复用次数的完整定宽乘积。
 module kernel_group_step #(
-    parameter int unsigned p_width = 32,
-    parameter int unsigned p_count_width = 29
+    parameter int unsigned p_width       = 32,
+    parameter int unsigned p_count_width = 29,
+    parameter int unsigned p_max_reuse   = 16
 ) (
     input wire [p_width-1:0] i_step, // 每个权重列组的地址步长
     input wire [p_count_width-1:0] i_reuse, // 权重列组复用次数
     output wire [p_width-1:0] o_product // 列组步长与复用次数之积
 );
-    logic [3:0] shift_amount;
-    logic select_twenty_five;
-    logic [p_width-1:0] shifted_product, product_twenty_five;
+    localparam int unsigned p_max_sh = (p_max_reuse <= 1) ? 0 : $clog2(p_max_reuse);
+    localparam int unsigned p_sh_w   = (p_max_sh <= 1) ? 1 : $clog2(p_max_sh + 1);
+    logic [p_sh_w-1:0] shift_amount;
+    logic [p_width-1:0] shifted_product;
     logic reuse_hi_zero;
 
-    assign reuse_hi_zero = (p_count_width > 11) ? (i_reuse[p_count_width-1:11] == '0) : 1'b1;
+    generate
+        if (p_count_width > 11) begin : g_hi_zero
+            assign reuse_hi_zero = (i_reuse[p_count_width-1:11] == '0);
+        end else begin : g_no_hi_zero
+            assign reuse_hi_zero = 1'b1;
+        end
+    endgenerate
     always_comb begin
         shift_amount = '0;
-        select_twenty_five = 1'b0;
         if (reuse_hi_zero) begin
             case (11'(i_reuse))
-                11'd2:    shift_amount = 4'd1;
-                11'd4:    shift_amount = 4'd2;
-                11'd8:    shift_amount = 4'd3;
-                11'd16:   shift_amount = 4'd4;
-                11'd25:   select_twenty_five = 1'b1;
-                11'd32:   shift_amount = 4'd5;
-                11'd64:   shift_amount = 4'd6;
-                11'd128:  shift_amount = 4'd7;
-                11'd256:  shift_amount = 4'd8;
-                11'd512:  shift_amount = 4'd9;
-                11'd1024: shift_amount = 4'd10;
+                11'd2:    if (p_max_reuse >= 2)    shift_amount = p_sh_w'(1);
+                11'd4:    if (p_max_reuse >= 4)    shift_amount = p_sh_w'(2);
+                11'd8:    if (p_max_reuse >= 8)    shift_amount = p_sh_w'(3);
+                11'd16:   if (p_max_reuse >= 16)   shift_amount = p_sh_w'(4);
+                11'd32:   if (p_max_reuse >= 32)   shift_amount = p_sh_w'(5);
+                11'd64:   if (p_max_reuse >= 64)   shift_amount = p_sh_w'(6);
+                11'd128:  if (p_max_reuse >= 128)  shift_amount = p_sh_w'(7);
+                11'd256:  if (p_max_reuse >= 256)  shift_amount = p_sh_w'(8);
+                11'd512:  if (p_max_reuse >= 512)  shift_amount = p_sh_w'(9);
+                11'd1024: if (p_max_reuse >= 1024) shift_amount = p_sh_w'(10);
                 default: ;
             endcase
         end
     end
 
     assign shifted_product = i_step << shift_amount;
-    assign product_twenty_five = (i_step << 4) + (i_step << 3) + i_step;
-    assign o_product = select_twenty_five ? product_twenty_five : shifted_product;
+
+    generate
+        if (p_max_reuse >= 25) begin : g_mul25
+            wire logic select_twenty_five = reuse_hi_zero && (11'(i_reuse) == 11'd25);
+            wire logic [p_width-1:0] product_twenty_five = (i_step << 4) + (i_step << 3) + i_step;
+            assign o_product = select_twenty_five ? product_twenty_five : shifted_product;
+        end else begin : g_no_mul25
+            assign o_product = shifted_product;
+        end
+    endgenerate
 endmodule
 
 // --- kernel_traversal_count.sv ---

@@ -42,7 +42,8 @@ module bias_loader_ctrl #(
     output wire [COUNT_WIDTH:0]   o_current_block_end_nxt /* 偏置分组切换后的末端块编号 */,
     output wire [COUNT_WIDTH-1:0] load_blocks_count /* 本次装载已完成的偏置块数 */,
     output wire                 active_bank /* 当前供阵列读取的偏置存储体 */,
-    output wire                 switch_pending /* 等待目标偏置分组就绪的切换请求 */
+    output wire                 switch_pending /* 等待目标偏置分组就绪的切换请求 */,
+    output wire                 o_next_is_last_group /* 当前/下一偏置分组为末组标志 */
 );
   logic load_bias_req_int;
   logic dma_start_int;
@@ -90,6 +91,7 @@ module bias_loader_ctrl #(
   assign load_blocks_count = count_t'(load_blocks_count_r);
   assign active_bank = active_bank_int;
   assign switch_pending = switch_pending_int;
+  assign o_next_is_last_group = current_is_last_group;
 
   typedef enum logic [3:0] {
     S_IDLE       = 4'd0,
@@ -106,7 +108,7 @@ module bias_loader_ctrl #(
     S_NEXT_GROUP = 4'd11
   } state_t;
 
-  (* fsm_encoding = "sequential" *) state_t state;
+  state_t state;
 
   logic [REG_WIDTH-1:0] cfg_bias_base;
   // 准备阶段先保存原始元素数，随后复用为分块数量。

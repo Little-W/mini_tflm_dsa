@@ -7,7 +7,8 @@ module oa_writer #(
     parameter int unsigned REG_WIDTH      = 32,
     parameter int unsigned BUS_WIDTH      = 32,
     parameter int unsigned COUNT_WIDTH    = REG_WIDTH,
-    parameter int unsigned ENABLE_IS_MODE = 1
+    parameter int unsigned ENABLE_IS_MODE = 1,
+    parameter int unsigned MAX_IA_REUSE   = 8
 ) (
     input  wire logic clk,   /* 工作时钟 */
     input  wire logic rst_n, /* 低有效异步复位 */
@@ -69,7 +70,9 @@ module oa_writer #(
     localparam logic [VCOL_W:0] VLEN_COUNT = (VCOL_W + 1)'(VLEN);
     localparam int unsigned CNT_W         = (COUNT_WIDTH < 1) ? 1 : COUNT_WIDTH;
     localparam int unsigned STEP_W        = (REG_WIDTH > VCOL_W) ? (REG_WIDTH - VCOL_W) : 1;
-    typedef logic [CNT_W-1:0] count_t;
+    localparam int unsigned REUSE_W       = (MAX_IA_REUSE <= 1) ? 1 : $clog2(MAX_IA_REUSE + 1);
+    typedef logic [CNT_W-1:0]   count_t;
+    typedef logic [REUSE_W-1:0] reuse_t;
 
     typedef enum logic [2:0] {
         S_IDLE,
@@ -83,7 +86,7 @@ module oa_writer #(
 
     logic [REG_WIDTH-1:0] cfg_dst_base;
     logic [REG_WIDTH-1:0] cfg_dst_row_stride_b;
-    count_t               cfg_ia_reuse_num;
+    reuse_t               cfg_ia_reuse_num;
     logic                 cfg_has_tiles;
     logic                 cfg_is_mode;
     logic                 cfg_output_16bits;
@@ -254,15 +257,13 @@ module oa_writer #(
     assign row_initial_is_last_pre = is_mode_eff ? initial_axis_is_last[1] : initial_axis_is_last[0];
     assign col_initial_is_last_pre = is_mode_eff ? initial_axis_is_last[0] : initial_axis_is_last[1];
 
-    count_t tile_row_inc;
-    count_t tile_col_inc;
-    count_t row_group_next_sum;
+    count_t tile_idx_add_a;
+    count_t tile_idx_add_b;
+    count_t tile_idx_add_sum;
     logic   row_inc_in_range_q, col_inc_in_range_q, group_inc_in_range_q;
     logic   row_total_less, row_group_less, column_total_less, group_total_less;
     logic   row_inc_is_last_q, col_inc_is_last_q;
     logic   group_base_is_last_q, group_next_is_last_q;
-    count_t next_tile_row_cur;
-    count_t next_tile_col_cur;
     logic   next_tile_row_is_last_cur;
     logic   next_tile_col_is_last_cur;
     logic   next_tile_wrap_cur;
@@ -282,35 +283,75 @@ module oa_writer #(
     logic [TOTAL_BEATS_W-1:0] total_beats_calc;
     logic                     rows_contiguous_calc;
     logic                     coalesce_tile_calc;
-    count_t                   init_reuse_num_eff;
+    reuse_t                   init_reuse_num_eff;
     logic [STEP_W-1:0]        init_group_row_step;
-    logic [STEP_W-1:0]        row_step_25x;
 
     wire logic [STEP_W-1:0] tile_linear_step_w = cfg_output_16bits ? STEP_W'(2) : STEP_W'(1);
     wire logic [STEP_W-1:0] tile_stride_step_w = cfg_dst_row_stride_b[STEP_W-1:0];
     wire logic [STEP_W-1:0] row_step_cur       = cfg_is_mode ? tile_linear_step_w : tile_stride_step_w;
     wire logic [STEP_W-1:0] col_step_cur       = cfg_is_mode ? tile_stride_step_w : tile_linear_step_w;
 
-    assign row_group_next_sum = row_group_next_base_idx + cfg_ia_reuse_num;
-    assign row_step_25x       = (row_step_cur << 4) + (row_step_cur << 3) + row_step_cur;
+    // 按 MAX_IA_REUSE 裁剪移位与 25 倍乘加路径，避免综合出不可达的移位级与加法器。
+    generate
+        if (MAX_IA_REUSE >= 25) begin : g_step_ge25
+            wire logic [STEP_W-1:0] row_step_25x = (row_step_cur << 4) + (row_step_cur << 3) + row_step_cur;
+            always_comb begin
+                case (32'(cfg_ia_reuse_num))
+                    32'd2:   init_group_row_step = row_step_cur << 1;
+                    32'd4:   init_group_row_step = row_step_cur << 2;
+                    32'd8:   init_group_row_step = row_step_cur << 3;
+                    32'd16:  init_group_row_step = row_step_cur << 4;
+                    32'd25:  init_group_row_step = row_step_25x;
+                    32'd32:  init_group_row_step = (MAX_IA_REUSE >= 32) ? (row_step_cur << 5) : row_step_cur;
+                    32'd64:  init_group_row_step = (MAX_IA_REUSE >= 64) ? (row_step_cur << 6) : row_step_cur;
+                    default: init_group_row_step = row_step_cur;
+                endcase
+            end
+        end else if (MAX_IA_REUSE >= 16) begin : g_step_ge16
+            always_comb begin
+                case (32'(cfg_ia_reuse_num))
+                    32'd2:   init_group_row_step = row_step_cur << 1;
+                    32'd4:   init_group_row_step = row_step_cur << 2;
+                    32'd8:   init_group_row_step = row_step_cur << 3;
+                    32'd16:  init_group_row_step = row_step_cur << 4;
+                    default: init_group_row_step = row_step_cur;
+                endcase
+            end
+        end else begin : g_step_le8
+            always_comb begin
+                case (32'(cfg_ia_reuse_num))
+                    32'd2:   init_group_row_step = (MAX_IA_REUSE >= 2) ? (row_step_cur << 1) : row_step_cur;
+                    32'd4:   init_group_row_step = (MAX_IA_REUSE >= 4) ? (row_step_cur << 2) : row_step_cur;
+                    32'd8:   init_group_row_step = (MAX_IA_REUSE >= 8) ? (row_step_cur << 3) : row_step_cur;
+                    default: init_group_row_step = row_step_cur;
+                endcase
+            end
+        end
+    endgenerate
+
+    // 共享单个 29-bit 索引加法器：S_IDLE 算 tile_row_idx+1，S_REQ 算 tile_col_idx+1，S_WRITE 按推进类型算下一步。
+    always_comb begin
+        if (state == S_IDLE) begin
+            tile_idx_add_a = tile_row_idx;
+            tile_idx_add_b = count_t'(1);
+        end else if (state == S_REQ) begin
+            tile_idx_add_a = tile_col_idx;
+            tile_idx_add_b = count_t'(1);
+        end else if (next_tile_row_advance_r) begin
+            tile_idx_add_a = tile_row_idx;
+            tile_idx_add_b = count_t'(1);
+        end else if (next_tile_col_advance_r) begin
+            tile_idx_add_a = tile_col_idx;
+            tile_idx_add_b = count_t'(1);
+        end else begin
+            tile_idx_add_a = row_group_next_base_idx;
+            tile_idx_add_b = count_t'(cfg_ia_reuse_num);
+        end
+        tile_idx_add_sum = tile_idx_add_a + tile_idx_add_b;
+    end
 
     always_comb begin
-        init_reuse_num_eff = (ia_reuse_num == '0) ? count_t'(1) : count_t'(ia_reuse_num);
-
-        // 纯移位/加法复用步长选择（支持合法 2 的幂及 25，无需 DSP 乘法器）。
-        case (cfg_ia_reuse_num)
-            count_t'(2):  init_group_row_step = row_step_cur << 1;
-            count_t'(4):  init_group_row_step = row_step_cur << 2;
-            count_t'(8):  init_group_row_step = row_step_cur << 3;
-            count_t'(16): init_group_row_step = row_step_cur << 4;
-            count_t'(25): init_group_row_step = row_step_25x;
-            count_t'(32): init_group_row_step = row_step_cur << 5;
-            count_t'(64): init_group_row_step = row_step_cur << 6;
-            default:      init_group_row_step = row_step_cur;
-        endcase
-
-        tile_row_inc = tile_row_idx + count_t'(1);
-        tile_col_inc = tile_col_idx + count_t'(1);
+        init_reuse_num_eff = (ia_reuse_num[REUSE_W-1:0] == '0) ? reuse_t'(1) : ia_reuse_num[REUSE_W-1:0];
 
         next_tile_row_is_last_cur   = (row_tiles_last_idx == '0);
         next_tile_col_is_last_cur   = (col_tiles_last_idx == '0);
@@ -320,26 +361,18 @@ module oa_writer #(
         next_tile_group_advance_cur = 1'b0;
 
         if (row_inc_in_range_q) begin
-            next_tile_row_cur         = tile_row_inc;
-            next_tile_col_cur         = tile_col_idx;
             next_tile_row_is_last_cur = row_inc_is_last_q;
             next_tile_col_is_last_cur = tile_col_is_last;
             next_tile_row_advance_cur = 1'b1;
         end else if (col_inc_in_range_q) begin
-            next_tile_row_cur         = row_group_base_idx;
-            next_tile_col_cur         = tile_col_inc;
             next_tile_row_is_last_cur = group_base_is_last_q;
             next_tile_col_is_last_cur = col_inc_is_last_q;
             next_tile_col_advance_cur = 1'b1;
         end else if (group_inc_in_range_q) begin
-            next_tile_row_cur           = row_group_next_base_idx;
-            next_tile_col_cur           = '0;
             next_tile_row_is_last_cur   = group_next_is_last_q;
             next_tile_col_is_last_cur   = (col_tiles_last_idx == '0);
             next_tile_group_advance_cur = 1'b1;
         end else begin
-            next_tile_row_cur  = '0;
-            next_tile_col_cur  = '0;
             next_tile_wrap_cur = 1'b1;
         end
 
@@ -383,20 +416,23 @@ module oa_writer #(
                                (total_beats_calc <= TOTAL_BEATS_W'(256));
     end
 
-    // 复用 tile_row_is_last / tile_col_is_last 与相等/原生比较替代 4 个手工 oa_writer_compare 模块。
+    // 复用 tile_row_is_last / tile_col_is_last 与共享加法器结果，分拍在 S_IDLE / S_REQ 寄存前瞻标志。
     assign row_total_less    = !tile_row_is_last;
-    assign row_group_less    = (tile_row_inc != row_group_next_base_idx);
+    assign row_group_less    = (tile_idx_add_sum != row_group_next_base_idx);
     assign column_total_less = !tile_col_is_last;
     assign group_total_less  = cfg_has_tiles && (row_group_next_base_idx <= row_tiles_last_idx);
 
-    // 纯前瞻打拍寄存器：每拍无条件刷新，仅在 S_START 后使用，无需异步复位。
     always_ff @(posedge clk) begin
-        row_inc_in_range_q   <= row_total_less && row_group_less;
-        col_inc_in_range_q   <= column_total_less;
-        group_inc_in_range_q <= group_total_less;
-        row_inc_is_last_q    <= (tile_row_inc == row_tiles_last_idx);
-        col_inc_is_last_q    <= (tile_col_inc == col_tiles_last_idx);
-        group_next_is_last_q <= (row_group_next_base_idx == row_tiles_last_idx);
+        if (state == S_IDLE) begin
+            row_inc_in_range_q   <= row_total_less && row_group_less;
+            col_inc_in_range_q   <= column_total_less;
+            group_inc_in_range_q <= group_total_less;
+            row_inc_is_last_q    <= (tile_idx_add_sum == row_tiles_last_idx);
+            group_next_is_last_q <= (row_group_next_base_idx == row_tiles_last_idx);
+        end
+        if (state == S_REQ) begin
+            col_inc_is_last_q <= (tile_idx_add_sum == col_tiles_last_idx);
+        end
     end
 
     always_comb begin
@@ -580,7 +616,7 @@ module oa_writer #(
             tile_row_idx            <= '0;
             tile_col_idx            <= '0;
             row_group_base_idx      <= '0;
-            row_group_next_base_idx <= init_reuse_num_eff;
+            row_group_next_base_idx <= count_t'(init_reuse_num_eff);
             tile_off_cur            <= '0;
             row_group_off_cur       <= '0;
             col_off_cur             <= '0;
@@ -592,7 +628,7 @@ module oa_writer #(
                 tile_row_idx            <= '0;
                 tile_col_idx            <= '0;
                 row_group_base_idx      <= '0;
-                row_group_next_base_idx <= cfg_ia_reuse_num;
+                row_group_next_base_idx <= count_t'(cfg_ia_reuse_num);
                 tile_off_cur            <= '0;
                 row_group_off_cur       <= '0;
                 col_off_cur             <= '0;
@@ -600,18 +636,21 @@ module oa_writer #(
                 tile_col_is_last        <= (col_tiles_last_idx == '0);
                 group_base_is_last_q    <= (row_tiles_last_idx == '0);
             end else begin
-                tile_row_idx     <= next_tile_row_cur;
-                tile_col_idx     <= next_tile_col_cur;
                 tile_row_is_last <= next_tile_row_is_last_r;
                 tile_col_is_last <= next_tile_col_is_last_r;
                 if (next_tile_row_advance_r) begin
+                    tile_row_idx <= tile_idx_add_sum;
                     tile_off_cur <= next_off_q;
                 end else if (next_tile_col_advance_r) begin
+                    tile_row_idx <= row_group_base_idx;
+                    tile_col_idx <= tile_idx_add_sum;
                     tile_off_cur <= next_off_q;
                     col_off_cur  <= next_off_q;
                 end else if (next_tile_group_advance_r) begin
+                    tile_row_idx            <= row_group_next_base_idx;
+                    tile_col_idx            <= '0;
                     row_group_base_idx      <= row_group_next_base_idx;
-                    row_group_next_base_idx <= row_group_next_sum;
+                    row_group_next_base_idx <= tile_idx_add_sum;
                     group_base_is_last_q    <= group_next_is_last_q;
                     row_group_off_cur       <= next_off_q;
                     tile_off_cur            <= next_off_q;

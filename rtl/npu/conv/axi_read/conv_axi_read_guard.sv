@@ -101,8 +101,9 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     localparam int p_word_width = 33 - BUS_SHIFT;
     localparam int OUTS_W       = READ_OUTSTANDING < 2 ? 1 : $clog2(READ_OUTSTANDING + 1);
 
-    typedef enum logic [2:0] {IDLE, FAST_AR, FAST_R, PREP, WORD_AR, WORD_R, OUT} state_t;
+    typedef enum logic [2:0] {IDLE, CHECK, FAST_AR, FAST_R, PREP, WORD_AR, WORD_R, OUT} state_t;
     state_t state;
+    logic [1:0] alloc_idx_q;
 
     logic [31:0] base_q[4];
     logic [32:0] end_q[4];
@@ -111,23 +112,27 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     // Accepted requests are bus-word aligned (s_araddr[BUS_SHIFT-1:0] == 0).
     logic [p_word_width-1:0] addr_word_q;
     logic [7:0] len_q, beat_q;
-    logic [BUS_BYTES-1:0] pending_mask, allowed_mask;
+    logic [BUS_BYTES-1:0] pending_mask;
     logic [BUS_SHIFT-1:0] lane;
     logic whole_word, error_q, bypass_q;
     logic [DATA_W-1:0] word_q;
-    logic fast_legal;
+    logic fast_slot0;
     logic [32:0] request_addr_ext;
     logic request_page_fits;
     logic request_format_legal;
     logic direct_legal;
-    logic [3:0] fast_allocation;
+    logic alloc_fast_match;
     logic [BUS_SHIFT-1:0] selected_lane;
     logic [ADDR_W-1:0] selected_word_addr;
     logic [OUTS_W-1:0] direct_outstanding;
-    logic [BUS_BYTES-1:0] allocation_mask [4];
+    logic [BUS_BYTES-1:0] alloc_mask;
+    logic [BUS_BYTES-1:0] next_pending_mask;
     logic [3:0] base_present_q;
     logic [BUS_BYTES-1:0] lane_onehot;
-    logic allowed_word_has_byte;
+    logic [1:0] cmp_idx;
+    logic [31:0] sel_base;
+    logic [32:0] sel_end;
+    logic sel_present;
 
     wire addr_overflow = addr_word_q[p_word_width-1];
     wire direct_mode   = SPLIT_GEMM_4K && !enable && (state == IDLE);
@@ -136,97 +141,103 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
 
     assign request_addr_ext = 33'(s_araddr);
 
-    // 共享一组四路字地址比较器：IDLE 态用于评估直通/整段突发范围，PREP 态用于生成逐字节掩码。
-    // 每路用单次减法同时得出 < 与 ==，避免独立 30 位相等比较器。
+    // 时分复用单套字地址比较器与字节掩码生成器：
+    // IDLE 态直接查槽 0（权重/激活主区间零周期开销），未命中时在 CHECK 态依次查槽 1..3，PREP 态步进 0..3 累加掩码。
+    assign cmp_idx     = (state == IDLE) ? 2'd0 : alloc_idx_q;
+    assign sel_base    = base_q[cmp_idx];
+    assign sel_end     = end_q[cmp_idx];
+    assign sel_present = base_present_q[cmp_idx];
+
     if (BUS_SHIFT <= 4) begin : g_page_range
         localparam int p_page_word_w = 12 - BUS_SHIFT;
-        logic [p_page_word_w:0] request_last_word;
-        logic request_end_wrap;
-        logic use_req_cmp;
-        logic [p_word_width-1:0] cmp_base_word;
-        logic [p_word_width-1:0] cmp_end_word;
+        logic [p_page_word_w-1:0] page_off_in;
+        logic [7:0]               page_len_in;
+        logic [20:0]              page_hi_in;
+        logic [p_page_word_w:0]   page_last_word;
+        logic                     burst_end_wrap;
+        logic                     use_burst_cmp;
+        logic [p_word_width-1:0]  cmp_base_word;
+        logic [p_word_width-1:0]  cmp_end_word;
 
-        assign request_last_word = {1'b0, request_addr_ext[11:BUS_SHIFT]} + (p_page_word_w + 1)'(s_arlen);
-        assign request_page_fits = !request_last_word[p_page_word_w];
+        assign page_off_in = (state == IDLE) ? request_addr_ext[11:BUS_SHIFT] : addr_word_q[p_page_word_w-1:0];
+        assign page_len_in = (state == IDLE) ? s_arlen : len_q;
+        assign page_hi_in  = (state == IDLE) ? request_addr_ext[32:12] : addr_word_q[p_word_width-1:p_page_word_w];
+        assign page_last_word    = {1'b0, page_off_in} + (p_page_word_w + 1)'(page_len_in);
+        assign request_page_fits = !page_last_word[p_page_word_w];
         // 保留33位地址运算的回绕语义；32位地址配置会将此项化简为零。
-        assign request_end_wrap  = (&request_addr_ext[32:12]) && (&request_last_word[p_page_word_w-1:0]);
+        assign burst_end_wrap    = (&page_hi_in) && (&page_last_word[p_page_word_w-1:0]);
 
-        assign use_req_cmp   = (state == IDLE);
-        assign cmp_base_word = use_req_cmp ? request_addr_ext[32:BUS_SHIFT] : addr_word_q;
-        assign cmp_end_word  = use_req_cmp
-            ? {request_addr_ext[32:12], request_last_word[p_page_word_w-1:0]}
+        assign use_burst_cmp = (state == IDLE) || (state == CHECK);
+        assign cmp_base_word = (state == IDLE) ? request_addr_ext[32:BUS_SHIFT] : addr_word_q;
+        assign cmp_end_word  = use_burst_cmp
+            ? {page_hi_in, page_last_word[p_page_word_w-1:0]}
             : addr_word_q;
 
-        for (genvar allocation = 0; allocation < 4; allocation++) begin : g_allocation_shared
-            wire base_present = base_present_q[allocation];
-            wire [p_word_width:0] diff_base = {2'b00, base_q[allocation][31:BUS_SHIFT]} - {1'b0, cmp_base_word};
-            wire [p_word_width:0] diff_end  = {1'b0, cmp_end_word} - {1'b0, end_q[allocation][32:BUS_SHIFT]};
-            wire after_base_word   = diff_base[p_word_width];
-            wire at_base_word      = (diff_base[p_word_width-1:0] == '0);
-            wire before_end_word   = diff_end[p_word_width];
-            wire at_end_word       = (diff_end[p_word_width-1:0] == '0);
-            wire base_word_aligned = (base_q[allocation][BUS_SHIFT-1:0] == '0);
+        wire [p_word_width:0] diff_base = {2'b00, sel_base[31:BUS_SHIFT]} - {1'b0, cmp_base_word};
+        wire [p_word_width:0] diff_end  = {1'b0, cmp_end_word} - {1'b0, sel_end[32:BUS_SHIFT]};
+        wire after_base_word   = diff_base[p_word_width];
+        wire at_base_word      = (diff_base[p_word_width-1:0] == '0);
+        wire before_end_word   = diff_end[p_word_width];
+        wire at_end_word       = (diff_end[p_word_width-1:0] == '0);
+        wire base_word_aligned = (sel_base[BUS_SHIFT-1:0] == '0);
 
-            // IDLE 态快速突发检查（配合 request_format_legal 与 request_page_fits，等价于 33 位字节区间包含）。
-            assign fast_allocation[allocation] = base_present &&
-                (after_base_word || (at_base_word && base_word_aligned)) &&
-                (request_end_wrap || before_end_word);
+        // IDLE / CHECK 态快速突发检查（配合 request_format_legal 与 request_page_fits，等价于 33 位字节区间包含）。
+        assign alloc_fast_match = sel_present &&
+            (after_base_word || (at_base_word && base_word_aligned)) &&
+            (burst_end_wrap || before_end_word);
 
-            // PREP 态逐字节有效掩码生成。
-            for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
-                wire after_base_byte, before_end_byte;
-                if (byte_lane == BUS_BYTES - 1) begin : g_last_byte
-                    assign after_base_byte = 1'b1;
-                    assign before_end_byte = 1'b0;
-                end else begin : g_offset_compare
-                    assign after_base_byte = BUS_SHIFT'(byte_lane) >= base_q[allocation][BUS_SHIFT-1:0];
-                    assign before_end_byte = BUS_SHIFT'(byte_lane) < end_q[allocation][BUS_SHIFT-1:0];
-                end
-                assign allocation_mask[allocation][byte_lane] = base_present &&
-                    (after_base_word || (at_base_word && after_base_byte)) &&
-                    (before_end_word || (at_end_word && before_end_byte));
+        // PREP 态逐字节有效掩码生成。
+        for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
+            wire after_base_byte, before_end_byte;
+            if (byte_lane == BUS_BYTES - 1) begin : g_last_byte
+                assign after_base_byte = 1'b1;
+                assign before_end_byte = 1'b0;
+            end else begin : g_offset_compare
+                assign after_base_byte = BUS_SHIFT'(byte_lane) >= sel_base[BUS_SHIFT-1:0];
+                assign before_end_byte = BUS_SHIFT'(byte_lane) < sel_end[BUS_SHIFT-1:0];
             end
+            assign alloc_mask[byte_lane] = sel_present &&
+                (after_base_word || (at_base_word && after_base_byte)) &&
+                (before_end_word || (at_end_word && before_end_byte));
         end
     end else begin : g_wide_bus_range
-        logic [32:0] request_end;
-        assign request_end = request_addr_ext + ((33'(s_arlen) + 33'd1) << BUS_SHIFT);
+        logic [32:0] burst_base_ext, burst_end_ext;
+        logic [7:0]  burst_len_cur;
+        assign burst_base_ext = (state == IDLE) ? request_addr_ext : {addr_word_q, {BUS_SHIFT{1'b0}}};
+        assign burst_len_cur  = (state == IDLE) ? s_arlen : len_q;
+        assign burst_end_ext  = burst_base_ext + ((33'(burst_len_cur) + 33'd1) << BUS_SHIFT);
         assign request_page_fits = {1'b0, s_araddr[11:0]} + ((13'(s_arlen) + 13'd1) << BUS_SHIFT) <= 13'd4096;
 
-        for (genvar allocation = 0; allocation < 4; allocation++) begin : g_allocation_wide
-            wire base_present    = base_present_q[allocation];
-            wire after_base_word = ({1'b0, base_q[allocation][31:BUS_SHIFT]} < addr_word_q);
-            wire at_base_word    = ({1'b0, base_q[allocation][31:BUS_SHIFT]} == addr_word_q);
-            wire before_end_word = (addr_word_q < end_q[allocation][32:BUS_SHIFT]);
-            wire at_end_word     = (addr_word_q == end_q[allocation][32:BUS_SHIFT]);
-            wire below_base      = (request_addr_ext < {1'b0, base_q[allocation]});
-            wire after_end       = (end_q[allocation] < request_end);
+        wire after_base_word = ({1'b0, sel_base[31:BUS_SHIFT]} < addr_word_q);
+        wire at_base_word    = ({1'b0, sel_base[31:BUS_SHIFT]} == addr_word_q);
+        wire before_end_word = (addr_word_q < sel_end[32:BUS_SHIFT]);
+        wire at_end_word     = (addr_word_q == sel_end[32:BUS_SHIFT]);
+        wire below_base      = (burst_base_ext < {1'b0, sel_base});
+        wire after_end       = (sel_end < burst_end_ext);
 
-            assign fast_allocation[allocation] = base_present && !below_base && !after_end;
-            for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
-                wire after_base_byte, before_end_byte;
-                if (byte_lane == BUS_BYTES - 1) begin : g_last_byte
-                    assign after_base_byte = 1'b1;
-                    assign before_end_byte = 1'b0;
-                end else begin : g_offset_compare
-                    assign after_base_byte = BUS_SHIFT'(byte_lane) >= base_q[allocation][BUS_SHIFT-1:0];
-                    assign before_end_byte = BUS_SHIFT'(byte_lane) < end_q[allocation][BUS_SHIFT-1:0];
-                end
-                assign allocation_mask[allocation][byte_lane] = base_present &&
-                    (after_base_word || (at_base_word && after_base_byte)) &&
-                    (before_end_word || (at_end_word && before_end_byte));
+        assign alloc_fast_match = sel_present && !below_base && !after_end;
+        for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
+            wire after_base_byte, before_end_byte;
+            if (byte_lane == BUS_BYTES - 1) begin : g_last_byte
+                assign after_base_byte = 1'b1;
+                assign before_end_byte = 1'b0;
+            end else begin : g_offset_compare
+                assign after_base_byte = BUS_SHIFT'(byte_lane) >= sel_base[BUS_SHIFT-1:0];
+                assign before_end_byte = BUS_SHIFT'(byte_lane) < sel_end[BUS_SHIFT-1:0];
             end
+            assign alloc_mask[byte_lane] = sel_present &&
+                (after_base_word || (at_base_word && after_base_byte)) &&
+                (before_end_word || (at_end_word && before_end_byte));
         end
     end
 
-    assign allowed_mask = ((!enable || bypass_q) && !addr_overflow ? {BUS_BYTES{1'b1}} : {BUS_BYTES{1'b0}}) |
-        allocation_mask[0] | allocation_mask[1] | allocation_mask[2] | allocation_mask[3];
-    assign allowed_word_has_byte = |allowed_mask;
+    assign next_pending_mask = pending_mask | alloc_mask;
 
     // 直接传输只检查 AXI 请求格式和页范围；分配区间检查由卷积请求使用。
     assign request_format_legal = (s_arsize == 3'(BUS_SHIFT)) &&
                                   (s_arburst == 2'b01) && (s_araddr[BUS_SHIFT-1:0] == '0);
     assign direct_legal = request_format_legal && request_page_fits;
-    assign fast_legal   = direct_legal && (!enable || s_bypass_guard || (|fast_allocation));
+    assign fast_slot0   = direct_legal && (!enable || s_bypass_guard || alloc_fast_match);
 
     if (BUS_BYTES == 8) begin : g_lane_enc_8
         wire       low4_any = |pending_mask[3:0];
@@ -325,6 +336,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state              <= IDLE;
+            alloc_idx_q        <= 2'd0;
             pending_mask       <= '0;
             error_q            <= 1'b0;
             direct_outstanding <= '0;
@@ -342,16 +354,46 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             endcase
             if (enable || SPLIT_GEMM_4K) case (state)
                 IDLE: if (s_arvalid && s_arready_int) begin
-                    if (!direct_mode || !fast_legal) begin
-                        state <= fast_legal ? FAST_AR : PREP;
+                    if (!direct_mode || !fast_slot0) begin
+                        if (fast_slot0) begin
+                            state <= FAST_AR;
+                        end else if (direct_legal && (|base_present_q[3:1])) begin
+                            state       <= CHECK;
+                            alloc_idx_q <= 2'd1;
+                        end else begin
+                            state        <= PREP;
+                            alloc_idx_q  <= 2'd0;
+                            pending_mask <= '0;
+                        end
+                    end
+                end
+                CHECK: begin
+                    if (alloc_fast_match) begin
+                        state <= FAST_AR;
+                    end else if (alloc_idx_q == 2'd3) begin
+                        state        <= PREP;
+                        alloc_idx_q  <= 2'd0;
+                        pending_mask <= '0;
+                    end else begin
+                        alloc_idx_q <= alloc_idx_q + 2'd1;
                     end
                 end
                 FAST_AR: if (m_arready) state <= FAST_R;
                 FAST_R:  if (m_rvalid && m_rready && m_rlast) state <= IDLE;
                 PREP: begin
-                    error_q      <= !enable && addr_overflow;
-                    pending_mask <= allowed_mask;
-                    state        <= !allowed_word_has_byte ? OUT : WORD_AR;
+                    if (!enable || bypass_q) begin
+                        error_q      <= !enable && addr_overflow;
+                        pending_mask <= !addr_overflow ? {BUS_BYTES{1'b1}} : '0;
+                        state        <= addr_overflow ? OUT : WORD_AR;
+                    end else begin
+                        pending_mask <= next_pending_mask;
+                        if (alloc_idx_q == 2'd3) begin
+                            error_q <= 1'b0;
+                            state   <= (next_pending_mask == '0) ? OUT : WORD_AR;
+                        end else begin
+                            alloc_idx_q <= alloc_idx_q + 2'd1;
+                        end
+                    end
                 end
                 WORD_AR: if (m_arready) state <= WORD_R;
                 WORD_R: if (m_rvalid && m_rready) begin
@@ -365,8 +407,13 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                     end
                 end
                 OUT: if (s_rready) begin
-                    if (beat_q == len_q) state <= IDLE;
-                    else state <= PREP;
+                    if (beat_q == len_q) begin
+                        state <= IDLE;
+                    end else begin
+                        state        <= PREP;
+                        alloc_idx_q  <= 2'd0;
+                        pending_mask <= '0;
+                    end
                 end
                 default: state <= IDLE;
             endcase
@@ -383,7 +430,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         end
         if (enable || SPLIT_GEMM_4K) case (state)
             IDLE: if (s_arvalid && s_arready_int) begin
-                if (!direct_mode || !fast_legal) begin
+                if (!direct_mode || !fast_slot0) begin
                     addr_word_q <= request_addr_ext[32:BUS_SHIFT];
                     len_q       <= s_arlen;
                     beat_q      <= '0;

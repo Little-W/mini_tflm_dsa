@@ -163,7 +163,7 @@ module ia_loader #(
         RUN  = 2'b01
     } state_t;
 
-    (* fsm_encoding = "sequential" *) state_t state;
+    state_t state;
     state_t state_nxt;
 
     always_ff @(posedge clk or negedge rst_n) begin

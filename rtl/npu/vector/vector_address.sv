@@ -134,7 +134,8 @@ module vector_parameter_row_end #(
     input wire [p_active_width-1:0] i_active, // 本行需要返回的四字节参数数量
     output wire o_complete // 当前完整总线拍覆盖本行末尾
 );
-    assign o_complete = 32'(i_column_base) + 32'(p_bus_bytes) >= (32'(i_active) << 2);
+    localparam int p_cmp_w = (p_column_width > (p_active_width + 2) ? p_column_width : (p_active_width + 2)) + 1;
+    assign o_complete = (p_cmp_w'(i_column_base) + p_cmp_w'(p_bus_bytes)) >= (p_cmp_w'(i_active) << 2);
 endmodule
 
 // ============================================================================
@@ -323,7 +324,7 @@ module vector_engine_address #(
   output wire [31:0] o_write_origin_next, // 下一写回阶段需要采用的输出字节地址。
   input wire i_zo_ema,
   input wire i_zo_upd,
-  input wire [1:0] i_fetch_step_sel = 2'd0
+  input wire [1:0] i_fetch_step_sel
 );
   logic start;
   vector_engine_pkg::vector_engine_cfg_t cfg;
@@ -576,8 +577,8 @@ module vector_engine_address #(
   assign dw_snapshot_fire = i_dw_snapshot_fire;
   assign dw_shared_inflight = i_dw_shared_inflight;
   assign writeback_busy = i_writeback_busy;
-  assign o_avg_power_two = avg_power_two;
-  assign o_avg_shift = avg_shift;
+  assign o_avg_power_two = 1'b0;
+  assign o_avg_shift = 6'd0;
   assign input_range_mode = i_input_range_mode;
   assign read_bank = i_read_bank;
   assign wf_bank = i_wf_bank;
@@ -893,9 +894,16 @@ module vector_engine_address #(
   assign position_next = position + 32'd1;
   assign unused_position_carry = 1'b0;
 
-  // 共用一次 33 位减法同时生成剩余元素数与 vector_has_more_comb（复用 vector_offset_next）。
-  logic [32:0] vector_remaining_ext;
-  assign vector_remaining_ext = {1'b0, c.length} - {1'b0, vector_offset_next};
+  // 跨互斥阶段复用单套 33 位减法器：CHECK 计算参数行步长，CHECK_WAIT 首拍计算偏置步长，
+  // 向量运行阶段计算剩余元素数 vector_remaining_ext（零额外周期开销）。
+  wire shared_sub_param_row  = (state == vector_engine_control_pkg::CHECK);
+  wire shared_sub_param_bias = (state == vector_engine_control_pkg::CHECK_WAIT) && (cfg_sub_step == 4'd0);
+  wire [31:0] shared_sub_lhs = shared_sub_param_row  ? c.shift_base :
+                               shared_sub_param_bias ? c.multiplier_base : c.length;
+  wire [31:0] shared_sub_rhs = shared_sub_param_row  ? c.multiplier_base :
+                               shared_sub_param_bias ? c.bias_base : vector_offset_next;
+  wire [32:0] shared_sub_ext = {1'b0, shared_sub_lhs} - {1'b0, shared_sub_rhs};
+  wire [32:0] vector_remaining_ext = shared_sub_ext;
   assign vector_has_more_comb = !vector_remaining_ext[32] && (vector_remaining_ext[31:0] != 32'd0);
   assign vector_next_active_comb = (vector_remaining_ext[31:0] < 32'(p_tile)) ?
       p_active_count_w'(vector_remaining_ext[31:0]) : p_active_count_w'(p_tile);
@@ -1088,9 +1096,8 @@ module vector_engine_address #(
     // 两组候选坐标先分别检查范围，再选择下一个卷积核位置。
     next_window_valid=spatial && !global_pool && tap+1<taps &&
       (kernel_column_end ? next_row_valid : next_column_valid);
-    avg_power_two_next=valid_taps!=0 && (valid_taps&(valid_taps-1))==0;
-    avg_shift_next=0;
-    for (int bit_index=0;bit_index<p_tap_count_w;bit_index++) if (valid_taps[bit_index]) avg_shift_next=6'(bit_index);
+    avg_power_two_next=1'b0;
+    avg_shift_next=6'd0;
   end
 
   // 通道数在分块初始化时保存，池化请求准备前完成容量和移位量译码。
@@ -1101,8 +1108,7 @@ module vector_engine_address #(
     pool_capacity <= cache_power_two_next && active >= 4 ?
         (p_input_index_w+1)'(p_pe_count >= 16 ? 4*p_tile : 2*p_tile) >> cache_channel_shift_next :
         (p_input_index_w+1)'(1);
-    avg_power_two <= avg_power_two_next;
-    avg_shift <= avg_shift_next;
+    // avg_power_two/avg_shift 已统一由共享池化除法器处理。
   end
 
   // 执行阶段提前保存下一坐标的范围判断，提交阶段直接选择后续状态。
@@ -1117,7 +1123,7 @@ module vector_engine_address #(
       compute_group_last_q <= 1'b0;
       pool_pixel_has_more_q <= 1'b0;
     end else if (state == vector_engine_control_pkg::EXECUTE) begin
-      compute_group_last_q <= 32'(compute_index) + 32'(p_pe_count) >= 32'(active);
+      compute_group_last_q <= ((p_tile_index_w+1)'(compute_index) + (p_tile_index_w+1)'(p_pe_count)) >= (p_tile_index_w+1)'(active);
       pool_pixel_has_more_q <= pool_pixel + 1 < pool_pixels;
     end
   end
@@ -1158,18 +1164,13 @@ module vector_engine_address #(
   assign rd_start = rd_req && rd_granted;
 
   // 等距参数数组由二维 DMA 连续读取，接收端在每行结束后切换参数类型。
-  // 共用一次 33 位减法计算参数行步长与顺序关系（仅在 CHECK 状态寄存一次）。
-  logic [32:0] parameter_row_stride_ext;
-  logic [32:0] parameter_bias_stride_ext;
-  assign parameter_row_stride_ext = {1'b0, c.shift_base} - {1'b0, c.multiplier_base};
-  assign parameter_bias_stride_ext = {1'b0, c.multiplier_base} - {1'b0, c.bias_base};
-  assign parameter_row_stride_next = parameter_row_stride_ext[31:0];
-  assign parameter_stride_equal = !parameter_bias_stride_ext[32] &&
-      (parameter_bias_stride_ext[31:0] == parameter_row_stride_next);
-  assign parameter_two_rows_next = !parameter_row_stride_ext[32] && (parameter_row_stride_ext[31:0] != 32'd0);
+  // CHECK 拍复用 shared_sub_ext 锁存行步长，CHECK_WAIT 首拍锁存偏置等距标志。
+  assign parameter_row_stride_next = shared_sub_ext[31:0];
+  assign parameter_two_rows_next = !shared_sub_ext[32] && (shared_sub_ext[31:0] != 32'd0);
+  assign parameter_stride_equal = !shared_sub_ext[32] && (shared_sub_ext[31:0] == parameter_row_stride);
   assign parameter_three_rows_next = (c.bias_base != 32'd0) &&
       !(depthwise && c.vector_s16) &&
-      parameter_two_rows_next && parameter_stride_equal;
+      parameter_two_rows && parameter_stride_equal;
   // 配置检查期间保存参数行描述符，随后各通道复用相同的步长与行数判断。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -1179,6 +1180,8 @@ module vector_engine_address #(
     end else if (state == vector_engine_control_pkg::CHECK) begin
       parameter_row_stride <= parameter_row_stride_next;
       parameter_two_rows <= parameter_two_rows_next;
+      parameter_three_rows <= 1'b0;
+    end else if (state == vector_engine_control_pkg::CHECK_WAIT && cfg_sub_step == 4'd0) begin
       parameter_three_rows <= parameter_three_rows_next;
     end
   end
@@ -1192,9 +1195,12 @@ module vector_engine_address #(
       (load_kind==vector_engine_control_pkg::LD_BIAS || load_kind==vector_engine_control_pkg::LD_MULT || load_kind==vector_engine_control_pkg::LD_SHIFT) &&
       parameter_row_complete;
 
-  // 低八位突发编码直接判断减一的借位，避免先向上取整再减一。
+  // 低八位突发编码仅需低 (8 + p_bus_shift) 位运算，消除多余高位进位链。
   function automatic logic [7:0] burst_length_from_bytes(input logic [31:0] value);
-    burst_length_from_bytes = 8'(((value + p_bus_bytes - 1) >> p_bus_shift) - 1);
+    localparam int p_bw = 8 + p_bus_shift;
+    logic [p_bw-1:0] v_lo;
+    v_lo = value[p_bw-1:0];
+    burst_length_from_bytes = 8'(((v_lo + p_bw'(p_bus_bytes - 1)) >> p_bus_shift) - 8'd1);
   endfunction
 
   // 预寄存静态移位选择，避免 LCV-QZO 模式叠加到 load_read_select -> DMA 基址关键路径。

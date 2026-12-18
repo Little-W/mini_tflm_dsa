@@ -33,7 +33,7 @@
     parameter int unsigned VECTOR_PE_COUNT = (SIZE < 8) ? SIZE : 8,
     parameter bit ENABLE_VECTOR_S16_SPATIAL = 1'b1,
     parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b0, // 向软件公布十六位空间运算能力。
-    parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
+    parameter bit S16_WINDOW_COALESCE = 1'b0, // 合并十六位窗口的分段响应。
     parameter int unsigned DW_MAX_TAPS = 49,
     parameter int unsigned POOL_MAX_TAPS = 256,
     parameter int unsigned PS_FRAME_COUNT  = SIZE,

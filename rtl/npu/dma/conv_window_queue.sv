@@ -161,24 +161,28 @@ module s16_window_coalesce #(
   logic final_q,error_q;
   logic grouped_valid,grouped_last;
   logic signed [15:0] rotated_data[LANES];
-  logic [LANES-1:0] rotated_mask;
+  logic out_fire, out_shift, in_fire;
+  // 64 位总线 16 位输入每拍最多 4 个有效元素，采用 4:1 零门控旋转压缩多路器面积。
   if (LANES==8) begin : g_input_rotation
     for (genvar lane=0;lane<LANES;lane++) begin : g_lane
       logic [2:0] source_lane;
       assign source_lane=3'(lane)-count_q[2:0];
-      assign rotated_data[lane]=in_data[source_lane];
-      assign rotated_mask[lane]=in_mask[source_lane];
+      assign rotated_data[lane]=source_lane[2] ? 16'sd0 : in_data[source_lane[1:0]];
     end
   end else begin : g_unused_rotation
     for (genvar lane=0;lane<LANES;lane++) begin : g_lane
       assign rotated_data[lane]='0;
-      assign rotated_mask[lane]=1'b0;
     end
   end
   always_comb begin
     incoming_span='0;
-    for (int lane=0;lane<LANES;lane++)
-      if (in_mask[lane]) incoming_span=COUNT_W'(lane+1);
+    if (LANES==8) begin
+      for (int lane=0;lane<4;lane++)
+        if (in_mask[lane]) incoming_span=COUNT_W'(lane+1);
+    end else begin
+      for (int lane=0;lane<LANES;lane++)
+        if (in_mask[lane]) incoming_span=COUNT_W'(lane+1);
+    end
   end
   assign grouped_valid=(count_q>=COUNT_W'(LANES)) || final_q || (error_q && count_q!=0);
   assign grouped_last=final_q && count_q<=COUNT_W'(LANES);
@@ -188,50 +192,60 @@ module s16_window_coalesce #(
   assign out_mask=input_s16 ? mask_q[LANES-1:0] : in_mask;
   assign out_last=input_s16 ? grouped_last : in_last;
   assign out_error=input_s16 ? (error_q && count_q==0) : in_error;
+  assign out_fire=out_valid && out_ready;
+  assign out_shift=out_fire && !out_last && !(error_q && count_q<=COUNT_W'(LANES));
+  assign in_fire=in_valid && in_ready;
   for (genvar lane=0;lane<LANES;lane++) begin : g_output
     assign out_data[lane]=input_s16 ? data_q[lane] : in_data[lane];
   end
+  // 控制与掩码保留异步复位，mask_q 采用紧凑移位合并。
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       count_q<=0;mask_q<='0;col_q<=0;final_q<=0;error_q<=0;
-      for (int lane=0;lane<2*LANES;lane++) data_q[lane]<=0;
     end else if (clear) begin
       count_q<=0;mask_q<='0;col_q<=0;final_q<=0;error_q<=0;
     end else if (input_s16) begin
       if (in_error) error_q<=1;
-      if (out_valid && out_ready) begin
-        if (out_last) begin count_q<=0;mask_q<='0;col_q<=0;final_q<=0; end
-        else if (error_q && count_q<=COUNT_W'(LANES)) begin
+      if (out_fire) begin
+        if (out_last || (error_q && count_q<=COUNT_W'(LANES))) begin
           count_q<=0;mask_q<='0;col_q<=0;final_q<=0;
-        end
-        else begin
+        end else begin
           count_q<=count_q-COUNT_W'(LANES);col_q<=col_q+COL_W'(LANES);
           mask_q<=mask_q>>LANES;
-          for (int lane=0;lane<LANES;lane++) begin
-            data_q[lane]<=data_q[lane+LANES];
-            data_q[lane+LANES]<=0;
-          end
         end
-      end else if (in_valid && in_ready) begin
+      end else if (in_fire) begin
         if (count_q==0) col_q<=in_col;
         if (LANES==8) begin
-          // 两个存储区共享输入旋转，仅对本次覆盖的位置写入。
+          mask_q<=mask_q | ({12'd0, in_mask[3:0]} << count_q[2:0]);
+        end else begin
+          mask_q<=mask_q | ({{LANES{1'b0}}, in_mask} << count_q[$clog2(LANES)-1:0]);
+        end
+        count_q<=count_q+incoming_span;
+        if (in_last) final_q<=1;
+      end
+    end
+  end
+  // 数据缓冲无异步复位，仅在移出或写入覆盖位置时更新。
+  always_ff @(posedge clk) begin
+    if (!clear && input_s16) begin
+      if (out_shift) begin
+        for (int lane=0;lane<LANES;lane++) begin
+          data_q[lane]<=data_q[lane+LANES];
+        end
+      end else if (!out_fire && in_fire) begin
+        if (LANES==8) begin
           for (int lane=0;lane<2*LANES;lane++) begin
             if ((lane>=int'(count_q)) && (lane<int'(count_q)+int'(incoming_span))) begin
               data_q[lane]<=rotated_data[lane%LANES];
-              mask_q[lane]<=rotated_mask[lane%LANES];
             end
           end
         end else begin
           for (int lane=0;lane<LANES;lane++) begin
             if (lane<int'(incoming_span)) begin
               data_q[int'(count_q)+lane]<=in_data[lane];
-              mask_q[int'(count_q)+lane]<=in_mask[lane];
             end
           end
         end
-        count_q<=count_q+incoming_span;
-        if (in_last) final_q<=1;
       end
     end
   end

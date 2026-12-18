@@ -203,7 +203,7 @@ module bias_loader_buffer #(
   // 使用显式 conditional generate 消除 Vivado Synth 8-10643 / 8-10744 隐式 generate 告警。
   generate
     if (1'b1) begin : g_registered_current
-      (* max_fanout = 64 *) logic [1:0] resident_bank;
+      logic [1:0] resident_bank;
       logic [RANGE_WIDTH-1:0] shared_request_end;
       assign shared_request_end = i_current_block_end_nxt;
       for (genvar b = 0; b < 2; b++) begin : g_bank

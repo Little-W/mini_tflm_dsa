@@ -20,7 +20,10 @@ module vector_config_check #(
   input wire vector_engine_pkg::vector_engine_cfg_t cfg, // 检查完成前保持稳定的向量任务配置。
   output wire ready /* 能够接收新的配置检查请求。 */,done /* 本次配置检查完成。 */,error /* 配置字段、尺寸或地址范围检查失败。 */,
   output wire [31:0] kernel_count /* 卷积核或池化窗口包含的位置总数。 */,position_count /* 输出图像的空间位置总数。 */,
-  output wire [32:0] o_read_end[4] // 四个受检读取区间的右端地址，不包含该地址。
+  output wire [32:0] o_read_end[4], // 四个受检读取区间的右端地址，不包含该地址。
+  output wire signed [31:0] o_mul_a, // 复用外部标量 DSP 乘法器操作数 A。
+  output wire signed [31:0] o_mul_b, // 复用外部标量 DSP 乘法器操作数 B。
+  input  wire signed [63:0] i_mul_product // 外部标量 DSP 乘法器 3 拍流水乘积输出。
 );
   import vector_engine_pkg::*;
 
@@ -58,11 +61,11 @@ module vector_config_check #(
     left_shift_valid = !(|value[31:5]) && value[4:0] <= 5'd22;
   endfunction
 
-  // 流式配置校验：乘法与区间算术复用单一 33 位 ALU，RANGE_PREP 预锁存基址与字节长度消除堆叠宽多路器。
+  // 流式配置校验：复用外部 3 拍标量 DSP 乘法器替代私有移位乘法器，RANGE_PREP 预锁存基址与字节长度。
   typedef enum logic [3:0] {
     IDLE,
     MUL_LOAD,
-    MUL_RUN,
+    MUL_WAIT,
     CAPTURE,
     RANGE_PREP,
     RANGE_ADD,
@@ -75,10 +78,10 @@ module vector_config_check #(
   state_t state;
   logic [3:0] phase;
   logic [2:0] range_index;
+  logic [1:0] mul_wait_cnt;
 
-  logic [31:0] mul_a, mul_acc;
-  logic [15:0] mul_b;
-  logic        mul_a_hi_ovf, mul_ovf;
+  logic [31:0] range_bytes_q, mul_acc;
+  logic        mul_a_msb_q, mul_b_ge2_q, mul_ovf;
 
   logic        spatial, depthwise, binary_vector, add_s8, softmax_s8;
   logic        static_fields_ok, static_fields_ok_q;
@@ -191,20 +194,20 @@ module vector_config_check #(
     endcase
   end
 
-  // 单一 33 位共享 ALU：同时执行移位乘法累加（MUL_RUN）与区间加减比较（RANGE_*）。
+  // 单一 33 位共享 ALU：执行 phase 2 偏置加法（MUL_WAIT）与区间加减比较（RANGE_*）。
   logic [32:0] ralu_a, ralu_b;
   logic        ralu_sub;
   always_comb begin
     ralu_a   = {1'b0, mul_acc};
-    ralu_b   = {1'b0, mul_a};
+    ralu_b   = {1'b0, range_bytes_q};
     ralu_sub = 1'b0;
     case (state)
-      MUL_RUN:     begin ralu_a = {1'b0, mul_acc};         ralu_b = {1'b0, mul_a};               ralu_sub = 1'b0; end
-      RANGE_ADD:   begin ralu_a = {1'b0, range_base_q};    ralu_b = {1'b0, mul_a};               ralu_sub = 1'b0; end
-      RANGE_DELTA: begin ralu_a = {1'b0, range_base_q};    ralu_b = {1'b0, cfg.output_base};     ralu_sub = 1'b1; end
-      RANGE_CMP1:  begin ralu_a = {1'b0, cfg.output_base}; ralu_b = range_end_q;                 ralu_sub = 1'b1; end
-      RANGE_CMP2:  begin ralu_a = {1'b0, range_base_q};    ralu_b = output_end_q;                ralu_sub = 1'b1; end
-      default:     begin ralu_a = {1'b0, mul_acc};         ralu_b = {1'b0, safe_margin_bytes_q}; ralu_sub = 1'b1; end
+      MUL_WAIT:    begin ralu_a = {1'b0, i_mul_product[31:0]}; ralu_b = {17'd0, cfg.image.pad_left}; ralu_sub = 1'b0; end
+      RANGE_ADD:   begin ralu_a = {1'b0, range_base_q};        ralu_b = {1'b0, range_bytes_q};       ralu_sub = 1'b0; end
+      RANGE_DELTA: begin ralu_a = {1'b0, range_base_q};        ralu_b = {1'b0, cfg.output_base};     ralu_sub = 1'b1; end
+      RANGE_CMP1:  begin ralu_a = {1'b0, cfg.output_base};     ralu_b = range_end_q;                 ralu_sub = 1'b1; end
+      RANGE_CMP2:  begin ralu_a = {1'b0, range_base_q};        ralu_b = output_end_q;                ralu_sub = 1'b1; end
+      default:     begin ralu_a = {1'b0, mul_acc};             ralu_b = {1'b0, safe_margin_bytes_q}; ralu_sub = 1'b1; end
     endcase
   end
   wire [33:0] ralu_res = {1'b0, ralu_a} + {1'b0, (ralu_sub ? ~ralu_b : ralu_b)} + {33'd0, ralu_sub};
@@ -312,11 +315,11 @@ module vector_config_check #(
           error_int <= 1'b1;
           state     <= COMPLETE;
         end else begin
-          state <= MUL_RUN;
+          state <= MUL_WAIT;
         end
       end
-      MUL_RUN: begin
-        if (mul_b == 16'd0) state <= CAPTURE;
+      MUL_WAIT: begin
+        if (mul_wait_cnt == 2'd2) state <= CAPTURE;
       end
       CAPTURE: begin
         case (phase)
@@ -431,6 +434,11 @@ module vector_config_check #(
     endcase
   end
 
+  wire [31:0] mul_a_src_u = {mul_load_from_acc ? mul_acc[31:16] : 16'd0, mul_a_lo_src};
+  assign o_mul_a = $signed(mul_a_src_u);
+  assign o_mul_b = $signed({16'd0, mul_b_src});
+  wire mul_prod_ovf = mul_a_msb_q ? mul_b_ge2_q : (|i_mul_product[63:32]);
+
   // 数据寄存器（无异步复位）。
   always_ff @(posedge clk) begin
     case (state)
@@ -439,21 +447,16 @@ module vector_config_check #(
         position_count_int <= 32'd0;
       end
       MUL_LOAD: begin
-        mul_acc      <= (phase == 4'd2) ? {16'd0, cfg.image.pad_left} : 32'd0;
-        mul_ovf      <= 1'b0;
-        mul_a_hi_ovf <= 1'b0;
-        mul_a        <= {mul_load_from_acc ? mul_acc[31:16] : 16'd0, mul_a_lo_src};
-        mul_b        <= mul_b_src;
+        mul_wait_cnt <= 2'd0;
+        mul_a_msb_q  <= mul_load_from_acc && mul_acc[31];
+        mul_b_ge2_q  <= |mul_b_src[15:1];
       end
-      MUL_RUN: begin
-        if (mul_b != 16'd0) begin
-          if (mul_b[0]) begin
-            mul_acc <= ralu_res[31:0];
-            mul_ovf <= mul_ovf || ralu_res[32] || mul_a_hi_ovf;
-          end
-          mul_b        <= {1'b0, mul_b[15:1]};
-          mul_a_hi_ovf <= mul_a_hi_ovf || mul_a[31];
-          mul_a        <= {mul_a[30:0], 1'b0};
+      MUL_WAIT: begin
+        if (mul_wait_cnt == 2'd2) begin
+          mul_acc <= (phase == 4'd2) ? ralu_res[31:0] : i_mul_product[31:0];
+          mul_ovf <= mul_prod_ovf || ((phase == 4'd2) && ralu_res[32]);
+        end else begin
+          mul_wait_cnt <= mul_wait_cnt + 2'd1;
         end
       end
       CAPTURE: begin
@@ -474,7 +477,7 @@ module vector_config_check #(
       end
       RANGE_PREP: begin
         range_base_q   <= selected_base;
-        mul_a          <= selected_bytes;
+        range_bytes_q  <= selected_bytes;
         range_enable_q <= selected_enable;
         range_size_ok  <= (selected_bytes != 32'd0) && !selected_bytes_overflow;
       end
@@ -892,7 +895,7 @@ module vector_engine_control #(
   logic [p_active_count_w-1:0] active;
   logic [p_tile-1:0] active_lane_mask;
   logic [p_tap_count_w-1:0] taps;
-  (* direct_reset = "no" *) logic [15:0] ox;
+  logic [15:0] ox;
   logic [15:0] ox_next_val;
   logic [15:0] oy;
   logic [15:0] fetch_ox_next;
@@ -966,7 +969,6 @@ module vector_engine_control #(
   logic writeback_done;
   logic writeback_error;
   logic writeback_busy;
-  logic avg_negative;
   logic avg_power_two;
   logic avg_done;
   logic input_range_mode;
@@ -1165,8 +1167,9 @@ module vector_engine_control #(
   assign writeback_done = i_writeback_done;
   assign writeback_error = i_writeback_error;
   assign writeback_busy = i_writeback_busy;
-  assign o_avg_negative = avg_negative;
-  assign avg_power_two = i_avg_power_two;
+  assign o_avg_negative = 1'b0;
+  assign avg_power_two = 1'b0;
+  wire _unused_avg_ctrl = &{1'b0, i_avg_power_two, avg_power_two};
   assign avg_done = i_avg_done;
   assign o_input_range_mode = input_range_mode;
   assign o_read_bank = read_bank;
@@ -1431,36 +1434,16 @@ module vector_engine_control #(
   logic [2:0][17:0] tap_y_data;
   logic [p_tap_count_w-1:0] tap_weight_value;
   logic [17:0] tap_y_value;
-  function automatic logic is_fast_avg_taps(input logic [p_tap_count_w-1:0] n);
-    logic [8:0] v;
-    v = 9'(n);
-    is_fast_avg_taps = v[0] ||
-        (v == 9'd2) || (v == 9'd4) || (v == 9'd8) || (v == 9'd16) ||
-        (v == 9'd32) || (v == 9'd64) || (v == 9'd128) || (v == 9'd256);
-  endfunction
-
-  function automatic logic is_fast_avg_taps_p1(input logic [p_tap_count_w-1:0] n);
-    logic [8:0] v;
-    v = 9'(n);
-    is_fast_avg_taps_p1 = !v[0] ||
-        (v == 9'd1) || (v == 9'd3) || (v == 9'd7) || (v == 9'd15) ||
-        (v == 9'd31) || (v == 9'd63) || (v == 9'd127) || (v == 9'd255);
-  endfunction
-
   logic pool_win_pipe, global_pool_pipe;
-  logic valid_taps_fast_q, valid_taps_p1_fast_q;
   logic [p_input_index_w:0] pool_pixels_m1_q;
-  logic pool_tap_fast_ok, pool_quant_fast_ok;
   logic pool_pixel_has_more_live;
   logic dw_s8_fold_fire;
 
   assign pool_win_pipe = spatial && !depthwise && !global_pool && !c.vector_s16;
   assign global_pool_pipe = global_pool && !c.vector_s16;
-  assign pool_tap_fast_ok = !avg_pool || (dw_in_bounds ? valid_taps_p1_fast_q : valid_taps_fast_q);
-  assign pool_quant_fast_ok = !avg_pool || valid_taps_fast_q;
   assign pool_pixel_has_more_live = (pool_pixel != pool_pixels_m1_q);
   assign dw_s8_fold_fire = (state == vector_engine_control_pkg::DW_EXECUTE) &&
-      !c.vector_s16 && (depthwise || pool_tap_fast_ok) &&
+      !c.vector_s16 && depthwise &&
       dw_tap_advance && tap_last_modulo && position_has_more && !tap_last_zero;
   assign o_dw_fold_fire = dw_s8_fold_fire;
   vector_tap_update_select u_tap_update (
@@ -1614,7 +1597,7 @@ module vector_engine_control #(
             next_compute_index = dw_group_last ? '0 : compute_index_inc_pe;
           end
           if (dw_tap_advance && tap_last_modulo) begin
-            next_state = (depthwise || pool_tap_fast_ok) ?
+            next_state = depthwise ?
                 vector_engine_control_pkg::DW_FINISH : vector_engine_control_pkg::TAP_NEXT;
           end
         end
@@ -1761,8 +1744,6 @@ module vector_engine_control #(
         if (i_s16_pool_active) begin
           if (valid_taps == 0) next_state = vector_engine_control_pkg::FAILED;
           else if (i_s16_pool_done) next_state = vector_engine_control_pkg::OUTPUT_NEXT;
-        end else if (global_pool_pipe && pool_quant_fast_ok) begin
-          next_state = vector_engine_control_pkg::DW_FINISH;
         end else if (!writeback_busy && !dw_work_pending) begin
           if (avg_pool) begin
             next_state = (valid_taps == 0) ?
@@ -1775,23 +1756,12 @@ module vector_engine_control #(
         end
       end
       vector_engine_control_pkg::AVG_START: begin
-        next_state = avg_power_two ?
-            vector_engine_control_pkg::AVG_POWER_DELAY : vector_engine_control_pkg::AVG_WAIT;
-      end
-      vector_engine_control_pkg::AVG_POWER_DELAY: begin
-        next_state = vector_engine_control_pkg::AVG_POWER_CLAMP;
-      end
-      vector_engine_control_pkg::AVG_POWER_CLAMP: begin
-        next_state = vector_engine_control_pkg::AVG_POWER_STORE;
-      end
-      vector_engine_control_pkg::AVG_POWER_STORE: begin
-        next_state = quant_index_has_more ?
-            vector_engine_control_pkg::AVG_START : vector_engine_control_pkg::WRITE_PREP;
+        next_state = vector_engine_control_pkg::AVG_WAIT;
       end
       vector_engine_control_pkg::AVG_WAIT: begin
         if (avg_done) begin
           next_state = quant_index_has_more ?
-              vector_engine_control_pkg::QUANT_INIT : vector_engine_control_pkg::WRITE_PREP;
+              vector_engine_control_pkg::AVG_START : vector_engine_control_pkg::WRITE_PREP;
         end
       end
       vector_engine_control_pkg::POOL_STORE: begin
@@ -1932,13 +1902,12 @@ module vector_engine_control #(
       compute_group_last_q && !global_pool && !spatial && vector_hadamard;
   wire write_commit_add_vec = (state == vector_engine_control_pkg::ADD_MULT) && add_s8 && (add_vec_step_q == add_vec_done_step);
   wire write_commit_add_store = (state == vector_engine_control_pkg::ADD_STORE) && !writeback_busy && !compute_index_has_more;
-  wire write_commit_avg_pow = (state == vector_engine_control_pkg::AVG_POWER_STORE) && !quant_index_has_more;
   wire write_commit_avg_wait = (state == vector_engine_control_pkg::AVG_WAIT) && avg_done && !quant_index_has_more;
   wire write_commit_pool_store = (state == vector_engine_control_pkg::POOL_STORE) && !compute_index_pe_has_more;
   wire write_commit_soft = (state == vector_engine_control_pkg::SOFT_RUN) && soft_done && (soft_error == 2'd0);
   wire write_commit_reduce = (state == vector_engine_control_pkg::VECTOR_REDUCE) && (reduce_index == p_tile_index_w'(p_tile - 1));
   wire write_commit_fire = write_commit_zo_ema || write_commit_hadamard || write_commit_add_vec ||
-      write_commit_add_store || write_commit_avg_pow || write_commit_avg_wait ||
+      write_commit_add_store || write_commit_avg_wait ||
       write_commit_pool_store || write_commit_soft || write_commit_reduce;
   wire [p_active_count_w-1:0] next_active_m1 = (next_active == '0) ? '0 : (next_active - p_active_count_w'(1));
 
@@ -1989,11 +1958,15 @@ module vector_engine_control #(
     end
   end
 
-  // 纯配置载荷、坐标、偏移与数据计数器在任务启动/初始化阶段同步装载，无需异步复位，支持 FDRE 同步清零映射。
+  // 任务配置影子寄存器 c 仅在 IDLE 启动拍锁存，独立于异步复位块。
   always_ff @(posedge clk) begin
     if (state == vector_engine_control_pkg::IDLE && start) begin
       c <= cfg;
     end
+  end
+
+  // 坐标、偏移与数据计数器在任务启动/初始化阶段同步装载，无需异步复位。
+  always_ff @(posedge clk) begin
     if (active_we) begin
       {active_lane_mask, active} <= active_count_value(next_active);
       active_m1_q <= next_active_m1;
@@ -2132,21 +2105,13 @@ module vector_engine_control #(
     if (state == vector_engine_control_pkg::OUTPUT_INIT) begin
       if (global_pool) begin
         valid_taps <= taps;
-        valid_taps_fast_q <= is_fast_avg_taps(taps);
-        valid_taps_p1_fast_q <= is_fast_avg_taps_p1(taps);
       end else begin
         valid_taps <= '0;
-        valid_taps_fast_q <= 1'b0;
-        valid_taps_p1_fast_q <= 1'b1;
       end
     end else if (dw_s8_fold_fire || (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && position_has_more)) begin
       valid_taps <= '0;
-      valid_taps_fast_q <= 1'b0;
-      valid_taps_p1_fast_q <= 1'b1;
     end else if (state == vector_engine_control_pkg::DW_EXECUTE && !dw_s8_fold_fire && dw_tap_advance && pool_win_pipe && dw_in_bounds) begin
       valid_taps <= valid_taps_inc1;
-      valid_taps_fast_q <= valid_taps_p1_fast_q;
-      valid_taps_p1_fast_q <= is_fast_avg_taps_p1(valid_taps_inc1);
     end else if ((state == vector_engine_control_pkg::TAP_CHECK && dw_in_bounds) ||
                  (state == vector_engine_control_pkg::EXECUTE_COMMIT && !zo_ema && compute_group_last_q &&
                   !global_pool && spatial && !tap_last_wide && next_window_valid_q)) begin
@@ -2191,8 +2156,7 @@ module vector_engine_control #(
          ((global_pool && !pool_pixel_has_more_q && !pool_has_more_taps) || (!global_pool && spatial && tap_last_wide))) ||
         (state == vector_engine_control_pkg::TAP_NEXT && tap_last_wide)) begin
       quant_index <= '0;
-    end else if ((state == vector_engine_control_pkg::AVG_POWER_STORE && quant_index_has_more) ||
-                 (state == vector_engine_control_pkg::AVG_WAIT && avg_done && quant_index_has_more)) begin
+    end else if (state == vector_engine_control_pkg::AVG_WAIT && avg_done && quant_index_has_more) begin
       quant_index <= quant_index_inc1;
     end
 
@@ -2208,9 +2172,7 @@ module vector_engine_control #(
       add_multiply_wait <= 1'b1;
     end
 
-    if (state == vector_engine_control_pkg::AVG_START && !avg_power_two) begin
-      avg_negative <= serial_acc_read_data[31];
-    end
+    // avg_negative 保留零驱动（S8 平均池化符号由共享除法器内部处理）。
 
     if (state == vector_engine_control_pkg::VECTOR_INIT) begin
       vector_offset <= 32'd0;

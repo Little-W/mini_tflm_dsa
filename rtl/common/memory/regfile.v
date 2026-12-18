@@ -200,7 +200,7 @@ module regfile #(
     end else begin : g_rtl_storage
 `endif
     // 存储类型由参数给出综合建议，端口行为和读取周期保持一致。
-    (* ram_style = p_ram_style *) logic [p_data_width-1:0] mem [0:p_depth-1];
+    logic [p_data_width-1:0] mem [0:p_depth-1];
 
     // 写入掩码独立控制每个分段，未选中的分段保留原值。
     for (genvar segment = 0; segment < p_segments; segment++) begin : g_mem_write

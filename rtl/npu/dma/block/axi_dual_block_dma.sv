@@ -306,8 +306,8 @@ endmodule
     logic [1:0] fe_slot_window_q;
     logic [SLOT_W-1:0] fe_slot0_slot, fe_slot1_slot;
     logic [CONV_CW-1:0] fe_slot0_row, fe_slot1_row, fe_slot0_col, fe_slot1_col;
-    (* extract_reset = "no" *) logic signed [15:0] fe_slot0_data [WINDOW_LANES];
-    (* extract_reset = "no" *) logic signed [15:0] fe_slot1_data [WINDOW_LANES];
+    logic signed [15:0] fe_slot0_data [WINDOW_LANES];
+    logic signed [15:0] fe_slot1_data [WINDOW_LANES];
     logic [WINDOW_LANES-1:0] fe_slot0_mask, fe_slot1_mask;
     logic fe_slot0_last, fe_slot1_last;
     logic [SLOT_W-1:0] fe_output_slot;
@@ -673,25 +673,26 @@ endmodule
         .o_valid(buffered_wvalid), .i_ready(buffered_wready),
         .o_data({buffered_wdata,buffered_wstrb,buffered_wlast})
     );
+    // u_linear 已内置 4 KiB 写分段与地址对齐，移除冗余 u_write_guard，直连写通道并保留 u_write_data_buffer。
+    assign write_guard_core_idle = 1'b1;
     assign write_guard_idle = write_guard_core_idle && !buffered_wvalid;
 
-    axi_write_page_guard #(.ADDR_W(REG_WIDTH), .DATA_W(BUS_WIDTH),
-        .WRITE_OUTSTANDING(WRITE_OUTSTANDING)) u_write_guard (
-        .clk, .rst_n,
-        .s_awvalid(linear_awvalid), .s_awready(linear_awready),
-        .s_awaddr(linear_awaddr), .s_awlen(linear_awlen),
-        .s_awsize(linear_awsize), .s_awburst(linear_awburst),
-        .s_wvalid(buffered_wvalid), .s_wready(buffered_wready),
-        .s_wdata(buffered_wdata), .s_wstrb(buffered_wstrb), .s_wlast(buffered_wlast),
-        .s_bvalid(linear_bvalid), .s_bready(linear_bready), .s_bresp(linear_bresp),
-        .m_awvalid(m_axi_awvalid), .m_awready(m_axi_awready),
-        .m_awaddr(m_axi_awaddr), .m_awlen(m_axi_awlen),
-        .m_awsize(m_axi_awsize), .m_awburst(m_axi_awburst),
-        .m_wvalid(m_axi_wvalid), .m_wready(m_axi_wready),
-        .m_wdata(m_axi_wdata), .m_wstrb(m_axi_wstrb), .m_wlast(m_axi_wlast),
-        .m_bvalid(m_axi_bvalid), .m_bready(m_axi_bready), .m_bresp(m_axi_bresp),
-        .idle(write_guard_core_idle)
-    );
+    assign m_axi_awvalid   = linear_awvalid;
+    assign linear_awready  = m_axi_awready;
+    assign m_axi_awaddr    = linear_awaddr;
+    assign m_axi_awlen     = linear_awlen;
+    assign m_axi_awsize    = linear_awsize;
+    assign m_axi_awburst   = linear_awburst;
+
+    assign m_axi_wvalid    = buffered_wvalid;
+    assign buffered_wready = m_axi_wready;
+    assign m_axi_wdata     = buffered_wdata;
+    assign m_axi_wstrb     = buffered_wstrb;
+    assign m_axi_wlast     = buffered_wlast;
+
+    assign linear_bvalid   = m_axi_bvalid;
+    assign m_axi_bready    = linear_bready;
+    assign linear_bresp    = m_axi_bresp;
 
     generate if (CONV_SUPPORTED) begin : g_im2col
         conv_im2col_frontend #(
@@ -833,6 +834,9 @@ endmodule
         if (conv_done_r) assert(!fe_output_valid || fe_output_window);
         assert(!(linear_done && conv_done_r));
         if (!wr_busy) assert(write_guard_idle);
+        if (m_axi_awvalid && m_axi_awready)
+            assert(({1'b0, m_axi_awaddr[11:0]} + ((13'(m_axi_awlen) + 13'd1) << m_axi_awsize)) <= 13'd4096)
+                else $error("Linear DMA write burst crosses 4KB boundary");
     end
 `endif
 

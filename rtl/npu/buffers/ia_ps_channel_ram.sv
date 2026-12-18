@@ -16,6 +16,7 @@ module ia_ps_channel_ram #(
     parameter bit p_ia_nonempty_writes = 1'b0,
     parameter bit p_paired_ia_ports = 1'b0,
     parameter bit p_allow_inactive_return_updates = 1'b0,
+    parameter bit p_merged_ps_wr_mux = 1'b0,
     parameter int p_bank_bytes = 8192,
     parameter int p_total_bytes = 65536,
     parameter int p_addr_width = $clog2(p_total_bytes/16),
@@ -49,7 +50,11 @@ module ia_ps_channel_ram #(
     input wire [p_addr_width-1:0] i_sp_wr_addr = '0 /* 跨层 Scratchpad 128 位字写地址 */,
     input wire [127:0] i_sp_wr_data = 128'd0 /* 跨层 Scratchpad 128 位写数据 */,
     input wire [15:0] i_sp_wr_mask = 16'd0 /* 跨层 Scratchpad 16 位逐字节写掩码 */,
-    output wire o_sp_wr_stall /* Scratchpad 写通道与 PS 写通道冲突时的 1-bit 写反压信号 */
+    output wire o_sp_wr_stall /* Scratchpad 写通道与 PS 写通道冲突时的 1-bit 写反压信号 */,
+    input wire [511:0] i_ps_wr_src0 = 512'd0 /* 合并 4:1 写通道源 0 (vector) */,
+    input wire [511:0] i_ps_wr_src1 = 512'd0 /* 合并 4:1 写通道源 1 (matrix) */,
+    input wire [511:0] i_ps_wr_src2 = 512'd0 /* 合并 4:1 写通道源 2 (out_ring) */,
+    input wire [1:0]   i_ps_wr_src_sel = 2'd0 /* 合并 4:1 写通道 PS 源选择 */
 );
     // 内部 logic 驱动信号，通过连续赋值驱动 output wire 端口。
     logic o_capacity_fault_int;
@@ -72,9 +77,9 @@ module ia_ps_channel_ram #(
     localparam int p_idx4 = (p_banks > 4) ? 4 : 0;
 
     logic configured_q;
-    (* max_fanout = 64 *) logic ia_layout_1_q;
-    (* max_fanout = 64 *) logic ia_layout_2_q;
-    (* max_fanout = 64 *) logic ia_layout_4_q;
+    logic ia_layout_1_q;
+    logic ia_layout_2_q;
+    logic ia_layout_4_q;
     logic [p_bank_count_width-1:0] ia_layout_banks;
     logic valid_configuration, access_enabled, memory_access_enabled;
     logic [1:0] ia_read_range, ia_write_range;
@@ -462,7 +467,7 @@ module ia_ps_channel_ram #(
         end
 
         for (genvar sl = 0; sl < p_ps_ret_slices; sl++) begin : g_ps_rd_return
-            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [p_ps_bank_bits-1:0] ps_return_select_slice_q;
+            logic [p_ps_bank_bits-1:0] ps_return_select_slice_q;
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     ps_return_select_slice_q <= '0;
@@ -578,8 +583,24 @@ module ia_ps_channel_ram #(
     for (genvar ch = 0; ch < 4; ch++) begin : g_shared_wr_bus
         wire ps_wr_owns_ch = i_ps_write_en[ch];
         assign ch_wr_addr[ch] = ps_wr_owns_ch ? i_ps_write_addr[ch][p_chunk_bits-1:0] : sp_wr_row;
-        assign ch_wr_data[ch] = ps_wr_owns_ch ? i_ps_write_data[ch] : i_sp_wr_data;
         assign ch_wr_mask[ch] = ps_wr_owns_ch ? 16'hffff : i_sp_wr_mask;
+        if (p_merged_ps_wr_mux) begin : g_merged_wr_data_mux
+            // 单级 4:1 写数据复用（每 bit 映射为 1 个 LUT6），折叠原顶层 3:1 PS 复用与片内 2:1 PS/SP 复用。
+            wire [1:0] wr_src_sel_ch = ps_wr_owns_ch ? i_ps_wr_src_sel : 2'b00;
+            wire unused_legacy_ps_wr_data = ^i_ps_write_data[ch];
+            always_comb begin
+                case (wr_src_sel_ch)
+                    2'b00: ch_wr_data[ch] = i_sp_wr_data;
+                    2'b01: ch_wr_data[ch] = i_ps_wr_src2[ch*128 +: 128];
+                    2'b10: ch_wr_data[ch] = i_ps_wr_src1[ch*128 +: 128];
+                    2'b11: ch_wr_data[ch] = i_ps_wr_src0[ch*128 +: 128];
+                endcase
+            end
+        end else begin : g_legacy_wr_data_mux
+            wire unused_merged_wr_ports = ^{i_ps_wr_src0[ch*128 +: 128], i_ps_wr_src1[ch*128 +: 128],
+                                            i_ps_wr_src2[ch*128 +: 128], i_ps_wr_src_sel};
+            assign ch_wr_data[ch] = ps_wr_owns_ch ? i_ps_write_data[ch] : i_sp_wr_data;
+        end
     end
 
     // Scratchpad 仅映射顶部最多 p_banks-2 块（Bank 0 恒归 IA，至少 1 块归 PS，Bank 1 恒非 Scratchpad）
@@ -589,14 +610,14 @@ module ia_ps_channel_ram #(
 
     for (genvar bank = 1; bank < p_banks; bank++) begin : g_unified_bank
         localparam int p_sp_rel_bank = p_banks - 1 - bank;
-        (* max_fanout = 64 *) wire sp_bank_en = bank_is_scratch[bank];
+        wire sp_bank_en = bank_is_scratch[bank];
         // 将块级 Scratchpad 地址命中提升出 4 通道循环
         wire sp_wr_bank_hit = (sp_wr_rel_bank == p_sp_bank_bits'(p_sp_rel_bank));
         wire sp_rd_bank_hit = (sp_rd_rel_bank == p_sp_bank_bits'(p_sp_rel_bank));
 
         if (bank < p_max_ia_banks) begin : g_ia_ps_sp_bank
             localparam bit p_bank_has_sp = (bank >= 2);
-            (* max_fanout = 64 *) logic ia_selected;
+            logic ia_selected;
             logic [1:0] return_chunk_q;
             logic [127:0] chunk_read_data [4];
             wire bank_sp_en = p_bank_has_sp ? sp_bank_en : 1'b0;
@@ -659,7 +680,8 @@ module ia_ps_channel_ram #(
                     assign ram_i_rd_en   = ia_ps_rd_en;
                     assign ram_i_wr_addr = ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] : i_ps_write_addr[channel][p_chunk_bits-1:0];
                     assign ram_i_rd_addr = ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] : i_ps_read_addr[channel][p_chunk_bits-1:0];
-                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel : i_ps_write_data[channel];
+                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel :
+                        (p_merged_ps_wr_mux ? ch_wr_data[channel] : i_ps_write_data[channel]);
                     assign ram_i_wr_mask = bank_no_sp_wr_mask;
                 end
 
@@ -717,8 +739,8 @@ module ia_ps_channel_ram #(
 
     if (p_max_scratch_banks > 0) begin : g_sp_rd_return_en
         for (genvar sl = 0; sl < p_sp_ret_slices; sl++) begin : g_sp_rd_return
-            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [p_sp_ret_bank_bits-1:0] sp_rd_rel_bank_q;
-            (* equivalent_register_removal = "no", max_fanout = 64 *) logic [1:0]                    sp_rd_chunk_q;
+            logic [p_sp_ret_bank_bits-1:0] sp_rd_rel_bank_q;
+            logic [1:0]                    sp_rd_chunk_q;
 
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
@@ -731,7 +753,7 @@ module ia_ps_channel_ram #(
             end
 
             // 先按块做 4:1 chunk 选择（每块每 bit 严格映射为单个 LUT6），再做块级选择，避免 ABC9 跨级拆成双 LUT5。
-            (* keep = "true" *) logic [p_sp_slice_bits-1:0] sp_bank_chunk_sel [p_max_scratch_banks];
+            logic [p_sp_slice_bits-1:0] sp_bank_chunk_sel [p_max_scratch_banks];
             for (genvar sb_r = 0; sb_r < p_max_scratch_banks; sb_r++) begin : g_sp_chunk_mux
                 assign sp_bank_chunk_sel[sb_r] =
                     sp_bank_chunk_rd_data[sb_r][sp_rd_chunk_q][sl*p_sp_slice_bits +: p_sp_slice_bits];

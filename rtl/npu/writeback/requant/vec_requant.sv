@@ -1020,13 +1020,8 @@ module vec_requant #(
     logic signed [31:0]         rsp_mul_eff  [p_compute_lanes];
     logic [6:0]                 rsp_amt_eff  [p_compute_lanes];
     logic [p_compute_lanes-1:0] rsp_mask_eff;
-    logic signed [15:0]         rsp_offset_eff, rsp_min_eff, rsp_max_eff;
-
     always_comb begin
         rsp_mask_eff   = i_fetch_rsp_is_dw ? i_dw_meta_mask            : rsp_gemm_mask_q;
-        rsp_offset_eff = i_fetch_rsp_is_dw ? sat_s16(i_dw_meta_offset) : dst_offset_r;
-        rsp_min_eff    = i_fetch_rsp_is_dw ? sat_s16(i_dw_meta_min)    : activation_min_r;
-        rsp_max_eff    = i_fetch_rsp_is_dw ? sat_s16(i_dw_meta_max)    : activation_max_r;
         for (int lane = 0; lane < p_compute_lanes; lane++) begin
             if (rsp_use_is_bank_q) begin
                 rsp_mul_eff[lane] = is_bank_mul_rd[lane];
@@ -1043,7 +1038,6 @@ module vec_requant #(
     logic signed [31:0]         in_buf_mul_q  [p_compute_lanes];
     logic [6:0]                 in_buf_amt_q  [p_compute_lanes];
     logic [p_compute_lanes-1:0] in_buf_mask_q;
-    logic signed [15:0]         in_buf_offset_q, in_buf_min_q, in_buf_max_q;
     logic                       in_buf_s16_q, in_buf_row_last_q;
     logic                       in_buf_is_dw_q, in_buf_dw_tag_q;
 
@@ -1051,7 +1045,6 @@ module vec_requant #(
     logic signed [31:0]         skid_mul_q    [p_compute_lanes];
     logic [6:0]                 skid_amt_q    [p_compute_lanes];
     logic [p_compute_lanes-1:0] skid_mask_q;
-    logic signed [15:0]         skid_offset_q, skid_min_q, skid_max_q;
     logic                       skid_s16_q, skid_row_last_q;
     logic                       skid_is_dw_q, skid_dw_tag_q;
 
@@ -1087,9 +1080,6 @@ module vec_requant #(
                 in_buf_amt_q[lane]  <= skid_valid_q ? skid_amt_q[lane]  : rsp_amt_eff[lane];
             end
             in_buf_mask_q     <= skid_valid_q ? skid_mask_q     : rsp_mask_eff;
-            in_buf_offset_q   <= skid_valid_q ? skid_offset_q   : rsp_offset_eff;
-            in_buf_min_q      <= skid_valid_q ? skid_min_q      : rsp_min_eff;
-            in_buf_max_q      <= skid_valid_q ? skid_max_q      : rsp_max_eff;
             in_buf_s16_q      <= skid_valid_q ? skid_s16_q      : rsp_s16_q;
             in_buf_row_last_q <= skid_valid_q ? skid_row_last_q : rsp_row_last_q;
             in_buf_is_dw_q    <= skid_valid_q ? skid_is_dw_q    : i_fetch_rsp_is_dw;
@@ -1104,9 +1094,6 @@ module vec_requant #(
                 skid_amt_q[lane]  <= rsp_amt_eff[lane];
             end
             skid_mask_q     <= rsp_mask_eff;
-            skid_offset_q   <= rsp_offset_eff;
-            skid_min_q      <= rsp_min_eff;
-            skid_max_q      <= rsp_max_eff;
             skid_s16_q      <= rsp_s16_q;
             skid_row_last_q <= rsp_row_last_q;
             skid_is_dw_q    <= i_fetch_rsp_is_dw;
@@ -1117,9 +1104,10 @@ module vec_requant #(
     // 送入 7 级量化流水的有效数据全部由本地寄存头槽 in_buf_*_q 驱动
     wire logic                       in_beat_valid    = in_buf_valid_q;
     wire logic [p_compute_lanes-1:0] in_beat_mask     = in_buf_mask_q;
-    wire logic signed [15:0]         in_beat_offset   = in_buf_offset_q;
-    wire logic signed [15:0]         in_beat_min      = in_buf_min_q;
-    wire logic signed [15:0]         in_beat_max      = in_buf_max_q;
+    // DW 的 offset/min/max 已在 ps_result_ring_bridge 入队时做过 sat_s16 且整层恒定，直接复用省去 96 FFs 与 3 路饱和器。
+    wire logic signed [15:0]         in_beat_offset   = in_buf_is_dw_q ? i_dw_meta_offset[15:0] : dst_offset_r;
+    wire logic signed [15:0]         in_beat_min      = in_buf_is_dw_q ? i_dw_meta_min[15:0]    : activation_min_r;
+    wire logic signed [15:0]         in_beat_max      = in_buf_is_dw_q ? i_dw_meta_max[15:0]    : activation_max_r;
     wire logic                       in_beat_s16      = in_buf_s16_q;
     wire logic                       in_beat_row_last = in_buf_row_last_q;
     wire logic                       in_beat_is_dw    = in_buf_is_dw_q;

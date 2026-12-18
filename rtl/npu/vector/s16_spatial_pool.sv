@@ -17,6 +17,7 @@ module s16_avg_pool_pipelined #(
   input wire i_enable,
   input wire i_abort,
   input wire i_valid,
+  input wire i_s8_mode,
   output wire o_ready,
   input wire signed [31:0] i_sum,
   input wire [p_count_width-1:0] i_count,
@@ -117,11 +118,11 @@ module s16_avg_pool_pipelined #(
           end else begin
             divisor <= i_count;
             remainder <= '0;
-            bits_left <= 6'd32;
+            bits_left <= i_s8_mode ? 6'd16 : 6'd32;
             negative <= i_sum[31];
             activation_min <= i_activation_min;
             activation_max <= i_activation_max;
-            quotient <= sign_op_res[31:0];
+            quotient <= i_s8_mode ? {sign_op_res[15:0], 16'd0} : sign_op_res[31:0];
           end
         end
         DIVIDE: begin
@@ -161,7 +162,7 @@ module s16_avg_pool_parallel #(
   parameter bit p_pipeline = 1'b1,
   localparam int unsigned p_lane_width = p_lanes > 1 ? $clog2(p_lanes) : 1
 ) (
-  input wire clk, rst_n, i_enable, i_abort, i_valid,
+  input wire clk, rst_n, i_enable, i_abort, i_valid, i_s8_mode,
   output wire o_ready,
   input wire signed [31:0] i_sum,
   input wire [p_count_width-1:0] i_count,
@@ -184,7 +185,7 @@ module s16_avg_pool_parallel #(
   for (genvar lane = 0; lane < p_lanes; lane++) begin : g_lane
       s16_avg_pool_pipelined #(.p_max_taps(p_max_taps), .p_count_width(p_count_width)) u_divider (
         .clk(clk), .rst_n(rst_n), .i_enable(i_enable), .i_abort(i_abort),
-        .i_valid(i_valid && (tail == p_lane_width'(lane))), .o_ready(lane_ready[lane]),
+        .i_valid(i_valid && (tail == p_lane_width'(lane))), .i_s8_mode(i_s8_mode), .o_ready(lane_ready[lane]),
         .i_sum(i_sum), .i_count(i_count), .i_activation_min(i_activation_min),
         .i_activation_max(i_activation_max), .o_valid(lane_valid[lane]),
         .i_ready(i_ready && (head == p_lane_width'(lane))), .o_busy(lane_busy[lane]),
@@ -234,7 +235,14 @@ module s16_pool_shared_finish #(
   output wire o_busy,
   output wire signed [15:0] o_data,
   output wire [p_tag_width-1:0] o_tag,
-  output wire o_error
+  output wire o_error,
+  input wire i_s8_avg_valid,
+  input wire signed [31:0] i_s8_avg_sum,
+  input wire [p_count_width-1:0] i_s8_avg_count,
+  input wire signed [15:0] i_s8_avg_min, i_s8_avg_max,
+  input wire i_s8_avg_ready,
+  output wire o_s8_avg_valid,
+  output wire signed [15:0] o_s8_avg_data
 );
   logic mode_average;
   logic [p_pending_width-1:0] pending;
@@ -276,13 +284,21 @@ module s16_pool_shared_finish #(
       max_clamped = i_value[15:0];
   end
 
+  // S8 平均池化在 S16 池化空闲（pending==0）时复用同一串行除法器，20 拍完成 0-LSB 精确舍入与限幅。
+  assign o_s8_avg_valid = (pending == '0) && divider_valid;
+  assign o_s8_avg_data  = divider_data;
   s16_avg_pool_parallel #(.p_max_taps(p_max_taps), .p_count_width(p_count_width),
       .p_lanes(p_dividers), .p_pipeline(1'b1)) u_average (
     .clk(clk), .rst_n(rst_n), .i_enable(i_enable), .i_abort(i_flush),
-    .i_valid(i_valid && i_average && mode_allowed && pending < p_pending_width'(p_dividers)),
-    .o_ready(divider_ready), .i_sum(i_value), .i_count(i_valid_taps),
-    .i_activation_min(i_activation_min), .i_activation_max(i_activation_max),
-    .o_valid(divider_valid), .i_ready(i_ready && mode_average && pending != '0),
+    .i_valid(i_s8_avg_valid || (i_valid && i_average && mode_allowed && pending < p_pending_width'(p_dividers))),
+    .i_s8_mode(i_s8_avg_valid),
+    .o_ready(divider_ready),
+    .i_sum(i_s8_avg_valid ? i_s8_avg_sum : i_value),
+    .i_count(i_s8_avg_valid ? i_s8_avg_count : i_valid_taps),
+    .i_activation_min(i_s8_avg_valid ? i_s8_avg_min : i_activation_min),
+    .i_activation_max(i_s8_avg_valid ? i_s8_avg_max : i_activation_max),
+    .o_valid(divider_valid),
+    .i_ready((pending != '0) ? (i_ready && mode_average) : i_s8_avg_ready),
     .o_busy(divider_busy), .o_data(divider_data), .o_error(divider_error)
   );
 
@@ -671,7 +687,14 @@ module s16_spatial_pool_control #(
   input wire i_ready,
   output wire signed [15:0] o_data,
   output wire [p_window_tag_width+p_index_width-1:0] o_tag,
-  output wire o_last, o_error, o_busy
+  output wire o_last, o_error, o_busy,
+  input wire i_s8_avg_valid,
+  input wire signed [31:0] i_s8_avg_sum,
+  input wire [p_count_width-1:0] i_s8_avg_count,
+  input wire signed [15:0] i_s8_avg_min, i_s8_avg_max,
+  input wire i_s8_avg_ready,
+  output wire o_s8_avg_valid,
+  output wire signed [15:0] o_s8_avg_data
 );
   logic coverage_ok, coverage_fault;
   logic issuing, finish_busy, finish_ready;
@@ -716,7 +739,10 @@ module s16_spatial_pool_control #(
     .i_valid(issuing),.o_ready(finish_ready),.i_average(average_q),.i_value(i_acc_read_data),
     .i_valid_taps(empty_q ? '0 : taps_q),.i_activation_min(min_q),.i_activation_max(max_q),
     .i_tag({window_tag_q,index_q}),.o_valid(o_valid),.i_ready(i_ready),.o_busy(finish_busy),
-    .o_data(o_data),.o_tag(o_tag),.o_error(o_error));
+    .o_data(o_data),.o_tag(o_tag),.o_error(o_error),
+    .i_s8_avg_valid(i_s8_avg_valid),.i_s8_avg_sum(i_s8_avg_sum),.i_s8_avg_count(i_s8_avg_count),
+    .i_s8_avg_min(i_s8_avg_min),.i_s8_avg_max(i_s8_avg_max),.i_s8_avg_ready(i_s8_avg_ready),
+    .o_s8_avg_valid(o_s8_avg_valid),.o_s8_avg_data(o_s8_avg_data));
 
   // 仅发射有效标志保留异步复位，任务配置与通道索引由启动握手同步写入。
   always_ff @(posedge clk or negedge rst_n) begin

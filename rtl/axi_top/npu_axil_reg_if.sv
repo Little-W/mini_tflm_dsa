@@ -240,7 +240,9 @@ module npu_axil_reg_if #(
     localparam logic [6:0] REG_FUSE_OUT_SHIFT     = 7'h5b; // 0x16c, R/W
 
     localparam logic [REG_WIDTH-1:0] NPU_ID          = 32'h4e50_5531;
+`ifndef ASIC_SYNTHESIS
     localparam logic [31:0]          ZO_SEED_RESET   = 32'h2468_ACE1;
+`endif
 
     localparam bit SHARED_CAPABLE = PS_CAPS[4] &&
         (SHARED_BANK_BYTES == 2048 || SHARED_BANK_BYTES == 4096 || SHARED_BANK_BYTES == 8192) &&
@@ -263,22 +265,22 @@ module npu_axil_reg_if #(
     logic                              cfg_vector_s16_int;
     logic [31:0]                       cfg_vector_length_int;
     logic signed [31:0]                cfg_add_input1_multiplier_int;
-    logic signed [31:0]                cfg_add_input1_shift_int;
+    logic signed [6:0]                 cfg_add_input1_shift_int;
     logic signed [31:0]                cfg_add_input2_multiplier_int;
-    logic signed [31:0]                cfg_add_input2_shift_int;
-    logic signed [31:0]                cfg_add_left_shift_int;
+    logic signed [6:0]                 cfg_add_input2_shift_int;
+    logic signed [6:0]                 cfg_add_left_shift_int;
     logic                              cfg_16bits_ia_int;
     logic                              cfg_16x8_int;
     logic                              cfg_dataflow_mode_int;
     logic                              cfg_lhs_tile_packed_int;
     logic                              cfg_rhs_tile_packed_int;
     logic                              use_per_channel_int;
-    logic [REG_WIDTH-1:0]              cfg_ia_reuse_num_int;
-    logic [REG_WIDTH-1:0]              cfg_w_reuse_num_int;
-    logic [REG_WIDTH-1:0]              cfg_row_groups_int;
-    logic [REG_WIDTH-1:0]              cfg_row_tail_tiles_int;
-    logic [REG_WIDTH-1:0]              cfg_col_groups_int;
-    logic [REG_WIDTH-1:0]              cfg_col_tail_tiles_int;
+    logic [15:0]                       cfg_ia_reuse_num_int;
+    logic [15:0]                       cfg_w_reuse_num_int;
+    logic [15:0]                       cfg_row_groups_int;
+    logic [15:0]                       cfg_row_tail_tiles_int;
+    logic [15:0]                       cfg_col_groups_int;
+    logic [15:0]                       cfg_col_tail_tiles_int;
     logic [31:0]                       cfg_ps_control_int;
     localparam int unsigned SHARED_PHYSICAL_BANKS_REG = (SHARED_CAPABLE && SHARED_BANK_BYTES != 0) ?
         (SHARED_TOTAL_BYTES / SHARED_BANK_BYTES) : 0;
@@ -292,19 +294,19 @@ module npu_axil_reg_if #(
     logic [REG_WIDTH-1:0]              rhs_base_int;
     logic [REG_WIDTH-1:0]              dst_base_int;
     logic [REG_WIDTH-1:0]              bias_base_int;
-    logic signed [REG_WIDTH-1:0]       lhs_zp_int;
-    logic signed [REG_WIDTH-1:0]       rhs_zp_int;
-    logic signed [REG_WIDTH-1:0]       dst_zp_int;
+    logic signed [16:0]                lhs_zp_int;
+    logic signed [16:0]                rhs_zp_int;
+    logic signed [16:0]                dst_zp_int;
     logic signed [REG_WIDTH-1:0]       q_mult_pt_int;
-    logic signed [REG_WIDTH-1:0]       q_shift_pt_int;
-    logic [REG_WIDTH-1:0]              k_int;
-    logic [REG_WIDTH-1:0]              n_int;
-    logic [REG_WIDTH-1:0]              m_int;
-    logic [REG_WIDTH-1:0]              lhs_row_stride_b_int;
-    logic [REG_WIDTH-1:0]              rhs_col_stride_b_int;
-    logic [REG_WIDTH-1:0]              dst_row_stride_b_int;
-    logic signed [REG_WIDTH-1:0]       act_min_int;
-    logic signed [REG_WIDTH-1:0]       act_max_int;
+    logic signed [6:0]                 q_shift_pt_int;
+    logic [19:0]                       k_int;
+    logic [19:0]                       n_int;
+    logic [19:0]                       m_int;
+    logic [19:0]                       lhs_row_stride_b_int;
+    logic [19:0]                       rhs_col_stride_b_int;
+    logic [19:0]                       dst_row_stride_b_int;
+    logic signed [16:0]                act_min_int;
+    logic signed [16:0]                act_max_int;
     logic                              cfg_zo_perturb_en_int;
     logic [1:0]                        cfg_zo_vpu_mode_int;
     logic                              zo_seed_load_pulse_int;
@@ -323,21 +325,21 @@ module npu_axil_reg_if #(
 
     // 卷积配置可写字段寄存器（常量控制位 windowed/prefetch_enable/input_s16 直接固定输出，节省 3 FFs）
     logic [31:0]                       conv_input_base_q;
-    logic [15:0]                       conv_input_h_q;
-    logic [15:0]                       conv_input_w_q;
-    logic [15:0]                       conv_input_c_q;
-    logic [15:0]                       conv_group_c_q;
-    logic [15:0]                       conv_group_offset_q;
-    logic [15:0]                       conv_kernel_h_q;
-    logic [15:0]                       conv_kernel_w_q;
-    logic [15:0]                       conv_output_h_q;
-    logic [15:0]                       conv_output_w_q;
-    logic [15:0]                       conv_stride_h_q;
-    logic [15:0]                       conv_stride_w_q;
-    logic [15:0]                       conv_dilation_h_q;
-    logic [15:0]                       conv_dilation_w_q;
-    logic [15:0]                       conv_pad_top_q;
-    logic [15:0]                       conv_pad_left_q;
+    logic [11:0]                       conv_input_h_q;
+    logic [11:0]                       conv_input_w_q;
+    logic [11:0]                       conv_input_c_q;
+    logic [11:0]                       conv_group_c_q;
+    logic [11:0]                       conv_group_offset_q;
+    logic [5:0]                        conv_kernel_h_q;
+    logic [5:0]                        conv_kernel_w_q;
+    logic [11:0]                       conv_output_h_q;
+    logic [11:0]                       conv_output_w_q;
+    logic [5:0]                        conv_stride_h_q;
+    logic [5:0]                        conv_stride_w_q;
+    logic [5:0]                        conv_dilation_h_q;
+    logic [5:0]                        conv_dilation_w_q;
+    logic [5:0]                        conv_pad_top_q;
+    logic [5:0]                        conv_pad_left_q;
     logic signed [15:0]                conv_input_offset_q;
     logic                              conv_bypass_cache_q;
 
@@ -394,29 +396,29 @@ module npu_axil_reg_if #(
     assign cfg_vector_s16            = cfg_vector_s16_int;
     assign cfg_vector_length         = cfg_vector_length_int;
     assign cfg_add_input1_multiplier = cfg_add_input1_multiplier_int;
-    assign cfg_add_input1_shift      = cfg_add_input1_shift_int;
+    assign cfg_add_input1_shift      = $signed({{25{cfg_add_input1_shift_int[6]}}, cfg_add_input1_shift_int});
     assign cfg_add_input2_multiplier = cfg_add_input2_multiplier_int;
-    assign cfg_add_input2_shift      = cfg_add_input2_shift_int;
-    assign cfg_add_left_shift        = cfg_add_left_shift_int;
+    assign cfg_add_input2_shift      = $signed({{25{cfg_add_input2_shift_int[6]}}, cfg_add_input2_shift_int});
+    assign cfg_add_left_shift        = $signed({{25{cfg_add_left_shift_int[6]}}, cfg_add_left_shift_int});
     conv_im2col_pkg::conv_cfg_t cfg_conv_int;
     always_comb begin
         cfg_conv_int                 = '0;
         cfg_conv_int.input_base      = conv_input_base_q;
-        cfg_conv_int.input_h         = conv_input_h_q;
-        cfg_conv_int.input_w         = conv_input_w_q;
-        cfg_conv_int.input_c         = conv_input_c_q;
-        cfg_conv_int.group_c         = conv_group_c_q;
-        cfg_conv_int.group_offset    = conv_group_offset_q;
-        cfg_conv_int.kernel_h        = conv_kernel_h_q;
-        cfg_conv_int.kernel_w        = conv_kernel_w_q;
-        cfg_conv_int.output_h        = conv_output_h_q;
-        cfg_conv_int.output_w        = conv_output_w_q;
-        cfg_conv_int.stride_h        = conv_stride_h_q;
-        cfg_conv_int.stride_w        = conv_stride_w_q;
-        cfg_conv_int.dilation_h      = conv_dilation_h_q;
-        cfg_conv_int.dilation_w      = conv_dilation_w_q;
-        cfg_conv_int.pad_top         = conv_pad_top_q;
-        cfg_conv_int.pad_left        = conv_pad_left_q;
+        cfg_conv_int.input_h         = {4'd0, conv_input_h_q};
+        cfg_conv_int.input_w         = {4'd0, conv_input_w_q};
+        cfg_conv_int.input_c         = {4'd0, conv_input_c_q};
+        cfg_conv_int.group_c         = {4'd0, conv_group_c_q};
+        cfg_conv_int.group_offset    = {4'd0, conv_group_offset_q};
+        cfg_conv_int.kernel_h        = {10'd0, conv_kernel_h_q};
+        cfg_conv_int.kernel_w        = {10'd0, conv_kernel_w_q};
+        cfg_conv_int.output_h        = {4'd0, conv_output_h_q};
+        cfg_conv_int.output_w        = {4'd0, conv_output_w_q};
+        cfg_conv_int.stride_h        = {10'd0, conv_stride_h_q};
+        cfg_conv_int.stride_w        = {10'd0, conv_stride_w_q};
+        cfg_conv_int.dilation_h      = {10'd0, conv_dilation_h_q};
+        cfg_conv_int.dilation_w      = {10'd0, conv_dilation_w_q};
+        cfg_conv_int.pad_top         = {10'd0, conv_pad_top_q};
+        cfg_conv_int.pad_left        = {10'd0, conv_pad_left_q};
         cfg_conv_int.input_offset    = conv_input_offset_q;
         cfg_conv_int.bypass_cache    = conv_bypass_cache_q;
         cfg_conv_int.input_s16       = 1'b0;
@@ -430,12 +432,12 @@ module npu_axil_reg_if #(
     assign cfg_lhs_tile_packed       = cfg_lhs_tile_packed_int;
     assign cfg_rhs_tile_packed       = cfg_rhs_tile_packed_int;
     assign use_per_channel           = use_per_channel_int;
-    assign cfg_ia_reuse_num          = cfg_ia_reuse_num_int;
-    assign cfg_w_reuse_num           = cfg_w_reuse_num_int;
-    assign cfg_row_groups            = cfg_row_groups_int;
-    assign cfg_row_tail_tiles        = cfg_row_tail_tiles_int;
-    assign cfg_col_groups            = cfg_col_groups_int;
-    assign cfg_col_tail_tiles        = cfg_col_tail_tiles_int;
+    assign cfg_ia_reuse_num          = {{(REG_WIDTH-16){1'b0}}, cfg_ia_reuse_num_int};
+    assign cfg_w_reuse_num           = {{(REG_WIDTH-16){1'b0}}, cfg_w_reuse_num_int};
+    assign cfg_row_groups            = {{(REG_WIDTH-16){1'b0}}, cfg_row_groups_int};
+    assign cfg_row_tail_tiles        = {{(REG_WIDTH-16){1'b0}}, cfg_row_tail_tiles_int};
+    assign cfg_col_groups            = {{(REG_WIDTH-16){1'b0}}, cfg_col_groups_int};
+    assign cfg_col_tail_tiles        = {{(REG_WIDTH-16){1'b0}}, cfg_col_tail_tiles_int};
     assign cfg_ps_control            = cfg_ps_control_int;
     assign cfg_shared_ia_banks       = 32'(cfg_shared_ia_banks_q);
     assign cfg_shared_scratch_banks  = SHARED_CAPABLE ? 32'(cfg_shared_scratch_banks_q) : 32'd0;
@@ -444,19 +446,19 @@ module npu_axil_reg_if #(
     assign rhs_base                  = rhs_base_int;
     assign dst_base                  = dst_base_int;
     assign bias_base                 = bias_base_int;
-    assign lhs_zp                    = lhs_zp_int;
-    assign rhs_zp                    = rhs_zp_int;
-    assign dst_zp                    = dst_zp_int;
+    assign lhs_zp                    = $signed({{(REG_WIDTH-17){lhs_zp_int[16]}}, lhs_zp_int});
+    assign rhs_zp                    = $signed({{(REG_WIDTH-17){rhs_zp_int[16]}}, rhs_zp_int});
+    assign dst_zp                    = $signed({{(REG_WIDTH-17){dst_zp_int[16]}}, dst_zp_int});
     assign q_mult_pt                 = q_mult_pt_int;
-    assign q_shift_pt                = q_shift_pt_int;
-    assign k                         = k_int;
-    assign n                         = n_int;
-    assign m                         = m_int;
-    assign lhs_row_stride_b          = lhs_row_stride_b_int;
-    assign rhs_col_stride_b          = rhs_col_stride_b_int;
-    assign dst_row_stride_b          = dst_row_stride_b_int;
-    assign act_min                   = act_min_int;
-    assign act_max                   = act_max_int;
+    assign q_shift_pt                = $signed({{(REG_WIDTH-7){q_shift_pt_int[6]}}, q_shift_pt_int});
+    assign k                         = {{(REG_WIDTH-20){1'b0}}, k_int};
+    assign n                         = {{(REG_WIDTH-20){1'b0}}, n_int};
+    assign m                         = {{(REG_WIDTH-20){1'b0}}, m_int};
+    assign lhs_row_stride_b          = {{(REG_WIDTH-20){1'b0}}, lhs_row_stride_b_int};
+    assign rhs_col_stride_b          = {{(REG_WIDTH-20){1'b0}}, rhs_col_stride_b_int};
+    assign dst_row_stride_b          = {{(REG_WIDTH-20){1'b0}}, dst_row_stride_b_int};
+    assign act_min                   = $signed({{(REG_WIDTH-17){act_min_int[16]}}, act_min_int});
+    assign act_max                   = $signed({{(REG_WIDTH-17){act_max_int[16]}}, act_max_int});
     assign cfg_zo_perturb_en         = cfg_zo_perturb_en_int;
     assign cfg_zo_vpu_mode           = cfg_zo_vpu_mode_int;
     assign zo_seed_load_pulse        = zo_seed_load_pulse_int;
@@ -688,42 +690,42 @@ module npu_axil_reg_if #(
                 REG_RHS_BASE:          read_data_next = rhs_base_int;
                 REG_DST_BASE:          read_data_next = dst_base_int;
                 REG_BIAS_BASE:         read_data_next = bias_base_int;
-                REG_K:                 read_data_next = k_int;
-                REG_N:                 read_data_next = n_int;
-                REG_M:                 read_data_next = m_int;
-                REG_LHS_STRIDE_B:      read_data_next = lhs_row_stride_b_int;
-                REG_RHS_STRIDE_B:      read_data_next = rhs_col_stride_b_int;
-                REG_DST_STRIDE_B:      read_data_next = dst_row_stride_b_int;
-                REG_LHS_ZP:            read_data_next = lhs_zp_int;
-                REG_RHS_ZP:            read_data_next = rhs_zp_int;
-                REG_DST_ZP:            read_data_next = dst_zp_int;
-                REG_Q_MULT:            read_data_next = q_mult_pt_int;
-                REG_Q_SHIFT:           read_data_next = q_shift_pt_int;
-                REG_ACT_MIN:           read_data_next = act_min_int;
-                REG_ACT_MAX:           read_data_next = act_max_int;
-                REG_IA_REUSE:          read_data_next = cfg_ia_reuse_num_int;
-                REG_W_REUSE:           read_data_next = cfg_w_reuse_num_int;
-                REG_ROW_GROUPS:        read_data_next = cfg_row_groups_int;
-                REG_ROW_TAIL_TILES:    read_data_next = cfg_row_tail_tiles_int;
-                REG_COL_GROUPS:        read_data_next = cfg_col_groups_int;
-                REG_COL_TAIL_TILES:    read_data_next = cfg_col_tail_tiles_int;
+                REG_K:                 read_data_next = k;
+                REG_N:                 read_data_next = n;
+                REG_M:                 read_data_next = m;
+                REG_LHS_STRIDE_B:      read_data_next = lhs_row_stride_b;
+                REG_RHS_STRIDE_B:      read_data_next = rhs_col_stride_b;
+                REG_DST_STRIDE_B:      read_data_next = dst_row_stride_b;
+                REG_LHS_ZP:            read_data_next = lhs_zp;
+                REG_RHS_ZP:            read_data_next = rhs_zp;
+                REG_DST_ZP:            read_data_next = dst_zp;
+                REG_Q_MULT:            read_data_next = q_mult_pt;
+                REG_Q_SHIFT:           read_data_next = q_shift_pt;
+                REG_ACT_MIN:           read_data_next = act_min;
+                REG_ACT_MAX:           read_data_next = act_max;
+                REG_IA_REUSE:          read_data_next = cfg_ia_reuse_num;
+                REG_W_REUSE:           read_data_next = cfg_w_reuse_num;
+                REG_ROW_GROUPS:        read_data_next = cfg_row_groups;
+                REG_ROW_TAIL_TILES:    read_data_next = cfg_row_tail_tiles;
+                REG_COL_GROUPS:        read_data_next = cfg_col_groups;
+                REG_COL_TAIL_TILES:    read_data_next = cfg_col_tail_tiles;
                 REG_CONV_INPUT_BASE:   read_data_next = conv_input_base_q;
-                REG_CONV_INPUT_HW:     read_data_next = {conv_input_w_q, conv_input_h_q};
-                REG_CONV_CHANNELS:     read_data_next = {conv_group_c_q, conv_input_c_q};
-                REG_CONV_GROUP_OFFSET: read_data_next = {16'b0, conv_group_offset_q};
-                REG_CONV_KERNEL_HW:    read_data_next = {conv_kernel_w_q, conv_kernel_h_q};
-                REG_CONV_OUTPUT_HW:    read_data_next = {conv_output_w_q, conv_output_h_q};
-                REG_CONV_STRIDE_HW:    read_data_next = {conv_stride_w_q, conv_stride_h_q};
-                REG_CONV_DILATION_HW:  read_data_next = {conv_dilation_w_q, conv_dilation_h_q};
-                REG_CONV_PAD_TL:       read_data_next = {conv_pad_left_q, conv_pad_top_q};
+                REG_CONV_INPUT_HW:     read_data_next = {4'd0, conv_input_w_q, 4'd0, conv_input_h_q};
+                REG_CONV_CHANNELS:     read_data_next = {4'd0, conv_group_c_q, 4'd0, conv_input_c_q};
+                REG_CONV_GROUP_OFFSET: read_data_next = {20'd0, conv_group_offset_q};
+                REG_CONV_KERNEL_HW:    read_data_next = {10'd0, conv_kernel_w_q, 10'd0, conv_kernel_h_q};
+                REG_CONV_OUTPUT_HW:    read_data_next = {4'd0, conv_output_w_q, 4'd0, conv_output_h_q};
+                REG_CONV_STRIDE_HW:    read_data_next = {10'd0, conv_stride_w_q, 10'd0, conv_stride_h_q};
+                REG_CONV_DILATION_HW:  read_data_next = {10'd0, conv_dilation_w_q, 10'd0, conv_dilation_h_q};
+                REG_CONV_PAD_TL:       read_data_next = {10'd0, conv_pad_left_q, 10'd0, conv_pad_top_q};
                 REG_CONV_INPUT_OFFSET: read_data_next = {{16{conv_input_offset_q[15]}}, conv_input_offset_q};
                 REG_VECTOR_OP:         read_data_next = {23'b0, cfg_vector_s16_int, 4'b0, cfg_vector_op_int};
                 REG_VECTOR_LENGTH:     read_data_next = cfg_vector_length_int;
                 REG_ADD_INPUT1_MULT:   read_data_next = cfg_add_input1_multiplier_int;
-                REG_ADD_INPUT1_SHIFT:  read_data_next = cfg_add_input1_shift_int;
+                REG_ADD_INPUT1_SHIFT:  read_data_next = cfg_add_input1_shift;
                 REG_ADD_INPUT2_MULT:   read_data_next = cfg_add_input2_multiplier_int;
-                REG_ADD_INPUT2_SHIFT:  read_data_next = cfg_add_input2_shift_int;
-                REG_ADD_LEFT_SHIFT:    read_data_next = cfg_add_left_shift_int;
+                REG_ADD_INPUT2_SHIFT:  read_data_next = cfg_add_input2_shift;
+                REG_ADD_LEFT_SHIFT:    read_data_next = cfg_add_left_shift;
                 REG_PS_CONTROL:        read_data_next = cfg_ps_control_int;
                 REG_ZO_CTRL:           read_data_next = {8'd0, cfg_zo_mu_sel_int, cfg_zo_coord_en_int, cfg_zo_h_idx_int,
                                                          cfg_zo_num_classes_int, cfg_zo_target_cls_int,
@@ -976,11 +978,9 @@ module npu_axil_reg_if #(
         end
     end
 
-    // 非零复位及未入影子的控制/命令寄存器：保留同步复位（FDRE/FDSE），其余 FUSE 载荷移入无复位块
+    // 非零复位及控制/计数寄存器：保留同步复位（FDRE/FDSE），写后读载荷寄存器移入无复位块
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            cfg_zo_seed_int     <= ZO_SEED_RESET;
-            cmd_base_addr_q     <= 32'd0;
             cmd_count_q         <= 16'd0;
             cfg_fuse_add_en_q   <= 1'b0;
             cfg_fuse_out_zp_q   <= 8'sd0;
@@ -988,12 +988,7 @@ module npu_axil_reg_if #(
             cfg_fuse_act_max_q  <= 8'sd127;
         end else begin
             if (write_commit && !npu_busy_q && !i_cmd_busy) begin
-                if (axil_wr_is_cmd_base) begin
-                    if (axil_wr_strb[0]) cmd_base_addr_q[7:0]   <= axil_wr_data[7:0];
-                    if (axil_wr_strb[1]) cmd_base_addr_q[15:8]  <= axil_wr_data[15:8];
-                    if (axil_wr_strb[2]) cmd_base_addr_q[23:16] <= axil_wr_data[23:16];
-                    if (axil_wr_strb[3]) cmd_base_addr_q[31:24] <= axil_wr_data[31:24];
-                end else if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
+                if (axil_wr_is_cmd_ctrl && !axil_cmd_start_reject) begin
                     if (axil_wr_strb[2]) cmd_count_q[7:0]  <= axil_wr_data[23:16];
                     if (axil_wr_strb[3]) cmd_count_q[15:8] <= axil_wr_data[31:24];
                 end
@@ -1001,12 +996,6 @@ module npu_axil_reg_if #(
 
             if (wr_cfg_en) begin
                 case (wr_idx)
-                    REG_ZO_SEED: begin
-                        if (wr_strb[0]) cfg_zo_seed_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_zo_seed_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_zo_seed_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_zo_seed_int[31:24] <= wr_data[31:24];
-                    end
                     REG_FUSE_CTRL: begin
                         if (wr_strb[0]) cfg_fuse_add_en_q  <= wr_data[0];
                         if (wr_strb[1]) cfg_fuse_out_zp_q  <= $signed(wr_data[15:8]);
@@ -1048,6 +1037,13 @@ module npu_axil_reg_if #(
             rdata_q <= read_data_next;
         end
 
+        if (write_commit && !npu_busy_q && !i_cmd_busy && axil_wr_is_cmd_base) begin
+            if (axil_wr_strb[0]) cmd_base_addr_q[7:0]   <= axil_wr_data[7:0];
+            if (axil_wr_strb[1]) cmd_base_addr_q[15:8]  <= axil_wr_data[15:8];
+            if (axil_wr_strb[2]) cmd_base_addr_q[23:16] <= axil_wr_data[23:16];
+            if (axil_wr_strb[3]) cmd_base_addr_q[31:24] <= axil_wr_data[31:24];
+        end
+
         if (wr_cfg_en) begin
             case (wr_idx)
                     REG_LHS_BASE: begin
@@ -1077,56 +1073,47 @@ module npu_axil_reg_if #(
                     REG_K: begin
                         if (wr_strb[0]) k_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) k_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) k_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) k_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) k_int[19:16] <= wr_data[19:16];
                     end
                     REG_N: begin
                         if (wr_strb[0]) n_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) n_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) n_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) n_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) n_int[19:16] <= wr_data[19:16];
                     end
                     REG_M: begin
                         if (wr_strb[0]) m_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) m_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) m_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) m_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) m_int[19:16] <= wr_data[19:16];
                     end
                     REG_LHS_STRIDE_B: begin
                         if (wr_strb[0]) lhs_row_stride_b_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) lhs_row_stride_b_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) lhs_row_stride_b_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) lhs_row_stride_b_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) lhs_row_stride_b_int[19:16] <= wr_data[19:16];
                     end
                     REG_RHS_STRIDE_B: begin
                         if (wr_strb[0]) rhs_col_stride_b_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) rhs_col_stride_b_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) rhs_col_stride_b_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) rhs_col_stride_b_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) rhs_col_stride_b_int[19:16] <= wr_data[19:16];
                     end
                     REG_DST_STRIDE_B: begin
                         if (wr_strb[0]) dst_row_stride_b_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) dst_row_stride_b_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) dst_row_stride_b_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) dst_row_stride_b_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[2]) dst_row_stride_b_int[19:16] <= wr_data[19:16];
                     end
                     REG_LHS_ZP: begin
-                        if (wr_strb[0]) lhs_zp_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) lhs_zp_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) lhs_zp_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) lhs_zp_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) lhs_zp_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) lhs_zp_int[15:8] <= wr_data[15:8];
+                        if (wr_strb[2]) lhs_zp_int[16]   <= wr_data[16];
                     end
                     REG_RHS_ZP: begin
-                        if (wr_strb[0]) rhs_zp_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) rhs_zp_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) rhs_zp_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) rhs_zp_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) rhs_zp_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) rhs_zp_int[15:8] <= wr_data[15:8];
+                        if (wr_strb[2]) rhs_zp_int[16]   <= wr_data[16];
                     end
                     REG_DST_ZP: begin
-                        if (wr_strb[0]) dst_zp_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) dst_zp_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) dst_zp_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) dst_zp_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) dst_zp_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) dst_zp_int[15:8] <= wr_data[15:8];
+                        if (wr_strb[2]) dst_zp_int[16]   <= wr_data[16];
                     end
                     REG_Q_MULT: begin
                         if (wr_strb[0]) q_mult_pt_int[7:0]   <= wr_data[7:0];
@@ -1135,58 +1122,41 @@ module npu_axil_reg_if #(
                         if (wr_strb[3]) q_mult_pt_int[31:24] <= wr_data[31:24];
                     end
                     REG_Q_SHIFT: begin
-                        if (wr_strb[0]) q_shift_pt_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) q_shift_pt_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) q_shift_pt_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) q_shift_pt_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) q_shift_pt_int <= $signed(wr_data[6:0]);
                     end
                     REG_ACT_MIN: begin
-                        if (wr_strb[0]) act_min_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) act_min_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) act_min_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) act_min_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) act_min_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) act_min_int[15:8] <= wr_data[15:8];
+                        if (wr_strb[2]) act_min_int[16]   <= wr_data[16];
                     end
                     REG_ACT_MAX: begin
-                        if (wr_strb[0]) act_max_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) act_max_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) act_max_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) act_max_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) act_max_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) act_max_int[15:8] <= wr_data[15:8];
+                        if (wr_strb[2]) act_max_int[16]   <= wr_data[16];
                     end
                     REG_IA_REUSE: begin
-                        if (wr_strb[0]) cfg_ia_reuse_num_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_ia_reuse_num_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_ia_reuse_num_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_ia_reuse_num_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_ia_reuse_num_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_ia_reuse_num_int[15:8] <= wr_data[15:8];
                     end
                     REG_W_REUSE: begin
-                        if (wr_strb[0]) cfg_w_reuse_num_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_w_reuse_num_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_w_reuse_num_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_w_reuse_num_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_w_reuse_num_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_w_reuse_num_int[15:8] <= wr_data[15:8];
                     end
                     REG_ROW_GROUPS: begin
-                        if (wr_strb[0]) cfg_row_groups_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_row_groups_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_row_groups_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_row_groups_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_row_groups_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_row_groups_int[15:8] <= wr_data[15:8];
                     end
                     REG_ROW_TAIL_TILES: begin
-                        if (wr_strb[0]) cfg_row_tail_tiles_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_row_tail_tiles_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_row_tail_tiles_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_row_tail_tiles_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_row_tail_tiles_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_row_tail_tiles_int[15:8] <= wr_data[15:8];
                     end
                     REG_COL_GROUPS: begin
-                        if (wr_strb[0]) cfg_col_groups_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_col_groups_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_col_groups_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_col_groups_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_col_groups_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_col_groups_int[15:8] <= wr_data[15:8];
                     end
                     REG_COL_TAIL_TILES: begin
-                        if (wr_strb[0]) cfg_col_tail_tiles_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_col_tail_tiles_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_col_tail_tiles_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_col_tail_tiles_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_col_tail_tiles_int[7:0]  <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_col_tail_tiles_int[15:8] <= wr_data[15:8];
                     end
                     REG_CONV_INPUT_BASE: begin
                         if (wr_strb[0]) conv_input_base_q[7:0]   <= wr_data[7:0];
@@ -1196,49 +1166,41 @@ module npu_axil_reg_if #(
                     end
                     REG_CONV_INPUT_HW: begin
                         if (wr_strb[0]) conv_input_h_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_input_h_q[15:8] <= wr_data[15:8];
+                        if (wr_strb[1]) conv_input_h_q[11:8] <= wr_data[11:8];
                         if (wr_strb[2]) conv_input_w_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_input_w_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[3]) conv_input_w_q[11:8] <= wr_data[27:24];
                     end
                     REG_CONV_CHANNELS: begin
                         if (wr_strb[0]) conv_input_c_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_input_c_q[15:8] <= wr_data[15:8];
+                        if (wr_strb[1]) conv_input_c_q[11:8] <= wr_data[11:8];
                         if (wr_strb[2]) conv_group_c_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_group_c_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[3]) conv_group_c_q[11:8] <= wr_data[27:24];
                     end
                     REG_CONV_GROUP_OFFSET: begin
                         if (wr_strb[0]) conv_group_offset_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_group_offset_q[15:8] <= wr_data[15:8];
+                        if (wr_strb[1]) conv_group_offset_q[11:8] <= wr_data[11:8];
                     end
                     REG_CONV_KERNEL_HW: begin
-                        if (wr_strb[0]) conv_kernel_h_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_kernel_h_q[15:8] <= wr_data[15:8];
-                        if (wr_strb[2]) conv_kernel_w_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_kernel_w_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[0]) conv_kernel_h_q <= wr_data[5:0];
+                        if (wr_strb[2]) conv_kernel_w_q <= wr_data[21:16];
                     end
                     REG_CONV_OUTPUT_HW: begin
                         if (wr_strb[0]) conv_output_h_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_output_h_q[15:8] <= wr_data[15:8];
+                        if (wr_strb[1]) conv_output_h_q[11:8] <= wr_data[11:8];
                         if (wr_strb[2]) conv_output_w_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_output_w_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[3]) conv_output_w_q[11:8] <= wr_data[27:24];
                     end
                     REG_CONV_STRIDE_HW: begin
-                        if (wr_strb[0]) conv_stride_h_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_stride_h_q[15:8] <= wr_data[15:8];
-                        if (wr_strb[2]) conv_stride_w_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_stride_w_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[0]) conv_stride_h_q <= wr_data[5:0];
+                        if (wr_strb[2]) conv_stride_w_q <= wr_data[21:16];
                     end
                     REG_CONV_DILATION_HW: begin
-                        if (wr_strb[0]) conv_dilation_h_q[7:0]  <= wr_data[7:0];
-                        if (wr_strb[1]) conv_dilation_h_q[15:8] <= wr_data[15:8];
-                        if (wr_strb[2]) conv_dilation_w_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_dilation_w_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[0]) conv_dilation_h_q <= wr_data[5:0];
+                        if (wr_strb[2]) conv_dilation_w_q <= wr_data[21:16];
                     end
                     REG_CONV_PAD_TL: begin
-                        if (wr_strb[0]) conv_pad_top_q[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) conv_pad_top_q[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) conv_pad_left_q[7:0]  <= wr_data[23:16];
-                        if (wr_strb[3]) conv_pad_left_q[15:8] <= wr_data[31:24];
+                        if (wr_strb[0]) conv_pad_top_q  <= wr_data[5:0];
+                        if (wr_strb[2]) conv_pad_left_q <= wr_data[21:16];
                     end
                     REG_CONV_INPUT_OFFSET: begin
                         if (wr_strb[0]) conv_input_offset_q[7:0]  <= wr_data[7:0];
@@ -1257,10 +1219,7 @@ module npu_axil_reg_if #(
                         if (wr_strb[3]) cfg_add_input1_multiplier_int[31:24] <= wr_data[31:24];
                     end
                     REG_ADD_INPUT1_SHIFT: begin
-                        if (wr_strb[0]) cfg_add_input1_shift_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_add_input1_shift_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_add_input1_shift_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_add_input1_shift_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_add_input1_shift_int <= $signed(wr_data[6:0]);
                     end
                     REG_ADD_INPUT2_MULT: begin
                         if (wr_strb[0]) cfg_add_input2_multiplier_int[7:0]   <= wr_data[7:0];
@@ -1269,22 +1228,22 @@ module npu_axil_reg_if #(
                         if (wr_strb[3]) cfg_add_input2_multiplier_int[31:24] <= wr_data[31:24];
                     end
                     REG_ADD_INPUT2_SHIFT: begin
-                        if (wr_strb[0]) cfg_add_input2_shift_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_add_input2_shift_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_add_input2_shift_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_add_input2_shift_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_add_input2_shift_int <= $signed(wr_data[6:0]);
                     end
                     REG_ADD_LEFT_SHIFT: begin
-                        if (wr_strb[0]) cfg_add_left_shift_int[7:0]   <= wr_data[7:0];
-                        if (wr_strb[1]) cfg_add_left_shift_int[15:8]  <= wr_data[15:8];
-                        if (wr_strb[2]) cfg_add_left_shift_int[23:16] <= wr_data[23:16];
-                        if (wr_strb[3]) cfg_add_left_shift_int[31:24] <= wr_data[31:24];
+                        if (wr_strb[0]) cfg_add_left_shift_int <= $signed(wr_data[6:0]);
                     end
                     REG_PS_CONTROL: begin
                         if (wr_strb[0]) cfg_ps_control_int[7:0]   <= wr_data[7:0];
                         if (wr_strb[1]) cfg_ps_control_int[15:8]  <= wr_data[15:8];
                         if (wr_strb[2]) cfg_ps_control_int[23:16] <= wr_data[23:16];
                         if (wr_strb[3]) cfg_ps_control_int[31:24] <= wr_data[31:24];
+                    end
+                    REG_ZO_SEED: begin
+                        if (wr_strb[0]) cfg_zo_seed_int[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) cfg_zo_seed_int[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) cfg_zo_seed_int[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) cfg_zo_seed_int[31:24] <= wr_data[31:24];
                     end
                     REG_ZO_SCALAR: begin
                         if (wr_strb[0]) cfg_zo_diff_i8_int        <= wr_data[7:0];

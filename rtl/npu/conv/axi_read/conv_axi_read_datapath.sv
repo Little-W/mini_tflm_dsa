@@ -208,41 +208,34 @@ initial begin
   logic [COUNT_W-1:0] left_bytes;
   logic [BEAT_W-1:0] beats_left;
   logic [BUS_SHIFT:0] beat_bytes;
-  logic [1:0][11:0] candidate_addr;
-  logic [1:0][COUNT_W-1:0] candidate_bytes;
-  logic [1:0][BEAT_W-1:0] candidate_beats;
-  logic [1:0][7:0] candidate_arlen;
+  logic cand_use_cursor;
+  logic [11:0] candidate_addr;
+  logic [COUNT_W-1:0] candidate_bytes;
+  logic [BEAT_W-1:0] candidate_beats;
+  logic [7:0] candidate_arlen;
   logic finishing_span, forward_ar;
-  logic [31:0] cursor_increment, cursor_advance;
-  logic [16:0] cursor_low_sum, cursor_high_zero, cursor_high_one;
-  logic [31:0] araddr_q;
+  logic [31:0] cursor_advance;
   logic [7:0] arlen_q;
   logic [2:0] arsize_q;
-  // 高半地址的两种进位结果并行计算，低半进位仅选择最终高半地址。
-  assign cursor_increment = 32'(beat_bytes);
-  assign cursor_low_sum = {1'b0, cursor[15:0]} + {1'b0, cursor_increment[15:0]};
-  assign cursor_high_zero = {1'b0, cursor[31:16]} + {1'b0, cursor_increment[31:16]};
-  assign cursor_high_one = {1'b0, cursor[31:16]} + {1'b0, cursor_increment[31:16]} + 17'd1;
-  assign cursor_advance = {cursor_low_sum[16] ? cursor_high_one[15:0] : cursor_high_zero[15:0],
-                           cursor_low_sum[15:0]};
-  assign candidate_addr[0] = req_addr[11:0];
-  assign candidate_addr[1] = cursor[11:0];
-  assign candidate_bytes[0] = COUNT_W'(req_bytes);
-  assign candidate_bytes[1] = left_bytes;
-  // 新请求与当前区间分别计算页余量和突发长度，返回握手仅选择已计算的结果。
-  for (genvar candidate = 0; candidate < 2; candidate++) begin : g_burst_candidate
+  assign cursor_advance = cursor + 32'(beat_bytes);
+  // PREP 与新请求接收（IDLE/DATA末拍）互斥，共享单份页余量与突发长度计算。
+  assign cand_use_cursor = (state == PREP);
+  assign candidate_addr  = cand_use_cursor ? cursor[11:0] : req_addr[11:0];
+  assign candidate_bytes = cand_use_cursor ? left_bytes   : COUNT_W'(req_bytes);
+  if (1'b1) begin : g_burst_candidate
     logic [WORD_W-1:0] nwords;
     logic [BEAT_W-1:0] burst_beats;
     logic [p_page_low_width:0] page_low_bytes;
     logic [BEAT_W:0] page_low_words;
     logic near_page_end;
-    assign nwords = WORD_W'(candidate_bytes[candidate] >> BUS_SHIFT);
-    // 低位减法保留扩展位，覆盖窄读取产生的非整字页余量。
+    logic [BEAT_W-1:0] page_word_complement;
+    logic [7:0] page_arlen, burst_arlen;
+    assign nwords = WORD_W'(candidate_bytes >> BUS_SHIFT);
     assign page_low_bytes = {1'b1, {p_page_low_width{1'b0}}} -
-        {1'b0, candidate_addr[candidate][p_page_low_width-1:0]};
+        {1'b0, candidate_addr[p_page_low_width-1:0]};
     assign page_low_words = (BEAT_W+1)'(page_low_bytes >> BUS_SHIFT);
     if (p_page_low_width < 12) begin : g_page_prefix
-      assign near_page_end = &candidate_addr[candidate][11:p_page_low_width];
+      assign near_page_end = &candidate_addr[11:p_page_low_width];
     end else begin : g_complete_page
       assign near_page_end = 1'b1;
     end
@@ -251,22 +244,18 @@ initial begin
     end else begin : g_limited_word_range
       assign burst_beats = nwords>WORD_W'(BURST_LIMIT) ? BEAT_W'(BURST_LIMIT) : BEAT_W'(nwords);
     end
-    assign candidate_beats[candidate] = near_page_end && {1'b0, burst_beats} > page_low_words ?
+    assign candidate_beats = near_page_end && {1'b0, burst_beats} > page_low_words ?
         BEAT_W'(page_low_words) : burst_beats;
-    logic [BEAT_W-1:0] page_word_complement;
-    logic [7:0] page_arlen, burst_arlen;
-    // 页末突发编码与请求突发编码并行准备，长度选择后直接保存编码。
-    // 非整字起点的页余量向下取整，保留窄读取所需的边界行为。
-    assign page_word_complement = BEAT_W'({~candidate_addr[candidate][p_page_low_width-1:BUS_SHIFT]});
-    assign page_arlen = candidate_addr[candidate][BUS_SHIFT-1:0] == 0 ?
+    assign page_word_complement = BEAT_W'({~candidate_addr[p_page_low_width-1:BUS_SHIFT]});
+    assign page_arlen = candidate_addr[BUS_SHIFT-1:0] == 0 ?
         8'(page_word_complement) : 8'((BEAT_W+1)'(page_word_complement) - 1'b1);
     assign burst_arlen = 8'(burst_beats - 1'b1);
     always_comb begin
-      candidate_arlen[candidate] = near_page_end && {1'b0, burst_beats} > page_low_words ?
+      candidate_arlen = near_page_end && {1'b0, burst_beats} > page_low_words ?
           page_arlen : burst_arlen;
 `ifndef SYNTHESIS
-      if ((^{candidate_addr[candidate], candidate_bytes[candidate]}) === 1'bx)
-        candidate_arlen[candidate] = 8'(candidate_beats[candidate] - 1'b1);
+      if ((^{candidate_addr, candidate_bytes}) === 1'bx)
+        candidate_arlen = 8'(candidate_beats - 1'b1);
 `endif
     end
   end
@@ -274,9 +263,9 @@ initial begin
   assign req_ready = state == IDLE || finishing_span;
   assign forward_ar = finishing_span && req_valid;
   assign arvalid = state == AR || forward_ar;
-  assign araddr = forward_ar ? req_addr : araddr_q;
+  assign araddr = forward_ar ? req_addr : cursor;
   assign arlen = forward_ar ?
-    ((req_addr[BUS_SHIFT-1:0] != 0 || req_bytes < 16'(BUS_BYTES)) ? 8'd0 : candidate_arlen[0]) : arlen_q;
+    ((req_addr[BUS_SHIFT-1:0] != 0 || req_bytes < 16'(BUS_BYTES)) ? 8'd0 : candidate_arlen) : arlen_q;
   assign arsize = forward_ar ?
     ((req_addr[BUS_SHIFT-1:0] != 0 || req_bytes < 16'(BUS_BYTES)) ? 3'd0 : 3'(BUS_SHIFT)) : arsize_q;
   assign arburst = 2'b01;
@@ -290,26 +279,25 @@ initial begin
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       state <= IDLE; cursor <= 0; left_bytes <= 0; beats_left <= 0;
-      beat_bytes <= 0; araddr_q <= 0; arlen_q <= 0; arsize_q <= 0;
+      beat_bytes <= 0; arlen_q <= 0; arsize_q <= 0;
     end else begin
       if (req_valid && req_ready) begin
-          cursor <= req_addr; left_bytes <= COUNT_W'(req_bytes); araddr_q <= req_addr;
+          cursor <= req_addr; left_bytes <= COUNT_W'(req_bytes);
           if (req_addr[BUS_SHIFT-1:0] != 0 || req_bytes < 16'(BUS_BYTES)) begin
             arsize_q <= 0; arlen_q <= 0; beats_left <= 1; beat_bytes <= 1;
           end else begin
-            arsize_q <= 3'(BUS_SHIFT); arlen_q <= candidate_arlen[0];
-            beats_left <= candidate_beats[0]; beat_bytes <= (BUS_SHIFT+1)'(BUS_BYTES);
+            arsize_q <= 3'(BUS_SHIFT); arlen_q <= candidate_arlen;
+            beats_left <= candidate_beats; beat_bytes <= (BUS_SHIFT+1)'(BUS_BYTES);
           end
           state <= forward_ar && arready ? DATA : AR;
       end else case (state)
         IDLE: ;
         PREP: begin
-          araddr_q <= cursor;
           if (cursor[BUS_SHIFT-1:0] != 0 || left_bytes < COUNT_W'(BUS_BYTES)) begin
             arsize_q <= 0; arlen_q <= 0; beats_left <= 1; beat_bytes <= 1;
           end else begin
-            arsize_q <= 3'(BUS_SHIFT); arlen_q <= candidate_arlen[1];
-            beats_left <= candidate_beats[1]; beat_bytes <= (BUS_SHIFT+1)'(BUS_BYTES);
+            arsize_q <= 3'(BUS_SHIFT); arlen_q <= candidate_arlen;
+            beats_left <= candidate_beats; beat_bytes <= (BUS_SHIFT+1)'(BUS_BYTES);
           end
           state <= AR;
         end

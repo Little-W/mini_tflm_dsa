@@ -39,7 +39,7 @@ module npu_top #(
     parameter int unsigned ENABLE_VECTOR_ENGINE = 1,
     parameter int unsigned VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
     parameter bit ENABLE_VECTOR_S16_SPATIAL = 1'b1, // 按目标配置启用十六位空间运算。
-    parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
+    parameter bit S16_WINDOW_COALESCE = 1'b0, // 合并十六位窗口的分段响应。
     parameter int unsigned WINDOW_LANES = VECTOR_PE_COUNT >= 16 ? 16 : BUS_WIDTH / 8,
     parameter int unsigned DW_MAX_TAPS = 49,
     parameter int unsigned POOL_MAX_TAPS = 256,
@@ -285,10 +285,10 @@ module npu_top #(
     abort_t abort_state;
 
     // 中止资格与状态转换同时保存，按四大功能域复制 4 个独立触发器以降低全局布线扇出（周期严格等价）。
-    (* dont_touch = "true" *) logic abort_pending_ram_q;
-    (* dont_touch = "true" *) logic abort_pending_out_q;
-    (* dont_touch = "true" *) logic abort_pending_mat_q;
-    (* dont_touch = "true" *) logic abort_pending_dma_q;
+    logic abort_pending_ram_q;
+    logic abort_pending_out_q;
+    logic abort_pending_mat_q;
+    logic abort_pending_dma_q;
     logic core_rst_n;
     logic [1:0] abort_error_code;
     logic [31:0] conv_range_base [4];
@@ -1398,6 +1398,19 @@ module npu_top #(
             (up_ps_read_en | ({4{!up_ps_rd_any}} & out_ps_ram_rd_en));
         assign ram_i_ps_write_en = {4{ram_request_enable}} &
             (up_ps_write_en | ({4{!up_ps_wr_any}} & out_ps_ram_wr_en));
+        wire [1:0] ps_wr_src_sel = up_ps_wr_any ? (run_vector ? 2'b11 : 2'b10) : 2'b01;
+        wire [511:0] ps_wr_src0_flat = {
+            vector_shared_store_o_ps_write_data[3], vector_shared_store_o_ps_write_data[2],
+            vector_shared_store_o_ps_write_data[1], vector_shared_store_o_ps_write_data[0]
+        };
+        wire [511:0] ps_wr_src1_flat = {
+            ps_ram_write_data[3], ps_ram_write_data[2],
+            ps_ram_write_data[1], ps_ram_write_data[0]
+        };
+        wire [511:0] ps_wr_src2_flat = {
+            out_ps_ram_wr_data[3], out_ps_ram_wr_data[2],
+            out_ps_ram_wr_data[1], out_ps_ram_wr_data[0]
+        };
         for (genvar ps_b = 0; ps_b < 4; ps_b++) begin : g_ps_arb_mux
             assign ram_i_ps_read_addr[ps_b] = up_ps_rd_any ?
                 (run_vector ? vector_shared_store_o_ps_read_addr[ps_b] : ps_ram_read_addr[ps_b]) :
@@ -1405,9 +1418,13 @@ module npu_top #(
             assign ram_i_ps_write_addr[ps_b] = up_ps_wr_any ?
                 (run_vector ? vector_shared_store_o_ps_write_addr[ps_b] : ps_ram_write_addr[ps_b]) :
                 out_ps_ram_wr_addr[ps_b];
-            assign ram_i_ps_write_data[ps_b] = up_ps_wr_any ?
-                (run_vector ? vector_shared_store_o_ps_write_data[ps_b] : ps_ram_write_data[ps_b]) :
-                out_ps_ram_wr_data[ps_b];
+            if (p_fixed_ps_channels) begin : g_ps_wr_data_merged
+                assign ram_i_ps_write_data[ps_b] = 128'd0;
+            end else begin : g_ps_wr_data_legacy
+                assign ram_i_ps_write_data[ps_b] = up_ps_wr_any ?
+                    (run_vector ? vector_shared_store_o_ps_write_data[ps_b] : ps_ram_write_data[ps_b]) :
+                    out_ps_ram_wr_data[ps_b];
+            end
             assign out_ps_ram_rd_data[ps_b] = ram_o_ps_read_data[ps_b];
         end
         assign s16_ps_ram_active = (|ram_i_ps_read_en) || (|ram_i_ps_write_en);
@@ -1476,6 +1493,7 @@ module npu_top #(
                 .p_shared_write_stage(1'b1),
                 .p_ia_nonempty_writes(1'b1),
                 .p_allow_inactive_return_updates(1'b1),
+                .p_merged_ps_wr_mux(1'b1),
                 .p_paired_ia_ports(SHARED_MAX_IA_BANKS == 2)
             ) u_ram (
                 .clk(clk), .rst_n(core_rst_n),
@@ -1492,7 +1510,9 @@ module npu_top #(
                 .i_sp_rd_en(sp_rd_en_eff), .i_sp_rd_addr(sp_rd_addr_eff[SHARED_IA_ADDR_WIDTH-1:0]), .o_sp_rd_data(u_ram_sp_rd_data),
                 .i_sp_wr_en(i_sp_wr_en), .i_sp_wr_addr(i_sp_wr_addr[SHARED_IA_ADDR_WIDTH-1:0]),
                 .i_sp_wr_data(i_sp_wr_data), .i_sp_wr_mask(i_sp_wr_mask),
-                .o_sp_wr_stall(o_sp_wr_stall)
+                .o_sp_wr_stall(o_sp_wr_stall),
+                .i_ps_wr_src0(ps_wr_src0_flat), .i_ps_wr_src1(ps_wr_src1_flat),
+                .i_ps_wr_src2(ps_wr_src2_flat), .i_ps_wr_src_sel(ps_wr_src_sel)
             );
         end else begin : g_rotating
             assign o_sp_wr_stall = 1'b0;

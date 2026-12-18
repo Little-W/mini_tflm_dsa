@@ -21,7 +21,7 @@
     parameter ENABLE_VECTOR_ENGINE = 1,
     parameter VECTOR_PE_COUNT = (SIZE < 16) ? SIZE : 16,
     parameter bit ENABLE_VECTOR_S16_CAPABILITY = 1'b1, // 向软件公布十六位空间运算能力。
-    parameter bit S16_WINDOW_COALESCE = 1'b1, // 合并十六位窗口的分段响应。
+    parameter bit S16_WINDOW_COALESCE = 1'b0, // 合并十六位窗口的分段响应。
     parameter DW_MAX_TAPS = 49,
     parameter POOL_MAX_TAPS = 256,
     parameter PS_FRAME_COUNT  = SIZE,

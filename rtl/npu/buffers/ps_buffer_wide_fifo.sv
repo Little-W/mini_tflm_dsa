@@ -221,7 +221,6 @@ module ps_buffer_exact_ram #(
   if (ZERO_ON_IDLE) begin : g_zero_on_idle
     // Use BRAM synchronous output reset (RSTRAMB) when enb is low so callers
     // do not need a wide external LUT2 output-zeroing mux.
-    (* ram_style = "block" *)
     logic [DATA_WIDTH-1:0] mem [0:DEPTH-1];
     logic [DATA_WIDTH-1:0] dob_q;
     always_ff @(posedge clk) begin

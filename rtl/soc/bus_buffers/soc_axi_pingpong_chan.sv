@@ -27,12 +27,14 @@ module soc_axi_pingpong_chan #(
             always_ff @(posedge clk) begin
                 if (!rst_n) begin
                     valid_q <= 1'b0;
-                    data_q  <= '0;
                 end else if (load_en) begin
                     valid_q <= s_valid;
-                    if (s_valid) begin
-                        data_q <= s_data;
-                    end
+                end
+            end
+
+            always_ff @(posedge clk) begin
+                if (load_en && s_valid) begin
+                    data_q <= s_data;
                 end
             end
 
@@ -48,12 +50,16 @@ module soc_axi_pingpong_chan #(
             always_ff @(posedge clk) begin
                 if (!rst_n) begin
                     valid_q <= 1'b0;
-                    data_q  <= '0;
                 end else if (accept_in) begin
                     valid_q <= 1'b1;
-                    data_q  <= s_data;
                 end else if (valid_q && m_ready) begin
                     valid_q <= 1'b0;
+                end
+            end
+
+            always_ff @(posedge clk) begin
+                if (accept_in) begin
+                    data_q <= s_data;
                 end
             end
 
@@ -126,7 +132,7 @@ module soc_axi_pingpong_chan #(
             // FPGA 的宽通道采用单写口、异步读口存储，两个逻辑槽保持原有读写顺序。
             // 额外的常零行供复位后尚未写入的槽读取，运行中复位无需改写数据存储。
             if (p_distributed_storage) begin : g_distributed_storage
-                (* ram_style = "distributed" *) logic [WIDTH-1:0] data_memory [0:3];
+                logic [WIDTH-1:0] data_memory [0:3];
                 logic initialized0_q, initialized1_q;
                 logic [1:0] read_address;
 
@@ -155,12 +161,9 @@ module soc_axi_pingpong_chan #(
                                     ? {1'b0, rd_sel_q} : 2'd2;
                 assign m_data = data_memory[read_address];
             end else begin : g_register_storage
-                // 窄通道及通用实现直接保存两个数据字，复位同时清除两个槽。
+                // 窄通道及通用实现直接保存两个数据字（有效位已复位，数据槽无同步复位以节省 LUT）。
                 always_ff @(posedge clk) begin
-                    if (!rst_n) begin
-                        data0_q <= '0;
-                        data1_q <= '0;
-                    end else if (push) begin
+                    if (push) begin
                         if (wr_sel_q) data1_q <= s_data;
                         else data0_q <= s_data;
                     end

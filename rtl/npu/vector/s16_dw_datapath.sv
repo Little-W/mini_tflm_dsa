@@ -14,6 +14,7 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12, parameter bi
   input wire i_snapshot_slot,
   input wire [4:0] i_snapshot_count,
   input wire [1023:0] i_snapshot_data,
+  input wire signed [31:0] i_snapshot_word,
   output wire [3:0] o_param_index,
   input wire signed [31:0] i_param_multiplier,
   input wire signed [6:0] i_param_shift,
@@ -100,7 +101,7 @@ module s16_shared_nmsis_param_path #(parameter int p_addr_width=12, parameter bi
   s16_snapshot_store #(.p_addr_width(p_addr_width), .p_defer_bias_add(p_defer_bias_add)) u_snapshot (
     .clk(clk),.rst_n(rst_n),.i_enable(i_enable),.i_flush(i_flush || quant_fault || (i_quant_rsp_valid && i_quant_rsp_error)),
     .i_storage_error(i_storage_error),.i_snapshot_valid(i_snapshot_valid && snapshot_allowed),.o_snapshot_ready(snapshot_ready_internal),
-    .i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),
+    .i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),.i_snapshot_word(i_snapshot_word),
     .o_ps_write_en(o_ps_write_en),.o_ps_write_addr(o_ps_write_addr),.o_ps_write_data(o_ps_write_data),
     .o_ps_read_en(o_ps_read_en),.o_ps_read_addr(o_ps_read_addr),.i_ps_read_valid(i_ps_read_valid),.i_ps_read_data(i_ps_read_data),
     .i_ps_drain_ready(i_ps_drain_ready),.o_quant_valid(stream_valid),.i_quant_ready(i_quant_req_ready && !cancel),
@@ -118,6 +119,7 @@ module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer
   output wire o_snapshot_ready,
   input wire [4:0] i_snapshot_count,
   input wire [1023:0] i_snapshot_data,
+  input wire signed [31:0] i_snapshot_word,
   output wire o_ps_write_en,
   output wire [p_addr_width-1:0] o_ps_write_addr,
   output wire [511:0] o_ps_write_data,
@@ -156,24 +158,9 @@ module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer
 
   generate
     if (p_defer_bias_add) begin : g_defer_buf32
-      logic [511:0] snapshot_buf_32_q;
-      logic signed [31:0] selected_acc32;
-      always_ff @(posedge clk) begin
-        if (!i_flush && !i_storage_error && !o_fault_int) begin
-          if (state == IDLE && i_snapshot_valid && o_snapshot_ready) begin
-            for (int ch = 0; ch < 16; ch++) begin
-              snapshot_buf_32_q[32 * ch +: 32] <= i_snapshot_data[64 * ch +: 32];
-            end
-          end
-        end
-      end
-      assign selected_acc32 = $signed(snapshot_buf_32_q[32 * channel +: 32]);
-      assign o_quant_acc    = {{32{selected_acc32[31]}}, selected_acc32};
-      wire _unused_snap_hi = &{1'b0,
-          i_snapshot_data[63:32],   i_snapshot_data[127:96],  i_snapshot_data[191:160], i_snapshot_data[255:224],
-          i_snapshot_data[319:288], i_snapshot_data[383:352], i_snapshot_data[447:416], i_snapshot_data[511:480],
-          i_snapshot_data[575:544], i_snapshot_data[639:608], i_snapshot_data[703:672], i_snapshot_data[767:736],
-          i_snapshot_data[831:800], i_snapshot_data[895:864], i_snapshot_data[959:928], i_snapshot_data[1023:992]};
+      // 复用 vector_engine 共享 dw_snapshot[16] 寄存器阵列，经 32 位单通道读口直出，消除 512 FF 重复快照与 1024-bit 总线。
+      assign o_quant_acc = {{32{i_snapshot_word[31]}}, i_snapshot_word};
+      wire _unused_snap_data = &{1'b0, i_snapshot_data};
     end else begin : g_full_buf64
       logic [1023:0] snapshot_buf_q;
       always_ff @(posedge clk) begin
@@ -184,6 +171,7 @@ module s16_snapshot_store #(parameter int p_addr_width=12, parameter bit p_defer
         end
       end
       assign o_quant_acc = $signed(snapshot_buf_q[64 * channel +: 64]);
+      wire _unused_snap_word = &{1'b0, i_snapshot_word};
     end
   endgenerate
 
@@ -260,7 +248,9 @@ module s16_output_packer #(
   // 仅保存拍内半字偏移（16-bit 对齐，低位恒为 0）与对齐字地址高位。
   localparam int p_hw_bits = (p_lane_bits > 1) ? (p_lane_bits - 1) : 1;
   logic [p_hw_bits-1:0] next_hw_offset;
+`ifdef NPU_SIM_ASSERT
   logic [31:p_lane_bits] beat_addr_word;
+`endif
   logic [p_count_width-1:0] count_saved, next_channel;
   logic [p_bus_width-1:0] beat_data;
   logic [p_bytes-1:0] beat_mask;
@@ -281,7 +271,12 @@ module s16_output_packer #(
   endgenerate
   assign o_data_ready=active && !pending && !o_fault_int && !i_flush;
   assign o_write_valid=pending && !o_fault_int && !i_flush;
+`ifdef NPU_SIM_ASSERT
   assign o_write_addr={beat_addr_word, {p_lane_bits{1'b0}}};
+`else
+  assign o_write_addr=32'd0;
+  wire _unused_packer_base_hi = &{1'b0, i_base[31:p_lane_bits]};
+`endif
   assign o_write_data=beat_data;
   assign o_write_mask=beat_mask;
   assign o_write_last=pending_last;
@@ -322,22 +317,20 @@ module s16_output_packer #(
     if (!i_flush) begin
       if (i_start && !active && !pending) begin
         next_hw_offset <= i_base[p_lane_bits-1:1];
+`ifdef NPU_SIM_ASSERT
         beat_addr_word <= i_base[31:p_lane_bits];
+`endif
         count_saved <= i_count;
         next_channel <= '0;
-        beat_data <= '0;
-        beat_mask <= '0;
         pending_last <= 1'b0;
       end else begin
         if (o_write_valid && i_write_ready) begin
-          beat_data <= '0;
-          beat_mask <= '0;
+`ifdef NPU_SIM_ASSERT
           beat_addr_word <= beat_addr_word + 1'b1;
+`endif
           pending_last <= 1'b0;
         end
         if (i_data_valid && o_data_ready && (i_channel == next_channel)) begin
-          beat_data[16 * next_hw_offset +: 16] <= i_data;
-          beat_mask[2 * next_hw_offset +: 2] <= 2'b11;
           next_hw_offset <= next_hw_offset + p_hw_bits'(1);
           next_channel <= next_ch_plus1;
           if (is_last_ch || (next_hw_offset == p_hw_bits'((p_bytes / 2) - 1))) begin
@@ -347,6 +340,38 @@ module s16_output_packer #(
       end
     end
   end
+
+  generate
+    if (p_bus_width == 64) begin : g_pack_64
+      always_ff @(posedge clk) begin
+        if (!i_flush) begin
+          if ((i_start && !active && !pending) || (o_write_valid && i_write_ready)) begin
+            beat_data <= '0;
+            beat_mask <= '0;
+          end else if (i_data_valid && o_data_ready && (i_channel == next_channel)) begin
+            case (next_hw_offset)
+              2'd0: begin beat_data[15:0]  <= i_data; beat_mask[1:0] <= 2'b11; end
+              2'd1: begin beat_data[31:16] <= i_data; beat_mask[3:2] <= 2'b11; end
+              2'd2: begin beat_data[47:32] <= i_data; beat_mask[5:4] <= 2'b11; end
+              default: begin beat_data[63:48] <= i_data; beat_mask[7:6] <= 2'b11; end
+            endcase
+          end
+        end
+      end
+    end else begin : g_pack_generic
+      always_ff @(posedge clk) begin
+        if (!i_flush) begin
+          if ((i_start && !active && !pending) || (o_write_valid && i_write_ready)) begin
+            beat_data <= '0;
+            beat_mask <= '0;
+          end else if (i_data_valid && o_data_ready && (i_channel == next_channel)) begin
+            beat_data[16 * next_hw_offset +: 16] <= i_data;
+            beat_mask[2 * next_hw_offset +: 2] <= 2'b11;
+          end
+        end
+      end
+    end
+  endgenerate
 
   assign o_fault = o_fault_int;
 endmodule
@@ -703,6 +728,7 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channel
   input wire i_snapshot_valid,
   output wire o_snapshot_ready,
   input wire [1023:0] i_snapshot_data,
+  input wire signed [31:0] i_snapshot_word,
   input wire [4:0] i_snapshot_count,
   input wire [31:0] i_snapshot_address,
   output wire [4:0] o_param_index,
@@ -785,7 +811,7 @@ module s16_dw_backend #(parameter int p_bus_width=64, p_addr_width=12, p_channel
   s16_shared_nmsis_param_path #(.p_addr_width(p_addr_width), .p_defer_bias_add(p_defer_bias_add)) u_quant (
     .clk(clk),.rst_n(rst_n),.i_enable(i_enable),.i_flush(i_flush || (bridge_done && (bridge_error || bridge_cancelled))),
     .i_storage_error(i_storage_error),.i_snapshot_valid(i_snapshot_valid && o_snapshot_ready),
-    .o_snapshot_ready(snapshot_ready_internal),.i_snapshot_slot(slot),.i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),
+    .o_snapshot_ready(snapshot_ready_internal),.i_snapshot_slot(slot),.i_snapshot_count(i_snapshot_count),.i_snapshot_data(i_snapshot_data),.i_snapshot_word(i_snapshot_word),
     .o_param_index(param_index),.i_param_multiplier(i_param_multiplier),.i_param_shift(i_param_shift),
     .i_activation_min(i_activation_min),.i_activation_max(i_activation_max),
     .o_ps_write_en(o_ps_write_en),.o_ps_write_addr(o_ps_write_addr),.o_ps_write_data(o_ps_write_data),

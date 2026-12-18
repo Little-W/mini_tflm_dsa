@@ -151,13 +151,23 @@ module npu_local_sram_router #(
                     local_en_q          <= 1'b0;
                     local_full_64k_q    <= 1'b0;
                     local_limit_bytes_q <= 16'd0;
-                    local_end_addr_q    <= LOCAL_BASE_ADDR[AXI_ADDR_WIDTH-1:0];
                 end else begin
                     local_en_q          <= (eff_sram_bytes != 32'd0);
                     local_full_64k_q    <= (eff_sram_bytes >= 32'd65536);
                     local_limit_bytes_q <= eff_sram_bytes[15:0];
-                    local_end_addr_q    <= LOCAL_BASE_ADDR[AXI_ADDR_WIDTH-1:0] + eff_sram_bytes[AXI_ADDR_WIDTH-1:0];
                 end
+            end
+
+            if (!FAST_64K_ALIGNED) begin : g_local_end_addr
+                always_ff @(posedge clk or negedge rst_n) begin
+                    if (!rst_n) begin
+                        local_end_addr_q <= LOCAL_BASE_ADDR[AXI_ADDR_WIDTH-1:0];
+                    end else begin
+                        local_end_addr_q <= LOCAL_BASE_ADDR[AXI_ADDR_WIDTH-1:0] + eff_sram_bytes[AXI_ADDR_WIDTH-1:0];
+                    end
+                end
+            end else begin : g_local_end_addr_unused
+                assign local_end_addr_q = '0;
             end
 
             // 低逻辑级数地址命中判定：拆分高 16 位常量匹配与低 16 位边界比较，防止综合合并成 MUXF7/MUXF8 链
@@ -211,8 +221,8 @@ module npu_local_sram_router #(
             logic [BUS_WIDTH-1:0]     sp_wr_data_q;
             logic [15:0]              sp_wr_mask_q;
 
-            (* keep = "true" *) wire aw_base_ok   = is_local_base_match(s_axi_awaddr, local_en_q);
-            (* keep = "true" *) wire aw_offset_ok = is_local_offset_ok(s_axi_awaddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
+            wire aw_base_ok   = is_local_base_match(s_axi_awaddr, local_en_q);
+            wire aw_offset_ok = is_local_offset_ok(s_axi_awaddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
             wire aw_is_local = aw_base_ok && aw_offset_ok;
             wire wr_q_full   = wr_b_cnt_q[WR_Q_BITS];
 
@@ -336,8 +346,8 @@ module npu_local_sram_router #(
             logic                   loc_r_data_last_q;
             logic                   loc_r_lane_q;
 
-            (* keep = "true" *) wire ar_base_ok   = is_local_base_match(s_axi_araddr, local_en_q);
-            (* keep = "true" *) wire ar_offset_ok = is_local_offset_ok(s_axi_araddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
+            wire ar_base_ok   = is_local_base_match(s_axi_araddr, local_en_q);
+            wire ar_offset_ok = is_local_offset_ok(s_axi_araddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
             wire ar_is_local = ar_base_ok && ar_offset_ok;
             wire rd_q_full   = rd_cnt_q[RD_Q_BITS];
 

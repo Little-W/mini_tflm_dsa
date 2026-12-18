@@ -750,8 +750,8 @@ typedef struct packed {
         end
         // 移除 keep="true" 避免 Vivado 将 o_frame_mode_q_int 合并到被锁定的 ps_frame_mode_q 上并阻塞 physopt 复制；
         // 独立预寄存 exec_init_allow_q 彻底切断 o_frame_mode_q_int/ps_frame_mode_q 到 u_output_pipeline.u_vec_requant 的组合路径。
-        (* equivalent_register_removal = "no" *) logic ps_frame_mode_q;
-        (* equivalent_register_removal = "no" *) logic exec_init_allow_q;
+        logic ps_frame_mode_q;
+        logic exec_init_allow_q;
         generate if (p_frame_exec_enabled) begin : g_frame_state_regs
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
@@ -1202,19 +1202,18 @@ typedef struct packed {
   // 脉动阵列计算核心
     assign capture_compute_bias = !o_is_mode && bias_base_nonzero &&
                               ia_tile_start && !compute_bias_sleep;
-    // 偏置缓存与计算锁存寄存器均在 init_cfg_bias 时同步清零，映射为 FDRE，消除 1024 FDCE 及 bias_data_hold 512-bit 前置选择树。
+    // 偏置缓存与计算锁存寄存器均为写后读载荷（无偏置时由 !bias_base_nonzero 门控归零），去除同步复位以节省 LUT。
     for (genvar bias_lane = 0; bias_lane < p_size; bias_lane++) begin : g_bias_capture
         assign bias_capture_data[bias_lane] = bias_group_valid ?
             bias_data_out[bias_lane] : bias_data_hold[bias_lane];
         always_ff @(posedge clk) begin
-            if (init_cfg_bias) begin
-                bias_data_hold[bias_lane] <= '0;
-                compute_bias_latched[bias_lane] <= '0;
-            end else begin
-                if (bias_group_valid)
-                    bias_data_hold[bias_lane] <= bias_data_out[bias_lane];
-                if (capture_compute_bias)
-                    compute_bias_latched[bias_lane] <= bias_capture_data[bias_lane];
+            if (bias_group_valid) begin
+                bias_data_hold[bias_lane] <= bias_data_out[bias_lane];
+            end
+        end
+        always_ff @(posedge clk) begin
+            if (capture_compute_bias) begin
+                compute_bias_latched[bias_lane] <= bias_capture_data[bias_lane];
             end
         end
     end

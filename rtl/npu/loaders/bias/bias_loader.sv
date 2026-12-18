@@ -106,31 +106,16 @@ module bias_loader #(
     assign ext_dma_burst_len_m1 = ctrl_dma_burst_len_m1;
 
     // -------------------------------------------------------------------------
-    // IS 模式偏置组内读索引自治追踪（原 npu_output_pipeline 追踪逻辑归位）
+    // IS 模式偏置组内读索引自治追踪（复用 u_ctrl 的末组标志，消除重复 29-bit 追踪器）
     // -------------------------------------------------------------------------
     logic [p_is_bias_valid_w-1:0] is_bias_group_rows_target;
     logic [p_is_bias_valid_w-1:0] is_bias_target_mask_lo;
-    logic                         is_bias_target_zero;
-    count_t                       is_bias_m_cnt;
-    count_t                       is_bias_target_mask_ext;
-    count_t                       is_bias_full_group_base;
-    logic                         is_bias_rows_fit;
-    count_t                       is_bias_tail_rows_raw;
+    logic [p_is_bias_valid_w-1:0] is_bias_tail_rows_lo;
     logic [p_is_bias_valid_w-1:0] is_bias_tail_rows_calc;
-    count_t                       is_bias_last_group_base_calc;
-    logic [p_is_bias_valid_w-1:0] is_bias_first_rows_valid;
-    count_t                       is_bias_rem_to_last;
-    count_t                       is_bias_last_group_base;
+    logic                         is_bias_m_zero_q;
     logic [p_is_bias_valid_w-1:0] is_bias_last_rows;
     logic [p_is_bias_valid_w-1:0] is_bias_rows_valid;
-    logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_pending;
-    logic                         is_bias_next_less;
-    logic                         is_bias_current_less;
-    count_t                       is_bias_rem_sub;
-    logic                         is_bias_group_wrap_step;
-    count_t                       is_bias_rem_step;
-    logic                         is_bias_group_step_is_last;
-    logic [p_is_bias_valid_w-1:0] is_bias_rows_valid_step;
+    logic                         ctrl_next_is_last_group;
     logic [p_is_bias_row_w-1:0]   is_bias_row_idx;
     logic [p_is_bias_row_w-1:0]   is_bias_read_idx;
     logic [p_is_bias_row_w-1:0]   is_bias_row_increment;
@@ -139,53 +124,12 @@ module bias_loader #(
     logic [p_is_bias_row_w-1:0]   is_bias_row_next;
     logic                         group_read_start_int;
 
-    // 与 bias_loader_ctrl 一致按 CNT_W 截断维度 m，收窄 IS 偏置分组剩余行计数与减法位宽。
-    assign is_bias_m_cnt = count_t'(m);
     assign is_bias_group_rows_target = p_is_bias_valid_w'(bias_step_blocks << p_size_shift);
-    if (CNT_W > p_is_bias_valid_w) begin : g_bias_rows_fit_narrow
-        assign is_bias_rows_fit = (~|is_bias_m_cnt[CNT_W-1:p_is_bias_valid_w]) &&
-            (is_bias_m_cnt[p_is_bias_valid_w-1:0] <= is_bias_group_rows_target);
-        assign is_bias_target_zero = (is_bias_group_rows_target == '0);
-        assign is_bias_target_mask_lo = is_bias_group_rows_target - p_is_bias_valid_w'(1);
-        assign is_bias_target_mask_ext = {
-            {(CNT_W - p_is_bias_valid_w){is_bias_target_zero}},
-            is_bias_target_mask_lo
-        };
-    end else begin : g_bias_rows_fit_gen
-        assign is_bias_rows_fit = (is_bias_m_cnt <= count_t'(is_bias_group_rows_target));
-        assign is_bias_target_zero = (is_bias_group_rows_target == '0);
-        assign is_bias_target_mask_lo = is_bias_group_rows_target - p_is_bias_valid_w'(1);
-        assign is_bias_target_mask_ext = count_t'(is_bias_target_mask_lo);
-    end
-
-    assign is_bias_full_group_base = is_bias_m_cnt - count_t'(is_bias_group_rows_target);
-    assign is_bias_tail_rows_raw   = is_bias_m_cnt & is_bias_target_mask_ext;
-    assign is_bias_tail_rows_calc  = (is_bias_tail_rows_raw == '0)
+    assign is_bias_target_mask_lo    = is_bias_group_rows_target - p_is_bias_valid_w'(1);
+    assign is_bias_tail_rows_lo      = m[p_is_bias_valid_w-1:0] & is_bias_target_mask_lo;
+    assign is_bias_tail_rows_calc    = (is_bias_tail_rows_lo == '0)
         ? is_bias_group_rows_target
-        : is_bias_tail_rows_raw[p_is_bias_valid_w-1:0];
-    assign is_bias_last_group_base_calc = is_bias_rows_fit ? count_t'(0) :
-        (is_bias_tail_rows_raw == count_t'(0)) ? is_bias_full_group_base :
-        (is_bias_m_cnt & ~count_t'(is_bias_target_mask_lo));
-
-    assign is_bias_first_rows_valid = (is_bias_m_cnt == '0) ? p_is_bias_valid_w'(1) :
-        !is_bias_rows_fit ? is_bias_group_rows_target : is_bias_m_cnt[p_is_bias_valid_w-1:0];
-
-    // 维护到末组基址的剩余行数，用高位或归约+窄位宽比较替代全宽加法后串联全宽比较。
-    assign is_bias_current_less = (is_bias_rem_to_last != count_t'(0));
-    if (CNT_W > p_is_bias_valid_w) begin : g_bias_next_less_narrow
-        assign is_bias_next_less = (|is_bias_rem_to_last[CNT_W-1:p_is_bias_valid_w]) ||
-            (is_bias_rem_to_last[p_is_bias_valid_w-1:0] > is_bias_rows_valid);
-    end else begin : g_bias_next_less_gen
-        assign is_bias_next_less = (is_bias_rem_to_last > count_t'(is_bias_rows_valid));
-    end
-    assign is_bias_rem_sub      = is_bias_rem_to_last - count_t'(is_bias_rows_valid);
-
-    assign is_bias_group_wrap_step = !is_bias_current_less;
-    assign is_bias_rem_step = is_bias_group_wrap_step ? is_bias_last_group_base :
-        (is_bias_next_less ? is_bias_rem_sub : count_t'(0));
-    assign is_bias_group_step_is_last = is_bias_group_wrap_step ?
-        (is_bias_last_group_base == count_t'(0)) : !is_bias_next_less;
-    assign is_bias_rows_valid_step = is_bias_group_step_is_last ? is_bias_last_rows : is_bias_group_rows_target;
+        : is_bias_tail_rows_lo;
 
     assign is_bias_row_increment = is_bias_row_idx + p_is_bias_row_w'(1);
     assign is_bias_row_wrap =
@@ -205,22 +149,15 @@ module bias_loader #(
         else is_bias_row_idx <= is_bias_row_next;
     end
 
-    // IS 偏置分组计数与边界寄存器均在 init_cfg 时初始化，无异步复位以消除 FDCE/FDPE。
+    // IS 偏置分组有效行数直接依据 u_ctrl 导出的末组标志选择，无异步复位以消除 FDCE/FDPE。
     always_ff @(posedge clk) begin
         if (init_cfg) begin
-            is_bias_rem_to_last <= is_bias_last_group_base_calc;
-            is_bias_last_group_base <= is_bias_last_group_base_calc;
-            is_bias_last_rows <= is_bias_tail_rows_calc;
+            is_bias_m_zero_q   <= (count_t'(m) == '0);
+            is_bias_last_rows  <= is_bias_tail_rows_calc;
             is_bias_rows_valid <= p_is_bias_valid_w'(1);
-            is_bias_rows_valid_pending <= is_bias_first_rows_valid;
-        end else begin
-            if (is_mode && bias_switch) begin
-                is_bias_rem_to_last <= is_bias_rem_step;
-                is_bias_rows_valid_pending <= is_bias_rows_valid_step;
-            end
-            if (is_mode && send_ia_trigger) begin
-                is_bias_rows_valid <= is_bias_rows_valid_pending;
-            end
+        end else if (is_mode && send_ia_trigger) begin
+            is_bias_rows_valid <= is_bias_m_zero_q ? p_is_bias_valid_w'(1) :
+                (ctrl_next_is_last_group ? is_bias_last_rows : is_bias_group_rows_target);
         end
     end
 
@@ -261,7 +198,8 @@ module bias_loader #(
         .o_current_block_end_nxt(ctrl_o_current_block_end_nxt),
         .load_blocks_count(ctrl_load_blocks_count),
         .active_bank      (ctrl_active_bank),
-        .switch_pending   (ctrl_switch_pending)
+        .switch_pending   (ctrl_switch_pending),
+        .o_next_is_last_group(ctrl_next_is_last_group)
     );
 
     assign dma_done        = ext_dma_done;

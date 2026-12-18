@@ -174,7 +174,7 @@ module ia_loader_ctrl #(
     S_DONE    = 3'b100
   } state_t;
 
-  (* fsm_encoding = "sequential" *) state_t state;
+  state_t state;
   state_t state_nxt;
 
   // =====================================================================
@@ -212,7 +212,7 @@ module ia_loader_ctrl #(
   assign l2_group_row_step_b = row_steps_o_group_step;
 
   // 两组步长共用配置输入，在独立算术模块内保持原有接收边沿。
-  ia_row_step_register #(.p_width(REG_WIDTH), .p_size(SIZE)) u_row_steps (
+  ia_row_step_register #(.p_width(REG_WIDTH), .p_size(SIZE), .p_max_reuse(SLOT_BLOCKS)) u_row_steps (
     .clk(clk), .rst_n(rst_n),
     .i_enable(row_steps_i_enable), .i_tile_packed(row_steps_i_tile_packed),
     .i_use_16bits(row_steps_i_use_16bits), .i_reuse_num(row_steps_i_reuse_num),
@@ -231,7 +231,6 @@ module ia_loader_ctrl #(
   // =====================================================================
   // 循环计数器
   // =====================================================================
-  count_t l2_idx;
   count_t l1_idx;
   count_t l1_idx_next;
   count_t w_group_idx;
@@ -259,12 +258,8 @@ module ia_loader_ctrl #(
   logic is_last_l1_group;
   count_t l2_group_last_idx;
   count_t w_group_last_idx;
-  count_t l1_last_idx;
   count_t last_col_tile_idx;
-  logic tile_col_is_last_r;
-  logic l1_next_is_last_col_r;
   logic last_col_is_zero_r;
-  count_t l1_idx_plus2;
   logic [7:0] normal_burst_len_m1_r, last_burst_len_m1_r;
   logic [ROW_CNT_W-1:0] last_col_valid_cols;
   count_t next_l1_idx;        // 下一 L1 组的列索引
@@ -376,7 +371,6 @@ module ia_loader_ctrl #(
     if (state == S_IDLE && init_start) begin
       l2_group_last_idx     <= (l2_group_num <= REG_WIDTH'(1)) ? '0 : l2_group_last_value;
       w_group_last_idx      <= (w_groups_total <= REG_WIDTH'(1)) ? '0 : w_group_last_value;
-      l1_last_idx           <= (l1_per_l2 <= REG_WIDTH'(1)) ? '0 : count_t'(l1_per_l2 - REG_WIDTH'(1));
       last_col_tile_idx     <= (horizontal_tile_num <= REG_WIDTH'(1)) ? '0 : last_column_value;
       last_col_valid_cols   <= (cfg_n_tail_cols == '0) ? ROW_CNT_W'(SIZE) : ROW_CNT_W'(cfg_n_tail_cols);
       normal_burst_len_m1_r <= normal_burst_len_m1;
@@ -384,37 +378,29 @@ module ia_loader_ctrl #(
     end
   end
 
+  wire logic l1_next_is_last = (l1_idx_next == last_col_tile_idx);
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      is_last_l2_group      <= 1'b1;
-      is_last_w_group       <= 1'b1;
-      is_last_l1_group      <= 1'b1;
-      tile_col_is_last_r    <= 1'b1;
-      l1_next_is_last_col_r <= 1'b0;
-      last_col_is_zero_r    <= 1'b1;
+      is_last_l2_group   <= 1'b1;
+      is_last_w_group    <= 1'b1;
+      is_last_l1_group   <= 1'b1;
+      last_col_is_zero_r <= 1'b1;
     end else if (state == S_IDLE && init_start) begin
-      is_last_l2_group      <= (l2_group_num <= REG_WIDTH'(1));
-      is_last_w_group       <= (w_groups_total <= REG_WIDTH'(1));
-      is_last_l1_group      <= (l1_per_l2 <= REG_WIDTH'(1));
-      tile_col_is_last_r    <= (horizontal_tile_num <= REG_WIDTH'(1));
-      l1_next_is_last_col_r <= (horizontal_tile_num == REG_WIDTH'(2));
-      last_col_is_zero_r    <= (horizontal_tile_num <= REG_WIDTH'(1));
+      is_last_l2_group   <= (l2_group_num <= REG_WIDTH'(1));
+      is_last_w_group    <= (w_groups_total <= REG_WIDTH'(1));
+      is_last_l1_group   <= (horizontal_tile_num <= REG_WIDTH'(1));
+      last_col_is_zero_r <= (horizontal_tile_num <= REG_WIDTH'(1));
     end else if (state == S_INIT) begin
       is_last_l2_group <= (l2_group_last_idx == '0);
       is_last_w_group  <= (w_group_last_idx == '0);
-      is_last_l1_group <= (l1_last_idx == '0);
-      tile_col_is_last_r <= last_col_is_zero_r;
-      l1_next_is_last_col_r <= (last_col_tile_idx == count_t'(1));
+      is_last_l1_group <= last_col_is_zero_r;
     end else if ((state == S_SEND || state == S_LOAD) && cache_tile_done &&
                  ia_iter_last && w_iter_last) begin
       if (!is_last_l1_group) begin
-          is_last_l1_group <= (l1_idx_next == l1_last_idx);
-          tile_col_is_last_r <= l1_next_is_last_col_r;
-          l1_next_is_last_col_r <= (l1_idx_plus2 == last_col_tile_idx);
+        is_last_l1_group <= l1_next_is_last;
       end else begin
-        is_last_l1_group <= (l1_last_idx == '0);
-        tile_col_is_last_r <= last_col_is_zero_r;
-        l1_next_is_last_col_r <= (last_col_tile_idx == count_t'(1));
+        is_last_l1_group <= last_col_is_zero_r;
         if (!is_last_w_group) begin
           is_last_w_group <= w_group_next_equal_o_equal;
         end else begin
@@ -447,8 +433,8 @@ module ia_loader_ctrl #(
       ((load_ia_cursor_cnt + LOAD_CNT_W'(1)) == load_r_target_cnt);
   logic load_is_last_col_tile;
   assign load_is_last_col_tile = prefetch_active ?
-    (!is_last_l1_group ? l1_next_is_last_col_r : last_col_is_zero_r) :
-    tile_col_is_last_r;
+    (!is_last_l1_group ? l1_next_is_last : last_col_is_zero_r) :
+    is_last_l1_group;
 
   logic [REG_WIDTH-1:0] load_rows_cur;
   assign load_rows_cur = load_is_last_row_tile ? rsp_rows_last_tile : REG_WIDTH'(SIZE);
@@ -968,12 +954,10 @@ module ia_loader_ctrl #(
   // =====================================================================
   always_ff @(posedge clk) begin
     if (state == S_INIT) begin
-      l2_idx <= '0;
       l2_idx_next <= count_t'(1);
       l1_idx <= '0;
       is_first_tile <= 1'b1;
       l1_idx_next <= count_t'(1);
-      l1_idx_plus2 <= count_t'(2);
       w_group_idx <= '0;
       w_group_idx_next <= count_t'(1);
       w_cnt  <= '0;
@@ -991,13 +975,11 @@ module ia_loader_ctrl #(
           if (!is_last_l1_group) begin
             l1_idx <= l1_idx_next;
             is_first_tile <= &l1_idx;
-            l1_idx_next <= l1_idx_plus2;
-            l1_idx_plus2 <= l1_idx_plus2 + count_t'(1);
+            l1_idx_next <= l1_idx_next + count_t'(1);
           end else begin
             l1_idx <= '0;
             is_first_tile <= 1'b1;
             l1_idx_next <= count_t'(1);
-            l1_idx_plus2 <= count_t'(2);
             if (!is_last_w_group) begin
               w_group_idx <= w_group_idx_next;
               w_group_idx_next <= w_group_idx_next + count_t'(1);
@@ -1005,7 +987,6 @@ module ia_loader_ctrl #(
               w_group_idx <= '0;
               w_group_idx_next <= count_t'(1);
               if (!is_last_l2_group) begin
-                l2_idx <= l2_idx_next;
                 l2_idx_next <= l2_idx_next + count_t'(1);
               end
             end
@@ -1135,7 +1116,8 @@ endmodule
 // 普通行步长与复用组步长共用计算输入，并在同一配置边沿保存。
 module ia_row_step_register #(
     parameter int unsigned p_width = 32,
-    parameter int unsigned p_size = 16
+    parameter int unsigned p_size = 16,
+    parameter int unsigned p_max_reuse = 8
 ) (
     input wire clk /* 工作时钟 */,
     input wire rst_n /* 低有效复位 */,
@@ -1152,38 +1134,68 @@ module ia_row_step_register #(
     localparam int p_hi_w = p_width - p_log2_size;
     logic [p_hi_w-1:0] tile_hi_nxt, group_hi_nxt;
     logic [p_hi_w-1:0] tile_hi_q, group_hi_q;
-    logic [p_hi_w-1:0] shift_s1, shift_s2, mul3_hi, mul25_hi;
-    logic reuse_hi_zero, is_pow2, is_25;
-    logic [2:0] sh_amt;
+    logic [p_hi_w-1:0] shift_s1;
+    logic reuse_hi_zero, is_pow2;
+    logic [1:0] sh_lo;
 
     assign tile_hi_nxt = i_tile_packed ?
         (i_packed_tiles[p_hi_w-1:0] << (p_log2_size + (i_use_16bits ? 1 : 0))) :
         i_row_stride[p_hi_w-1:0];
 
-    // 复用系数限定为 2 的幂(1..64)或 25，低 p_log2_size 位恒为 0，2 级移位器 + 移位加无 DSP 实现
-    assign reuse_hi_zero = (i_reuse_num[p_width-1:7] == '0);
-    assign is_25 = reuse_hi_zero && (i_reuse_num[6:0] == 7'd25);
-    assign is_pow2 = reuse_hi_zero && (
-        i_reuse_num[6:0] == 7'd1  || i_reuse_num[6:0] == 7'd2  ||
-        i_reuse_num[6:0] == 7'd4  || i_reuse_num[6:0] == 7'd8  ||
-        i_reuse_num[6:0] == 7'd16 || i_reuse_num[6:0] == 7'd32 ||
-        i_reuse_num[6:0] == 7'd64);
-    assign sh_amt[0] = is_pow2 && (i_reuse_num[1] || i_reuse_num[3] || i_reuse_num[5]);
-    assign sh_amt[1] = is_pow2 && (i_reuse_num[2] || i_reuse_num[3] || i_reuse_num[6]);
-    assign sh_amt[2] = is_pow2 && (i_reuse_num[4] || i_reuse_num[5] || i_reuse_num[6]);
-
-    always_comb begin
-        case (sh_amt[1:0])
-            2'd0: shift_s1 = tile_hi_nxt;
-            2'd1: shift_s1 = tile_hi_nxt << 1;
-            2'd2: shift_s1 = tile_hi_nxt << 2;
-            default: shift_s1 = tile_hi_nxt << 3;
-        endcase
-    end
-    assign shift_s2 = sh_amt[2] ? (shift_s1 << 4) : shift_s1;
-    assign mul3_hi  = tile_hi_nxt + (tile_hi_nxt << 1);
-    assign mul25_hi = (mul3_hi << 3) + tile_hi_nxt;
-    assign group_hi_nxt = is_25 ? mul25_hi : shift_s2;
+    // 按 p_max_reuse 裁剪移位与 25 倍乘加路径，避免综合出不可达的移位级与 28-bit 加法器。
+    generate
+        if (p_max_reuse <= 8) begin : g_reuse_le8
+            assign reuse_hi_zero = (i_reuse_num[p_width-1:4] == '0);
+            assign is_pow2 = reuse_hi_zero && (
+                (i_reuse_num[3:0] == 4'd1) ||
+                ((p_max_reuse >= 2) && (i_reuse_num[3:0] == 4'd2)) ||
+                ((p_max_reuse >= 4) && (i_reuse_num[3:0] == 4'd4)) ||
+                ((p_max_reuse >= 8) && (i_reuse_num[3:0] == 4'd8)));
+            assign sh_lo[0] = is_pow2 && (i_reuse_num[1] || i_reuse_num[3]);
+            assign sh_lo[1] = is_pow2 && (i_reuse_num[2] || i_reuse_num[3]);
+            always_comb begin
+                case (sh_lo)
+                    2'd0: shift_s1 = tile_hi_nxt;
+                    2'd1: shift_s1 = tile_hi_nxt << 1;
+                    2'd2: shift_s1 = tile_hi_nxt << 2;
+                    default: shift_s1 = tile_hi_nxt << 3;
+                endcase
+            end
+            assign group_hi_nxt = shift_s1;
+        end else begin : g_reuse_gt8
+            logic [p_hi_w-1:0] shift_s2;
+            logic sh_hi;
+            assign reuse_hi_zero = (i_reuse_num[p_width-1:7] == '0);
+            assign is_pow2 = reuse_hi_zero && (
+                i_reuse_num[6:0] == 7'd1  || i_reuse_num[6:0] == 7'd2  ||
+                i_reuse_num[6:0] == 7'd4  || i_reuse_num[6:0] == 7'd8  ||
+                ((p_max_reuse >= 16) && (i_reuse_num[6:0] == 7'd16)) ||
+                ((p_max_reuse >= 32) && (i_reuse_num[6:0] == 7'd32)) ||
+                ((p_max_reuse >= 64) && (i_reuse_num[6:0] == 7'd64)));
+            assign sh_lo[0] = is_pow2 && (i_reuse_num[1] || i_reuse_num[3] || i_reuse_num[5]);
+            assign sh_lo[1] = is_pow2 && (i_reuse_num[2] || i_reuse_num[3] || i_reuse_num[6]);
+            assign sh_hi    = is_pow2 && (i_reuse_num[4] || i_reuse_num[5] || i_reuse_num[6]);
+            always_comb begin
+                case (sh_lo)
+                    2'd0: shift_s1 = tile_hi_nxt;
+                    2'd1: shift_s1 = tile_hi_nxt << 1;
+                    2'd2: shift_s1 = tile_hi_nxt << 2;
+                    default: shift_s1 = tile_hi_nxt << 3;
+                endcase
+            end
+            assign shift_s2 = sh_hi ? (shift_s1 << 4) : shift_s1;
+            if (p_max_reuse >= 25) begin : g_mul25
+                logic [p_hi_w-1:0] mul3_hi, mul25_hi;
+                logic is_25;
+                assign is_25    = reuse_hi_zero && (i_reuse_num[6:0] == 7'd25);
+                assign mul3_hi  = tile_hi_nxt + (tile_hi_nxt << 1);
+                assign mul25_hi = (mul3_hi << 3) + tile_hi_nxt;
+                assign group_hi_nxt = is_25 ? mul25_hi : shift_s2;
+            end else begin : g_no_mul25
+                assign group_hi_nxt = shift_s2;
+            end
+        end
+    endgenerate
 
     always_ff @(posedge clk) begin
         if (i_enable) begin

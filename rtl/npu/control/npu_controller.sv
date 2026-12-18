@@ -108,12 +108,12 @@ module npu_controller #(
     // -----------------------------------------------------------------------------
     // 内部控制输出寄存器（经连续赋值驱动 output wire 端口，满足显式 wire 端口规范）
     // -----------------------------------------------------------------------------
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic sa_ready_q;
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_ia_q;
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_weight_q;
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_bias_q;
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_requant_q;
-    (* equivalent_register_removal = "no", max_fanout = 32 *) logic init_cfg_oa_q;
+    logic sa_ready_q;
+    logic init_cfg_ia_q;
+    logic init_cfg_weight_q;
+    logic init_cfg_bias_q;
+    logic init_cfg_requant_q;
+    logic init_cfg_oa_q;
     logic weight_commit_q;
     logic send_weight_trigger_q;
     logic done_valid_q;
