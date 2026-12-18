@@ -5,7 +5,7 @@
 `default_nettype none
 
 /* Ethos-U 风格硬件命令流预取器：通过批量 AXI4 突发读预取 64 位寄存器配置命令，
-   当前层命令直通下发，同突发内后续层命令缓存在 16 深度分布式预取 FIFO 中以消除层间取指气泡。 */
+   当前层命令直通下发，同突发内后续层命令缓存在 64 深度分布式预取 FIFO 中以消除层间取指气泡。 */
 module npu_cmd_fetcher #(
     parameter int unsigned BUS_WIDTH      = 64,
     parameter int unsigned AXI_ADDR_WIDTH = 32
@@ -58,9 +58,9 @@ module npu_cmd_fetcher #(
     localparam logic [1:0] ERR_BAD_CFG    = 2'b11;
 
     localparam bit          BUS_IS_64      = (BUS_WIDTH == 64);
-    localparam int unsigned FIFO_AW        = 4;
+    localparam int unsigned FIFO_AW        = 6;
     localparam int unsigned FIFO_DEPTH     = (1 << FIFO_AW);
-    localparam logic [4:0]  MAX_BURST_CMDS = 5'd16;
+    localparam logic [6:0]  MAX_BURST_CMDS = BUS_IS_64 ? 7'd64 : 7'd32;
 
     typedef enum logic [2:0] {
         ST_IDLE     = 3'd0,
@@ -76,7 +76,7 @@ module npu_cmd_fetcher #(
     logic [AXI_ADDR_WIDTH-1:0]   addr_q;
     logic [15:0]                 fetch_rem_q;
     logic [15:0]                 exec_rem_q;
-    logic [4:0]                  burst_cmds_q;
+    logic [6:0]                  burst_cmds_q;
     logic                        check_npu_err_q;
     logic                        wait_npu_after_burst_q;
     logic                        end_after_burst_q;
@@ -88,7 +88,7 @@ module npu_cmd_fetcher #(
     logic [31:0]                 lo_word_q;
     logic                        beat_hi_q;
 
-    /* 分布式 RAM 命令预取 FIFO（16x64-bit，0 BRAM，异步读单拍发射） */
+    /* 分布式 RAM 命令预取 FIFO（64x64-bit，0 BRAM，异步读单拍发射） */
     logic [63:0] fifo_mem [0:FIFO_DEPTH-1];
     logic [FIFO_AW:0]            fifo_wr_ptr_q;
     logic [FIFO_AW:0]            fifo_rd_ptr_q;
@@ -98,11 +98,12 @@ module npu_cmd_fetcher #(
     wire fifo_will_be_empty = (fifo_rd_ptr_next == fifo_wr_ptr_q);
     wire [63:0] fifo_rd_word = fifo_mem[fifo_rd_ptr_q[FIFO_AW-1:0]];
 
-    /* 简化后的突发长度计算：仅比较剩余未取命令数、4KB 边界与 16 条上限 */
-    wire       near_4kb_hi    = (&addr_q[11:7]);
-    wire [4:0] max_4kb_cmds   = near_4kb_hi ? (5'd16 - {1'b0, addr_q[6:3]}) : MAX_BURST_CMDS;
-    wire [4:0] rem_cap_cmds   = (|fetch_rem_q[15:4]) ? MAX_BURST_CMDS : {1'b0, fetch_rem_q[3:0]};
-    wire [4:0] eff_burst_cmds = (rem_cap_cmds < max_4kb_cmds) ? rem_cap_cmds : max_4kb_cmds;
+    /* 简化后的突发长度计算：仅比较剩余未取命令数、4KB 边界与 64 条上限 */
+    wire       near_4kb_hi    = (&addr_q[11:9]);
+    wire [6:0] max_4kb_cmds   = near_4kb_hi ? (7'd64 - {1'b0, addr_q[8:3]}) : 7'd64;
+    wire [6:0] rem_cap_cmds   = (|fetch_rem_q[15:6]) ? 7'd64 : fetch_rem_q[6:0];
+    wire [6:0] cap_step1      = (rem_cap_cmds < max_4kb_cmds) ? rem_cap_cmds : max_4kb_cmds;
+    wire [6:0] eff_burst_cmds = (cap_step1 < MAX_BURST_CMDS) ? cap_step1 : MAX_BURST_CMDS;
 
     /* 从 AXI R 拍或预取 FIFO 统一解码 64 位命令字 */
     wire        r_fire         = (state_q == ST_R_DATA) && m_axi_rvalid;
@@ -141,8 +142,8 @@ module npu_cmd_fetcher #(
     assign o_axi_active  = axi_active_q;
     assign m_axi_arvalid = (state_q == ST_AR_REQ);
     assign m_axi_araddr  = addr_q;
-    assign m_axi_arlen   = BUS_IS_64 ? ({3'b0, burst_cmds_q} - 8'd1)
-                                     : ({2'b0, burst_cmds_q, 1'b0} - 8'd1);
+    assign m_axi_arlen   = BUS_IS_64 ? ({1'b0, burst_cmds_q} - 8'd1)
+                                     : ({burst_cmds_q, 1'b0} - 8'd1);
     assign m_axi_arsize  = BUS_IS_64 ? 3'b011 : 3'b010;
     assign m_axi_arburst = 2'b01;
     assign m_axi_rready  = (state_q == ST_R_DATA);
@@ -159,7 +160,7 @@ module npu_cmd_fetcher #(
                     addr_q       <= i_base_addr;
                     fetch_rem_q  <= i_cmd_count;
                     exec_rem_q   <= i_cmd_count;
-                    burst_cmds_q <= 5'd1;
+                    burst_cmds_q <= 7'd1;
                 end
             end
 
@@ -169,8 +170,8 @@ module npu_cmd_fetcher #(
 
             ST_AR_REQ: begin
                 if (m_axi_arready) begin
-                    addr_q      <= addr_q + {{(AXI_ADDR_WIDTH-8){1'b0}}, burst_cmds_q, 3'b000};
-                    fetch_rem_q <= fetch_rem_q - {11'd0, burst_cmds_q};
+                    addr_q      <= addr_q + {{(AXI_ADDR_WIDTH-10){1'b0}}, burst_cmds_q, 3'b000};
+                    fetch_rem_q <= fetch_rem_q - {9'd0, burst_cmds_q};
                 end
             end
 

@@ -1074,15 +1074,13 @@ module vector_engine #(
 
   assign kernel_count = {32'd0,checked_kernel_count};
   assign position_count = {32'd0,checked_position_count};
-  logic signed [31:0] vcc_mul_a, vcc_mul_b;
   vector_config_check #(.TILE(TILE),.PE_COUNT(PE_COUNT),.MAX_TAPS(MAX_TAPS),.POOL_MAX_TAPS(POOL_MAX_TAPS)) u_config_check (
     .clk,.rst_n,.start(state==CHECK),.cfg(c),.ready(config_check_ready),
     .i_input_range(global_pool),
     .i_zo_vpu_mode(zo_ema ? 2'b01 : zo_upd ? 2'b10 : 2'b00),
     .done(config_check_done),.error(config_check_error),
     .kernel_count(checked_kernel_count),.position_count(checked_position_count),
-    .o_read_end(checked_range_end),
-    .o_mul_a(vcc_mul_a),.o_mul_b(vcc_mul_b),.i_mul_product(multiplier_product));
+    .o_read_end(checked_range_end));
   // DW 前台每周期发射一组操作数，提交下标独立保存，连续卷积位置转发累加结果。
   for (genvar word_index=0;word_index<TILE;word_index++) begin : g_writeback_word
     wire [31:0] word_value = word_index==0 && !byte_output && !vector_hadamard ?
@@ -1788,10 +1786,10 @@ module vector_engine #(
   // S8 平均池化统一复用 u_pool_control 共享除法器，零额外除法器/倒数表开销。
   assign avg_done = (state == AVG_WAIT) && s8_avg_div_valid;
 
-  assign multiplier_a=(state==CHECK_WAIT) ? vcc_mul_a :
+  assign multiplier_a=
       zo_upd ? (zo_chunk_active_q ? add_operand : 32'sd0) :
       softmax_s8 ? soft_mul_a : 32'sd0;
-  assign multiplier_b=(state==CHECK_WAIT) ? vcc_mul_b :
+  assign multiplier_b=
       zo_upd ? $signed({{16{i_zo_neg_lr_q8[15]}}, i_zo_neg_lr_q8}) :
       softmax_s8 ? soft_mul_b : 32'sd0;
 

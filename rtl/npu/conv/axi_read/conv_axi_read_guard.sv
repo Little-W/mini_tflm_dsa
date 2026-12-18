@@ -117,14 +117,11 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
     logic whole_word, error_q, bypass_q;
     logic [DATA_W-1:0] word_q;
     logic fast_slot0;
-    logic fast_slot1;
-    logic fast_hit_01;
     logic [32:0] request_addr_ext;
     logic request_page_fits;
     logic request_format_legal;
     logic direct_legal;
     logic alloc_fast_match;
-    logic alloc_fast_match_s1;
     logic [BUS_SHIFT-1:0] selected_lane;
     logic [ADDR_W-1:0] selected_word_addr;
     logic [OUTS_W-1:0] direct_outstanding;
@@ -144,8 +141,8 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
 
     assign request_addr_ext = 33'(s_araddr);
 
-    // IDLE 态并行查槽 0 与槽 1（权重/偏置/RHS 主区间零周期直通），未命中时在 CHECK 态依次查槽 2..3，
-    // PREP 态复用单套比较器与字节掩码生成器步进槽 0..3 累加掩码。
+    // 时分复用单套字地址比较器与字节掩码生成器：
+    // IDLE 态直接查槽 0（权重/激活主区间零周期开销），未命中时在 CHECK 态依次查槽 1..3，PREP 态步进 0..3 累加掩码。
     assign cmp_idx     = (state == IDLE) ? 2'd0 : alloc_idx_q;
     assign sel_base    = base_q[cmp_idx];
     assign sel_end     = end_q[cmp_idx];
@@ -189,18 +186,6 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             (after_base_word || (at_base_word && base_word_aligned)) &&
             (burst_end_wrap || before_end_word);
 
-        // IDLE 态槽 1 并行快速突发检查（避免偏置/RHS 流产生 +1 cyc/AR 停顿）。
-        wire [p_word_width:0] diff_base_s1 = {2'b00, base_q[1][31:BUS_SHIFT]} - {1'b0, request_addr_ext[32:BUS_SHIFT]};
-        wire [p_word_width:0] diff_end_s1  = {1'b0, {page_hi_in, page_last_word[p_page_word_w-1:0]}} - {1'b0, end_q[1][32:BUS_SHIFT]};
-        wire after_base_word_s1   = diff_base_s1[p_word_width];
-        wire at_base_word_s1      = (diff_base_s1[p_word_width-1:0] == '0);
-        wire before_end_word_s1   = diff_end_s1[p_word_width];
-        wire base_word_aligned_s1 = (base_q[1][BUS_SHIFT-1:0] == '0);
-
-        assign alloc_fast_match_s1 = base_present_q[1] &&
-            (after_base_word_s1 || (at_base_word_s1 && base_word_aligned_s1)) &&
-            (burst_end_wrap || before_end_word_s1);
-
         // PREP 态逐字节有效掩码生成。
         for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
             wire after_base_byte, before_end_byte;
@@ -231,10 +216,6 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         wire after_end       = (sel_end < burst_end_ext);
 
         assign alloc_fast_match = sel_present && !below_base && !after_end;
-
-        wire below_base_s1 = (request_addr_ext < {1'b0, base_q[1]});
-        wire after_end_s1  = (end_q[1] < burst_end_ext);
-        assign alloc_fast_match_s1 = base_present_q[1] && !below_base_s1 && !after_end_s1;
         for (genvar byte_lane = 0; byte_lane < BUS_BYTES; byte_lane++) begin : g_byte_lane
             wire after_base_byte, before_end_byte;
             if (byte_lane == BUS_BYTES - 1) begin : g_last_byte
@@ -257,8 +238,6 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
                                   (s_arburst == 2'b01) && (s_araddr[BUS_SHIFT-1:0] == '0);
     assign direct_legal = request_format_legal && request_page_fits;
     assign fast_slot0   = direct_legal && (!enable || s_bypass_guard || alloc_fast_match);
-    assign fast_slot1   = direct_legal && alloc_fast_match_s1;
-    assign fast_hit_01  = fast_slot0 || fast_slot1;
 
     if (BUS_BYTES == 8) begin : g_lane_enc_8
         wire       low4_any = |pending_mask[3:0];
@@ -375,12 +354,12 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
             endcase
             if (enable || SPLIT_GEMM_4K) case (state)
                 IDLE: if (s_arvalid && s_arready_int) begin
-                    if (!direct_mode || !fast_hit_01) begin
-                        if (fast_hit_01) begin
+                    if (!direct_mode || !fast_slot0) begin
+                        if (fast_slot0) begin
                             state <= FAST_AR;
-                        end else if (direct_legal && (|base_present_q[3:2])) begin
+                        end else if (direct_legal && (|base_present_q[3:1])) begin
                             state       <= CHECK;
-                            alloc_idx_q <= base_present_q[2] ? 2'd2 : 2'd3;
+                            alloc_idx_q <= 2'd1;
                         end else begin
                             state        <= PREP;
                             alloc_idx_q  <= 2'd0;
@@ -451,7 +430,7 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         end
         if (enable || SPLIT_GEMM_4K) case (state)
             IDLE: if (s_arvalid && s_arready_int) begin
-                if (!direct_mode || !fast_hit_01) begin
+                if (!direct_mode || !fast_slot0) begin
                     addr_word_q <= request_addr_ext[32:BUS_SHIFT];
                     len_q       <= s_arlen;
                     beat_q      <= '0;
