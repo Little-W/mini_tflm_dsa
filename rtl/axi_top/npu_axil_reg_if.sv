@@ -298,7 +298,7 @@ module npu_axil_reg_if #(
     logic signed [16:0]                rhs_zp_int;
     logic signed [16:0]                dst_zp_int;
     logic signed [REG_WIDTH-1:0]       q_mult_pt_int;
-    logic signed [6:0]                 q_shift_pt_int;
+    logic signed [REG_WIDTH-1:0]       q_shift_pt_int;
     logic [19:0]                       k_int;
     logic [19:0]                       n_int;
     logic [19:0]                       m_int;
@@ -450,7 +450,7 @@ module npu_axil_reg_if #(
     assign rhs_zp                    = $signed({{(REG_WIDTH-17){rhs_zp_int[16]}}, rhs_zp_int});
     assign dst_zp                    = $signed({{(REG_WIDTH-17){dst_zp_int[16]}}, dst_zp_int});
     assign q_mult_pt                 = q_mult_pt_int;
-    assign q_shift_pt                = $signed({{(REG_WIDTH-7){q_shift_pt_int[6]}}, q_shift_pt_int});
+    assign q_shift_pt                = q_shift_pt_int;
     assign k                         = {{(REG_WIDTH-20){1'b0}}, k_int};
     assign n                         = {{(REG_WIDTH-20){1'b0}}, n_int};
     assign m                         = {{(REG_WIDTH-20){1'b0}}, m_int};
@@ -1122,7 +1122,10 @@ module npu_axil_reg_if #(
                         if (wr_strb[3]) q_mult_pt_int[31:24] <= wr_data[31:24];
                     end
                     REG_Q_SHIFT: begin
-                        if (wr_strb[0]) q_shift_pt_int <= $signed(wr_data[6:0]);
+                        if (wr_strb[0]) q_shift_pt_int[7:0]   <= wr_data[7:0];
+                        if (wr_strb[1]) q_shift_pt_int[15:8]  <= wr_data[15:8];
+                        if (wr_strb[2]) q_shift_pt_int[23:16] <= wr_data[23:16];
+                        if (wr_strb[3]) q_shift_pt_int[31:24] <= wr_data[31:24];
                     end
                     REG_ACT_MIN: begin
                         if (wr_strb[0]) act_min_int[7:0]  <= wr_data[7:0];

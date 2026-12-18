@@ -625,12 +625,15 @@ module vector_engine_operand_store #(
       end
       assign accum_lane[lane] = acc_or_bias_mux;
       if (p_shared_storage_enable) begin : g_shared_weight_select
-        logic [8*p_tile-1:0] saved_weights;
-        logic signed [7:0] saved_value;
+        logic [8*p_tile-1:0] saved_weights, returned_weights;
+        logic signed [7:0] saved_value, returned_value;
         assign saved_weights = (8*p_tile)'(g_shared_weights.saved_data);
+        assign returned_weights = (8*p_tile)'(i_weight_read_data);
         assign saved_value = compute_index[p_group_bit] ?
             saved_weights[8*(p_pe_count+lane)+:8] : saved_weights[8*lane+:8];
-        assign weight_lane[lane] = saved_value;
+        assign returned_value = compute_index[p_group_bit] ?
+            returned_weights[8*(p_pe_count+lane)+:8] : returned_weights[8*lane+:8];
+        assign weight_lane[lane] = g_shared_weights.return_matches ? returned_value : saved_value;
       end else begin : g_weight_select
         assign weight_lane[lane] = compute_index[p_group_bit] ?
             weight_tap_data[p_pe_count+lane] : weight_tap_data[lane];
@@ -904,8 +907,8 @@ module vector_engine_operand_store #(
         '0 : p_shared_storage_addr_width'(weight_prefetch_q);
     assign return_matches = i_weight_read_valid && (&return_match_groups);
     assign saved_matches = saved_valid && (&saved_match_groups);
-    // 权重就绪与读出严格来自寄存后的 saved_data/saved_tap，切断共享权重 BRAM 到 PE 操作数的组合旁路。
-    assign weight_data_ready = saved_matches;
+    // 首次返回同拍旁路给发射路径，避免 3x3 DWConv 每个卷积核位置额外停顿 1 拍。
+    assign weight_data_ready = return_matches || saved_matches;
     assign o_weight_read_en = weights_i_rd_en;
     assign o_weight_read_addr = prefetch_tap;
     // 线性响应的地址、数据和有效字节同拍保存，每个周期提交一组权重。
@@ -928,7 +931,7 @@ module vector_engine_operand_store #(
     assign o_weight_write_addr = write_tap_q;
     assign o_weight_write_data = write_data_q;
     assign o_weight_write_mask = write_mask_q;
-    assign weights_o_rd_data = (8*p_tile)'(saved_data);
+    assign weights_o_rd_data = (8*p_tile)'(return_matches ? i_weight_read_data : saved_data);
 
     // 返回地址与同步 RAM 请求同拍保存；首次返回可直接供发射使用，
     // 下一边沿保存该行，使后续通道组及输入等待周期继续使用同一份权重。

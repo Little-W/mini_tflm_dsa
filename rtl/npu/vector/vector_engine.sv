@@ -413,7 +413,9 @@ module vector_engine #(
   logic dw_fold_fire;
   logic dw_finish_pending_q;
   logic [31:0] dw_finish_addr_q;
-  // S8 平均池化已统一复用 u_pool_control 共享除法器。
+  logic [TAP_COUNT_W-1:0] dw_finish_taps_q;
+  logic signed [31:0] dw_snapshot_pool_mult_q;
+  logic [5:0] dw_snapshot_pool_shift_q;
   logic signed [31:0] dw_param_multiplier [TILE];
   logic [5:0] dw_param_right [TILE];
   logic dw_fold_stall;
@@ -1262,7 +1264,159 @@ module vector_engine #(
       (rst_n && !state_failed && (state != CHECK) &&
        ((compute_index == '0) || (compute_index == TILE_INDEX_W'(8)))) : 1'b0;
   // 4-lane 倒数乘法平均池化查找表（复用 vec_requant 乘法器，0 额外 DSP，奇数与 2^k 窗口 0-LSB 精确）
-  // S8 平均池化已统一复用 u_pool_control 共享除法器，删除倒数查表与桶形移位。
+  function automatic logic signed [31:0] avg_odd_recip_lut(input logic [6:0] idx);
+    case (idx)
+      7'd  0: avg_odd_recip_lut = 32'sh40000000; // N=  1, S=30
+      7'd  1: avg_odd_recip_lut = 32'sh2aaaaaab; // N=  3, S=31
+      7'd  2: avg_odd_recip_lut = 32'sh33333333; // N=  5, S=32
+      7'd  3: avg_odd_recip_lut = 32'sh24924925; // N=  7, S=32
+      7'd  4: avg_odd_recip_lut = 32'sh38e38e39; // N=  9, S=33
+      7'd  5: avg_odd_recip_lut = 32'sh2e8ba2e9; // N= 11, S=33
+      7'd  6: avg_odd_recip_lut = 32'sh27627627; // N= 13, S=33
+      7'd  7: avg_odd_recip_lut = 32'sh22222222; // N= 15, S=33
+      7'd  8: avg_odd_recip_lut = 32'sh3c3c3c3c; // N= 17, S=34
+      7'd  9: avg_odd_recip_lut = 32'sh35e50d79; // N= 19, S=34
+      7'd 10: avg_odd_recip_lut = 32'sh30c30c31; // N= 21, S=34
+      7'd 11: avg_odd_recip_lut = 32'sh2c8590b2; // N= 23, S=34
+      7'd 12: avg_odd_recip_lut = 32'sh28f5c28f; // N= 25, S=34
+      7'd 13: avg_odd_recip_lut = 32'sh25ed097b; // N= 27, S=34
+      7'd 14: avg_odd_recip_lut = 32'sh234f72c2; // N= 29, S=34
+      7'd 15: avg_odd_recip_lut = 32'sh21084211; // N= 31, S=34
+      7'd 16: avg_odd_recip_lut = 32'sh3e0f83e1; // N= 33, S=35
+      7'd 17: avg_odd_recip_lut = 32'sh3a83a83b; // N= 35, S=35
+      7'd 18: avg_odd_recip_lut = 32'sh3759f22a; // N= 37, S=35
+      7'd 19: avg_odd_recip_lut = 32'sh34834835; // N= 39, S=35
+      7'd 20: avg_odd_recip_lut = 32'sh31f3831f; // N= 41, S=35
+      7'd 21: avg_odd_recip_lut = 32'sh2fa0be83; // N= 43, S=35
+      7'd 22: avg_odd_recip_lut = 32'sh2d82d82e; // N= 45, S=35
+      7'd 23: avg_odd_recip_lut = 32'sh2b931057; // N= 47, S=35
+      7'd 24: avg_odd_recip_lut = 32'sh29cbc14e; // N= 49, S=35
+      7'd 25: avg_odd_recip_lut = 32'sh28282828; // N= 51, S=35
+      7'd 26: avg_odd_recip_lut = 32'sh26a439f6; // N= 53, S=35
+      7'd 27: avg_odd_recip_lut = 32'sh253c8254; // N= 55, S=35
+      7'd 28: avg_odd_recip_lut = 32'sh23ee08fc; // N= 57, S=35
+      7'd 29: avg_odd_recip_lut = 32'sh22b63cbf; // N= 59, S=35
+      7'd 30: avg_odd_recip_lut = 32'sh2192e29f; // N= 61, S=35
+      7'd 31: avg_odd_recip_lut = 32'sh20820821; // N= 63, S=35
+      7'd 32: avg_odd_recip_lut = 32'sh3f03f03f; // N= 65, S=36
+      7'd 33: avg_odd_recip_lut = 32'sh3d226358; // N= 67, S=36
+      7'd 34: avg_odd_recip_lut = 32'sh3b5cc0ed; // N= 69, S=36
+      7'd 35: avg_odd_recip_lut = 32'sh39b0ad12; // N= 71, S=36
+      7'd 36: avg_odd_recip_lut = 32'sh381c0e07; // N= 73, S=36
+      7'd 37: avg_odd_recip_lut = 32'sh369d036a; // N= 75, S=36
+      7'd 38: avg_odd_recip_lut = 32'sh3531dec1; // N= 77, S=36
+      7'd 39: avg_odd_recip_lut = 32'sh33d91d2a; // N= 79, S=36
+      7'd 40: avg_odd_recip_lut = 32'sh329161fa; // N= 81, S=36
+      7'd 41: avg_odd_recip_lut = 32'sh3159721f; // N= 83, S=36
+      7'd 42: avg_odd_recip_lut = 32'sh30303030; // N= 85, S=36
+      7'd 43: avg_odd_recip_lut = 32'sh2f149903; // N= 87, S=36
+      7'd 44: avg_odd_recip_lut = 32'sh2e05c0b8; // N= 89, S=36
+      7'd 45: avg_odd_recip_lut = 32'sh2d02d02d; // N= 91, S=36
+      7'd 46: avg_odd_recip_lut = 32'sh2c0b02c1; // N= 93, S=36
+      7'd 47: avg_odd_recip_lut = 32'sh2b1da461; // N= 95, S=36
+      7'd 48: avg_odd_recip_lut = 32'sh2a3a0fd6; // N= 97, S=36
+      7'd 49: avg_odd_recip_lut = 32'sh295fad41; // N= 99, S=36
+      7'd 50: avg_odd_recip_lut = 32'sh288df0cb; // N=101, S=36
+      7'd 51: avg_odd_recip_lut = 32'sh27c4597a; // N=103, S=36
+      7'd 52: avg_odd_recip_lut = 32'sh27027027; // N=105, S=36
+      7'd 53: avg_odd_recip_lut = 32'sh2647c694; // N=107, S=36
+      7'd 54: avg_odd_recip_lut = 32'sh2593f69b; // N=109, S=36
+      7'd 55: avg_odd_recip_lut = 32'sh24e6a171; // N=111, S=36
+      7'd 56: avg_odd_recip_lut = 32'sh243f6f02; // N=113, S=36
+      7'd 57: avg_odd_recip_lut = 32'sh239e0d5b; // N=115, S=36
+      7'd 58: avg_odd_recip_lut = 32'sh23023023; // N=117, S=36
+      7'd 59: avg_odd_recip_lut = 32'sh226b9022; // N=119, S=36
+      7'd 60: avg_odd_recip_lut = 32'sh21d9ead8; // N=121, S=36
+      7'd 61: avg_odd_recip_lut = 32'sh214d0215; // N=123, S=36
+      7'd 62: avg_odd_recip_lut = 32'sh20c49ba6; // N=125, S=36
+      7'd 63: avg_odd_recip_lut = 32'sh20408102; // N=127, S=36
+      7'd 64: avg_odd_recip_lut = 32'sh3f80fe04; // N=129, S=37
+      7'd 65: avg_odd_recip_lut = 32'sh3e88cb3d; // N=131, S=37
+      7'd 66: avg_odd_recip_lut = 32'sh3d980f66; // N=133, S=37
+      7'd 67: avg_odd_recip_lut = 32'sh3cae7592; // N=135, S=37
+      7'd 68: avg_odd_recip_lut = 32'sh3bcbadc8; // N=137, S=37
+      7'd 69: avg_odd_recip_lut = 32'sh3aef6ca9; // N=139, S=37
+      7'd 70: avg_odd_recip_lut = 32'sh3a196b1f; // N=141, S=37
+      7'd 71: avg_odd_recip_lut = 32'sh3949660b; // N=143, S=37
+      7'd 72: avg_odd_recip_lut = 32'sh387f1e04; // N=145, S=37
+      7'd 73: avg_odd_recip_lut = 32'sh37ba5713; // N=147, S=37
+      7'd 74: avg_odd_recip_lut = 32'sh36fad87c; // N=149, S=37
+      7'd 75: avg_odd_recip_lut = 32'sh36406c81; // N=151, S=37
+      7'd 76: avg_odd_recip_lut = 32'sh358ae036; // N=153, S=37
+      7'd 77: avg_odd_recip_lut = 32'sh34da034e; // N=155, S=37
+      7'd 78: avg_odd_recip_lut = 32'sh342da7f3; // N=157, S=37
+      7'd 79: avg_odd_recip_lut = 32'sh3385a29e; // N=159, S=37
+      7'd 80: avg_odd_recip_lut = 32'sh32e1c9f0; // N=161, S=37
+      7'd 81: avg_odd_recip_lut = 32'sh3241f694; // N=163, S=37
+      7'd 82: avg_odd_recip_lut = 32'sh31a6031a; // N=165, S=37
+      7'd 83: avg_odd_recip_lut = 32'sh310dcbe1; // N=167, S=37
+      7'd 84: avg_odd_recip_lut = 32'sh30792ef5; // N=169, S=37
+      7'd 85: avg_odd_recip_lut = 32'sh2fe80bfa; // N=171, S=37
+      7'd 86: avg_odd_recip_lut = 32'sh2f5a4412; // N=173, S=37
+      7'd 87: avg_odd_recip_lut = 32'sh2ecfb9c8; // N=175, S=37
+      7'd 88: avg_odd_recip_lut = 32'sh2e4850ff; // N=177, S=37
+      7'd 89: avg_odd_recip_lut = 32'sh2dc3eed7; // N=179, S=37
+      7'd 90: avg_odd_recip_lut = 32'sh2d4279a3; // N=181, S=37
+      7'd 91: avg_odd_recip_lut = 32'sh2cc3d8d5; // N=183, S=37
+      7'd 92: avg_odd_recip_lut = 32'sh2c47f4ee; // N=185, S=37
+      7'd 93: avg_odd_recip_lut = 32'sh2bceb772; // N=187, S=37
+      7'd 94: avg_odd_recip_lut = 32'sh2b580ad6; // N=189, S=37
+      7'd 95: avg_odd_recip_lut = 32'sh2ae3da79; // N=191, S=37
+      7'd 96: avg_odd_recip_lut = 32'sh2a721292; // N=193, S=37
+      7'd 97: avg_odd_recip_lut = 32'sh2a02a02a; // N=195, S=37
+      7'd 98: avg_odd_recip_lut = 32'sh2995710e; // N=197, S=37
+      7'd 99: avg_odd_recip_lut = 32'sh292a73c7; // N=199, S=37
+      7'd100: avg_odd_recip_lut = 32'sh28c19790; // N=201, S=37
+      7'd101: avg_odd_recip_lut = 32'sh285acc4c; // N=203, S=37
+      7'd102: avg_odd_recip_lut = 32'sh27f6027f; // N=205, S=37
+      7'd103: avg_odd_recip_lut = 32'sh27932b49; // N=207, S=37
+      7'd104: avg_odd_recip_lut = 32'sh27323858; // N=209, S=37
+      7'd105: avg_odd_recip_lut = 32'sh26d31be8; // N=211, S=37
+      7'd106: avg_odd_recip_lut = 32'sh2675c8b7; // N=213, S=37
+      7'd107: avg_odd_recip_lut = 32'sh261a3202; // N=215, S=37
+      7'd108: avg_odd_recip_lut = 32'sh25c04b81; // N=217, S=37
+      7'd109: avg_odd_recip_lut = 32'sh2568095a; // N=219, S=37
+      7'd110: avg_odd_recip_lut = 32'sh25116025; // N=221, S=37
+      7'd111: avg_odd_recip_lut = 32'sh24bc44e1; // N=223, S=37
+      7'd112: avg_odd_recip_lut = 32'sh2468acf1; // N=225, S=37
+      7'd113: avg_odd_recip_lut = 32'sh24168e19; // N=227, S=37
+      7'd114: avg_odd_recip_lut = 32'sh23c5de76; // N=229, S=37
+      7'd115: avg_odd_recip_lut = 32'sh23769481; // N=231, S=37
+      7'd116: avg_odd_recip_lut = 32'sh2328a701; // N=233, S=37
+      7'd117: avg_odd_recip_lut = 32'sh22dc0d13; // N=235, S=37
+      7'd118: avg_odd_recip_lut = 32'sh2290be1c; // N=237, S=37
+      7'd119: avg_odd_recip_lut = 32'sh2246b1cf; // N=239, S=37
+      7'd120: avg_odd_recip_lut = 32'sh21fde022; // N=241, S=37
+      7'd121: avg_odd_recip_lut = 32'sh21b64151; // N=243, S=37
+      7'd122: avg_odd_recip_lut = 32'sh216fcdd8; // N=245, S=37
+      7'd123: avg_odd_recip_lut = 32'sh212a7e72; // N=247, S=37
+      7'd124: avg_odd_recip_lut = 32'sh20e64c15; // N=249, S=37
+      7'd125: avg_odd_recip_lut = 32'sh20a32ff0; // N=251, S=37
+      7'd126: avg_odd_recip_lut = 32'sh2061236a; // N=253, S=37
+      7'd127: avg_odd_recip_lut = 32'sh20202020; // N=255, S=37
+      default: avg_odd_recip_lut = 32'sh40000000;
+    endcase
+  endfunction
+
+  function automatic logic [3:0] taps_floor_log2(input logic [8:0] n);
+    if (n[8])      taps_floor_log2 = 4'd8;
+    else if (n[7]) taps_floor_log2 = 4'd7;
+    else if (n[6]) taps_floor_log2 = 4'd6;
+    else if (n[5]) taps_floor_log2 = 4'd5;
+    else if (n[4]) taps_floor_log2 = 4'd4;
+    else if (n[3]) taps_floor_log2 = 4'd3;
+    else if (n[2]) taps_floor_log2 = 4'd2;
+    else if (n[1]) taps_floor_log2 = 4'd1;
+    else           taps_floor_log2 = 4'd0;
+  endfunction
+
+  wire [TAP_COUNT_W-1:0] dw_valid_taps_after = dw_in_bounds ? (valid_taps + TAP_COUNT_W'(1)) : valid_taps;
+  wire [TAP_COUNT_W-1:0] dw_snap_taps = dw_finish_pending_q ? dw_finish_taps_q : valid_taps;
+  wire [8:0] dw_snap_taps_9 = 9'(dw_snap_taps);
+  wire [3:0] dw_snap_taps_log2 = taps_floor_log2(dw_snap_taps_9);
+  wire signed [31:0] dw_snap_pool_mult_next = (avg_pool && dw_snap_taps_9[0]) ?
+      avg_odd_recip_lut(dw_snap_taps_9[7:1]) : 32'sh40000000;
+  wire [5:0] dw_snap_pool_shift_next = avg_pool ? (6'd30 + {2'b00, dw_snap_taps_log2}) : 6'd30;
 
   assign dw_fold_stall = dw_finish_pending_q && dw_snapshot_vld;
   s16_dw_issue_control u_s16_issue_control (
@@ -1276,11 +1430,11 @@ module vector_engine #(
   assign quant_req_valid = !s16_dw_active && dw_snapshot_vld && dw_snapshot_data_ready &&
       !dw_result_reserved[dw_quant_next_slot] && !state_failed;
   assign quant_req_tag = dw_quant_next_slot;
-  for (genvar lane = 0; lane < TILE; lane++) begin : g_quant_req_param
-    assign quant_req_multiplier[lane] = dw_param_multiplier[lane];
-    assign quant_req_right[lane]      = dw_param_right[lane];
+  for (genvar lane = 0; lane < TILE; lane++) begin : g_quant_req_param_mux
+    assign quant_req_multiplier[lane] = depthwise ? dw_param_multiplier[lane] : dw_snapshot_pool_mult_q;
+    assign quant_req_right[lane]      = depthwise ? dw_param_right[lane]      : dw_snapshot_pool_shift_q;
   end
-  assign quant_req_offset = c.output_offset;
+  assign quant_req_offset = depthwise ? c.output_offset : 32'sd0;
   assign quant_req_minimum = c.activation_min;
   assign quant_req_maximum = c.activation_max;
   assign quant_req_address = dw_snapshot_address;
@@ -1859,9 +2013,12 @@ module vector_engine #(
       end
       if (dw_fold_fire) begin
         dw_finish_addr_q <= write_origin_next;
+        dw_finish_taps_q <= dw_valid_taps_after;
       end
       if (dw_snapshot_fire) begin
         dw_snapshot_address      <= dw_finish_pending_q ? dw_finish_addr_q : write_origin_next;
+        dw_snapshot_pool_mult_q  <= dw_snap_pool_mult_next;
+        dw_snapshot_pool_shift_q <= dw_snap_pool_shift_next;
       end
     end
   end

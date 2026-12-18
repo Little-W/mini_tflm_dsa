@@ -228,8 +228,8 @@ module vector_softmax #(
   //! 1. 输入处理
   //! -----------
 
-  // 有效累计值位于 [2^19, 2^31)，在 NORMALIZE_COMMIT 中逐拍左移 1 位直至最高位为 1，
-  // 消除 4 级 32 位桶形移位器；输出阶段同理在 OUTPUT_SHIFT 逐拍带粘滞右移 1 位。
+  // 有效累计值位于 [2^19, 2^31)，在 NORMALIZE_COMMIT 中按粗 4 位 / 细 1 位迭代左移直至最高位为 1，
+  // 消除 4 级 32 位桶形移位器；输出阶段同理在 OUTPUT_SHIFT 按粗 4 位 / 细 1 位带粘滞右移。
   assign normalization_invalid = sum[31] || !(|sum[30:19]);
 
   // 接收乘积时保存商、保护位和舍弃位信息，随后寄存阶段完成舍入。
@@ -383,7 +383,9 @@ module vector_softmax #(
           end
         end
         OUTPUT_SHIFT: begin
-          if (output_shift_cnt == 4'd0) c_st <= OUTPUT_STORE;
+          if ((output_shift_cnt == 4'd0) || (output_shift_cnt == 4'd1) || (output_shift_cnt == 4'd4)) begin
+            c_st <= OUTPUT_STORE;
+          end
         end
         OUTPUT_STORE: begin
           if ((CW'(index) + CW'(1)) < count) c_st <= OUTPUT_MULT;
@@ -428,7 +430,10 @@ module vector_softmax #(
         result_shift <= 4'd2;
       end
       NORMALIZE_COMMIT: begin
-        if (!half_denominator[31]) begin
+        if (half_denominator[31:28] == 4'd0) begin
+          half_denominator <= {half_denominator[27:0], 4'b0};
+          result_shift <= result_shift - 4'd4;
+        end else if (!half_denominator[31]) begin
           half_denominator <= {half_denominator[30:0], 1'b0};
           result_shift <= result_shift - 4'd1;
         end else begin
@@ -497,7 +502,11 @@ module vector_softmax #(
         end
       end
       OUTPUT_SHIFT: begin
-        if (output_shift_cnt != 4'd0) begin
+        if (|output_shift_cnt[3:2]) begin
+          output_shift_base_q <= {{4{output_shift_base_q[17]}}, output_shift_base_q[17:5],
+              (|output_shift_base_q[4:0])};
+          output_shift_cnt <= output_shift_cnt - 4'd4;
+        end else if (output_shift_cnt != 4'd0) begin
           output_shift_base_q <= {output_shift_base_q[17], output_shift_base_q[17:2],
               (output_shift_base_q[1] | output_shift_base_q[0])};
           output_shift_cnt <= output_shift_cnt - 4'd1;

@@ -219,9 +219,9 @@ module npu_top #(
     SHARED_TOTAL_BYTES <= 9 * SHARED_BANK_BYTES &&
     SHARED_TOTAL_BYTES % SHARED_BANK_BYTES == 0;
     localparam int unsigned SHARED_PHYSICAL_BANKS = SHARED_TOTAL_BYTES / SHARED_BANK_BYTES;
-    // 共享重量化并行通道数：主动 Fetch 模式下按 2-lane 半字拆分 Shared PS SRAM 128-bit（4 × 32-bit）读位宽，兼顾面积与吞吐
+    // 共享重量化并行通道数：主动 Fetch 模式下对齐 Shared PS SRAM 128-bit（4 × 32-bit）读位宽，彻底解耦 SIZE 与并行通道数
     localparam int unsigned REQUANT_COMPUTE_LANES =
-    (SIZE >= 4 && (SIZE % 4) == 0) ? 2 : SIZE;
+    (SIZE >= 4 && (SIZE % 4) == 0) ? 4 : SIZE;
     localparam int unsigned SHARED_PHYSICAL_BANKS_WIDTH =
     ($clog2(SHARED_PHYSICAL_BANKS+1) > 0) ? $clog2(SHARED_PHYSICAL_BANKS+1) : 1;
     localparam int unsigned SHARED_MAX_IA_BANKS =

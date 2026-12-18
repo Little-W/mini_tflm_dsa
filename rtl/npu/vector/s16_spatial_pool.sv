@@ -39,9 +39,8 @@ module s16_avg_pool_pipelined #(
   logic [5:0] bits_left;
   logic negative, increment_q;
   logic signed [15:0] activation_min, activation_max;
-  logic [p_count_width:0] trial, difference;
-  logic quotient_bit;
-  logic [p_count_width-1:0] remainder_next;
+  logic [31:0] pow2_quotient_in;
+  logic pow2_divisor_in, pow2_inc_in;
   logic signed [32:0] rounded_q;
   logic signed [15:0] clamped_value;
 
@@ -51,14 +50,40 @@ module s16_avg_pool_pipelined #(
   wire [31:0] sign_op_val  = sign_op_idle ? $unsigned(i_sum) : quotient;
   wire        sign_op_cin  = sign_op_idle ? i_sum[31] : (negative ^ increment_q);
   wire [32:0] sign_op_res  = ({1'b0, sign_op_val} ^ {33{sign_op_neg}}) + {32'd0, sign_op_cin};
+  wire [31:0] abs_sum_in   = sign_op_res[31:0];
+
+  // 2 的幂除数走移位+最近偶数舍入快路径，直接跳过多周期除法。
+  always_comb begin
+    pow2_divisor_in  = 1'b0;
+    pow2_quotient_in = abs_sum_in;
+    pow2_inc_in      = 1'b0;
+    case (32'(i_count))
+      32'd1:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in;      pow2_inc_in = 1'b0; end
+      32'd2:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 1; pow2_inc_in = abs_sum_in[0] && abs_sum_in[1]; end
+      32'd4:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 2; pow2_inc_in = abs_sum_in[1] && (abs_sum_in[2] || abs_sum_in[0]); end
+      32'd8:   begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 3; pow2_inc_in = abs_sum_in[2] && (abs_sum_in[3] || (|abs_sum_in[1:0])); end
+      32'd16:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 4; pow2_inc_in = abs_sum_in[3] && (abs_sum_in[4] || (|abs_sum_in[2:0])); end
+      32'd32:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 5; pow2_inc_in = abs_sum_in[4] && (abs_sum_in[5] || (|abs_sum_in[3:0])); end
+      32'd64:  begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 6; pow2_inc_in = abs_sum_in[5] && (abs_sum_in[6] || (|abs_sum_in[4:0])); end
+      32'd128: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 7; pow2_inc_in = abs_sum_in[6] && (abs_sum_in[7] || (|abs_sum_in[5:0])); end
+      32'd256: begin pow2_divisor_in = 1'b1; pow2_quotient_in = abs_sum_in >> 8; pow2_inc_in = abs_sum_in[7] && (abs_sum_in[8] || (|abs_sum_in[6:0])); end
+      default: begin end
+    endcase
+  end
+
+  // 非 2 的幂除数采用基-4（2 位/拍）恢复余数除法，将迭代拍数减半。
+  wire [p_count_width:0]   trial0 = {remainder, quotient[31]};
+  wire [p_count_width+1:0] diff0  = {1'b0, trial0} - {2'b00, divisor};
+  wire                     q_bit0 = !diff0[p_count_width+1];
+  wire [p_count_width-1:0] rem0   = q_bit0 ? diff0[p_count_width-1:0] : trial0[p_count_width-1:0];
+  wire [p_count_width:0]   trial1 = {rem0, quotient[30]};
+  wire [p_count_width+1:0] diff1  = {1'b0, trial1} - {2'b00, divisor};
+  wire                     q_bit1 = !diff1[p_count_width+1];
+  wire [p_count_width-1:0] rem1   = q_bit1 ? diff1[p_count_width-1:0] : trial1[p_count_width-1:0];
 
   assign o_ready = i_enable && !i_abort && state == IDLE;
   assign o_valid = !i_abort && state == RESULT;
   assign o_busy = state != IDLE;
-  assign trial = {remainder, quotient[31]};
-  assign quotient_bit = trial >= {1'b0, divisor};
-  assign difference = trial - {1'b0, divisor};
-  assign remainder_next = quotient_bit ? difference[p_count_width-1:0] : trial[p_count_width-1:0];
 
   // 高位符号扩展溢出判断 + 16 位有符号比较替代 33 位双比较器。
   wire avg_hi_neg = rounded_q[32] && !(&rounded_q[31:15]);
@@ -93,7 +118,7 @@ module s16_avg_pool_pipelined #(
             state <= RESULT;
           end else begin
             o_error_int <= 1'b0;
-            state <= DIVIDE;
+            state <= pow2_divisor_in ? SIGN : DIVIDE;
           end
         end
         DIVIDE: begin
@@ -118,17 +143,22 @@ module s16_avg_pool_pipelined #(
           end else begin
             divisor <= i_count;
             remainder <= '0;
-            bits_left <= i_s8_mode ? 6'd16 : 6'd32;
+            bits_left <= i_s8_mode ? 6'd8 : 6'd16;
             negative <= i_sum[31];
             activation_min <= i_activation_min;
             activation_max <= i_activation_max;
-            quotient <= i_s8_mode ? {sign_op_res[15:0], 16'd0} : sign_op_res[31:0];
+            if (pow2_divisor_in) begin
+              quotient <= pow2_quotient_in;
+              increment_q <= pow2_inc_in;
+            end else begin
+              quotient <= i_s8_mode ? {abs_sum_in[15:0], 16'd0} : abs_sum_in;
+            end
           end
         end
         DIVIDE: begin
-          quotient <= {quotient[30:0], quotient_bit};
-          remainder <= remainder_next;
-          bits_left <= bits_left - 1'b1;
+          quotient <= {quotient[29:0], q_bit0, q_bit1};
+          remainder <= rem1;
+          bits_left <= bits_left - 6'd1;
         end
         DECIDE: begin
           // 以 2*remainder 比较 divisor 等价替代 remainder 与 (divisor-remainder) 比较，省去减法器。

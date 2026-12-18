@@ -1434,16 +1434,36 @@ module vector_engine_control #(
   logic [2:0][17:0] tap_y_data;
   logic [p_tap_count_w-1:0] tap_weight_value;
   logic [17:0] tap_y_value;
+  function automatic logic is_fast_avg_taps(input logic [p_tap_count_w-1:0] n);
+    logic [8:0] v;
+    v = 9'(n);
+    is_fast_avg_taps = v[0] ||
+        (v == 9'd2) || (v == 9'd4) || (v == 9'd8) || (v == 9'd16) ||
+        (v == 9'd32) || (v == 9'd64) || (v == 9'd128) || (v == 9'd256);
+  endfunction
+
+  function automatic logic is_fast_avg_taps_p1(input logic [p_tap_count_w-1:0] n);
+    logic [8:0] v;
+    v = 9'(n);
+    is_fast_avg_taps_p1 = !v[0] ||
+        (v == 9'd1) || (v == 9'd3) || (v == 9'd7) || (v == 9'd15) ||
+        (v == 9'd31) || (v == 9'd63) || (v == 9'd127) || (v == 9'd255);
+  endfunction
+
   logic pool_win_pipe, global_pool_pipe;
+  logic valid_taps_fast_q, valid_taps_p1_fast_q;
   logic [p_input_index_w:0] pool_pixels_m1_q;
+  logic pool_tap_fast_ok, pool_quant_fast_ok;
   logic pool_pixel_has_more_live;
   logic dw_s8_fold_fire;
 
   assign pool_win_pipe = spatial && !depthwise && !global_pool && !c.vector_s16;
   assign global_pool_pipe = global_pool && !c.vector_s16;
+  assign pool_tap_fast_ok = !avg_pool || (dw_in_bounds ? valid_taps_p1_fast_q : valid_taps_fast_q);
+  assign pool_quant_fast_ok = !avg_pool || valid_taps_fast_q;
   assign pool_pixel_has_more_live = (pool_pixel != pool_pixels_m1_q);
   assign dw_s8_fold_fire = (state == vector_engine_control_pkg::DW_EXECUTE) &&
-      !c.vector_s16 && depthwise &&
+      !c.vector_s16 && (depthwise || pool_tap_fast_ok) &&
       dw_tap_advance && tap_last_modulo && position_has_more && !tap_last_zero;
   assign o_dw_fold_fire = dw_s8_fold_fire;
   vector_tap_update_select u_tap_update (
@@ -1597,7 +1617,7 @@ module vector_engine_control #(
             next_compute_index = dw_group_last ? '0 : compute_index_inc_pe;
           end
           if (dw_tap_advance && tap_last_modulo) begin
-            next_state = depthwise ?
+            next_state = (depthwise || pool_tap_fast_ok) ?
                 vector_engine_control_pkg::DW_FINISH : vector_engine_control_pkg::TAP_NEXT;
           end
         end
@@ -1744,6 +1764,8 @@ module vector_engine_control #(
         if (i_s16_pool_active) begin
           if (valid_taps == 0) next_state = vector_engine_control_pkg::FAILED;
           else if (i_s16_pool_done) next_state = vector_engine_control_pkg::OUTPUT_NEXT;
+        end else if (global_pool_pipe && pool_quant_fast_ok) begin
+          next_state = vector_engine_control_pkg::DW_FINISH;
         end else if (!writeback_busy && !dw_work_pending) begin
           if (avg_pool) begin
             next_state = (valid_taps == 0) ?
@@ -2105,13 +2127,21 @@ module vector_engine_control #(
     if (state == vector_engine_control_pkg::OUTPUT_INIT) begin
       if (global_pool) begin
         valid_taps <= taps;
+        valid_taps_fast_q <= is_fast_avg_taps(taps);
+        valid_taps_p1_fast_q <= is_fast_avg_taps_p1(taps);
       end else begin
         valid_taps <= '0;
+        valid_taps_fast_q <= 1'b0;
+        valid_taps_p1_fast_q <= 1'b1;
       end
     end else if (dw_s8_fold_fire || (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && position_has_more)) begin
       valid_taps <= '0;
+      valid_taps_fast_q <= 1'b0;
+      valid_taps_p1_fast_q <= 1'b1;
     end else if (state == vector_engine_control_pkg::DW_EXECUTE && !dw_s8_fold_fire && dw_tap_advance && pool_win_pipe && dw_in_bounds) begin
       valid_taps <= valid_taps_inc1;
+      valid_taps_fast_q <= valid_taps_p1_fast_q;
+      valid_taps_p1_fast_q <= is_fast_avg_taps_p1(valid_taps_inc1);
     end else if ((state == vector_engine_control_pkg::TAP_CHECK && dw_in_bounds) ||
                  (state == vector_engine_control_pkg::EXECUTE_COMMIT && !zo_ema && compute_group_last_q &&
                   !global_pool && spatial && !tap_last_wide && next_window_valid_q)) begin

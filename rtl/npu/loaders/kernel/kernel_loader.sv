@@ -792,21 +792,11 @@ module kernel_loader #(
 
     // 相隔一个总线通道组的列使用同一输入数据，只计算一组循环选择结果。
     assign row_clear = cache_flush || (managed_mode && transfer_discard);
-    if (DMA_LANES == 8) begin : g_rotate_8_aligned4
-      // axi_linear_block_dma 保证 DMA_LANES==8 时 ext_dma_wr_col_base[1:0]==2'b00，
-      // 8:1 桶形旋转器等价折叠为按 ext_dma_wr_col_base[2] 选择的 2:1 复用器。
-      for (genvar lane = 0; lane < 8; lane++) begin : g_rotate
-        localparam int p_alt_lane = (lane + 4) % 8;
-        assign rotated_data[lane]  = ext_dma_wr_col_base[2] ? ext_dma_wr_data[p_alt_lane]  : ext_dma_wr_data[lane];
-        assign rotated_valid[lane] = ext_dma_wr_col_base[2] ? ext_dma_wr_valid[p_alt_lane] : ext_dma_wr_valid[lane];
-      end
-    end else begin : g_rotate_gen
-      for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_rotate
-        logic [p_lane_bits-1:0] source_lane;
-        assign source_lane = p_lane_bits'(lane) - p_lane_bits'(ext_dma_wr_col_base);
-        assign rotated_data[lane] = ext_dma_wr_data[source_lane];
-        assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
-      end
+    for (genvar lane = 0; lane < DMA_LANES; lane++) begin : g_rotate
+      logic [p_lane_bits-1:0] source_lane;
+      assign source_lane = p_lane_bits'(lane) - p_lane_bits'(ext_dma_wr_col_base);
+      assign rotated_data[lane] = ext_dma_wr_data[source_lane];
+      assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
     end
 
     // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（直接从 8 路 rotated_data 选取目标列）
@@ -946,7 +936,7 @@ module kernel_loader #(
   kernel_loader_buffer #(
     .DATA_WIDTH          (DATA_WIDTH),
     .SIZE                (SIZE),
-    .p_external_lane_gate(1'b1)
+    .p_external_lane_gate(1'b0)
   ) u_buf (
     .clk                 (clk),
     .rst_n               (rst_n),
@@ -988,55 +978,9 @@ module kernel_loader #(
     end
   end
 
-  // 镜像 u_buf 的两槽有效行数与发送掩码，将尾行置零门控折叠进 weight_out_int 寄存器的同步复位端。
-  logic [p_dimension_width-1:0] kl_load_valid_rows [2];
-  logic [p_dimension_width-1:0] kl_slot_valid_rows [2];
-  logic [p_dimension_width-1:0] kl_row_idx_p1, kl_row_count_nxt;
-  logic                         kl_rd_slot;
-  logic [SIZE-1:0]              kl_send_lane_valid_q;
-
-  assign kl_row_idx_p1 = p_dimension_width'(dma_row_idx) + p_dimension_width'(1);
-  assign kl_row_count_nxt = (dma_row_valid && (kl_row_idx_p1 > kl_load_valid_rows[row_emit_slot_q])) ?
-      kl_row_idx_p1 : kl_load_valid_rows[row_emit_slot_q];
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      kl_rd_slot           <= 1'b0;
-      kl_send_lane_valid_q <= '0;
-    end else if (cache_flush) begin
-      kl_rd_slot           <= 1'b0;
-      kl_send_lane_valid_q <= '0;
-    end else begin
-      if (buf_discard_head) begin
-        kl_rd_slot <= ~kl_rd_slot;
-      end else if (buf_send_start) begin
-        kl_rd_slot <= ~kl_rd_slot;
-        for (int c = 0; c < SIZE; c++) begin
-          kl_send_lane_valid_q[c] <= p_dimension_width'(c) < kl_slot_valid_rows[kl_rd_slot];
-        end
-      end
-    end
-  end
-
-  always_ff @(posedge clk) begin
-    if (buf_load_start) begin
-      kl_load_valid_rows[buf_load_slot] <= '0;
-    end
-    if (dma_row_valid) begin
-      kl_load_valid_rows[row_emit_slot_q] <= kl_row_count_nxt;
-    end
-    if (row_emit_done_q && !cache_flush) begin
-      kl_slot_valid_rows[row_emit_slot_q] <= kl_row_count_nxt;
-    end
-  end
-
   always_ff @(posedge clk) begin
     for (int c = 0; c < SIZE; c++) begin
-      if (!kl_send_lane_valid_q[c]) begin
-        weight_out_int[c] <= '0;
-      end else begin
-        weight_out_int[c] <= buf_weight_out[c];
-      end
+      weight_out_int[c] <= buf_weight_out[c];
     end
   end
 

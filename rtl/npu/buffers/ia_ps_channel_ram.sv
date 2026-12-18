@@ -574,32 +574,25 @@ module ia_ps_channel_ram #(
     //! 4. 统一可分配存储块（物理块 1 .. p_banks-1，按块互斥服务 IA / PS / Scratchpad）
     //! --------------------------------------------------------------------------------
 
-    // 共享 4 通道 PS/SP 写总线：PS 写与 SP 写通过 o_sp_wr_stall 严格互斥（PS 优先，不依赖 i_sp_wr_en，无组合环）。
-    assign o_sp_wr_stall = i_ps_write_en[sp_wr_chunk];
+    // PS 与 Scratchpad 位于互斥物理块：按块独立选择写数据/地址/掩码，消除跨块写反压停顿。
+    assign o_sp_wr_stall = 1'b0;
 
-    logic [p_chunk_bits-1:0] ch_wr_addr [4];
-    logic [127:0]            ch_wr_data [4];
-    logic [15:0]             ch_wr_mask [4];
+    logic [127:0] ps_wr_data_ch [4];
     for (genvar ch = 0; ch < 4; ch++) begin : g_shared_wr_bus
-        wire ps_wr_owns_ch = i_ps_write_en[ch];
-        assign ch_wr_addr[ch] = ps_wr_owns_ch ? i_ps_write_addr[ch][p_chunk_bits-1:0] : sp_wr_row;
-        assign ch_wr_mask[ch] = ps_wr_owns_ch ? 16'hffff : i_sp_wr_mask;
         if (p_merged_ps_wr_mux) begin : g_merged_wr_data_mux
-            // 单级 4:1 写数据复用（每 bit 映射为 1 个 LUT6），折叠原顶层 3:1 PS 复用与片内 2:1 PS/SP 复用。
-            wire [1:0] wr_src_sel_ch = ps_wr_owns_ch ? i_ps_wr_src_sel : 2'b00;
             wire unused_legacy_ps_wr_data = ^i_ps_write_data[ch];
             always_comb begin
-                case (wr_src_sel_ch)
-                    2'b00: ch_wr_data[ch] = i_sp_wr_data;
-                    2'b01: ch_wr_data[ch] = i_ps_wr_src2[ch*128 +: 128];
-                    2'b10: ch_wr_data[ch] = i_ps_wr_src1[ch*128 +: 128];
-                    2'b11: ch_wr_data[ch] = i_ps_wr_src0[ch*128 +: 128];
+                case (i_ps_wr_src_sel)
+                    2'b01:   ps_wr_data_ch[ch] = i_ps_wr_src2[ch*128 +: 128];
+                    2'b10:   ps_wr_data_ch[ch] = i_ps_wr_src1[ch*128 +: 128];
+                    2'b11:   ps_wr_data_ch[ch] = i_ps_wr_src0[ch*128 +: 128];
+                    default: ps_wr_data_ch[ch] = i_ps_wr_src2[ch*128 +: 128];
                 endcase
             end
         end else begin : g_legacy_wr_data_mux
             wire unused_merged_wr_ports = ^{i_ps_wr_src0[ch*128 +: 128], i_ps_wr_src1[ch*128 +: 128],
                                             i_ps_wr_src2[ch*128 +: 128], i_ps_wr_src_sel};
-            assign ch_wr_data[ch] = ps_wr_owns_ch ? i_ps_write_data[ch] : i_sp_wr_data;
+            assign ps_wr_data_ch[ch] = i_ps_write_data[ch];
         end
     end
 
@@ -667,21 +660,24 @@ module ia_ps_channel_ram #(
                 end
 
                 if (p_bank_has_sp) begin : g_bank_with_sp
-                    assign ram_i_wr_en = bank_sp_en ? (i_sp_wr_en && sp_wr_addr_match && !i_ps_write_en[channel]) : ia_ps_wr_en;
+                    assign ram_i_wr_en = bank_sp_en ? (i_sp_wr_en && sp_wr_addr_match) : ia_ps_wr_en;
                     assign ram_i_rd_en = bank_sp_en ? (i_sp_rd_en && sp_rd_addr_match) : ia_ps_rd_en;
-                    assign ram_i_wr_addr = ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] : ch_wr_addr[channel];
+                    assign ram_i_wr_addr = bank_sp_en ? sp_wr_row :
+                        (ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] :
+                                       i_ps_write_addr[channel][p_chunk_bits-1:0]);
                     assign ram_i_rd_addr = bank_sp_en ? sp_rd_row :
                         (ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] :
                                        i_ps_read_addr[channel][p_chunk_bits-1:0]);
-                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel : ch_wr_data[channel];
-                    assign ram_i_wr_mask = ia_selected ? ia_bank_write_mask[bank] : ch_wr_mask[channel];
+                    assign ram_i_wr_data = bank_sp_en ? i_sp_wr_data :
+                        (ia_selected ? ia_wr_data_sel : ps_wr_data_ch[channel]);
+                    assign ram_i_wr_mask = bank_sp_en ? i_sp_wr_mask :
+                        (ia_selected ? ia_bank_write_mask[bank] : 16'hffff);
                 end else begin : g_bank1_no_sp
                     assign ram_i_wr_en   = ia_ps_wr_en;
                     assign ram_i_rd_en   = ia_ps_rd_en;
                     assign ram_i_wr_addr = ia_selected ? ia_bank_write_addr[bank][p_chunk_bits-1:0] : i_ps_write_addr[channel][p_chunk_bits-1:0];
                     assign ram_i_rd_addr = ia_selected ? ia_bank_read_addr[bank][p_chunk_bits-1:0] : i_ps_read_addr[channel][p_chunk_bits-1:0];
-                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel :
-                        (p_merged_ps_wr_mux ? ch_wr_data[channel] : i_ps_write_data[channel]);
+                    assign ram_i_wr_data = ia_selected ? ia_wr_data_sel : ps_wr_data_ch[channel];
                     assign ram_i_wr_mask = bank_no_sp_wr_mask;
                 end
 
@@ -702,8 +698,9 @@ module ia_ps_channel_ram #(
                 logic ram_i_wr_en, ram_i_rd_en;
                 logic ps_wr_en, ps_rd_en;
                 logic sp_wr_addr_match, sp_rd_addr_match;
-                logic [p_chunk_bits-1:0] ram_i_rd_addr;
-                logic [127:0] ram_o_rd_data;
+                logic [p_chunk_bits-1:0] ram_i_wr_addr, ram_i_rd_addr;
+                logic [127:0] ram_i_wr_data, ram_o_rd_data;
+                logic [15:0] ram_i_wr_mask;
 
                 assign sp_wr_addr_match = sp_wr_bank_hit && (sp_wr_chunk == 2'(channel));
                 assign sp_rd_addr_match = sp_rd_bank_hit && (sp_rd_chunk == 2'(channel));
@@ -711,9 +708,12 @@ module ia_ps_channel_ram #(
                 assign ps_wr_en = memory_access_enabled && ps_write_selection_eligible[channel][bank];
                 assign ps_rd_en = memory_access_enabled && ps_read_selection_eligible[channel][bank];
 
-                assign ram_i_wr_en   = sp_bank_en ? (i_sp_wr_en && sp_wr_addr_match && !i_ps_write_en[channel]) : ps_wr_en;
+                assign ram_i_wr_en   = sp_bank_en ? (i_sp_wr_en && sp_wr_addr_match) : ps_wr_en;
                 assign ram_i_rd_en   = sp_bank_en ? (i_sp_rd_en && sp_rd_addr_match) : ps_rd_en;
+                assign ram_i_wr_addr = sp_bank_en ? sp_wr_row : i_ps_write_addr[channel][p_chunk_bits-1:0];
                 assign ram_i_rd_addr = sp_bank_en ? sp_rd_row : i_ps_read_addr[channel][p_chunk_bits-1:0];
+                assign ram_i_wr_data = sp_bank_en ? i_sp_wr_data : ps_wr_data_ch[channel];
+                assign ram_i_wr_mask = sp_bank_en ? i_sp_wr_mask : 16'hffff;
 
                 assign ps_segment_read_data[channel][bank - 1] = ram_o_rd_data;
                 if (bank >= 2) begin : g_sp_rd_tap
@@ -721,8 +721,8 @@ module ia_ps_channel_ram #(
                 end
 
                 regfile #(.p_data_width(128), .p_depth(p_chunk_rows), .p_addr_width(p_chunk_bits), .p_write_unit(8)) u_ram (
-                    .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ch_wr_addr[channel]),
-                    .i_wr_data(ch_wr_data[channel]), .i_wr_mask(ch_wr_mask[channel]),
+                    .clk(clk), .i_wr_en(ram_i_wr_en), .i_wr_addr(ram_i_wr_addr),
+                    .i_wr_data(ram_i_wr_data), .i_wr_mask(ram_i_wr_mask),
                     .i_rd_en(ram_i_rd_en), .i_rd_addr(ram_i_rd_addr), .o_rd_data(ram_o_rd_data)
                 );
             end

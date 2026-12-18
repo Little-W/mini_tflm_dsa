@@ -15,7 +15,7 @@ module npu_output_pipeline #(
     parameter int unsigned p_reg_width             = 32'd32,
     parameter int unsigned p_requant_max_ia_reuse  = 32'd32,
     parameter int unsigned p_size                  = 32'd16,
-    parameter int unsigned p_requant_compute_lanes = 32'd2,
+    parameter int unsigned p_requant_compute_lanes = 32'd4,
     parameter bit          p_shared_ram_enabled    = 1'b1,
     parameter int unsigned p_ps_addr_width         = 32'd12,
     parameter int unsigned p_ring_rows             = 32'd64,

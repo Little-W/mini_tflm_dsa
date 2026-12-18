@@ -316,7 +316,7 @@ module npu_local_sram_router #(
                         default: ;
                     endcase
 
-                    case ({sp_wr_commit_last, b_local_fire})
+                    case ({(i_sp_wr_stall ? sp_wr_commit_last : w_local_last), b_local_fire})
                         2'b10:   wr_local_b_cnt_q <= wr_local_b_cnt_q + (WR_Q_BITS+1)'(1);
                         2'b01:   wr_local_b_cnt_q <= wr_local_b_cnt_q - (WR_Q_BITS+1)'(1);
                         default: ;

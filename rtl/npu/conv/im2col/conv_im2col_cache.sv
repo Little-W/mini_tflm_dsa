@@ -83,7 +83,9 @@ module conv_im2col_cache #(
   logic [31:0]       base_q;
   logic [31:0]       end_q;
   logic [LINE_W-1:0] end_ceil_m1_q;
+  logic [LINE_W-1:0] end_ceil_m2_q;
   logic              end_ge_1line_q;
+  logic              end_ge_2line_q;
   logic              bypass_q;
   logic              prefetch_q;
 
@@ -91,12 +93,13 @@ module conv_im2col_cache #(
   logic [SETS-1:0]           plru_q;
 
   // --------------------------------------------------------------------------
-  // 3. 流水 L1 查表级、解耦出口寄存器与 1 项顺序预取状态
+  // 3. 流水 L1 查表级、解耦出口寄存器与 2 项顺序预取状态
   // --------------------------------------------------------------------------
   logic                  l1_valid_q;
   logic [31:0]           l1_addr_q;
   logic                  l1_in_range_q;
   logic                  l1_pf_next1_ok_q;
+  logic                  l1_pf_next2_ok_q;
   logic [WAYS-1:0]       l1_valid_ways_q;
   logic                  l1_plru_q;
 
@@ -104,8 +107,8 @@ module conv_im2col_cache #(
   logic [READ_WIDTH-1:0] rsp_data_q;
   logic                  rsp_error_q;
 
-  logic                    pf_valid_q;
-  logic [LINE_W-1:0]       pf_addr_q;
+  logic [1:0]              pf_valid_q;
+  logic [1:0][LINE_W-1:0]  pf_addr_q;
   logic                    pf_probe_q;
   logic [LINE_W-1:0]       pf_probe_addr_q;
   logic [WAYS-1:0]         pf_probe_valid_ways_q;
@@ -193,7 +196,7 @@ module conv_im2col_cache #(
     assign l1_ram_addr = (SETS <= 1) ? RAM_AW'(l1_word_idx) : {l1_set, l1_word_idx};
   end
 
-  assign pf0_set      = (SETS <= 1) ? SW'(0) : pf_addr_q[0 +: SW];
+  assign pf0_set      = (SETS <= 1) ? SW'(0) : pf_addr_q[0][0 +: SW];
   assign pf_probe_tag = pf_probe_addr_q[LINE_W-1 -: TAG_W];
 
   // 解耦 L1 元数据读地址：仅依赖 fill_replay_rd_q（寄存器）与 req_set，彻底隔离 tag_rdata -> ram_rd_en_demand
@@ -319,7 +322,7 @@ module conv_im2col_cache #(
   assign ram_rd_en_demand = req_valid && req_ready;
 
   wire pf_probe_fire = !fill_busy && !fill_replay_rd_q && !l1_valid_q && !req_valid && !pf_probe_q &&
-                       prefetch_q && !bypass_q && pf_valid_q;
+                       prefetch_q && !bypass_q && pf_valid_q[0];
   assign tag_rd_en_pf = pf_probe_fire;
   assign pf_launch    = pf_probe_q && !pf_hit && !fill_busy && !l1_valid_q;
 
@@ -474,9 +477,12 @@ module conv_im2col_cache #(
   // 9. 时序状态更新（控制/有效位异步复位；数据/配置/PLRU 无复位压缩 FDCE 与控制集）
   // --------------------------------------------------------------------------
   wire [LINE_W-1:0] pf_next1_line = l1_line_hi + LINE_W'(1);
+  wire [LINE_W-1:0] pf_next2_line = l1_line_hi + LINE_W'(2);
   wire              pf_next1_ok   = l1_pf_next1_ok_q;
+  wire              pf_next2_ok   = l1_pf_next2_ok_q;
   wire [31:0]       cfg_end_c     = cfg_base + cfg_bytes;
   wire [LINE_W-1:0] cfg_end_m1_hi = cfg_end_c[31:LB] - LINE_W'(!(|cfg_end_c[LB-1:0]));
+  wire [LINE_W-1:0] cfg_end_m2_hi = cfg_end_m1_hi - LINE_W'(1);
 
   // 解耦元数据装载与写使能
   wire meta_ld_en      = fill_replay_rd_q || ram_rd_en_demand;
@@ -489,7 +495,7 @@ module conv_im2col_cache #(
       l1_valid_q            <= 1'b0;
       rsp_valid_q           <= 1'b0;
       rsp_error_q           <= 1'b0;
-      pf_valid_q            <= 1'b0;
+      pf_valid_q            <= 2'b00;
       pf_probe_q            <= 1'b0;
       pf_last_line_valid_q  <= 1'b0;
       fill_st_q             <= FILL_IDLE;
@@ -502,7 +508,7 @@ module conv_im2col_cache #(
       l1_valid_q            <= 1'b0;
       rsp_valid_q           <= 1'b0;
       rsp_error_q           <= 1'b0;
-      pf_valid_q            <= 1'b0;
+      pf_valid_q            <= 2'b00;
       pf_probe_q            <= 1'b0;
       pf_last_line_valid_q  <= 1'b0;
       fill_st_q             <= FILL_IDLE;
@@ -520,7 +526,7 @@ module conv_im2col_cache #(
         rsp_error_q <= l1_oob;
         if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_hi == pf_last_line_q)) begin
           if (pf_next1_ok) begin
-            pf_valid_q <= 1'b1;
+            pf_valid_q[0] <= 1'b1;
           end
         end
       end
@@ -573,7 +579,8 @@ module conv_im2col_cache #(
         fill_started_demand_q <= 1'b1;
         fill_err_q            <= 1'b0;
         if (prefetch_q && !bypass_q) begin
-          pf_valid_q <= pf_next1_ok;
+          pf_valid_q[0] <= pf_next1_ok;
+          pf_valid_q[1] <= pf_next2_ok;
         end
       end else if (pf_launch) begin
         fill_st_q             <= FILL_REQ;
@@ -585,8 +592,9 @@ module conv_im2col_cache #(
       if (pf_probe_q) begin
         pf_probe_q <= 1'b0;
       end else if (pf_probe_fire) begin
-        pf_probe_q <= 1'b1;
-        pf_valid_q <= 1'b0;
+        pf_probe_q    <= 1'b1;
+        pf_valid_q[0] <= pf_valid_q[1];
+        pf_valid_q[1] <= 1'b0;
       end
 
       if (ram_rd_en_demand) begin
@@ -623,14 +631,16 @@ module conv_im2col_cache #(
       base_q         <= cfg_base;
       end_q          <= cfg_end_c;
       end_ge_1line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (|cfg_end_c[31:LB]) : (cfg_end_c >= 32'(LINE_BYTES));
+      end_ge_2line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (cfg_end_c[31:LB] >= LINE_W'(2)) : (cfg_end_c >= 32'(2 * LINE_BYTES));
       end_ceil_m1_q  <= cfg_end_m1_hi;
+      end_ceil_m2_q  <= cfg_end_m2_hi;
       bypass_q       <= cfg_bypass;
       prefetch_q     <= cfg_prefetch && !cfg_bypass;
     end else begin
       if (l1_can_retire_hit) begin
         if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_hi == pf_last_line_q)) begin
           if (pf_next1_ok) begin
-            pf_addr_q <= pf_next1_line;
+            pf_addr_q[0] <= pf_next1_line;
           end
         end
       end
@@ -666,7 +676,8 @@ module conv_im2col_cache #(
         fill_req_bytes_q <= launch_clipped_bytes;
         fill_way_q       <= launch_victim_way;
         if (prefetch_q && !bypass_q) begin
-          pf_addr_q <= pf_next1_line;
+          pf_addr_q[0] <= pf_next1_line;
+          pf_addr_q[1] <= pf_next2_line;
         end
       end else if (pf_launch) begin
         fill_bypass_q    <= 1'b0;
@@ -677,15 +688,17 @@ module conv_im2col_cache #(
       end
 
       if (!pf_probe_q && pf_probe_fire) begin
-        pf_probe_addr_q       <= pf_addr_q;
+        pf_probe_addr_q       <= pf_addr_q[0];
         pf_probe_valid_ways_q <= pf_valid_rd;
         pf_probe_plru_q       <= pf_plru_rd;
+        pf_addr_q[0]          <= pf_addr_q[1];
       end
 
       if (ram_rd_en_demand) begin
         l1_addr_q        <= req_addr;
         l1_in_range_q    <= (req_addr[31:READ_SHIFT] >= base_q[31:READ_SHIFT]) && (req_addr < end_q);
         l1_pf_next1_ok_q <= end_ge_1line_q && (req_addr[31:LB] < end_ceil_m1_q);
+        l1_pf_next2_ok_q <= end_ge_2line_q && (req_addr[31:LB] < end_ceil_m2_q);
       end
     end
   end
