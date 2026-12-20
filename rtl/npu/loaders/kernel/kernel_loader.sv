@@ -799,19 +799,26 @@ module kernel_loader #(
       assign rotated_valid[lane] = ext_dma_wr_valid[source_lane];
     end
 
-    // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（直接从 8 路 rotated_data 选取目标列）
+    // v3.2 SC-BCGE+ 单列共享 ±mu 扰动与边界反射单元（直接选取目标输入通道并并行溢出判断）
     always_comb begin
+      logic [p_lane_bits-1:0]       zo_src_lane;
       logic signed [DATA_WIDTH-1:0] x_sel;
       logic signed [DATA_WIDTH:0]   x_ext, mu_ext, coord_add, coord_sub;
       logic z_sel, coord_hi_ovf, coord_lo_ovf, coord_eff_plus;
-      x_sel = rotated_data[zo_coord_col_sel[p_lane_bits-1:0]];
+      zo_src_lane = zo_coord_col_sel[p_lane_bits-1:0] - ext_dma_wr_col_base[p_lane_bits-1:0];
+      x_sel = ext_dma_wr_data[zo_src_lane];
       z_sel = i_zo_lfsr_z[zo_coord_col_sel[p_col_idx_w-1:0]];
       x_ext     = {x_sel[DATA_WIDTH-1], x_sel};
       mu_ext    = zo_mu_sel_q ? $signed((DATA_WIDTH+1)'(2)) : $signed((DATA_WIDTH+1)'(4));
       coord_add = x_ext + mu_ext;
       coord_sub = x_ext - mu_ext;
-      coord_hi_ovf        = (coord_add > $signed((DATA_WIDTH+1)'(127)));
-      coord_lo_ovf        = (coord_sub < -$signed((DATA_WIDTH+1)'(127)));
+      // 纯 LUT 位判定替代 16-bit 有符号减法比较，消除串联 CARRY4 链（对全范围 16-bit 有符号数精确等价）
+      coord_hi_ovf        = !x_sel[DATA_WIDTH-1] &&
+                            ((|x_sel[DATA_WIDTH-2:7]) || (zo_mu_sel_q ? (&x_sel[6:1]) : (&x_sel[6:2])));
+      coord_lo_ovf        = x_sel[DATA_WIDTH-1] &&
+                            (!(&x_sel[DATA_WIDTH-2:7]) ||
+                             (zo_mu_sel_q ? (!(|x_sel[6:2]) && !(&x_sel[1:0]))
+                                          : (!(|x_sel[6:3]) && (!x_sel[2] || !(|x_sel[1:0])))));
       coord_eff_plus      = z_sel ? !coord_hi_ovf : coord_lo_ovf;
       zo_coord_val_shared = coord_eff_plus ? coord_add[DATA_WIDTH-1:0] : coord_sub[DATA_WIDTH-1:0];
     end

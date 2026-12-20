@@ -201,7 +201,9 @@ module ps_result_ring_bridge #(
     // 写使能判定（DW 直接入 2 项寄存器队列，不受 i_ram_wr_busy 阻塞；i_ram_wr_busy 仅在末级门控）
     wire logic dw_wr_fire   = i_dw_enable && i_dw_valid && o_dw_ready;
     wire logic gemm_wr_req  = !i_dw_enable && i_gemm_valid && !i_clear;
-    wire logic gemm_wr_fire = gemm_wr_req && !i_ram_wr_busy;
+    // npu_top 与断言保证 !i_dw_enable && i_gemm_valid 时 !i_ram_wr_busy 恒成立，去除内部状态对 i_ram_wr_busy 的组合依赖
+    wire logic gemm_wr_fire = gemm_wr_req;
+    wire logic unused_ram_wr_busy = i_ram_wr_busy;
     assign o_dw_ready         = i_dw_enable && !i_clear && !dw_valid_q;
     assign o_dw_param_we      = dw_wr_fire;
     assign o_dw_param_wr_slot = 1'b0;
@@ -603,6 +605,7 @@ module ps_result_ring_bridge #(
     // 主状态、指针与水位线控制寄存器（仅控制/指针/计数保留异步复位）
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
+            for (int i = 0; i < SEG_DEPTH; i++) seg_end_ptr_q[i] <= '0;
             wr_ptr_q             <= '0;
             rd_ptr_q             <= '0;
             free_rows_q          <= PTR_W'(p_ring_rows);
@@ -676,12 +679,15 @@ module ps_result_ring_bridge #(
                 dw_valid_q <= 1'b0;
             end
 
-            // WS 原地覆写 RLE 段队列指针与状态更新
+            // WS 原地覆写 RLE 段队列指针与状态更新（seg_end_ptr_q 共 48 bit 纳入 FF 以消除 RAM32M tsu 瓶颈）
             if (ws_inplace_wr) begin
                 seg_wr_open_q <= 1'b1;
                 if (seg_push) begin
-                    seg_tail_idx_q <= seg_wr_ptr_q;
-                    seg_wr_ptr_q   <= seg_wr_ptr_q + SEG_PTR_W'(1);
+                    seg_tail_idx_q              <= seg_wr_ptr_q;
+                    seg_wr_ptr_q                <= seg_wr_ptr_q + SEG_PTR_W'(1);
+                    seg_end_ptr_q[seg_wr_ptr_q] <= ws_wr_idx;
+                end else begin
+                    seg_end_ptr_q[seg_tail_idx] <= ws_wr_idx;
                 end
             end else if (ws_non_inplace_wr) begin
                 seg_wr_open_q <= 1'b0;
@@ -800,14 +806,9 @@ module ps_result_ring_bridge #(
 
     // WS RLE 段表与 DW 2 项直通队列数据/查表（无复位以省面积）
     always_ff @(posedge clk) begin
-        if (ws_inplace_wr) begin
-            if (seg_push) begin
-                seg_base_q[seg_wr_ptr_q]      <= wr_addr_eff;
-                seg_start_ptr_q[seg_wr_ptr_q] <= ws_wr_idx;
-                seg_end_ptr_q[seg_wr_ptr_q]   <= ws_wr_idx;
-            end else begin
-                seg_end_ptr_q[seg_tail_idx]   <= ws_wr_idx;
-            end
+        if (ws_inplace_wr && seg_push) begin
+            seg_base_q[seg_wr_ptr_q]      <= wr_addr_eff;
+            seg_start_ptr_q[seg_wr_ptr_q] <= ws_wr_idx;
         end
         if (dw_wr_fire) begin
             for (int c = 0; c < p_size; c++) begin

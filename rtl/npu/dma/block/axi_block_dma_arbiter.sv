@@ -463,8 +463,8 @@
         rd_dma_p0         = rd_command_client[0] ? kernel_p0 : ia_p0;
         rd_dma_q0         = rd_command_client[0] ? kernel_q0 : ia_q0;
         rd_dma_slot_id    = is_matrix_client ? (rd_command_client[0] ? kernel_slot_ext : ia_slot_id) : '0;
-        rd_dma_lhs_zp     = is_matrix_client ?
-            (rd_command_client[0] ? DATA_WIDTH'($signed(kernel_lhs_zp)) : ia_lhs_zp) : '0;
+        // 与 p0/q0 一致直接按 client[0] 选择并寄存，非矩阵客户端清零后移至寄存输出侧，避免 FDRE/R 高 tsu 路径
+        rd_dma_lhs_zp     = rd_command_client[0] ? DATA_WIDTH'($signed(kernel_lhs_zp)) : ia_lhs_zp;
         rd_dma_valid_cols = rd_command_client[2] ? dw_valid_cols : REG_WIDTH'(DMA_SIZE);
 
         case (rd_command_client[1:0])
@@ -652,6 +652,9 @@
         end
     end
 
+    wire rd_dma_is_matrix_q = !rd_dma_tag_q[2] && !rd_dma_tag_q[1];
+    wire signed [DATA_WIDTH-1:0] rd_dma_lhs_zp_eff = rd_dma_is_matrix_q ? rd_dma_lhs_zp_q : '0;
+
     axi_dual_block_dma #(
         .DMA_MAX_BYTES(DMA_MAX_BYTES),
         .DATA_WIDTH       (DATA_WIDTH),
@@ -711,7 +714,7 @@
         .rd_burst_len_m1    (rd_dma_burst_len_m1_q),
         .rd_slot_id         (rd_dma_slot_id_q),
         .rd_use_16bits      (rd_dma_use_16bits_q),
-        .rd_lhs_zp          (rd_dma_lhs_zp_q),
+        .rd_lhs_zp          (rd_dma_lhs_zp_eff),
         .rd_bypass_guard    (rd_dma_bypass_guard_q),
         .rd_busy            (rd_dma_busy),
         .rd_done            (rd_dma_done),

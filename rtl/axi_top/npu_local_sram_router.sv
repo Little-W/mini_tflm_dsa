@@ -205,13 +205,14 @@ module npu_local_sram_router #(
             localparam int WR_Q_DEPTH = 8;
             localparam int WR_Q_BITS  = $clog2(WR_Q_DEPTH);
 
-            logic                   wr_q_local [0:WR_Q_DEPTH-1];
+            logic [WR_Q_DEPTH-1:0]  wr_q_local_q;
             logic [SRAM_ADDR_W-1:0] wr_q_addr  [0:WR_Q_DEPTH-1];
             logic [WR_Q_BITS-1:0]   wr_aw_ptr_q;
             logic [WR_Q_BITS-1:0]   wr_w_ptr_q;
             logic [WR_Q_BITS-1:0]   wr_b_ptr_q;
             logic [WR_Q_BITS:0]     wr_w_cnt_q;
             logic [WR_Q_BITS:0]     wr_b_cnt_q;
+            logic                   wr_q_not_full_q;
             logic [WR_Q_BITS:0]     wr_local_b_cnt_q;
             logic                     wr_w_in_burst_q;
             logic [SRAM_ADDR_W-1:0]   wr_w_cur_addr_q;
@@ -224,20 +225,18 @@ module npu_local_sram_router #(
             wire aw_base_ok   = is_local_base_match(s_axi_awaddr, local_en_q);
             wire aw_offset_ok = is_local_offset_ok(s_axi_awaddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
             wire aw_is_local = aw_base_ok && aw_offset_ok;
-            wire wr_q_full   = wr_b_cnt_q[WR_Q_BITS];
-
-            assign m_ext_axi_awvalid = s_axi_awvalid && !(aw_base_ok && aw_offset_ok) && !wr_q_full;
+            assign m_ext_axi_awvalid = s_axi_awvalid && !(aw_base_ok && aw_offset_ok) && wr_q_not_full_q;
             assign m_ext_axi_awaddr  = s_axi_awaddr;
             assign m_ext_axi_awlen   = s_axi_awlen;
             assign m_ext_axi_awsize  = s_axi_awsize;
             assign m_ext_axi_awburst = s_axi_awburst;
-            assign s_axi_awready     = !wr_q_full && ((aw_base_ok && aw_offset_ok) ? 1'b1 : m_ext_axi_awready);
+            assign s_axi_awready     = wr_q_not_full_q && ((aw_base_ok && aw_offset_ok) ? 1'b1 : m_ext_axi_awready);
 
             wire aw_fire = s_axi_awvalid && s_axi_awready;
 
             // 切断 aw_fire -> W 通道 / o_sp_wr_* 组合旁路，仅由已寄存队列驱动 W 通道
             wire wr_w_has_entry = (wr_w_cnt_q != '0);
-            wire wr_w_cur_local = wr_q_local[wr_w_ptr_q];
+            wire wr_w_cur_local = wr_q_local_q[wr_w_ptr_q];
             wire [SRAM_ADDR_W-1:0] wr_w_head_addr = wr_q_addr[wr_w_ptr_q];
             wire [SRAM_ADDR_W-1:0] wr_w_beat_addr =
                 wr_w_in_burst_q ? wr_w_cur_addr_q : wr_w_head_addr;
@@ -259,7 +258,7 @@ module npu_local_sram_router #(
             wire sp_wr_commit_last = sp_wr_en_q && sp_wr_last_q && !i_sp_wr_stall;
 
             wire wr_b_has_entry = (wr_b_cnt_q != '0);
-            wire wr_b_cur_local = wr_q_local[wr_b_ptr_q];
+            wire wr_b_cur_local = wr_q_local_q[wr_b_ptr_q];
             wire wr_local_b_rdy = wr_b_has_entry && wr_b_cur_local && (wr_local_b_cnt_q != '0);
 
             assign s_axi_bvalid     = wr_b_has_entry && (wr_b_cur_local ? wr_local_b_rdy : m_ext_axi_bvalid);
@@ -272,23 +271,25 @@ module npu_local_sram_router #(
             // 数据阵列独立无异步复位块，消除 Synth 8-7137 / Synth 8-4767
             always_ff @(posedge clk) begin
                 if (aw_fire) begin
-                    wr_q_local[wr_aw_ptr_q] <= aw_is_local;
                     wr_q_addr[wr_aw_ptr_q]  <= s_axi_awaddr[BEAT_SHIFT +: SRAM_ADDR_W];
                 end
             end
 
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
+                    wr_q_local_q     <= '0;
                     wr_aw_ptr_q      <= '0;
                     wr_w_ptr_q       <= '0;
                     wr_b_ptr_q       <= '0;
                     wr_w_cnt_q       <= '0;
                     wr_b_cnt_q       <= '0;
+                    wr_q_not_full_q  <= 1'b1;
                     wr_local_b_cnt_q <= '0;
                     wr_w_in_burst_q  <= 1'b0;
                     wr_w_cur_addr_q  <= '0;
                 end else begin
                     if (aw_fire) begin
+                        wr_q_local_q[wr_aw_ptr_q] <= aw_is_local;
                         wr_aw_ptr_q <= wr_aw_ptr_q + WR_Q_BITS'(1);
                     end
 
@@ -311,8 +312,14 @@ module npu_local_sram_router #(
                     endcase
 
                     case ({aw_fire, b_fire})
-                        2'b10:   wr_b_cnt_q <= wr_b_cnt_q + (WR_Q_BITS+1)'(1);
-                        2'b01:   wr_b_cnt_q <= wr_b_cnt_q - (WR_Q_BITS+1)'(1);
+                        2'b10: begin
+                            wr_b_cnt_q      <= wr_b_cnt_q + (WR_Q_BITS+1)'(1);
+                            wr_q_not_full_q <= (wr_b_cnt_q != (WR_Q_BITS+1)'(WR_Q_DEPTH - 1));
+                        end
+                        2'b01: begin
+                            wr_b_cnt_q      <= wr_b_cnt_q - (WR_Q_BITS+1)'(1);
+                            wr_q_not_full_q <= 1'b1;
+                        end
                         default: ;
                     endcase
 
@@ -330,7 +337,9 @@ module npu_local_sram_router #(
             localparam int RD_Q_DEPTH = 8;
             localparam int RD_Q_BITS  = $clog2(RD_Q_DEPTH);
 
-            logic                   rd_q_local [0:RD_Q_DEPTH-1];
+            logic [RD_Q_DEPTH-1:0]  rd_q_local_q;
+            logic                   rd_head_valid_q;
+            logic                   rd_head_local_q;
             logic [SRAM_ADDR_W-1:0] rd_q_addr  [0:RD_Q_DEPTH-1];
             logic [7:0]             rd_q_len   [0:RD_Q_DEPTH-1];
             logic [RD_Q_BITS-1:0]   rd_ar_ptr_q;
@@ -346,22 +355,36 @@ module npu_local_sram_router #(
             logic                   loc_r_data_last_q;
             logic                   loc_r_lane_q;
 
-            wire ar_base_ok   = is_local_base_match(s_axi_araddr, local_en_q);
-            wire ar_offset_ok = is_local_offset_ok(s_axi_araddr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
+            // 0-cycle AXI4 AR 后向寄存切片（Skid Buffer）：s_axi_arready 纯寄存器输出，彻底切断跨模块 AR 反压关键路径
+            logic                      ar_skid_vld_q;
+            logic [AXI_ADDR_WIDTH-1:0] ar_skid_addr_q;
+            logic [7:0]                ar_skid_len_q;
+            logic [2:0]                ar_skid_size_q;
+            logic [1:0]                ar_skid_burst_q;
+
+            assign s_axi_arready     = !ar_skid_vld_q;
+            wire                       ar_eff_valid = ar_skid_vld_q || s_axi_arvalid;
+            wire [AXI_ADDR_WIDTH-1:0]  ar_eff_addr  = ar_skid_vld_q ? ar_skid_addr_q  : s_axi_araddr;
+            wire [7:0]                 ar_eff_len   = ar_skid_vld_q ? ar_skid_len_q   : s_axi_arlen;
+            wire [2:0]                 ar_eff_size  = ar_skid_vld_q ? ar_skid_size_q  : s_axi_arsize;
+            wire [1:0]                 ar_eff_burst = ar_skid_vld_q ? ar_skid_burst_q : s_axi_arburst;
+
+            wire ar_base_ok   = is_local_base_match(ar_eff_addr, local_en_q);
+            wire ar_offset_ok = is_local_offset_ok(ar_eff_addr, local_full_64k_q, local_limit_bytes_q, local_end_addr_q);
             wire ar_is_local = ar_base_ok && ar_offset_ok;
             wire rd_q_full   = rd_cnt_q[RD_Q_BITS];
 
-            assign m_ext_axi_arvalid = s_axi_arvalid && !(ar_base_ok && ar_offset_ok) && !rd_q_full;
-            assign m_ext_axi_araddr  = s_axi_araddr;
-            assign m_ext_axi_arlen   = s_axi_arlen;
-            assign m_ext_axi_arsize  = s_axi_arsize;
-            assign m_ext_axi_arburst = s_axi_arburst;
-            assign s_axi_arready     = !rd_q_full && ((ar_base_ok && ar_offset_ok) ? 1'b1 : m_ext_axi_arready);
+            assign m_ext_axi_arvalid = ar_eff_valid && !(ar_base_ok && ar_offset_ok) && !rd_q_full;
+            assign m_ext_axi_araddr  = ar_eff_addr;
+            assign m_ext_axi_arlen   = ar_eff_len;
+            assign m_ext_axi_arsize  = ar_eff_size;
+            assign m_ext_axi_arburst = ar_eff_burst;
 
-            wire ar_fire = s_axi_arvalid && s_axi_arready;
+            wire ar_eff_ready = !rd_q_full && ((ar_base_ok && ar_offset_ok) ? 1'b1 : m_ext_axi_arready);
+            wire ar_fire      = ar_eff_valid && ar_eff_ready;
 
-            wire rd_head_valid = (rd_cnt_q != '0);
-            wire rd_head_local = rd_q_local[rd_r_ptr_q];
+            wire rd_head_valid = rd_head_valid_q;
+            wire rd_head_local = rd_head_local_q;
 
             assign s_axi_rvalid     = rd_head_valid && (rd_head_local ? loc_r_data_vld_q : m_ext_axi_rvalid);
             assign s_axi_rdata      = rd_head_local ?
@@ -377,7 +400,7 @@ module npu_local_sram_router #(
 
             // 彻底切断 ar_fire -> rd_has_next / o_sp_rd_* 组合旁路，仅依赖已寄存队列状态
             wire                 rd_has_next      = (rd_cnt_q > (RD_Q_BITS+1)'(1));
-            wire                 rd_next_is_local = rd_q_local[rd_r_next_ptr_q];
+            wire                 rd_next_is_local = rd_q_local_q[rd_r_next_ptr_q];
             wire [SRAM_ADDR_W-1:0] rd_next_addr   = rd_q_addr[rd_r_next_ptr_q];
             wire [7:0]           rd_next_len      = rd_q_len[rd_r_next_ptr_q];
             wire                 ext_r_last_fire  = rd_head_valid && !rd_head_local &&
@@ -429,15 +452,24 @@ module npu_local_sram_router #(
 
             // 读队列数据阵列独立无异步复位块，消除 Synth 8-7137 / Synth 8-4767
             always_ff @(posedge clk) begin
+                if (!ar_skid_vld_q && s_axi_arvalid && !ar_eff_ready) begin
+                    ar_skid_addr_q  <= s_axi_araddr;
+                    ar_skid_len_q   <= s_axi_arlen;
+                    ar_skid_size_q  <= s_axi_arsize;
+                    ar_skid_burst_q <= s_axi_arburst;
+                end
                 if (ar_fire) begin
-                    rd_q_local[rd_ar_ptr_q] <= ar_is_local;
-                    rd_q_addr[rd_ar_ptr_q]  <= s_axi_araddr[BEAT_SHIFT +: SRAM_ADDR_W];
-                    rd_q_len[rd_ar_ptr_q]   <= s_axi_arlen;
+                    rd_q_addr[rd_ar_ptr_q]  <= ar_eff_addr[BEAT_SHIFT +: SRAM_ADDR_W];
+                    rd_q_len[rd_ar_ptr_q]   <= ar_eff_len;
                 end
             end
 
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
+                    ar_skid_vld_q     <= 1'b0;
+                    rd_q_local_q      <= '0;
+                    rd_head_valid_q   <= 1'b0;
+                    rd_head_local_q   <= 1'b0;
                     rd_ar_ptr_q       <= '0;
                     rd_r_ptr_q        <= '0;
                     rd_r_next_ptr_q   <= RD_Q_BITS'(1);
@@ -450,13 +482,32 @@ module npu_local_sram_router #(
                     loc_r_data_last_q <= 1'b0;
                     loc_r_lane_q      <= 1'b0;
                 end else begin
+                    if (!ar_skid_vld_q) begin
+                        if (s_axi_arvalid && !ar_eff_ready) ar_skid_vld_q <= 1'b1;
+                    end else if (ar_eff_ready) begin
+                        ar_skid_vld_q <= 1'b0;
+                    end
+
                     if (ar_fire) begin
+                        rd_q_local_q[rd_ar_ptr_q] <= ar_is_local;
                         rd_ar_ptr_q <= rd_ar_ptr_q + RD_Q_BITS'(1);
                     end
 
                     if (r_last_fire) begin
                         rd_r_ptr_q      <= rd_r_next_ptr_q;
                         rd_r_next_ptr_q <= rd_r_next_ptr_q + RD_Q_BITS'(1);
+                        if (rd_has_next) begin
+                            rd_head_valid_q <= 1'b1;
+                            rd_head_local_q <= rd_q_local_q[rd_r_next_ptr_q];
+                        end else if (ar_fire) begin
+                            rd_head_valid_q <= 1'b1;
+                            rd_head_local_q <= ar_is_local;
+                        end else begin
+                            rd_head_valid_q <= 1'b0;
+                        end
+                    end else if (!rd_head_valid_q && ar_fire) begin
+                        rd_head_valid_q <= 1'b1;
+                        rd_head_local_q <= ar_is_local;
                     end
 
                     case ({ar_fire, r_last_fire})

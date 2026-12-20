@@ -430,12 +430,11 @@ module conv_axi_read_guard #( // 将外部读取限制在已配置的有效字�
         end
         if (enable || SPLIT_GEMM_4K) case (state)
             IDLE: if (s_arvalid && s_arready_int) begin
-                if (!direct_mode || !fast_slot0) begin
-                    addr_word_q <= request_addr_ext[32:BUS_SHIFT];
-                    len_q       <= s_arlen;
-                    beat_q      <= '0;
-                    bypass_q    <= s_bypass_guard;
-                end
+                // direct_mode && fast_slot0 停留在 IDLE 时以下寄存器为无关态，去除 32-bit 比较器 CE 门控
+                addr_word_q <= request_addr_ext[32:BUS_SHIFT];
+                len_q       <= s_arlen;
+                beat_q      <= '0;
+                bypass_q    <= s_bypass_guard;
             end
             PREP: begin
                 word_q <= '0;

@@ -60,8 +60,12 @@ module vector_config_check #(
   logic [15:0] mul_op_a_q, mul_op_b_q;
   logic [31:0] multiply_low,multiply_high;
   logic        mul_high_step;
-  // 预寄存 16x16 乘法操作数，隔离多路选择与 DSP48E1 组合路径以满足 200 MHz 时序且零额外周期。
-  wire  [31:0] mul_prod = mul_op_a_q * mul_op_b_q;
+  logic        mul_pipe_vld_q;
+  logic [31:0] mul_prod_q;
+  // 独立输出寄存 mul_prod_q 映射至 DSP48E1 PREG=1，彻底切断 A->P 组合路径。
+  always_ff @(posedge clk) begin
+    mul_prod_q <= mul_op_a_q * mul_op_b_q;
+  end
   wire         phase_needs_high_mul = ((phase >= 4'd3) && (phase <= 4'd5)) || (phase == 4'd9);
   // 将 32 位高半字加法拆分为 16 位中段求和与高 16 位并行归约，消除 4 级 CARRY4 关键路径。
   wire  [16:0] product_mid17 = {1'b0, multiply_high[15:0]} + {1'b0, multiply_low[31:16]};
@@ -277,23 +281,31 @@ module vector_config_check #(
       phase <= 4'd0;
       range_index <= 3'd0;
       mul_high_step <= 1'b0;
+      mul_pipe_vld_q <= 1'b0;
     end else case (state)
       IDLE: if (start) begin
         error_int <= 1'b0;
         phase <= 4'd0;
         range_index <= 3'd0;
         mul_high_step <= 1'b0;
+        mul_pipe_vld_q <= 1'b0;
         state <= spatial ? CALCULATE : FIELDS;
       end
       CALCULATE: begin
-        if (!mul_high_step && phase_needs_high_mul) begin
-          mul_high_step <= 1'b1;
+        if (!mul_pipe_vld_q) begin
+          mul_pipe_vld_q <= 1'b1;
         end else begin
-          mul_high_step <= 1'b0;
-          state <= CAPTURE;
+          mul_pipe_vld_q <= 1'b0;
+          if (!mul_high_step && phase_needs_high_mul) begin
+            mul_high_step <= 1'b1;
+          end else begin
+            mul_high_step <= 1'b0;
+            state <= CAPTURE;
+          end
         end
       end
       CAPTURE: begin
+        mul_pipe_vld_q <= 1'b0;
         if (phase == 4'd9) state <= FIELDS;
         else begin
           phase <= phase + 4'd1;
@@ -301,12 +313,17 @@ module vector_config_check #(
         end
       end
       FIELDS: begin
-        if (!fields_ok) begin
-          error_int <= 1'b1;
-          state <= COMPLETE;
+        if (!spatial && softmax_s8 && !mul_pipe_vld_q) begin
+          mul_pipe_vld_q <= 1'b1;
         end else begin
-          range_index <= 3'd0;
-          state <= RANGE_SELECT;
+          mul_pipe_vld_q <= 1'b0;
+          if (!fields_ok) begin
+            error_int <= 1'b1;
+            state <= COMPLETE;
+          end else begin
+            range_index <= 3'd0;
+            state <= RANGE_SELECT;
+          end
         end
       end
       RANGE_SELECT: state <= RANGE_ADD;
@@ -357,11 +374,11 @@ module vector_config_check #(
               cfg.op == VEC_HADAMARD ? (|cfg.length[31:30]) : 1'b0);
         end
       end
-      FIELDS: if (!spatial && softmax_s8) begin
-        input_bytes_val  <= mul_prod;
-        output_bytes_val <= mul_prod;
+      FIELDS: if (!spatial && softmax_s8 && mul_pipe_vld_q) begin
+        input_bytes_val  <= mul_prod_q;
+        output_bytes_val <= mul_prod_q;
       end
-      CALCULATE: begin
+      CALCULATE: if (mul_pipe_vld_q) begin
         if (!mul_high_step) begin
           if (phase == 4'd1) begin
             kernel_limit_ok_q <= (kernel_count_int <= 32'(depthwise ? MAX_TAPS : POOL_MAX_TAPS));
@@ -423,14 +440,14 @@ module vector_config_check #(
     if (!rst_n) begin
     end else begin
       case (state)
-        CALCULATE: begin
+        CALCULATE: if (mul_pipe_vld_q) begin
           if (!mul_high_step) begin
             range_dimension_saved <= range_dimension;
             range_padding_saved <= range_padding;
-            multiply_low <= mul_prod;
+            multiply_low <= mul_prod_q;
             if (!phase_needs_high_mul) multiply_high <= 32'd0;
           end else begin
-            multiply_high <= mul_prod;
+            multiply_high <= mul_prod_q;
           end
         end
         CAPTURE: begin

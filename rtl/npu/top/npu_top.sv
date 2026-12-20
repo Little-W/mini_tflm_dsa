@@ -1325,8 +1325,8 @@ module npu_top #(
                 end
             end
         end
-        assign ram_access_en = core_rst_n && !ram_config_request && !ram_i_cfg_valid &&
-            !abort_pending_ram_q;
+        // 仅依赖已寄存配置有效拍与中止状态，切断 cfg_commit -> ia_ps_channel_ram -> ps_result_ring_bridge 跨核组合路径
+        assign ram_access_en = core_rst_n && !ram_i_cfg_valid && !abort_pending_ram_q;
         // 固定通道在存储器内部最后合并访问资格，通用布局保持端口输入屏蔽。
         assign ram_request_enable = p_fixed_ps_channels || ram_access_en;
         assign shared_ram_capacity_fault = ram_o_capacity_fault;
@@ -1376,9 +1376,18 @@ module npu_top #(
         wire [SHARED_PHYSICAL_BANKS_WIDTH-1:0] active_ps_banks_live =
             SHARED_PHYSICAL_BANKS_WIDTH'(SHARED_PHYSICAL_BANKS) - cfg_scratch_banks_eff - ram_i_cfg_ia_banks;
         // 固定 4 通道模式下多 K 最终拍原地覆写 PS 行、单 K / VCE 独占 PS SRAM 从 0 地址起循环使用，无需顶部预留。
-        assign out_ring_base_addr = (p_fixed_ps_channels && !run_vector) ? '0 :
-            ((SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
-             SHARED_PS_ADDR_WIDTH'(OUT_RING_ROWS));
+        // 寄存 out_ring_base_addr 以切断配置寄存器至 ps_result_ring_bridge -> ia_ps_channel_ram -> router 长组合路径。
+        logic [SHARED_PS_ADDR_WIDTH-1:0] out_ring_base_addr_q;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) begin
+                out_ring_base_addr_q <= '0;
+            end else begin
+                out_ring_base_addr_q <= (p_fixed_ps_channels && !run_vector) ? '0 :
+                    ((SHARED_PS_ADDR_WIDTH'(active_ps_banks_live) << PS_ROWS_PER_BANK_SHIFT) -
+                     SHARED_PS_ADDR_WIDTH'(OUT_RING_ROWS));
+            end
+        end
+        assign out_ring_base_addr = out_ring_base_addr_q;
 
         wire [3:0] up_ps_read_en  = run_vector ? vector_shared_store_o_ps_read_en  : ps_ram_read_en;
         wire [3:0] up_ps_write_en = run_vector ? vector_shared_store_o_ps_write_en : ps_ram_write_en;

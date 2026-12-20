@@ -1220,7 +1220,9 @@ module vector_engine #(
       TILE_INDEX_W'(add_wb_grp * 5'(ADD_LANES));
 
   localparam int ADD_GRP_W = (ADD_GROUPS <= 1) ? 1 : $clog2(ADD_GROUPS);
-  wire [ADD_GRP_W-1:0] add_s1_grp_sel    = add_s1_grp[ADD_GRP_W-1:0];
+  // 提前 1 拍预读 rhs_buf 进寄存器，切断 vector_control -> RAM32M -> sum_s8 -> vec_add_value_q 关键路径
+  wire [4:0]           add_s1_pre_grp    = add_vec_step - 5'(ADD_GROUPS - 1);
+  wire [ADD_GRP_W-1:0] add_s1_pre_sel    = add_s1_pre_grp[ADD_GRP_W-1:0];
   wire [ADD_GRP_W-1:0] add_wb_s1_grp_sel = add_wb_s1_grp[ADD_GRP_W-1:0];
   for (genvar lane = 0; lane < ADD_LANES; lane++) begin : g_vec_add_lanes
     logic signed [15:0] rhs_grp_slice [ADD_GROUPS];
@@ -1235,8 +1237,12 @@ module vector_engine #(
     wire [$clog2(PE_COUNT)-1:0] lhs_pe_idx = PE_COUNT_POW2 ?
         lhs_elem_idx[$clog2(PE_COUNT)-1:0] :
         $clog2(PE_COUNT)'(lhs_elem_idx % 5'(PE_COUNT));
+    logic signed [15:0] rhs_raw_q;
+    always_ff @(posedge clk) begin
+      if (add_in_mult) rhs_raw_q <= rhs_grp_slice[add_s1_pre_sel];
+    end
     wire signed [15:0] lhs_raw   = input_lane[lhs_pe_idx];
-    wire signed [15:0] rhs_raw   = rhs_grp_slice[add_s1_grp_sel];
+    wire signed [15:0] rhs_raw   = rhs_raw_q;
     wire signed [31:0] acc_wb_s1 = acc_grp_slice[add_wb_s1_grp_sel];
     // add_wb_s1 求和结果直接寄存供下一拍 add_launch_s2 消费，省去 2 路 8:1×32-bit acc_s2 多路器并移出 acc_buf 写路径。
     logic signed [31:0] wb_sum_q;

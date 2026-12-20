@@ -95,11 +95,16 @@ module ia_ps_channel_ram #(
     // 保留参数引用避免综合/lint告警
     wire unused_allow_inactive = p_allow_inactive_return_updates;
 
-    // 物理块是否为 Scratchpad 掩码（每块单个 LUT4，消除级联减法器链；保持组合以支持任务配置前的 Scratchpad DMA 访问）
+    // 物理块是否为 Scratchpad 掩码（寄存一拍切断 npu_axil_reg_if -> ia_ps_channel_ram -> npu_local_sram_router 跨核路径）
+    logic [p_banks-1:0] bank_is_scratch_c;
     logic [p_banks-1:0] bank_is_scratch;
-    assign bank_is_scratch[0] = 1'b0;
+    assign bank_is_scratch_c[0] = 1'b0;
     for (genvar sb = 1; sb < p_banks; sb++) begin : g_scratch_mask
-        assign bank_is_scratch[sb] = (p_bank_count_width'(p_banks - 1 - sb) < i_cfg_scratch_banks);
+        assign bank_is_scratch_c[sb] = (p_bank_count_width'(p_banks - 1 - sb) < i_cfg_scratch_banks);
+    end
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) bank_is_scratch <= '0;
+        else        bank_is_scratch <= bank_is_scratch_c;
     end
 
     wire cfg_ia_1 = (i_cfg_ia_banks == p_bank_count_width'(1));

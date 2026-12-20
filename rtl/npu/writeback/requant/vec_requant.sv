@@ -516,16 +516,17 @@ module vec_requant #(
             assign s16_step          = !s16_response_q || i_s16_rsp_ready;
             assign s16_response_fire = o_s16_rsp_valid && i_s16_rsp_ready;
             assign o_s16_idle        = !s16_busy_q;
-            assign o_s16_rsp_valid   = s16_response_q && !init_cfg;
+            // npu_output_pipeline 保证 run_vector 与 init_cfg 互斥，移除输出侧 !init_cfg 切断跨模块伪组合回环
+            assign o_s16_rsp_valid   = s16_response_q;
             assign o_s16_rsp_tag     = s16_tag_q;
             assign o_s16_rsp_data    = s16_result_q;
             assign o_s16_rsp_error   = s16_error_q;
 
-            assign o_s16_req_ready = !init_cfg && !i_s16_flush && s16_step &&
+            assign o_s16_req_ready = !i_s16_flush && s16_step &&
                 !(i_fetch_avail && !s16_busy_q) &&
                 (!s16_tags_q[i_s16_req_tag] || (s16_response_fire && o_s16_rsp_tag == i_s16_req_tag)) &&
                 (s16_busy_q || !pipe_busy);
-            assign s16_accept = i_s16_req_valid && o_s16_req_ready;
+            assign s16_accept = !init_cfg && i_s16_req_valid && o_s16_req_ready;
 
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin

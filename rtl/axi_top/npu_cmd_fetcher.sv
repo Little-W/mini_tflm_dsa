@@ -83,6 +83,9 @@ module npu_cmd_fetcher #(
     logic                        bus_err_q;
     logic                        done_pulse_q;
     logic [1:0]                  err_q;
+    logic                        reg_wr_valid_q;
+    logic [6:0]                  reg_wr_idx_q;
+    logic [31:0]                 reg_wr_data_q;
 
     /* 32 位总线模式下组装 64 位命令的低 32 位锁存 */
     logic [31:0]                 lo_word_q;
@@ -125,16 +128,17 @@ module npu_cmd_fetcher #(
     wire        cmd_in_range    = (cmd_offset[11:9] == 3'b000);
     wire        cmd_is_start    = cmd_in_range && (cmd_offset[8:2] == 7'h00) && cmd_data[0];
 
-    wire        npu_ready_for_fetch = !i_npu_busy && i_npu_sa_ready &&
+    wire        npu_ready_for_fetch = !reg_wr_valid_q && !i_npu_busy && i_npu_sa_ready &&
                                       i_core_axi_idle && !i_npu_start_pending;
 
-    /* 内部寄存器写端口输出 */
-    assign o_reg_wr_valid = cmd_exec_ok && (cmd_op == CMD_WRITE_REG) && cmd_in_range;
-    assign o_reg_wr_idx   = cmd_offset[8:2];
-    assign o_reg_wr_data  = cmd_data;
+    /* 内部寄存器写端口单拍寄存输出（切断 fifo_mem/FSM 至 npu_axil_reg_if 的跨模块组合路径） */
+    wire        reg_wr_fire = cmd_exec_ok && (cmd_op == CMD_WRITE_REG) && cmd_in_range;
+    assign o_reg_wr_valid = reg_wr_valid_q;
+    assign o_reg_wr_idx   = reg_wr_idx_q;
+    assign o_reg_wr_data  = reg_wr_data_q;
 
     /* 状态与 AXI 主接口输出 */
-    assign o_cmd_busy       = (state_q != ST_IDLE);
+    assign o_cmd_busy       = (state_q != ST_IDLE) || reg_wr_valid_q;
     assign o_cmd_done_pulse = done_pulse_q;
     assign o_cmd_err        = err_q;
     assign o_cmd_rem        = exec_rem_q;
@@ -150,6 +154,10 @@ module npu_cmd_fetcher #(
 
     /* 预取 FIFO 存储与数据通路寄存器（同步更新、无异步复位，削减 FDCE） */
     always_ff @(posedge clk) begin
+        if (reg_wr_fire) begin
+            reg_wr_idx_q  <= cmd_offset[8:2];
+            reg_wr_data_q <= cmd_data;
+        end
         if (r_push_fifo) begin
             fifo_mem[fifo_wr_ptr_q[FIFO_AW-1:0]] <= r_cmd_word;
         end
@@ -205,11 +213,13 @@ module npu_cmd_fetcher #(
             bus_err_q              <= 1'b0;
             done_pulse_q           <= 1'b0;
             err_q                  <= ERR_NONE;
+            reg_wr_valid_q         <= 1'b0;
             beat_hi_q              <= 1'b0;
             fifo_wr_ptr_q          <= '0;
             fifo_rd_ptr_q          <= '0;
         end else begin
-            done_pulse_q <= 1'b0;
+            done_pulse_q   <= 1'b0;
+            reg_wr_valid_q <= reg_wr_fire;
 
             case (state_q)
                 ST_IDLE: begin

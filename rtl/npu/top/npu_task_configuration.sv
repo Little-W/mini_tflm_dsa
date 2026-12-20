@@ -495,12 +495,20 @@ assign cfg_ps_w_s0 = (cfg_ps_col_rem_s0 ?
                 shared_allocation_invalid_q <= requested_allocation_invalid;
             end
         end
-        assign o_cfg_stage2_fire = o_cfg_valid_q_int[2] && cfg_capacity_phase==3'd7 &&
+        logic cfg_capacity_phase_last_q;
+        assign o_cfg_stage2_fire = o_cfg_valid_q_int[2] && cfg_capacity_phase_last_q &&
                                  i_ctrl_sa_ready && i_frame_scheduler_ready;
         always_ff @(posedge clk or negedge rst_n) begin
-            if (!rst_n) cfg_capacity_phase <= 0;
-            else if (!o_cfg_valid_q_int[2] || o_cfg_stage2_fire) cfg_capacity_phase <= 0;
-            else if (cfg_capacity_phase != 3'd7) cfg_capacity_phase <= cfg_capacity_phase + 1'b1;
+            if (!rst_n) begin
+                cfg_capacity_phase        <= 3'd0;
+                cfg_capacity_phase_last_q <= 1'b0;
+            end else if (!o_cfg_valid_q_int[2] || o_cfg_stage2_fire) begin
+                cfg_capacity_phase        <= 3'd0;
+                cfg_capacity_phase_last_q <= 1'b0;
+            end else if (!cfg_capacity_phase_last_q) begin
+                cfg_capacity_phase        <= cfg_capacity_phase + 3'd1;
+                cfg_capacity_phase_last_q <= (cfg_capacity_phase == 3'd6);
+            end
         end
         // 两个维度在配置接收前独立取整，分组进位限制输入到乘法寄存器的路径。
         npu_packed_extent #(.p_dimension_width(p_reg_width), .p_size(p_size),
@@ -588,7 +596,7 @@ assign use_frame_commands_calc = p_frame_exec_enabled &&
         always_ff @(posedge clk or negedge rst_n) begin
             if (!rst_n)
                 o_use_frame_commands_s2_int <= 1'b0;
-            else if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd2)
+            else if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd3)
                 o_use_frame_commands_s2_int <= use_frame_commands_calc;
         end
 assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_reuse :
@@ -597,7 +605,7 @@ assign frame_slice_tiles_calc = i_ps_control_q[3:2] == 2'd3 ? configuration.ia_r
             ps_raw_capacity_fits ? configuration.ia_reuse : 32'd1;
         // 容量比较完成后保存分片大小，后续目录行数计算从该寄存级开始。
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==2)
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==3)
                 o_frame_slice_tiles_s2_int <= frame_slice_tiles_calc;
         end
         // 空闲状态、后台请求和故障状态共同限定新配置的接收。
@@ -646,7 +654,12 @@ assign ext_w_legal = (configuration.w_reuse >> p_w_reuse_w)==0 && ext_w_small!=0
         assign ps_column_sum_overflow = 1'b0;
         assign ps_frames_bounded_calc = !ext_w_legal ? '0 :
             (stream_m_ge_w ? CAP_FRAMES_W'(ext_w_small) : CAP_FRAMES_W'(col_sum_narrow >> p_size_shift));
-assign ps_rows_frames = (CAP_ROWS_W + CAP_FRAMES_W)'(cfg_mul_p[1]);
+        logic [CAP_ROWS_W + CAP_FRAMES_W - 1:0] ps_rows_frames_q;
+        always_ff @(posedge clk) begin
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase == 3'd1)
+                ps_rows_frames_q <= (CAP_ROWS_W + CAP_FRAMES_W)'(cfg_mul_p[1]);
+        end
+assign ps_rows_frames = ps_rows_frames_q;
 assign ps_capacity_required_bytes = 64'(ps_rows_frames) << 6;
 assign ps_cross_k_required = 64'(configuration.n) > 64'(p_size);
 assign ps_raw_capacity_fits_calc = !ps_cross_k_required ||
@@ -678,7 +691,7 @@ assign ps_long_capacity_fits_calc = !ps_cross_k_required ||
              ps_long_bank_capacity_fits &&
              (!p_shared_ram_enabled || 64'(ps_rows_frames) <= 64'(p_shared_ps_directory_rows)));
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==1) begin
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==2) begin
                 ps_raw_capacity_fits_q <= ps_raw_capacity_fits_calc;
                 ps_long_capacity_fits_q <= ps_long_capacity_fits_calc;
             end
@@ -690,7 +703,7 @@ assign ps_admission_rows_calc = o_use_frame_commands_s2_int ?
                 ps_max_frame_rows : (64'(o_frame_slice_tiles_s2_int) << p_size_shift)) : ps_max_frame_rows;
         // 目录步长与分片选择分拍保存，配置提交后保持至下一项任务。
         always_ff @(posedge clk) begin
-            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==3)
+            if (o_cfg_valid_q_int[2] && cfg_capacity_phase==4)
                 o_ps_admission_rows_int <= p_ps_row_count_width'(ps_admission_rows_calc);
         end
         // 原始定宽部分和使用固定物理容量表，分组容量与配置检查分阶段寄存。

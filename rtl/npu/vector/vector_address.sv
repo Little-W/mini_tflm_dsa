@@ -767,15 +767,17 @@ module vector_engine_address #(
   assign shared_step_delta[0] = kernel_column_end ? c.image.dilation_h : c.image.dilation_w;
   assign shared_step_val[1] = ox_at_last_col ? $unsigned(input_origin_y) : $unsigned(input_origin_x);
   assign shared_step_delta[1] = ox_at_last_col ? c.image.stride_h : c.image.stride_w;
-  always_comb begin
-    case (i_fetch_step_sel)
-      2'd0: begin shared_step_val[2] = $unsigned(fetch_x);        shared_step_delta[2] = c.image.dilation_w; end
-      2'd1: begin shared_step_val[2] = $unsigned(fetch_y);        shared_step_delta[2] = c.image.dilation_h; end
-      2'd2: begin shared_step_val[2] = $unsigned(fetch_origin_x); shared_step_delta[2] = c.image.stride_w;   end
-      default: begin shared_step_val[2] = $unsigned(fetch_origin_y); shared_step_delta[2] = c.image.stride_h; end
-    endcase
-  end
-  for (genvar coordinate = 0; coordinate < 3; coordinate++) begin : g_coordinate_step
+  wire _unused_fetch_step_sel = &{1'b0, i_fetch_step_sel};
+  assign shared_step_val[2]   = $unsigned(fetch_x);
+  assign shared_step_delta[2] = c.image.dilation_w;
+  logic [17:0] fetch_step_val [4];
+  logic [15:0] fetch_step_delta [4];
+  logic [17:0] fetch_step_out [4];
+  assign fetch_step_val[0]   = $unsigned(fetch_x);        assign fetch_step_delta[0] = c.image.dilation_w;
+  assign fetch_step_val[1]   = $unsigned(fetch_y);        assign fetch_step_delta[1] = c.image.dilation_h;
+  assign fetch_step_val[2]   = $unsigned(fetch_origin_x); assign fetch_step_delta[2] = c.image.stride_w;
+  assign fetch_step_val[3]   = $unsigned(fetch_origin_y); assign fetch_step_delta[3] = c.image.stride_h;
+  for (genvar coordinate = 0; coordinate < 2; coordinate++) begin : g_coordinate_step
     logic signed [18:0] coordinate_extended, increment_extended;
     logic signed [18:0] coordinate_sum;
     logic signed [17:0] coordinate_next;
@@ -786,14 +788,22 @@ module vector_engine_address #(
         18'sd65536 : coordinate_sum[17:0];
     assign shared_step_out[coordinate] = coordinate_next;
   end
+  assign shared_step_out[2] = fetch_step_out[0];
+  for (genvar fc = 0; fc < 4; fc++) begin : g_fetch_step
+    logic signed [18:0] fc_ext, fc_inc, fc_sum;
+    assign fc_ext = $signed({fetch_step_val[fc][17], fetch_step_val[fc]});
+    assign fc_inc = $signed({3'b000, fetch_step_delta[fc]});
+    assign fc_sum = fc_ext + fc_inc;
+    assign fetch_step_out[fc] = !fc_sum[18] && (|fc_sum[17:16]) ? 18'sd65536 : fc_sum[17:0];
+  end
   assign coordinate_step_o_value[0] = shared_step_out[0];
   assign coordinate_step_o_value[1] = shared_step_out[0];
   assign coordinate_step_o_value[2] = shared_step_out[1];
   assign coordinate_step_o_value[3] = shared_step_out[1];
-  assign coordinate_step_o_value[4] = shared_step_out[2];
-  assign coordinate_step_o_value[5] = shared_step_out[2];
-  assign coordinate_step_o_value[6] = shared_step_out[2];
-  assign coordinate_step_o_value[7] = shared_step_out[2];
+  assign coordinate_step_o_value[4] = fetch_step_out[0];
+  assign coordinate_step_o_value[5] = fetch_step_out[1];
+  assign coordinate_step_o_value[6] = fetch_step_out[2];
+  assign coordinate_step_o_value[7] = fetch_step_out[3];
   // 完成条件逐位检查所需进位，保留接收计数的三十二位回绕行为。
   assign window_count_i_value = window_received;
   assign window_count_i_increment = 5'(window_response_count);
