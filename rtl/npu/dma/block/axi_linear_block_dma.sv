@@ -534,8 +534,7 @@ module axi_linear_block_dma #(
     wire rd_active = rd_context_nonempty_q;
     logic rd_issue_all_rows_q;
     logic rd_accept_issuer;
-    wire rd_accept_start = rd_accept_issuer &&
-        (rd_context_space_q || rd_finish_beat_int);
+    wire rd_accept_start = rd_start && !abort && !rd_issue_active && rd_context_space_q;
     wire rd_unaligned_mode = rd_cfg_base_off != '0 ||
                              rd_cfg_row_stride[ADDR_LSB-1:0] != '0;
     wire [ADDR_LSB-1:0] rd_rsp_offset = rd_rsp_offset_q;
@@ -545,7 +544,7 @@ module axi_linear_block_dma #(
     assign rd_finish_beat_int = rd_r_hs && rd_rsp_beat_last_q && rd_rsp_row_last_q;
     assign rd_finish_beat = rd_finish_beat_int;
     wire rd_issue_last_ar = rd_ar_hs && rd_issue_all_rows_q;
-    assign rd_accept_issuer = rd_start && !abort && (!rd_issue_active || rd_issue_last_ar);
+    assign rd_accept_issuer = rd_accept_start;
 
     assign {unused_context_head_carry, rd_context_head_plus_one} =
         {1'b0, rd_context_head} + (RD_CTX_PTR_W+1)'(1);
@@ -624,8 +623,7 @@ module axi_linear_block_dma #(
     end
 
     assign rd_finish_tag = rd_head.tag;
-    assign rd_start_ready = (!rd_issue_active || rd_issue_last_ar) &&
-                            (rd_context_space_q || rd_finish_beat_int);
+    assign rd_start_ready = !rd_issue_active && rd_context_space_q;
     assign rd_busy = rd_active;
     assign rd_done = rd_done_r;
     assign rd_error = rd_done_r ? rd_completed_error : rd_response_error;
@@ -890,7 +888,7 @@ module axi_linear_block_dma #(
                     rd_follow_beats <= rd_plan_remaining - rd_plan_selected;
                 end
                 RD_ISSUE_WAIT: begin
-                    if (!rd_ar_hs && !rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
+                    if (!rd_arvalid_r && (!rd_unaligned_mode || rd_outstanding_cnt == '0) &&
                         (rd_follow_beats != '0 || rd_cmd_row_cnt < rd_cfg_rows)) begin
                         rd_plan_addr <= rd_follow_beats != '0 ? rd_follow_addr :
                             {rd_cmd_row_addr[REG_WIDTH-1:ADDR_LSB], {ADDR_LSB{1'b0}}};

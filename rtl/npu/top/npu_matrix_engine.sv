@@ -538,7 +538,7 @@ typedef struct packed {
         else        operand_loader_flush_q <= cfg_stage2_fire;
     end
     assign o_cfg_commit          = cfg_stage2_fire;
-    assign direct_final_stream   = !o_frame_mode_q_int && direct_output_cfg;
+    assign direct_final_stream   = direct_final_stream_q;
     assign requant_output_group  = o_frame_mode_q_int ? frame_exec_final : ia_output_pending;
     assign requant_group_rows    = o_frame_mode_q_int ? frame_exec_rows : ps_frame_rows;
     assign o_acc_data_out        = acc_data_out;
@@ -752,12 +752,14 @@ typedef struct packed {
         // 独立预寄存 exec_init_allow_q 彻底切断 o_frame_mode_q_int/ps_frame_mode_q 到 u_output_pipeline.u_vec_requant 的组合路径。
         logic ps_frame_mode_q;
         logic exec_init_allow_q;
+        logic direct_final_stream_q;
         generate if (p_frame_exec_enabled) begin : g_frame_state_regs
             always_ff @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
                     o_frame_mode_q_int <= 1'b0;
                     ps_frame_mode_q <= 1'b0;
                     exec_init_allow_q <= 1'b1;
+                    direct_final_stream_q <= 1'b0;
                     frame_whole_rows_q <= 1'b0;
                     frame_dma_init_q <= 1'b0;
                     stationary_valid <= 1'b0; frame_stationary_hit <= 1'b0;
@@ -769,6 +771,7 @@ typedef struct packed {
                         o_frame_mode_q_int <= use_frame_commands_s2;
                         ps_frame_mode_q <= use_frame_commands_s2;
                         exec_init_allow_q <= !use_frame_commands_s2 || (frame_command_start ? frame_command_final : frame_exec_final);
+                        direct_final_stream_q <= !use_frame_commands_s2 && direct_output_cfg;
                         frame_whole_rows_q <= frame_slice_tiles_s2 == cfg_ia_reuse;
                         stationary_valid <= 1'b0;
                     end else begin
@@ -804,6 +807,7 @@ typedef struct packed {
             assign o_frame_mode_q_int       = 1'b0;
             assign ps_frame_mode_q          = 1'b0;
             assign exec_init_allow_q        = 1'b1;
+            assign direct_final_stream_q    = direct_output_cfg;
             assign frame_whole_rows_q   = 1'b0;
             assign frame_dma_init_q     = 1'b0;
             assign stationary_valid     = 1'b0;

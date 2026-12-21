@@ -658,6 +658,7 @@ module vector_engine_control #(
   output wire o_state_compute_commit, // 控制器正在提交本轮计算结果。
   output wire o_state_pool_store, // 控制器正在保存池化结果。
   output wire o_state_dw_execute, // 控制器正在发射深度卷积计算。
+  output wire o_state_add_mult, // 控制器处于并行向量加法乘法阶段。
   output wire o_state_weight_read_phase, // 当前阶段允许准备权重读取。
   output wire o_state_weight_zero_address, // 当前阶段使用卷积核首位置读取权重。
   output wire o_state_output_init, // 控制器正在初始化当前输出分块。
@@ -847,6 +848,7 @@ module vector_engine_control #(
   logic state_compute_commit;
   logic state_pool_store;
   logic state_dw_execute;
+  logic state_add_mult;
   logic state_weight_read_phase;
   logic state_weight_zero_address;
   logic state_output_init;
@@ -1034,6 +1036,7 @@ module vector_engine_control #(
   assign o_state_compute_commit = state_compute_commit;
   assign o_state_pool_store = state_pool_store;
   assign o_state_dw_execute = state_dw_execute;
+  assign o_state_add_mult = state_add_mult;
   assign o_state_weight_read_phase = state_weight_read_phase;
   assign o_state_weight_zero_address = state_weight_zero_address;
   assign o_state_output_init = state_output_init;
@@ -1446,7 +1449,7 @@ module vector_engine_control #(
   assign pool_tap_fast_ok = !avg_pool || (dw_in_bounds ? valid_taps_p1_fast_q : valid_taps_fast_q);
   assign pool_quant_fast_ok = !avg_pool || valid_taps_fast_q;
   assign pool_pixel_has_more_live = (pool_pixel != pool_pixels_m1_q);
-  assign dw_s8_fold_fire = (state == vector_engine_control_pkg::DW_EXECUTE) &&
+  assign dw_s8_fold_fire = state_dw_execute &&
       !c.vector_s16 && (depthwise || pool_tap_fast_ok) &&
       dw_tap_advance && tap_last_modulo && position_has_more && !tap_last_zero;
   assign o_dw_fold_fire = dw_s8_fold_fire;
@@ -1886,30 +1889,30 @@ module vector_engine_control #(
 
   // 跨状态共享更新谓词与增量器，消除位置/核步进/写回提交在多状态分支中的重复译码。
   wire advance_output_pos = dw_s8_fold_fire ||
-      (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && position_has_more) ||
+      (state_dw_finish && dw_snapshot_fire && position_has_more) ||
       (state == vector_engine_control_pkg::OUTPUT_NEXT && position_has_more);
   wire advance_channel_tile =
-      (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && !position_has_more && channel_has_more) ||
+      (state_dw_finish && dw_snapshot_fire && !position_has_more && channel_has_more) ||
       (state == vector_engine_control_pkg::OUTPUT_NEXT && !position_has_more && channel_has_more);
-  wire tap_reset_fire = (state == vector_engine_control_pkg::OUTPUT_INIT) || dw_s8_fold_fire ||
-      (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire);
+  wire tap_reset_fire = state_output_init || (state_dw_execute && dw_tap_advance && tap_last_modulo) ||
+      (state_dw_finish && dw_snapshot_fire);
   wire tap_advance_fire =
-      (state == vector_engine_control_pkg::DW_EXECUTE && !dw_s8_fold_fire && dw_tap_advance && !tap_last_modulo) ||
-      (state == vector_engine_control_pkg::EXECUTE_COMMIT && !zo_ema && compute_group_last_q &&
+      (state_dw_execute && dw_tap_advance && !tap_last_modulo) ||
+      (state_compute_commit && !zo_ema && compute_group_last_q &&
        !global_pool && spatial && !tap_last_wide) ||
       (state == vector_engine_control_pkg::TAP_NEXT && !tap_last_wide);
   wire pool_pixel_advance_fire =
       (state == vector_engine_control_pkg::EXECUTE && global_pool_pipe && !compute_index_pe_has_more && pool_pixel_has_more_live) ||
-      (state == vector_engine_control_pkg::EXECUTE_COMMIT && !zo_ema && compute_group_last_q && global_pool && pool_pixel_has_more_q);
+      (state_compute_commit && !zo_ema && compute_group_last_q && global_pool && pool_pixel_has_more_q);
   wire [p_input_index_w:0] pool_pixel_inc1 = pool_pixel + (p_input_index_w+1)'(1);
   wire [p_input_index_w:0] pool_input_index_next = pool_input_index + (p_input_index_w+1)'(active);
-  wire write_commit_zo_ema = (state == vector_engine_control_pkg::EXECUTE_COMMIT) && zo_ema && !compute_index_has_more;
-  wire write_commit_hadamard = (state == vector_engine_control_pkg::EXECUTE_COMMIT) && !zo_ema &&
+  wire write_commit_zo_ema = state_compute_commit && zo_ema && !compute_index_has_more;
+  wire write_commit_hadamard = state_compute_commit && !zo_ema &&
       compute_group_last_q && !global_pool && !spatial && vector_hadamard;
-  wire write_commit_add_vec = (state == vector_engine_control_pkg::ADD_MULT) && add_s8 && (add_vec_step_q == add_vec_done_step);
+  wire write_commit_add_vec = state_add_mult && add_s8 && (add_vec_step_q == add_vec_done_step);
   wire write_commit_add_store = (state == vector_engine_control_pkg::ADD_STORE) && !writeback_busy && !compute_index_has_more;
   wire write_commit_avg_wait = (state == vector_engine_control_pkg::AVG_WAIT) && avg_done && !quant_index_has_more;
-  wire write_commit_pool_store = (state == vector_engine_control_pkg::POOL_STORE) && !compute_index_pe_has_more;
+  wire write_commit_pool_store = state_pool_store && !compute_index_pe_has_more;
   wire write_commit_soft = (state == vector_engine_control_pkg::SOFT_RUN) && soft_done && (soft_error == 2'd0);
   wire write_commit_reduce = (state == vector_engine_control_pkg::VECTOR_REDUCE) && (reduce_index == p_tile_index_w'(p_tile - 1));
   wire write_commit_fire = write_commit_zo_ema || write_commit_hadamard || write_commit_add_vec ||
@@ -1928,8 +1931,10 @@ module vector_engine_control #(
       window_received <= 5'd0;
       input_range_mode <= 1'b0;
       fetch_position_valid <= 1'b0;
+      state_add_mult <= 1'b0;
     end else begin
       {state_soft_lut_read,state_pool_read,state_weight_zero_address,state_weight_read_phase,state_dw_execute,state_pool_store,state_output_init,state_vector_init,state_dw_finish,state_compute_commit,state_failed,window_fetch_phase,dma_cfg_valid} <= next_state_ctrl[$bits(vector_engine_control_pkg::state_t)+15:$bits(vector_engine_control_pkg::state_t)+3];
+      state_add_mult <= (next_state == vector_engine_control_pkg::ADD_MULT);
       rd_req <= next_rd_req;
       {ready,done_valid,state} <= next_state_ctrl[$bits(vector_engine_control_pkg::state_t)+1:0];
       if (load_kind_we) {load_read_select,load_kind} <= vector_engine_control_pkg::load_control_value(next_load_kind);
@@ -2099,16 +2104,16 @@ module vector_engine_control #(
       end
     end
 
-    if (state == vector_engine_control_pkg::OUTPUT_INIT) begin
+    if (state_output_init) begin
       input_x <= input_origin_x;
-    end else if (dw_s8_fold_fire || (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && position_has_more)) begin
+    end else if (dw_s8_fold_fire || (state_dw_finish && dw_snapshot_fire && position_has_more)) begin
       input_x <= ox_is_last ? pad_x_neg_18 : 18'($signed(coordinate_step_o_value[2]));
     end else if (tap_advance_fire) begin
       input_x <= 18'(next_window_x);
     end
 
     // 有效核位计数更新
-    if (state == vector_engine_control_pkg::OUTPUT_INIT) begin
+    if (state_output_init) begin
       if (global_pool) begin
         valid_taps <= taps;
         valid_taps_fast_q <= is_fast_avg_taps(taps);
@@ -2118,22 +2123,22 @@ module vector_engine_control #(
         valid_taps_fast_q <= 1'b0;
         valid_taps_p1_fast_q <= 1'b1;
       end
-    end else if (dw_s8_fold_fire || (state == vector_engine_control_pkg::DW_FINISH && dw_snapshot_fire && position_has_more)) begin
+    end else if (dw_s8_fold_fire || (state_dw_finish && dw_snapshot_fire && position_has_more)) begin
       valid_taps <= '0;
       valid_taps_fast_q <= 1'b0;
       valid_taps_p1_fast_q <= 1'b1;
-    end else if (state == vector_engine_control_pkg::DW_EXECUTE && !dw_s8_fold_fire && dw_tap_advance && pool_win_pipe && dw_in_bounds) begin
+    end else if (state_dw_execute && !dw_s8_fold_fire && dw_tap_advance && pool_win_pipe && dw_in_bounds) begin
       valid_taps <= valid_taps_inc1;
       valid_taps_fast_q <= valid_taps_p1_fast_q;
       valid_taps_p1_fast_q <= is_fast_avg_taps_p1(valid_taps_inc1);
     end else if ((state == vector_engine_control_pkg::TAP_CHECK && dw_in_bounds) ||
-                 (state == vector_engine_control_pkg::EXECUTE_COMMIT && !zo_ema && compute_group_last_q &&
+                 (state_compute_commit && !zo_ema && compute_group_last_q &&
                   !global_pool && spatial && !tap_last_wide && next_window_valid_q)) begin
       valid_taps <= valid_taps_inc1;
     end
 
     // 全局池化批次计数器更新
-    if (state == vector_engine_control_pkg::OUTPUT_INIT && global_pool) begin
+    if (state_output_init && global_pool) begin
       pool_offset <= '0;
       pool_taps_remaining <= taps;
       pool_byte_offset <= 32'd0;

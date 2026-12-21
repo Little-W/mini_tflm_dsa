@@ -129,7 +129,8 @@ module conv_im2col_frontend #(
     ST_DIV_Q1  = 4'd6,
     ST_DIV_Q2  = 4'd7,
     ST_INIT_A  = 4'd8,
-    ST_STREAM  = 4'd9
+    ST_STREAM  = 4'd9,
+    ST_CFG5    = 4'd10
   } st_t;
 
   st_t st_q;
@@ -943,24 +944,47 @@ module conv_im2col_frontend #(
     s0_step_cols[0] = (~m8_sel[1]) | (m8_sel[2] & ~m8_sel[3]) |
                       (m8_sel[4] & ~m8_sel[5]) | (m8_sel[6] & ~m8_sel[7]);
 
+    pack_en          = pack_c1_en_q || pack_c3_en_q;
+    pack_val_active  = pack_en && !s0_is_pad;
     tile_le_lanes = (cur_cols_rem_tile_q <= RW'(LANES));
     ch_le_lanes   = !cur_ch_rem_hi_nz_q && (cur_ch_rem_q[3:0] <= 4'(LANES));
-    s0_row_done   = tile_le_lanes && ((m_tile_k & ~s0_beat_mask) == '0);
+    begin
+      logic row_done_tail, row_done_act, row_done_ch, row_done_cap;
+      logic row_done_c1, row_done_c3, row_done_oob, row_done_val;
+      row_done_tail = ((m_tile_k & ~m_max_k)     == '0);
+      row_done_act  = ((m_tile_k & ~m_act_max_k) == '0);
+      row_done_ch   = ((m_tile_k & ~m_ch_k)      == '0);
+      row_done_cap  = ((m_tile_k & ~m_cap_k)     == '0);
+      row_done_c1   = ((m_tile_k & ~m_c1_kx_k)   == '0) && ((m_tile_k & ~m_c1_x_k) == '0);
+      row_done_c3   = ((m_tile_k & ~m_c3_kx_k)   == '0) && ((m_tile_k & ~m_c3_x_k) == '0);
+      row_done_oob  = row_done_act && row_done_ch;
+      row_done_val  = row_done_act && row_done_cap &&
+                      (pack_en ? (pack_c1_en_q ? row_done_c1 : row_done_c3) : row_done_ch);
+      s0_row_done   = tile_le_lanes &&
+                      (s0_past_active ? row_done_tail : (s0_oob_coord ? row_done_oob : row_done_val));
+    end
     s0_tile_last  = s0_row_done && (cur_row_q == t_rows_m1_q);
 
     nxt_col           = cur_col_q           + RW'(s0_step_cols);
     nxt_cols_rem_tile = cur_cols_rem_tile_q - RW'(s0_step_cols);
     nxt_cols_rem_act  = cur_cols_rem_act_q  - RW'(s0_step_cols);
 
-    // 3) 窄通道 C=1 / C=3 打包步进译码（直接从 mask_val_k 译码，不经过 s0_beat_mask 选通）
-    pack_en          = pack_c1_en_q || pack_c3_en_q;
-    pack_val_active  = pack_en && !s0_is_pad;
+    // 3) 窄通道 C=1 / C=3 打包步进译码（并行分解温度计掩码比较，旁路 mask_val_k 串行链）
     kx_rem_ge7       = cur_kx_rem_m1_q[3];
     kx_ge2           = kx_rem_ge7 || (|cur_kx_rem_m1_q[2:1]);
     kx_ge3           = kx_rem_ge7 || (cur_kx_rem_m1_q[2:0] >= 3'd3);
     pack_ky_elig     = pack_c1_en_q ? !kx_rem_ge7 :
                                       (!kx_ge3 && !(kx_ge2 && (cur_ch_rem_q[1:0] == 2'd3)));
-    pack_ky_wrap     = pack_ky_elig && (((pack_c1_en_q ? m_c1_kx_k : m_c3_kx_k) & ~mask_val_k) == '0);
+    begin
+      logic ky_wrap_c1, ky_wrap_c3;
+      ky_wrap_c1   = ((m_c1_kx_k & ~m_act_max_k) == '0) &&
+                     ((m_c1_kx_k & ~m_cap_k)     == '0) &&
+                     ((m_c1_kx_k & ~m_c1_x_k)    == '0);
+      ky_wrap_c3   = ((m_c3_kx_k & ~m_act_max_k) == '0) &&
+                     ((m_c3_kx_k & ~m_cap_k)     == '0) &&
+                     ((m_c3_kx_k & ~m_c3_x_k)    == '0);
+      pack_ky_wrap = pack_ky_elig && (pack_c1_en_q ? ky_wrap_c1 : ky_wrap_c3);
+    end
     s0_ch_wrap       = pack_val_active ? pack_ky_wrap : (ch_le_lanes && ((m_ch_k & ~s0_beat_mask) == '0));
 
     m8_val          = 8'(mask_val_k);
@@ -986,29 +1010,34 @@ module conv_im2col_frontend #(
       default:                            pack_c3_nxt_ch_rem = 2'd3;
     endcase
 
-    // 4) 统一 q 偏移步进：高位 27-bit 采用进位选择（与 mask_val_k/s0_step_cols 并行计算），消除 7 级 CARRY4 串行关键路径
+    // 4) 统一 q 偏移步进：先并行完成 27-bit 基址加法，再分段进位选择（高 19-bit 仅单级 2:1 MUX，杜绝 opt_share 将 CARRY4 推至 s0_step_cols 之后）
     q_step_bytes = c_q.input_s16 ? {s0_step_cols, 1'b0} : {1'b0, s0_step_cols};
     q_wrap_delta = (pack_val_active || cur_kx_last_q) ? kx_wrap_bytes_q : dil_x_wrap_q;
     begin
+      logic        use_kx_wrap;
       logic [5:0]  q_off_lo_nowrap;
       logic [6:0]  q_off_lo_wrap_base, q_off_lo_wrap;
-      logic [26:0] hi_nowrap_p1, hi_wrap_base, hi_wrap_p1, hi_wrap_p2;
+      logic [26:0] hi_nowrap_p1;
+      logic [26:0] hi_wrap_base;
+      logic [7:0]  hi_wrap_lo_sel;
+      logic [18:0] hi_wrap_hi_p1, hi_wrap_hi_sel;
+      logic        hi_wrap_carry_hi;
       logic [26:0] hi_nowrap_sel, hi_wrap_sel;
+      use_kx_wrap        = pack_val_active || cur_kx_last_q;
       q_off_lo_nowrap    = {1'b0, cur_q_off_q[4:0]} + {1'b0, q_step_bytes};
       q_off_lo_wrap_base = {2'b00, cur_q_off_q[4:0]} + {2'b00, q_wrap_delta[4:0]};
       q_off_lo_wrap      = q_off_lo_wrap_base + {2'b00, q_step_bytes};
       hi_nowrap_p1       = cur_q_off_q[31:5] + 27'd1;
-      hi_wrap_base       = cur_q_off_q[31:5] + q_wrap_delta[31:5];
-      hi_wrap_p1         = cur_q_off_q[31:5] + ((pack_val_active || cur_kx_last_q) ? kx_wrap_hi_p1_q : dil_x_wrap_hi_p1_q);
-      hi_wrap_p2         = cur_q_off_q[31:5] + ((pack_val_active || cur_kx_last_q) ? kx_wrap_hi_p2_q : dil_x_wrap_hi_p2_q);
+      hi_wrap_base       = cur_q_off_q[31:5] + (use_kx_wrap ? kx_wrap_bytes_q[31:5] : dil_x_wrap_q[31:5]);
+      hi_wrap_lo_sel     = hi_wrap_base[7:0] + {6'd0, q_off_lo_wrap[6:5]};
+      hi_wrap_hi_p1      = hi_wrap_base[26:8] + 19'd1;
+      hi_wrap_carry_hi   = (q_off_lo_wrap[6:5] == 2'd1 && (&hi_wrap_base[7:0])) ||
+                           (q_off_lo_wrap[6:5] == 2'd2 && (&hi_wrap_base[7:1]));
+      hi_wrap_hi_sel     = hi_wrap_carry_hi ? hi_wrap_hi_p1 : hi_wrap_base[26:8];
+      hi_wrap_sel        = {hi_wrap_hi_sel, hi_wrap_lo_sel};
       hi_nowrap_sel      = q_off_lo_nowrap[5] ? hi_nowrap_p1 : cur_q_off_q[31:5];
-      case (q_off_lo_wrap[6:5])
-        2'd0:    hi_wrap_sel = hi_wrap_base;
-        2'd1:    hi_wrap_sel = hi_wrap_p1;
-        default: hi_wrap_sel = hi_wrap_p2;
-      endcase
-      q_off_lo_sum = s0_ch_wrap ? q_off_lo_wrap : {1'b0, q_off_lo_nowrap};
-      q_off_hi_sum = s0_ch_wrap ? hi_wrap_sel   : hi_nowrap_sel;
+      q_off_lo_sum       = s0_ch_wrap ? q_off_lo_wrap : {1'b0, q_off_lo_nowrap};
+      q_off_hi_sum       = s0_ch_wrap ? hi_wrap_sel   : hi_nowrap_sel;
     end
 
     ch_rem_dec = cur_ch_rem_q - {12'd0, s0_step_cols};
@@ -1589,6 +1618,10 @@ module conv_im2col_frontend #(
         end
 
         ST_CFG4: begin
+          st_q <= ST_CFG5;
+        end
+
+        ST_CFG5: begin
           if (cfg_basic_ok_q) begin
             cfg_valid_q       <= 1'b1;
             error_q           <= 1'b0;
@@ -1949,7 +1982,7 @@ module conv_im2col_frontend #(
 
   // Stage 0 列坐标与空间坐标 cur_q_* / cur_in_* 洁净 CE（cur_x_rem_hi_nz_q 仅 2:1 选通）
   // 解耦 cur_q_en 与 s0_row_done/s0_tile_last（tile 末拍退出 ST_STREAM 后 cur_* 为无关态），切断 17 级 CE 路径
-  wire cur_q_en = load_hit_tile || init_a_done || ((st_q == ST_STREAM) && s0_can_advance);
+  wire cur_q_en = (tq_pop_idle && tile_desc_ok && hit_p_any_q && hit_q_any_q) || init_a_done || ((st_q == ST_STREAM) && s0_can_advance);
   always_ff @(posedge clk) begin
     if (cur_q_en) begin
       cur_in_y_q        <= stream_q_step ? nxt_in_y          : (stream_row_wrap ? rw_in_y        : shared_init_in_y);
@@ -2113,8 +2146,6 @@ module conv_im2col_frontend #(
 
       ST_CFG4: begin
         kx_wrap_bytes_q    <= setup_addsub_res;
-        kx_wrap_hi_p1_q    <= setup_addsub_res[31:5] + 27'd1;
-        kx_wrap_hi_p2_q    <= setup_addsub_res[31:5] + 27'd2;
         dil_x_wrap_hi_p1_q <= dil_x_wrap_q[31:5] + 27'd1;
         dil_x_wrap_hi_p2_q <= dil_x_wrap_q[31:5] + 27'd2;
         kx_wrap_plus_dx_q  <= kx_wrap_bytes_q + cfg_mem_rdb;
@@ -2128,6 +2159,11 @@ module conv_im2col_frontend #(
                            (c_q.kernel_w > 16'd1) && (c_q.kernel_w <= 16'd16) &&
                            (c_q.group_c == 16'd3) && (c_q.input_c == 16'd3);
         group_c_hi_nz_q <= (|c_q.group_c[15:4]);
+      end
+
+      ST_CFG5: begin
+        kx_wrap_hi_p1_q    <= kx_wrap_bytes_q[31:5] + 27'd1;
+        kx_wrap_hi_p2_q    <= kx_wrap_bytes_q[31:5] + 27'd2;
       end
 
       ST_DIV_P: begin

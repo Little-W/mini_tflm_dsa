@@ -203,6 +203,7 @@ module npu_output_pipeline #(
     end
     // S16 共享量化入口单级寄存切片：切断 abort_pending_out_q -> s16_dw_datapath -> vec_requant 跨模块长组合路径。
     logic               s16_req_vld_q;
+    logic               s16_flush_q;
     logic [4:0]         s16_req_tag_q;
     logic signed [63:0] s16_req_acc_q;
     logic signed [31:0] s16_req_mul_q;
@@ -212,17 +213,54 @@ module npu_output_pipeline #(
     logic               s16_req_rq_ready;
     logic               s16_req_rq_idle;
     wire logic          s16_req_accept_in = i_s16_quant_valid && !s16_req_vld_q && !i_s16_quant_flush;
+    // S16 共享量化出口单级寄存切片：切断 abort_pending_out_q -> vector_subsystem -> i_s16_quant_ready -> vec_requant.lane_en 组合链。
+    logic               s16_rsp_vld_q;
+    logic [4:0]         s16_rsp_tag_q;
+    logic signed [15:0] s16_rsp_data_q;
+    logic               s16_rsp_err_q;
+    logic               s16_rsp_rq_valid, s16_rsp_rq_error;
+    logic [4:0]         s16_rsp_rq_tag;
+    logic signed [15:0] s16_rsp_rq_data;
+
     assign o_s16_quant_ready = !s16_req_vld_q && !i_s16_quant_flush;
-    assign o_s16_quant_idle  = s16_req_rq_idle && !s16_req_vld_q;
+    assign o_s16_quant_idle  = s16_req_rq_idle && !s16_req_vld_q && !s16_flush_q && !s16_rsp_vld_q;
+    assign o_s16_quant_valid = s16_rsp_vld_q;
+    assign o_s16_quant_tag   = s16_rsp_tag_q;
+    assign o_s16_quant_data  = s16_rsp_data_q;
+    assign o_s16_quant_error = s16_rsp_err_q;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            s16_rsp_vld_q <= 1'b0;
+        end else if (i_s16_quant_flush || s16_flush_q) begin
+            s16_rsp_vld_q <= 1'b0;
+        end else if (!s16_rsp_vld_q) begin
+            if (s16_rsp_rq_valid) s16_rsp_vld_q <= 1'b1;
+        end else if (i_s16_quant_ready) begin
+            s16_rsp_vld_q <= 1'b0;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (!s16_rsp_vld_q && s16_rsp_rq_valid) begin
+            s16_rsp_tag_q  <= s16_rsp_rq_tag;
+            s16_rsp_data_q <= s16_rsp_rq_data;
+            s16_rsp_err_q  <= s16_rsp_rq_error;
+        end
+    end
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             s16_req_vld_q <= 1'b0;
-        end else if (i_s16_quant_flush) begin
-            s16_req_vld_q <= 1'b0;
-        end else if (s16_req_vld_q && s16_req_rq_ready) begin
-            s16_req_vld_q <= 1'b0;
-        end else if (s16_req_accept_in) begin
-            s16_req_vld_q <= 1'b1;
+            s16_flush_q   <= 1'b0;
+        end else begin
+            s16_flush_q <= i_s16_quant_flush;
+            if (i_s16_quant_flush) begin
+                s16_req_vld_q <= 1'b0;
+            end else if (s16_req_vld_q && s16_req_rq_ready) begin
+                s16_req_vld_q <= 1'b0;
+            end else if (s16_req_accept_in) begin
+                s16_req_vld_q <= 1'b1;
+            end
         end
     end
     always_ff @(posedge clk) begin
@@ -415,8 +453,8 @@ module npu_output_pipeline #(
         .i_dw_param_mul                (i_dw_quant_multiplier),
         .i_dw_param_right              (i_dw_quant_right),
         .i_dw_enable                   (i_run_vector),
-        .i_s16_req_valid               (s16_req_vld_q && !i_s16_quant_flush),
-        .i_s16_flush                   (i_s16_quant_flush),
+        .i_s16_req_valid               (s16_req_vld_q && !s16_flush_q),
+        .i_s16_flush                   (s16_flush_q),
         .o_s16_req_ready               (s16_req_rq_ready),
         .o_s16_idle                    (s16_req_rq_idle),
         .i_s16_req_tag                 (s16_req_tag_q),
@@ -425,11 +463,11 @@ module npu_output_pipeline #(
         .i_s16_req_shift               (s16_req_shift_q),
         .i_s16_req_minimum             (s16_req_min_q),
         .i_s16_req_maximum             (s16_req_max_q),
-        .o_s16_rsp_valid               (o_s16_quant_valid),
-        .i_s16_rsp_ready               (i_s16_quant_ready),
-        .o_s16_rsp_tag                 (o_s16_quant_tag),
-        .o_s16_rsp_data                (o_s16_quant_data),
-        .o_s16_rsp_error               (o_s16_quant_error),
+        .o_s16_rsp_valid               (s16_rsp_rq_valid),
+        .i_s16_rsp_ready               (!s16_rsp_vld_q),
+        .o_s16_rsp_tag                 (s16_rsp_rq_tag),
+        .o_s16_rsp_data                (s16_rsp_rq_data),
+        .o_s16_rsp_error               (s16_rsp_rq_error),
         .i_vec_scalar_en               (i_vec_scalar_en),
         .i_vec_scalar_shift_only       (i_vec_scalar_shift_only),
         .i_vec_scalar_value            (i_vec_scalar_value),

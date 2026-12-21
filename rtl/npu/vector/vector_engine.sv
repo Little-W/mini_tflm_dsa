@@ -283,6 +283,7 @@ module vector_engine #(
   logic state_compute_commit;
   logic state_pool_store;
   logic state_dw_execute;
+  logic state_add_mult;
   logic state_weight_read_phase;
   logic state_weight_zero_address;
   logic state_output_init;
@@ -622,6 +623,7 @@ module vector_engine #(
     .o_state_compute_commit(state_compute_commit),
     .o_state_pool_store(state_pool_store),
     .o_state_dw_execute(state_dw_execute),
+    .o_state_add_mult(state_add_mult),
     .o_state_weight_read_phase(state_weight_read_phase),
     .o_state_weight_zero_address(state_weight_zero_address),
     .o_state_output_init(state_output_init),
@@ -1149,7 +1151,7 @@ module vector_engine #(
   wire [4:0] add_last_grp = ADD_LANES_POW2 ?
       5'(add_active_m1 >> ADD_LANE_SHIFT) :
       5'(add_active_m1 / ACTIVE_COUNT_W'(ADD_LANES));
-  wire add_in_mult = add_s8 && (state == ADD_MULT);
+  wire add_in_mult = add_s8 && state_add_mult;
   wire [4:0] add_done_step = 5'(16 + ADD_GROUPS) + add_last_grp;
 
   // 在 vector_engine -> vec_requant 边界插入 1 拍输出寄存器，彻底切断 active_reg -> RAMD32 -> DSP48E1/A 跨模块组合链。
