@@ -1894,7 +1894,10 @@ module vector_engine_control #(
   wire advance_channel_tile =
       (state_dw_finish && dw_snapshot_fire && !position_has_more && channel_has_more) ||
       (state == vector_engine_control_pkg::OUTPUT_NEXT && !position_has_more && channel_has_more);
-  wire tap_reset_fire = state_output_init || (state_dw_execute && dw_tap_advance && tap_last_modulo) ||
+  // 末抽头完成后无论折叠还是转入 DW_FINISH 均可立即归零抽头坐标，
+  // 从而将 dw_s8_fold_fire 的多条件判定移出 tap/kx/ky 复位与推进关键路径。
+  wire tap_reset_fire = state_output_init ||
+      (state_dw_execute && dw_tap_advance && tap_last_modulo) ||
       (state_dw_finish && dw_snapshot_fire);
   wire tap_advance_fire =
       (state_dw_execute && dw_tap_advance && !tap_last_modulo) ||

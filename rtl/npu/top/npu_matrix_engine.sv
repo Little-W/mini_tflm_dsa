@@ -748,8 +748,8 @@ typedef struct packed {
                 frame_execution_started <= 1'b0;
             end
         end
-        // 移除 keep="true" 避免 Vivado 将 o_frame_mode_q_int 合并到被锁定的 ps_frame_mode_q 上并阻塞 physopt 复制；
-        // 独立预寄存 exec_init_allow_q 彻底切断 o_frame_mode_q_int/ps_frame_mode_q 到 u_output_pipeline.u_vec_requant 的组合路径。
+        // 帧执行模式控制寄存器：独立预寄存 exec_init_allow_q 与 direct_final_stream_q，
+        // 切断帧模式状态到输出量化流水线的跨模块组合路径。
         logic ps_frame_mode_q;
         logic exec_init_allow_q;
         logic direct_final_stream_q;

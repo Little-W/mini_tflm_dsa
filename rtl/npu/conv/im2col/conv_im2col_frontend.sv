@@ -129,8 +129,7 @@ module conv_im2col_frontend #(
     ST_DIV_Q1  = 4'd6,
     ST_DIV_Q2  = 4'd7,
     ST_INIT_A  = 4'd8,
-    ST_STREAM  = 4'd9,
-    ST_CFG5    = 4'd10
+    ST_STREAM  = 4'd9
   } st_t;
 
   st_t st_q;
@@ -147,10 +146,8 @@ module conv_im2col_frontend #(
   logic [31:0] red_len_q;         // kernel_h * kernel_w * group_c（step 1..3 兼存 kernel_w*group_c）
   logic [31:0] stride_x_bytes_q;  // stride_w * pix_bytes
   logic [31:0] dil_x_wrap_q;      // dil_x_bytes - group_c_bytes
-  logic [26:0] dil_x_wrap_hi_p1_q, dil_x_wrap_hi_p2_q;
   logic [31:0] ox_wrap_bytes_q;   // stride_y_bytes - (output_w - 1) * stride_x_bytes
   logic [31:0] kx_wrap_bytes_q;   // dil_y_bytes - (kernel_w - 1) * dil_x_bytes（相对于 ch=0 的像素基址）
-  logic [26:0] kx_wrap_hi_p1_q, kx_wrap_hi_p2_q;
   logic [31:0] dil_x_2x_bytes_q;  // 2 * dil_x_bytes（qt2 快速步进）
   logic [31:0] dil_y_2x_bytes_q;  // 2 * dil_y_bytes（kernel_w==1 时 qt2 快速步进）
   logic [31:0] kx_wrap_plus_dx_q; // (dil_y_bytes - (kernel_w - 1) * dil_x_bytes) + dil_x_bytes
@@ -1618,10 +1615,6 @@ module conv_im2col_frontend #(
         end
 
         ST_CFG4: begin
-          st_q <= ST_CFG5;
-        end
-
-        ST_CFG5: begin
           if (cfg_basic_ok_q) begin
             cfg_valid_q       <= 1'b1;
             error_q           <= 1'b0;
@@ -2145,25 +2138,18 @@ module conv_im2col_frontend #(
       end
 
       ST_CFG4: begin
-        kx_wrap_bytes_q    <= setup_addsub_res;
-        dil_x_wrap_hi_p1_q <= dil_x_wrap_q[31:5] + 27'd1;
-        dil_x_wrap_hi_p2_q <= dil_x_wrap_q[31:5] + 27'd2;
-        kx_wrap_plus_dx_q  <= kx_wrap_bytes_q + cfg_mem_rdb;
+        kx_wrap_bytes_q   <= setup_addsub_res;
+        kx_wrap_plus_dx_q <= kx_wrap_bytes_q + cfg_mem_rdb;
         kernel_w_m2_q     <= kernel_w_m1_q - 16'd1;
         kernel_w_eq1_q    <= (c_q.kernel_w == 16'd1);
         tap1_kx_last_q    <= (c_q.kernel_w <= 16'd2);
-        pack_c1_en_q    <= !c_q.input_s16 && (c_q.dilation_w == 16'd1) &&
-                           (c_q.kernel_w > 16'd1) && (c_q.kernel_w <= 16'd16) &&
-                           (c_q.group_c == 16'd1) && (c_q.input_c == 16'd1);
-        pack_c3_en_q    <= !c_q.input_s16 && (c_q.dilation_w == 16'd1) &&
-                           (c_q.kernel_w > 16'd1) && (c_q.kernel_w <= 16'd16) &&
-                           (c_q.group_c == 16'd3) && (c_q.input_c == 16'd3);
-        group_c_hi_nz_q <= (|c_q.group_c[15:4]);
-      end
-
-      ST_CFG5: begin
-        kx_wrap_hi_p1_q    <= kx_wrap_bytes_q[31:5] + 27'd1;
-        kx_wrap_hi_p2_q    <= kx_wrap_bytes_q[31:5] + 27'd2;
+        pack_c1_en_q      <= !c_q.input_s16 && (c_q.dilation_w == 16'd1) &&
+                             (c_q.kernel_w > 16'd1) && (c_q.kernel_w <= 16'd16) &&
+                             (c_q.group_c == 16'd1) && (c_q.input_c == 16'd1);
+        pack_c3_en_q      <= !c_q.input_s16 && (c_q.dilation_w == 16'd1) &&
+                             (c_q.kernel_w > 16'd1) && (c_q.kernel_w <= 16'd16) &&
+                             (c_q.group_c == 16'd3) && (c_q.input_c == 16'd3);
+        group_c_hi_nz_q   <= (|c_q.group_c[15:4]);
       end
 
       ST_DIV_P: begin
