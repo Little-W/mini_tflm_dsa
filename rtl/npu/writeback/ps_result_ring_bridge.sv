@@ -345,7 +345,7 @@ module ps_result_ring_bridge #(
             end else if (ws_fetch_req) begin
                 ram_rd_en_pre = 4'b0001 << i_fetch_batch_sel[2:1];
             end
-            o_ram_rd_en_int = i_ram_rd_busy ? 4'b0000 : ram_rd_en_pre;
+            o_ram_rd_en_int = ram_rd_en_pre;
         end
     end else begin : g_rd_addr_gen
         always_comb begin
@@ -380,7 +380,7 @@ module ps_result_ring_bridge #(
             end else if (ws_fetch_req) begin
                 ram_rd_en_pre = WS_BANK_MASK << (32'(i_fetch_batch_sel[1:0]) << BANK_BATCH_SHIFT);
             end
-            o_ram_rd_en_int = i_ram_rd_busy ? 4'b0000 : ram_rd_en_pre;
+            o_ram_rd_en_int = ram_rd_en_pre;
         end
     end
 

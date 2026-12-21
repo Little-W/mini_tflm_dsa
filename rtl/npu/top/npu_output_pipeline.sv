@@ -201,6 +201,41 @@ module npu_output_pipeline #(
             ps_capacity_fault_q <= i_ps_capacity_fault;
         end
     end
+    // S16 共享量化入口单级寄存切片：切断 abort_pending_out_q -> s16_dw_datapath -> vec_requant 跨模块长组合路径。
+    logic               s16_req_vld_q;
+    logic [4:0]         s16_req_tag_q;
+    logic signed [63:0] s16_req_acc_q;
+    logic signed [31:0] s16_req_mul_q;
+    logic signed [6:0]  s16_req_shift_q;
+    logic signed [15:0] s16_req_min_q;
+    logic signed [15:0] s16_req_max_q;
+    logic               s16_req_rq_ready;
+    logic               s16_req_rq_idle;
+    wire logic          s16_req_accept_in = i_s16_quant_valid && !s16_req_vld_q && !i_s16_quant_flush;
+    assign o_s16_quant_ready = !s16_req_vld_q && !i_s16_quant_flush;
+    assign o_s16_quant_idle  = s16_req_rq_idle && !s16_req_vld_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            s16_req_vld_q <= 1'b0;
+        end else if (i_s16_quant_flush) begin
+            s16_req_vld_q <= 1'b0;
+        end else if (s16_req_vld_q && s16_req_rq_ready) begin
+            s16_req_vld_q <= 1'b0;
+        end else if (s16_req_accept_in) begin
+            s16_req_vld_q <= 1'b1;
+        end
+    end
+    always_ff @(posedge clk) begin
+        if (s16_req_accept_in) begin
+            s16_req_tag_q   <= i_s16_quant_tag;
+            s16_req_acc_q   <= i_s16_quant_acc;
+            s16_req_mul_q   <= i_s16_quant_multiplier;
+            s16_req_shift_q <= i_s16_quant_shift;
+            s16_req_min_q   <= i_s16_quant_min;
+            s16_req_max_q   <= i_s16_quant_max;
+        end
+    end
+
     wire logic requant_in_clear = i_exec_init_requant || ps_capacity_fault_q;
     wire logic requant_init_cfg = i_exec_init_requant && !i_run_vector;
 
@@ -380,16 +415,16 @@ module npu_output_pipeline #(
         .i_dw_param_mul                (i_dw_quant_multiplier),
         .i_dw_param_right              (i_dw_quant_right),
         .i_dw_enable                   (i_run_vector),
-        .i_s16_req_valid               (i_s16_quant_valid),
+        .i_s16_req_valid               (s16_req_vld_q && !i_s16_quant_flush),
         .i_s16_flush                   (i_s16_quant_flush),
-        .o_s16_req_ready               (o_s16_quant_ready),
-        .o_s16_idle                    (o_s16_quant_idle),
-        .i_s16_req_tag                 (i_s16_quant_tag),
-        .i_s16_req_value               (i_s16_quant_acc),
-        .i_s16_req_multiplier          (i_s16_quant_multiplier),
-        .i_s16_req_shift               (i_s16_quant_shift),
-        .i_s16_req_minimum             (i_s16_quant_min),
-        .i_s16_req_maximum             (i_s16_quant_max),
+        .o_s16_req_ready               (s16_req_rq_ready),
+        .o_s16_idle                    (s16_req_rq_idle),
+        .i_s16_req_tag                 (s16_req_tag_q),
+        .i_s16_req_value               (s16_req_acc_q),
+        .i_s16_req_multiplier          (s16_req_mul_q),
+        .i_s16_req_shift               (s16_req_shift_q),
+        .i_s16_req_minimum             (s16_req_min_q),
+        .i_s16_req_maximum             (s16_req_max_q),
         .o_s16_rsp_valid               (o_s16_quant_valid),
         .i_s16_rsp_ready               (i_s16_quant_ready),
         .o_s16_rsp_tag                 (o_s16_quant_tag),

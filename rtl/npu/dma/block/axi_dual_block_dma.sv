@@ -528,14 +528,21 @@ endmodule
     // 已保存的数据先完成发送，随后窗口队列按描述符顺序返回终止错误。
     assign fe_window_error = (fe_error || fe_tile_error) && !fe_output_valid;
 
-    assign fe_output_slot = fe_rd_ptr_q ? fe_slot1_slot : fe_slot0_slot;
-    assign fe_output_row  = fe_rd_ptr_q ? fe_slot1_row  : fe_slot0_row;
-    assign fe_output_col  = fe_rd_ptr_q ? fe_slot1_col  : fe_slot0_col;
-    assign fe_output_mask = fe_rd_ptr_q ? fe_slot1_mask : fe_slot0_mask;
-    assign fe_output_last = fe_rd_ptr_q ? fe_slot1_last : fe_slot0_last;
+    // 头寄存器 fe_slot0 直出 + fe_slot1 作为 1 槽 skid 缓冲，彻底消除 fe_rd_ptr_q 到 kernel_loader 的 141 扇出组合多路器。
+    assign fe_output_slot = fe_slot0_slot;
+    assign fe_output_row  = fe_slot0_row;
+    assign fe_output_col  = fe_slot0_col;
+    assign fe_output_mask = fe_slot0_mask;
+    assign fe_output_last = fe_slot0_last;
     for (genvar fl = 0; fl < WINDOW_LANES; fl++) begin : g_fe_out_data
-        assign fe_output_data[fl] = fe_rd_ptr_q ? fe_slot1_data[fl] : fe_slot0_data[fl];
+        assign fe_output_data[fl] = fe_slot0_data[fl];
     end
+
+    wire fe_out_free            = !fe_output_valid || fe_accept_out;
+    wire fe_load_head_from_skid = fe_out_free && !fe_buf_ready_q;
+    wire fe_load_head_from_in   = fe_out_free && fe_buf_ready_q && fe_accept_in;
+    wire fe_load_skid_from_in   = !fe_out_free && fe_accept_in;
+    wire unused_fe_ptrs         = fe_wr_ptr_q ^ fe_rd_ptr_q ^ fe_slot_window_q[0];
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -547,53 +554,51 @@ endmodule
             fe_output_window <= 1'b0;
             fe_matrix_output_valid <= 1'b0;
         end else begin
-            if (fe_accept_in) begin
-                fe_wr_ptr_q <= ~fe_wr_ptr_q;
-                fe_slot_window_q[fe_wr_ptr_q] <= win_frontend_active;
-            end
-            if (fe_accept_out) begin
-                fe_rd_ptr_q <= ~fe_rd_ptr_q;
-            end
-            case ({fe_accept_in, fe_accept_out})
-                2'b10: begin
-                    fe_output_valid <= 1'b1;
-                    fe_buf_ready_q <= !fe_output_valid;
-                end
-                2'b01: begin
-                    fe_output_valid <= !fe_buf_ready_q;
-                    fe_buf_ready_q <= 1'b1;
-                end
-                default: ;
-            endcase
-            if (!fe_output_valid || fe_output_ready) begin
-                if (!fe_buf_ready_q) begin
-                    fe_output_window <= fe_slot_window_q[~fe_rd_ptr_q];
-                    fe_matrix_output_valid <= !fe_slot_window_q[~fe_rd_ptr_q];
-                end else if (fe_wr_valid) begin
-                    fe_output_window <= win_frontend_active;
-                    fe_matrix_output_valid <= !win_frontend_active;
-                end else begin
-                    fe_matrix_output_valid <= 1'b0;
-                end
+            if (fe_load_head_from_skid) begin
+                fe_output_valid <= 1'b1;
+                fe_buf_ready_q <= 1'b1;
+                fe_output_window <= fe_slot_window_q[1];
+                fe_matrix_output_valid <= !fe_slot_window_q[1];
+            end else if (fe_load_head_from_in) begin
+                fe_output_valid <= 1'b1;
+                fe_buf_ready_q <= 1'b1;
+                fe_output_window <= win_frontend_active;
+                fe_matrix_output_valid <= !win_frontend_active;
+            end else if (fe_out_free) begin
+                fe_output_valid <= 1'b0;
+                fe_buf_ready_q <= 1'b1;
+                fe_matrix_output_valid <= 1'b0;
+            end else if (fe_load_skid_from_in) begin
+                fe_buf_ready_q <= 1'b0;
+                fe_slot_window_q[1] <= win_frontend_active;
             end
         end
     end
 
     always_ff @(posedge clk) begin
-        if (fe_accept_in && !fe_wr_ptr_q) begin
+        if (fe_load_head_from_skid) begin
+            fe_slot0_slot <= fe_slot1_slot;
+            fe_slot0_row  <= fe_slot1_row;
+            fe_slot0_col  <= fe_slot1_col;
+            fe_slot0_mask <= fe_slot1_mask;
+            fe_slot0_last <= fe_slot1_last;
+            for (int lane = 0; lane < WINDOW_LANES; lane++) begin
+                fe_slot0_data[lane] <= fe_slot1_data[lane];
+            end
+        end else if (fe_load_head_from_in) begin
             fe_slot0_slot <= fe_slot;
-            fe_slot0_row <= fe_row;
-            fe_slot0_col <= fe_col;
+            fe_slot0_row  <= fe_row;
+            fe_slot0_col  <= fe_col;
             fe_slot0_mask <= fe_mask;
             fe_slot0_last <= fe_wr_last;
             for (int lane = 0; lane < WINDOW_LANES; lane++) begin
                 fe_slot0_data[lane] <= fe_data[lane];
             end
         end
-        if (fe_accept_in && fe_wr_ptr_q) begin
+        if (fe_load_skid_from_in) begin
             fe_slot1_slot <= fe_slot;
-            fe_slot1_row <= fe_row;
-            fe_slot1_col <= fe_col;
+            fe_slot1_row  <= fe_row;
+            fe_slot1_col  <= fe_col;
             fe_slot1_mask <= fe_mask;
             fe_slot1_last <= fe_wr_last;
             for (int lane = 0; lane < WINDOW_LANES; lane++) begin

@@ -1241,7 +1241,10 @@ module vector_engine #(
     always_ff @(posedge clk) begin
       if (add_in_mult) rhs_raw_q <= rhs_grp_slice[add_s1_pre_sel];
     end
-    wire signed [15:0] lhs_raw   = input_lane[lhs_pe_idx];
+    // 当 PE_COUNT == 2 * ADD_LANES 且 lane 为编译期常量时，直接化简为 2:1 选择器，消除 RAM32M 译码延迟。
+    wire signed [15:0] lhs_raw   = (PE_COUNT == 2 * ADD_LANES && ADD_LANES_POW2) ?
+        (add_s0_grp[0] ? input_lane[lane + ADD_LANES] : input_lane[lane]) :
+        input_lane[lhs_pe_idx];
     wire signed [15:0] rhs_raw   = rhs_raw_q;
     wire signed [31:0] acc_wb_s1 = acc_grp_slice[add_wb_s1_grp_sel];
     // add_wb_s1 求和结果直接寄存供下一拍 add_launch_s2 消费，省去 2 路 8:1×32-bit acc_s2 多路器并移出 acc_buf 写路径。

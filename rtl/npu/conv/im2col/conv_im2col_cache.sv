@@ -480,9 +480,10 @@ module conv_im2col_cache #(
   wire [LINE_W-1:0] pf_next2_line = l1_line_hi + LINE_W'(2);
   wire              pf_next1_ok   = l1_pf_next1_ok_q;
   wire              pf_next2_ok   = l1_pf_next2_ok_q;
+  logic             cfg_valid_d1_q;
   wire [31:0]       cfg_end_c     = cfg_base + cfg_bytes;
-  wire [LINE_W-1:0] cfg_end_m1_hi = cfg_end_c[31:LB] - LINE_W'(!(|cfg_end_c[LB-1:0]));
-  wire [LINE_W-1:0] cfg_end_m2_hi = cfg_end_m1_hi - LINE_W'(1);
+  wire [LINE_W-1:0] cfg_end_m1_hi = end_q[31:LB] - LINE_W'(!(|end_q[LB-1:0]));
+  wire [LINE_W-1:0] cfg_end_m2_hi = end_q[31:LB] - LINE_W'((|end_q[LB-1:0]) ? 2'd1 : 2'd2);
 
   // 解耦元数据装载与写使能
   wire meta_ld_en      = fill_replay_rd_q || ram_rd_en_demand;
@@ -503,6 +504,7 @@ module conv_im2col_cache #(
       fill_started_demand_q <= 1'b0;
       fill_replay_rd_q      <= 1'b0;
       fill_err_q            <= 1'b0;
+      cfg_valid_d1_q        <= 1'b0;
       valid_q               <= '0;
     end else if (cfg_valid && cfg_ready) begin
       l1_valid_q            <= 1'b0;
@@ -515,8 +517,10 @@ module conv_im2col_cache #(
       fill_for_demand_q     <= 1'b0;
       fill_started_demand_q <= 1'b0;
       fill_replay_rd_q      <= 1'b0;
+      cfg_valid_d1_q        <= 1'b1;
       valid_q               <= '0;
     end else begin
+      cfg_valid_d1_q        <= 1'b0;
       if (rsp_valid_q && rsp_ready) begin
         rsp_valid_q <= 1'b0;
       end
@@ -630,12 +634,13 @@ module conv_im2col_cache #(
     if (cfg_valid && cfg_ready) begin
       base_q         <= cfg_base;
       end_q          <= cfg_end_c;
-      end_ge_1line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (|cfg_end_c[31:LB]) : (cfg_end_c >= 32'(LINE_BYTES));
-      end_ge_2line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (cfg_end_c[31:LB] >= LINE_W'(2)) : (cfg_end_c >= 32'(2 * LINE_BYTES));
-      end_ceil_m1_q  <= cfg_end_m1_hi;
-      end_ceil_m2_q  <= cfg_end_m2_hi;
       bypass_q       <= cfg_bypass;
       prefetch_q     <= cfg_prefetch && !cfg_bypass;
+    end else if (cfg_valid_d1_q) begin
+      end_ge_1line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (|end_q[31:LB]) : (end_q >= 32'(LINE_BYTES));
+      end_ge_2line_q <= ((LINE_BYTES & (LINE_BYTES - 1)) == 0) ? (end_q[31:LB] >= LINE_W'(2)) : (end_q >= 32'(2 * LINE_BYTES));
+      end_ceil_m1_q  <= cfg_end_m1_hi;
+      end_ceil_m2_q  <= cfg_end_m2_hi;
     end else begin
       if (l1_can_retire_hit) begin
         if (l1_hit && prefetch_q && pf_last_line_valid_q && (l1_line_hi == pf_last_line_q)) begin

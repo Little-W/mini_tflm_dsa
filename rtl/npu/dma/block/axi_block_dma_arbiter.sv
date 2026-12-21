@@ -285,10 +285,18 @@
     assign rd_client_accept[C_DW] = dw_start && dw_granted;
     // 各请求方的接收条件已经包含归属译码，直接并行归并为命令接收事件。
     assign rd_dma_start = |rd_client_accept;
-    assign dma_conv_cfg_valid = conv_cfg_valid && !rd_active &&
-                                !rd_dma_start_q && rd_grant_client == C_NONE;
-    assign conv_cfg_ready = dma_conv_cfg_ready && !rd_active &&
-                            !rd_dma_start_q && rd_grant_client == C_NONE;
+    // 单拍寄存读通道空闲放行标志，彻底切断 rd_grant_client/rd_active 到 conv_im2col_frontend 的跨模块组合路径。
+    logic conv_cfg_idle_q;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            conv_cfg_idle_q <= 1'b1;
+        end else begin
+            conv_cfg_idle_q <= !rd_active && !rd_dma_start_q &&
+                               (rd_grant_client == C_NONE) && (rd_next_client == C_NONE);
+        end
+    end
+    assign dma_conv_cfg_valid = conv_cfg_valid && conv_cfg_idle_q;
+    assign conv_cfg_ready = dma_conv_cfg_ready && conv_cfg_idle_q;
 
     logic rd_dma_im2col;
     logic [31:0] rd_dma_p0, rd_dma_q0;

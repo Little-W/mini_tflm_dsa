@@ -146,8 +146,10 @@ module conv_im2col_frontend #(
   logic [31:0] red_len_q;         // kernel_h * kernel_w * group_c（step 1..3 兼存 kernel_w*group_c）
   logic [31:0] stride_x_bytes_q;  // stride_w * pix_bytes
   logic [31:0] dil_x_wrap_q;      // dil_x_bytes - group_c_bytes
+  logic [26:0] dil_x_wrap_hi_p1_q, dil_x_wrap_hi_p2_q;
   logic [31:0] ox_wrap_bytes_q;   // stride_y_bytes - (output_w - 1) * stride_x_bytes
   logic [31:0] kx_wrap_bytes_q;   // dil_y_bytes - (kernel_w - 1) * dil_x_bytes（相对于 ch=0 的像素基址）
+  logic [26:0] kx_wrap_hi_p1_q, kx_wrap_hi_p2_q;
   logic [31:0] dil_x_2x_bytes_q;  // 2 * dil_x_bytes（qt2 快速步进）
   logic [31:0] dil_y_2x_bytes_q;  // 2 * dil_y_bytes（kernel_w==1 时 qt2 快速步进）
   logic [31:0] kx_wrap_plus_dx_q; // (dil_y_bytes - (kernel_w - 1) * dil_x_bytes) + dil_x_bytes
@@ -816,6 +818,7 @@ module conv_im2col_frontend #(
   logic signed [17:0] nxt_ix, nxt_iy;
   logic [31:0]        nxt_p_addr;
   logic signed [17:0] nxt_in_y, nxt_in_x;
+  logic signed [17:0] qn_nxt_dx_c, qn_nxt_dy_c;
   logic signed [18:0] nxt_x_rem_m1;
   logic               nxt_x_rem_hi_nz_c;
 
@@ -996,8 +999,8 @@ module conv_im2col_frontend #(
       q_off_lo_wrap      = q_off_lo_wrap_base + {2'b00, q_step_bytes};
       hi_nowrap_p1       = cur_q_off_q[31:5] + 27'd1;
       hi_wrap_base       = cur_q_off_q[31:5] + q_wrap_delta[31:5];
-      hi_wrap_p1         = hi_wrap_base + 27'd1;
-      hi_wrap_p2         = hi_wrap_base + 27'd2;
+      hi_wrap_p1         = cur_q_off_q[31:5] + ((pack_val_active || cur_kx_last_q) ? kx_wrap_hi_p1_q : dil_x_wrap_hi_p1_q);
+      hi_wrap_p2         = cur_q_off_q[31:5] + ((pack_val_active || cur_kx_last_q) ? kx_wrap_hi_p2_q : dil_x_wrap_hi_p2_q);
       hi_nowrap_sel      = q_off_lo_nowrap[5] ? hi_nowrap_p1 : cur_q_off_q[31:5];
       case (q_off_lo_wrap[6:5])
         2'd0:    hi_wrap_sel = hi_wrap_base;
@@ -1029,6 +1032,17 @@ module conv_im2col_frontend #(
     nxt_q_off         = s0_past_active ? cur_q_off_q : {q_off_hi_sum, q_off_lo_sum[4:0]};
     nxt_in_y          = cur_in_y_q;
     nxt_in_x          = cur_in_x_q;
+    begin
+      logic signed [17:0] qn_cur_dx_c, qn_cur_dy_c;
+      logic               qn_wrap_y_c, qn_step_x_c;
+      qn_cur_dx_c = cur_in_x_q - cur_ix_q;
+      qn_cur_dy_c = cur_in_y_q - cur_iy_q;
+      qn_wrap_y_c = !s0_past_active && (pack_val_active ? pack_ky_wrap : (s0_ch_wrap && cur_kx_last_q));
+      qn_step_x_c = !s0_past_active && (pack_val_active ? !pack_ky_wrap : (s0_ch_wrap && !cur_kx_last_q));
+      qn_nxt_dx_c = qn_wrap_y_c ? 18'sd0 :
+          (qn_step_x_c ? (qn_cur_dx_c + $signed({2'b00, x_step_w})) : qn_cur_dx_c);
+      qn_nxt_dy_c = qn_wrap_y_c ? (qn_cur_dy_c + $signed({2'b00, c_q.dilation_h})) : qn_cur_dy_c;
+    end
     nxt_x_rem_m1      = cur_x_rem_m1_q;
     nxt_x_rem_hi_nz_c = cur_x_rem_hi_nz_q;
 
@@ -1811,6 +1825,8 @@ module conv_im2col_frontend #(
     end
   end
 
+
+
   always_ff @(posedge clk) begin
     if ((st_q == ST_STREAM) && s0_can_advance && s0_row_done && (cur_row_q == '0) && t_qn_valid_q) begin
       saved_qn_idx_q          <= t_qn_idx_q;
@@ -1818,8 +1834,8 @@ module conv_im2col_frontend #(
       saved_qn_kx_last_q      <= nxt_kx_last;
       saved_qn_ch_rem_q       <= nxt_ch_rem;
       saved_qn_ch_rem_hi_nz_q <= nxt_ch_rem_hi_nz;
-      saved_qn_dy_q           <= nxt_in_y - cur_iy_q;
-      saved_qn_dx_q           <= nxt_in_x - cur_ix_q;
+      saved_qn_dy_q           <= qn_nxt_dy_c;
+      saved_qn_dx_q           <= qn_nxt_dx_c;
       saved_qn_off_q          <= nxt_q_off;
     end
   end
@@ -2096,8 +2112,12 @@ module conv_im2col_frontend #(
       end
 
       ST_CFG4: begin
-        kx_wrap_bytes_q   <= setup_addsub_res;
-        kx_wrap_plus_dx_q <= kx_wrap_bytes_q + cfg_mem_rdb;
+        kx_wrap_bytes_q    <= setup_addsub_res;
+        kx_wrap_hi_p1_q    <= setup_addsub_res[31:5] + 27'd1;
+        kx_wrap_hi_p2_q    <= setup_addsub_res[31:5] + 27'd2;
+        dil_x_wrap_hi_p1_q <= dil_x_wrap_q[31:5] + 27'd1;
+        dil_x_wrap_hi_p2_q <= dil_x_wrap_q[31:5] + 27'd2;
+        kx_wrap_plus_dx_q  <= kx_wrap_bytes_q + cfg_mem_rdb;
         kernel_w_m2_q     <= kernel_w_m1_q - 16'd1;
         kernel_w_eq1_q    <= (c_q.kernel_w == 16'd1);
         tap1_kx_last_q    <= (c_q.kernel_w <= 16'd2);
